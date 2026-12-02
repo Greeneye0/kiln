@@ -6,6 +6,7 @@
 #define KILN_LABBOT_BOT_H
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
