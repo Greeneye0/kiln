@@ -25,8 +25,8 @@ public sealed class AttachmentLifecycleTestMod : Mod
             await Until(() => File.Exists(sentinel), 6000, "fixture was not started");
             File.Delete(sentinel);
             Require(Attachments.RootAvailable, Capabilities.Why("attachments.root"));
-            var center = new WorldPosition(3845.25, 835, 1480.25);
-            await Build.Load(Build.BoxAround(center, 20, 60, 20));
+            await Until(() => Capabilities.Is("spawn.world"), 1000, "server save never finished loading");
+            var center = await Ground();
             using var observer = Attachments.Watch(notice =>
             {
                 _notices.Add(notice);
@@ -57,6 +57,19 @@ public sealed class AttachmentLifecycleTestMod : Mod
             try { Log.Info($"{Test}: PASS {name}: {await test()}"); }
             catch (Exception e) { failed++; Log.Error($"{Test}: FAIL {name}: {e}"); }
         }
+    }
+
+    private static async Task<WorldPosition> Ground()
+    {
+        var center = new WorldPosition(3845.25, 835, 1480.25);
+        await Build.Load(Build.BoxAround(center, 20, 100, 20));
+        var column = Build.BoxAround(center with { Y = center.Y - 28 }, 0.1, 128, 0.1);
+        Require(Build.TryRead(column, out var cells) && cells is { Length: > 0 }, "fixture terrain is unavailable");
+        var grid = Build.Grid ?? throw new InvalidOperationException("terrain grid unavailable");
+        var i = Array.FindLastIndex(cells!, cell => !cell.IsAir);
+        Require(i >= 0, "fixture floor is unavailable");
+        var floor = Build.CornerOf(new CellPos(column.X, column.Y + i / (column.SizeX * column.SizeZ), column.Z)).Y;
+        return center with { Y = floor + grid.CellSize + 1 };
     }
 
     private async Task<string> PropCarry(EntityId parent, EntityId child, EntityId other)
