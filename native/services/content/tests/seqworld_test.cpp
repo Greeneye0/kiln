@@ -32,6 +32,8 @@ std::string owner_label(KilnOwner) { return "mod test"; }
 void logf(int, const char*, ...) {}
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
 Engine E{};
+KilnAssetsApi assets{};
+const KilnAssetsApi* assets_api() { return &assets; }
 namespace gd {
 GRegistry registry;
 const char* section_name(uint32_t) { return "sequences"; }
@@ -82,15 +84,27 @@ int main() {
     static_assert(offsetof(KilnContentApi, text) == 264 && offsetof(KilnContentApi, text_info) == 272);
     Def invalid; invalid.section=KILN_GD_SEQUENCES; invalid.state="error"; invalid.problem="sequence types unavailable";
     if (listing(invalid)["registrations"]["client"]["state"] != "failed") throw std::runtime_error("resource refusal was incorrectly pending");
-    Def generated;
-    generated.data = 16;
-    generated.guid[0] = 0x12;
-    const auto generated_id = kc::fnv1a(generated.guid, 16);
-    auto& animation = g_animation_sequences.emplace(generated_id, generated).first->second;
+    static const uint8_t asset[24] = {0x12};
+    const auto generated_id = kc::fnv1a(asset, 16);
+    kc::assets.header.size = sizeof(kc::assets);
+    kc::assets.resource_data = [](const KilnAssetKey*, const void** data, size_t* len) -> KilnResult {
+        *data = asset;
+        *len = sizeof(asset);
+        return KILN_OK;
+    };
+    if (stage_animation_sequence(asset) != KILN_ERR_UNAVAILABLE)
+        throw std::runtime_error("generated definition accepted after world creation");
+    api.world = [](uint32_t) -> uintptr_t { return 0; };
+    if (stage_animation_sequence(asset) != KILN_OK)
+        throw std::runtime_error("boot animation definition was refused");
+    api.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? 2 : 1; };
+    auto& animation = g_animation_sequences.at(generated_id);
     if (animation_sequence_ready(generated_id, 2)) throw std::runtime_error("asset registration is not world readiness");
     register_animation_sequences(2);
     if (!animation_sequence_ready(generated_id, 2) || animation_sequence_ready(generated_id, 1))
         throw std::runtime_error("generated animation readiness crosses worlds");
+    Def generated;
+    std::memcpy(generated.guid, asset, 16);
     generated.data = 32;
     if (ensure_seq(generated, 2, false) || !animation.worlds.contains(2))
         throw std::runtime_error("a generated sequence may not replace another entry");
@@ -112,5 +126,5 @@ int main() {
         if (map_header_extent() != 0) throw std::runtime_error("a field before the header was scanned");
         kc::E.hm_count = count_at;
     }
-    std::puts("PASS sequence worlds: 19 runtime checks; 8 gamedata/content ABI assertions (the gamedata and content tables grew at their ends)");
+    std::puts("PASS sequence worlds: 21 runtime checks; 8 gamedata/content ABI assertions (the gamedata and content tables grew at their ends)");
 }
