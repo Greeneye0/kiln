@@ -181,6 +181,10 @@ is 56 bytes. Existing `bind_body` cannot claim a mover created through this path
 
 ## Scripted flight
 
+Production flight, landing and body-default profile starts require a verified body lifetime through their
+writes and restoration. The current-build flight trajectories and registry results come from the disposable
+research fixture.
+
 Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
 flight state. Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
 snapshot with `DriveFlight(authority, move, look)` and `InspectFlight(authority)`. The Ridden role has separate

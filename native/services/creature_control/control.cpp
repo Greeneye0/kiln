@@ -445,7 +445,11 @@ void KILN_CALL on_ready(void*) {
             jump_report(KILN_CAP_REASON_SESSION, "awaiting an active server jump program");
         }
     }
-    if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
+    if (!kVerifiedBodyLifetime) {
+        flight_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+        landing_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+        flight_profiles_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+    } else if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
         flight_report(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
     } else if (!build.verified || !build.hooks_enabled || !g_lifecycle_watched || g_world_storage < 0) {
         flight_report(KILN_CAP_REASON_POLICY, "flight needs a verified build with server lifetime and body identity");
