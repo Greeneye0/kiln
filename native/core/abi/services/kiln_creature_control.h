@@ -196,9 +196,11 @@ typedef struct KilnFlightProfile {
     uint32_t size;
     uint32_t mode;
     float horizontal_mps, climb_mps, acceleration_mps2, ceiling_metres;
+    /* Required for momentum; a hover caller can pass the original 24-byte prefix. */
+    float deceleration_mps2, turn_degrees_per_second;
 } KilnFlightProfile;
 
-enum { KILN_FLIGHT_HOVER = 0 };
+enum { KILN_FLIGHT_HOVER = 0, KILN_FLIGHT_MOMENTUM = 1 };
 
 enum {
     KILN_FLIGHT_GROUNDED = 0, KILN_FLIGHT_TAKING_OFF = 1, KILN_FLIGHT_AIRBORNE = 2,
@@ -316,7 +318,7 @@ static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(K
               offsetof(KilnCreatureControlApi, retire_mover) == 112 && offsetof(KilnCreatureControlApi, start_flight) == 120 &&
               offsetof(KilnCreatureControlApi, inspect_flight) == 136 && offsetof(KilnCreatureControlApi, land_flight) == 144 &&
               sizeof(KilnCreatureControlApi) == 152);
-static_assert(sizeof(KilnFlightAuthority) == 40 && sizeof(KilnFlightProfile) == 24 &&
+static_assert(sizeof(KilnFlightAuthority) == 40 && offsetof(KilnFlightProfile, deceleration_mps2) == 24 && sizeof(KilnFlightProfile) == 32 &&
               sizeof(KilnFlightCommand) == 72 && sizeof(KilnFlightState) == 40);
 #endif
 #endif

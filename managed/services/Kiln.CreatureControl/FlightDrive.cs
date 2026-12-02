@@ -50,6 +50,11 @@ public readonly record struct FlightProfile(
     float AccelerationMetresPerSecondSquared,
     float CeilingMetres);
 
+/// <summary>Coasting and turning limits for momentum flight.</summary>
+/// <param name="DecelerationMetresPerSecondSquared">Braking and coasting deceleration, 0.1 to 60 m/s².</param>
+/// <param name="TurnDegreesPerSecond">Maximum change of horizontal velocity direction, 5 to 720 degrees/s.</param>
+public readonly record struct FlightMomentum(float DecelerationMetresPerSecondSquared, float TurnDegreesPerSecond);
+
 /// <summary>The flight controller's last server-step reading.</summary>
 /// <param name="Phase">The body's current phase.</param>
 /// <param name="Result">The outcome of the operation.</param>
@@ -67,6 +72,22 @@ public static unsafe partial class CreatureControl
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
+        => StartFlightCore(authority, profile, null);
+
+    /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
+    /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect for
+    /// this lease transition. A subsequent controller can choose a different mode on a new lease transition.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum)
+    {
+        if (!(momentum.DecelerationMetresPerSecondSquared is >= 0.1f and <= 60 &&
+              momentum.TurnDegreesPerSecond is >= 5 and <= 720))
+            throw new ArgumentOutOfRangeException(nameof(momentum), "momentum limits must be finite and within their supported ranges");
+        return StartFlightCore(authority, profile, momentum);
+    }
+
+    private static FlightState StartFlightCore(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum? momentum)
     {
         ArgumentNullException.ThrowIfNull(authority);
         if (!(profile.HorizontalMetresPerSecond is >= 0.5f and <= 60 &&
@@ -81,6 +102,9 @@ public static unsafe partial class CreatureControl
         var request = new CreatureControlNative.FlightProfile
         {
             Size = (uint)sizeof(CreatureControlNative.FlightProfile),
+            Mode = momentum.HasValue ? 1u : 0u,
+            Deceleration = momentum?.DecelerationMetresPerSecondSquared ?? 0,
+            TurnRate = momentum?.TurnDegreesPerSecond ?? 0,
             Horizontal = profile.HorizontalMetresPerSecond,
             Climb = profile.ClimbMetresPerSecond,
             Acceleration = profile.AccelerationMetresPerSecondSquared,

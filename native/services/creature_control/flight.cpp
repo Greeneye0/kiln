@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (an exact active control lease feeds kiln.world and the checked native velocity stores)
 #include <bit>
 #include <string_view>
 
 #include "flight_landing.h"
+#include "flight_momentum.h"
 #include "ground.h"
 #include "internal.h"
 #include "kiln_hook.hpp"
@@ -33,6 +35,7 @@ struct Flight {
     FlightVector move{}, look{}, velocity{};
     float clearance = -1;
     Landing landing{};
+    MomentumTuning momentum{};
 };
 
 struct Frame {
@@ -458,7 +461,15 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         const bool start = taking_off && !flying && grounded && !f.start_sent;
         f.start_sent |= start;
         f.reached_air |= steer;
-        f.velocity = controlled && steer ? hover_velocity(actual, move, f.tuning, dt, f.clearance, f.clearance >= 0) : FlightVector{};
+        f.velocity = {};
+        if (steer) {
+            if (f.momentum.deceleration_mps2 > 0 && f.phase == FlightPhase::Airborne) {
+                // The neutral-store witness also uses the incoming measured velocity for a momentum handoff.
+                f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, f.clearance);
+            } else if (controlled) {
+                f.velocity = hover_velocity(actual, move, f.tuning, dt, f.clearance, f.clearance >= 0);
+            }
+        }
         if (!steer || f.clearance < 0) move = {};
         frames.push_back(Frame{f.owner, f.authority, move, steer ? f.look : FlightVector{}, f.velocity, start, stop, steer});
     }
@@ -466,10 +477,16 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
 }
 
 KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightProfile* p, KilnFlightState* out) {
-    if (!a || !p || !out || out->size < sizeof *out || p->size < sizeof *p || p->mode != KILN_FLIGHT_HOVER || a->body.reserved)
-        return KILN_ERR_INVALID_ARGUMENT;
+    if (!a || !p || !out || out->size < sizeof *out || p->size < offsetof(KilnFlightProfile, deceleration_mps2) ||
+        p->mode > KILN_FLIGHT_MOMENTUM || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     FlightTuning tuning{p->horizontal_mps, p->climb_mps, p->acceleration_mps2, p->ceiling_metres};
     if (!valid_tuning(tuning)) return KILN_ERR_INVALID_ARGUMENT;
+    MomentumTuning momentum{};
+    if (p->mode == KILN_FLIGHT_MOMENTUM) {
+        if (p->size < sizeof *p) return KILN_ERR_INVALID_ARGUMENT;
+        momentum = {p->deceleration_mps2, p->turn_degrees_per_second};
+        if (!valid_momentum(momentum)) return KILN_ERR_INVALID_ARGUMENT;
+    }
     *out = KilnFlightState{sizeof *out, KILN_FLIGHT_GROUNDED, KILN_FLIGHT_UNAVAILABLE, 0, 0, 0, 0, 0, -1};
     if (!server_storage.load(std::memory_order_acquire)) return KILN_OK;
     out->result = KILN_FLIGHT_NO_AUTHORITY;
@@ -481,16 +498,19 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             return KILN_OK;
         }
         tuning = it->second.tuning;
+        momentum = it->second.momentum;
     }
     out->result = KILN_FLIGHT_UNSUPPORTED_BODY;
     uint32_t n = 0;
     if (!world->template_component(a->body.entity, flying_hash, &n) || n != 176 ||
-        !world->component(a->body.entity, dynamic_hash, nullptr)) return KILN_OK;
+        !world->component(a->body.entity, dynamic_hash, nullptr) ||
+        !world->component(a->body.entity, velocity_hash, nullptr)) return KILN_OK;
     out->result = KILN_FLIGHT_NOT_READY;
     uint64_t flags = 0;
     bool action = false;
     if (!read_actor(a->body.entity, &flags, &action) || !(flags & (kFlying | kGrounded))) return KILN_OK;
     Flight f{owner, *a, tuning, now_ns};
+    f.momentum = momentum;
     if (flags & kFlying) {
         f.reached_air = true;
         f.phase = FlightPhase::Airborne;

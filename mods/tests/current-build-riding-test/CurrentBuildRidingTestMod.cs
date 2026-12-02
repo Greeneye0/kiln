@@ -61,6 +61,8 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             {
                 var floor = await Ground(player);
                 await Check("production flight", () => ProductionFlight(floor));
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-momentum")))
+                    await Check("production momentum", () => ProductionMomentum(floor));
                 if (File.Exists(Path.Combine(Context.DataDirectory, "production-dragon")))
                     await Check("production dragon takeoff", () => ProductionDragonTakeoff(floor));
                 return;

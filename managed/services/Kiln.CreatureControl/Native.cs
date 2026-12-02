@@ -104,7 +104,7 @@ internal static unsafe class CreatureControlNative
     public struct FlightProfile
     {
         public uint Size, Mode;
-        public float Horizontal, Climb, Acceleration, Ceiling;
+        public float Horizontal, Climb, Acceleration, Ceiling, Deceleration, TurnRate;
     }
 
     [StructLayout(LayoutKind.Sequential)]

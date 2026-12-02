@@ -209,6 +209,14 @@ Availability is reported by `creature_control.flight`. A verified server world, 
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
 `drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136. Check the table size before using them.
 
+### Momentum
+
+Use `StartMomentumFlight(authority, profile, momentum)` to pick momentum for a new transition. Both controllers use
+the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
+toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
+specified deceleration in m/s². An active transition retains its chosen controller until the broker yields a new
+transition. A controlled landing uses its own slower approach in either flight mode.
+
 ### Controlled landing
 
 Use `LandFlight(authority, site)` from an airborne scripted flight. Choose the intended surface explicitly and

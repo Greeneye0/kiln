@@ -32,7 +32,7 @@
           "at": "native/services/creature_control/flight.cpp"
         }
       ],
-      "api": ["CreatureControl.StartFlight", "CreatureControl.DriveFlight", "CreatureControl.InspectFlight"],
+      "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight", "CreatureControl.DriveFlight", "CreatureControl.InspectFlight"],
       "evidence": [
         "native/services/creature_control/flight.cpp",
         "native/services/creature_control/tests/flight_test.cpp",

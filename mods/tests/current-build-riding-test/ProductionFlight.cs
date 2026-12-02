@@ -113,6 +113,72 @@ public sealed partial class CurrentBuildRidingTestMod
             _ = Spawn.Destroy(flyer);
         }
     }
+    private async Task<string> ProductionMomentum(WorldPosition floor)
+    {
+        async Task<(double Coast, Vector3 TurnVelocity)> Fly(bool momentum)
+        {
+            var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
+                floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
+                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
+            Require(!flyer.IsNone, "trajectory sample did not spawn");
+            ControlLeaseId lease = default;
+            try
+            {
+                await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight sample not ready");
+                var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+                Require(request.Ok, $"trajectory lease refused: {request.Reason}");
+                lease = request.Lease;
+                Require((await CreatureControl.WaitActive(lease, 5)).Ok, "trajectory sample never acquired");
+                var grant = CreatureControl.Inspect(lease)!;
+                var profile = new FlightProfile(6, 4, 20, 25);
+                var start = momentum
+                    ? CreatureControl.StartMomentumFlight(grant, profile, new FlightMomentum(2, 90))
+                    : CreatureControl.StartFlight(grant, profile);
+                Require(start.Result == FlightResult.Accepted, $"trajectory start refused: {start}");
+                await Until(() => CreatureControl.InspectFlight(grant) is { Result: FlightResult.Accepted, Phase: FlightPhase.Airborne, ClearanceMetres: not null },
+                    180, "trajectory sample never became steerable");
+                async Task Steps(Vector3 move, int count)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        if (move != Vector3.Zero)
+                            Require(CreatureControl.DriveFlight(grant, move, move) == FlightResult.Accepted, "trajectory input refused");
+                        await Context.Scheduler.NextTick();
+                    }
+                }
+
+                await Steps(Vector3.UnitX, 42);
+                var speed = CreatureControl.InspectFlight(grant).CommandedVelocity.X;
+                Require(speed is >= 5.8f and <= 6.01f, $"unexpected steady speed {speed:F2} m/s");
+                // Repeating Start with the other mode keeps this transition's original mode.
+                var retained = momentum ? CreatureControl.StartFlight(grant, profile)
+                    : CreatureControl.StartMomentumFlight(grant, profile, new FlightMomentum(2, 90));
+                Require(retained.Result == FlightResult.Accepted, $"active flight could not be inspected through start: {retained}");
+                var before = Transform(flyer).Position;
+                await Steps(Vector3.Zero, 20);
+                var coast = Transform(flyer).Position.X - before.X;
+                await Steps(Vector3.UnitX, 25);
+                await Steps(Vector3.UnitZ, 7);
+                var turn = CreatureControl.InspectFlight(grant).CommandedVelocity;
+                var measured = Read<Vector3>(flyer, "Velocity", Field<Vector3>("Velocity", "velocity"));
+                Require(Vector3.Distance(turn, measured) < 1.4f && measured.Length() <= 6.1f,
+                    $"physical steady limits did not hold: {turn}/{measured}");
+                return (coast, measured);
+            }
+            finally
+            {
+                if (lease != default) _ = CreatureControl.Release(lease);
+                _ = Spawn.Destroy(flyer);
+            }
+        }
+
+        var hover = await Fly(false);
+        var momentum = await Fly(true);
+        Require(momentum.Coast > hover.Coast + 0.6 && momentum.TurnVelocity.X > hover.TurnVelocity.X + 0.7f,
+            $"momentum and hover were not distinct: {hover} / {momentum}");
+        return $"same steps: hover braked over {hover.Coast:F2} m, momentum coasted {momentum.Coast:F2} m; measured turn velocity {hover.TurnVelocity} / {momentum.TurnVelocity} m/s";
+    }
+
     private async Task ProductionLanding(EntityId flyer, ControlLeaseSnapshot grant)
     {
         Require(Capabilities.Is("creature_control.flight.landing"), Capabilities.Why("creature_control.flight.landing"));

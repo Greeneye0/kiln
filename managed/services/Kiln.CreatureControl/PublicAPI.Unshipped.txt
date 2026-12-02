@@ -107,3 +107,18 @@ static Kiln.FlightState.operator ==(Kiln.FlightState left, Kiln.FlightState righ
 ~override Kiln.FlightState.ToString() -> string
 Kiln.FlightResult.LandingAborted = 6 -> Kiln.FlightResult
 static Kiln.CreatureControl.LandFlight(Kiln.ControlLeaseSnapshot! authority, Kiln.WorldPosition site) -> Kiln.FlightState
+Kiln.FlightMomentum
+Kiln.FlightMomentum.Deconstruct(out float DecelerationMetresPerSecondSquared, out float TurnDegreesPerSecond) -> void
+Kiln.FlightMomentum.DecelerationMetresPerSecondSquared.get -> float
+Kiln.FlightMomentum.DecelerationMetresPerSecondSquared.init -> void
+Kiln.FlightMomentum.Equals(Kiln.FlightMomentum other) -> bool
+Kiln.FlightMomentum.FlightMomentum() -> void
+Kiln.FlightMomentum.FlightMomentum(float DecelerationMetresPerSecondSquared, float TurnDegreesPerSecond) -> void
+Kiln.FlightMomentum.TurnDegreesPerSecond.get -> float
+Kiln.FlightMomentum.TurnDegreesPerSecond.init -> void
+override Kiln.FlightMomentum.GetHashCode() -> int
+static Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightProfile profile, Kiln.FlightMomentum momentum) -> Kiln.FlightState
+static Kiln.FlightMomentum.operator !=(Kiln.FlightMomentum left, Kiln.FlightMomentum right) -> bool
+static Kiln.FlightMomentum.operator ==(Kiln.FlightMomentum left, Kiln.FlightMomentum right) -> bool
+~override Kiln.FlightMomentum.Equals(object obj) -> bool
+~override Kiln.FlightMomentum.ToString() -> string

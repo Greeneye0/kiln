@@ -5,11 +5,21 @@
 
 #include "flight_math.h"
 #include "flight_landing.h"
+#include "flight_momentum.h"
 
 int main() {
     using namespace kcc;
     FlightVector input;
     const FlightVector still{};
+    const MomentumTuning coast{2, 90};
+    const FlightTuning limits{6, 4, 20, 14};
+    assert(valid_momentum(coast));
+    assert(!valid_momentum({0, 90}));
+    assert(std::abs(momentum_velocity({6, 0, 0}, {}, limits, coast, 1, 8).x - 4) < 0.001f);
+    assert(momentum_velocity({6, 0, 0}, {0, 0, 1}, limits, coast, 0.25f, 8).z < 2.4f);
+    assert(momentum_velocity({0, 4, 0}, {0, 1, 0}, limits, coast, 0.25f, 14).y == 0);
+    assert(momentum_velocity({6, 0, 0}, {1, 0, 0}, limits, coast, 0.25f, -1).x == 0);
+
     assert(land_approach(0, 8, 0, still, 0.65f, 4).move.y == -0.75f);
     assert(!land_approach(0, 8, 0, still, 0.65f, 4).stop);
     assert(land_approach(1, 3, 0, still, 0.65f, 4).move.y == 0);

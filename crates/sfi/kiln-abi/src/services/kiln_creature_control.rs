@@ -58,6 +58,7 @@ pub const KILN_FLIGHT_HOVER: i32 = 0;
 pub const KILN_FLIGHT_LANDING: i32 = 3;
 pub const KILN_FLIGHT_LANDING_ABORTED: i32 = 6;
 pub const KILN_FLIGHT_LOST_AUTHORITY: i32 = 5;
+pub const KILN_FLIGHT_MOMENTUM: i32 = 1;
 pub const KILN_FLIGHT_NOT_READY: i32 = 4;
 pub const KILN_FLIGHT_NOT_STARTED: i32 = 5;
 pub const KILN_FLIGHT_NO_AUTHORITY: i32 = 2;
@@ -156,6 +157,8 @@ pub struct KilnFlightProfile {
     pub climb_mps: f32,
     pub acceleration_mps2: f32,
     pub ceiling_metres: f32,
+    pub deceleration_mps2: f32,
+    pub turn_degrees_per_second: f32,
 }
 
 #[repr(C)]
