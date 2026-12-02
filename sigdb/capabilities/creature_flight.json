@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "area": "creature_flight",
+  "capabilities": {
+    "creature_flight.velocity_stores": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "core",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/creature-flight.json:1",
+        "tools/sigport/tests/test_creature_flight.py:30",
+        "docs/re/current-build-riding.md:1"
+      ],
+      "confidence": "checked",
+      "note": "Reports resolution of two static mapping sites. Gameplay writes and runtime flight control require their own capability."
+    }
+  }
+}

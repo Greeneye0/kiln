@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Stock creature flying velocity stores in the shared locomotion_execution path. The first hook is reached on nonzero input, the second on neutral input. Mapping both stores alone enables no timestep writes. Evidence: docs/re/mounts.md and docs/re/current-build-riding.md.",
+  "symbols": {
+    "creature-flight/FlyingStep": {
+      "comment": "The locomotion_execution helper for the Flying template and DynamicFlying runtime state. The signature captures both iterator members; their availability does not qualify a direct call.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 56 41 57 48 8D 68 A1 48 81 EC 00 01 00 00 48 83 79 {creature-flight/iterator.template:d8} 00 48 8B F1 4C 8B 39 0F 84 ?? ?? ?? ?? 4C 89 70 C8 4C 8D B1 {creature-flight/iterator.dynamic:d32}"
+        }
+      ]
+    },
+    "creature-flight/ActiveVelocityStore": {
+      "comment": "After the native acceleration calculation and write-record activation, before movsd [rax],xmm6; mov [rax+8],ebx. RAX is the marked Velocity record payload, XMM6 low 64 bits are X/Y, and EBX is Z. RSI holds the iterator; its first qword is the live ProgramContext.",
+      "find": [
+        {
+          "scope": { "symbol": "creature-flight/FlyingStep", "size": 3156 },
+          "pattern": "E8 ?? ?? ?? ?? 48 8D 8E {creature-flight/iterator.velocity:d32} F2 0F 10 30 8B 58 08 E8 {creature-flight/WriteVelocityRecord:rel32} F2 0F 11 30 89 58 08 EB",
+          "offset": 24
+        }
+      ]
+    },
+    "creature-flight/NeutralVelocityStore": {
+      "comment": "Neutral input selects this store after the same write-record activation and jumps over the active input store. The register contract matches ActiveVelocityStore.",
+      "find": [
+        {
+          "scope": { "symbol": "creature-flight/FlyingStep", "size": 3156 },
+          "pattern": "F2 0F 10 35 ?? ?? ?? ?? 48 8D 8E {creature-flight/iterator.velocity:d32} 8B 1D ?? ?? ?? ?? E8 {creature-flight/WriteVelocityRecord:rel32} F2 0F 11 30 89 58 08 E9",
+          "offset": 26
+        }
+      ]
+    }
+  },
+  "constants": {
+    "creature-flight/iterator.template": { "min_votes": 1 },
+    "creature-flight/iterator.dynamic": { "min_votes": 1 },
+    "creature-flight/iterator.velocity": { "min_votes": 2 }
+  },
+  "features": {
+    "creature_flight.velocity_stores": {
+      "symbols": [
+        "creature-flight/FlyingStep",
+        "creature-flight/ActiveVelocityStore",
+        "creature-flight/NeutralVelocityStore",
+        "creature-flight/WriteVelocityRecord"
+      ],
+      "constants": [
+        "creature-flight/iterator.template",
+        "creature-flight/iterator.dynamic",
+        "creature-flight/iterator.velocity"
+      ]
+    }
+  }
+}

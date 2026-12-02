@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "programs": {
+    "qual_riding_ops": {
+      "flags": ["system", "hostOnly"],
+      "eventsOut": ["StartFlyingEvent"]
+    }
+  }
+}

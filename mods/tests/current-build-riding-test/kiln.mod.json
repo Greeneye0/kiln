@@ -1,0 +1,10 @@
+{
+  "id": "current-build-riding-test",
+  "name": "Current-build riding qualification lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "CurrentBuildRidingTest.dll",
+  "side": "server",
+  "advanced": true,
+  "description": "Runs on a disposable lab with bot login enabled. Reports synthetic input, stock ground movement, attachment and mortal fall results independently."
+}

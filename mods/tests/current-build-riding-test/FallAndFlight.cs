@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+using Kiln;
+
+namespace CurrentBuildRidingTest;
+
+public sealed partial class CurrentBuildRidingTestMod
+{
+    private async Task<string> CarriedFall(EntityId player, WorldPosition floor)
+    {
+        Require(!_mount.IsNone && CreatureControl.Inspect(_lease) is { CanDrive: true }, "stock parent is unavailable");
+        Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
+        const string fall = "DynamicFallDamage";
+        var falling = Field<byte>(fall, "wasFalling");
+        var apex = Field<byte>(fall, "resetFallAltitudeOnApex");
+        var altitude = Field<float>(fall, "fallStartAltitude");
+        var distance = Field<float>(fall, "detectedFallDistance");
+        var velocity = Field<Vector3>("Velocity", "velocity");
+        var initial = Combat.GetHealth(player) ?? throw new InvalidOperationException("mortal sample has no HP");
+        var data = new byte[Type(Root).Size];
+        Set(data, Root, "attachedToEntityId", _mount.Value);
+        Set(data, Root, "offset.localOffset", new Vector3(0, 1.6f, 0));
+        Set(data, Root, "offset.orientationOffset", Quaternion.Identity);
+        var parent = floor;
+        var high = await Teleport.To(_mount, parent with { Y = parent.Y + 25.5 }, new TeleportOptions { FindGround = false });
+        Require(high.Ok, $"stock parent height setup refused: {high.Reason}");
+        int canceled = 0;
+        using var protection = Events.On<EntityFallEvent>(e =>
+        {
+            if (e.Entity == _mount) { e.Cancel(); return; } // Keep the disposable stock parent alive in the drop fixture.
+            if (e.Entity != player) return;
+            e.Cancel();
+            canceled++;
+            Log.Info($"{Test}: rider fall backstop: {e.Distance:F2} m, before {e.HealthBefore} HP");
+        });
+        using var damage = Events.On<EntityDamagedEvent>(e =>
+        {
+            if (e.Target == player) Log.Info($"{Test}: rider incoming hit: source {e.Source} attacker {e.Attacker}");
+        });
+        double first = 0, minimum = double.PositiveInfinity;
+        var maxVelocity = 0f;
+        Task<TeleportResult>? descent = null;
+        try
+        {
+            _pending.Enqueue(ctx => ctx.QueueAdd(player, Root, data));
+            await Until(() => World.Has(player, Root), 30, "mortal root relation did not materialize");
+            first = Transform(player).Position.Y;
+            for (var i = 0; i < 100; ++i)
+            {
+                Require(LabBots.Info(_driver) is { InGame: true } bot && bot.Entity == player && World.Has(player, Root),
+                    "mortal rider identity or relation changed");
+                var y = Transform(player).Position.Y;
+                minimum = Math.Min(y, minimum);
+                maxVelocity = Math.Max(maxVelocity, Read<Vector3>(player, "Velocity", velocity).Length());
+                Write(player, fall, falling, (byte)0);
+                Write(player, fall, apex, (byte)0);
+                Write(player, fall, altitude, (float)y);
+                Write(player, fall, distance, 0f);
+                Write(player, "Velocity", velocity, Vector3.Zero);
+                var hp = Combat.GetHealth(player)?.Current;
+                Require(hp >= initial.Current, $"guarded carried fall reduced HP {initial.Current} -> {hp}, drop {first - minimum:F2} m, backstop events {canceled}");
+                // Move the parent through the same open column while independently maintaining the rider each step.
+                if (i is >= 10 and <= 60 && i % 10 == 0)
+                {
+                    if (descent is not null) Require(descent.IsCompletedSuccessfully && descent.Result.Ok, "previous descent waypoint was not reached");
+                    var waypoint = parent with { Y = parent.Y + 25.5 * (1 - i / 60.0) };
+                    descent = Teleport.To(_mount, waypoint, new TeleportOptions { FindGround = false });
+                }
+                await Context.Scheduler.NextTick();
+            }
+            Require(descent is { IsCompletedSuccessfully: true } && descent.Result.Ok, "final descent waypoint was not reached");
+            Require(first - minimum > 20, $"carried drop only moved {first - minimum:F2} m");
+        }
+        finally
+        {
+            _pending.Enqueue(ctx => ctx.QueueRemove(player, Root));
+            await Until(() => !World.Has(player, Root), 30, "mortal root relation did not detach");
+            var moved = await Teleport.To(player, floor, new TeleportOptions { FindGround = true });
+            Require(moved.Ok, $"fixture teardown could not return rider to floor: {moved.Reason}");
+            Write(player, "Velocity", velocity, Vector3.Zero);
+        }
+        return $"carried {first - minimum:F2} m, {initial.Current} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
+    }
+
+    private sealed record FlightOverride(uint Entity, Vector3 Velocity);
+
+    private FlightOverride? _flightOverride;
+    private int _activeHits, _neutralHits;
+
+    private unsafe void FlyingStore(ref Registers registers, nuint currentEntityId, bool active)
+    {
+        var drive = Volatile.Read(ref _flightOverride);
+        if (drive is null || registers.Rsi == 0 || registers.Rax == 0) return;
+        var context = *(nuint*)registers.Rsi;
+        if (context == 0) return;
+        uint current = 0;
+        ((delegate* unmanaged[Cdecl]<nuint, uint*, nuint>)currentEntityId)(context, &current);
+        if (current != drive.Entity) return;
+        var lanes = registers.Xmm(6);
+        BitConverter.TryWriteBytes(lanes[..4], drive.Velocity.X);
+        BitConverter.TryWriteBytes(lanes[4..8], drive.Velocity.Y);
+        registers.Rbx = BitConverter.SingleToUInt32Bits(drive.Velocity.Z);
+        if (active) Interlocked.Increment(ref _activeHits);
+        else Interlocked.Increment(ref _neutralHits);
+    }
+
+    private async Task<string> Flight(WorldPosition floor)
+    {
+        const string stores = "creature_flight.velocity_stores";
+        Require(Capabilities.Is(stores), Capabilities.Why(stores));
+        var current = Symbols.Get("world/CurrentEntityId");
+        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", floor with { X = floor.X - 5, Y = floor.Y + 10 },
+            0, new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
+        Require(!flyer.IsNone, "stock Whitewing Vulture did not spawn");
+        ControlLeaseId lease = default;
+        try
+        {
+            await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 100, "stock flyer has no flying body");
+            var request = CreatureControl.Acquire(new EntityRef(flyer, 0), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            Require(request.Ok, $"flyer broker refused: {request.Reason}");
+            lease = request.Lease;
+            var granted = await CreatureControl.WaitActive(lease, 5);
+            Require(granted.Ok, $"flyer broker never granted authority: {granted.Reason}");
+            var actorState = Field<ulong>("Actor", "currentState");
+            var flying = 1UL << Enum("keen::actor::StateFlag", "Flying");
+            if ((Read<ulong>(flyer, "Actor", actorState) & flying) == 0)
+            {
+                const string start = "StartFlyingEvent";
+                var data = new byte[Type(start).Size];
+                Set(data, start, "targetId", flyer.Value);
+                _pending.Enqueue(ctx => ctx.EmitEvent(start, data));
+                await Until(() => (Read<ulong>(flyer, "Actor", actorState) & flying) != 0, 300, "stock flyer never entered native Flying state");
+            }
+
+            using var active = Hooks.Mid("creature-flight/ActiveVelocityStore", (ref Registers r) => FlyingStore(ref r, current, true));
+            using var neutral = Hooks.Mid("creature-flight/NeutralVelocityStore", (ref Registers r) => FlyingStore(ref r, current, false));
+            var inputField = Field<Vector3>("ActorInput", "desiredWorldMoveInput");
+            var gaitField = Field<byte>("ActorInput", "locomotionSpeed");
+            var speed = (byte)Enum("LocomotionSpeedSelector", "Run");
+            var zero = (byte)Enum("LocomotionSpeedSelector", "Zero");
+            async Task<Vector3> Leg(Vector3 command, Vector3? @override, int steps)
+            {
+                var origin = Transform(flyer).Position;
+                for (var i = 0; i < steps; ++i)
+                {
+                    Require(CreatureControl.Inspect(lease) is { CanDrive: true }, "flyer drive authority lost");
+                    Write(flyer, "ActorInput", inputField, command);
+                    Write(flyer, "ActorInput", gaitField, command == Vector3.Zero ? zero : speed);
+                    Volatile.Write(ref _flightOverride, @override is { } v ? new FlightOverride(flyer.Value, v) : null);
+                    await Context.Scheduler.NextTick();
+                }
+                var p = Transform(flyer).Position;
+                return new Vector3((float)(p.X - origin.X), (float)(p.Y - origin.Y), (float)(p.Z - origin.Z));
+            }
+
+            await Leg(Vector3.Zero, null, 15);
+            var rise = await Leg(Vector3.Zero, Vector3.UnitY * 6, 30);
+            var neutralHits = Volatile.Read(ref _neutralHits);
+            var zeroActive = Volatile.Read(ref _activeHits);
+            Require(rise.Y > 2 && neutralHits >= 20 && zeroActive == 0,
+                $"neutral leg displaced {rise}, neutral/active hits {neutralHits}/{zeroActive}");
+            var move = await Leg(Vector3.UnitX, Vector3.UnitZ * 8, 30);
+            var activeHits = Volatile.Read(ref _activeHits);
+            Require(move.Z > 2 && activeHits >= 20, $"active leg displaced {move}, active hits {activeHits}");
+            var release = await Leg(Vector3.Zero, null, 20);
+            Require(Math.Abs(release.Z) < 1, $"released flyer kept override speed: delta {release}");
+            return $"Whitewing Vulture, neutral {neutralHits} hits and {rise.Y:F3} m rise, active {activeHits} hits and {move.Z:F3} m along override, released delta {release}";
+        }
+        finally
+        {
+            Volatile.Write(ref _flightOverride, null);
+            if (lease != default) _ = CreatureControl.Release(lease);
+            _ = Spawn.Destroy(flyer);
+        }
+    }
+}
