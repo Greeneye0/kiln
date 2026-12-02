@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <utility>
 
 #include "registry.h"
 
@@ -183,6 +184,7 @@ uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t base
     by_entity_[entity] = slot;
     {
         std::lock_guard lock(bodies_pub_[slot].mu);
+        bodies_pub_[slot].ground_written = false;
         bodies_pub_[slot].latch.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].causes.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].entity.store(entity, std::memory_order_relaxed);
@@ -471,11 +473,20 @@ bool Broker::with_ground_authority(KilnOwner owner, KilnHandle handle, const Kil
         s.transition_sequence != seq || s.body.world_epoch != key.world_epoch ||
         s.body.body_generation != key.body_generation || s.body.entity != key.entity || p.body >= bodies_pub_.size() ||
         s.effective_role == KILN_CONTROL_ROLE_PET_COMBAT || s.effective_role == KILN_CONTROL_ROLE_ENGINE_GUARD) return false;
-    const auto& bp = bodies_pub_[p.body];
+    auto& bp = bodies_pub_[p.body];
     std::scoped_lock revoke_lock(owner_mu_, bp.mu);
     if (retired_owners_.contains(owner) || key.world_epoch != epoch() || bp.latch.load(std::memory_order_acquire) ||
         bp.generation.load(std::memory_order_acquire) != p.generation) return false;
-    return !write || write(data);
+    if (!write) return true;
+    if (!write(data)) return false;
+    bp.ground_written = true;
+    return true;
+}
+
+bool Broker::take_ground_written(uint32_t b) {
+    auto& body = bodies_pub_[b];
+    std::lock_guard lock(body.mu);
+    return std::exchange(body.ground_written, false);
 }
 
 void Broker::expire_terminal() {

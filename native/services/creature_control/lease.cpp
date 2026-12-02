@@ -349,8 +349,8 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
         }
         const bool remove_behavior = vehicle && r.enemy_ai;
         if (!r.steering && !remove_behavior) {  // nothing to remove: a body without them, or the broker removed them already
-            // Clear any previous driver's input. A command from the new winner runs after this program.
-            ops->push_back(Op{e, OpKind::ZeroInput, {}});
+            // Clear a previous ground feed before a new winner's ground program runs.
+            if (take_ground_written(b) || body.mover_owner) ops->push_back(Op{e, OpKind::ZeroInput, {}});
             grant(b, want);
             return;
         }
@@ -392,7 +392,8 @@ Broker::Back Broker::steering_back(uint32_t b, const BodyRead& r, std::vector<Op
     const bool out = body.have_base && body.base_steering && !r.steering;
     if (body.phase != Phase::Zeroing && body.phase != Phase::Restoring) {
         body.phase = Phase::Zeroing;
-        body.zero_left = out ? kZeroSteps : 0;
+        const bool ground_written = take_ground_written(b);
+        body.zero_left = out || ground_written ? kZeroSteps : 0;
     }
     if (body.phase == Phase::Zeroing) {
         if (body.zero_left > 0) {

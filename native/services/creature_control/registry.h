@@ -96,6 +96,7 @@ struct BodyPublished {
     std::atomic<uint64_t> generation{0};  // 0: free
     std::atomic<uint32_t> entity{0};
     std::atomic<uint32_t> latch{0};       // the quarantine cause that holds the body, 0 = none
+    bool ground_written = false;       // protected by mu; ground input may need clearing on handoff
     std::atomic<uint32_t> causes{0};      // every cause reported (bit n = cause n)
 };
 
@@ -271,6 +272,7 @@ private:
     void latch_locked(uint32_t b, uint32_t cause);
     bool check_counter();
     void grant(uint32_t b, uint32_t slot);
+    bool take_ground_written(uint32_t b);
     void lose_body(uint32_t b, uint32_t result, const std::string& why);
     void settle_releasing(uint32_t b);
     std::vector<uint8_t> restore_bytes(const Body& b) const;
@@ -285,7 +287,7 @@ private:
     uint64_t pre_count_ = 0;
 
     std::array<Body, KILN_CONTROL_MAX_BODIES> bodies_{};
-    std::array<BodyPublished, KILN_CONTROL_MAX_BODIES> bodies_pub_{};
+    mutable std::array<BodyPublished, KILN_CONTROL_MAX_BODIES> bodies_pub_{};
     std::unordered_map<KilnEntity, uint32_t> by_entity_;
     uint64_t generation_ = 0;  // last body generation issued (process-wide: never reused)
     uint32_t tomb_reserved_ = 0;
