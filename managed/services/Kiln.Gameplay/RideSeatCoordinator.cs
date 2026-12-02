@@ -11,6 +11,11 @@ internal interface IRideAttachment
     AttachmentReason End(bool forced);
 }
 
+internal interface IRideActionHold : IDisposable
+{
+    bool IsInstalled { get; }
+}
+
 internal interface IRideBinding
 {
     RideCandidate Candidate { get; }
@@ -18,7 +23,7 @@ internal interface IRideBinding
     RideReason Validate(bool checkRange);
     IDisposable? Lease();
     RideAuthority Authority { get; }
-    IDisposable? HoldActions();
+    IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
     RideReason Drive();
     bool OwnerAlive { get; }
@@ -129,7 +134,7 @@ internal sealed class RideSeatCoordinator
             return;
         }
         var authority = entry.Binding.Authority;
-        if (authority == RideAuthority.Lost || (!boarding && authority != RideAuthority.Ready))
+        if (authority == RideAuthority.Lost || (entry.Hold != null && authority != RideAuthority.Ready))
         {
             Close(entry, RideReason.AuthorityLost);
             return;
@@ -143,7 +148,7 @@ internal sealed class RideSeatCoordinator
                 return;
             }
             if (authority != RideAuthority.Ready) return;
-            if (entry.Attachment == null)
+            if (entry.Hold == null)
             {
                 entry.Hold = entry.Binding.HoldActions();
                 if (entry.Hold == null)
@@ -151,6 +156,17 @@ internal sealed class RideSeatCoordinator
                     Close(entry, RideReason.ActionsUnavailable);
                     return;
                 }
+            }
+        }
+        if (entry.Hold is not { IsInstalled: true })
+        {
+            if (!boarding || entry.Attachment != null) Close(entry, RideReason.ActionsUnavailable);
+            return;
+        }
+        if (boarding)
+        {
+            if (entry.Attachment == null)
+            {
                 // The testable reservation still belongs to this exact entry if a native callback runs other mods.
                 entry.AcquiringAttachment = true;
                 try { entry.Attachment = entry.Binding.Attach(out current); }
@@ -173,11 +189,9 @@ internal sealed class RideSeatCoordinator
                 default: Close(entry, RideReason.AttachmentRefused); return;
             }
             current = entry.Binding.Validate(checkRange: true);
-            if (current != RideReason.None || entry.Binding.Authority != RideAuthority.Ready)
-            {
-                Close(entry, current != RideReason.None ? current : RideReason.AuthorityLost);
-                return;
-            }
+            if (current == RideReason.None && entry.Binding.Authority != RideAuthority.Ready) current = RideReason.AuthorityLost;
+            if (current == RideReason.None && !entry.Hold.IsInstalled) current = RideReason.ActionsUnavailable;
+            if (current != RideReason.None) { Close(entry, current); return; }
         }
         else if (entry.Attachment?.Status != AttachmentStatus.Active)
         {
@@ -244,7 +258,8 @@ internal sealed class RideSeatCoordinator
     {
         internal readonly RideSessionId Id = id;
         internal readonly IRideBinding Binding = binding;
-        internal IDisposable? Hold, Lease;
+        internal IDisposable? Lease;
+        internal IRideActionHold? Hold;
         internal IRideAttachment? Attachment;
         internal bool AcquiringAttachment, ForceDetach;
         internal double BoardingTime;

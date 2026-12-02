@@ -192,11 +192,11 @@ public static class RideSeats
             _ => RideAuthority.Lost,
         };
 
-        public IDisposable? HoldActions()
+        public IRideActionHold? HoldActions()
         {
             if (Players.Find(rider.Id) is not { InGame: true } player ||
                 (player.GetActionHoldAvailability(RequiredActions).Available & RequiredActions) != RequiredActions) return null;
-            return AsOwner(() => player.HoldActions(RequiredActions));
+            return new ActionBinding(AsOwner(() => player.HoldActions(RequiredActions)));
         }
 
         public IRideAttachment? Attach(out RideReason reason)
@@ -255,6 +255,12 @@ public static class RideSeats
             public AttachmentStatus Status => ride.AsOwner(() => handle.Current).Status;
 
             public AttachmentReason End(bool forced) => ride.AsOwner(() => forced ? handle.ForceEnd() : handle.End()).Reason;
+        }
+
+        private sealed class ActionBinding(PlayerActionHold hold) : IRideActionHold
+        {
+            public bool IsInstalled => hold.IsInstalled;
+            public void Dispose() => hold.Dispose();
         }
     }
 }

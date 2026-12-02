@@ -11,7 +11,9 @@ connection, body generation, range and current peer eligibility again before att
 peer's Kiln handshake must show the owning mod and version. A hosted player uses its locally loaded mod. The
 dedicated bot fixture uses its synthetic producer and exact lab connection.
 
-The player action hold covers movement and glider deployment. Native attachment acquires the core's mortal
+The player action hold covers movement and glider deployment. Boarding awaits confirmed installation of the hold
+for the exact rider. An unconfirmed hold and lease are released if boarding times out or the rider disconnects.
+Losing a confirmed hold during attachment or driving forces exit. Native attachment acquires the core's mortal
 protection and recovery before it installs carry. A failed or vetoed board unwinds the acquired resources. A
 build with no qualified terminal recovery destination refuses mortal attachment. `Active` begins only after the
 attachment is verified and ground drive accepts the first command. Stale input commands stop the body. The broker

@@ -13,6 +13,12 @@ public sealed class RideSeatTests
         public void Dispose() => released();
     }
 
+    private sealed class HoldBinding(Binding binding) : IRideActionHold
+    {
+        public bool IsInstalled => binding.ActionsInstalled;
+        public void Dispose() => binding.Trace.Add("hold");
+    }
+
     private sealed class FixtureAttachment(List<string> trace) : IRideAttachment
     {
         public AttachmentStatus Status { get; set; } = AttachmentStatus.Pending;
@@ -33,6 +39,7 @@ public sealed class RideSeatTests
         public RideAuthority Authority { get; set; } = RideAuthority.Ready;
         public bool LoanLease { get; set; } = true;
         public bool CanHold { get; set; } = true;
+        public bool ActionsInstalled { get; set; } = true;
         public bool OwnerAlive { get; set; } = true;
         public RideReason AttachmentFailure { get; set; }
         public FixtureAttachment? Attachment { get; set; }
@@ -43,7 +50,7 @@ public sealed class RideSeatTests
         public bool SameRider(IRideBinding other) => other.Candidate.Rider == Candidate.Rider;
         public RideReason Validate(bool checkRange) => Reason;
         public IDisposable? Lease() => LoanLease ? new Tracked(() => Trace.Add("lease")) : null;
-        public IDisposable? HoldActions() => CanHold ? new Tracked(() => Trace.Add("hold")) : null;
+        public IRideActionHold? HoldActions() => CanHold ? new HoldBinding(this) : null;
         public IRideAttachment? Attach(out RideReason reason)
         {
             DuringAttach?.Invoke();
@@ -55,6 +62,49 @@ public sealed class RideSeatTests
             Drives++;
             return DriveFailure;
         }
+    }
+
+    [Fact]
+    public void BoardWaitsForConfirmedActionsAndForcesExitIfConfirmationIsLost()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding { ActionsInstalled = false };
+        var pending = seats.Board(binding);
+        Step(seats);
+        Assert.Equal(RideStatus.Boarding, seats.Inspect(pending.Id, 5).Status);
+        Assert.Null(binding.Attachment);
+        Assert.Equal(0, binding.Drives);
+
+        binding.ActionsInstalled = true;
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.Equal(RideStatus.Active, seats.Inspect(pending.Id, 5).Status);
+        binding.ActionsInstalled = false;
+        Step(seats);
+        Assert.Equal(1, binding.Drives);
+        Assert.Equal(RideReason.ActionsUnavailable, seats.Inspect(pending.Id, 5).Reason);
+        Assert.Equal(["lease", "force"], binding.Trace);
+        binding.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.Equal(["lease", "force", "hold"], binding.Trace);
+    }
+
+    [Theory]
+    [InlineData(RideReason.TimedOut)]
+    [InlineData(RideReason.Disconnected)]
+    public void UnconfirmedActionsReleaseTheHoldAndLeaseWithoutAttaching(RideReason failure)
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding { ActionsInstalled = false };
+        var pending = seats.Board(binding);
+        Step(seats);
+        if (failure == RideReason.Disconnected) binding.Reason = failure;
+        Step(seats, 2.1);
+        Assert.True(seats.Idle);
+        Assert.Null(binding.Attachment);
+        Assert.Equal(failure, seats.Inspect(pending.Id, 5).Reason);
+        Assert.Equal(["lease", "hold"], binding.Trace);
     }
 
     [Fact]
