@@ -9,7 +9,7 @@ namespace CreatureControlTest;
 public sealed partial class CreatureControlTestMod
 {
     private static readonly string[] ProfileBodies = [Ground[0], "Enemy_Wildbeast_Boar"];
-    private const int ProfileSteps = 70;
+    private const uint ProfileClocks = 120;
 
     private async Task GroundProfiles(WorldPosition at)
     {
@@ -19,9 +19,11 @@ public sealed partial class CreatureControlTestMod
         var modRoot = Path.GetDirectoryName(Context.Info.Directory)!;
         var lower = Path.Combine(modRoot, "movement-profile-lower", "content", "ground.json");
         var upper = Path.Combine(modRoot, "movement-profile-upper", "content", "ground.json");
-        if (!Check(!File.Exists(lower) && !File.Exists(upper), "profile starts without either test layer")) return;
+        if (!Check(File.Exists(lower) && File.Exists(upper), "both no-op registry sections installed at startup")) return;
 
         ulong ready = 0;
+        uint clock = 0;
+        Context.Tick.Pre += (in TickInfo tick) => clock = tick.Clock;
         Content.OnReady(e => ready = e.Generation);
         for (var wait = 0; ready == 0 && wait < 180; wait++) await Steps(1);
         if (!Check(ready != 0, "profile registry started")) return;
@@ -41,8 +43,8 @@ public sealed partial class CreatureControlTestMod
             {
                 parked = body;
                 parkedLease = lease;
-                var elsewhere = await Teleport.To(body, at with { Z = at.Z + 20 });
-                if (!Check(elsewhere.Ok, "profile moved the original body clear of the test path")) return;
+                var elsewhere = await Teleport.To(body, at with { Z = at.Z + 6 });
+                if (!Check(elsewhere.Ok, $"profile moved the original body clear of the test path ({elsewhere.Reason})")) return;
             }
             else await Retire(body, lease);
         }
@@ -70,7 +72,7 @@ public sealed partial class CreatureControlTestMod
                 "profile conflict report identifies the lower writer");
 
             var near = await Teleport.To(parked, at);
-            if (Check(near.Ok, "profile returned the original body to the start after reload"))
+            if (Check(near.Ok, $"profile returned the original body to the start after reload ({near.Reason})"))
             {
                 await Steps(35);
                 var postEdit = await Measure("kept stock spawn", parked, parkedLease!);
@@ -87,12 +89,10 @@ public sealed partial class CreatureControlTestMod
             Check(report.Contains(ids[0], StringComparison.Ordinal) && report.Contains("speed.run", StringComparison.Ordinal),
                 "profile invalid report names the specific creature and gait field");
 
-            File.Delete(upper);
-            await Reload();
-            CheckRates("upper removed", slow);
-            File.Delete(lower);
-            await Reload();
-            CheckRates("both removed", stock);
+            await Unload("movement-profile-upper");
+            CheckRates("upper unloaded", slow);
+            await Unload("movement-profile-lower");
+            CheckRates("both unloaded", stock);
             var restored = await Fresh("restored");
             for (var i = 0; i < restored.Length; i++)
                 Check(Math.Abs(restored[i] - original[i]) < Math.Max(0.6, original[i] * 0.22),
@@ -110,6 +110,15 @@ public sealed partial class CreatureControlTestMod
             Content.ReloadPacks();
             for (var wait = 0; ready == previous && wait < 180; wait++) await Steps(1);
             if (ready == previous) throw new TimeoutException("movement profile pack reload did not complete");
+        }
+
+        async Task Unload(string mod)
+        {
+            var previous = ready;
+            var result = await Mods.UnloadAsync(mod);
+            if (!result.Ok) throw new InvalidOperationException($"movement profile owner {mod} did not unload: {result.Message}");
+            for (var wait = 0; ready == previous && wait < 180; wait++) await Steps(1);
+            if (ready == previous) throw new TimeoutException($"unloading {mod} did not recompose the registry");
         }
 
         void WritePack(string path, double[] rates)
@@ -142,11 +151,13 @@ public sealed partial class CreatureControlTestMod
         {
             var body = await Creature([ProfileBodies[index]], at);
             if (body.IsNone || !Has(body, Flag_Grounded)) throw new InvalidOperationException("profile fixture did not ground");
+            Combat.SetInvulnerable(body);
             var request = Acquire(body, ControlRole.PetFollow);
             if (!request.Ok || !(await CreatureControl.WaitActive(request.Lease, 5)).Ok ||
                 CreatureControl.Inspect(request.Lease) is not { } lease)
                 throw new InvalidOperationException("profile fixture did not gain its drive lease");
-            await Steps(15);
+            if (!(await Teleport.To(body, at)).Ok) throw new InvalidOperationException("profile body did not reach the test start");
+            await Steps(35);
             return (body, lease);
         }
 
@@ -154,16 +165,20 @@ public sealed partial class CreatureControlTestMod
         {
             var command = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
             var start = Pos(body);
-            for (var step = 0; step < ProfileSteps; step++)
+            var began = clock;
+            var step = 0;
+            for (; clock - began < ProfileClocks && step < 120; step++)
             {
                 var result = CreatureControl.DriveGround(lease, command);
                 if (result != GroundDriveResult.Queued)
                     throw new InvalidOperationException($"profile ground command {step} refused: {result}");
                 await Steps(1);
             }
-            var delta = Pos(body).X - start.X;
+            var elapsed = clock - began;
+            if (elapsed < ProfileClocks) throw new TimeoutException("profile movement clock did not advance");
+            var delta = (Pos(body).X - start.X) * ProfileClocks / elapsed;
             Check(double.IsFinite(delta) && delta > 0.2,
-                $"profile {phase}, {body}: {delta:F2} m east in {ProfileSteps} steps");
+                $"profile {phase}, {body}: {delta:F2} m east per two simulation seconds ({step} steps, {elapsed} clocks)");
             await Steps(20);
             return delta;
         }
@@ -171,7 +186,7 @@ public sealed partial class CreatureControlTestMod
         async Task Retire(EntityId body, ControlLeaseSnapshot lease)
         {
             _ = await CreatureControl.Release(lease.Lease);
-            Spawn.Destroy(body);
+            if (!Spawn.Destroy(body)) throw new InvalidOperationException("profile body retirement was refused");
             _leases.Remove(lease.Lease);
             _spawned.Remove(body);
             await Steps(3);

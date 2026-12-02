@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      {"registry": "creatures", "select": {"id": "game:enemy_scavenger_coldheights_snowsabertooth_tamed"}, "field": "speed.run", "op": {"mul": 1}},
+      {"registry": "creatures", "select": {"id": "game:enemy_wildbeast_boar"}, "field": "speed.run", "op": {"mul": 1}}
+    ]
+  }
+}
