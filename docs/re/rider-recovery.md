@@ -44,3 +44,22 @@ intersecting the spawn body volume, the same native routine moved its feet to th
 ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
 application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
 available for an independently qualified destination.
+
+## Checked landing routes
+
+The internal landing service looks for nearby voxel support at the rider's feet and at four bounded lateral
+offsets. The alternate resolves a caller-supplied, generation-checked stock spawn pad. It reads the rider's
+live movement collider template and transform scale for both routes. A candidate requires support under the
+center and corners, plus full voxel and entity-collider clearance for its body volume. Five positions use at
+most 30 voxel rays and five whole-volume calls under the shared query budgets.
+
+For a move, the same private service requires the exact retained fall lease, the rider's official realm
+proof, and a geometry continuity provider. It runs support and full clearance again on the native consumption
+step. The worker checks the exact continuity proof immediately before stock applies the transform. A later
+standing confirmation checks the stock grounded, movement-ready and walkable-contact flags and the current
+destination envelope. An asynchronous refusal can advance recovery to the other route within the original
+deadline.
+
+Current native clearance, realm proof and fall protection are independent prerequisites. This build needs
+a qualified continuity provider for actual moves and a qualified terminal path for mortal boarding. The
+native emergency command's obstructed landing does not supply that terminal path.

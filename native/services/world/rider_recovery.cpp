@@ -62,9 +62,9 @@ struct Frame {
         const auto rider = of(key);
         return destinations->can_place(&rider, route, clock);
     }
-    bool place(const Key& key, Destination route, uint32_t clock) const {
+    bool place(const Key& key, Destination route, uint32_t clock, KilnHandle protection) const {
         const auto rider = of(key);
-        return destinations->place(&rider, route, clock);
+        return destinations->place(&rider, route, clock, protection);
     }
     bool settled(const Key& key) const {
         const auto rider = of(key);

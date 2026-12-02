@@ -27,7 +27,8 @@ struct Game {
     bool can_place(const Key&, Destination place, uint32_t) const {
         return place == Destination::Nearby ? primary : alternate;
     }
-    bool place(const Key& key, Destination place, uint32_t clock) {
+    bool place(const Key& key, Destination place, uint32_t clock, KilnHandle protection) {
+        assert(protection == 9);
         if (!can_place(key, place, clock)) return false;
         ++moves;
         route = place;

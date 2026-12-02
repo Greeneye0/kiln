@@ -12,6 +12,7 @@
 #include "wraps.h"
 #include "transform_layout.h"
 #include "rider_fall_internal.h"
+#include "rider_landing.h"
 
 namespace kw {
 
@@ -432,6 +433,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     if (stopping) {
         rider_fall::stopping();
         rider_teleport_stop();
+        rider_landing_stop();
         ecs_writes_drain();
     }
 }
@@ -459,6 +461,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                        &g_teleport_source, &why)) KW_W("teleport transform: %s", why.c_str());
             ecs_prod_ready();
             rider_teleport_ready();
+            rider_landing_ready();
             rider_recovery_ready();
             attachments_ready();
             named_services_ready();

@@ -23,7 +23,8 @@ struct RiderRecoveryDestinationsApi {
     // Rechecks the target, rider generation, session and realm before applying a displacement. If applying in a
     // later step, the backend owns a generation-pinned, realm-pinned proof at that write boundary. A true result
     // accepts exactly one displacement. A false result leaves the rider untouched.
-    bool(KILN_CALL* place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock);
+    bool(KILN_CALL* place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock,
+                            KilnHandle protection);
     // A same-session ordinary standing state with clearance verified, or a qualified terminal transition.
     bool(KILN_CALL* settled)(const KilnAttachmentKey* rider);
     // The last accepted move ended without a safe standing result. Keep false while that move or

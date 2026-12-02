@@ -191,10 +191,11 @@ public:
             if (slot.phase == Phase::Settling && game.placement_refused(slot.rider))
                 slot.phase = Phase::Seeking;
             if (slot.phase != Phase::Seeking) continue;
-            if (!slot.nearby_accepted && game.place(slot.rider, Destination::Nearby, clock)) {
+            if (!slot.nearby_accepted && game.place(slot.rider, Destination::Nearby, clock, slot.protection)) {
                 slot.nearby_accepted = true;
                 slot.phase = Phase::Settling;
-            } else if (!slot.alternate_accepted && game.place(slot.rider, Destination::EngineDestination, clock)) {
+            } else if (!slot.alternate_accepted &&
+                       game.place(slot.rider, Destination::EngineDestination, clock, slot.protection)) {
                 slot.alternate_accepted = true;
                 slot.phase = Phase::Settling;
             }
