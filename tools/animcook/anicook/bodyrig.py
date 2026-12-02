@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Named body points use the graph's animation slots and game-space joint-local metres."""
+"""Authoring checks for a body's slot points and visual extents."""
 import math
 import re
 import warnings
@@ -13,6 +13,22 @@ from .graphgen import SLOTS
 
 def _number(v):
     return type(v) in (int, float) and -3.4028234663852886e38 <= v <= 3.4028234663852886e38
+
+
+def _vec3(v):
+    return isinstance(v, list) and len(v) == 3 and all(_number(x) for x in v)
+
+
+def check_visual_bounds(body, where, error):
+    bounds = body.get("visualBounds")
+    if bounds is None:
+        return
+    field = f"{where}.visualBounds"
+    if not isinstance(bounds, dict) or set(bounds) != {"min", "max"} or not all(_vec3(v) for v in bounds.values()):
+        raise error(f"{field}: min and max must each have three finite coordinates in metres")
+    lo, hi = bounds["min"], bounds["max"]
+    if lo == hi or any(a > b for a, b in zip(lo, hi)):
+        raise error(f"{field}: each min must be no greater than max, with positive extent on at least one axis")
 
 
 def _capsule(c):
@@ -45,7 +61,7 @@ def _seat_warnings(where, sk, seats, collider):
             warnings.warn(f"{where}.{field}: rider extends outside the body's collision envelope in the rest pose", stacklevel=3)
 
 
-def check(body, source, where, error):
+def check_points(body, source, where, error):
     """Validate points before emitting any resources, and return named slots required by the graph."""
     points = body.get("attachmentPoints")
     if points is None:
@@ -98,7 +114,7 @@ def check(body, source, where, error):
         joint = mapped[slot]
         wanted[slot] = joint
         offset = point.get("offset", [0, 0, 0])
-        if not isinstance(offset, list) or len(offset) != 3 or not all(_number(x) for x in offset):
+        if not _vec3(offset):
             raise error(f"{entry}.offset: three finite coordinates [x, y, z] in metres")
         seat = point.get("seat")
         if seat is None:

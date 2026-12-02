@@ -326,6 +326,8 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public IReadOnlyList<BodyPointBlock>? AttachmentPoints { get; init; }
     /// <summary>How much room it needs to walk: radius and height in metres, for paths and steps.</summary>
     public BodySize? Size { get; init; }
+    /// <summary>Optional visual extents for framing this body, in unscaled root-local metres.</summary>
+    public BodyVisualBounds? VisualBounds { get; init; }
     /// <summary>A game NPC's workshop: what a vendor on this body sells from (<c>0x…</c>).</summary>
     public string? Workshop { get; init; }
     /// <summary>The item that summons a roster NPC of this body, which a <see cref="RosterBlock"/>'s tool starts from.</summary>

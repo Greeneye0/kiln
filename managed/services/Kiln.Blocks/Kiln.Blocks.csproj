@@ -38,6 +38,7 @@
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Camera/Kiln.Camera.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Gameplay/Kiln.Gameplay.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Time/Kiln.Time.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Creatures/Kiln.Creatures.csproj" Private="false" />

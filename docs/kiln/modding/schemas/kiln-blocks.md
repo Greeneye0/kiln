@@ -460,6 +460,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `slots` | object |  | The game's attachment slots on joints: { "HandR": "hand_r" }. |
 | `template` | string |  |  |
 | `tool` | string |  |  |
+| `visualBounds` | [bodyVisualBounds](#bodyvisualbounds) |  |  |
 | `workshop` | string |  | Pattern `^0x[0-9a-fA-F]+$`. |
 
 ## bodyPart
@@ -473,6 +474,15 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 A kind of buff: poison, fire, frost, slow, bleed, shroud, stun, wet, or a mod's own (lower-case letters, digits, -). max length 64 Pattern `^[a-z0-9-]*[a-z][a-z0-9-]*$`.
 
 Type: string
+
+## bodyVisualBounds
+
+Visual extents relative to the body's root in unscaled game-space metres. Independent of navigation size and colliders.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `max` | array of number | yes | Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes. min items 3 max items 3 |
+| `min` | array of number | yes | Minimum [x, y, z] on the body's local axes. min items 3 max items 3 |
 
 ## buildingMaterial
 

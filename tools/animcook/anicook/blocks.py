@@ -31,7 +31,7 @@ import warnings
 from collections import Counter
 from pathlib import Path
 
-from . import bodypoints
+from . import bodyrig
 
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
                  "sneak": "Sneak", "dead": "Dead", "stun": "Stun"}
@@ -169,9 +169,10 @@ def plan(mod_dir):
         if kind != "body":
             continue
         where = f"blocks/{fname}: body {name}"
+        bodyrig.check_visual_bounds(b, where, BlocksError)
         model = b.get("model")
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
-        wanted_slots = bodypoints.check(b, source, where, BlocksError)
+        wanted_slots = bodyrig.check_points(b, source, where, BlocksError)
         if source is None:
             continue  # Kiln.Blocks names the missing file
         sk = skeleton_of(where, b["model"], b)

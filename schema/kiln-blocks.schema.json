@@ -1880,6 +1880,7 @@
         "colliders": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/collider" } },
         "slots": { "type": "object", "description": "The game's attachment slots on joints: { \"HandR\": \"hand_r\" }.", "additionalProperties": { "type": "string" } },
         "attachmentPoints": { "type": "array", "maxItems": 36, "items": { "$ref": "#/$defs/bodyPoint" }, "description": "Case-sensitive names for slots on an authored body's skeleton." },
+        "visualBounds": { "$ref": "#/$defs/bodyVisualBounds" },
         "size": {
           "type": "object",
           "additionalProperties": false,
@@ -1900,6 +1901,14 @@
         "seat": { "type": "object", "required": ["radius", "height"], "additionalProperties": false, "properties": {
           "radius": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 }
         }, "description": "Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps." }
+      }
+    },
+    "bodyVisualBounds": {
+      "type": "object", "required": ["min", "max"], "additionalProperties": false,
+      "description": "Visual extents relative to the body's root in unscaled game-space metres. Independent of navigation size and colliders.",
+      "properties": {
+        "min": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Minimum [x, y, z] on the body's local axes." },
+        "max": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes." }
       }
     },
     "modelCloth": {

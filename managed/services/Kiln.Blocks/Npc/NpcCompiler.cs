@@ -142,6 +142,8 @@ internal static class NpcCompiler
             if (c.Height < 0) ctx.Tolerate(Join(path, $"colliders[{i}].height"), $"{c.Height} must be at least 0; a sphere does not use its height, so it is ignored");
         }
         if (b.Colliders is { Count: > 2 }) throw new BlockError(ctx.Block, Join(path, "colliders"), "at most two: one for hits, one for what it bumps into");
+        if (b.VisualBounds is { IsValid: false })
+            throw new BlockError(ctx.Block, Join(path, "visualBounds"), "finite min and max coordinates in metres, ordered with a positive extent");
         BodyPoints.Validate(ctx, b, path);
         NpcPhysics.Check(ctx, b, path);
     }
@@ -570,7 +572,7 @@ internal static class NpcCompiler
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
-        { AttachmentPoints = points };
+        { AttachmentPoints = points, VisualBounds = body.VisualBounds };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>
@@ -1066,7 +1068,7 @@ internal static class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points);
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds);
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>

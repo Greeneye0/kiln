@@ -121,6 +121,19 @@ The point's origin is the animated joint. Its local axes are the cooked game-spa
 +Y up and +Z forward, and individual joints can turn relative to that frame. Supply `OffsetMetres(currentParentScale)` to convert
 the offset once for the unit-scale animated frame. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
 
+#### Visual bounds
+
+An authored or stock body can declare `visualBounds` for a camera. `min` and `max` are `[x, y, z]` in unscaled metres relative
+to the entity's root, in the game's +X right, +Y up, +Z forward axes. Include the model's visible range of motion and any gear or
+other visual parts you want the view to frame.
+
+```json
+"visualBounds": { "min": [-0.46, -0.05, -1.04], "max": [0.46, 2.30, 1.72] }
+```
+
+`visualBounds` leaves the model's culling bounds, navigation `size` and collision geometry independent. `CreatureHandle.VisualBounds`
+and `NpcHandle.VisualBounds` give the declared box to [`BodyFraming.Orbit`](../services/camera.md#body-orbit).
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them

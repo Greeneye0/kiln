@@ -261,6 +261,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
+    /// <summary>The body's authored visual extents, when supplied.</summary>
+    public BodyVisualBounds? VisualBounds { get; internal init; }
 
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
@@ -276,10 +278,16 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
 public sealed class NpcHandle : BlockHandle<NpcBlock>
 {
     internal NpcHandle(string mod, string name, Guid guid, string gameName, NpcBlock block,
-        IReadOnlyDictionary<string, BodyAttachmentPoint> points) : base(mod, name, guid, gameName, block) => AttachmentPoints = points;
+        IReadOnlyDictionary<string, BodyAttachmentPoint> points, BodyVisualBounds? visualBounds) : base(mod, name, guid, gameName, block)
+    {
+        AttachmentPoints = points;
+        VisualBounds = visualBounds;
+    }
 
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; }
+    /// <summary>The body's authored visual extents, when supplied.</summary>
+    public BodyVisualBounds? VisualBounds { get; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>

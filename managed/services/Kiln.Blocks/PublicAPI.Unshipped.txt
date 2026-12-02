@@ -43,3 +43,23 @@ static Kiln.BodyPointBlock.operator !=(Kiln.BodyPointBlock? left, Kiln.BodyPoint
 static Kiln.BodyPointBlock.operator ==(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodySeatBlock.operator !=(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
 static Kiln.BodySeatBlock.operator ==(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
+Kiln.BodyBlock.VisualBounds.get -> Kiln.BodyVisualBounds?
+Kiln.BodyBlock.VisualBounds.init -> void
+Kiln.BodyFraming
+Kiln.BodyVisualBounds
+Kiln.BodyVisualBounds.<Clone>$() -> Kiln.BodyVisualBounds!
+Kiln.BodyVisualBounds.BodyVisualBounds(System.Numerics.Vector3 Min, System.Numerics.Vector3 Max) -> void
+Kiln.BodyVisualBounds.Deconstruct(out System.Numerics.Vector3 Min, out System.Numerics.Vector3 Max) -> void
+Kiln.BodyVisualBounds.Equals(Kiln.BodyVisualBounds? other) -> bool
+Kiln.BodyVisualBounds.Max.get -> System.Numerics.Vector3
+Kiln.BodyVisualBounds.Max.init -> void
+Kiln.BodyVisualBounds.Min.get -> System.Numerics.Vector3
+Kiln.BodyVisualBounds.Min.init -> void
+Kiln.CreatureHandle.VisualBounds.get -> Kiln.BodyVisualBounds?
+Kiln.NpcHandle.VisualBounds.get -> Kiln.BodyVisualBounds?
+override Kiln.BodyVisualBounds.Equals(object? obj) -> bool
+override Kiln.BodyVisualBounds.GetHashCode() -> int
+override Kiln.BodyVisualBounds.ToString() -> string!
+static Kiln.BodyFraming.Orbit(Kiln.EntityId target, Kiln.BodyVisualBounds! bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> Kiln.CameraProfile!
+static Kiln.BodyVisualBounds.operator !=(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool
+static Kiln.BodyVisualBounds.operator ==(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool

@@ -229,6 +229,26 @@ the rider); it refuses only bounds that are not usable numbers, and never clamps
 renewed with `Restart` every 30 s, ended before a controlled teleport and on dismount) and tries once more if the view
 ends by itself while seated. The formula is the sample's, not Kiln API.
 
+### Body orbit
+
+`BodyFraming.Orbit` from `Kiln.Blocks` reads a [body's visual bounds](../modding/npc-blocks.md#visual-bounds). It centres a
+`FreeOrbit` profile on the scaled box and places the camera far enough away for the padded enclosing sphere to fit within
+the supplied view angle. The angle is the narrower of the horizontal and vertical fields of view. The defaults suit a
+60-degree vertical lens in a landscape viewport. The caller can choose the angle, padding and minimum distance, and can
+override any field of the returned profile.
+
+```csharp
+var profile = BodyFraming.Orbit(target, bounds, instanceScale, viewAngleDegrees: 60);
+var request = new CameraOverride(Profile: profile, Lens: new CameraLens(60),
+    Blend: new CameraBlend(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(200)));
+```
+
+Pass the current total uniform scale relative to the authored body. Rebuild the profile when that scale changes. The pivot
+offset and distance are already absolute metres, and the sampled target is one completed client step behind. The orbit has
+no terrain collision. Submit the request using `Camera.SetLocal` on the client world's step or `Camera.Set` on the server
+for the joined player's Kiln client. `Camera.End` blends back to the game's live view. Target loss ends the lease and
+hands the view back immediately.
+
 `KilnHarness.Camera` records accepted calls and models lease ownership, priorities, updates, End and change ordering.
 `Expire`, `End`, `StopWorld` and `RefuseNext` script expiry, target/peer/capability losses, world stop and game
 refusals; unloading a mod ends its leases with `OwnerRetired`. `KilnClient(player, parts)` makes a player's client a Kiln
