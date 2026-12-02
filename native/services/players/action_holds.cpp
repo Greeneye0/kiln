@@ -60,7 +60,7 @@ uint32_t g_rearming = 0;
 struct FrameLayout {
     size_t raw_slot = 0, consumed_slot = 0, job = 0, slice_storage = 0;
     size_t digital_input = 0, logical_states = 0;
-    uint64_t move = 0, glide = 0, edges = 0;
+    uint64_t move = 0, glide = 0, dodge = 0, edges = 0;
 };
 FrameLayout g_layout;
 
@@ -161,7 +161,9 @@ bool bind_frame_layout(FrameLayout& layout) {
         layout.move = 0;
         layout.glide = 0;
     }
-    layout.edges = jump | layout.glide;
+    layout.dodge = bit("Evade");
+    if (layout.dodge & (layout.move | layout.glide)) layout.dodge = 0;
+    layout.edges = jump | layout.glide | layout.dodge;
     return true;
 }
 
@@ -222,7 +224,8 @@ uint32_t mask(const ProgramPlayer& p) {
 }
 
 uint64_t suppressed_inputs(uint32_t actions) {
-    return ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0);
+    return ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0) |
+           ((actions & Dodge) ? g_layout.dodge : 0);
 }
 
 template <class T> T read(uintptr_t p) {
@@ -400,7 +403,7 @@ KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint
     const auto peer = remote ? projected_peer_mask(player) : g_installed;
     available = g_installed & peer & actions;
     if (actions & Build) reason = "building hold requires qualified placement, removal, and undo gates";
-    else if (actions & Dodge) reason = "dodge hold has no qualified pre-cost gate";
+    else if ((actions & Dodge) && !(g_installed & Dodge)) reason = "dodge hold has no qualified pre-cost gate";
     else if (actions & ~g_installed) reason = "a required game action gate is unavailable on this build";
     else if (actions & ~peer) reason = "the player's connection lacks a ready projection for the requested actions";
     return KILN_OK;
@@ -631,7 +634,8 @@ void install() {
         g_installed |= Move;
     if (g_layout.glide && g_api->feature(str("players.action_hold_glider")) && hook(g_glider, "playerHolds/GliderHint", &on_glider))
         g_installed |= Glide;
-    if (!g_installed) g_setup_reason = "the movement and glider gates are unavailable";
+    if (g_layout.dodge && g_api->feature(str("players.action_hold_dodge"))) g_installed |= Dodge;
+    if (!g_installed) g_setup_reason = "the movement, glider and dodge gates are unavailable";
 }
 
 } // namespace

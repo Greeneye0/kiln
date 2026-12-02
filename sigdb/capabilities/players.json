@@ -1149,7 +1149,7 @@
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp:233",
+          "at": "native/services/players/action_holds.cpp:237",
           "constants": [
             "playerHolds/frame.raw_slot",
             "playerHolds/frame.consumed_slot",
@@ -1169,7 +1169,8 @@
             "keen::ecs::PlayerInputType.Sprint",
             "keen::ecs::PlayerInputType.Walk",
             "keen::ecs::PlayerInputType.Sneak",
-            "keen::ecs::PlayerInputType.Glider"
+            "keen::ecs::PlayerInputType.Glider",
+            "keen::ecs::PlayerInputType.Evade"
           ]
         }
       ],
@@ -1192,11 +1193,36 @@
           "via": [
             "playerHolds/Movement"
           ],
-          "at": "native/services/players/action_holds.cpp:262"
+          "at": "native/services/players/action_holds.cpp:266"
         }
       ],
       "evidence": [
         "native/services/players/tests/action_holds_sigdb_test.py:20-78"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_hold_dodge": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "suppress Evade before the stock dodge branch and its stamina charge",
+          "via": [
+            "playerHolds/Frame"
+          ],
+          "at": "native/services/players/action_holds.cpp:226",
+          "enums": [
+            "keen::ecs::PlayerInputType.Evade"
+          ]
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py:50-74"
       ],
       "confidence": "checked"
     },
@@ -1214,7 +1240,7 @@
           "via": [
             "playerHolds/GliderHint"
           ],
-          "at": "native/services/players/action_holds.cpp:272"
+          "at": "native/services/players/action_holds.cpp:276"
         }
       ],
       "evidence": [
@@ -1239,7 +1265,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp:417"
+          "at": "native/services/players/action_holds.cpp:429"
         }
       ],
       "api": [

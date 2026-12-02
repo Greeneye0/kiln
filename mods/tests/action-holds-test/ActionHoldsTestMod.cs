@@ -30,6 +30,8 @@ public sealed class ActionHoldsTestMod : Mod
             var player = Players.Find(entity)!;
             var ground = await Ground(entity);
             await Check("movement", () => Movement(player, red));
+            await FinishSpawn(entity);
+            await Check("dodge", () => Dodge(player, red));
             await Check("glider", () => Glider(player, ground, red));
         }
         catch (Exception e)
@@ -92,16 +94,8 @@ public sealed class ActionHoldsTestMod : Mod
         finally { await Context.Scheduler.NextTick(); }
     }
 
-    private async Task<string> Glider(Player player, WorldPosition ground, bool red)
+    private async Task FinishSpawn(EntityId entity)
     {
-        var entity = player.Entity;
-        var bits = Field("PlayerInput", "fromClient.digitalInput");
-        var jump = Button("Jump");
-        var glide = Button("Glider");
-        var equipped = Items.Lookup("Tool_Glider_T1") ?? throw new InvalidOperationException("the stock tier 1 glider was not found");
-        var result = await Items.GiveEquip(entity, equipped.Id, 1, EquipmentSlot.Glider);
-        Require(result.Ok, result.Reason ?? "cannot equip a stock glider on the bot");
-
         // Lab bots have no client to finish their respawn sequence. Use an ordinary, unrelated sequence
         // to leave the initial action before measuring the stock glider path.
         if (PlayerStates.Is(entity, PlayerStateId.Spawning))
@@ -112,6 +106,65 @@ public sealed class ActionHoldsTestMod : Mod
             await Until(() => !PlayerStates.Is(entity, PlayerStateId.ActionExternalAbortAndOverride), 240,
                 "the fixture's post-spawn action did not finish");
         }
+    }
+
+    private async Task<string> Dodge(Player player, bool red)
+    {
+        var entity = player.Entity;
+        var input = Field("PlayerInput", "fromClient.digitalInput");
+        var evade = Button("Evade");
+        bool Dodged() => PlayerStates.Is(entity, PlayerStateId.ActionEvade) || PlayerStates.Is(entity, PlayerStateId.Dodging);
+        int Stamina() => PlayerStates.Read(entity)?.Stamina ?? throw new InvalidOperationException("unreadable stamina");
+        await Until(() => PlayerStates.Is(entity, PlayerStateId.Grounded) && PlayerStates.Is(entity, PlayerStateId.AbilityCanEvade),
+            90, "the stock actor is not ready to dodge");
+        var stamina = Stamina();
+        using var hold = red ? null : player.HoldActions(PlayerActions.Dodge);
+        try
+        {
+            Write(entity, "PlayerInput", input, evade);
+            if (!red)
+            {
+                for (var i = 0; i < 24; i++)
+                {
+                    await Context.Scheduler.NextTick();
+                    Require(!Dodged() && Stamina() >= stamina, "dodge started or charged stamina while held");
+                }
+                Require((Read<ulong>(entity, "PlayerInput", input) & evade) == evade, "dodge hold changed raw intent");
+                hold!.Dispose();
+                await Context.Scheduler.NextTick();
+                Require(!Dodged(), "release replayed the held dodge");
+                Write(entity, "PlayerInput", input, 0UL);
+                await Context.Scheduler.NextTick();
+                Write(entity, "PlayerInput", input, evade);
+            }
+            await Until(Dodged, 36, "ready actor did not consume the first legitimate stock dodge");
+            var dodged = PlayerStates.Read(entity);
+            Write(entity, "PlayerInput", input, 0UL);
+            var after = Stamina();
+            for (var i = 0; i < 36; i++)
+            {
+                await Context.Scheduler.NextTick();
+                after = Math.Min(Stamina(), after);
+            }
+            Require(after < stamina, "the stock dodge control had no observable stamina charge");
+            Require(!red, $"unheld control started stock dodge, stamina {stamina} → {after}, [{string.Join(", ", dodged?.Active ?? [])}]");
+            return $"raw Evade retained and held effect suppressed at stamina {stamina}, then fresh stock dodge gave stamina {after}";
+        }
+        finally { Write(entity, "PlayerInput", input, 0UL); }
+    }
+
+    private async Task<string> Glider(Player player, WorldPosition ground, bool red)
+    {
+        var entity = player.Entity;
+        var bits = Field("PlayerInput", "fromClient.digitalInput");
+        var jump = Button("Jump");
+        var glide = Button("Glider");
+        var equipped = Items.Lookup("Tool_Glider_T1") ?? throw new InvalidOperationException("the stock tier 1 glider was not found");
+        var result = await Items.GiveEquip(entity, equipped.Id, 1, EquipmentSlot.Glider);
+        Require(result.Ok, result.Reason ?? "cannot equip a stock glider on the bot");
+
+        await Until(() => !PlayerStates.Is(entity, PlayerStateId.Dodging) && !PlayerStates.Is(entity, PlayerStateId.ActionEvade),
+            150, "the stock dodge did not end");
 
         // Establish a real candidate before applying a hold. A fixture that cannot glide cannot qualify a gate.
         var airborne = await Teleport.To(entity, ground with { Y = ground.Y + 18 }, new TeleportOptions { FindGround = false });

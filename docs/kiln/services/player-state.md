@@ -234,7 +234,7 @@ Movement holds suppress the player's movement axes, jump and speed controls. Gli
 and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
 glide to the game's own rules. Raw input stays readable throughout, including the separate Jump and Glider inputs
 that Space can produce together. Movement axes resume on release. A held Jump or Glider input needs a fresh press
-after release.
+after release, as does a held Dodge.
 
 Holds from different mods overlap. Releasing one handle, including repeated disposal, releases that handle only.
 The hold also ends on mod unload, player departure or world stop. A joined player's game needs a ready action-hold
@@ -242,7 +242,7 @@ channel and matching local gates. Kiln sends the current aggregate to that playe
 Check `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on the hold.
 It is immediately true on the host and in local lab simulations. A joined game must confirm the current
 projection before it becomes true. If confirmation is lost or the player leaves, it returns false.
-Dodge and Building currently return an unavailable result.
+Dodge holds suppress the stock action before it starts or spends stamina. Building currently returns an unavailable result.
 
 ## Events
 ```csharp

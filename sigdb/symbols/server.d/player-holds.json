@@ -21,6 +21,12 @@
         { "pattern": "66 0F 73 D9 08 66 48 0F 7E C8 48 C1 E8 20 85 C0 74 04 B1 01 EB 02 32 C9 48 8B 54 24 78 8B 42 34 C1 E8 06 24 01 3A C1 74 4C", "offset": 24 }
       ]
     },
+    "playerHolds/DodgeQuery": {
+      "comment": "Qualification anchor only. The common stock Evade test gates the action-sequence branch for ground dodge and special Evade variants before choosing a sequence or cost.",
+      "find": [
+        { "pattern": "4C 89 70 28 B2 1F 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 DB 09 00 00 48 8B 8D D0 00 00 00", "offset": 9 }
+      ]
+    },
     "playerHolds/GliderDeployQuery": {
       "comment": "Qualification anchor only. player_control_action_sequence queries Glider from the frame's logical input before checking eligibility and starting the equipped glider's action.",
       "find": [
@@ -68,6 +74,9 @@
     },
     "players.action_hold_movement": {
       "symbols": ["playerHolds/Movement"]
+    },
+    "players.action_hold_dodge": {
+      "symbols": ["playerHolds/DodgeQuery"]
     },
     "players.action_hold_glider": {
       "symbols": ["playerHolds/GliderHint", "playerHolds/GliderDeployQuery"]
