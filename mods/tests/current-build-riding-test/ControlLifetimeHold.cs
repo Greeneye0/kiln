@@ -38,8 +38,10 @@ public sealed partial class CurrentBuildRidingTestMod
                     CreatureControl.StartFlight(authority).Result == FlightResult.Unavailable &&
                     CreatureControl.StartMomentumFlight(authority, new FlightProfile(6, 4, 20, 14), new FlightMomentum(2, 90)).Result
                     == FlightResult.Unavailable &&
+                    CreatureControl.StartMomentumFlight(authority).Result == FlightResult.Unavailable &&
+                    CreatureControl.InspectFlight(authority).Result == FlightResult.Unavailable &&
                     CreatureControl.DriveFlight(authority, Vector3.UnitX, Vector3.UnitX) == FlightResult.Unavailable &&
-                    CreatureControl.LandFlight(authority, floor).Result != FlightResult.Accepted,
+                    CreatureControl.LandFlight(authority, floor).Result == FlightResult.Unavailable,
                 "a flight path was accepted under the lifetime hold");
             var template = Content.Templates.Get(Sabertooth) ?? throw new InvalidOperationException("known fixture template unavailable");
             var mover = CreatureControl.SpawnGroundMover(template.Guid, "Lifetime hold fixture", floor);
