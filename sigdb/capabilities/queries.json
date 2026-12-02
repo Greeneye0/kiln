@@ -649,6 +649,32 @@
       ],
       "confidence": "checked",
       "note": "Runtime row: world GUID and config path known, versioned sidecar loaded, serialized background I/O healthy. Position matching; no EMF slot import."
+    },
+    "queries.placement_exclusions": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries"
+        ]
+      },
+      "api": [
+        "Queries.CheckBodyPlacement",
+        "Queries.RevalidateBodyPlacement"
+      ],
+      "evidence": [
+        "native/services/queries/queries.cpp:386",
+        "native/services/queries/queries.cpp:446",
+        "native/services/queries/queries.cpp:526",
+        "managed/services/Kiln.Queries/BodyPlacement.cs:165"
+      ],
+      "confidence": "checked",
+      "note": "Both native placement entry points refuse entity exclusions before charging their query budget. The managed entry points also refuse an existing body or explicit exclusions when the row is unavailable. The current build has no qualified entity lifetime for this operation."
     }
   }
 }
