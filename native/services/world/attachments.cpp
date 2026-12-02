@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: MIT
+// gate: binder frame (server-world attachment component writes via the world program and command buffer)
+#include <algorithm>
+#include <mutex>
+#include <string_view>
+#include <utility>
+
+#include "../../core/src/entity_stamp.h"
+#include "../../core/src/owners_internal.h"
+#include "attachment_core.h"
+#include "services/kiln_caps.h"
+#include "services/kiln_types.h"
+#include "world_internal.h"
+#include "wraps.h"
+
+namespace kw {
+namespace attachments {
+namespace {
+
+constexpr uint32_t kServer = KILN_WORLD_SERVER;
+constexpr std::string_view kRoot = "EntityAttachment";
+constexpr std::string_view kSlot = "SlotAttachment";
+constexpr std::string_view kServerSlot = "ServerSlotAttachment";
+constexpr std::string_view kPlayer = "PlayerInput";
+constexpr std::string_view kActor = "Actor";
+constexpr std::string_view kTransform = "CurrentTransform";
+
+KilnStr ks(std::string_view name) { return {name.data(), name.size()}; }
+
+template<class T>
+const T* table(std::string_view name, uint32_t version) {
+    const auto* p = static_cast<const T*>(g_api->service(ks(name), version));
+    return p && p->header.size >= sizeof(T) ? p : nullptr;
+}
+
+const KilnOwnersInternalApi* owners = nullptr;
+const KilnCapsApi* caps = nullptr;
+kiln::entitystamp::Source stamp;
+uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slot_hash = 0, server_slot_hash = 0;
+uint32_t actor_size = 0, actor_state = 0;
+uint64_t dead_bit = 0;
+KilnHandle program = 0;
+int32_t root_slot = -1;
+uint64_t checked_world = 0;
+bool contract_present = false;
+std::mutex work_mutex;
+std::vector<Work> pending_work;
+std::vector<Result> completed_work;
+
+const KilnAttachmentSafetyApi* safety_table() {
+    const auto* safety = table<KilnAttachmentSafetyApi>(KILN_ATTACHMENT_SAFETY_SERVICE, KILN_ATTACHMENT_SAFETY_VERSION);
+    return safety && safety->begin && safety->valid && safety->update && safety->prepare_end && safety->complete_end
+        ? safety : nullptr;
+}
+
+bool owner_alive(KilnOwner owner) {
+    uint32_t flags = 0;
+    return owner && owners && owners->grants(owner, &flags) == KILN_OK;
+}
+
+KilnResult open_entity(KilnEntity entity, uint64_t world, KilnObjectRef* out) {
+    out->size = sizeof(*out);
+    return t_entity_open(g_owner, g_owner, kServer, world, entity, out);
+}
+
+Component read(const KilnObjectRef& ref, uint32_t hash, void* out = nullptr, uint32_t capacity = 0,
+               uint32_t* actual = nullptr) {
+    uint32_t n = 0;
+    const auto rc = t_ecs_snapshot(g_owner, &ref, hash, out, capacity, &n);
+    if (actual) *actual = n;
+    if (rc == KILN_ERR_NOT_FOUND) return Component::Absent;
+    if (rc == KILN_OK || (!out && rc == KILN_ERR_BUFFER_TOO_SMALL)) return Component::Present;
+    return Component::Unknown;
+}
+
+class LiveGame final : public Game {
+public:
+    uint64_t world() override { return game_world_session(kServer); }
+
+    bool available() override {
+        return contract_present && checked_world && checked_world == world() && ecs_prod_available() &&
+               g_api->feature(ks("world.programs")) && g_api->feature(ks("world.queue"));
+    }
+
+    bool owner_alive(KilnOwner owner) override { return attachments::owner_alive(owner); }
+
+    const KilnAttachmentSafetyApi* safety() override { return safety_table(); }
+
+    bool invoke(KilnAttachmentWatchFn callback, uint32_t phase, const State& state, void* user) override {
+        __try {
+            return callback(phase, &state, user);
+        } __except (1) {
+            return false;
+        }
+    }
+
+    Body inspect(Key key) override {
+        Body body;
+        if (key.world != world()) {
+            body.identity = Identity::Gone;
+            return body;
+        }
+        KilnObjectRef ref{};
+        const auto opened = open_entity(key.entity, key.world, &ref);
+        if (opened == KILN_ERR_NOT_FOUND || opened == KILN_ECS_ERR_STALE ||
+            (opened == KILN_OK && ref.generation != key.generation)) {
+            body.identity = Identity::Gone;
+            return body;
+        }
+        if (opened != KILN_OK) return body;
+
+        const bool player_slot = key.entity <= kiln::entitystamp::kMaxPlayerId;
+        if (player_slot) {
+            uint64_t session = 0;
+            if (!key.player_session || !stamp.now(key.entity, kiln::entitystamp::kPlayers, &session) ||
+                session != key.player_session) {
+                body.identity = Identity::Disconnected;
+                return body;
+            }
+        } else if (key.player_session) {
+            return body;
+        }
+        body.identity = Identity::Alive;
+
+        uint32_t size = 0;
+        body.root = read(ref, root_hash, &body.bytes, sizeof(body.bytes), &size);
+        if (body.root == Component::Present && size != sizeof(body.bytes)) body.root = Component::Unknown;
+
+        const auto player = read(ref, player_hash);
+        const auto transform = read(ref, transform_hash, nullptr, 0, &size);
+        body.has_transform = transform == Component::Present && size == 56;
+        const auto slot = read(ref, slot_hash);
+        const auto server_slot = read(ref, server_slot_hash);
+        body.slot_link = slot == Component::Present || server_slot == Component::Present;
+        std::array<uint8_t, 4096> actor;
+        const auto has_actor = read(ref, actor_hash, actor.data(), actor_size, &size);
+        if (has_actor == Component::Present) {
+            if (size != actor_size) return body;
+            uint64_t flags = 0;
+            std::memcpy(&flags, actor.data() + actor_state, sizeof(flags));
+            body.dead = (flags & dead_bit) != 0;
+        }
+        body.known = player != Component::Unknown && transform != Component::Unknown &&
+            slot != Component::Unknown && server_slot != Component::Unknown && has_actor != Component::Unknown;
+        body.player = player_slot || player == Component::Present;
+        return body;
+    }
+};
+
+LiveGame game;
+Lifecycle lifecycle(game);
+
+void KILN_CALL update_program(KilnProgramCtx* context, uint64_t* iter, KilnEntity, void*) {
+    std::vector<Work> work;
+    {
+        std::lock_guard lock(work_mutex);
+        if (pending_work.empty()) return;
+        work.swap(pending_work);
+    }
+    std::vector<Result> results;
+    results.reserve(work.size());
+    for (const auto& op : work) {
+        bool submitted = false;
+        if (lifecycle.can_execute(op)) {
+            switch (op.operation) {
+                case Operation::Add:
+                    submitted = queue_add(context, op.child.entity, root_hash, &op.after, sizeof(op.after)) == KILN_OK;
+                    break;
+                case Operation::Write: {
+                    uint32_t size = 0;
+                    auto* bytes = write_other(context, iter[root_slot], op.child.entity, &size);
+                    Root current{};
+                    if (bytes && size == sizeof(current) && seh_copy(&current, bytes, size) && current == op.before)
+                        submitted = seh_copy(bytes, &op.after, size);
+                    break;
+                }
+                case Operation::Remove:
+                    submitted = queue_remove(context, op.child.entity, root_hash) == KILN_OK;
+                    break;
+            }
+        }
+        results.push_back({op.handle, op.operation, submitted});
+    }
+    std::lock_guard lock(work_mutex);
+    completed_work = std::move(results);
+}
+
+void report(std::string_view row, uint32_t state, uint32_t reason, std::string_view explanation) {
+    if (caps) caps->report(g_owner, ks(row), state, reason, ks(explanation));
+}
+
+bool has_program_access(int32_t index, int32_t list, std::string_view component) {
+    std::array<KilnStr, 16> names{};
+    const int32_t count = game_program_list(kServer, index, list, names.data(), static_cast<uint32_t>(names.size()));
+    if (count < 0 || static_cast<size_t>(count) > names.size()) return false;
+    return std::any_of(names.begin(), names.begin() + count, [&](KilnStr entry) {
+        if (!entry.ptr) return false;
+        std::string_view name(entry.ptr, entry.len);
+        if (name.starts_with("keen::ecs::")) name.remove_prefix(sizeof("keen::ecs::") - 1);
+        return name == component;
+    });
+}
+
+bool qualified_program() {
+    const int32_t index = game_program_find(kServer, ks("server_entity_attachment"));
+    if (index < 0) return false;
+    KilnGameProgramInfo info{};
+    info.size = sizeof info;
+    return game_program_info(kServer, index, &info) == KILN_OK &&
+           (info.flags & KILN_GAME_PROGRAM_GAME) && !(info.flags & KILN_GAME_PROGRAM_NO_UPDATE) &&
+           info.update_rva && info.desc_flags == KILN_PROGRAM_CHUNKED &&
+           has_program_access(index, KILN_GAME_LIST_READ, kRoot) &&
+           has_program_access(index, KILN_GAME_LIST_WRITE, kTransform) &&
+           has_program_access(index, KILN_GAME_LIST_OTHER_READ, kTransform);
+}
+
+void KILN_CALL pre(const KilnTickInfo*, void*) {
+    const uint64_t world = game.world();
+    if (world != checked_world) {
+        checked_world = world;
+        contract_present = false;
+        if (world && program) {
+            KilnProgramInfo info{};
+            info.size = sizeof info;
+            contract_present = program_info(program, &info) == KILN_OK && info.state == KILN_PROGRAM_ACTIVE &&
+                               qualified_program();
+        }
+        if (contract_present)
+            report("attachments.root", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "root attachment is available in this world");
+        else
+            report("attachments.root", world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
+                   world ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION,
+                   world ? "the verified root attachment program is unavailable" : "waiting for the server world");
+    }
+    if (lifecycle.idle()) return;
+    std::vector<Result> results;
+    {
+        std::lock_guard lock(work_mutex);
+        results.swap(completed_work);
+    }
+    auto work = lifecycle.advance(results);
+    std::lock_guard lock(work_mutex);
+    pending_work = std::move(work);
+}
+
+bool type_info(const KilnTypesApi& types, const KilnType* type, KilnTypeInfo* out) {
+    out->size = sizeof(*out);
+    return type && types.type_info(type, out) == KILN_OK;
+}
+
+bool check_size(const KilnTypesApi& types, std::string_view name, uint32_t expected) {
+    KilnTypeInfo info{};
+    return type_info(types, types.type_by_name(ks(name)), &info) && info.type_size == expected;
+}
+
+bool find_field(const KilnTypesApi& types, std::string_view name, std::string_view field,
+                uint32_t expected_size, uint32_t* offset) {
+    const auto* type = types.type_by_name(ks(name));
+    for (unsigned depth = 0; type && depth < 12; ++depth) {
+        KilnTypeInfo info{};
+        if (!type_info(types, type, &info)) return false;
+        for (uint32_t i = 0; i < info.field_count; ++i) {
+            KilnTypeField f{};
+            if (types.type_field(type, i, &f) == KILN_OK && f.name.ptr && std::string_view(f.name.ptr, f.name.len) == field) {
+                KilnTypeInfo member{};
+                if (!type_info(types, f.type, &member) || member.type_size != expected_size) return false;
+                *offset = f.offset;
+                return true;
+            }
+        }
+        type = info.inner;
+    }
+    return false;
+}
+
+bool check_field(const KilnTypesApi& types, std::string_view name, std::string_view field, uint32_t size, uint32_t offset) {
+    uint32_t reflected = 0;
+    return find_field(types, name, field, size, &reflected) && reflected == offset;
+}
+
+bool actor_layout(const KilnTypesApi& types) {
+    KilnTypeInfo actor{};
+    if (!type_info(types, types.type_by_name(ks("keen::ecs::Actor")), &actor) || actor.type_size < sizeof(uint64_t) ||
+        actor.type_size > 4096 || !find_field(types, "keen::ecs::Actor", "currentState", sizeof(uint64_t), &actor_state) ||
+        actor_state > actor.type_size - sizeof(uint64_t)) return false;
+    actor_size = actor.type_size;
+
+    const auto* state = types.type_by_name(ks("keen::actor::StateFlag"));
+    KilnTypeInfo info{};
+    if (!type_info(types, state, &info)) return false;
+    for (uint32_t i = 0; i < info.field_count; ++i) {
+        KilnStr name{};
+        int64_t value = 0;
+        if (types.type_enum(state, i, &name, &value) == KILN_OK && name.ptr &&
+            std::string_view(name.ptr, name.len) == "Dead" && value >= 0 && value < 64) {
+            dead_bit = uint64_t{1} << value;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool root_layout(const KilnTypesApi& types) {
+    constexpr std::string_view root = "keen::ecs::EntityAttachment", offset = "keen::ecs::Offset";
+    return check_size(types, root, sizeof(Root)) &&
+        check_field(types, root, "attachedToEntityId", 4, offsetof(Root, parent)) &&
+        check_field(types, root, "offset", 40, offsetof(Root, local)) &&
+        check_field(types, offset, "localOffset", 12, 0) &&
+        check_field(types, offset, "worldOffset", 12, 12) &&
+        check_field(types, offset, "orientationOffset", 16, 24) &&
+        check_size(types, "keen::ecs::CurrentTransform", 56) &&
+        types.type_by_name(ks("keen::ecs::PlayerInput")) &&
+        types.type_by_name(ks("keen::ecs::SlotAttachment")) &&
+        types.type_by_name(ks("keen::ecs::ServerSlotAttachment")) && actor_layout(types);
+}
+
+bool tick() { return g_api->on_tick_thread() && !t_in_program; }
+
+KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
+    if (!out || !entity) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    const uint64_t world = game.world();
+    if (!world || !ecs_prod_available()) return KILN_ERR_UNAVAILABLE;
+    KilnObjectRef ref{};
+    const auto rc = open_entity(entity, world, &ref);
+    if (rc != KILN_OK) return rc;
+    uint64_t player = 0;
+    if (entity <= kiln::entitystamp::kMaxPlayerId && !stamp.now(entity, kiln::entitystamp::kPlayers, &player))
+        return KILN_ERR_NOT_FOUND;
+    *out = {entity, ref.generation, ref.session, player};
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL attach(KilnOwner owner, const Request* request, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!request || request->size < sizeof(*request) || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.attach(owner, *request);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL update(KilnOwner owner, KilnHandle handle, const Offset* offset, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!offset || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.update(owner, handle, *offset);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL query(KilnOwner owner, KilnHandle handle, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
+    *out = lifecycle.query(owner, handle);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL end(KilnOwner owner, KilnHandle handle, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.end(owner, handle);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user, KilnHandle* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || !callback) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
+    *out = lifecycle.watch(owner, callback, user);
+    return *out ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+}
+
+KilnResult KILN_CALL unwatch(KilnOwner owner, KilnHandle handle) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    return lifecycle.unwatch(owner, handle) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+const KilnAttachmentsApi api = {
+    {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch,
+};
+
+}  // namespace
+}  // namespace attachments
+
+void attachments_ready() {
+    using namespace attachments;
+    caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
+    owners = table<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, KILN_OWNERS_INTERNAL_VERSION);
+    stamp.init(g_api);
+    report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "named attachment points are awaiting qualification");
+    if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
+    const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
+    if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types)) {
+        report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+               "root attachment requires verified types, world commands, and generation-aware world reads");
+        return;
+    }
+    root_hash = component_hash(kRoot);
+    actor_hash = component_hash(kActor);
+    transform_hash = component_hash(kTransform);
+    player_hash = component_hash(kPlayer);
+    slot_hash = component_hash(kSlot);
+    server_slot_hash = component_hash(kServerSlot);
+
+    static const KilnStr root_name = ks(kRoot);
+    KilnProgramDesc desc{};
+    desc.size = sizeof desc;
+    desc.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    desc.name = ks("kiln_attachments");
+    desc.other_write = {&root_name, 1, 0};
+    desc.each = &update_program;
+    KilnHandle subscription = 0;
+    if (register_program(g_owner, &desc, &program, false) == KILN_OK &&
+        (root_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, root_name)) >= 0 &&
+        g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &subscription) == KILN_OK) {
+        report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server attachment program");
+    } else {
+        report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");
+    }
+}
+
+}  // namespace kw

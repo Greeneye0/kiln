@@ -1,0 +1,9 @@
+{
+  "id": "attachment-lifecycle-test",
+  "name": "Server attachment lifecycle lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AttachmentLifecycleTest.dll",
+  "side": "server",
+  "description": "Tests the public attachment API on disposable dedicated servers."
+}

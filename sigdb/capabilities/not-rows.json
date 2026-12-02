@@ -20,6 +20,7 @@
     "kiln.blocks": "Kiln.Blocks: owner/log name of its rows set (ServiceCapRows), save bundle and creature-control owner; Kiln.Blocks reports no row of this name",
     "kiln.blocks.routines": "Kiln.Blocks: a native owner label (OwnerCreate) for routine registrations",
     "kiln.blocks.ui-world": "Kiln.Blocks: a native owner label (OwnerCreate) for the UI world snapshot",
+    "kiln.internal.attachments.safety": "Kiln-internal safety provider table; service lookup does not publish a capability row",
     "kiln.notice.places": "Kiln.Blocks: a network handshake property name (Network.SetHandshakeProperty)",
     "menu.tabs": "Kiln.Blocks: a block field path named in a BlockError",
     "modelcook.chains2": "tools/modelcook experimental cook feature name; Kiln.Blocks only asks Capabilities.IsHeld for a gate hold, no code reports it",

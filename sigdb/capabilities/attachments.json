@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "area": "attachments",
+  "capabilities": {
+    "kiln.attachments": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "api": [
+        "Kiln.Attachments"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_attachments.h:1-11"
+      ],
+      "confidence": "checked",
+      "note": "The public table lives in kiln-world.dll. Its root operation requires a verified server world."
+    },
+    "attachments.root": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.attachments",
+          "world.ecs_read",
+          "world.programs",
+          "world.queue"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Adds, updates or removes the owned EntityAttachment in a qualified server world.",
+          "layouts": [
+            "keen::ecs::EntityAttachment@size",
+            "keen::ecs::EntityAttachment.attachedToEntityId",
+            "keen::ecs::EntityAttachment.offset",
+            "keen::ecs::Offset.localOffset",
+            "keen::ecs::Offset.worldOffset",
+            "keen::ecs::Offset.orientationOffset",
+            "keen::ecs::CurrentTransform@size",
+            "keen::ecs::Actor@size",
+            "keen::ecs::Actor.currentState"
+          ],
+          "at": "native/services/world/attachments.cpp:153",
+          "enums": [
+            "keen::actor::StateFlag.Dead"
+          ]
+        }
+      ],
+      "api": [
+        "Kiln.Attachments"
+      ],
+      "evidence": [
+        "docs/re/mounts.md:12-45",
+        "native/services/world/attachments.cpp:204-215"
+      ],
+      "confidence": "checked",
+      "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite."
+    },
+    "attachments.slot": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.attachments"
+        ]
+      },
+      "api": [
+        "Kiln.AttachmentTarget"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_attachments.h:15-19"
+      ],
+      "confidence": "checked",
+      "note": "Reserved for the qualified animated-point path."
+    }
+  }
+}

@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+#include "../attachment_core.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <utility>
+
+namespace {
+using namespace kw::attachments;
+unsigned checks = 0;
+
+void check(bool value, const char* message) {
+    ++checks;
+    if (!value) {
+        std::cerr << message << '\n';
+        std::exit(1);
+    }
+}
+
+struct FakeGame final : Game {
+    uint64_t session = 10;
+    bool on = true, owner = true;
+    bool allow_exit = true, guard_valid = true;
+    unsigned begun = 0, preparing = 0, completed = 0;
+    uint32_t final_reason = 0;
+    inline static FakeGame* current = nullptr;
+    std::map<KilnEntity, std::pair<Key, Body>> entities;
+
+    uint64_t world() override { return session; }
+    bool available() override { return on; }
+    bool owner_alive(KilnOwner mod) override { return owner || mod == 20; }
+    const KilnAttachmentSafetyApi* safety() override { return current == this ? &guard : nullptr; }
+
+    Body inspect(Key key) override {
+        const auto it = entities.find(key.entity);
+        if (it == entities.end() || it->second.first.generation != key.generation || session != key.world) {
+            Body b;
+            b.identity = Identity::Gone;
+            return b;
+        }
+        if (!same(it->second.first, key)) {
+            Body b;
+            b.identity = Identity::Disconnected;
+            return b;
+        }
+        return it->second.second;
+    }
+
+    Key spawn(KilnEntity id, bool player = false) {
+        const Key key{id, 1, session, player ? 123u : 0u};
+        entities[id] = {key, Body{Identity::Alive, true, player, false, true, false, Component::Absent, {}}};
+        return key;
+    }
+
+    const KilnAttachmentSafetyApi guard = {
+        {sizeof(KilnAttachmentSafetyApi), 1},
+        [](KilnOwner, KilnHandle, const Request*, KilnHandle* out) -> KilnResult {
+            *out = ++current->begun;
+            return KILN_OK;
+        },
+        [](KilnHandle) { return current->guard_valid; },
+        [](KilnHandle, const Request*) { return current->guard_valid; },
+        [](KilnHandle, uint32_t reason) -> KilnResult {
+            ++current->preparing;
+            current->final_reason = reason;
+            return current->allow_exit ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        },
+        [](KilnHandle, uint32_t reason) {
+            check(current->preparing > 0, "recovery preparation precedes completion");
+            ++current->completed;
+            current->final_reason = reason;
+        },
+    };
+};
+
+Request root(Key parent, Key child, float position = 1) {
+    return {sizeof(Request), KILN_ATTACH_TARGET_ROOT, KILN_ATTACH_INHERIT_SCALE, 0, parent, child, {{0, position, 0}, {0, 0, 0, 1}}, 0};
+}
+
+struct Fixture {
+    FakeGame game;
+    Lifecycle service{game};
+    Key a = game.spawn(10000);
+    Key b = game.spawn(10001);
+    Key c = game.spawn(10002);
+    std::vector<Result> results;
+
+    std::vector<Work> step() {
+        auto work = service.advance(results);
+        results.clear();
+        return work;
+    }
+
+    void apply(const std::vector<Work>& work, bool submit = true) {
+        for (const Work& w : work) {
+            check(service.can_execute(w), "scheduled work remains qualified");
+            if (submit) {
+                auto& body = game.entities[w.child.entity].second;
+                if (w.operation == Operation::Remove) body.root = Component::Absent;
+                else {
+                    body.root = Component::Present;
+                    body.bytes = w.after;
+                }
+            }
+            results.push_back({w.handle, w.operation, submit});
+        }
+    }
+
+    KilnHandle attach(Key parent, Key child) {
+        const auto proposal = service.attach(12, root(parent, child));
+        check(proposal.state == KILN_ATTACH_PENDING, "accepted attach is pending");
+        apply(step());
+        apply(step());
+        check(service.query(12, proposal.handle).state == KILN_ATTACH_ACTIVE, "only a verified component becomes active");
+        return proposal.handle;
+    }
+};
+
+struct Watch {
+    Fixture& fixture;
+    uint32_t veto = 0;
+    Key to_remove{};
+    std::vector<std::pair<uint32_t, KilnHandle>> notices;
+
+    static bool notify(uint32_t phase, const State* s, void* self) {
+        auto& watch = *static_cast<Watch*>(self);
+        watch.notices.emplace_back(phase, s->handle);
+        if (watch.to_remove.entity && phase == KILN_ATTACH_BEFORE_ATTACH) {
+            watch.fixture.game.entities.erase(watch.to_remove.entity);
+            watch.to_remove = {};
+        }
+        return phase != watch.veto;
+    }
+
+    explicit Watch(Fixture& fixture) : fixture(fixture) {
+        check(fixture.service.watch(20, &notify, this) != 0, "observer registered");
+    }
+};
+
+void graph_and_changes() {
+    Fixture f;
+    Watch w(f);
+    const auto h = f.attach(f.a, f.b);
+    check(f.service.attach(12, root(f.b, f.a)).reason == KILN_ATTACH_CYCLE, "refuse reverse edge");
+    check(f.service.attach(20, root(f.c, f.b)).reason == KILN_ATTACH_NOT_OWNER, "one owner per child");
+    auto foreign_world = f.c;
+    ++foreign_world.world;
+    check(f.service.attach(12, root(foreign_world, f.b)).reason == KILN_ATTACH_WORLD_MISMATCH, "refuse another world");
+    check(f.service.update(12, h, {{2, 3, 4}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "stage offset update");
+    check(f.service.query(12, h).relation.offset.position[1] == 1, "query returns confirmed offset");
+    f.apply(f.step());
+    f.apply(f.step());
+    check(f.service.query(12, h).relation.offset.position[1] == 3, "changed offset becomes visible after confirmation");
+    check(w.notices.back().first == KILN_ATTACH_UPDATED, "confirmed updates notify");
+
+    w.veto = KILN_ATTACH_BEFORE_ATTACH;
+    check(f.service.attach(12, root(f.c, f.b)).reason == KILN_ATTACH_VETOED, "replacement attach veto returned");
+    check(f.service.query(12, h).state == KILN_ATTACH_ACTIVE, "veto leaves old link active");
+    w.veto = 0;
+    const auto replacement = f.service.attach(12, root(f.c, f.b));
+    check(replacement.handle != h && replacement.state == KILN_ATTACH_PENDING, "replacement gets a new handle");
+    f.apply(f.step());
+    f.apply(f.step());
+    check(w.notices[w.notices.size() - 3] == std::pair<uint32_t, KilnHandle>{KILN_ATTACH_BEFORE_ATTACH, replacement.handle}, "before attach precedes replacement");
+    check(w.notices[w.notices.size() - 2] == std::pair<uint32_t, KilnHandle>{KILN_ATTACH_FINAL_END, h}, "old end precedes new attach");
+    check(w.notices.back() == std::pair<uint32_t, KilnHandle>{KILN_ATTACH_ATTACHED, replacement.handle}, "new handle becomes active");
+    check(f.service.end(12, h).reason == KILN_ATTACH_STALE, "delayed end cannot detach replacement");
+    check(f.service.query(12, replacement.handle).state == KILN_ATTACH_ACTIVE, "replacement remains active");
+}
+
+void validation_and_retirement() {
+    Fixture f;
+    Watch w(f);
+    auto p = root(f.a, f.b);
+    p.flags = 0;
+    check(f.service.attach(12, p).reason == KILN_ATTACH_INVALID, "root requires explicit inheritance");
+    p.offset.orientation[3] = 0;
+    check(f.service.attach(12, p).reason == KILN_ATTACH_INVALID, "refuse invalid quaternion");
+    p = root(f.a, f.b);
+    p.target = KILN_ATTACH_TARGET_POINT;
+    check(f.service.attach(12, p).reason == KILN_ATTACH_POINT_UNAVAILABLE, "point readiness is independent");
+    const auto h = f.attach(f.a, f.b);
+    w.to_remove = f.c;
+    check(f.service.attach(12, root(f.c, f.b)).reason == KILN_ATTACH_PARENT_GONE, "recheck parent after veto calls");
+    check(f.service.query(12, h).state == KILN_ATTACH_ACTIVE, "failed revalidation preserves old link");
+
+    w.veto = KILN_ATTACH_BEFORE_END;
+    check(f.service.end(12, h).reason == KILN_ATTACH_VETOED, "veto elective end");
+    f.game.entities[f.b.entity].second.dead = true;
+    f.apply(f.step());
+    check(f.service.query(12, h).state == KILN_ATTACH_ENDING, "death forces removal");
+    f.apply(f.step());
+    check(f.service.query(12, h).reason == KILN_ATTACH_CHILD_DIED, "final child death reason");
+    const auto count = w.notices.size();
+    f.apply(f.step());
+    check(w.notices.size() == count, "one final end");
+}
+
+void stale_work_and_unknown_bytes() {
+    Fixture f;
+    const auto p = f.service.attach(12, root(f.a, f.b));
+    auto work = f.step();
+    check(work.size() == 1, "an add was scheduled");
+    check(f.service.end(12, p.handle).state == KILN_ATTACH_ENDING, "cancel pending relation");
+    check(!f.service.can_execute(work.front()), "a stale pending add cannot run");
+
+    auto& body = f.game.entities[f.b.entity].second;
+    body.root = Component::Present;
+    body.bytes = work[0].after; // Native code independently installed these bytes.
+    check(f.step().empty(), "never remove a matching native relation that Kiln didn't install");
+    check(f.service.query(12, p.handle).state == KILN_ATTACH_ENDED, "pending cancellation is terminal");
+
+    const Key fresh = f.game.spawn(f.b.entity);
+    f.game.entities[f.b.entity].first.generation = 2;
+    check(f.service.attach(12, root(f.a, fresh)).reason == KILN_ATTACH_CHILD_GONE, "reject exact old generation even if entity ID is reused");
+}
+
+void guarded_child() {
+    Fixture f;
+    Watch w(f);
+    const auto player = f.game.spawn(16, true);
+    check(f.service.attach(12, root(f.a, player)).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "deny direct player carry without trusted guard");
+    FakeGame::current = &f.game;
+    const auto h = f.attach(f.a, player);
+    check(f.game.begun == 1, "protect before installing a player relation");
+    check(f.service.attach(12, root(f.c, player)).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard cannot be transferred by generic reparent");
+    f.game.allow_exit = false;
+    check(f.service.end(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard defers voluntary end");
+    f.game.entities[player.entity].first.player_session = 444;
+    f.apply(f.step());
+    check(f.game.preparing == 2 && f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_DISCONNECTED,
+          "disconnect forces guard handoff and closes old incarnation");
+    check(f.service.query(12, h).state == KILN_ATTACH_ENDED, "old relation cannot survive rejoin");
+    FakeGame::current = nullptr;
+}
+
+void classification_drift() {
+    Fixture f;
+    const auto h = f.attach(f.a, f.b);
+    f.game.entities[f.b.entity].second.player = true;
+    f.apply(f.step());
+    check(f.service.query(12, h).state == KILN_ATTACH_ENDING,
+          "a child that starts reporting player data cannot retain an unguarded relation");
+    f.apply(f.step());
+    check(f.service.query(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "classifier drift ends the relation");
+}
+
+void unload_and_loss() {
+    Fixture f;
+    Watch w(f);
+    const auto h = f.attach(f.a, f.b);
+    f.game.owner = false;
+    f.apply(f.step(), false); // command buffer full on first attempt
+    check(f.service.query(12, h).state == KILN_ATTACH_ENDING, "unload retires active relation");
+    f.apply(f.step());
+    f.apply(f.step());
+    check(f.service.query(12, h).reason == KILN_ATTACH_OWNER_UNLOADED, "unload final reason");
+
+    f.game.owner = true;
+    const auto next = f.attach(f.a, f.b);
+    f.game.on = false;
+    f.apply(f.step());
+    f.apply(f.step());
+    check(f.service.query(12, next).reason == KILN_ATTACH_CAPABILITY_LOST, "loss permits mandatory cleanup");
+    check(f.service.attach(12, root(f.a, f.c)).reason == KILN_ATTACH_CAPABILITY_LOST, "loss refuses new writes");
+}
+}  // namespace
+
+int main() {
+    graph_and_changes();
+    validation_and_retirement();
+    stale_work_and_unknown_bytes();
+    guarded_child();
+    classification_drift();
+    unload_and_loss();
+    std::cout << checks << " attachment lifecycle checks passed\n";
+}

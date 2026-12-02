@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+// Kiln-internal. A process-pinned, trusted service supplies mortal rider safety.
+// Every call is on the server tick, outside an ECS program, and must not call back into attachments.
+#pragma once
+
+#include "services/kiln_attachments.h"
+
+#define KILN_ATTACHMENT_SAFETY_SERVICE "kiln.internal.attachments.safety"
+#define KILN_ATTACHMENT_SAFETY_VERSION 1u
+
+struct KilnAttachmentSafetyApi {
+    KilnServiceHeader header;
+    // KILN_OK and a nonzero token only after protection and a qualified bounded recovery are secured.
+    KilnResult(KILN_CALL* begin)(KilnOwner owner, KilnHandle relation, const KilnAttachmentRequest* request,
+                                KilnHandle* protection);
+    // False seals normal writes and forces recovery. Protection remains in effect during teardown.
+    bool(KILN_CALL* valid)(KilnHandle protection);
+    // Accept the proposed offset only within the same protection and recovery envelope.
+    bool(KILN_CALL* update)(KilnHandle protection, const KilnAttachmentRequest* request);
+    // A voluntary exit may refuse without changing the protection. Every forced reason must revoke
+    // control immediately and transfer protection to core-owned recovery. The forced result is ignored.
+    KilnResult(KILN_CALL* prepare_end)(KilnHandle protection, uint32_t reason);
+    // The owned component has been verified removed, lost its exact child, or its world stopped.
+    // This does not release recovery protection. The provider completes recovery under its own lifetime.
+    void(KILN_CALL* complete_end)(KilnHandle protection, uint32_t reason);
+};

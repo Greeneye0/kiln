@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <deque>
+#include <map>
+#include <vector>
+
+#include "attachment_safety.h"
+
+namespace kw::attachments {
+
+using Key = KilnAttachmentKey;
+using Request = KilnAttachmentRequest;
+using State = KilnAttachmentState;
+using Offset = KilnAttachmentOffset;
+
+inline bool same(const Key& a, const Key& b) {
+    return a.entity == b.entity && a.generation == b.generation && a.world == b.world &&
+           a.player_session == b.player_session;
+}
+
+// Byte-for-byte form of the qualified root component. Reflected names, sizes and offsets are checked before use.
+struct Root {
+    uint32_t parent;
+    std::array<float, 3> local;
+    std::array<float, 3> world;
+    std::array<float, 4> rotation;
+    bool operator==(const Root&) const = default;
+};
+static_assert(sizeof(Root) == 44 && offsetof(Root, local) == 4 &&
+              offsetof(Root, world) == 16 && offsetof(Root, rotation) == 28);
+
+enum class Identity { Alive, Gone, Disconnected, Unknown };
+enum class Component { Absent, Present, Unknown };
+
+struct Body {
+    Identity identity = Identity::Unknown;
+    bool known = false;
+    bool player = false;
+    bool dead = false;
+    bool has_transform = false;
+    bool slot_link = false;
+    Component root = Component::Unknown;
+    Root bytes{};
+};
+
+struct Game {
+    virtual ~Game() = default;
+    virtual uint64_t world() = 0;
+    virtual bool available() = 0;
+    virtual bool owner_alive(KilnOwner owner) = 0;
+    virtual Body inspect(Key key) = 0;
+    virtual const KilnAttachmentSafetyApi* safety() = 0;
+    virtual bool invoke(KilnAttachmentWatchFn callback, uint32_t phase, const State& state, void* user) {
+        return callback(phase, &state, user);
+    }
+};
+
+enum class Operation { Add, Write, Remove };
+struct Work {
+    Operation operation;
+    KilnHandle handle;
+    Key child, parent;
+    Root before{}, after{};
+    bool player = false;
+    uint64_t revision = 0;
+};
+struct Result {
+    KilnHandle handle;
+    Operation operation;
+    bool submitted;
+};
+
+class Lifecycle {
+public:
+    explicit Lifecycle(Game& game) : game_(game) {}
+
+    State attach(KilnOwner owner, Request request);
+    State update(KilnOwner owner, KilnHandle handle, const Offset& offset);
+    State query(KilnOwner owner, KilnHandle handle);
+    State end(KilnOwner owner, KilnHandle handle);
+
+    KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
+    bool unwatch(KilnOwner owner, KilnHandle handle);
+    std::vector<Work> advance(const std::vector<Result>& results);
+    bool can_execute(const Work& work);
+    bool idle() const { return rows_.empty(); }
+
+private:
+    struct Link {
+        State state{};
+        Root bytes{};
+        const KilnAttachmentSafetyApi* safety = nullptr;
+        KilnHandle guard = 0;
+    };
+    struct Row {
+        Link current;
+        Link pending;
+        bool submitted = false;
+        bool installed = false;
+        unsigned tries = 0;
+        uint64_t revision = 0;
+    };
+    struct Watch {
+        KilnOwner owner;
+        KilnAttachmentWatchFn callback;
+        void* user;
+    };
+
+    uint32_t validate(const Request& request, const Row* old, bool* player);
+    uint32_t check_parent(const Request& request);
+    bool notify(uint32_t phase, const State& state);
+    void retire(Row& row, uint32_t reason);
+    void terminal(Link& link, uint32_t reason, std::vector<State>& events);
+    Row* row_for(KilnHandle handle);
+    Row* child_row(KilnEntity child);
+    bool unchanged(KilnEntity child, KilnHandle handle, uint64_t revision);
+
+    Game& game_;
+    std::map<KilnEntity, Row> rows_;
+    std::map<KilnHandle, State> terminal_;
+    std::deque<KilnHandle> terminal_order_;
+    std::map<KilnHandle, Watch> watches_;
+    uint64_t next_ = 1;
+    unsigned notifying_ = 0;
+};
+
+}  // namespace kw::attachments
