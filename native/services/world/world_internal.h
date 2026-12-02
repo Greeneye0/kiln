@@ -331,7 +331,7 @@ const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_s
 bool exists(KilnEntity entity);
 KilnResult transform(KilnEntity entity, KilnTransform* out);
 KilnResult position(KilnEntity entity, KilnVec3* out);
-KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count);
+KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count, uint32_t max_slots = 0);
 uint32_t entity_count();
 inline double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 int64_t m_to_fixed(double m);

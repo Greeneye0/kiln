@@ -702,6 +702,48 @@ static void test_entity_dependencies() {
     CHECK(t_entities(&r, &id, 1, &out) == KILN_OK && out.ok && out.total == 1 && id == 1);
 }
 
+static void test_placement_origins() {
+    service_start(kRayMinLengthBits);
+    ++service_step;
+    KilnQueryEntityRequest r{};
+    r.size = sizeof r;
+    r.shape = KILN_QUERY_SHAPE_BOX;
+    r.center = {1, 10, 1};
+    r.half_extents = {0.5, 1, 0.5};
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_ERR_UNAVAILABLE && !out.ok);
+
+    KilnWorldBoundedFindApi bounded{service_world, [](uint32_t hash, KilnEntity* ids, uint32_t cap,
+                                                      uint32_t slots, uint32_t* count) -> KilnResult {
+        CHECK(hash == 1 && cap == kPlacementOrigins && slots == kPlacementHashSlots);
+        ids[0] = 1;
+        *count = 1;
+        return find_result;
+    }};
+    bounded.base.header.size = sizeof bounded;
+    bounded.base.in_program = [] { return world_in_program; };
+    g_world = &bounded.base;
+    world_in_program = 1;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_ERR_WRONG_THREAD && !out.ok);
+    world_in_program = 0;
+    const KilnEntity ignored = 1;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && out.written == 0);
+    CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && out.ok && out.total == 0);
+    position_result = KILN_ERR_NOT_FOUND;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "OriginUnreadable");
+    find_result = KILN_ERR_BUFFER_TOO_SMALL;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "OriginScanLimit");
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded");
+    position_result = find_result = KILN_OK;
+    ++service_step;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1);
+    g_world = &service_world;
+}
+
 // ---- paths -----------------------------------------------------------------------------------------------------------
 
 static std::vector<RawPoint> route(std::initializer_list<std::array<float, 3>> pts, uint8_t move = 0) {
@@ -817,7 +859,7 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 176);
+          sizeof(KilnQueriesApi) == 184 && offsetof(KilnQueriesApi, placement_origins_by) == 176);
     // appended in 0.2.47: extended paths followed by directional doors
     CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
     CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
@@ -1493,6 +1535,7 @@ int main() {
     test_in_program();
     test_ray_charge();
     test_entity_dependencies();
+    test_placement_origins();
     test_path_classify();
     test_path_params();
     test_path_layout_refusal();

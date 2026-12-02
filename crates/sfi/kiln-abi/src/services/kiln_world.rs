@@ -647,3 +647,10 @@ pub struct KilnWorldApi {
     pub ecs_compare_exchange_by: Option<unsafe extern "C" fn(KilnOwner, KilnOwner, *const KilnObjectRef, u32, *const core::ffi::c_void, *const core::ffi::c_void, *const core::ffi::c_void, u32, *mut core::ffi::c_void, *mut KilnMutationReply) -> KilnResult>,
     pub template_component: Option<unsafe extern "C" fn(KilnEntity, u32, *mut u32) -> *const core::ffi::c_void>,
 }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnWorldBoundedFindApi {
+    pub base: KilnWorldApi,
+    pub find_bounded: Option<unsafe extern "C" fn(u32, *mut KilnEntity, u32, u32, *mut u32) -> KilnResult>,
+}

@@ -182,7 +182,8 @@ uintptr_t grid_of(const Clock& c) {
     return g_grid;
 }
 
-KilnResult refuse(KilnQueryRayResult* out, const char* reason, size_t len) {
+template <typename Result>
+KilnResult refuse(Result* out, const char* reason, size_t len) {
     out->ok = 0;
     out->reason = KilnStr{reason, len};
     return KILN_OK;
@@ -368,18 +369,80 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
     return KILN_OK;
 }
 
+constexpr uint32_t kPlacementOrigins = 4096;
+constexpr uint32_t kPlacementHashSlots = 65536;
+constexpr uint32_t kPlacementScansPerStep = 4;
+
+KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEntityRequest* req, const KilnEntity* excluded,
+                                            uint32_t count, KilnQueryEntityResult* out) {
+    if (!req || !out || req->size < sizeof *req || out->size < sizeof *out || req->shape != KILN_QUERY_SHAPE_BOX ||
+        req->exclude || count > 9 || (count && !excluded)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    *out = {};
+    out->size = size;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
+    const kq::Shape box{true, {req->center.x, req->center.y, req->center.z},
+                        {req->half_extents.x, req->half_extents.y, req->half_extents.z}};
+    if (!kq::valid_shape(box)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_world || g_world->header.size < sizeof(KilnWorldBoundedFindApi) || !g_transform_hash ||
+        !g_world->position || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find")))
+        return KILN_ERR_UNAVAILABLE;
+    const auto* world = reinterpret_cast<const KilnWorldBoundedFindApi*>(g_world);
+    if (!world->find_bounded) return KILN_ERR_UNAVAILABLE;
+    const Clock current = now();
+    if (!world_ready(current)) return KQ_REFUSE(out, "WorldNotReady");
+
+    static Clock last{};
+    static uint32_t scans = 0;
+    if (current.session != last.session || current.step != last.step) {
+        last = current;
+        scans = 0;
+    }
+    if (scans >= kPlacementScansPerStep) return KQ_REFUSE(out, "BudgetExceeded");
+    ++scans;
+
+    KilnEntity ids[kPlacementOrigins];
+    uint32_t found = 0;
+    const auto find = world->find_bounded(g_transform_hash, ids, kPlacementOrigins, kPlacementHashSlots, &found);
+    if (find == KILN_ERR_BUFFER_TOO_SMALL || found > kPlacementOrigins) return KQ_REFUSE(out, "OriginScanLimit");
+    if (find == KILN_ERR_NOT_FOUND) return KQ_REFUSE(out, "OriginUnreadable");
+    if (find != KILN_OK) return find;
+    if (!charge(owner, found)) return KQ_REFUSE(out, "FrameBudget");
+
+    for (uint32_t i = 0; i < found; ++i) {
+        bool skip = false;
+        for (uint32_t j = 0; j < count; ++j) if (ids[i] == excluded[j]) { skip = true; break; }
+        if (skip) continue;
+        KilnVec3 p{};
+        if (g_world->position(ids[i], &p) != KILN_OK ||
+            !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+            return KQ_REFUSE(out, "OriginUnreadable");
+        if (std::fabs(p.x - box.center[0]) <= box.half[0] &&
+            std::fabs(p.y - box.center[1]) <= box.half[1] &&
+            std::fabs(p.z - box.center[2]) <= box.half[2]) {
+            out->total = 1;
+            break;
+        }
+    }
+    out->ok = 1;
+    return KILN_OK;
+}
+
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
                                &t_ray_voxels_by, &t_entities_by, &kq::t_water, &kq::t_water_add, &kq::t_water_remove,
                                &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
-                               &kq::t_playable_bounds, &kq::t_shroud_sample};
-static_assert(sizeof(KilnQueriesApi) == 176 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
+                               &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by};
+static_assert(sizeof(KilnQueriesApi) == 184 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
                   offsetof(KilnQueriesApi, water_clear_box) == 96 && offsetof(KilnQueriesApi, path_submit_ex) == 104 &&
                   offsetof(KilnQueriesApi, path_poll_ex) == 112 && offsetof(KilnQueriesApi, door_bind) == 120 &&
                   offsetof(KilnQueriesApi, door_state) == 128 && offsetof(KilnQueriesApi, door_set) == 136 &&
                   offsetof(KilnQueriesApi, door_lock) == 144 && offsetof(KilnQueriesApi, door_release_owner) == 152 &&
-                  offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168,
-              "kiln.queries v1 is 176 bytes (playable_bounds, shroud_sample appended for kiln#142 G2; previous prefix 160 bytes; "
+                  offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168 &&
+                  offsetof(KilnQueriesApi, placement_origins_by) == 176,
+              "kiln.queries v1 is 184 bytes (placement_origins_by appended in dev.33; previous prefix 176 bytes; "
+              "playable_bounds, shroud_sample appended for kiln#142 G2; previous prefix 160 bytes; "
               "extended paths and doors appended in 0.2.47; previous prefix 104 bytes; "
               "ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
               "water_add, water_remove, water_clear_box in 0.2.0-dev.32.17)");

@@ -354,7 +354,7 @@ typedef struct KilnQueryShroudResult { /* 104 bytes */
 } KilnQueryShroudResult;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 176 (160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 184 (176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -447,6 +447,12 @@ typedef struct KilnQueriesApi {
      * mapping is not the world's FogVoxelMapping, or the game's sampler faulted: off for the process). */
     KilnResult(KILN_CALL* playable_bounds)(KilnQueryPlayableBounds* out);
     KilnResult(KILN_CALL* shroud_sample)(KilnOwner owner, const KilnQueryShroudRequest* request, KilnQueryShroudResult* out);
+    /* Since dev.33. A bounded overworld placement origin check, between world steps. request->shape is BOX and
+     * request->exclude is 0. Up to 9 IDs in excluded (caller has already checked their generations).
+     * A successful result has total 0 or 1 (whether a nonexcluded origin is in the box) and written 0.
+     * No partial success on an unreadable origin, a scan limit or a per-step budget refusal. */
+    KilnResult(KILN_CALL* placement_origins_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
+                                                const KilnEntity* excluded, uint32_t count, KilnQueryEntityResult* result);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

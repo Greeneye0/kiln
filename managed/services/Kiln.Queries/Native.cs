@@ -118,6 +118,37 @@ internal static unsafe partial class QueriesNative
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesBy;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlacementTail
+    {
+        public TableTail Base;
+        public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
+    }
+
+    public static PlacementTail* Placement
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(PlacementTail) && ((PlacementTail*)t)->PlacementOriginsBy != null
+                ? (PlacementTail*)t : null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PlacementWorld
+    {
+        public ServiceHeader Header;
+        private fixed byte _throughWrapOriginal[352];
+        public delegate* unmanaged[Cdecl]<uint> InProgram;  // kiln.world v4, offset 360
+    }
+
+    public static bool InsideProgram()
+    {
+        var world = Services.Get<PlacementWorld>("kiln.world", 4);
+        return world != null && world->InProgram != null && world->InProgram() != 0;
+    }
+
     /// <summary>The owner-taking members when the service has them, else null.</summary>
     public static TableTail* Owned
     {

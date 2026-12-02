@@ -209,6 +209,41 @@ A server operator changes the limits in `<config>/kiln.queries.json`, read once 
 `maxRaysPerStep` is 1 to 4096, `maxRayMicrosecondsPerStep` 1 to 10000. A file that is wrong in any of these gives
 both defaults and one warning in `kiln.log`; the chosen limits are logged at start.
 
+## Body placement
+
+`Queries.CheckBodyPlacement(request)` checks one proposed destination. The request gives the centre of the body's
+feet, X and Z half extents, height, and voxel realm. Use the upright axis-aligned bounds the body would occupy at the
+destination, including its current scale. The query leaves the proposed position as supplied. For a live body or other
+entity to exclude, use the calling mod's current `ConcurrentEntity` from `WorldConcurrent.Open`. The body counts as
+one automatic exclusion, with up to eight more explicit exclusions. A stale, unreadable or foreign reference stops the
+check.
+
+| Status | Meaning |
+|---|---|
+| `Blocked` | A sampled line hit an obstruction, a support sample found no voxel floor within 0.5 m, or a nonexcluded entity origin was inside the box. |
+| `Unresolved` | The query could not establish the requested coverage. `Reason` distinguishes unloaded cells, an unavailable probe, an unsupported realm, a scan limit and other refusals. |
+| `PendingBudget` | A shared budget or the caller's strict frame-read budget was spent. Retry the complete check on a later tick. |
+| `Candidate` | All requested checks passed at the sampled step. Read the candidate's `Coverage` to see what passed. |
+
+The default `RequiredCoverage` is `FullClearance`. Current probes cannot establish either `VoxelVolume` or
+`EntityColliders`. They sample the centre and four corners for voxel support and headroom, using the game's normal
+ray mode that skips thin terrain. The overworld origin check sees points in the box, so an overhanging prop can intersect
+it while its origin is outside it. A caller that can use advisory evidence may explicitly choose `Sampled`, or use both
+voxel sample flags alone when it only needs terrain samples. Other realms can answer voxel samples where the ray grid
+is available. Realm membership for entity origins is unavailable, so the overworld origin check can conservatively
+report an obstruction from any server-world entity at the same coordinates. Mortal recovery requires stronger clearance
+evidence.
+
+Call from a server tick handler between world steps. Each check uses at most ten rays from the existing shared ray
+budget and, when requested, one origin scan. Origin scans share a limit of four per step. Each scan bounds the hash
+table at 65,536 slots and the transform list at 4,096 entries. Exceeding either returns `OriginScanLimit`. Budget
+refusals retain completed groups for diagnosis and produce no candidate. No background work or partial results are
+carried to another step.
+
+`Queries.RevalidateBodyPlacement(candidate, currentRequest)` repeats the entire check against the current body,
+geometry, exclusions and realm. It rejects a candidate from a previous server world or service binding. Revalidate
+after a change or delay and at the actual placement boundary. A sampled candidate does not reserve space across steps.
+
 ## Paths
 
 `Queries.RequestPath`, `FindPath` and `CanReach` ask the game's own path search (the one its creatures use) for a

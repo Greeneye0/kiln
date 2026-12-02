@@ -93,6 +93,8 @@ internal static unsafe class QueriesAbi
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> PathCancel;
         public delegate* unmanaged[Cdecl]<ulong, PathUpdate*, PathPoint*, uint, uint*, int> PathPoll;
         public delegate* unmanaged[Cdecl]<ulong, int> PathRetire;
+        public nint RayVoxelsBy, EntitiesBy;
+        public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
     }
 }
 
@@ -105,6 +107,8 @@ internal sealed class QueriesFakeState
     public readonly List<FakeVoxelRay> Rays = [];
     public ulong BucketStep;
     public int Calls;
+    public ulong PlacementStep;
+    public int PlacementScans;
 
     // paths
     public Func<FakePathRequest, FakePathAnswer>? Paths;
@@ -151,6 +155,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             t->PathCancel = &PathCancel;
             t->PathPoll = &PathPoll;
             t->PathRetire = &PathRetire;
+            t->PlacementOriginsBy = &PlacementOriginsBy;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(QueriesAbi.Service, (nint)_table);
@@ -179,6 +184,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             "unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers " +
             "throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. " +
             "EntitiesInSphere and EntitiesInBox read the harness's fake world: entity origins, closed shapes, nearest first. " +
+            "Body placement uses the ray script and a bounded scan of the fake entity origins (four scans per step). " +
             "RequestPath, FindPath, CancelPath and CanReach run on a fake queue with the service's rules (8 open per mod and 32 in all, counting results not yet delivered; " +
             "one terminal per request; an anchor that goes ends OwnerGone): a request answers after KilnHarness.Queries.PathSteps steps what the test scripts " +
             "(KilnHarness.Queries.Paths; without a script a straight walking route to the target). There is no path grid offline."));
@@ -296,6 +302,63 @@ internal sealed unsafe class QueriesFake : IKitFake
             out_->Total = (uint)found.Count;
             out_->Written = Math.Min(out_->Total, capacity);
             for (var i = 0; i < out_->Written; i++) ids[i] = found[i].Id;
+            return FakeTables.Ok;
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlacementOriginsBy(ulong owner, QueriesAbi.EntityRequest* req, uint* excluded, uint count,
+        QueriesAbi.EntityResult* answer)
+    {
+        try
+        {
+            if (req == null || answer == null || req->Size < sizeof(QueriesAbi.EntityRequest) || answer->Size < sizeof(QueriesAbi.EntityResult) ||
+                req->Shape != 1 || req->Exclude != 0 || count > 9 || (count != 0 && excluded == null))
+                return FakeTables.InvalidArgument;
+            *answer = new QueriesAbi.EntityResult { Size = answer->Size };
+            if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
+            if (FakeTables.Active(QueriesAbi.Service) is not { } harness ||
+                FakeTables.Off("world.entities") || FakeTables.Off("world.find")) return FakeTables.Unavailable;
+            if (harness.EntitiesFake is not { Started: true } world)
+            {
+                answer->Reason = Str("WorldNotReady");
+                return FakeTables.Ok;
+            }
+            var state = KitFakes.State<QueriesFakeState>(harness);
+            var step = harness.CurrentStep;
+            if (state.PlacementStep != step)
+            {
+                state.PlacementStep = step;
+                state.PlacementScans = 0;
+            }
+            if (state.PlacementScans >= 4)
+            {
+                answer->Reason = Str("BudgetExceeded");
+                return FakeTables.Ok;
+            }
+            state.PlacementScans++;
+            if (world.Count > 4096)
+            {
+                answer->Reason = Str("OriginScanLimit");
+                return FakeTables.Ok;
+            }
+            var exclusions = new ReadOnlySpan<uint>(excluded, (int)count);
+            foreach (var id in world.Entities)
+            {
+                if (exclusions.Contains(id) || world.PositionOf(id) is not { } p) continue;
+                if (Math.Abs(p.X - req->Center.X) <= req->HalfExtents.X &&
+                    Math.Abs(p.Y - req->Center.Y) <= req->HalfExtents.Y &&
+                    Math.Abs(p.Z - req->Center.Z) <= req->HalfExtents.Z)
+                {
+                    answer->Total = 1;
+                    break;
+                }
+            }
+            answer->Ok = 1;
             return FakeTables.Ok;
         }
         catch

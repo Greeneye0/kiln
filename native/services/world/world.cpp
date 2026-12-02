@@ -247,6 +247,12 @@ KilnResult KILN_CALL t_find(uint32_t hash, KilnEntity* out, uint32_t cap, uint32
     }
     return find(hash, out, cap, count);
 }
+KilnResult KILN_CALL t_find_bounded(uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t max_slots, uint32_t* count) {
+    if (count) *count = 0;
+    if (game_in_slice() || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!max_slots || !cap) return KILN_ERR_INVALID_ARGUMENT;
+    return find(hash, out, cap, count, max_slots);
+}
 uint32_t KILN_CALL t_entity_count() { return game_in_slice() ? 0 : entity_count(); }
 KilnResult KILN_CALL t_unregister_program(KilnHandle h) {
     return game_in_slice() ? KILN_ERR_WRONG_THREAD : unregister_program(h);
@@ -296,8 +302,8 @@ KilnResult KILN_CALL t_status(KilnWorldStatus* out) {
     return KILN_OK;
 }
 
-const KilnWorldApi kTable = {
-    {sizeof(KilnWorldApi), KILN_WORLD_VERSION},
+const KilnWorldBoundedFindApi kTable = {{
+    {sizeof(KilnWorldBoundedFindApi), KILN_WORLD_VERSION},
     &t_register_program,
     &t_program_slot,
     &t_program_info,
@@ -388,7 +394,8 @@ const KilnWorldApi kTable = {
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
     &t_template_component,
-};
+}, &t_find_bounded};
+static_assert(offsetof(KilnWorldBoundedFindApi, find_bounded) == 672 && sizeof(KilnWorldBoundedFindApi) == 680);
 static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&
                   offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
                   offsetof(KilnWorldApi, named_service_open) == 616 &&

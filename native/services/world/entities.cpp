@@ -149,7 +149,7 @@ KilnResult position(KilnEntity entity, KilnVec3* out) {
     return transform_position(p, size, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
+KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out_count, uint32_t max_slots) {
     if (out_count) *out_count = 0;
     if (!hash || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     if (!F.find || !F.entities) return KILN_ERR_UNAVAILABLE;
@@ -160,6 +160,7 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
     if (!map_find_u16(registry_of(world) + L.reg_components, hash, &type)) return KILN_ERR_NOT_FOUND;
     const uintptr_t map = storage_of(world) + L.storage_entities;
     const uint64_t cap = rd<uint64_t>(map + L.map.cap);
+    if (max_slots && cap > max_slots) return KILN_ERR_BUFFER_TOO_SMALL;
     const uintptr_t bits = rd<uintptr_t>(map + L.map.bits);
     const uintptr_t keys = rd<uintptr_t>(map + L.map.keys);
     const uintptr_t values = rd<uintptr_t>(map + L.map.values);
@@ -189,6 +190,7 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
             }
             if (!has) continue;
             if (n < capacity) out[n] = e;
+            else if (max_slots) return KILN_ERR_BUFFER_TOO_SMALL;
             ++n;
         }
     }
@@ -198,7 +200,7 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
             KW_E("find: the archetype bitset disagreed with GetComponent for %u of %u entities; using GetComponent "
                  "per entity from now on",
                  disagree, checked);
-            return find(hash, out, capacity, out_count);
+            return find(hash, out, capacity, out_count, max_slots);
         }
         g_find_mode.store(1);
         KW_I("find: archetype bitset agrees with GetComponent (%u entities checked)", checked);
