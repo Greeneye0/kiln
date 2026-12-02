@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the active control lease's jump at kiln.world's checked actor_jump slice)
 #include <algorithm>
 #include <array>
 #include <string_view>
