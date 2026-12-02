@@ -12,7 +12,7 @@ public enum BodyPlacementCoverage
     VoxelHeadroomSamples = 2,
     /// <summary>No nonexcluded server entity origin inside the overworld body's box.</summary>
     EntityOrigins = 4,
-    /// <summary>Complete volume clear of voxels. The current placement probes cannot establish this.</summary>
+    /// <summary>All voxel cells intersecting the body volume were loaded and clear.</summary>
     VoxelVolume = 8,
     /// <summary>Complete volume clear of entity colliders. The current placement probes cannot establish this.</summary>
     EntityColliders = 16,
@@ -285,14 +285,7 @@ public static unsafe partial class Queries
         var volume = QueriesNative.Volume;
         if (checks == 0 && placement == null) return (false, false, "OriginQueryUnavailable");
         if (checks != 0 && volume == null) return (false, false, "InsufficientCoverage");
-        var halfHeight = request.Height / 2;
-        var shape = new QueriesNative.EntityRequest
-        {
-            Size = (uint)sizeof(QueriesNative.EntityRequest),
-            Shape = QueriesNative.Box,
-            Center = new(request.Origin with { Y = request.Origin.Y + halfHeight }),
-            HalfExtents = new(new WorldPosition(request.HalfWidth, halfHeight, request.HalfDepth)),
-        };
+        var shape = BodyPlacementBox(request, checks != 0);
         var answer = new QueriesNative.EntityResult { Size = (uint)sizeof(QueriesNative.EntityResult) };
         int rc;
         fixed (uint* ids = excluded)
@@ -302,5 +295,25 @@ public static unsafe partial class Queries
         if (rc == QueriesNative.WrongThread) throw WrongThread(api, answer.Reason);
         if (rc != QueriesNative.Ok) return (false, false, checks == 0 ? "OriginQueryUnavailable" : "VolumeQueryUnavailable");
         return (answer.Ok != 0, answer.Total != 0, Reason(answer.Reason));
+    }
+
+    internal static QueriesNative.EntityRequest BodyPlacementBox(BodyPlacementRequest request, bool volume)
+    {
+        var halfHeight = request.Height / 2;
+        var centerY = request.Origin.Y + halfHeight;
+        if (volume)
+        {
+            // Rounding the centre can otherwise put a reconstructed face inside the requested volume.
+            var top = request.Origin.Y + request.Height;
+            var enclosingHeight = Math.Max(centerY - request.Origin.Y, top - centerY);
+            if (enclosingHeight > halfHeight) halfHeight = Math.BitIncrement(enclosingHeight);
+        }
+        return new QueriesNative.EntityRequest
+        {
+            Size = (uint)sizeof(QueriesNative.EntityRequest),
+            Shape = QueriesNative.Box,
+            Center = new(request.Origin with { Y = centerY }),
+            HalfExtents = new(new WorldPosition(request.HalfWidth, halfHeight, request.HalfDepth)),
+        };
     }
 }

@@ -468,9 +468,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     }
     if (checks & 1u) {
         const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
-        const auto& c = req->center;
-        const auto& h = req->half_extents;
-        const kq::VoxelPlacementBox box{{c.x - h.x, c.y - h.y, c.z - h.z}, {c.x + h.x, c.y + h.y, c.z + h.z}, realm};
+        const auto box = kq::placement_voxel_box(req->center, req->half_extents, realm);
         const auto v = kq::check_placement_voxels(g_api, build, clock, box);
         if (v.status != kq::VoxelPlacementStatus::Clear)
             return stopped(v.status == kq::VoxelPlacementStatus::PendingBudget ? "BudgetExceeded" : v.reason,

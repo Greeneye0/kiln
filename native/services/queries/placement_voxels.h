@@ -15,6 +15,8 @@ struct VoxelPlacementBox {
     uint32_t realm;
 };
 
+VoxelPlacementBox placement_voxel_box(KilnVec3 center, KilnVec3 half, uint32_t realm);
+
 struct VoxelPlacementAnswer {
     VoxelPlacementStatus status;
     const char* reason;

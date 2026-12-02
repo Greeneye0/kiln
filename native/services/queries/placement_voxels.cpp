@@ -86,7 +86,22 @@ int32_t block_end(int32_t current, int32_t end) {
     return std::min(((current / block_edge) + 1) * block_edge, end);
 }
 
+double outer_face(double center, double offset) {
+    const double face = center + offset;
+    const double applied_offset = face - center;
+    // TwoSum recovers the sign of the rounding error while preserving exact half-open boundaries.
+    const double error = (center - (face - applied_offset)) + (offset - applied_offset);
+    if ((offset > 0 && error > 0) || (offset < 0 && error < 0))
+        return std::nextafter(face, offset > 0 ? HUGE_VAL : -HUGE_VAL);
+    return face;
+}
+
 }  // namespace
+
+VoxelPlacementBox placement_voxel_box(KilnVec3 c, KilnVec3 h, uint32_t realm) {
+    return {{outer_face(c.x, -h.x), outer_face(c.y, -h.y), outer_face(c.z, -h.z)},
+            {outer_face(c.x, h.x), outer_face(c.y, h.y), outer_face(c.z, h.z)}, realm};
+}
 
 VoxelPlacementAnswer check_placement_voxels(const KilnApi* api, const KilnBuildApi* build, const Clock& expected,
                                            const VoxelPlacementBox& box) {

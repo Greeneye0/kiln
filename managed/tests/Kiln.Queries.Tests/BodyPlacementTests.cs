@@ -27,6 +27,17 @@ public sealed class BodyPlacementTests
     }
 
     [Fact]
+    public void Volume_box_encloses_feet_below_a_rounded_cell_boundary()
+    {
+        var feet = Math.BitDecrement(1024.0);
+        var request = Spot with { Origin = Spot.Origin with { Y = feet }, Height = 2 };
+        var shape = Queries.BodyPlacementBox(request, volume: true);
+        Assert.Equal(1025, shape.Center.Y);
+        Assert.True(shape.Center.Y - shape.HalfExtents.Y <= feet);
+        Assert.True(shape.Center.Y + shape.HalfExtents.Y >= feet + request.Height);
+    }
+
+    [Fact]
     public void Overhanging_prop_outside_the_origin_box_cannot_supply_full_clearance()
     {
         using var kiln = Started();

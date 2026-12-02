@@ -161,6 +161,18 @@ int main() {
     }
     {
         Fixture f;
+        f.cells[{4, 3, 3}] = KILN_VOXEL_MAKE(1, 255);
+        const KilnVec3 center{-8.5, 21.5, -3.5};
+        const KilnVec3 exact_half{0.5, 0.5, 0.5};
+        check(f.run(placement_voxel_box(center, exact_half, 0)).status == VoxelPlacementStatus::Clear,
+              "an exact face on the cell boundary stays half-open");
+        auto larger_half = exact_half;
+        larger_half.x = std::nextafter(larger_half.x, 1.0);
+        check(f.run(placement_voxel_box(center, larger_half, 0)).status == VoxelPlacementStatus::Blocked,
+              "rounded center plus extent includes the touched cell");
+    }
+    {
+        Fixture f;
         const VoxelPlacementBox outside{{-10.01, 20, -5}, {-9, 21, -4}, 0};
         const VoxelPlacementBox realm{{-9, 21, -4}, {-8, 22, -3}, 2};
         check(f.run(outside).status == VoxelPlacementStatus::Unresolved, "out-of-grid cells cannot look like air");
