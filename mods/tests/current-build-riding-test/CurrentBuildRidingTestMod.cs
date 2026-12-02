@@ -71,6 +71,15 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                     await Check("production lifetime hold", () => ControlLifetimeHold(floor));
                     return;
                 }
+                var momentumProfile = Path.Combine(Context.DataDirectory, "production-momentum-profile");
+                if (File.Exists(momentumProfile))
+                {
+                    var values = File.ReadAllText(momentumProfile).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(text => float.Parse(text, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    Require(values.Length == 3, "expected acceleration multiplier, deceleration and turn rate");
+                    await Check("production momentum profile", () => ProductionProfiles(floor, values[0], new(values[1], values[2])));
+                    return;
+                }
                 var profileFile = Path.Combine(Context.DataDirectory, "production-profile");
                 if (File.Exists(profileFile))
                 {

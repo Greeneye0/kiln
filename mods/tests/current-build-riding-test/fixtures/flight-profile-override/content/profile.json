@@ -2,7 +2,10 @@
   "format": 1,
   "registry": {
     "alter": [
-      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" }, "field": "accelerationMultiplier", "op": 0.25 }
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" }, "field": "accelerationMultiplier", "op": 0.25 },
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:momentum" }, "field": "accelerationMultiplier", "op": 0.25 },
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:momentum" }, "field": "deceleration", "op": 2 },
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:momentum" }, "field": "turnRate", "op": 45 }
     ]
   }
 }

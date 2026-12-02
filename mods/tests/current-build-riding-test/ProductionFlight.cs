@@ -118,14 +118,19 @@ public sealed partial class CurrentBuildRidingTestMod
             _ = Spawn.Destroy(flyer);
         }
     }
-    private async Task<string> ProductionProfiles(WorldPosition floor, double expected)
+    private async Task<string> ProductionProfiles(WorldPosition floor, double expected, FlightMomentum? momentum = null)
     {
-        const string registry = "kiln:movementProfiles", entry = "kiln:hover", field = "accelerationMultiplier";
+        const string registry = "kiln:movementProfiles", field = "accelerationMultiplier";
+        var entry = momentum.HasValue ? "kiln:momentum" : "kiln:hover";
         const string cap = "creature_control.flight.profiles";
         Require(Capabilities.Is(cap), Capabilities.Why(cap));
         var values = Registries.Declared(registry) ?? throw new InvalidOperationException("the movement registry is absent");
         var resolved = values.Get<double>(entry, field);
         Require(Math.Abs(resolved - expected) < 0.001, $"registry resolved {resolved:F2}, expected {expected:F2}");
+        if (momentum is { } expectedMomentum)
+            Require(Math.Abs(values.Get<float>(entry, "deceleration") - expectedMomentum.DecelerationMetresPerSecondSquared) < 0.001 &&
+                    Math.Abs(values.Get<float>(entry, "turnRate") - expectedMomentum.TurnDegreesPerSecond) < 0.001,
+                $"registry momentum limits differ from the expected profile {expectedMomentum}");
 
         async Task<string> Measure(GameDataEntry template)
         {
@@ -141,7 +146,7 @@ public sealed partial class CurrentBuildRidingTestMod
                 lease = request.Lease;
                 Require((await CreatureControl.WaitActive(lease, 5)).Ok, "profile sample never acquired");
                 var grant = CreatureControl.Inspect(lease)!;
-                var start = CreatureControl.StartFlight(grant);
+                var start = momentum.HasValue ? CreatureControl.StartMomentumFlight(grant) : CreatureControl.StartFlight(grant);
                 Require(start.Result == FlightResult.Accepted, $"body profile refused: {start}");
                 await Until(() => CreatureControl.InspectFlight(grant) is { Result: FlightResult.Accepted, ClearanceMetres: not null },
                     160, "profile sample never became steerable");
@@ -158,7 +163,20 @@ public sealed partial class CurrentBuildRidingTestMod
                 var acceleration = template.GetNumber("Flying.maxAcceleration");
                 Require(change > 0.1 && Math.Abs(speed - controlled) < 2,
                     $"profile did not control measured displacement {change:F3} m and velocity {speed:F3}/{controlled:F3} m/s");
-                return $"{template.Name} native acceleration {acceleration:F2}, 12 steps +{change:F3} m, measured {speed:F3} m/s";
+                var coast = 0d;
+                if (momentum.HasValue)
+                {
+                    var same = CreatureControl.StartMomentumFlight(grant, new(6, 4, 20, 24), new(2, 90));
+                    Require(same.Result == FlightResult.Accepted, "explicit check of the same momentum mode did not preserve the transition");
+                    Require(CreatureControl.StartFlight(grant).Result == FlightResult.NotReady,
+                        "default hover was accepted on the live momentum transition");
+                    var release = Transform(flyer).Position;
+                    for (var i = 0; i < 8; i++) await Context.Scheduler.NextTick();
+                    coast = Transform(flyer).Position.X - release.X;
+                    Require(coast > 0.1 && CreatureControl.InspectFlight(grant).CommandedVelocity.X <= controlled + 0.1f,
+                        $"default momentum failed to coast forward: {coast:F3} m");
+                }
+                return $"{template.Name} native acceleration {acceleration:F2}, 12 steps +{change:F3} m, measured {speed:F3} m/s, coast {coast:F3} m";
             }
             finally
             {
