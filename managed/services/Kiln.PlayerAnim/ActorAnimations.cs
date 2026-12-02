@@ -49,9 +49,16 @@ public static unsafe partial class ActorAnimations
     /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step.</summary>
     [TickThreadOnly]
     public static AnimationRequest OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0)
+        => OverrideLocomotionCore(actor, HashStates(idle, moving), priority);
+
+    /// <summary>Supplies idle and moving state IDs from a body's animation registry.</summary>
+    [TickThreadOnly]
+    public static AnimationRequest OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) =>
+        OverrideLocomotionCore(actor, new(idle, moving), priority);
+
+    private static AnimationRequest OverrideLocomotionCore(EntityId actor, LocomotionStates states, int priority)
     {
         var owner = Caller();
-        var states = HashStates(idle, moving);
         if (states == default) return new(null, "select at least one locomotion state");
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
@@ -67,9 +74,17 @@ public static unsafe partial class ActorAnimations
     /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game.</summary>
     [TickThreadOnly]
     public static bool SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving)
+        => SetLocomotionCore(lease, HashStates(idle, moving));
+
+    /// <summary>Updates an owned locomotion request using state IDs from a body's animation registry.</summary>
+    [TickThreadOnly]
+    public static bool SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) =>
+        SetLocomotionCore(lease, new(idle, moving));
+
+    private static bool SetLocomotionCore(AnimationLease lease, LocomotionStates states)
     {
         if (!TryOwn(lease, out var request) || request.Sequence != 0) return false;
-        request.States = HashStates(idle, moving);
+        request.States = states;
         return true;
     }
 

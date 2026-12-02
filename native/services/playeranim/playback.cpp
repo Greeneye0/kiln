@@ -30,7 +30,7 @@ constexpr const char* kEvent = "keen::actor::SetAnimationEvent";
 
 struct Layout {
     size_t size = 0, idle = 0, moving = 0;
-    size_t actor_size = 0, input_size = 0, state = 0, playing = 0, context = 0, context_size = 0;
+    size_t actor_size = 0, input_size = 0, state = 0, playing = 0, active = 0, context = 0, context_size = 0;
     size_t id = 0, time = 0, call = 0;
     uint64_t dead_mask = 0;
     uint8_t active_mask = 0;
@@ -69,12 +69,15 @@ uint64_t bit(const TypeDb& db, const char* type, const char* name) {
     return 0;
 }
 
-bool program(std::string_view name, uint32_t qualified) {
+bool program(std::string_view name, uint32_t qualified, uint64_t session, uint64_t& accepted) {
+    if (accepted == session) return true;
     const int32_t index = world->game_program_find(KILN_WORLD_SERVER, str(name));
     uint32_t contract = 0, len = 0;
     if (index < 0) return false;
     const auto rc = world->game_program_contract(KILN_WORLD_SERVER, index, &contract, nullptr, 0, &len);
-    return (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) && contract == qualified;
+    if ((rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) || contract != qualified) return false;
+    accepted = session;
+    return true;
 }
 
 KilnResult phase() {
@@ -110,9 +113,8 @@ bool same(const KilnPaSequence& a, const KilnPaSequence& b) {
     return a.id == b.id && a.time == b.time && a.call == b.call;
 }
 
-KilnPaSequence pending(const uint8_t* input) {
-    const auto* context = input + layout.context;
-    return {load<uint32_t>(context, layout.id), load<uint8_t>(context, layout.call), load<int64_t>(context, layout.time)};
+KilnPaSequence ticket(const uint8_t* runtime) {
+    return {load<uint32_t>(runtime, layout.id), load<uint8_t>(runtime, layout.call), load<int64_t>(runtime, layout.time)};
 }
 }  // namespace
 
@@ -142,6 +144,7 @@ void load_layouts(const TypeDb& db) {
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
     if (!offset(db, actor, "currentState", 8, &layout.state) ||
         !offset(db, actor, "currentAction.playbackContext.state", 1, &layout.playing) ||
+        !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active) ||
         !offset(db, input, "triggerContext", context->size, &layout.context) ||
         !offset(db, context, "sequenceRuntimeId", runtime->size, &layout.id) || layout.id != 0 ||
         !offset(db, runtime, "sequenceId", 4, &layout.id) ||
@@ -164,9 +167,11 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     const auto* ev = db.get(kEvent);
     if (!root || !st || st->kind != K_BLOB_ARRAY || !sub || !event_array || !ev ||
         !field(db, root, "resourceId") || !field(db, sub, "name") || !field(db, sub, "length") ||
+        !field(db, sub, "sourceSubSequenceId") || !field(db, sub, "majorDirection") ||
         !field(db, ev, "animationName") || !field(db, ev, "duration") || !field(db, ev, "retriggerAnimation"))
         return false;
     const uint32_t hash = fnv_guid(id);
+    if (hash == stop_id && stop_id && state.zero()) return true;  // L11 and player poses share a stop resource
     if (hash == 0 || hash == stop_id || sequences.contains(hash)) return false;
     // The game's registry uses 32-bit ids, even when kiln.assets would accept the full GUID.
     size_t count = 0;
@@ -180,14 +185,17 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     auto sequence = Value::strukt();
     auto action = Value::strukt();
     const uint64_t ns = (uint64_t{duration} * 1'000'000'000) / 60;
-    action.set("length", Value::integer(ns));
+    action.set("length", Value::hk(ns));
     action.set("name", Value::text(std::string(name)));
+    action.set("sourceSubSequenceId", Value::guid(id));
+    // External triggers carry no major direction. Zero is a real direction on supported layouts.
+    action.set("majorDirection", Value::text("Invalid"));
     if (!state.zero()) {
         Value variant;
         variant.k = VK::Variant;
         variant.s = kEvent;
         auto event = Value::strukt();
-        event.set("duration", Value::integer(ns));
+        event.set("duration", Value::hk(ns));
         event.set("animationName", Value::guid(state));
         event.set("retriggerAnimation", Value::boolean(true));
         variant.items.emplace_back(std::move(event));
@@ -221,7 +229,8 @@ KilnResult KILN_CALL locomotion(const KilnPaTarget* target, uint32_t* idle, uint
     if (!idle || !moving || bool(new_idle) != bool(new_moving)) return KILN_ERR_INVALID_ARGUMENT;
     if (auto rc = checked(target); rc != KILN_OK) return rc;
     // Verified descriptor for the builds with this data path. No raw write on a different descriptor.
-    if (!layout.size || !program("locomotion_animation", 0xd318945f)) return KILN_ERR_UNAVAILABLE;
+    static uint64_t qualified_session = 0;
+    if (!layout.size || !program("locomotion_animation", 0xd318945f, target->session, qualified_session)) return KILN_ERR_UNAVAILABLE;
     auto* loco = component(target->entity, kLocomotion, layout.size);
     if (!loco) return KILN_ERR_NOT_FOUND;
     *idle = load<uint32_t>(loco, layout.idle);
@@ -246,15 +255,15 @@ KilnResult KILN_CALL sequence_asset(const uint8_t guid[16], uint32_t* duration) 
 KilnResult KILN_CALL sequence_frame(const KilnPaTarget* target, KilnPaFrame* frame) {
     if (!frame) return KILN_ERR_INVALID_ARGUMENT;
     if (auto rc = checked(target); rc != KILN_OK) return rc;
+    static uint64_t qualified_session = 0;
     if (!layout.input_size || !abilities || !api->feature(str("abilities.sequences")) ||
-        !program("actor_animation", 0xbf5abdf2)) return KILN_ERR_UNAVAILABLE;
+        !program("actor_animation", 0xbf5abdf2, target->session, qualified_session)) return KILN_ERR_UNAVAILABLE;
     const auto* input = component(target->entity, kInput, layout.input_size);
     const auto* actor = component(target->entity, kActor, layout.actor_size);
     if (!input || !actor) return KILN_ERR_NOT_FOUND;
     *frame = {};
-    if (auto rc = abilities->sequence_state(target->entity, &frame->active.id, &frame->active.time, &frame->active.call);
-        rc != KILN_OK) return rc;
-    frame->pending = pending(input);
+    frame->active = ticket(actor + layout.active);
+    frame->pending = ticket(input + layout.context);
     frame->dead = (load<uint64_t>(actor, layout.state) & layout.dead_mask) != 0;
     frame->playing = (load<uint8_t>(actor, layout.playing) & layout.active_mask) != 0;
     return KILN_OK;
@@ -279,7 +288,7 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
         return KILN_ECS_ERR_CONFLICT;
     if (auto rc = abilities->sequence_play(target->entity, sequence ? sequence : stop_id,
                                           KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE); rc != KILN_OK) return rc;
-    *queued = pending(input);
+    *queued = ticket(input + layout.context);
     return queued->id == (sequence ? sequence : stop_id) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
