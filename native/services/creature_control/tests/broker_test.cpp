@@ -208,7 +208,10 @@ void test_abi() {
     CHECK(offsetof(KilnControlState, reason) == 88);
     CHECK(offsetof(KilnControlRequest, body) == 8);
     CHECK(offsetof(KilnControlRequest, request_id) == 32);
-    CHECK(sizeof(KilnCreatureControlApi) == 8 + 11 * sizeof(void*));
+    CHECK(sizeof(KilnCreatureControlApi) == 8 + 14 * sizeof(void*));
+    CHECK(offsetof(KilnCreatureControlApi, drive_ground) == 8 + 11 * sizeof(void*));
+    CHECK(offsetof(KilnCreatureControlApi, spawn_mover) == 8 + 12 * sizeof(void*));
+    CHECK(offsetof(KilnCreatureControlApi, retire_mover) == 8 + 13 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, release_body) == 8 + 10 * sizeof(void*));
     // the numbers riding and pets code against (19d §5.2)
     CHECK(KILN_CONTROL_ROLE_RIDDEN == 3 && KILN_CONTROL_ROLE_VEHICLE == 5 && KILN_CONTROL_ROLE_ENGINE_GUARD == 7);
