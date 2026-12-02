@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Read-only Jolt equal-pose box query. The caller owns its bounded result buffer. Dedicated 27054986 observed the off-origin wood table, player contacts, empty controls and explicit saturation.",
+  "symbols": {
+    "queries/ColliderVolume": {
+      "find": [
+        {
+          "pattern": "48 83 EC 58 48 8B 84 24 88 00 00 00 4C 8B 92 {queries/volume.physics:d32} 0F 10 00 0F B6 84 24 98 00 00 00 88 44 24 38 48 8B 84 24 90 00 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "queries/box.mask": {
+      "value": 4
+    },
+    "queries/box.rotation_w": {
+      "value": 32
+    },
+    "queries/box.half": {
+      "value": 80
+    },
+    "queries/box.bytes": {
+      "value": 96
+    },
+    "queries/hit.entity": {
+      "value": 4
+    },
+    "queries/hit.stride": {
+      "value": 104
+    },
+    "queries/volume.physics": {},
+    "queries/box.max_skin_um": {
+      "value": 20000,
+      "comment": "Ceiling of maximum Jolt convex radius. Dedicated 27054986 constructor 0x1ebc0 caps the radius at float 0.02 m."
+    }
+  },
+  "features": {
+    "queries.collider_volume": {
+      "symbols": [
+        "queries/ColliderVolume"
+      ],
+      "constants": [
+        "queries/volume.physics",
+        "speed/cast.box",
+        "queries/box.mask",
+        "queries/box.rotation_w",
+        "queries/box.half",
+        "queries/box.bytes",
+        "queries/hit.entity",
+        "queries/hit.stride",
+        "queries/box.max_skin_um"
+      ],
+      "qualification": {
+        "level": "live",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "queries/volume.physics": 416,
+              "queries/box.mask": 4,
+              "queries/box.rotation_w": 32,
+              "queries/box.half": 80,
+              "queries/box.bytes": 96,
+              "queries/hit.entity": 4,
+              "queries/hit.stride": 104,
+              "queries/box.max_skin_um": 20000
+            }
+          }
+        ]
+      }
+    }
+  }
+}

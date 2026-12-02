@@ -221,19 +221,32 @@ public static unsafe partial class Queries
         if (ServiceTick.Step != step) return Refused("StepChanged");
         if (IdentityRefusal(request.Body, exclusions) is { } finalRefusal) return Refused(finalRefusal);
 
+        Span<uint> excluded = stackalloc uint[MaxBodyPlacementExclusions + 1];
+        var count = 0;
+        if (!request.Body.IsNone) excluded[count++] = request.Body.Id.Value;
+        foreach (var entity in exclusions) excluded[count++] = entity.Id.Value;
+        var bodyExclusions = excluded[..count];
+
         if ((request.RequiredCoverage & BodyPlacementCoverage.EntityOrigins) != 0)
         {
             if (request.Realm != 0) return Refused("EntityRealmUnavailable");
             try { QueriesCaps.Require(QueriesCaps.OverlapOrigins); }
             catch (KilnUnavailableException) { return Refused("OriginQueryUnavailable"); }
-            Span<uint> excluded = stackalloc uint[MaxBodyPlacementExclusions + 1];
-            var count = 0;
-            if (!request.Body.IsNone) excluded[count++] = request.Body.Id.Value;
-            foreach (var entity in exclusions) excluded[count++] = entity.Id.Value;
-            var (known, occupied, reason) = BodyOriginOccupied(request, excluded[..count], api);
+            var (known, occupied, reason) = BodyOccupied(request, bodyExclusions, api, 0);
             if (!known) return Refused(reason);
             if (occupied) return Fail(BodyPlacementStatus.Blocked, "EntityOriginInBody");
             coverage |= BodyPlacementCoverage.EntityOrigins;
+        }
+
+        var volume = request.RequiredCoverage & (BodyPlacementCoverage.VoxelVolume | BodyPlacementCoverage.EntityColliders);
+        if (volume != 0)
+        {
+            uint checks = (volume.HasFlag(BodyPlacementCoverage.VoxelVolume) ? 1u : 0u) |
+                          (volume.HasFlag(BodyPlacementCoverage.EntityColliders) ? 2u : 0u);
+            var (known, occupied, reason) = BodyOccupied(request, bodyExclusions, api, checks);
+            if (!known) return Refused(reason);
+            if (occupied) return Fail(BodyPlacementStatus.Blocked, reason);
+            coverage |= volume;
         }
 
         if ((request.RequiredCoverage & coverage) != request.RequiredCoverage) return Refused("InsufficientCoverage");
@@ -265,11 +278,13 @@ public static unsafe partial class Queries
             throw new ArgumentOutOfRangeException(nameof(request), "coverage must include both voxel sample checks and use known flags");
     }
 
-    private static (bool Known, bool Occupied, string Reason) BodyOriginOccupied(BodyPlacementRequest request,
-        ReadOnlySpan<uint> excluded, string api)
+    private static (bool Known, bool Occupied, string Reason) BodyOccupied(BodyPlacementRequest request,
+        ReadOnlySpan<uint> excluded, string api, uint checks)
     {
         var placement = QueriesNative.Placement;
-        if (placement == null) return (false, false, "OriginQueryUnavailable");
+        var volume = QueriesNative.Volume;
+        if (checks == 0 && placement == null) return (false, false, "OriginQueryUnavailable");
+        if (checks != 0 && volume == null) return (false, false, "InsufficientCoverage");
         var halfHeight = request.Height / 2;
         var shape = new QueriesNative.EntityRequest
         {
@@ -281,9 +296,11 @@ public static unsafe partial class Queries
         var answer = new QueriesNative.EntityResult { Size = (uint)sizeof(QueriesNative.EntityResult) };
         int rc;
         fixed (uint* ids = excluded)
-            rc = placement->PlacementOriginsBy(Services.CallerOwner, &shape, ids, (uint)excluded.Length, &answer);
+            rc = checks == 0
+                ? placement->PlacementOriginsBy(Services.CallerOwner, &shape, ids, (uint)excluded.Length, &answer)
+                : volume->Check(Services.CallerOwner, request.Realm, &shape, ids, (uint)excluded.Length, checks, &answer);
         if (rc == QueriesNative.WrongThread) throw WrongThread(api, answer.Reason);
-        if (rc != QueriesNative.Ok) return (false, false, "OriginQueryUnavailable");
+        if (rc != QueriesNative.Ok) return (false, false, checks == 0 ? "OriginQueryUnavailable" : "VolumeQueryUnavailable");
         return (answer.Ok != 0, answer.Total != 0, Reason(answer.Reason));
     }
 }

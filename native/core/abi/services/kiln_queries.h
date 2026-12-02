@@ -354,7 +354,7 @@ typedef struct KilnQueryShroudResult { /* 104 bytes */
 } KilnQueryShroudResult;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 184 (176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 192 (176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -453,6 +453,12 @@ typedef struct KilnQueriesApi {
      * No partial success on an unreadable origin, a scan limit or a per-step budget refusal. */
     KilnResult(KILN_CALL* placement_origins_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
                                                 const KilnEntity* excluded, uint32_t count, KilnQueryEntityResult* result);
+    /* Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live collider
+     * volume. An incomplete query never reports empty. ok+total=1 proves a blocking contact; ok+total=0 proves
+     * the requested checks completed on the same tick. The caller pins all excluded generations. */
+    KilnResult(KILN_CALL* placement_volume_by)(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* box,
+                                               const KilnEntity* excluded, uint32_t count, uint32_t checks,
+                                               KilnQueryEntityResult* result);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

@@ -336,6 +336,10 @@ static void write_seen(void* resource, const int64_t* position) {
     }
 }
 namespace kq {
+void resolve_collider_volume() {}
+VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEntity*, uint32_t) {
+    return {false, false, "ColliderQueryUnavailable"};
+}
 bool seh_copy(uintptr_t address, void* out, size_t n) { return fake_read(address, out, n); }
 }
 
@@ -864,7 +868,7 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 184 && offsetof(KilnQueriesApi, placement_origins_by) == 176);
+          sizeof(KilnQueriesApi) == 192 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184);
     // appended in 0.2.47: extended paths followed by directional doors
     CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
     CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
@@ -1529,7 +1533,22 @@ static void test_water_writes() {
     water_sim = -1;
 }
 
+static void private_volume_contacts() {
+    uint8_t rows[3][104]{};
+    uint32_t excluded[]{16, 42};
+    for (int i = 0; i < 2; ++i) std::memcpy(rows[i] + 4, &excluded[i], 4);
+    const auto classify = [&](size_t count, bool complete) {
+        return kq::classify_contacts(&rows[0][0], count, 3, 104, 4, complete, excluded, 2);
+    };
+    CHECK(classify(0, true).known && !classify(0, true).occupied);
+    CHECK(classify(2, true).known && !classify(2, true).occupied);
+    CHECK(!classify(2, false).known);
+    CHECK(classify(3, false).occupied); // static world contact has no entity id and is never excluded
+    CHECK(!classify(4, true).known);
+}
+
 int main() {
+    private_volume_contacts();
     test_grid();
     test_ray_numbers();
     test_ray_mapping();

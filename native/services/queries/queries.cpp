@@ -38,6 +38,8 @@
 #include "seh.h"
 
 #include "internal.h"
+#include "placement_colliders.h"
+#include "placement_voxels.h"
 
 namespace kq {
 const KilnApi* g_api = nullptr;
@@ -431,19 +433,71 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* req,
+                                          const KilnEntity* excluded, uint32_t count, uint32_t checks, KilnQueryEntityResult* out) {
+    if (!req || !out || req->size < sizeof(*req) || out->size < sizeof(*out) ||
+        req->shape != KILN_QUERY_SHAPE_BOX || req->exclude || !checks || (checks & ~3u) || count > 9 || (count && !excluded))
+        return KILN_ERR_INVALID_ARGUMENT;
+    *out = {sizeof(*out), 0, {}, 0, 0};
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_world || g_world->header.size < offsetof(KilnWorldApi, in_program) + sizeof g_world->in_program || !g_world->in_program)
+        return KQ_REFUSE(out, "ProgramGuardUnavailable");
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
+    const kq::Shape shape{true, {req->center.x, req->center.y, req->center.z},
+                              {req->half_extents.x, req->half_extents.y, req->half_extents.z}};
+    if (!kq::valid_shape(shape) || shape.half[0] <= 0 || shape.half[1] <= 0 || shape.half[2] <= 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (realm) return KQ_REFUSE(out, "VolumeRealmUnavailable");
+    const auto clock = now();
+    if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
+    static Clock last{};
+    if (last.session == clock.session && last.step == clock.step) return KQ_REFUSE(out, "BudgetExceeded");
+    last = clock;
+    if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
+    auto stopped = [&](const char* why, bool blocked) -> KilnResult {
+        const auto after = now();
+        if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
+        out->ok = blocked;
+        out->total = blocked ? 1 : 0;
+        out->reason = {why, std::strlen(why)};
+        return KILN_OK;
+    };
+    if (checks & 2u) {
+        const auto hit = kq::check_collider_volume(*req, excluded, count);
+        if (!hit.known || hit.occupied) return stopped(hit.reason, hit.occupied);
+    }
+    if (checks & 1u) {
+        const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
+        const auto& c = req->center;
+        const auto& h = req->half_extents;
+        const kq::VoxelPlacementBox box{{c.x - h.x, c.y - h.y, c.z - h.z}, {c.x + h.x, c.y + h.y, c.z + h.z}, realm};
+        const auto v = kq::check_placement_voxels(g_api, build, clock, box);
+        if (v.status != kq::VoxelPlacementStatus::Clear)
+            return stopped(v.status == kq::VoxelPlacementStatus::PendingBudget ? "BudgetExceeded" : v.reason,
+                           v.status == kq::VoxelPlacementStatus::Blocked);
+    }
+    // A successful collider search describes resident physics bodies. Until the game's scene streamer confirms
+    // all candidate cells have finished registering their colliders, only positive contacts are authoritative.
+    if (checks & 2u) return KQ_REFUSE(out, "ColliderResidencyUnverified");
+    const auto after = now();
+    if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
+    out->ok = 1;
+    return KILN_OK;
+}
+
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
                                &t_ray_voxels_by, &t_entities_by, &kq::t_water, &kq::t_water_add, &kq::t_water_remove,
                                &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
-                               &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by};
-static_assert(sizeof(KilnQueriesApi) == 184 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
+                               &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by};
+static_assert(sizeof(KilnQueriesApi) == 192 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
                   offsetof(KilnQueriesApi, water_clear_box) == 96 && offsetof(KilnQueriesApi, path_submit_ex) == 104 &&
                   offsetof(KilnQueriesApi, path_poll_ex) == 112 && offsetof(KilnQueriesApi, door_bind) == 120 &&
                   offsetof(KilnQueriesApi, door_state) == 128 && offsetof(KilnQueriesApi, door_set) == 136 &&
                   offsetof(KilnQueriesApi, door_lock) == 144 && offsetof(KilnQueriesApi, door_release_owner) == 152 &&
                   offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168 &&
-                  offsetof(KilnQueriesApi, placement_origins_by) == 176,
-              "kiln.queries v1 is 184 bytes (placement_origins_by appended in dev.33; previous prefix 176 bytes; "
+                  offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184,
+              "kiln.queries v1 is 192 bytes (placement_origins_by, placement_volume_by appended in dev.33; previous prefix 176 bytes; "
               "playable_bounds, shroud_sample appended for kiln#142 G2; previous prefix 160 bytes; "
               "extended paths and doors appended in 0.2.47; previous prefix 104 bytes; "
               "ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
@@ -531,6 +585,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_ray_start_failure = why;
         logf(KILN_LOG_WARN, "queries: %s: ray_voxels is unavailable; entities() still works", why);
     }
+    kq::resolve_collider_volume();
     kq::path_resolve();
     kq::water_resolve();
     kq::ground_resolve();

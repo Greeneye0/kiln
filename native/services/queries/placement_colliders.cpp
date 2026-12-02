@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+#include "placement_colliders.h"
+#include "internal.h"
+#include "seh.h"
+#include <windows.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+namespace kq {
+namespace {
+struct ShapeRef { const void* data; uint64_t bytes; };
+struct alignas(16) Pose { float xyz[3]; float scale; float rotation[4]; };
+struct alignas(16) PosePair { Pose end, start; };
+struct Buffer { void* data; size_t count, capacity; void* grow; };
+using Query = bool (*)(Buffer*, uintptr_t, uint32_t, uint32_t, uint32_t, const ShapeRef*, const PosePair*, uint8_t);
+struct Layout {
+    int64_t physics{}, mask{}, rotation{}, half{}, shape_bytes{}, entity{}, stride{}, box_type{}, skin_um{};
+};
+Layout layout;
+Query query{};
+bool failed{};
+constexpr size_t capacity = 32;
+constexpr size_t max_hit_bytes = 128, max_shape_bytes = 128;
+KilnStr str(const char* s) {return {s, std::strlen(s)};}
+
+bool within(int64_t offset, size_t width, int64_t bytes) {
+    return offset >= 0 && bytes >= 0 && uint64_t(offset) + width <= uint64_t(bytes);
+}
+bool invoke(Query fn, Buffer& out, uintptr_t system, uint32_t type, const ShapeRef& ref, const PosePair& pair, bool& complete) {
+    __try {
+        complete = fn(&out, system, UINT32_MAX, UINT32_MAX, type, &ref, &pair, 0);
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
+}
+
+void resolve_collider_volume() {
+    KilnBuildInfo build{sizeof(KilnBuildInfo)};
+    uintptr_t address{};
+    auto constant = [](const char* name, int64_t& out) {
+        return g_api->constant(str(name), &out) == KILN_OK;
+    };
+    if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
+        !g_api->feature(str("qualified/queries.collider_volume")) ||
+        g_api->symbol(str("queries/ColliderVolume"), &address) != KILN_OK || !address ||
+        !constant("queries/volume.physics", layout.physics) || !constant("speed/cast.box", layout.box_type) ||
+        !constant("queries/box.mask", layout.mask) || !constant("queries/box.rotation_w", layout.rotation) ||
+        !constant("queries/box.half", layout.half) || !constant("queries/box.bytes", layout.shape_bytes) ||
+        !constant("queries/box.max_skin_um", layout.skin_um) || layout.skin_um < 1 || layout.skin_um > 100000 ||
+        !constant("queries/hit.entity", layout.entity) || !constant("queries/hit.stride", layout.stride) ||
+        layout.physics <= 0 || layout.physics > 65536 || layout.shape_bytes > max_shape_bytes ||
+        layout.stride > max_hit_bytes || !within(layout.entity, 4, layout.stride) ||
+        !within(layout.mask, 4, layout.shape_bytes) || !within(layout.rotation, 4, layout.shape_bytes) ||
+        !within(layout.half, 12, layout.shape_bytes)) return;
+    query = reinterpret_cast<Query>(address);
+}
+VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const KilnEntity* excluded, uint32_t count) {
+    if (!query || failed) return {false, false, "ColliderQueryUnavailable"};
+    const uintptr_t system = g_api->singleton(g_api->server_world(), str("ecs::ColliderSystem"));
+    uintptr_t physics{};
+    if (!system || !seh_copy(system + layout.physics, &physics, sizeof(physics)) || !physics)
+        return {false, false, "ColliderWorldNotReady"};
+
+    const double coord[]{box.center.x, box.center.y, box.center.z};
+    const double half[]{box.half_extents.x, box.half_extents.y, box.half_extents.z};
+    Pose pose{{}, 1.0f, {0, 0, 0, 1}};
+    float extents[3]{};
+    for (size_t i = 0; i < 3; ++i) {
+        if (!std::isfinite(coord[i]) || std::abs(coord[i]) > 1e6 || !std::isfinite(half[i]) ||
+            half[i] <= 0 || half[i] > 16) return {false, false, "ColliderVolumeOutOfRange"};
+        pose.xyz[i] = static_cast<float>(coord[i]);
+        // Enclose the requested square corners even when the stock box uses its convex radius.
+        const double outward = half[i] + (layout.skin_um / 1e6) + std::abs(coord[i] - pose.xyz[i]);
+        extents[i] = std::nextafter(static_cast<float>(outward), std::numeric_limits<float>::infinity());
+    }
+    const PosePair pair{pose, pose};
+    alignas(16) uint8_t shape[max_shape_bytes]{};
+    const uint32_t mask = UINT32_MAX;
+    std::memcpy(shape + layout.mask, &mask, 4);
+    std::memcpy(shape + layout.rotation, &pose.rotation[3], 4);
+    std::memcpy(shape + layout.half, extents, sizeof extents);
+    const ShapeRef ref{shape, static_cast<uint64_t>(layout.shape_bytes)};
+    alignas(16) uint8_t contacts[capacity * max_hit_bytes]{};
+    Buffer out{contacts, 0, capacity, nullptr};
+    bool complete = false;
+    if (!invoke(query, out, system, static_cast<uint32_t>(layout.box_type), ref, pair, complete)) {
+        failed = true;
+        return {false, false, "ColliderQueryFault"};
+    }
+    if (out.data != contacts || out.capacity != capacity) return {false, false, "InvalidColliderBuffer"};
+    return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, complete, excluded, count);
+}
+} // namespace kq

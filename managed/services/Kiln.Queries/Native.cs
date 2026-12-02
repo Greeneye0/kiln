@@ -125,6 +125,23 @@ internal static unsafe partial class QueriesNative
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VolumeTail
+    {
+        public PlacementTail Previous;
+        public delegate* unmanaged[Cdecl]<ulong, uint, EntityRequest*, uint*, uint, uint, EntityResult*, int> Check;
+    }
+
+    public static VolumeTail* Volume
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(VolumeTail) && ((VolumeTail*)t)->Check != null
+                ? (VolumeTail*)t : null;
+        }
+    }
+
     public static PlacementTail* Placement
     {
         get

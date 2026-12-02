@@ -330,10 +330,11 @@ public sealed class QueriesTestMod : Mod
         try
         {
             var strict = request with { RequiredCoverage = BodyPlacementCoverage.FullClearance };
-            var refused = await Observe(() => Queries.CheckBodyPlacement(strict),
-                r => r.Reason == "InsufficientCoverage");
-            Check(!prop.IsNone && refused is { Reason: "InsufficientCoverage", Coverage: BodyPlacementCoverage.Sampled },
-                "placement.off-origin-table", $"table {prop} at {World.Position(prop)}: {Describe(refused)}");
+            var measured = await Observe(() => Queries.CheckBodyPlacement(strict),
+                r => r.Status == BodyPlacementStatus.Blocked || r.Reason is "InsufficientCoverage" or "VolumeQueryUnavailable");
+            Check(!prop.IsNone && measured.Status == BodyPlacementStatus.Blocked && measured.Reason == "ColliderInBody",
+                "placement.off-origin-table", $"table {prop} at {World.Position(prop)}: {Describe(measured)}");
+
         }
         finally { if (!prop.IsNone) Spawn.Destroy(prop); }
 
