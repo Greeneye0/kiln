@@ -340,6 +340,24 @@ void unload_and_loss() {
     check(f.service.query(12, next).reason == KILN_ATTACH_CAPABILITY_LOST, "loss permits mandatory cleanup");
     check(f.service.attach(12, root(f.a, f.c)).reason == KILN_ATTACH_CAPABILITY_LOST, "loss refuses new writes");
 }
+
+void forced_end_is_owner_bound_and_non_vetoable() {
+    Fixture f;
+    Watch watch(f);
+    FakeGame::current = &f.game;
+    const auto rider = f.game.spawn(16, true);
+    const auto handle = f.attach(f.a, rider);
+    watch.veto = KILN_ATTACH_BEFORE_END;
+    check(f.service.end(12, handle).reason == KILN_ATTACH_VETOED, "the voluntary end can be vetoed");
+    check(f.service.force_end(20, handle).reason == KILN_ATTACH_NOT_OWNER, "another mod cannot force this relation");
+    check(f.service.force_end(12, handle).state == KILN_ATTACH_ENDING, "forced end starts mandatory teardown");
+    check(f.game.preparing == 1 && f.game.final_reason == KILN_ATTACH_FORCED, "forced end reaches the core recovery path");
+    f.apply(f.step());
+    f.step();
+    check(f.service.force_end(12, handle).state == KILN_ATTACH_ENDED, "repeated end returns the same terminal result");
+    check(f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_FORCED, "recovery is completed once");
+    FakeGame::current = nullptr;
+}
 }  // namespace
 
 int main() {
@@ -353,5 +371,6 @@ int main() {
     unreadable_child_keeps_protected_teardown_pending(true);
     unreadable_child_keeps_protected_teardown_pending(false);
     unload_and_loss();
+    forced_end_is_owner_bound_and_non_vetoable();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

@@ -81,6 +81,7 @@ public:
     State update(KilnOwner owner, KilnHandle handle, const Offset& offset);
     State query(KilnOwner owner, KilnHandle handle);
     State end(KilnOwner owner, KilnHandle handle);
+    State force_end(KilnOwner owner, KilnHandle handle);
 
     KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
     bool unwatch(KilnOwner owner, KilnHandle handle);

@@ -40,6 +40,7 @@ Kiln.AttachmentReason.ChildGone = 4 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.Cycle = 15 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.Disconnected = 7 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.EngineConflict = 11 -> Kiln.AttachmentReason
+Kiln.AttachmentReason.Forced = 21 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.GuardUnavailable = 16 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.Invalid = 18 -> Kiln.AttachmentReason
 Kiln.AttachmentReason.None = 0 -> Kiln.AttachmentReason

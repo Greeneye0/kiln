@@ -75,6 +75,7 @@ public enum AttachmentReason
     Invalid = 18,
     NotOwner = 19,
     WorldMismatch = 20,
+    Forced = 21,
 }
 
 /// <summary>The observed or proposed phase of a particular relation.</summary>
@@ -123,6 +124,8 @@ public sealed class AttachmentHandle
     /// <summary>Requests a voluntary end. A watch or rider recovery may defer or refuse the request.</summary>
     [TickThreadOnly]
     public AttachmentSnapshot End() => Attachments.HandleOperation(this, null, end: true);
+
+    internal AttachmentSnapshot ForceEnd() => Attachments.ForceEnd(this);
 }
 
 /// <summary>Server-world attachments with generation checks and mod ownership.</summary>
@@ -191,6 +194,25 @@ public static unsafe class Attachments
         else
             rc = end ? table->End(owner.Owner, handle.Id, &state) : table->Query(owner.Owner, handle.Id, &state);
         return rc == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+    }
+
+    internal static AttachmentSnapshot ForceEnd(AttachmentHandle handle)
+    {
+        var owner = Caller(nameof(AttachmentHandle));
+        if (owner.Owner != handle.Owner) return Refused(AttachmentReason.NotOwner);
+        var table = Services.Get<AttachmentNative.ForceTable>(AttachmentNative.Service, 1);
+        if (table == null || table->ForceEnd == null) return Refused(AttachmentReason.CapabilityLost);
+        var state = AttachmentNative.Empty();
+        return table->ForceEnd(owner.Owner, handle.Id, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+    }
+
+    internal static bool CanForceEnd
+    {
+        get
+        {
+            var table = Services.Get<AttachmentNative.ForceTable>(AttachmentNative.Service, 1);
+            return table != null && table->ForceEnd != null;
+        }
     }
 
     private static AttachmentSnapshot Refused(AttachmentReason reason) => new(0, AttachmentStatus.Refused, reason, default);
@@ -300,6 +322,13 @@ internal static unsafe class AttachmentNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, State*, int> End;
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, State*, long, byte>, long, ulong*, int> Watch;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Unwatch;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ForceTable
+    {
+        public Table Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, State*, int> ForceEnd;
     }
 
     internal static State Empty() => new() { Size = (uint)sizeof(State) };

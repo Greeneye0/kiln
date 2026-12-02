@@ -47,7 +47,8 @@ enum {
     KILN_ATTACH_POINT_UNAVAILABLE = 17,
     KILN_ATTACH_INVALID = 18,
     KILN_ATTACH_NOT_OWNER = 19,
-    KILN_ATTACH_WORLD_MISMATCH = 20
+    KILN_ATTACH_WORLD_MISMATCH = 20,
+    KILN_ATTACH_FORCED = 21
 };
 
 enum {
@@ -108,6 +109,8 @@ typedef struct KilnAttachmentsApi {
     KilnResult(KILN_CALL* end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
     KilnResult(KILN_CALL* watch)(KilnOwner owner, KilnAttachmentWatchFn callback, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unwatch)(KilnOwner owner, KilnHandle handle);
+    /* Optional tail. Ends this owner's exact relation through mandatory recovery, without allowing a veto. */
+    KilnResult(KILN_CALL* force_end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
 } KilnAttachmentsApi;
 
 #ifdef __cplusplus
@@ -115,7 +118,7 @@ typedef struct KilnAttachmentsApi {
 static_assert(sizeof(KilnAttachmentKey) == 24 && sizeof(KilnAttachmentOffset) == 28 &&
               sizeof(KilnAttachmentRequest) == 96 && sizeof(KilnAttachmentState) == 128);
 static_assert(offsetof(KilnAttachmentRequest, offset) == 64 && offsetof(KilnAttachmentState, relation) == 32);
-static_assert(offsetof(KilnAttachmentsApi, open) == 8 && offsetof(KilnAttachmentsApi, unwatch) == 56 &&
-              sizeof(KilnAttachmentsApi) == 64);
+static_assert(offsetof(KilnAttachmentsApi, open) == 8 && offsetof(KilnAttachmentsApi, force_end) == 64 &&
+              sizeof(KilnAttachmentsApi) == 72);
 #endif
 #endif

@@ -204,6 +204,14 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     return row->current.state;
 }
 
+State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
+    Row* row = row_for(handle);
+    if (!row || row->current.state.handle != handle) return query(owner, handle);
+    if (row->current.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
+    retire(*row, KILN_ATTACH_FORCED);
+    return row->current.state;
+}
+
 void Lifecycle::retire(Row& row, uint32_t reason) {
     if (row.current.state.state == KILN_ATTACH_ENDING) return;
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)

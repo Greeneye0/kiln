@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+internal readonly record struct RideCandidate(ulong World, EntityId Body, uint Generation, EntityId Rider, ulong Owner, string Mod);
+
+internal enum RideAuthority { Waiting, Ready, Lost }
+
+internal interface IRideAttachment
+{
+    AttachmentStatus Status { get; }
+    AttachmentReason End(bool forced);
+}
+
+internal interface IRideBinding
+{
+    RideCandidate Candidate { get; }
+    bool SameRider(IRideBinding other);
+    RideReason Validate(bool checkRange);
+    IDisposable? Lease();
+    RideAuthority Authority { get; }
+    IDisposable? HoldActions();
+    IRideAttachment? Attach(out RideReason reason);
+    RideReason Drive();
+    bool OwnerAlive { get; }
+}
+
+/// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
+internal sealed class RideSeatCoordinator
+{
+    private const int Capacity = 256;
+    private const double BoardSeconds = 2;
+    private readonly Dictionary<RideSessionId, Entry> _rides = [];
+    private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
+    private readonly Queue<RideSessionId> _previous = [];
+    private ulong _next;
+
+    internal bool Idle => _rides.Count == 0;
+
+    internal RideSnapshot Board(IRideBinding binding)
+    {
+        var key = binding.Candidate;
+        foreach (var current in _rides.Values)
+        {
+            if (current.Id.World != key.World) continue;
+            if (current.Id.Body == key.Body)
+                return current.Binding.Candidate.Owner == key.Owner && current.Binding.Candidate.Generation == key.Generation &&
+                       current.Binding.SameRider(binding) && current.Status != RideStatus.Exiting
+                    ? current.Snapshot
+                    : Refused(RideReason.SeatBusy);
+            if (current.Binding.Candidate.Rider == key.Rider) return Refused(RideReason.RiderBusy);
+        }
+
+        if (_rides.Count >= Capacity) return Refused(RideReason.Unavailable);
+        var reason = binding.Validate(checkRange: true);
+        if (reason != RideReason.None) return Refused(reason);
+        var id = new RideSessionId(key.World, key.Body, key.Generation, ++_next);
+        var entry = new Entry(id, binding);
+        _rides.Add(id, entry);
+        try
+        {
+            entry.Lease = binding.Lease();
+            if (entry.Lease != null) return entry.Snapshot;
+            return RefuseBoard(entry, RideReason.AuthorityLost);
+        }
+        catch
+        {
+            Close(entry, RideReason.Unavailable);
+            throw;
+        }
+    }
+
+    internal RideSnapshot Inspect(RideSessionId id, ulong owner)
+    {
+        if (_rides.TryGetValue(id, out var entry) && entry.Binding.Candidate.Owner == owner) return entry.Snapshot;
+        if (_ended.TryGetValue(id, out var ended) && ended.Owner == owner) return ended.Snapshot;
+        return Refused(RideReason.Stale);
+    }
+
+    internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false)
+    {
+        if (!_rides.TryGetValue(id, out var entry) || (!forced && entry.Binding.Candidate.Owner != owner))
+            return _ended.TryGetValue(id, out var ended) && (forced || ended.Owner == owner)
+                ? ended.Snapshot : Refused(RideReason.Stale);
+        if (entry.Status == RideStatus.Exiting) return entry.Snapshot;
+        if (!forced && entry.Attachment is { } attachment && attachment.End(false) != AttachmentReason.Voluntary)
+            return entry.Snapshot with { Reason = RideReason.AttachmentRefused };
+        return Close(entry, forced ? RideReason.Forced : RideReason.Voluntary, detach: forced);
+    }
+
+    internal RideSnapshot[] List() => [.. _rides.Values.Select(e => e.Snapshot).OrderBy(x => x.Id.Sequence)];
+    internal bool HasOwner(ulong owner) => _rides.Values.Any(e => e.Binding.Candidate.Owner == owner);
+
+    internal void EndOwner(ulong owner, Action<Exception> log)
+    {
+        foreach (var entry in _rides.Values.Where(e => e.Binding.Candidate.Owner == owner).ToArray())
+        {
+            try { Close(entry, RideReason.OwnerUnloaded); }
+            catch (Exception e) { log(e); }
+        }
+    }
+
+    internal void Advance(double seconds, Action<Exception> log)
+    {
+        foreach (var entry in _rides.Values.ToArray())
+        {
+            try { Advance(entry, seconds); }
+            catch (Exception e)
+            {
+                log(e);
+                try { Close(entry, RideReason.Unavailable); }
+                catch (Exception cleanup) { log(cleanup); }
+            }
+        }
+    }
+
+    private void Advance(Entry entry, double seconds)
+    {
+        if (entry.Status == RideStatus.Exiting)
+        {
+            FinishExit(entry);
+            return;
+        }
+
+        var boarding = entry.Status == RideStatus.Boarding;
+        var current = entry.Binding.Validate(checkRange: boarding);
+        if (current != RideReason.None)
+        {
+            Close(entry, current);
+            return;
+        }
+        var authority = entry.Binding.Authority;
+        if (authority == RideAuthority.Lost || (!boarding && authority != RideAuthority.Ready))
+        {
+            Close(entry, RideReason.AuthorityLost);
+            return;
+        }
+        if (boarding)
+        {
+            entry.BoardingTime += seconds;
+            if (entry.BoardingTime > BoardSeconds)
+            {
+                Close(entry, RideReason.TimedOut);
+                return;
+            }
+            if (authority != RideAuthority.Ready) return;
+            if (entry.Attachment == null)
+            {
+                entry.Hold = entry.Binding.HoldActions();
+                if (entry.Hold == null)
+                {
+                    Close(entry, RideReason.ActionsUnavailable);
+                    return;
+                }
+                // The testable reservation still belongs to this exact entry if a native callback runs other mods.
+                entry.AcquiringAttachment = true;
+                try { entry.Attachment = entry.Binding.Attach(out current); }
+                finally { entry.AcquiringAttachment = false; }
+                if (entry.Status == RideStatus.Exiting)
+                {
+                    FinishExit(entry);
+                    return;
+                }
+                if (entry.Attachment == null)
+                {
+                    Close(entry, current);
+                    return;
+                }
+            }
+            switch (entry.Attachment.Status)
+            {
+                case AttachmentStatus.Pending: return;
+                case AttachmentStatus.Active: break;
+                default: Close(entry, RideReason.AttachmentRefused); return;
+            }
+            current = entry.Binding.Validate(checkRange: true);
+            if (current != RideReason.None || entry.Binding.Authority != RideAuthority.Ready)
+            {
+                Close(entry, current != RideReason.None ? current : RideReason.AuthorityLost);
+                return;
+            }
+        }
+        else if (entry.Attachment?.Status != AttachmentStatus.Active)
+        {
+            Close(entry, RideReason.AttachmentRefused);
+            return;
+        }
+
+        current = entry.Binding.Drive();
+        if (current != RideReason.None) Close(entry, current);
+        else if (entry.Status == RideStatus.Boarding) entry.Status = RideStatus.Active;
+    }
+
+    private RideSnapshot RefuseBoard(Entry entry, RideReason reason)
+    {
+        Close(entry, reason);
+        return Refused(reason);
+    }
+
+    private RideSnapshot Close(Entry entry, RideReason reason, bool detach = true)
+    {
+        if (entry.Status == RideStatus.Ended) return entry.Snapshot;
+        entry.Status = RideStatus.Exiting;
+        if (entry.Reason == RideReason.None) entry.Reason = reason;
+        entry.ForceDetach |= detach || entry.AcquiringAttachment;
+        FinishExit(entry);
+        return entry.Snapshot;
+    }
+
+    private void FinishExit(Entry entry)
+    {
+        // Releasing the winning lease seals input now, even when removal and bounded recovery take later steps.
+        bool detached;
+        try
+        {
+            if (entry.Lease != null)
+            {
+                entry.Lease.Dispose();
+                entry.Lease = null;
+            }
+        }
+        finally { detached = EnsureDetached(entry); }
+        if (!detached) return;
+        entry.Hold?.Dispose();
+        entry.Hold = null;
+        _rides.Remove(entry.Id);
+        entry.Status = RideStatus.Ended;
+        _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
+        _previous.Enqueue(entry.Id);
+        if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());
+    }
+
+    private static bool EnsureDetached(Entry entry)
+    {
+        if (entry.AcquiringAttachment) return false;
+        if (!entry.Binding.OwnerAlive || entry.Attachment is not { } attachment || attachment.Status == AttachmentStatus.Ended)
+            return true;
+        if (entry.ForceDetach) attachment.End(true);
+        return false;
+    }
+
+    private static RideSnapshot Refused(RideReason reason) => new(default, default, "", RideStatus.Refused, reason);
+
+    private sealed class Entry(RideSessionId id, IRideBinding binding)
+    {
+        internal readonly RideSessionId Id = id;
+        internal readonly IRideBinding Binding = binding;
+        internal IDisposable? Hold, Lease;
+        internal IRideAttachment? Attachment;
+        internal bool AcquiringAttachment, ForceDetach;
+        internal double BoardingTime;
+        internal RideStatus Status = RideStatus.Boarding;
+        internal RideReason Reason;
+        internal RideSnapshot Snapshot => new(Id, Binding.Candidate.Rider, Binding.Candidate.Mod, Status, Reason);
+    }
+}

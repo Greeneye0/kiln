@@ -89,6 +89,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
 | [world.md](world.md) | kiln.world: ECS programs, entity and component access, teleport; `template_component` reads the entity's template value (since 0.2.0-dev.32.9) |
 | [attachments.md](attachments.md) | kiln.attachments: server-world carry, offsets, and relation lifecycle |
+| [ride-seats.md](ride-seats.md) | RideSeats coordinates one driver, a guarded attachment, and operator exit |
 | [worldtables.md](worldtables.md) | kiln.worldtables: the game's shared building-material tables |
 
 ### Service pages added in dev.28

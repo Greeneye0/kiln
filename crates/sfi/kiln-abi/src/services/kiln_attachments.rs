@@ -19,6 +19,7 @@ pub const KILN_ATTACH_ENDED: i32 = 4;
 pub const KILN_ATTACH_ENDING: i32 = 3;
 pub const KILN_ATTACH_ENGINE_CONFLICT: i32 = 11;
 pub const KILN_ATTACH_FINAL_END: i32 = 5;
+pub const KILN_ATTACH_FORCED: i32 = 21;
 pub const KILN_ATTACH_GUARD_UNAVAILABLE: i32 = 16;
 pub const KILN_ATTACH_INHERIT_SCALE: i32 = 1;
 pub const KILN_ATTACH_INVALID: i32 = 18;
@@ -91,4 +92,5 @@ pub struct KilnAttachmentsApi {
     pub end: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnAttachmentState) -> KilnResult>,
     pub watch: Option<unsafe extern "C" fn(KilnOwner, KilnAttachmentWatchFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unwatch: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub force_end: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnAttachmentState) -> KilnResult>,
 }

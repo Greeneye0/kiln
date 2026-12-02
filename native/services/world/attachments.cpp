@@ -414,8 +414,16 @@ KilnResult KILN_CALL unwatch(KilnOwner owner, KilnHandle handle) {
     return lifecycle.unwatch(owner, handle) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
+    *out = lifecycle.force_end(owner, handle);
+    return KILN_OK;
+}
+
 const KilnAttachmentsApi api = {
-    {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch,
+    {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch, &force_end,
 };
 
 }  // namespace

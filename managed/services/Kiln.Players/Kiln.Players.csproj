@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Kiln.Gameplay" />
     <!-- PlayerIdentity.cs over a fake roster, without a game. -->
     <InternalsVisibleTo Include="Kiln.Players.Tests" />
     <!-- Server character profiles resolve and remember a respawn scene. -->

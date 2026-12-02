@@ -181,6 +181,8 @@ public sealed partial class LabBotTestMod : Mod
                 "offer_fixture" => OfferFixture(rq),
                 "native_offer_fixture" => NativeOfferFixture(),
                 "offer_state" => OfferState(rq),
+                "seat_fixture" => SeatFixture(rq),
+                "seat_state" => SeatState(rq),
                 "move_fixture" => MoveFixture(rq, sender, seq),
                 "use" => Use(rq, sender, seq),
                 "buffs" => Buffs(rq),

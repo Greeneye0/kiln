@@ -50,6 +50,8 @@ public readonly record struct PlayerInputSession
 {
     internal PlayerInputSession(PlayerStates.Native.InputSessionData data) => Native = data;
     internal PlayerStates.Native.InputSessionData Native { get; }
+    internal uint Peer => Native.Peer;
+    internal uint Connection => Native.Connection;
     /// <summary>The reusable entity ID. Use the complete session token for input reads.</summary>
     public EntityId Entity => new(Native.Entity);
 }

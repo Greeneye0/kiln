@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Exercise the guarded ground seat through a stock Sit offer on a disposable lab."""
+import argparse
+
+from labbot import Lab
+from verify_ride_inputs import near, report, wait_for
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int)
+    args = parser.parse_args()
+    with Lab(args.port, name="seat-rollback") as lab:
+        a = lab.spawn("Seat Alder", group="least")
+        b = None
+        target = None
+        try:
+            a.ready()
+            b = lab.spawn("Seat Birch", group="least")
+            b.ready()
+            for bot in (a, b):
+                bot.look(yaw=180, pitch=0)
+                bot.drive()
+                wait_for(bot.motion, lambda m: m["ready"] and not m["spawning"] and m["grounded"] and m["hp"] > 0,
+                         "mortal bot ready on the ground", seconds=65)
+
+            target = lab.spawn_entity("Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", *near(a.position(), x=2, y=0.6))
+            assert lab.call("seat_fixture", target=target)["added"]
+            state = lambda: lab.call("offer_state", target=target)
+            offered = wait_for(state, lambda s: s.get("offered"), "Sit offer installed")
+            assert offered["verb"] == 0xDFB7E778, offered
+            b.move_to(*near(offered["position"], z=1.5))
+            for count, bot in enumerate((a, b, a), 1):
+                wait_for(state, lambda s: s.get("offered"), "Sit offer available")
+                request = bot.accept(target)
+                read_seat = lambda: lab.call("seat_state", id=bot.id)
+                current = wait_for(read_seat, lambda s: len(s["attempts"]) == count and
+                                   s["attempts"][-1]["status"] in ("Ended", "Refused"), "terminal board attempt")
+                report("board rollback", request=request, result=current)
+                attempt = current["attempts"][-1]
+                assert attempt["initial"] == "Boarding" and attempt["status"] == "Ended", attempt
+                assert attempt["reason"] == "ProtectionUnavailable", attempt
+                assert not current["attachmentInstalled"] and current["held"] == "None", current
+                assert len({row["id"] for row in current["attempts"]}) == count, current
+
+            command = b.command(f"rides end {attempt['id']}")
+            report("unauthorized forced end", result=command)
+            assert command["found"] and command["denied"], command
+        finally:
+            if target is not None:
+                lab.call("seat_fixture", target=target, remove=True)
+                lab.destroy(target)
+            a.leave()
+            if b is not None:
+                b.leave(drop=True)
+
+
+if __name__ == "__main__":
+    main()
