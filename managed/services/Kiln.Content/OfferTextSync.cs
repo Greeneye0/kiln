@@ -148,14 +148,24 @@ internal static unsafe class OfferTextSync
         return Valid(texts) ? new Snapshot(epoch, revision, texts) : null;
     }
 
+    private static bool CurrentLink(NetPeer sender) => ReferenceEquals(sender, Network.Server) && sender.State == NetPeerState.Ready &&
+        sender.HasChannel(ContentSync.ChannelName) && sender.Properties.GetValueOrDefault(Property) == "1";
+
     internal static void Receive(Snapshot snapshot, NetPeer sender)
     {
         lock (InboxLock)
         {
-            if (!ReferenceEquals(sender, Network.Server) || sender.State != NetPeerState.Ready || sender.Properties.GetValueOrDefault(Property) != "1") return;
+            if (!CurrentLink(sender)) return;
             if (_received is { } received && ReferenceEquals(received.Peer, sender) && !snapshot.IsNewerThan(received.Value)) return;
             Volatile.Write(ref _received, new Receipt(sender, snapshot));
         }
+    }
+
+    internal static void StopServing()
+    {
+        _server = new Snapshot(0, 0, []);
+        _joinSnapshot = _sentSnapshot = null;
+        Sent.Clear();
     }
 
     internal static void Tick(NetChannel? channel, ulong step, bool server, bool hasClient, bool send, bool accept)
@@ -200,15 +210,15 @@ internal static unsafe class OfferTextSync
         Receipt? remote;
         lock (InboxLock)
         {
-            if (_received is { } current && (!ReferenceEquals(Network.Server, current.Peer) || current.Peer.State != NetPeerState.Ready))
+            if (_received is { } current && !CurrentLink(current.Peer))
                 Volatile.Write(ref _received, null);
             remote = _received;
         }
-        if (accept && remote is { } wanted && ReferenceEquals(Network.Server, wanted.Peer) && wanted.Peer.State == NetPeerState.Ready)
+        if (accept && remote is { } wanted && CurrentLink(wanted.Peer))
         {
             if (ReferenceEquals(_installedPeer, wanted.Peer) && _installed == wanted.Value) return;
             if (!Install(wanted.Value)) return;
-            if (!ReferenceEquals(Network.Server, wanted.Peer) || wanted.Peer.State != NetPeerState.Ready)
+            if (!CurrentLink(wanted.Peer))
             {
                 Install(null);
                 return;

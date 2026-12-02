@@ -644,7 +644,12 @@ public static unsafe class ContentSync
                 ResetServer(!role ? "no server world here (menu or joined to another server)" : "a new hosted world");
             _serverSession = session;
             _serving = role;
-            if (!role) return;
+            if (!role)
+            {
+                OfferTextSync.StopServing();
+                _offerJoinExportDue = false;
+                return;
+            }
         }
         _serving = true;
         // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too)
