@@ -14,7 +14,7 @@ binary and type records. The owner sessions cover client presentation and genuin
 | Operation | Server 27054986 | Client 27063612 |
 |---|---|---|
 | Root attachment | Added and removed `EntityAttachment` on a transient stock creature carried by a stock tamed Snow Sabertooth. Parent traveled 2.8890 m in 30 samples with root error below 0.000001 m. | Static `server_entity_attachment` match at RVA 0x34d140. Presence in joined or prediction state is open. |
-| Chest slot attachment | Added and removed `ServerSlotAttachment` on a separate transient stock creature. Parent traveled 2.6236 m in 30 samples with error below 0.000001 m against the computed slot transform. | Static slot compute match at RVA 0x328220. Render and prediction state are open. |
+| Chest slot attachment | Added and removed `ServerSlotAttachment` on a separate transient stock creature after the reflected Chest slot became initialized. The parent traveled 3.7109 m and the child 6.7429 m in 30 samples. Maximum same-step error against the computed slot transform was below 0.000001 m. | Static slot compute match at RVA 0x328220. Render and prediction state are open. |
 | Stock ground movement | The tamed Snow Sabertooth moved 3.4427 m in 35 fixture steps. The existing broker granted a drive lease and removed SteeringAgent. The command was written through ActorInput. | Static `steering_locomotion` match at RVA 0x3575f0. Owner sessions cover joined movement. |
 | Jump | The archive contains `actor_jump` with MovementColliderConfig, ActorInput and Velocity. Eligibility, timing and actual jumps for the stock fixture remain open. | Same program contract. |
 | Move axes, camera and held actions | A synthetic stick sample reached native ActorInput, then neutral after release. Camera and held Sprint and Sneak survived to the readback, and a second bot remained neutral. | Static input record match. Genuine joined keyboard, controller and freshness remain open. |
@@ -24,7 +24,13 @@ binary and type records. The owner sessions cover client presentation and genuin
 | Idle and moving graph states | The stock `locomotion_animation` program reads DynamicNetworkLocomotion and writes ServerAnimationGraphInput. Its static anchor is RVA 0x1da910. | Same contract and static anchor at RVA 0x43cfc0. Visible transitions require an owner session. |
 | Flight velocity stores | On a stock Whitewing Vulture in the flight probe, neutral override rose 5.000 m and active override moved 10.401 m, with 30 hits on each appropriate store. Override removal restored zero motion on neutral input. | Both static sites match. Client prediction and rendering remain open. |
 
-The measurements in the table can come from separate fixture runs.
+The measurements in the table can come from separate fixture runs. The reviewed fixture at `59c314e1` passed all seven
+checks with the current stock executable. The separate fixture experiment at `8187fcbd` replaced the historical Sitting
+write with the production `Player.HoldActions(PlayerActions.Movement)` gate from `bdfa7d3c`. A nonzero raw stick sample
+remained readable and native ActorInput remained neutral. The bot followed a 25.50 m drop at 100 HP and the relation
+was removed. Maximum sampled speed was 0.833 m/s and no rider fall event was canceled. This experiment exercised the
+engine's root carry directly in the disposable lab. Admission and forced recovery still require the production safety
+providers and their separate verification.
 
 On both current builds `PlayerInput.fromClient` starts at +0x8, camera orientation is at +0x40, movementStick at +0x2c0,
 mask at +0x3b0 and digitalInput at +0x3b8. The mask and digitalInput offsets are each eight bytes later than on the
