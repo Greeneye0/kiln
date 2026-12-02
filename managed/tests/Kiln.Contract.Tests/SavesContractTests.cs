@@ -36,6 +36,17 @@ public sealed class SavesContractTests : ContractTest
     }
 
     [Fact]
+    public void Owned_restore_results_report_the_binding_and_placement_reason()
+    {
+        IKilnResult bound = new OwnedEntityRestoreResult(new EntityRef(new EntityId(4021), 12), null);
+        IKilnResult held = new OwnedEntityRestoreResult(EntityRef.None, "OriginScanLimit");
+        Assert.True(bound.Ok);
+        Assert.Null(bound.Reason);
+        Assert.False(held.Ok);
+        Assert.Equal("OriginScanLimit", held.Reason);
+    }
+
+    [Fact]
     public void Members_carry_their_capability()
     {
         AssertRequires(Method(typeof(Saves), "Request"), "kiln.saves");

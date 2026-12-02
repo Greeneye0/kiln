@@ -18,7 +18,7 @@ public sealed record OwnedEntityBodyDefinition(string Id, TemplateInfo Template,
 /// <summary>The current result of an owned-body restore request.</summary>
 /// <param name="Body">The live generation of this record, or <see cref="EntityRef.None"/> when no body was published.</param>
 /// <param name="Reason">The reason a body could not be published.</param>
-public readonly record struct OwnedEntityRestoreResult(EntityRef Body, string? Reason)
+public readonly record struct OwnedEntityRestoreResult(EntityRef Body, string? Reason) : IKilnResult
 {
     /// <summary>True when the record has a live binding now.</summary>
     public bool Ok => !Body.IsNone && Body.HasSerial;
