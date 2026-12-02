@@ -30,6 +30,7 @@ CLI (one op per call, JSON out):
     python3 -I tools/labbot/labbot.py --port P spawn NAME [--group admin|least|index] [--index N] [--timeout S]
     python3 -I tools/labbot/labbot.py --port P join NAME | info ID | wait ID | leave ID [--drop]
     python3 -I tools/labbot/labbot.py --port P say ID TEXT | command ID LINE | move ID X Y Z | position ID | character ID
+    python3 -I tools/labbot/labbot.py --port P drive ID X Y [jump sprint sneak glider] | motion ID | accept ID TARGET [OFFER]
     python3 -I tools/labbot/labbot.py --port P give ID ITEM [COUNT] | inventory ID | use ID ITEM [X Y Z] | buffs ID
 Exit 0 = ok, 1 = the server answered an error (printed), 2 = no answer (is the lab up with labPort and labbot-test?).
 """
@@ -365,6 +366,19 @@ class Bot:
         item, so a script that will use items calls this right after the join."""
         return self.lab.call("ready", id=self.id, ready=ready)
 
+    def drive(self, x=0, y=0, *, jump=False, sprint=False, sneak=False, glider=False):
+        """Replace synthetic local movement (x right, y forward) and held actions; drive() releases all."""
+        return self.lab.call("drive", id=self.id, x=x, y=y, jump=jump, sprint=sprint, sneak=sneak, glider=glider)
+
+    def motion(self):
+        """Server position, HP, synthetic producer step and observed movement consumer step."""
+        return self.lab.call("motion", id=self.id)
+
+    def accept(self, target, *, offer=None):
+        """Queue the game's interaction request using its current offer ID (or an explicit ID for testing)."""
+        args = {"offer": offer} if offer is not None else {}
+        return self.lab.call("accept", id=self.id, target=target, **args)
+
     def use(self, item=None, slot=None, at=None, yaw=None, pitch=None, eye=None, distance=None, wait=None, timeout=None):
         """Uses `item` (a name or id: the first slot holding it) or the item in `slot` the way the game does for a hotbar
         use (Abilities.UseItem: the item's own sequence with that slot as the used item; the game takes the item when its
@@ -453,6 +467,14 @@ def main(argv=None):
                 out = b.command(" ".join(x[1:]))
             elif op == "move":
                 out = b.move_to(float(x[1]), float(x[2]), float(x[3]))
+            elif op == "drive":
+                if len(x) < 3 or set(x[3:]) - {"jump", "sprint", "sneak", "glider"}:
+                    ap.error("drive takes ID X Y and optional jump, sprint, sneak or glider")
+                out = b.drive(float(x[1]), float(x[2]), **dict.fromkeys(x[3:], True))
+            elif op == "motion":
+                out = b.motion()
+            elif op == "accept":
+                out = b.accept(int(x[1]), offer=int(x[2], 0) if len(x) > 2 else None)
             elif op == "position":
                 out = b.position()
             elif op == "character":

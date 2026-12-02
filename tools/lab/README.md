@@ -19,7 +19,7 @@ rider (pets, taming, mounts) can run end to end in a lab. How it works: `docs/re
 `native/core/abi/services/kiln_labbot.h`; the managed API: `Kiln.LabBots` (Kiln.Players, lab-only `KILNX001`).
 
 What a bot is not: it has no network connection (what the server sends it goes nowhere), it never acknowledges
-replication, and it moves only when something moves it (`move_to`, a teleport). It cannot test what a client shows.
+replication. It can receive scripted movement input and teleport. It cannot test what a client shows.
 
 ### Set-up
 
@@ -86,6 +86,30 @@ connected), so about 15 joins per server session; then `join` refuses with `LabB
 that no bot held in this server session ... restart the lab". Bots may leave and join again in any order until then,
 under new names or the same one (the same name is the same character; a bot uploads a new character at each join, so
 its inventory starts empty again: the game keeps a character's save on its client).
+
+### Movement and offers (dev.33)
+
+```python
+bot.ready()                         # the first character's spawn intro must finish before it can move
+bot.look(yaw=90, pitch=0)           # keeps the existing synthetic camera
+command = bot.drive(y=1, sprint=True)
+print(bot.motion())                 # position, HP, simulation steps and observed local movement
+bot.drive()                         # zero axes and release all held actions
+bot.accept(target_entity)           # queue the game's interaction event with the target's current ID
+```
+
+`drive(x, y, *, jump=False, sprint=False, sneak=False, glider=False)` replaces both local axes and the complete held mask. Axes are
+finite values in `[-1, 1]`, right and forward respectively. Kiln writes the command into the live bot's `PlayerInput`
+before the server simulation step and repeats it while the bot stays in game. `motion()` labels this source `synthetic`
+and provides the command sequence, first and latest producer steps, and the latest Post observation of the engine's
+`ActorInput` movement. It also reports HP and world position. If the server has yet to apply a command, the previous
+applied sequence can still appear. Join and receive counters in `info()` use a different clock.
+
+`accept(target, offer=None)` queues `Gameplay.Inject.Interact` and returns the synthetic request details. The game and
+Kiln process the request normally. An explicit offer ID can exercise stale-target cases. The reply acknowledges queueing;
+it does not report the game's result. Run `python3 tools/labbot/verify_ride_inputs.py <labPort>` in a disposable lab for
+the two-bot movement and stock-creature offer scenario. It spawns and destroys a stock body and displaces the bots when
+setting up the offer range check. A real client still needs to display and activate the native affordance.
 
 ### Using items (since dev.32)
 

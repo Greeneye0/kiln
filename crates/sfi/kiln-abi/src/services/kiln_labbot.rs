@@ -8,6 +8,10 @@ pub const KILN_LABBOT_FREE: i32 = 0;
 pub const KILN_LABBOT_GROUP_ADMIN: i32 = 0;
 pub const KILN_LABBOT_GROUP_INDEX: i32 = 2;
 pub const KILN_LABBOT_GROUP_LEAST: i32 = 1;
+pub const KILN_LABBOT_HELD_GLIDER: i32 = 8;
+pub const KILN_LABBOT_HELD_JUMP: i32 = 1;
+pub const KILN_LABBOT_HELD_SNEAK: i32 = 4;
+pub const KILN_LABBOT_HELD_SPRINT: i32 = 2;
 pub const KILN_LABBOT_INPUT_CAMERA: i32 = 1;
 pub const KILN_LABBOT_INPUT_READY: i32 = 2;
 pub const KILN_LABBOT_IN_GAME: i32 = 5;
@@ -80,6 +84,15 @@ pub struct KilnLabBotInput {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnLabBotDriveSample {
+    pub size: u32,
+    pub command: u32,
+    pub producer_step: u64,
+    pub command_step: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnLabBotApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnLabBotStatus) -> KilnResult>,
@@ -88,4 +101,6 @@ pub struct KilnLabBotApi {
     pub info: Option<unsafe extern "C" fn(u32, *mut KilnLabBotInfo) -> KilnResult>,
     pub list: Option<unsafe extern "C" fn(*mut KilnLabBotInfo, u32, *mut u32) -> KilnResult>,
     pub input: Option<unsafe extern "C" fn(u32, *const KilnLabBotInput) -> KilnResult>,
+    pub drive: Option<unsafe extern "C" fn(u32, f32, f32, u32, *mut u32) -> KilnResult>,
+    pub drive_sample: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnLabBotDriveSample) -> KilnResult>,
 }

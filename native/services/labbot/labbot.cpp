@@ -296,6 +296,8 @@ struct Slot {
     uint64_t last_note = 0;
     uint64_t joined_step = 0, in_game_step = 0;  // server steps (KilnLabBotInfo); the bot itself counts milliseconds
     labbot::ClientInput input;                   // what its client says in its input (input()); written while in game
+    uint32_t drive_command = 0;
+    KilnLabBotDriveSample drive_sample{};
     bool input_written = false, input_failed = false;  // the first write's outcome was logged
 };
 std::recursive_mutex g_mu;  // the bots; GameServer thread steps them, any thread reads info/list
@@ -337,6 +339,7 @@ void fill_info(const Slot& s, KilnLabBotInfo* out) {
 // component. A bot's PlayerInput is written by nothing else (no input message arrives for its slot).
 labbot::InputLayout g_input;
 bool g_input_ok = false;
+KilnHandle g_drive_pre = 0;
 std::string g_input_why = "not resolved yet";
 const KilnWorldApi* g_world = nullptr;
 uint32_t g_input_hash = 0;  // component hash of keen::ecs::PlayerInput
@@ -363,6 +366,21 @@ struct TypesFields final : labbot::Fields {
             field_type->assign(fi.qualified_name.ptr ? fi.qualified_name.ptr : "", fi.qualified_name.ptr ? fi.qualified_name.len : 0);
             *field_size = fi.type_size;
             return true;
+        }
+        return false;
+    }
+    bool enum_value(std::string_view type, std::string_view name, int64_t* value) override {
+        if (t->header.size < offsetof(KilnTypesApi, type_enum) + sizeof t->type_enum || !t->type_enum) return false;
+        const KilnType* ty = find(type);
+        KilnTypeInfo ti;
+        if (!info(ty, &ti) || ti.kind != KILN_TYPE_ENUM) return false;
+        for (uint32_t i = 0; i < ti.field_count; ++i) {
+            KilnStr label{};
+            int64_t v;
+            if (t->type_enum(ty, i, &label, &v) == KILN_OK && label.ptr && std::string_view(label.ptr, label.len) == name) {
+                *value = v;
+                return true;
+            }
         }
         return false;
     }
@@ -407,8 +425,8 @@ int guarded_write_input(uint8_t* pi, uint32_t size, const labbot::ClientInput& i
 }
 
 // After the GameServer's receive, where a client's input lands: the parts the bot's client says.
-void send_input(Slot& s) {
-    if (!g_input_ok || !g_world || !s.bot.entity) return;
+bool send_input(Slot& s) {
+    if (!g_input_ok || !g_world || !s.bot.entity) return false;
     uint32_t size = 0;
     auto* pi = static_cast<uint8_t*>(const_cast<void*>(g_world->component(s.bot.entity, g_input_hash, &size)));
     const int r = pi ? guarded_write_input(pi, size, s.input) : 0;
@@ -420,6 +438,20 @@ void send_input(Slot& s) {
         s.input_failed = true;
         logf(KILN_LOG_WARN, "labbot: bot %u '%s': its input could not be written (%s)", s.id, s.bot.name.c_str(),
              !pi ? "its entity has no PlayerInput" : r < 0 ? "a fault" : "the component is smaller than the layout");
+    }
+    return r > 0;
+}
+
+// Sync the drive producer to the simulation clock. A bot gets no client packet in InputApply.
+void KILN_CALL drive_pre(const KilnTickInfo* tick, void*) {
+    if (!tick || !g_allowed) return;
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
+    for (Slot& s : g_slots) {
+        if (!s.used || s.bot.phase != Phase::InGame || s.bot.leave_requested || !s.input.drive || !send_input(s)) continue;
+        if (s.drive_sample.command != s.drive_command)
+            s.drive_sample = {sizeof(KilnLabBotDriveSample), s.drive_command, tick->step, tick->step};
+        else
+            s.drive_sample.producer_step = tick->step;
     }
 }
 
@@ -438,7 +470,7 @@ void step_bots(uintptr_t gs) {
         if (!s.joined_step) s.joined_step = now;
         if (after == Phase::InGame && !s.in_game_step) s.in_game_step = now;
         pub_set(i, s.bot.entry, s.bot.injected());
-        if (after == Phase::InGame && s.input.any()) send_input(s);
+        if (after == Phase::InGame && !s.input.drive && !s.bot.leave_requested && s.input.any()) send_input(s);
         if (after == Phase::Loading && s.logged == Phase::LoggingIn) {
             const labbot::SaveView sv = eng.save(s.bot.entry.slot);
             logf(KILN_LOG_INFO, "labbot: bot %u '%s': the server took its character upload (its upload buffer holds %llu bytes)", s.id,
@@ -691,7 +723,39 @@ KilnResult KILN_CALL t_input(uint32_t id, const KilnLabBotInput* in) {
     return KILN_OK;
 }
 
-const KilnLabBotApi kTable = {{sizeof(KilnLabBotApi), KILN_LABBOT_VERSION}, &t_status, &t_join, &t_leave, &t_info, &t_list, &t_input};
+KilnResult KILN_CALL t_drive(uint32_t id, float x, float y, uint32_t held, uint32_t* command) {
+    if (!g_allowed || !g_drive_pre) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    constexpr auto known = KILN_LABBOT_HELD_JUMP | KILN_LABBOT_HELD_SPRINT | KILN_LABBOT_HELD_SNEAK | KILN_LABBOT_HELD_GLIDER;
+    if (!command || !std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1 || std::abs(y) > 1 || (held & ~known))
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
+    Slot* s = find(id);
+    if (!s || !live(*s) || s->bot.leave_requested) return KILN_ERR_NOT_FOUND;
+    if (s->drive_command == UINT32_MAX) return KILN_ERR_UNAVAILABLE;
+    s->input.drive = true;
+    s->input.x = x;
+    s->input.y = y;
+    s->input.buttons = held;
+    *command = ++s->drive_command;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_drive_sample(KilnEntity entity, uint32_t connection, KilnLabBotDriveSample* out) {
+    if (!g_allowed || !g_drive_pre) return KILN_ERR_UNAVAILABLE;
+    if (!entity || !connection || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
+    for (const Slot& s : g_slots) {
+        if (!s.used || s.bot.phase != Phase::InGame || s.bot.leave_requested || !s.drive_sample.producer_step ||
+            s.bot.entity != entity || s.bot.entry.player != connection) continue;
+        *out = s.drive_sample;
+        return KILN_OK;
+    }
+    return KILN_ERR_NOT_FOUND;
+}
+
+const KilnLabBotApi kTable = {{sizeof(KilnLabBotApi), KILN_LABBOT_VERSION}, &t_status, &t_join, &t_leave, &t_info, &t_list,
+                             &t_input, &t_drive, &t_drive_sample};
 
 // ------------------------------------------------------------------------------------------- lifecycle -------------
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
@@ -773,6 +837,12 @@ void KILN_CALL on_ready(void*) {
         g_allowed = true;
         g_why_off.clear();
         resolve_input();
+        if (g_input_ok && g_input.drive_valid())
+            g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &drive_pre, nullptr, &g_drive_pre);
+        if (g_drive_pre)
+            logf(KILN_LOG_INFO, "labbot: synthetic drive input on (simulation Pre)");
+        else
+            logf(KILN_LOG_WARN, "labbot: synthetic drive input off (need reflected movementStick, digitalInput, Jump/Sprint/Sneak/Glider, and Pre)");
         logf(KILN_LOG_WARN, "labbot: on (lab port %u, policy any; bot players for tests only, never on a public server)", g_lab_port);
         if (const uint32_t m = labbot::machine_limit(g_snap.machine_count, g_store_shape, g_store_slots); m < g_snap.machine_count)
             logf(KILN_LOG_INFO, "labbot: bots take machine indices 1 to %u: this build's voxel store keeps %u machines per "

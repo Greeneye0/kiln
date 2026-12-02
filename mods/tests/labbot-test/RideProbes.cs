@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Kiln;
+
+namespace LabBotTest;
+
+public sealed partial class LabBotTestMod
+{
+    private ulong _probeStep;
+    private readonly Dictionary<int, (ulong Step, float X, float Y)> _movement = [];
+    private readonly Queue<InteractionResultEvent> _interactionResults = new();
+
+    private JsonObject Drive(JsonObject rq)
+    {
+        var bot = InGame(rq);
+        var command = LabBots.SetDriveInput(bot.Id, rq["x"]?.GetValue<float>() ?? 0, rq["y"]?.GetValue<float>() ?? 0,
+            rq["jump"]?.GetValue<bool>() ?? false, rq["sprint"]?.GetValue<bool>() ?? false, rq["sneak"]?.GetValue<bool>() ?? false,
+            rq["glider"]?.GetValue<bool>() ?? false);
+        _movement.TryAdd(bot.Id, default);
+        return new JsonObject { ["id"] = bot.Id, ["command"] = command, ["source"] = "synthetic" };
+    }
+
+    private JsonObject Motion(JsonObject rq)
+    {
+        var bot = InGame(rq);
+        var result = Describe(bot);
+        result["observationStep"] = _probeStep;
+        if (Combat.GetHealth(bot.Entity) is { } health)
+        {
+            result["hp"] = health.Current;
+            result["maxHp"] = health.Max;
+        }
+        if (_movement.TryGetValue(bot.Id, out var input) && input.Step != 0)
+        {
+            result["consumerStep"] = input.Step;
+            result["consumedX"] = input.X;
+            result["consumedY"] = input.Y;
+        }
+        if (LabBots.DriveSample(bot.Id) is { } sample)
+        {
+            result["source"] = "synthetic";
+            result["command"] = sample.Command;
+            result["producerStep"] = sample.ProducerStep;
+            result["commandStep"] = sample.CommandStep;
+        }
+        return result;
+    }
+
+    private JsonObject Accept(JsonObject rq)
+    {
+        var bot = InGame(rq);
+        var target = new EntityId(U32(rq, "target"));
+        // An explicit ID lets the fixture exercise a stale request. Otherwise take the ID the game is offering now.
+        var id = rq["offer"]?.GetValue<uint>() ??
+            (Reflected.Component(target, "InteractionOfferRuntime") is { } offer && offer.Get<bool>("isOffered")
+                ? offer.Get<uint>("offerId") : throw new InvalidOperationException("the target has no current offer"));
+        Gameplay.Inject.Interact(bot.Entity, target, id);
+        return new JsonObject { ["guest"] = bot.Entity.Value, ["target"] = target.Value, ["offer"] = id,
+            ["source"] = "synthetic", ["queuedStep"] = _probeStep };
+    }
+
+    private void ObserveOfferResult(InteractionResultEvent result)
+    {
+        if (!LabBots.All().Any(b => b.InGame && b.Entity == result.Guest)) return;
+        _interactionResults.Enqueue(result);
+        if (_interactionResults.Count > 32) _interactionResults.Dequeue();
+    }
+
+    private JsonObject OfferState(JsonObject rq)
+    {
+        var target = new EntityId(U32(rq, "target"));
+        var result = new JsonObject { ["target"] = target.Value, ["step"] = _probeStep, ["status"] = Offers.Status(target).ToString() };
+        if (World.Position(target) is { } p) result["position"] = Pos(p);
+        if (Reflected.Component(target, "InteractionOfferRuntime") is { } offer)
+        {
+            result["offered"] = offer.Get<bool>("isOffered");
+            result["offer"] = offer.Get<uint>("offerId");
+            result["verb"] = offer.Get<uint>("defaultVerbId.value");
+        }
+        var entry = Offers.List().FirstOrDefault(o => o.Entity == target);
+        if (!entry.Entity.IsNone)
+        {
+            result["owner"] = entry.Owner;
+            result["accepts"] = entry.Accepts;
+        }
+        result["results"] = new JsonArray(_interactionResults.Where(x => x.Host == target).Select(x => (JsonNode)new JsonObject
+        {
+            ["guest"] = x.Guest.Value, ["accepted"] = x.Accepted, ["offer"] = x.OfferId, ["step"] = x.Step,
+        }).ToArray());
+        return result;
+    }
+
+    private JsonObject OfferFixture(JsonObject rq)
+    {
+        var target = new EntityId(U32(rq, "target"));
+        if (rq["remove"]?.GetValue<bool>() == true) return new JsonObject { ["removed"] = Offers.Remove(target) };
+        var range = rq["range"]?.GetValue<byte>() ?? 6;
+        var added = Offers.TryAdd(target, null, OfferVerbs.Inspect, a =>
+            Log.Info($"labbot-test: stock offer handler guest {a.Player} target {a.Entity} at step {_probeStep}"),
+            out var why, new OfferOptions { RangeMeters = range });
+        return new JsonObject { ["added"] = added, ["reason"] = why };
+    }
+
+    private void ObserveMotion(ulong step)
+    {
+        foreach (var id in _movement.Keys.ToArray())
+        {
+            if (LabBots.Info(id) is not { InGame: true } bot)
+            {
+                _movement.Remove(id);
+                continue;
+            }
+            if (Reflected.Component(bot.Entity, "ActorInput") is { } actor)
+                _movement[id] = (step, actor.Get<float>("desiredLocalMoveInput.x"), actor.Get<float>("desiredLocalMoveInput.z"));
+        }
+    }
+
+    private JsonObject MoveFixture(JsonObject rq, NetPeer sender, long seq)
+    {
+        var target = new EntityId(U32(rq, "target"));
+        var steps = rq["steps"]?.GetValue<int>() ?? 20;
+        if (steps is < 1 or > 180) return Error("steps must be 1 to 180");
+        var start = World.Position(target) ?? throw new ArgumentException("target has no position");
+        var x = rq["x"]?.GetValue<float>() ?? 1;
+        var z = rq["z"]?.GetValue<float>() ?? 0;
+        var direction = new Vector3(x, 0, z);
+        if (!float.IsFinite(direction.LengthSquared()) || direction.LengthSquared() > 1.01f)
+            return Error("move direction must have finite length at most one");
+        var actor = GameTypes.Find("ActorInput");
+        var move = actor?.Field("desiredWorldMoveInput")?.Offset ?? throw new InvalidOperationException("no world movement field");
+        var speed = actor?.Field("locomotionSpeed")?.Offset ?? throw new InvalidOperationException("no locomotion speed field");
+        var request = CreatureControl.Acquire(new EntityRef(target, 0), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        if (!request.Ok) return Error(request.Reason ?? "no creature control");
+        _ = Run();
+        return new JsonObject { ["pending"] = true };
+
+        async Task Run()
+        {
+            JsonObject res;
+            try
+            {
+                var active = await CreatureControl.WaitActive(request.Lease, 5);
+                if (!active.Ok) throw new InvalidOperationException(active.Reason ?? "creature control not active");
+                for (var i = 0; i < steps; ++i)
+                {
+                    if (CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
+                        !World.WriteRaw(target, "ActorInput", move, direction) ||
+                        !World.WriteRaw(target, "ActorInput", speed, (byte)3))
+                        throw new InvalidOperationException("creature drive lost authority or inputs");
+                    await Context.Scheduler.NextTick();
+                }
+                var end = World.Position(target) ?? throw new InvalidOperationException("target disappeared");
+                res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start) };
+            }
+            catch (Exception e) { res = Error(e.Message); }
+            finally { _ = CreatureControl.Release(request.Lease); }
+            res["seq"] = seq;
+            Send(sender, res);
+        }
+    }
+}

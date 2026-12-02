@@ -71,7 +71,7 @@ public sealed record Reply(string Json) : INetMessage<Reply>
     public static Reply Decode(ref NetReader r) => new(r.String(65536));
 }
 
-public sealed class LabBotTestMod : Mod
+public sealed partial class LabBotTestMod : Mod
 {
     private NetChannel? _chan;
     private readonly HashSet<uint> _refusedPeers = [];
@@ -98,8 +98,17 @@ public sealed class LabBotTestMod : Mod
         _chan = Network.Channel("labbot:control", "1", required: false)
             .Register<Request>((m, ctx) => Handle(m.Json, ctx.Sender), NetDirection.ToServer)
             .Register<Reply>(null, NetDirection.ToClient);
-        Context.Tick.Pre += (in TickInfo _) => PollLines();
-        Context.Tick.Post += (in TickInfo _) => PollLines();
+        Context.Tick.Pre += (in TickInfo tick) =>
+        {
+            _probeStep = tick.Step;
+            PollLines();
+        };
+        Context.Tick.Post += (in TickInfo tick) =>
+        {
+            ObserveMotion(tick.Step);
+            PollLines();
+        };
+        Events.On<InteractionResultEvent>(ObserveOfferResult);
         Events.On<NetVanillaClientEvent>(LetBotsIn);
         string state;
         try
@@ -162,6 +171,12 @@ public sealed class LabBotTestMod : Mod
                 "inventory" => Inventory(rq),
                 "look" => Look(rq),
                 "ready" => Ready(rq),
+                "drive" => Drive(rq),
+                "motion" => Motion(rq),
+                "accept" => Accept(rq),
+                "offer_fixture" => OfferFixture(rq),
+                "offer_state" => OfferState(rq),
+                "move_fixture" => MoveFixture(rq, sender, seq),
                 "use" => Use(rq, sender, seq),
                 "buffs" => Buffs(rq),
                 "spawn" => SpawnAt(rq, sender, seq),

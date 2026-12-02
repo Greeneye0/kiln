@@ -155,7 +155,10 @@ struct InputLayout {
     int64_t camera_orientation = -1;  // fromClient.camera.orientation: keen::Quaternion, 4 x f32 (x y z w)
     int64_t camera_distance = -1;     // fromClient.camera.distance: f32, the camera's boom
     int64_t ready = -1;               // fromClientIsReadyForGameplay: bool
+    int64_t stick = -1, digital = -1;
+    std::array<uint64_t, 4> held{};  // Jump, Sprint, Sneak, Glider; actual bit positions are build-specific.
     bool valid() const;
+    bool drive_valid() const;
 };
 struct ClientInput {
     bool camera = false;              // the camera parts are the bot's client's
@@ -163,7 +166,10 @@ struct ClientInput {
     float orientation[4] = {0, 0, 0, 1};
     float distance = 0;
     int ready = -1;                   // -1: never said; 0 or 1: what the bot's client says
-    bool any() const { return camera || ready >= 0; }
+    bool drive = false;
+    float x = 0, y = 0;
+    uint32_t buttons = 0;
+    bool any() const { return camera || ready >= 0 || drive; }
 };
 // Writes the parts `in` sets into `pi`, a PlayerInput of `size` bytes; the rest of it stays as it is. false: nothing
 // written (no input, a layout that is not valid, or a component smaller than the layout).
@@ -174,6 +180,7 @@ struct Fields {
     // The type's own field `name`: its offset, and its type's qualified name and size. false: no such type or field.
     virtual bool field(std::string_view type, std::string_view name, int64_t* offset, std::string* field_type,
                        uint32_t* field_size) = 0;
+    virtual bool enum_value(std::string_view, std::string_view, int64_t*) { return false; }
     virtual uint32_t size_of(std::string_view type) = 0;  // 0: no such type
 };
 // PlayerInput's client parts by the game's reflection: fromClient (keen::ecs::ClientPlayerInputData) .camera

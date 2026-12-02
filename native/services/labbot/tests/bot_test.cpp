@@ -691,6 +691,7 @@ struct FakeFields final : Fields {
     };
     std::map<std::string, std::map<std::string, F>> types;
     std::map<std::string, uint32_t> sizes;
+    std::map<std::string, int64_t> actions;
     FakeFields() {
         sizes = {{"keen::ecs::PlayerInput", 1472}, {"keen::ecs::ClientPlayerInputData", 952}, {"keen::ecs::ClientCamera", 64},
                  {"keen::WorldPosition", 24}, {"keen::Quaternion", 16}, {"keen::float32", 4}, {"keen::bool", 1}, {"keen::Time", 8}};
@@ -711,6 +712,13 @@ struct FakeFields final : Fields {
         *offset = f->second.off;
         *field_type = f->second.type;
         *field_size = f->second.size;
+        return true;
+    }
+    bool enum_value(std::string_view type, std::string_view name, int64_t* value) override {
+        if (type != "keen::ecs::PlayerInputType") return false;
+        const auto a = actions.find(std::string(name));
+        if (a == actions.end()) return false;
+        *value = a->second;
         return true;
     }
     uint32_t size_of(std::string_view type) override {
@@ -759,6 +767,47 @@ void t_input() {
         CHECK(!resolve_input(g, &M, &w) && w.find("PlayerInput") != std::string::npos, "no PlayerInput: %s", w.c_str());
     }
     CHECK(!InputLayout{}.valid(), "an unresolved layout is not valid");
+    CHECK(!L.drive_valid(), "legacy layouts preserve camera and readiness without drive");
+    // A current-build-shaped fake with the held enum intentionally moved to show the port uses reflection.
+    auto& client = f.types["keen::ecs::ClientPlayerInputData"];
+    client["movementStick"] = {696, "keen::float2", 8};
+    client["digitalInput"] = {936, "keen::ecs::PlayerDigitalInput", 8};
+    f.actions = {{"Jump", 12}, {"Sprint", 53}, {"Sneak", 60}, {"Glider", 29}};
+    InputLayout movement;
+    CHECK(resolve_input(f, &movement, &why) && movement.drive_valid(), "reflects drive: %s", why.c_str());
+    CHECK(movement.stick == 704 && movement.digital == 944 && movement.held[0] == (uint64_t{1} << 12) &&
+              movement.held[1] == (uint64_t{1} << 53) && movement.held[2] == (uint64_t{1} << 60) &&
+              movement.held[3] == (uint64_t{1} << 29),
+          "movement fields and enum values follow the build");
+    auto unsupported = f;
+    unsupported.actions["Sneak"] = 64;
+    InputLayout unsupported_layout;
+    CHECK(resolve_input(unsupported, &unsupported_layout, &why) && !unsupported_layout.drive_valid(),
+          "out-of-range enum declines drive but leaves legacy input available");
+    std::vector<uint8_t> player(1472, 0);
+    ClientInput drive;
+    drive.drive = true;
+    drive.x = 0.5f;
+    drive.y = -0.25f;
+    drive.buttons = 5;
+    uint64_t original = uint64_t{1} << 25;
+    std::memcpy(player.data() + movement.digital, &original, sizeof original);
+    CHECK(!write_input(player.data(), player.size(), L, drive), "drive refuses a missing layout");
+    CHECK(write_input(player.data(), player.size(), movement, drive), "write drive input");
+    float stick[2];
+    uint64_t actions;
+    std::memcpy(stick, player.data() + movement.stick, sizeof stick);
+    std::memcpy(&actions, player.data() + movement.digital, sizeof actions);
+    CHECK(stick[0] == 0.5f && stick[1] == -0.25f, "move axes are local and signed");
+    CHECK(actions == (original | movement.held[0] | movement.held[2]), "held bits preserve other inputs");
+    drive.x = drive.y = 0.f;
+    drive.buttons = 0;
+    CHECK(write_input(player.data(), player.size(), movement, drive), "write neutral after release");
+    std::memcpy(stick, player.data() + movement.stick, sizeof stick);
+    std::memcpy(&actions, player.data() + movement.digital, sizeof actions);
+    CHECK(stick[0] == 0.f && stick[1] == 0.f && actions == original, "release clears only owned inputs");
+    movement.digital = movement.size - 7;
+    CHECK(!movement.drive_valid(), "truncated digital input cannot be written");
 
     // writes: only the parts the input sets
     std::vector<uint8_t> pi(1472, 0xcc);

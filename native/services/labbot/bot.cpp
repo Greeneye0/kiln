@@ -286,14 +286,36 @@ bool InputLayout::valid() const {
     return size > 0 && fits(camera_position, 24) && fits(camera_orientation, 16) && fits(camera_distance, 4) && fits(ready, 1);
 }
 
+bool InputLayout::drive_valid() const {
+    const auto fits = [&](int64_t off) { return size >= 8 && off >= 0 && off <= size - 8; };
+    if (!fits(stick) || !fits(digital) || (stick + 8 > digital && digital + 8 > stick)) return false;
+    uint64_t mask = 0;
+    for (const auto bit : held) {
+        if (!bit || (mask & bit)) return false;
+        mask |= bit;
+    }
+    return true;
+}
+
 bool write_input(uint8_t* pi, size_t size, const InputLayout& L, const ClientInput& in) {
-    if (!pi || !in.any() || !L.valid() || size < L.size) return false;
+    if (!pi || !in.any() || !L.valid() || size < L.size || (in.drive && !L.drive_valid())) return false;
     if (in.camera) {
         std::memcpy(pi + L.camera_position, in.position, 24);
         std::memcpy(pi + L.camera_orientation, in.orientation, 16);
         std::memcpy(pi + L.camera_distance, &in.distance, 4);
     }
     if (in.ready >= 0) pi[L.ready] = in.ready ? 1 : 0;
+    if (in.drive) {
+        const float stick[] = {in.x, in.y};
+        uint64_t bits = 0;
+        std::memcpy(&bits, pi + L.digital, sizeof bits);
+        for (size_t i = 0; i < L.held.size(); ++i) {
+            bits &= ~L.held[i];
+            if (in.buttons & (1u << i)) bits |= L.held[i];
+        }
+        std::memcpy(pi + L.stick, stick, sizeof stick);
+        std::memcpy(pi + L.digital, &bits, sizeof bits);
+    }
     return true;
 }
 
@@ -329,6 +351,25 @@ bool resolve_input(Fields& f, InputLayout* out, std::string* why) {
     L.camera_distance = from + cam + off;
     if (!part(kInput, "fromClientIsReadyForGameplay", "", 1, &L.ready, nullptr)) return false;
     if (!L.valid()) return fail("PlayerInput's client parts do not fit its " + std::to_string(L.size) + " bytes");
+    // Legacy camera/readiness are independently useful when a build lacks drive fields.
+    const auto drive_part = [&](std::string_view name, std::string_view expected, int64_t* target) {
+        int64_t offset;
+        std::string type;
+        uint32_t size;
+        const auto from_size = f.size_of(from_type);
+        if (!f.field(from_type, name, &offset, &type, &size) || type != expected || size != 8 || from_size < size ||
+            offset < 0 || offset > from_size - size || from < 0 || from > L.size || offset > L.size - from)
+            return;
+        *target = from + offset;
+    };
+    drive_part("movementStick", "keen::float2", &L.stick);
+    drive_part("digitalInput", "keen::ecs::PlayerDigitalInput", &L.digital);
+    constexpr std::string_view actions[] = {"Jump", "Sprint", "Sneak", "Glider"};
+    for (size_t i = 0; i < L.held.size(); ++i) {
+        int64_t bit;
+        if (f.enum_value("keen::ecs::PlayerInputType", actions[i], &bit) && bit >= 0 && bit < 64)
+            L.held[i] = uint64_t{1} << bit;
+    }
     *out = L;
     return true;
 }

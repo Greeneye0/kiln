@@ -145,6 +145,7 @@ enum {
     KILN_LABBOT_HELD_JUMP = 0x01u,
     KILN_LABBOT_HELD_SPRINT = 0x02u,
     KILN_LABBOT_HELD_SNEAK = 0x04u,
+    KILN_LABBOT_HELD_GLIDER = 0x08u,
 };
 
 typedef struct KilnLabBotDriveSample {
@@ -184,8 +185,7 @@ typedef struct KilnLabBotApi {
      * and complete held mask. The write repeats in server Pre while this bot is in game. (0, 0, 0) releases all.
      * Returns the new command number. UNAVAILABLE when the reflected input layout or Pre hook is missing. */
     KilnResult(KILN_CALL* drive)(uint32_t id, float x, float y, uint32_t held, uint32_t* command);
-    /* dev.33. Exact live bot entity and connection. NOT_FOUND until the most recently requested command was first
-     * written, or after leave. Any thread. Source of a returned sample is always synthetic. */
+    /* dev.33. Exact live bot entity and connection. NOT_FOUND until any command was first written, or after leave. Any thread. Source of a returned sample is always synthetic. */
     KilnResult(KILN_CALL* drive_sample)(KilnEntity entity, uint32_t connection, KilnLabBotDriveSample* out);
 } KilnLabBotApi;
 

@@ -91,8 +91,8 @@ public sealed record LabBotStatus(bool Available, int Bots, int Groups, ulong Pu
 /// Lab only: bot players, for tests that need a real player in the world (a pet's owner, a tamer, a rider) and no game
 /// client. A bot is a player the dedicated server hosts itself: the game's own login, character, spawn, rights, saves and
 /// logout run for it, so Players, CharacterData, chat commands and kiln.net see a player like any other. It has no
-/// network connection (what the server sends it goes nowhere) and it moves only when something moves it
-/// (<c>Teleport.To</c> of its <see cref="LabBotInfo.Entity"/>). Its name picks its character and account: a bot that
+/// network connection (what the server sends it goes nowhere). A script can teleport it or supply synthetic movement
+/// input through <see cref="SetDriveInput"/>. Its name picks its character and account: a bot that
 /// joins again under the same name is the same character on that world.
 /// <para>Lab servers only: capability <c>labbot.join</c> needs kiln.json's policy <c>"any"</c> and kiln.net's lab port
 /// (<c>labPort</c> in <c>kiln/config/network.json</c>). No Steam account, ticket or password is used. A mod's bots drop
@@ -258,6 +258,48 @@ public static unsafe class LabBots
         d.Flags = LabBotNative.InputReady;
         d.Ready = ready ? 1u : 0u;
         Input(id, ref d, "SetReady");
+    }
+
+    /// <summary>Replaces the bot's synthetic local movement and held actions. Axes are in [-1, 1], x right and y forward.
+    /// The command is repeated until replaced or the bot leaves. Send zero axes and false actions to release.</summary>
+    /// <returns>The command sequence for this join.</returns>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("labbot.join")]
+    public static uint SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false)
+    {
+        Services.RequireTickThread("LabBots.SetDriveInput");
+        if (!float.IsFinite(x) || Math.Abs(x) > 1) throw new ArgumentOutOfRangeException(nameof(x));
+        if (!float.IsFinite(y) || Math.Abs(y) > 1) throw new ArgumentOutOfRangeException(nameof(y));
+        var t = DriveTable("SetDriveInput");
+        var held = (jump ? 1u : 0) | (sprint ? 2u : 0) | (sneak ? 4u : 0) | (glider ? 8u : 0);
+        uint command = 0;
+        var rc = t->Drive((uint)id, x, y, held, &command);
+        if (rc == LabBotNative.Unavailable) throw new KilnUnavailableException(Capability, "Synthetic bot drive is off (see kiln.log)");
+        if (rc == LabBotNative.NotFound) throw new ArgumentException($"no live bot {id}", nameof(id));
+        Check(rc, "SetDriveInput");
+        return command;
+    }
+
+    /// <summary>Reports the last applied synthetic drive command of this live bot, or null before any write or after leave.
+    /// Both steps use the server simulation clock. CommandStep is the first write and ProducerStep is the latest.</summary>
+    public static (uint Command, ulong ProducerStep, ulong CommandStep)? DriveSample(int id)
+    {
+        var t = DriveTable("DriveSample");
+        if (Info(id) is not { InGame: true } bot) return null;
+        var sample = new LabBotNative.Sample { Size = (uint)sizeof(LabBotNative.Sample) };
+        var rc = t->DriveSample(bot.Entity.Value, bot.Connection, &sample);
+        if (rc is LabBotNative.NotFound or LabBotNative.Unavailable) return null;
+        Check(rc, "DriveSample");
+        return (sample.Command, sample.ProducerStep, sample.CommandStep);
+    }
+
+    private static LabBotNative.TableV3* DriveTable(string api)
+    {
+        var t = Require(api);
+        if (t->Header.Size < (uint)sizeof(LabBotNative.TableV3))
+            throw new KilnUnavailableException(Capability, $"LabBots.{api} needs dev.33 kiln.labbot synthetic input");
+        return (LabBotNative.TableV3*)t;
     }
 
     private static long Fixed(double metres) => checked((long)Math.Round(metres * 4294967296.0));  // keen::WorldPosition 32.32
@@ -430,6 +472,21 @@ internal static unsafe class LabBotNative
     {
         public Table Base;
         public delegate* unmanaged[Cdecl]<uint, InputData*, int> InputFn;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Sample
+    {
+        public uint Size, Command;
+        public ulong ProducerStep, CommandStep;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV3
+    {
+        public TableV2 Base;
+        public delegate* unmanaged[Cdecl]<uint, float, float, uint, uint*, int> Drive;
+        public delegate* unmanaged[Cdecl]<uint, uint, Sample*, int> DriveSample;
     }
 
     private static Table* _table;
