@@ -378,15 +378,15 @@
             "keen::ecs::ActorInput.desiredWorldLookDirection",
             "keen::ecs::ActorInput.locomotionSpeed"
           ],
-          "at": "native/services/creature_control/ground.cpp"
+          "at": "native/services/creature_control/ground.cpp:57-75"
         }
       ],
       "api": [
         "CreatureControl.DriveGround"
       ],
       "evidence": [
-        "native/services/creature_control/ground.cpp",
-        "native/services/creature_control/tests/ground_test.cpp"
+        "native/services/creature_control/ground.cpp:101-170",
+        "native/services/creature_control/tests/ground_test.cpp:12-37"
       ],
       "confidence": "checked",
       "note": "Server authority on verified builds with matching layouts and the ground program registered after the broker. The client side is a host running a server world."
@@ -415,15 +415,15 @@
             "keen::ecs::ActorInput.externalTriggerJumpType",
             "keen::ecs::ActorInput.externalTriggerJumpTime"
           ],
-          "at": "native/services/creature_control/ground_jump.cpp"
+          "at": "native/services/creature_control/ground_jump.cpp:45-88"
         }
       ],
       "api": [
         "CreatureControl.DriveGround"
       ],
       "evidence": [
-        "native/services/creature_control/ground_jump.cpp",
-        "native/services/creature_control/tests/ground_test.cpp"
+        "native/services/creature_control/ground_jump.cpp:131-194",
+        "native/services/creature_control/tests/ground_test.cpp:40-49"
       ],
       "confidence": "checked",
       "note": "An appended ground drive command reserves a lease-qualified one-step intent. Only the checked native consumption stage writes the jump request."
