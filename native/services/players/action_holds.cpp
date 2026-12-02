@@ -38,6 +38,9 @@ int64_t g_storage_kind = -1, g_world_storage = -1;
 uint32_t g_installed = 0;
 const char* g_setup_reason = "player hold gates are not initialized";
 MidHook2 g_frame, g_movement, g_glider;
+enum BuildingProgram { Blueprint, Prop, Dismantle, Undo, BuildingPrograms };
+MidHook2 g_building[BuildingPrograms];
+uintptr_t g_building_next[BuildingPrograms]{};
 
 std::mutex g_mutex;
 Holds g_holds;
@@ -60,7 +63,10 @@ uint32_t g_rearming = 0;
 struct FrameLayout {
     size_t raw_slot = 0, consumed_slot = 0, job = 0, slice_storage = 0;
     size_t digital_input = 0, logical_states = 0;
+    size_t cursor_slot = 0, building_item = 0, dismantle_method = 0;
+    uint8_t no_dismantle = 0;
     uint64_t move = 0, glide = 0, dodge = 0, edges = 0;
+    uint64_t building = 0, building_primary = 0, building_context = 0;
 };
 FrameLayout g_layout;
 
@@ -110,24 +116,22 @@ bool field(const KilnTypesApi& types, const KilnType* type, std::string_view nam
     return false;
 }
 
-bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset) {
+bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset, size_t bytes = sizeof(uint64_t)) {
     KilnTypeField outer{}, inner{};
     KilnTypeInfo group_type{}, bits_type{};
     if (!field(types, types.type_by_name(str(root)), group, outer, group_type) ||
-        !field(types, outer.type, name, inner, bits_type) || bits_type.type_size != sizeof(uint64_t)) return false;
+        !field(types, outer.type, name, inner, bits_type) || bits_type.type_size != bytes) return false;
     offset = static_cast<size_t>(outer.offset + inner.offset);
     return true;
 }
 
-uint64_t input_bit(const KilnTypesApi& types, const KilnType* type, uint32_t count, std::string_view lookup) {
+bool enum_value(const KilnTypesApi& types, const KilnType* type, uint32_t count, std::string_view lookup, int64_t& value) {
     for (uint32_t i = 0; i < count; ++i) {
         KilnStr name{};
-        int64_t index = -1;
-        if (types.type_enum(type, i, &name, &index) == KILN_OK && name.ptr &&
-            std::string_view(name.ptr, name.len) == lookup)
-            return index >= 0 && index < 64 ? uint64_t{1} << index : 0;
+        if (types.type_enum(type, i, &name, &value) == KILN_OK && name.ptr &&
+            std::string_view(name.ptr, name.len) == lookup) return true;
     }
-    return 0;
+    return false;
 }
 
 bool bind_frame_layout(FrameLayout& layout) {
@@ -145,7 +149,10 @@ bool bind_frame_layout(FrameLayout& layout) {
     const auto* input = types->type_by_name(str("keen::ecs::PlayerInputType"));
     KilnTypeInfo info{};
     if (!type_info(*types, input, info) || info.kind != KILN_TYPE_ENUM) return false;
-    const auto bit = [&](const char* name) { return input_bit(*types, input, info.field_count, name); };
+    const auto bit = [&](const char* name) -> uint64_t {
+        int64_t index = -1;
+        return enum_value(*types, input, info.field_count, name, index) && index >= 0 && index < 64 ? uint64_t{1} << index : 0;
+    };
     const uint64_t jump = bit("Jump");
     constexpr const char* movement[] = {"Jump", "DiveAscend", "DiveDescend", "Sprint", "Walk", "Sneak"};
     for (const char* name : movement) {
@@ -164,6 +171,29 @@ bool bind_frame_layout(FrameLayout& layout) {
     layout.dodge = bit("Evade");
     if (layout.dodge & (layout.move | layout.glide)) layout.dodge = 0;
     layout.edges = jump | layout.glide | layout.dodge;
+    KilnTypeField method{};
+    KilnTypeInfo method_type{};
+    int64_t none = -1;
+    if (layout_constant("playerHolds/frame.cursor_slot", layout.cursor_slot) &&
+        input_offset(*types, "keen::ecs::ServerCursor", "currentBuildingItemInstance", "itemId",
+                     layout.building_item, sizeof(uint32_t)) &&
+        field(*types, types->type_by_name(str("keen::ecs::ServerCursor")), "selectedObjectDismantleMethod", method, method_type) &&
+        method_type.kind == KILN_TYPE_ENUM && method_type.type_size == sizeof(uint8_t) &&
+        enum_value(*types, method.type, method_type.field_count, "None", none) && none >= 0 && none <= UINT8_MAX) {
+        const uint64_t secondary = bit("SecondaryBuildingAction"), undo = bit("BuildingUndo");
+        const uint64_t press = bit("MainhandAction"), tap = bit("MainhandAction_Tap");
+        const uint64_t hold = bit("MainhandAction_Hold"), release = bit("MainhandAction_Release");
+        const uint64_t contextual = bit("ContextualAction"), contextual_tap = bit("ContextualAction_Tap");
+        const uint64_t contextual_hold = bit("ContextualAction_Hold");
+        if (secondary && undo && press && tap && hold && release && contextual && contextual_tap && contextual_hold) {
+            layout.dismantle_method = method.offset;
+            layout.no_dismantle = static_cast<uint8_t>(none);
+            layout.building = secondary | undo;
+            layout.building_primary = press | tap | hold | release;
+            layout.building_context = contextual | contextual_tap | contextual_hold;
+            layout.edges |= layout.building | layout.building_primary | layout.building_context;
+        }
+    }
     return true;
 }
 
@@ -223,15 +253,22 @@ uint32_t mask(const ProgramPlayer& p) {
     return p.key.connection ? g_holds.mask(p.key) : g_projection.mask(p.key.world, p.key.entity, g_client_link);
 }
 
-uint64_t suppressed_inputs(uint32_t actions) {
-    return ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0) |
-           ((actions & Dodge) ? g_layout.dodge : 0);
-}
-
 template <class T> T read(uintptr_t p) {
     T value;
     std::memcpy(&value, reinterpret_cast<const void*>(p), sizeof value);
     return value;
+}
+
+uint64_t suppressed_inputs(uint32_t actions, uintptr_t cursor) {
+    uint64_t result = ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0) |
+                      ((actions & Dodge) ? g_layout.dodge : 0);
+    if (!(actions & Build)) return result;
+    result |= g_layout.building;
+    if (!cursor) return result;
+    if (read<uint32_t>(cursor + g_layout.building_item)) result |= g_layout.building_primary;
+    // The same contextual inputs drive ordinary interactions when the game has no dismantle selection.
+    if (read<uint8_t>(cursor + g_layout.dismantle_method) != g_layout.no_dismantle) result |= g_layout.building_context;
+    return result;
 }
 
 void on_frame(KilnRegisters& r) {
@@ -250,7 +287,9 @@ void on_frame(KilnRegisters& r) {
         auto& keys = g_keys[p.kind][p.key.entity - 1];
         const bool was_latched = !keys.input.empty();
         if (keys.player != p.key) keys = {p.key, {}};
-        const auto suppressed = suppressed_inputs(mask(p));
+        const auto actions = mask(p);
+        const auto cursor = (actions & Build) ? read<uintptr_t>(r.rbp + g_layout.cursor_slot) : 0;
+        const auto suppressed = suppressed_inputs(actions, cursor);
         const auto passed = keys.input.filter(held, suppressed, g_layout.edges);
         const bool latched = !keys.input.empty();
         if (was_latched != latched) {
@@ -280,6 +319,21 @@ void on_glider(KilnRegisters& r) {
     std::lock_guard lock(g_mutex);
     if (mask(p) & Glide) r.rcx &= ~uintptr_t{0xff};
 }
+
+void on_building(KilnRegisters& r, uintptr_t context, BuildingProgram program) {
+    if (!(g_installed & Build) || !g_active.load(std::memory_order_acquire)) return;
+    ProgramPlayer p{};
+    if (!program_player(context, p)) return;
+    std::lock_guard lock(g_mutex);
+    // A stock sequence may already be running when the handle arrives. Advance the game's row iterator
+    // before that sequence can edit the world or inventory.
+    if (mask(p) & Build) r.rip = g_building_next[program];
+}
+
+void on_blueprint(KilnRegisters& r) { on_building(r, r.r15, Blueprint); }
+void on_prop(KilnRegisters& r) { on_building(r, r.r15, Prop); }
+void on_dismantle(KilnRegisters& r) { on_building(r, r.r13, Dismantle); }
+void on_undo(KilnRegisters& r) { on_building(r, r.rsi, Undo); }
 
 void clear_keys(uint32_t kind, KilnEntity entity = 0, uint64_t connection = 0) {
     const auto clear = [connection](Keys& keys) {
@@ -402,7 +456,7 @@ KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint
     remote = !local_host && !lab_bot(player);
     const auto peer = remote ? projected_peer_mask(player) : g_installed;
     available = g_installed & peer & actions;
-    if (actions & Build) reason = "building hold requires qualified placement, removal, and undo gates";
+    if ((actions & Build) && !(g_installed & Build)) reason = "building hold requires qualified placement, removal, and undo gates";
     else if ((actions & Dodge) && !(g_installed & Dodge)) reason = "dodge hold has no qualified pre-cost gate";
     else if (actions & ~g_installed) reason = "a required game action gate is unavailable on this build";
     else if (actions & ~peer) reason = "the player's connection lacks a ready projection for the requested actions";
@@ -596,6 +650,33 @@ bool hook(MidHook2& h, const char* name, void (*fn)(KilnRegisters&)) {
     return g_api->symbol(str(name), &site) == KILN_OK && site && h.install(g_api, g_owner, site, fn, name);
 }
 
+bool install_building() {
+    if (!g_layout.building || !g_layout.building_primary || !g_layout.building_context || !g_api->feature(str("players.action_hold_building")))
+        return false;
+    struct Site {
+        const char* name;
+        const char* next;
+        void (*callback)(KilnRegisters&);
+    };
+    const Site sites[BuildingPrograms]{
+        {"playerHolds/BuildBlueprint", "playerHolds/BuildBlueprintNext", &on_blueprint},
+        {"playerHolds/BuildProp", "playerHolds/BuildPropNext", &on_prop},
+        {"playerHolds/BuildDismantle", "playerHolds/BuildDismantleNext", &on_dismantle},
+        {"playerHolds/BuildUndo", "playerHolds/BuildUndoNext", &on_undo},
+    };
+    for (size_t i = 0; i < std::size(sites); ++i) {
+        const auto& s = sites[i];
+        uintptr_t entry = 0;
+        if (g_api->symbol(str(s.name), &entry) != KILN_OK || !entry ||
+            g_api->symbol(str(s.next), &g_building_next[i]) != KILN_OK || !g_building_next[i] ||
+            !g_building[i].install_checked(g_api, g_owner, entry, s.callback, s.name)) {
+            for (auto& installed : g_building) installed.revoke();
+            return false;
+        }
+    }
+    return true;
+}
+
 void install() {
     KilnBuildInfo build{};
     build.size = sizeof build;
@@ -635,7 +716,8 @@ void install() {
     if (g_layout.glide && g_api->feature(str("players.action_hold_glider")) && hook(g_glider, "playerHolds/GliderHint", &on_glider))
         g_installed |= Glide;
     if (g_layout.dodge && g_api->feature(str("players.action_hold_dodge"))) g_installed |= Dodge;
-    if (!g_installed) g_setup_reason = "the movement, glider and dodge gates are unavailable";
+    if (install_building()) g_installed |= Build;
+    if (!g_installed) g_setup_reason = "the movement, glider, dodge and building gates are unavailable";
 }
 
 } // namespace

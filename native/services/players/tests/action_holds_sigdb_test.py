@@ -17,6 +17,41 @@ BS = {
                (0x2eecbd, 0x2e46d3, 0x2de825, 0x2e3067, 0x2e33eb), (0x47f8a0, 0x47f890)),
 }
 
+BUILDING = {
+    "server": ((0xc5f60, 0xc68dd), (0xc7e31, 0xc8842), (0xc6a80, 0xc7cc2), (0xc8970, 0xc906b)),
+    "client": ((0x2db3e0, 0x2dbd5d), (0x2dd2b1, 0x2ddcc2), (0x2dbf00, 0x2dd142), (0x2dddf0, 0x2de4eb)),
+}
+
+BUILD_EFFECT_CALLS = {
+    "server": ((0xc67ba,), (0xc87a5,), (0xc73c2, 0xc7942, 0xc7b5a), (0xc8f47,)),
+    "client": ((0x2dbc3a,), (0x2ddc25,), (0x2dc842, 0x2dcdc2, 0x2dcfda), (0x2de3c7,)),
+}
+BUILD_EFFECTS = (
+    ("PlaceBlueprint",), ("PlaceProp",), ("DismantleBlock", "DismantleBlock2", "PickUpProp"), ("Undo",),
+)
+UNDO = {"server": 0x22c1a0, "client": 0x496ce0}
+
+
+def match(img, find, rva, constants, captures):
+    tokens = find["pattern"].split()
+    pattern = []
+    offsets = []
+    for token in tokens:
+        if token.startswith("{"):
+            name, encoding = token[1:-1].split(":")
+            offsets.append((name, encoding, len(pattern)))
+            pattern.extend(["??"] * (4 if encoding == "rel32" else 1))
+        else:
+            pattern.append(token)
+    start = rva - find.get("offset", 0)
+    assert img.find(" ".join(pattern)) == [start], (rva, pattern)
+    for name, encoding, offset in offsets:
+        at = start + offset
+        if encoding == "rel32":
+            assert at + 4 + struct.unpack_from("<i", img.img, at)[0] == captures[name]
+        else:
+            assert encoding == "d8" and struct.unpack_from("<b", img.img, at)[0] == constants[name]
+
 def test(side, exe):
     digest, expected, (frame_writer, action_query) = BS[side]
     assert hashlib.sha256(exe.read_bytes()).hexdigest() == digest, side
@@ -28,17 +63,21 @@ def test(side, exe):
     const = next(record["constants"] for record in measured if record["exe_sha256"] == digest)
     for name, rva in zip(("Frame", "Movement", "GliderHint", "GliderDeployQuery", "DodgeQuery"), expected):
         for find in symbols["playerHolds/" + name]["find"]:
-            tokens = find["pattern"].split()
-            pattern = " ".join("??" if token.startswith("{") else token for token in tokens)
-            matches = img.find(pattern)
-            assert matches == [rva - find["offset"]], (side, name)
-            for offset, token in enumerate(tokens):
-                if token.startswith("{"):
-                    constant, encoding = token[1:-1].split(":")
-                    assert encoding == "d8" and struct.unpack_from("<b", img.img, matches[0] + offset)[0] == const[constant]
+            match(img, find, rva, const, {})
+    for kind, (entry, advance) in zip(("Blueprint", "Prop", "Dismantle", "Undo"), BUILDING[side]):
+        before = "playerHolds/Build" + kind
+        after = before + "Next"
+        anchor, address = (before, entry) if before in symbols else (after, advance)
+        match(img, symbols[anchor]["find"][0], address, const, {before: entry, after: advance})
     assert const["playerHolds/context.job"] == spec["constants"]["playerHolds/context.job"]["value"] == 0
     assert const["playerHolds/job.slice_storage"] == spec["constants"]["playerHolds/job.slice_storage"]["value"] == 0
     build = json.loads((ROOT / f"sigdb/builds/{side}/{digest}.json").read_text())
+    for (entry, advance), call_sites, effects in zip(BUILDING[side], BUILD_EFFECT_CALLS[side], BUILD_EFFECTS):
+        for call, effect in zip(call_sites, effects):
+            assert entry < call < advance and img.img[call] == 0xe8
+            dst = call + 5 + struct.unpack_from("<i", img.img, call + 1)[0]
+            target = UNDO[side] if effect == "Undo" else int(build["symbols"]["gameplay/" + effect], 16)
+            assert dst == target, (side, effect, hex(call), hex(dst), hex(target))
     iterator = int(build["symbols"]["world/IterNext"], 16)
     # The iterator reads [ctx+0] into r8. In its write iterator setup it follows [ctx+0] then [job+0].
     assert img.img[iterator + 6:iterator + 9] == bytes.fromhex("4c 8b 01")
@@ -70,12 +109,24 @@ def test(side, exe):
         return next(f["offset"] for f in types[t]["fields"] if f["name"] == name)
     assert field("PlayerInput", "fromClient") + field("ClientPlayerInputData", "digitalInput") == 0x3b8
     assert field("BaseServerConsumedPlayerInput", "inputConsumer") + field("ServerInputConsumer", "logicalStates") == 8
+    assert field("ServerCursor", "currentBuildingItemInstance") + field("ItemInstanceInfo", "itemId") == 0x30
+    assert field("ServerCursor", "selectedObjectDismantleMethod") == 0x68
+    assert next(e["value"] for e in types["DismantleMethod"]["values"] if e["name"] == "None") == 0
+    assert const["playerHolds/frame.cursor_slot"] == 0x17
     enum = {e["name"]: e["value"] for e in types["PlayerInputType"]["values"]}
     assert {n: enum[n] for n in ("Jump", "DiveAscend", "DiveDescend", "Glider", "Sprint", "Walk", "Sneak", "Evade", "Count")} == {
         "Jump": 32, "DiveAscend": 35, "DiveDescend": 36, "Glider": 37, "Sprint": 54, "Walk": 55, "Sneak": 56, "Evade": 31,
         "Count": 57,
     }
-    print(f"{side}: exact digest, five unique sites, frame writer, glider and dodge queries and reflected layout matched")
+    assert {n: enum[n] for n in (
+        "MainhandAction", "MainhandAction_Tap", "MainhandAction_Hold", "MainhandAction_Release", "SecondaryBuildingAction",
+        "ContextualAction", "ContextualAction_Tap", "ContextualAction_Hold", "BuildingUndo",
+    )} == {
+        "MainhandAction": 0, "MainhandAction_Tap": 1, "MainhandAction_Hold": 2, "MainhandAction_Release": 3,
+        "SecondaryBuildingAction": 4, "ContextualAction": 5, "ContextualAction_Tap": 6, "ContextualAction_Hold": 7,
+        "BuildingUndo": 41,
+    }
+    print(f"{side}: exact digest, exact input and action gates, reflected layout, and four construction loops matched")
 
 
 if __name__ == "__main__":

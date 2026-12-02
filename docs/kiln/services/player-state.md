@@ -242,7 +242,11 @@ channel and matching local gates. Kiln sends the current aggregate to that playe
 Check `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on the hold.
 It is immediately true on the host and in local lab simulations. A joined game must confirm the current
 projection before it becomes true. If confirmation is lost or the player leaves, it returns false.
-Dodge holds suppress the stock action before it starts or spends stamina. Building currently returns an unavailable result.
+Dodge holds suppress the stock action before it starts or spends stamina. Building holds guard stock prop and
+blueprint placement, dismantling and undo before world edits or inventory changes. Placement and contextual
+dismantling share their controls with other player actions. Kiln suppresses those controls when the game has
+a building item or dismantle target. Building inputs held across release require a fresh press. Building is
+available only when all four native action rows are installed.
 
 ## Events
 ```csharp

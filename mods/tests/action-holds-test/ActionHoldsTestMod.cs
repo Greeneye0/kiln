@@ -11,6 +11,10 @@ public sealed class ActionHoldsTestMod : Mod
     private static readonly Guid Greet = new("13fd798d-033a-494b-95e8-76fe817202b5");
     private const PlayerActions Move = PlayerActions.Movement, Glide = PlayerActions.Glider;
     private int _bot;
+    private readonly List<BuildEvent> _observedBuild = [];
+
+    [Subscribe]
+    private void ObserveBuild(BuildEvent observed) => _observedBuild.Add(observed);
 
     public override void OnLoad() => _ = Run();
 
@@ -20,7 +24,8 @@ public sealed class ActionHoldsTestMod : Mod
         try
         {
             await Until(() => File.Exists(Path.Combine(Context.DataDirectory, "run")), 2000, "fixture did not start");
-            var red = File.ReadAllText(Path.Combine(Context.DataDirectory, "run")).Trim() == "red";
+            var mode = File.ReadAllText(Path.Combine(Context.DataDirectory, "run")).Trim();
+            var red = mode == "red";
             _bot = LabBots.Join("Action Hold Driver");
             await Until(() => LabBots.Info(_bot) is { InGame: true } or { Ended: true }, 600, "the bot did not join");
             Require(LabBots.Info(_bot) is { InGame: true }, LabBots.Info(_bot)?.Reason ?? "the bot did not join");
@@ -29,6 +34,14 @@ public sealed class ActionHoldsTestMod : Mod
             await Until(() => Players.Find(entity) is { InGame: true }, 180, "the roster did not see the bot");
             var player = Players.Find(entity)!;
             var ground = await Ground(entity);
+            if (mode is "building" or "voxel" or "building-held" or "voxel-held")
+            {
+                await FinishSpawn(entity);
+                var prop = mode.StartsWith("building", StringComparison.Ordinal);
+                await Check(prop ? "prop placement and removal" : "voxel placement and undo",
+                    () => BuildingProbe(player, prop, mode.EndsWith("-held", StringComparison.Ordinal)));
+                return;
+            }
             await Check("movement", () => Movement(player, red));
             await FinishSpawn(entity);
             await Check("dodge", () => Dodge(player, red));
@@ -56,8 +69,8 @@ public sealed class ActionHoldsTestMod : Mod
     {
         var input = Field("PlayerInput", "fromClient.movementStick");
         var local = Field("ActorInput", "desiredLocalMoveInput");
-        var actions = player.GetActionHoldAvailability(Move | Glide | PlayerActions.Building);
-        Require(actions.Available == (Move | Glide) && actions.Held == 0 && actions.Reason.Length != 0,
+        var actions = player.GetActionHoldAvailability(Move | Glide);
+        Require(actions.Available == (Move | Glide) && actions.Held == 0 && actions.Reason.Length == 0,
             $"unexpected independent gate availability {actions}");
         try
         {
@@ -211,6 +224,202 @@ public sealed class ActionHoldsTestMod : Mod
             return $"kept raw Jump and Glider, hint and deployment suppressed, stamina {stamina} → {heldStamina} while held, then paid for fresh glide";
         }
         finally { Write(entity, "PlayerInput", bits, 0UL); }
+    }
+
+    private async Task<string> BuildingProbe(Player player, bool isProp, bool held)
+    {
+        var entity = player.Entity;
+        var at = World.Transform(entity)!.Value.Position;
+        var deck = at with { X = at.X + 96, Y = at.Y + 42, Z = at.Z - 48 };
+        var platform = Build.BoxBetween(deck with { X = deck.X - 2, Z = deck.Z - 3 },
+            deck with { X = deck.X + 6, Z = deck.Z + 3, Y = deck.Y + 0.5 });
+        var target = Enumerable.Repeat(Voxel.Of(128), checked((int)platform.Count)).ToArray();
+        var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.GameSave, Journal = false });
+        Require(staged.Ok, staged.Reason ?? "cannot stage a temporary deck above the shroud");
+        var landing = await Teleport.To(entity, deck with { Y = deck.Y + 2 }, new TeleportOptions { FindGround = false });
+        Require(landing.Ok, landing.Reason ?? "cannot reach the fixture deck");
+        LabBots.SetCamera(_bot, deck with { Y = deck.Y + 2 }, Quaternion.Identity);
+        await Until(() => World.Transform(entity)?.Position.Y >= deck.Y && PlayerStates.Is(entity, PlayerStateId.Grounded) &&
+            !PlayerStates.Is(entity, PlayerStateId.InFog), 210, "the bot did not land on the deck above the fog");
+        at = World.Transform(entity)!.Value.Position;
+        var altarAt = at with { X = at.X + 4 };
+        var altar = await Spawn.Entity("Home_Base_FlameAltar", altarAt, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
+        try
+        {
+            await Until(() => Build.Bases.Any(b => b.Altar == altar), 300, "the stock altar had no build zone");
+            const string stockMaterial = "Block_T1_Stone_Rough_CRAFTING";
+            var name = isProp ? "Prop_Decoration_Comfort1_T0_Table_Medium" : "Blueprint_Voxel_Block_Wall_Straight_4m";
+            var prop = Items.Lookup(name) ?? throw new InvalidOperationException($"no stock {name}");
+            var bar = new EntityId(Read<uint>(entity, "SlotSelection", Field("SlotSelection", "actionbarEntityIds")));
+            var slot = SlotId.Of(bar, 3);
+            var gave = await Items.Give(entity, prop.Id, isProp ? 20 : 1, slot: slot);
+            Require(gave.Ok, $"could not give the stock builder: {gave.Status}");
+            var material = isProp ? prop.Id : Items.Lookup(stockMaterial)!.Id;
+            using var zone = Rules.Apply(entity, new PlayerRules { IgnoreNoBuildZones = true });
+            if (!isProp)
+            {
+                Require((await Items.Give(entity, material, 250)).Ok, "could not give the stock building material");
+                var selectMaterial = Field("PlayerInput", "fromClient.buildingStockCycleAction");
+                Write(entity, "PlayerInput", selectMaterial + Field("BuildingStockCycleAction", "blueprintMaterialDefaultItemId"), material.Value);
+                Write(entity, "PlayerInput", selectMaterial, Read<uint>(entity, "PlayerInput", selectMaterial) + 1);
+            }
+            var action = Field("PlayerInput", "fromClient.actionbarSelectionAction");
+            async Task Select(SlotId chosen)
+            {
+                Write(entity, "PlayerInput", action + Field("ActionbarSelectionAction", "selectedIndex"), (byte)chosen.Index);
+                Write(entity, "PlayerInput", action, Read<uint>(entity, "PlayerInput", action) + 1);
+                await Until(() => PlayerStates.EquipmentOf(entity)?.HotbarIndex == chosen.Index, 60, "could not select the building hotbar slot");
+            }
+            await Select(slot);
+            var place = at with { X = at.X + 2, Y = at.Y + 1.21 };
+            var primary = Field("PlayerInput", "fromClient.cursorInput.primaryTransform");
+            var secondary = Field("PlayerInput", "fromClient.cursorInput.secondaryTransform");
+            var pos = Field("WorldTransform", "position");
+            var rot = Field("WorldTransform", "orientation");
+            var scale = Field("WorldTransform", "scale");
+            var bits = Field("PlayerInput", "fromClient.digitalInput");
+            var flags = Field("ServerCursor", "primaryFlags");
+
+            void Aim()
+            {
+                foreach (var transform in new[] { primary, secondary })
+                {
+                    Write(entity, "PlayerInput", transform + pos, (long)Math.Round(place.X * (1L << 32)));
+                    Write(entity, "PlayerInput", transform + pos + 8, (long)Math.Round(place.Y * (1L << 32)));
+                    Write(entity, "PlayerInput", transform + pos + 16, (long)Math.Round(place.Z * (1L << 32)));
+                    Write(entity, "PlayerInput", transform + rot, Quaternion.Identity);
+                    Write(entity, "PlayerInput", transform + scale, Vector3.One);
+                }
+            }
+
+            var voxels = Build.BoxAround(place, 8, 8, 8);
+            var empty = await Build.ReadAsync(voxels);
+            int Inventory() => Items.Read(entity)?.Slots.Where(s => s.Item == material).Sum(s => s.Count) ?? 0;
+            var inventory = Inventory();
+            var primaryInput = Button("MainhandAction") | Button("MainhandAction_Tap");
+            var primaryRelease = Button("MainhandAction_Release");
+            var dismantle = Button("ContextualAction") | Button("ContextualAction_Hold");
+            var undo = Button("BuildingUndo");
+            var done = new List<string>();
+
+            async Task<bool> Feed(ulong pressed, ulong release, int frames, bool keepDown = false)
+            {
+                var pressFrames = pressed == dismantle ? 40 : 4;
+                var dismantling = false;
+                for (var i = 0; i < frames; i++)
+                {
+                    Aim();
+                    Write(entity, "PlayerInput", bits, keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL);
+                    await Context.Scheduler.NextTick();
+                    if (pressed == dismantle) dismantling |= PlayerStates.Is(entity, PlayerStateId.ActionDismantle);
+                }
+                return dismantling;
+            }
+
+            async Task Operation(string label, ulong pressed, ulong release, Func<bool> changed)
+            {
+                var previous = Inventory();
+                var area = Build.Read(voxels);
+                var events = _observedBuild.Count;
+                if (held)
+                {
+                    using var hold = player.HoldActions(PlayerActions.Building);
+                    Require(hold.IsInstalled, "the local building hold was not installed");
+                    var started = await Feed(pressed, 0, 35, keepDown: true);
+                    Require((Read<ulong>(entity, "PlayerInput", bits) & pressed) == pressed, $"the {label} hold changed raw input");
+                    Require(!started && Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
+                        $"held {label} started or reached a stock effect");
+                    hold.Dispose();
+                    started = await Feed(pressed, 0, 35, keepDown: true);
+                    Require(!started && Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
+                        $"releasing the hold replayed {label}");
+                    Write(entity, "PlayerInput", bits, 0UL);
+                    await Context.Scheduler.NextTick();
+                }
+                var actionStarted = await Feed(pressed, release, 70);
+                var outcomes = _observedBuild.Skip(events).Where(e => e.Player == entity).ToArray();
+                Require(changed() && (pressed != dismantle || actionStarted),
+                    $"stock {label} did not take effect, inventory {previous} → {Inventory()}, cursor " +
+                    $"{Read<uint>(entity, "ServerCursor", flags):x8}, [{string.Join(", ", outcomes.Select(e => $"{e.Kind} {e.Outcome}"))}]");
+                var receipt = $"{label} {previous} → {Inventory()}";
+                done.Add(receipt);
+                Log.Info($"building {receipt}, held comparison {held}");
+            }
+
+            var kind = isProp ? BuildKind.PlaceProp : BuildKind.PlaceBlock;
+            bool Placed() => _observedBuild.Any(e => e.Player == entity && e.Kind == kind && e.Outcome == BuildOutcome.Done)
+                && Inventory() < inventory && (isProp || !Build.Read(voxels).SequenceEqual(empty));
+
+            await Feed(0, 0, 20);
+            await Operation(isProp ? "prop placement" : "blueprint", primaryInput, primaryRelease, Placed);
+            if (isProp)
+            {
+                var template = Content.Templates.Get("Prop_Furniture_Comfort1_Table_A_Wood")
+                    ?? throw new InvalidOperationException("could not resolve the stock table template");
+                var table = Spawn.Find(template.Guid, place, 2).Single();
+                var placeTableAt = place;
+                var shape = Items.Lookup("Blueprint_Voxel_Block_Wall_Straight_4m")!.Id;
+                var stones = Items.Lookup(stockMaterial)!.Id;
+                Require((await Items.Give(entity, stones, 250)).Ok, "could not give the stock building material");
+                var stock = Field("PlayerInput", "fromClient.buildingStockCycleAction");
+                Write(entity, "PlayerInput", stock + Field("BuildingStockCycleAction", "blueprintMaterialDefaultItemId"), stones.Value);
+                Write(entity, "PlayerInput", stock, Read<uint>(entity, "PlayerInput", stock) + 1);
+                var shapeSlot = SlotId.Of(bar, 4);
+                Require((await Items.Give(entity, shape, slot: shapeSlot)).Ok, "could not give a stock construction shape");
+                var mask = Field("PlayerInput", "fromClient.mask");
+                var buildingMenu = GameTypes.Find("ClientPlayerFlags")!.EnumValues.Single(v => v.Name == "IsInMultiToolBuildingMenu").Value;
+                var openMenu = (ushort)(1 << (int)buildingMenu);
+                var select = Field("PlayerInput", "fromClient.cursorInput.selectObjectAction");
+                var selected = select + Field("CursorSelectObjectAction", "selectedObjectId");
+                var value = Field("GameObjectId", "value");
+                var entityKind = (byte)GameTypes.Find("GameObjectType")!.EnumValues.Single(v => v.Name == "Entity").Value;
+                var cursorSelection = Field("ServerCursor", "selectedObjectId.value");
+                var cursorMethod = Field("ServerCursor", "selectedObjectDismantleMethod");
+                var pickUp = (byte)GameTypes.Find("DismantleMethod")!.EnumValues.Single(v => v.Name == "PickUp").Value;
+
+                async Task AimToDismantle(EntityId targetEntity)
+                {
+                    await Select(shapeSlot);
+                    Write(entity, "PlayerInput", mask, (ushort)(Read<ushort>(entity, "PlayerInput", mask) | openMenu));
+                    var placedAt = World.Transform(targetEntity)!.Value.Position;
+                    place = placedAt with { Y = placedAt.Y + 0.7 };
+                    Write(entity, "PlayerInput", selected + value, (ulong)targetEntity.Value);
+                    Write(entity, "PlayerInput", selected + Field("GameObjectId", "type"), entityKind);
+                    Write(entity, "PlayerInput", select + Field("CursorSelectObjectAction", "isRangeQueryFallback"), (byte)1);
+                    Write(entity, "PlayerInput", select, Read<uint>(entity, "PlayerInput", select) + 1);
+                    await Feed(0, 0, 10);
+                    Require(Read<ulong>(entity, "ServerCursor", cursorSelection) == targetEntity.Value &&
+                        Read<byte>(entity, "ServerCursor", cursorMethod) == pickUp, "stock cursor did not select the placed table for pickup");
+                }
+
+                await AimToDismantle(table);
+                var beforeRemoval = Inventory();
+                await Operation("dismantle prop", dismantle, 0, () => !World.Exists(table) && Inventory() == beforeRemoval + 1 &&
+                    _observedBuild.Any(e => e.Player == entity && e.Kind == BuildKind.PickUpProp && e.Target == table &&
+                        e.Outcome == BuildOutcome.Done));
+
+                if (held)
+                {
+                    place = placeTableAt;
+                    await Select(slot);
+                    await Feed(primaryInput, primaryRelease, 70);
+                    var next = Spawn.Find(template.Guid, place, 2).Single();
+                    await AimToDismantle(next);
+                    Require(await Feed(dismantle, 0, 2, keepDown: true), "the ordinary dismantle sequence did not start");
+                    var paid = Inventory();
+                    var beforeEvents = _observedBuild.Count;
+                    using var late = player.HoldActions(PlayerActions.Building);
+                    await Feed(dismantle, 0, 60, keepDown: true);
+                    Require(late.IsInstalled && World.Exists(next) && Inventory() == paid && _observedBuild.Count == beforeEvents,
+                        "an in-flight stock dismantle reached its effect after a hold was acquired");
+                    Log.Info("building protected an in-flight dismantle before the stock pickup and refund");
+                }
+            }
+            else await Operation("undo", undo, 0, () => Inventory() == inventory && Build.Read(voxels).SequenceEqual(empty));
+            return (held ? "raw input retained, effects and cost held, fresh actions succeeded: " : "stock effects and inventory: ") +
+                string.Join(", ", done);
+        }
+        finally { Spawn.Destroy(altar); }
     }
 
     private async Task<WorldPosition> Ground(EntityId entity)

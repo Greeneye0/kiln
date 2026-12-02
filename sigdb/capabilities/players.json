@@ -1226,6 +1226,55 @@
       ],
       "confidence": "checked"
     },
+    "players.action_hold_building": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "suppress building input ahead of the action start while retaining the raw input",
+          "via": [
+            "playerHolds/Frame"
+          ],
+          "at": "native/services/players/action_holds.cpp:302",
+          "layouts": [
+            "keen::ecs::ServerInputConsumer.logicalStates",
+            "keen::ecs::ServerCursor.currentBuildingItemInstance",
+            "keen::ecs::ServerCursor.selectedObjectDismantleMethod"
+          ],
+          "enums": [
+            "keen::ecs::PlayerInputType.MainhandAction",
+            "keen::ecs::PlayerInputType.MainhandAction_Tap",
+            "keen::ecs::PlayerInputType.MainhandAction_Hold",
+            "keen::ecs::PlayerInputType.MainhandAction_Release",
+            "keen::ecs::PlayerInputType.SecondaryBuildingAction",
+            "keen::ecs::PlayerInputType.ContextualAction",
+            "keen::ecs::PlayerInputType.ContextualAction_Tap",
+            "keen::ecs::PlayerInputType.ContextualAction_Hold",
+            "keen::ecs::PlayerInputType.BuildingUndo"
+          ]
+        },
+        {
+          "what": "advance only the held player's stock placement, dismantle, pickup and undo row before a running sequence can change the world or inventory",
+          "via": [
+            "playerHolds/BuildBlueprint",
+            "playerHolds/BuildProp",
+            "playerHolds/BuildDismantle",
+            "playerHolds/BuildUndo"
+          ],
+          "at": "native/services/players/action_holds.cpp:330"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py:45-115",
+        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:311-422"
+      ],
+      "confidence": "checked"
+    },
     "players.action_hold_glider": {
       "kind": "sigdb-feature",
       "sides": [
