@@ -92,9 +92,9 @@ public:
         return !refuse_destroy && bodies.erase(e) == 1;
     }
     KilnResult spawn_mover(const KilnMoverSpawnCommand&, KilnEntity* out) override {
-        auto& body = bodies[counter];
+        *out = ++counter;
+        auto& body = bodies[*out];
         body.steering_bytes.resize(80);
-        *out = counter++;
         return KILN_OK;
     }
     bool mover_compatible(KilnEntity) override { return next_mover_compatible; }

@@ -24,8 +24,9 @@ KilnResult Broker::spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& com
     // Only an ID issued by this spawn in the current world may ever be retired. In an identity fault we cannot
     // destroy anything: the spawn is transient and the world owns its eventual cleanup.
     if (epoch() != world || !check_counter() || entity < kFirstBodyId || entity > kLastBodyId ||
-        entity < before || entity >= counter_ || by_entity_.contains(entity)) {
-        log(KILN_LOG_ERROR, "mover admission: cannot establish the identity of the new body %u", entity);
+        entity <= before || entity > counter_ || by_entity_.contains(entity)) {
+        log(KILN_LOG_ERROR, "mover admission: cannot establish the identity of body %u (entity counter %u -> %u)",
+            entity, before, counter_);
         return KILN_ERR_UNAVAILABLE;
     }
     const uint32_t b = allocate_body(owner, entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI);
