@@ -59,6 +59,12 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             var player = await Ready(_driver);
             if (File.Exists(Path.Combine(Context.DataDirectory, "production-flight-only")))
             {
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-known-landing")))
+                {
+                    await Check("production hover touchdown", () => ScriptedLanding(player, false));
+                    await Check("production momentum touchdown", () => ScriptedLanding(player, true));
+                    return;
+                }
                 var floor = await Ground(player);
                 var profileFile = Path.Combine(Context.DataDirectory, "production-profile");
                 if (File.Exists(profileFile))
