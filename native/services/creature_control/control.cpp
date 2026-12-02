@@ -46,6 +46,10 @@ bool on_tick() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(
 namespace {
 
 constexpr char kRow[] = "creature_control";
+// The reflected entity-generation member is the parent ID and explicit CreateEntity can bypass next_id.
+// Keep the new drivers off until an authoritative incarnation can be held through both writes and restoration.
+constexpr bool kVerifiedBodyLifetime = false;
+constexpr char kLifetimeHold[] = "the current build has no verified body lifetime through control writes and restoration";
 
 const KilnWorldApi* W = nullptr;
 const KilnCreaturesApi* C = nullptr;
@@ -392,7 +396,10 @@ void KILN_CALL on_ready(void*) {
     if (!program_register(W, &why)) return go_off(KILN_CAP_REASON_FAULTED, why);
     KilnBuildInfo build{};
     build.size = sizeof build;
-    if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
+    if (!kVerifiedBodyLifetime) {
+        ground_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+        jump_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+    } else if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
         ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
     } else if (!g_lifecycle_watched) {
         ground_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
