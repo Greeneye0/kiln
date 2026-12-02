@@ -326,6 +326,8 @@ static float last_radius = 0, last_box[8] = {};
 static uint8_t last_sphere = 0;
 static KilnCapsApi service_caps{};
 static KilnApi service_api{};
+static KilnBuildApi service_build{};
+static kq::VolumeResult collider_result{};
 
 // what a water write (or InArea) was given (since 0.2.0-dev.32.17)
 static void write_seen(void* resource, const int64_t* position) {
@@ -338,7 +340,7 @@ static void write_seen(void* resource, const int64_t* position) {
 namespace kq {
 void resolve_collider_volume() {}
 VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEntity*, uint32_t) {
-    return {false, false, "ColliderQueryUnavailable"};
+    return collider_result;
 }
 bool seh_copy(uintptr_t address, void* out, size_t n) { return fake_read(address, out, n); }
 }
@@ -454,6 +456,7 @@ static void service_start(uint32_t minimum) {
     service_step = 10;
     service_tick = true;
     game_fault = game_reenter = false;
+    collider_result = {false, false, "ColliderQueryUnavailable"};
     g_ray_on = false;
     g_stopped_session = 0;
     g_grid = g_grid_session = 0;
@@ -500,6 +503,8 @@ static void service_start(uint32_t minimum) {
     service_api.session = [](KilnSessionInfo* out) -> KilnResult {
         out->sessions[KILN_WORLD_SERVER] = service_session;
         out->worlds[KILN_WORLD_SERVER] = 0x700000;
+        out->state = KILN_SESSION_DEDICATED;
+        out->lifecycle = 1;
         return KILN_OK;
     };
     service_api.server_world = []() -> uintptr_t { return 0x700000; };
@@ -542,6 +547,7 @@ static void service_start(uint32_t minimum) {
         const std::string n(name.ptr, name.len);
         if (n == KILN_GATE_INTERNAL_SERVICE) return &fake_gate;
         if (n == KILN_GATE_FUNCTIONS_SERVICE) return g_gf ? g_gf->table() : nullptr;
+        if (n == KILN_BUILD_SERVICE) return &service_build;
         return n == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
     };
     service_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
@@ -766,6 +772,39 @@ static void test_placement_volume_budget() {
     gate_answer = KILN_OK;
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");
+}
+
+static void test_placement_voxel_coverage_with_unknown_collider_residency() {
+    service_start(kRayMinLengthBits);
+    service_step += 2;
+    service_world.in_program = [] { return world_in_program; };
+    collider_result = {true, false, nullptr};
+    service_build = {};
+    service_build.header = {sizeof service_build, KILN_BUILD_VERSION};
+    service_build.status = [](KilnBuildStatus* out) -> KilnResult {
+        out->read = out->world = 1;
+        return KILN_OK;
+    };
+    service_build.grid = [](KilnBuildGrid* out) -> KilnResult {
+        out->level = 6;
+        out->cell_size = 0.5;
+        out->block = 8;
+        out->cells_max[0] = out->cells_max[1] = out->cells_max[2] = 32;
+        out->tile_cells[0] = out->tile_cells[1] = 16;
+        out->tiles[0] = out->tiles[1] = 2;
+        return KILN_OK;
+    };
+    service_build.terrain_budget_reserve = [](uint32_t, uint32_t) -> KilnResult { return KILN_OK; };
+    service_build.terrain_budget_charge = [](double) {};
+    service_build.read = [](const int32_t*, const uint32_t*, KilnVoxel* out, size_t count) -> KilnResult {
+        std::fill_n(out, count, KILN_VOXEL_AIR);
+        return KILN_OK;
+    };
+    const KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
+    KilnQueryEntityResult out{sizeof out, 0, {}, 0, 0};
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && out.total == 0);
+    CHECK(std::string(out.reason.ptr, out.reason.len) == "ColliderResidencyUnverified");
+    CHECK(out.written == 1);  // complete voxel coverage only
 }
 
 // ---- paths -----------------------------------------------------------------------------------------------------------
@@ -1576,6 +1615,7 @@ int main() {
     test_entity_dependencies();
     test_placement_origins();
     test_placement_volume_budget();
+    test_placement_voxel_coverage_with_unknown_collider_residency();
     test_path_classify();
     test_path_params();
     test_path_layout_refusal();

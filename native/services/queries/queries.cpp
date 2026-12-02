@@ -454,17 +454,22 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (last.session == clock.session && last.step == clock.step) return KQ_REFUSE(out, "BudgetExceeded");
     if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
     last = clock;
+    uint32_t covered = 0;
     auto stopped = [&](const char* why, bool blocked) -> KilnResult {
         const auto after = now();
         if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
         out->ok = blocked;
+        out->written = covered;
         out->total = blocked ? 1 : 0;
         out->reason = {why, std::strlen(why)};
         return KILN_OK;
     };
+    const char* collider_uncertainty = nullptr;
     if (checks & 2u) {
         const auto hit = kq::check_collider_volume(*req, excluded, count);
-        if (!hit.known || hit.occupied) return stopped(hit.reason, hit.occupied);
+        if (hit.occupied) return stopped(hit.reason, true);
+        // No contact only describes resident physics bodies until streaming coverage is verified.
+        collider_uncertainty = hit.known ? "ColliderResidencyUnverified" : hit.reason;
     }
     if (checks & 1u) {
         const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
@@ -473,13 +478,13 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         if (v.status != kq::VoxelPlacementStatus::Clear)
             return stopped(v.status == kq::VoxelPlacementStatus::PendingBudget ? "BudgetExceeded" : v.reason,
                            v.status == kq::VoxelPlacementStatus::Blocked);
+        covered |= 1u;
     }
-    // A successful collider search describes resident physics bodies. Until the game's scene streamer confirms
-    // all candidate cells have finished registering their colliders, only positive contacts are authoritative.
-    if (checks & 2u) return KQ_REFUSE(out, "ColliderResidencyUnverified");
+    if (collider_uncertainty) return stopped(collider_uncertainty, false);
     const auto after = now();
     if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
     out->ok = 1;
+    out->written = covered;
     return KILN_OK;
 }
 

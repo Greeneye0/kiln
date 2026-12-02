@@ -455,7 +455,8 @@ typedef struct KilnQueriesApi {
                                                 const KilnEntity* excluded, uint32_t count, KilnQueryEntityResult* result);
     /* Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live collider
      * volume. An incomplete query never reports empty. ok+total=1 proves a blocking contact; ok+total=0 proves
-     * the requested checks completed on the same tick. The caller pins all excluded generations. */
+     * the requested checks completed on the same tick. written reports the subset of checks that passed, even on
+     * partial results. The caller pins all excluded generations. */
     KilnResult(KILN_CALL* placement_volume_by)(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* box,
                                                const KilnEntity* excluded, uint32_t count, uint32_t checks,
                                                KilnQueryEntityResult* result);
