@@ -8,6 +8,7 @@ namespace ActionHoldsTest;
 public sealed class ActionHoldsTestMod : Mod
 {
     private static readonly Vector2 Stick = new(0, 1);
+    private static readonly Guid Greet = new("13fd798d-033a-494b-95e8-76fe817202b5");
     private const PlayerActions Move = PlayerActions.Movement, Glide = PlayerActions.Glider;
     private int _bot;
 
@@ -21,7 +22,8 @@ public sealed class ActionHoldsTestMod : Mod
             await Until(() => File.Exists(Path.Combine(Context.DataDirectory, "run")), 2000, "fixture did not start");
             var red = File.ReadAllText(Path.Combine(Context.DataDirectory, "run")).Trim() == "red";
             _bot = LabBots.Join("Action Hold Driver");
-            await Until(() => LabBots.Info(_bot) is { InGame: true }, 600, "the bot did not join");
+            await Until(() => LabBots.Info(_bot) is { InGame: true } or { Ended: true }, 600, "the bot did not join");
+            Require(LabBots.Info(_bot) is { InGame: true }, LabBots.Info(_bot)?.Reason ?? "the bot did not join");
             var entity = LabBots.Info(_bot)!.Entity;
             LabBots.SetReady(_bot);
             await Until(() => Players.Find(entity) is { InGame: true }, 180, "the roster did not see the bot");
@@ -98,10 +100,30 @@ public sealed class ActionHoldsTestMod : Mod
         var result = await Items.GiveEquip(entity, equipped.Id, 1, EquipmentSlot.Glider);
         Require(result.Ok, result.Reason ?? "cannot equip a stock glider on the bot");
 
+        // Lab bots have no client to finish their respawn sequence. Use an ordinary, unrelated sequence
+        // to leave the initial action before measuring the stock glider path.
+        if (PlayerStates.Is(entity, PlayerStateId.Spawning))
+        {
+            Require(Abilities.PlaySequence(entity, Greet), "could not start the fixture's post-spawn action");
+            await Until(() => PlayerStates.Is(entity, PlayerStateId.ActionExternalAbortAndOverride), 90,
+                "the native actor did not leave its spawn sequence");
+            await Until(() => !PlayerStates.Is(entity, PlayerStateId.ActionExternalAbortAndOverride), 240,
+                "the fixture's post-spawn action did not finish");
+        }
+
         // Establish a real candidate before applying a hold. A fixture that cannot glide cannot qualify a gate.
         var airborne = await Teleport.To(entity, ground with { Y = ground.Y + 18 }, new TeleportOptions { FindGround = false });
         Require(airborne.Ok, airborne.Reason ?? "cannot move the bot into the air");
-        await Until(() => PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider), 90, "the unheld bot cannot trigger a glide");
+        for (var i = 0; i < 60 && !PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider); i++)
+        {
+            if (i % 15 == 0)
+            {
+                var snapshot = PlayerStates.Read(entity);
+                Log.Info($"action-holds-test glide candidate at {World.Transform(entity)?.Position}: stamina {snapshot?.Stamina}, [{string.Join(", ", snapshot?.Active ?? [])}]");
+            }
+            await Context.Scheduler.NextTick();
+        }
+        Require(PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider), "the unheld bot cannot trigger a glide");
         using var hold = red ? null : player.HoldActions(Glide);
         var stamina = PlayerStates.Read(entity)?.Stamina ?? throw new InvalidOperationException("unreadable stamina");
         Write(entity, "PlayerInput", bits, jump | glide);
@@ -142,6 +164,7 @@ public sealed class ActionHoldsTestMod : Mod
         var y = Build.CornerOf(new CellPos(box.X, box.Y + groundCell / (box.SizeX * box.SizeZ), box.Z)).Y + grid.CellSize;
         var moved = await Teleport.To(entity, center with { Y = y + 1 }, new TeleportOptions { FindGround = true });
         Require(moved.Ok, moved.Reason ?? "cannot stage the bot");
+        LabBots.SetCamera(_bot, moved.Position with { Y = moved.Position.Y + 2 }, Quaternion.Identity);
         await Until(() => PlayerStates.Is(entity, PlayerStateId.Grounded), 150, "the bot did not reach the fixture floor");
         return moved.Position;
     }

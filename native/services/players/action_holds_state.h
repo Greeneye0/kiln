@@ -112,7 +112,7 @@ public:
                 uint32_t installed) {
         if (!session || !entity || !link || !revision || (actions & ~installed)) return false;
         if (session < session_ || link < link_) return false;
-        if (session == session_ && link == link_ && (entity != entity_ || revision <= revision_)) return false;
+        if (session == session_ && link == link_ && revision <= revision_) return false;
         session_ = session;
         entity_ = entity;
         link_ = link;
@@ -123,6 +123,7 @@ public:
     uint32_t mask(uint64_t session, uint32_t entity, uint64_t link) const {
         return session == session_ && entity == entity_ && link == link_ ? actions_ : 0;
     }
+    uint32_t entity() const { return entity_; }
     void clear() { *this = {}; }
 
 private:

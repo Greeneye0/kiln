@@ -336,6 +336,7 @@ bool lab_bot(const KilnPlayer& player) {
                                            offsetof(KilnLabBotApi, list) + sizeof(void*));
     if (!lab || !lab->list) return false;
     std::array<KilnLabBotInfo, kPlayers> bots{};
+    for (auto& bot : bots) bot.size = sizeof bot;
     uint32_t count = 0;
     if (lab->list(bots.data(), static_cast<uint32_t>(bots.size()), &count) != KILN_OK) return false;
     for (uint32_t i = 0; i < count && i < bots.size(); ++i)
@@ -367,7 +368,7 @@ bool player_machine(const KilnPlayer& player, uint32_t& machine) {
 uint32_t projected_peer_mask(const KilnPlayer& player) {
     const auto peer_mask = g_peer_mask.load(std::memory_order_acquire);
     uint32_t machine = 0;
-    return peer_mask && player_machine(player, machine) ? peer_mask(player.entity, machine, stamp(player)) : 0;
+    return peer_mask && player_machine(player, machine) ? peer_mask(player.entity, machine) : 0;
 }
 
 KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint32_t actions,
@@ -489,8 +490,10 @@ KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t rev
         return KILN_ERR_UNAVAILABLE;
     if (client.local_player != entity) return KILN_ERR_NOT_FOUND;
     std::lock_guard lock(g_mutex);
+    const auto previous_player = g_projection.entity();
     if (!g_projection.update(client.client_session, entity, link, revision, actions, g_installed))
         return KILN_ERR_NOT_FOUND;
+    if (link != g_client_link || previous_player != entity) clear_keys(KILN_WORLD_PREDICTION);
     g_client_link = link;
     g_projecting = actions != 0;
     refresh_active();

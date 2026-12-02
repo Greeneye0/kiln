@@ -12,21 +12,21 @@ from peimg import Image
 
 BS = {
     "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-               (0xd983d, 0xcf253, 0xc93a5), 0x2156a0),
+               (0xd983d, 0xcf253, 0xc93a5, 0xcdbe7), (0x2156a0, 0x215690)),
     "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
-               (0x2eecbd, 0x2e46d3, 0x2de825), 0x47f8a0),
+               (0x2eecbd, 0x2e46d3, 0x2de825, 0x2e3067), (0x47f8a0, 0x47f890)),
 }
 
 def test(side, exe):
-    digest, expected, frame_writer = BS[side]
+    digest, expected, (frame_writer, action_query) = BS[side]
     assert hashlib.sha256(exe.read_bytes()).hexdigest() == digest, side
     img = Image(exe)
-    frame, move, hint = expected
+    frame, move, hint, glider = expected
     spec = json.loads((ROOT / "sigdb/symbols/server.d/player-holds.json").read_text())
     symbols = spec["symbols"]
     measured = spec["features"]["players.action_hold_input"]["qualification"]["builds"]
     const = next(record["constants"] for record in measured if record["exe_sha256"] == digest)
-    for name, rva in zip(("Frame", "Movement", "GliderHint"), expected):
+    for name, rva in zip(("Frame", "Movement", "GliderHint", "GliderDeployQuery"), expected):
         for find in symbols["playerHolds/" + name]["find"]:
             tokens = find["pattern"].split()
             pattern = " ".join("??" if token.startswith("{") else token for token in tokens)
@@ -46,6 +46,15 @@ def test(side, exe):
     assert bytes.fromhex("48 83 fd 39") in writer
     assert img.img[move:move + 4] == bytes.fromhex("41 0f 14 c7")
     assert img.img[hint:hint + 5] == bytes.fromhex("48 8b 54 24 78")
+    # The activation branch queries the already-derived logical states before marking the actor or starting its
+    # sequence. The helper thunk jumps to a predicate that checks the logical and consumed masks, not the raw input.
+    assert img.img[glider] == 0xe8 and glider + 5 + struct.unpack_from("<i", img.img, glider + 1)[0] == action_query
+    assert img.img[action_query] == 0xe9
+    query = action_query + 5 + struct.unpack_from("<i", img.img, action_query + 1)[0]
+    predicate = bytes.fromhex(
+        "4c 8b c1 b8 01 00 00 00 0f b6 ca 48 d3 e0 49 85 40 08 74 08 49 85 00 75 03"
+    )
+    assert img.img[query:query + len(predicate)] == predicate
 
     types = {t["name"]: t for t in json.loads((ROOT / f"sigdb/types/{side}/{digest}.json").read_text())["types"]}
     def field(t, name):
@@ -57,7 +66,7 @@ def test(side, exe):
         "Jump": 32, "DiveAscend": 35, "DiveDescend": 36, "Glider": 37, "Sprint": 54, "Walk": 55, "Sneak": 56, "Evade": 31,
         "Count": 57,
     }
-    print(f"{side}: exact digest, three unique sites, frame writer and reflected action layout matched")
+    print(f"{side}: exact digest, four unique sites, frame writer, glider query and reflected layout matched")
 
 
 if __name__ == "__main__":

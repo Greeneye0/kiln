@@ -71,6 +71,9 @@ int main() {
     assert(incoming.update(3, 8, 10, 2, 0, Move | Glide));
     assert(!incoming.mask(3, 8, 10));
     assert(!incoming.update(3, 8, 10, 1, Glide, Move | Glide));
+    assert(incoming.update(3, 9, 10, 3, Move, Move | Glide));
+    assert(incoming.mask(3, 9, 10) == Move && !incoming.mask(3, 8, 10));
+    assert(!incoming.update(3, 8, 10, 2, Glide, Move | Glide));
     assert(incoming.update(4, 8, 11, 1, Move, Move | Glide));
     assert(incoming.mask(4, 8, 11) == Move);
     incoming.clear();

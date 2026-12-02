@@ -17,7 +17,7 @@ internal static unsafe class PlayerHoldProjection
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<uint> Installed;
-        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, uint, ulong, uint>, int> Attach;
+        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, uint, uint>, int> Attach;
         public delegate* unmanaged[Cdecl]<ulong, uint> ServerActive;
         public delegate* unmanaged[Cdecl]<ulong, uint, ulong, uint, uint> ServerMask;
         public delegate* unmanaged[Cdecl]<ulong, uint, ulong, void> ServerPeerEnded;
@@ -89,13 +89,12 @@ internal static unsafe class PlayerHoldProjection
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint PeerMask(uint entity, uint machine, ulong stamp)
+    private static uint PeerMask(uint entity, uint machine)
     {
         try
         {
             if (_channel is not { Closed: false } || Network.PeerOf(new EntityId(entity)) is not { } peer || peer.Id != machine)
                 return 0;
-            if (SentByPeer.TryGetValue(peer, out var sent) && sent.Stamp != stamp) EndPeer(peer);
             return Available(peer);
         }
         catch { return 0; }
@@ -117,24 +116,30 @@ internal static unsafe class PlayerHoldProjection
         foreach (var peer in peers)
         {
             var available = Available(peer);
-            if (available == 0 || peer.Player.IsNone || Players.Find(peer.Player) is not { InGame: true } player)
+            if (available == 0)
             {
                 EndPeer(peer);
                 continue;
             }
-            var stamp = PlayerIdentity.StampOf(player);
-            if (SentByPeer.TryGetValue(peer, out var sent) && sent.Stamp != stamp)
+            SentByPeer.TryGetValue(peer, out var sent);
+            if (peer.Player.IsNone || Players.Find(peer.Player) is not { InGame: true } player)
             {
-                EndPeer(peer);
-                sent = null;
+                if (sent is null) continue;
+                t->ServerPeerEnded(_owner, sent.Player.Value, sent.Stamp);
+                if (channel.SendTo(peer, new Snapshot(sent.Player.Value, 0, ++_serverRevision)))
+                    SentByPeer.Remove(peer);
+                continue;
             }
+            var stamp = PlayerIdentity.StampOf(player);
+            var replaced = sent is not null && sent.Stamp != stamp;
+            if (replaced) t->ServerPeerEnded(_owner, sent!.Player.Value, sent.Stamp);
             var actions = t->ServerMask(_owner, player.Entity.Value, stamp, peer.Id);
             if ((actions & ~available) != 0)
             {
                 t->ServerPeerEnded(_owner, player.Entity.Value, stamp);
                 actions = 0;
             }
-            if (actions == (sent?.Actions ?? 0)) continue;
+            if (!replaced && actions == (sent?.Actions ?? 0)) continue;
             if (!channel.SendTo(peer, new Snapshot(player.Entity.Value, actions, ++_serverRevision))) continue;
             if (actions == 0) SentByPeer.Remove(peer);
             else SentByPeer[peer] = new Sent(player.Entity, stamp, actions);

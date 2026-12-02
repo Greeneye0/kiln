@@ -6,7 +6,7 @@
 
 #define KILN_PLAYER_HOLDS_LINK "kiln.internal.player_action_holds_link"
 
-using KilnPlayerHoldsPeer = uint32_t(KILN_CALL*)(KilnEntity entity, uint32_t machine, uint64_t stamp);
+using KilnPlayerHoldsPeer = uint32_t(KILN_CALL*)(KilnEntity entity, uint32_t machine);
 struct KilnPlayerHoldsLink {
     KilnServiceHeader header;
     uint32_t(KILN_CALL* installed)();
