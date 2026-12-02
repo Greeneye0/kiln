@@ -43,7 +43,7 @@ public static unsafe partial class ActorAnimations
     private static readonly Dictionary<PlayerAnimNative.Target, ActorLayers> Layers = new();
     private static readonly HashSet<ModContext> Owners = new();
     private static IDisposable? _tick;
-    
+
 
     /// <summary>Supplies the actor's declared idle and moving states. Null leaves that field to the game.
     /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step.</summary>
