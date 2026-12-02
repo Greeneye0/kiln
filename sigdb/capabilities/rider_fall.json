@@ -2,6 +2,21 @@
   "format": 1,
   "area": "rider_fall",
   "capabilities": {
+    "world.rider_fall_guard": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/rider-fall.json:5",
+        "docs/re/rider-fall.md:21"
+      ],
+      "confidence": "checked",
+      "note": "The core composes this feature on both sides. Only the listed dedicated build qualifies. The live attachment guard reports readiness under world.rider_fall."
+    },
     "world.rider_fall": {
       "kind": "service-row",
       "sides": [
