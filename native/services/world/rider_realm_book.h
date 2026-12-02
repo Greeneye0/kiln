@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <array>
+#include <atomic>
+#include "services/kiln_attachments.h"
+
+namespace kw::rider_realm {
+
+// Single authoritative tick writer. Engine workers read only value snapshots, never ECS or query memory.
+template <size_t MaxPlayer> class Book {
+    static_assert(std::atomic<uint64_t>::is_always_lock_free && std::atomic<uint32_t>::is_always_lock_free);
+
+public:
+    void begin(uint64_t world, uint64_t step) {
+        stop();
+        world_.store(world);
+        step_.store(step);
+    }
+
+    void stop() { step_.store(0); }
+
+    bool frame(uint64_t world, uint64_t step) const {
+        return world && step && step_.load() == step && world_.load() == world && step_.load() == step;
+    }
+
+    bool publish(const KilnAttachmentKey& key, uint32_t realm, uint64_t step) {
+        if (!player(key) || !frame(key.world, step)) return false;
+        auto& proof = proofs_[key.entity];
+        proof.version.fetch_add(1);
+        proof.world.store(key.world);
+        proof.step.store(step);
+        proof.session.store(key.player_session);
+        proof.generation.store(key.generation);
+        proof.realm.store(realm);
+        proof.version.fetch_add(1);
+        return true;
+    }
+
+    void invalidate(uint32_t entity) {
+        if (entity && entity <= MaxPlayer) proofs_[entity].step.store(0);
+    }
+
+    bool current(const KilnAttachmentKey& key, uint32_t realm, uint64_t step) const {
+        if (!player(key) || !frame(key.world, step)) return false;
+        const auto& proof = proofs_[key.entity];
+        const auto version = proof.version.load();
+        if (!version || version % 2) return false;
+        return proof.world.load() == key.world && proof.step.load() == step &&
+            proof.session.load() == key.player_session && proof.generation.load() == key.generation &&
+            proof.realm.load() == realm && proof.version.load() == version && frame(key.world, step);
+    }
+
+    static bool player(const KilnAttachmentKey& key) {
+        return key.entity && key.entity <= MaxPlayer && key.world && key.player_session;
+    }
+
+private:
+    struct Proof {
+        std::atomic<uint64_t> version{}, world{}, step{}, session{};
+        std::atomic<uint32_t> generation{}, realm{};
+    };
+
+    std::array<Proof, MaxPlayer + 1> proofs_;
+    std::atomic<uint64_t> world_{}, step_{};
+};
+}

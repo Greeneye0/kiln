@@ -17,6 +17,11 @@ namespace kw {
 
 void attachments_ready();
 void rider_recovery_ready();
+namespace rider_realm {
+void init();
+void pre(const KilnTickInfo*);
+void stopping();
+}
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -198,6 +203,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     teleport_pre(tick);
     writes_pre(tick);
     gate_frame_pre(runs);
+    rider_realm::pre(tick);
     rider_fall::pre(tick);
     selftest_pre(tick);
     ecs_check_pre(tick);
@@ -422,6 +428,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     area_world_event(event);  // a stopping server world ends every kept area
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
+        rider_realm::stopping();
         rider_fall::stopping();
         rider_teleport_stop();
         ecs_writes_drain();
@@ -509,6 +516,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
     // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
     if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
+    if (rc == KILN_OK) rider_realm::init();
     if (rc == KILN_OK) rider_fall::init();
     // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
     if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)
