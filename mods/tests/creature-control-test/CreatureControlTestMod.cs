@@ -180,6 +180,20 @@ public sealed class CreatureControlTestMod : Mod
         if (!rows || !Capabilities.Is("creature_control")) return;
         if (!File.Exists(Path.Combine(Context.DataDirectory, "..", "kiln.creatures", "force-ready")))
             Info("kiln/data/kiln.creatures/force-ready may be missing: the creatures will not become ready without a player");
+        var targetFile = Path.Combine(Context.DataDirectory, "ground-target");
+        if (File.Exists(targetFile))
+        {
+            // Another lab driver supplies the exact entity created by the War Horse mod's normal spawn command.
+            uint target = 0;
+            for (var i = 0; i < 3000 && target == 0; i++)
+            {
+                uint.TryParse(File.ReadAllText(targetFile).Trim(), out target);
+                if (target == 0) await Steps(1);
+            }
+            if (Check(target > 0, "authored ground body selected"))
+                await GroundDriveLife(default, new EntityId(target));
+            return;
+        }
         var at = await Anchor();
         Info($"anchor {at}");
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-drive")))
@@ -197,11 +211,11 @@ public sealed class CreatureControlTestMod : Mod
         await Worker(at with { X = at.X + 24 });
     }
 
-    private async Task GroundDriveLife(WorldPosition at)
+    private async Task GroundDriveLife(WorldPosition at, EntityId existing = default)
     {
         if (!Check(Capabilities.Is("creature_control.ground"), $"ground row: {Capabilities.Why("creature_control.ground")}")) return;
-        var body = await Creature(Ground, at);
-        if (!Check(!body.IsNone, "ground: fixture spawned")) return;
+        var body = existing.IsNone ? await Creature(Ground, at) : existing;
+        if (!Check(!body.IsNone && World.Exists(body), "ground: fixture spawned")) return;
         var follow = Acquire(body, ControlRole.PetFollow);
         if (!Check(follow.Ok && (await CreatureControl.WaitActive(follow.Lease, 5)).Ok, "ground: acquired script lease")) return;
         var original = CreatureControl.Inspect(follow.Lease)!;
@@ -223,6 +237,12 @@ public sealed class CreatureControlTestMod : Mod
         Check(Flat(afterStop, Pos(body)) < 0.2,
             $"ground: after script stopped, braking displacement {Flat(stalledAt, afterStop):0.00} m, then {Flat(afterStop, Pos(body)):0.00} m");
 
+        if (!existing.IsNone)
+        {
+            var restored = await CreatureControl.Release(follow.Lease);
+            Check(restored.Ok && World.Exists(body), "ground: authored fixture lease released, body still present");
+            return;
+        }
         var ridden = Acquire(body, ControlRole.Ridden);
         if (!Check(ridden.Ok && (await CreatureControl.WaitActive(ridden.Lease, 5)).Ok, "ground: unseated higher-priority lease active")) return;
         var driver = CreatureControl.Inspect(ridden.Lease)!;
