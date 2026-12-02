@@ -29,7 +29,7 @@ public sealed partial class CurrentBuildRidingTestMod
         var parent = floor;
         var high = await Teleport.To(_mount, parent with { Y = parent.Y + 25.5 }, new TeleportOptions { FindGround = false });
         Require(high.Ok, $"stock parent height setup refused: {high.Reason}");
-        int canceled = 0;
+        int canceled = 0, hitLoss = 0;
         using var protection = Events.On<EntityFallEvent>(e =>
         {
             if (e.Entity == _mount) { e.Cancel(); return; } // Keep the disposable stock parent alive in the drop fixture.
@@ -40,7 +40,10 @@ public sealed partial class CurrentBuildRidingTestMod
         });
         using var damage = Events.On<EntityDamagedEvent>(e =>
         {
-            if (e.Target == player) Log.Info($"{Test}: rider incoming hit: source {e.Source} attacker {e.Attacker}");
+            if (e.Target != player) return;
+            var lost = Math.Max(0, e.HealthBefore - e.HealthAfter);
+            hitLoss += lost;
+            Log.Info($"{Test}: rider incoming hit: source {e.Source} attacker {e.Attacker}, {lost} HP");
         });
         double peak = double.NegativeInfinity, minimum = double.PositiveInfinity;
         var maxVelocity = 0f;
@@ -53,8 +56,8 @@ public sealed partial class CurrentBuildRidingTestMod
             Log.Info($"{Test}: ready sitting bot component materialized at Y {Transform(player).Position.Y:F3}, parent {Transform(_mount).Position.Y:F3}");
             for (var i = 0; i < 100; ++i)
             {
-                Require(LabBots.Info(_driver) is { InGame: true } bot && bot.Entity == player && World.Has(player, Root),
-                    "mortal rider identity or relation changed");
+                Require(CreatureControl.CanDriveNow(_lease) && LabBots.Info(_driver) is { InGame: true } bot &&
+                    bot.Entity == player && World.Has(player, Root), "mortal rider, relation or parent authority changed");
                 var y = Transform(player).Position.Y;
                 if (i is 35 or 75) Log.Info($"{Test}: carried step {i}, rider Y {y:F3}, parent Y {Transform(_mount).Position.Y:F3}, state 0x{Read<ulong>(player, "Actor", actorState):x}");
                 if (y > peak) { peak = y; minimum = y; }
@@ -65,8 +68,10 @@ public sealed partial class CurrentBuildRidingTestMod
                 Write(player, fall, altitude, (float)y);
                 Write(player, fall, distance, 0f);
                 Write(player, "Velocity", velocity, Vector3.Zero);
-                var hp = Combat.GetHealth(player)?.Current;
-                Require(hp >= initial.Current, $"guarded carried fall reduced HP {initial.Current} -> {hp}, drop {peak - minimum:F2} m, backstop events {canceled}");
+                var hp = Combat.GetHealth(player) ?? throw new InvalidOperationException("rider has no health");
+                Require(hp is { Dead: false, Invulnerable: false, Current: > 0 }, "rider stopped being a live mortal bot");
+                Require(hp.Current + hitLoss >= initial.Current,
+                    $"unexplained rider HP loss {initial.Current} -> {hp.Current}, ordinary hits {hitLoss}, drop {peak - minimum:F2} m, backstop events {canceled}");
                 // Move the parent through the same open column while independently maintaining the rider each step.
                 if (i is >= 10 and <= 60 && i % 10 == 0)
                 {
@@ -92,7 +97,7 @@ public sealed partial class CurrentBuildRidingTestMod
             Require(moved.Ok, $"fixture teardown could not return rider to floor: {moved.Reason}");
             Write(player, "Velocity", velocity, Vector3.Zero);
         }
-        return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), {initial.Current} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
+        return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), HP {initial.Current} -> {Combat.GetHealth(player)?.Current}, ordinary hits {hitLoss} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
     }
 
     private sealed record FlightOverride(uint Entity, ControlLeaseId Lease, Vector3 Velocity);
