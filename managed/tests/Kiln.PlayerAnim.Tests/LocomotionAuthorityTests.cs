@@ -11,10 +11,14 @@ namespace Kiln.PlayerAnimTests;
 public sealed unsafe class LocomotionAuthorityTests
 {
     private static ulong _session;
-    private static uint _idle, _move;
+    private static ulong _layout;
+    private static uint _generation, _idle, _move;
 
-    [Fact]
-    public void Revoked_gait_request_yields_before_any_mod_pre_runs()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Revoked_gait_yields_and_cleanup_follows_only_the_same_spawn(bool moveArchetype, bool recycleOnStop)
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("gait-authority"));
@@ -26,22 +30,30 @@ public sealed unsafe class LocomotionAuthorityTests
         try
         {
             (_idle, _move) = (1, 2);
+            _layout = 1;
+            _generation = 1;
             var current = true;
             var actor = new EntityId(2048);
             var ordinary = kiln.As(mod, () => ActorAnimations.OverrideLocomotionStates(actor, 10, 11));
+            kiln.Step();
+            Assert.Equal((10u, 11u), (_idle, _move));
+            if (moveArchetype) _layout++;
             var gait = kiln.As(mod, () => ActorAnimations.OverrideLocomotionStates(actor, 20, 10, () => current));
             Assert.True(ordinary.Ok && gait.Ok);
             kiln.Step();
             Assert.Equal((20u, 20u), (_idle, _move));
 
             current = false;
+            if (moveArchetype) _layout++;
             kiln.Step();
             Assert.Equal((10u, 11u), (_idle, _move));
             Assert.Equal(AnimationPlaybackStatus.Released, gait.Lease!.Status);
 
             kiln.As(mod, () => ActorAnimations.Release(ordinary.Lease!));
+            if (moveArchetype) _layout++;
+            if (recycleOnStop) _generation++;
             kiln.Step();
-            Assert.Equal((1u, 2u), (_idle, _move));
+            Assert.Equal(recycleOnStop ? (10u, 11u) : (1u, 2u), (_idle, _move));
         }
         finally
         {
@@ -70,11 +82,12 @@ public sealed unsafe class LocomotionAuthorityTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Capture(uint actor, Native.Target* target) { *target = new(actor, 1, _session, 1); return 0; }
+    private static int Capture(uint actor, Native.Target* target) { *target = new(actor, _generation, _session, _layout); return 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove)
     {
+        if (target->Layout != _layout || target->Generation != _generation) return 101;
         *idle = _idle;
         *move = _move;
         if (newIdle != null) _idle = *newIdle;

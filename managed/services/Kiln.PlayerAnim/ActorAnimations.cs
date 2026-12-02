@@ -39,6 +39,7 @@ public static unsafe partial class ActorAnimations
 {
     // Locomotion is separate from action sequences. Each actor has one winner for the pair.
     private const int MaximumRequests = 512;
+    private const int StaleTarget = 101;
     private static readonly Dictionary<AnimationLease, Request> Requests = new();
     private static readonly Dictionary<PlayerAnimNative.Target, ActorLayers> Layers = new();
     private static readonly HashSet<ModContext> Owners = new();
@@ -126,8 +127,8 @@ public static unsafe partial class ActorAnimations
     private static AnimationRequest Add(Request request)
     {
         if (Requests.Count >= MaximumRequests) return new(null, "animation request limit reached");
-        if (!Layers.TryGetValue(request.Target, out var layers))
-            Layers.Add(request.Target, layers = new());
+        if (!Layers.TryGetValue(request.LayerKey, out var layers))
+            Layers.Add(request.LayerKey, layers = new(request.Target));
         Requests.Add(request.Lease, request);
         layers.Requests.Add(request);
         _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
@@ -149,7 +150,7 @@ public static unsafe partial class ActorAnimations
     {
         request.Lease.Status = status;
         Requests.Remove(request.Lease);
-        if (Layers.TryGetValue(request.Target, out var layers)) layers.Requests.Remove(request);
+        if (Layers.TryGetValue(request.LayerKey, out var layers)) layers.Requests.Remove(request);
     }
 
     private static void Step(in TickInfo tick)
@@ -163,13 +164,13 @@ public static unsafe partial class ActorAnimations
                 Layers.Remove(target);
                 continue;
             }
-            TickLocomotion(table, target, layers);
-            TickSequence(table, target, layers, tick.Clock);
+            if (target.Layout == 0) TickLocomotion(table, layers);
+            else TickSequence(table, target, layers, tick.Clock);
             if (layers.Requests.Count == 0 && !layers.HasLocomotion && layers.Sequence is null) Layers.Remove(target);
         }
     }
 
-    private static void TickLocomotion(PlayerAnimNative.Table* table, PlayerAnimNative.Target target, ActorLayers layers)
+    private static void TickLocomotion(PlayerAnimNative.Table* table, ActorLayers layers)
     {
         // A controller can lose its transition before its mod's Pre handler runs. Drop that layer
         // before selecting the winner so this service tick restores the next live layer or the game's own values.
@@ -180,8 +181,22 @@ public static unsafe partial class ActorAnimations
         }
         var winner = Winner(layers, sequence: false);
         if (winner is null && !layers.HasLocomotion) return;
+        var target = layers.Target;
         uint idle, moving;
         var rc = table->Locomotion(&target, &idle, &moving, null, null);
+        if (rc == StaleTarget)
+        {
+            // Ground transitions can add or remove components on the same entity. Capture its current layout
+            // before retrying, and leave the layer's captured fields attached to the exact spawn generation.
+            PlayerAnimNative.Target current;
+            rc = table->Capture(target.Entity, &current);
+            if (rc == 0 && SameSpawn(current) != SameSpawn(target)) rc = StaleTarget;
+            if (rc == 0)
+            {
+                layers.Target = target = current;
+                rc = table->Locomotion(&target, &idle, &moving, null, null);
+            }
+        }
         if (rc == 0)
         {
             var desired = layers.Locomotion.Apply(new(idle, moving), winner?.States ?? default);
@@ -217,13 +232,17 @@ public static unsafe partial class ActorAnimations
         2 => "the actor or its animation component is absent",
         3 => "the build has no qualified mapping for this animation operation",
         4 => "animation requires the server tick outside a world program",
-        101 => "the actor or world was replaced",
+        StaleTarget => "the actor or world was replaced",
         102 or 103 => "the actor could not be read this step",
         _ => $"animation operation refused ({rc})",
     };
 
-    private sealed class ActorLayers
+    // Native capture always supplies a layout. Zero identifies the managed locomotion layer for a spawn.
+    private static PlayerAnimNative.Target SameSpawn(PlayerAnimNative.Target target) => target with { Layout = 0 };
+
+    private sealed class ActorLayers(PlayerAnimNative.Target target)
     {
+        public PlayerAnimNative.Target Target = target;
         public readonly List<Request> Requests = new();
         public readonly LocomotionLayer Locomotion = new();
         public bool HasLocomotion;
@@ -239,6 +258,7 @@ public static unsafe partial class ActorAnimations
         public LocomotionStates States;
         public Func<bool>? IsCurrent;
         public uint Sequence;
+        public PlayerAnimNative.Target LayerKey => Sequence == 0 ? SameSpawn(Target) : Target;
         public uint Duration;
         public bool Resume;
     }
