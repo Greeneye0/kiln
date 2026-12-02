@@ -126,9 +126,15 @@ public sealed class ActionHoldsTestMod : Mod
         Require(PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider), "the unheld bot cannot trigger a glide");
         using var hold = red ? null : player.HoldActions(Glide);
         var stamina = PlayerStates.Read(entity)?.Stamina ?? throw new InvalidOperationException("unreadable stamina");
-        Write(entity, "PlayerInput", bits, jump | glide);
+        Write(entity, "PlayerInput", bits, red ? glide : jump | glide);
         try
         {
+            if (red)
+            {
+                await Until(() => PlayerStates.Is(entity, PlayerStateId.Gliding), 12, "the no-hold control did not deploy");
+                await Until(() => PlayerStates.Read(entity)?.Stamina < stamina, 16, "the no-hold control did not spend stamina");
+                throw new InvalidOperationException($"unheld control deployed the glider and spent stamina {stamina} → {PlayerStates.Read(entity)?.Stamina}");
+            }
             for (var i = 0; i < 4; i++)
             {
                 await Context.Scheduler.NextTick();

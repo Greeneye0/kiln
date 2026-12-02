@@ -199,25 +199,20 @@ bool program_player(uintptr_t ctx, ProgramPlayer& p) {
     g_current_entity(reinterpret_cast<void*>(ctx), &p.key.entity);
     if (!p.key.entity || p.key.entity > kPlayers) return false;
 
-    if (p.kind == KILN_WORLD_SERVER || session.state == KILN_SESSION_HOST) {
-        KilnPlayer player{};
-        if (!current_player(p.key.entity, player)) return false;
-        if (p.kind == KILN_WORLD_PREDICTION) {
-            KilnClientState client{};
-            client.size = sizeof client;
-            if (!g_client || g_client->state(&client) != KILN_OK || client.local_player != p.key.entity)
-                return false;
-        }
-        p.key.world = session.sessions[KILN_WORLD_SERVER];
-        p.key.connection = stamp(player);
-    } else {
+    if (p.kind != KILN_WORLD_SERVER) {
         KilnClientState client{};
         client.size = sizeof client;
-        if (!g_client || g_client->state(&client) != KILN_OK || client.session != KILN_SESSION_REMOTE ||
-            client.local_player != p.key.entity)
-            return false;
-        p.key.world = client.client_session;
+        if (!g_client || g_client->state(&client) != KILN_OK || client.local_player != p.key.entity) return false;
+        if (session.state != KILN_SESSION_HOST) {
+            if (client.session != KILN_SESSION_REMOTE) return false;
+            p.key.world = client.client_session;
+            return p.key.world != 0;
+        }
     }
+    KilnPlayer player{};
+    if (!current_player(p.key.entity, player)) return false;
+    p.key.world = session.sessions[KILN_WORLD_SERVER];
+    p.key.connection = stamp(player);
     return p.key.world != 0;
 }
 
@@ -282,8 +277,9 @@ void on_glider(KilnRegisters& r) {
     if (mask(p) & Glide) r.rcx &= ~uintptr_t{0xff};
 }
 
-void clear_keys(uint32_t kind, KilnEntity entity = 0) {
-    const auto clear = [](Keys& keys) {
+void clear_keys(uint32_t kind, KilnEntity entity = 0, uint64_t connection = 0) {
+    const auto clear = [connection](Keys& keys) {
+        if (connection && keys.player.connection != connection) return;
         if (!keys.input.empty()) --g_rearming;
         keys = {};
     };
@@ -291,16 +287,23 @@ void clear_keys(uint32_t kind, KilnEntity entity = 0) {
     else for (auto& keys : g_keys[kind]) clear(keys);
 }
 
+void clear_client_keys() {
+    clear_keys(KILN_WORLD_CLIENT);
+    clear_keys(KILN_WORLD_PREDICTION);
+}
+
 void KILN_CALL on_world(const KilnWorldEvent* event, void*) {
     std::lock_guard lock(g_mutex);
     if (event->kind == KILN_WORLD_SERVER) {
         g_holds.clear();
         clear_keys(KILN_WORLD_SERVER);
-        clear_keys(KILN_WORLD_PREDICTION);
+        clear_client_keys();
     } else if (event->kind == KILN_WORLD_CLIENT) {
         g_projection.clear();
         g_projecting = false;
         g_client_link = 0;
+        clear_client_keys();
+    } else if (event->kind == KILN_WORLD_PREDICTION) {
         clear_keys(KILN_WORLD_PREDICTION);
     }
     refresh_active();
@@ -310,9 +313,9 @@ void KILN_CALL on_player(const KilnPlayerEvent* event, void*) {
     const auto& player = event->player;
     if (event->kind != KILN_PLAYER_LEFT || !player.entity || player.entity > kPlayers) return;
     std::lock_guard lock(g_mutex);
-    g_holds.remove_if([&](PlayerKey key) { return key.entity == player.entity && key.connection == stamp(player); });
-    clear_keys(KILN_WORLD_SERVER, player.entity);
-    clear_keys(KILN_WORLD_PREDICTION, player.entity);
+    const auto connection = stamp(player);
+    g_holds.remove_if([&](PlayerKey key) { return key.entity == player.entity && key.connection == connection; });
+    for (uint32_t kind = 0; kind < KILN_WORLD_KINDS; ++kind) clear_keys(kind, player.entity, connection);
     refresh_active();
 }
 
@@ -325,7 +328,7 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
         g_projecting = false;
         g_client_link = 0;
         g_holds.clear_remote();
-        clear_keys(KILN_WORLD_PREDICTION);
+        clear_client_keys();
     }
     g_holds.retire(owner);
     refresh_active();
@@ -493,7 +496,7 @@ KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t rev
     const auto previous_player = g_projection.entity();
     if (!g_projection.update(client.client_session, entity, link, revision, actions, g_installed))
         return KILN_ERR_NOT_FOUND;
-    if (link != g_client_link || previous_player != entity) clear_keys(KILN_WORLD_PREDICTION);
+    if (link != g_client_link || previous_player != entity) clear_client_keys();
     g_client_link = link;
     g_projecting = actions != 0;
     refresh_active();
@@ -507,7 +510,7 @@ void KILN_CALL client_clear(KilnOwner owner, uint64_t link) {
     g_projection.clear();
     g_projecting = false;
     g_client_link = 0;
-    clear_keys(KILN_WORLD_PREDICTION);
+    clear_client_keys();
     refresh_active();
 }
 

@@ -1153,7 +1153,8 @@
           "constants": [
             "playerHolds/frame.raw_slot",
             "playerHolds/frame.consumed_slot",
-            "playerHolds/context.job"
+            "playerHolds/context.job",
+            "playerHolds/job.slice_storage"
           ],
           "layouts": [
             "keen::ecs::PlayerInput.fromClient",
@@ -1173,7 +1174,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
       ],
       "confidence": "checked"
     },
@@ -1195,7 +1196,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
       ],
       "confidence": "checked"
     },
@@ -1217,7 +1218,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-78"
       ],
       "confidence": "checked",
       "note": "This row identifies the hint hook. Suppression of actual glider deployment and stamina cost needs its dedicated runtime fixture."
@@ -1238,7 +1239,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp:412"
+          "at": "native/services/players/action_holds.cpp:417"
         }
       ],
       "api": [
