@@ -235,8 +235,9 @@ report an obstruction from any server-world entity at the same coordinates. Mort
 evidence.
 
 Call from a server tick handler between world steps. Each check uses at most ten rays from the existing shared ray
-budget and, when requested, one origin scan. Origin scans share a limit of four per step. Each scan bounds the hash
-table at 65,536 slots and the transform list at 4,096 entries. Exceeding either returns `OriginScanLimit`. Budget
+budget and, when requested, one origin scan. Origin scans share a limit of one per step. Each scan bounds the hash
+table at 4,194,304 slots (a 512 KiB occupancy bitmap) and the transform list at 4,096 entries. Exceeding either returns
+`OriginScanLimit`. Budget
 refusals retain completed groups for diagnosis and produce no candidate. No background work or partial results are
 carried to another step.
 

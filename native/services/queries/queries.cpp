@@ -370,8 +370,10 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
 }
 
 constexpr uint32_t kPlacementOrigins = 4096;
-constexpr uint32_t kPlacementHashSlots = 65536;
-constexpr uint32_t kPlacementScansPerStep = 4;
+// The engine keeps a sparse world map even in an empty save. find_bounded visits its occupancy bitmap
+// (one word per 64 slots), then reads at most kPlacementOrigins transforms.
+constexpr uint32_t kPlacementHashSlots = 4 * 1024 * 1024;
+constexpr uint32_t kPlacementScansPerStep = 1;
 
 KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEntityRequest* req, const KilnEntity* excluded,
                                             uint32_t count, KilnQueryEntityResult* out) {

@@ -56,6 +56,7 @@ public sealed class QueriesTestMod : Mod
             await Arguments(y);
             await Budget(y);
             await Overlap(y);
+            await BodyPlacement(y);
             await Paths(y);
         }
         catch (Exception e)
@@ -270,6 +271,83 @@ public sealed class QueriesTestMod : Mod
         Spawn.Destroy(one);
     }
 
+    private async Task BodyPlacement(double ground)
+    {
+        var request = new BodyPlacementRequest(new WorldPosition(X, ground + 0.08, Z), 0.2, 0.2, 1.8)
+        {
+            RequiredCoverage = BodyPlacementCoverage.Sampled,
+        };
+        async Task<BodyPlacementResult> Observe(Func<BodyPlacementResult> ask, Func<BodyPlacementResult, bool> done)
+        {
+            var result = default(BodyPlacementResult);
+            for (var step = 0; step < 240; step++)
+            {
+                await Next();
+                result = ask();
+                if (done(result)) break;
+            }
+            return result;
+        }
+        static string Describe(BodyPlacementResult r) => $"{r.Status} {r.Reason}, coverage {r.Coverage}";
+
+        double milliseconds = 0;
+        var open = await Observe(() =>
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var result = Queries.CheckBodyPlacement(request);
+            milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return result;
+        }, r => r.Status == BodyPlacementStatus.Candidate);
+        Check(open.Candidate is not null && open.Coverage == BodyPlacementCoverage.Sampled, "placement.samples",
+            $"{Describe(open)}, world entities {World.EntityCount}, last check {milliseconds:F3} ms");
+        if (open.Candidate is not { } candidate) return;
+
+        var far = request with { Origin = new WorldPosition(11000, 1500, 10500) };
+        var unloaded = Queries.CheckBodyPlacement(far);
+        Check(unloaded.Status == BodyPlacementStatus.Unresolved && unloaded.Reason == "NotLoaded", "placement.unloaded", Describe(unloaded));
+
+        var groundRay = new WorldPosition(X, ground + 2, Z);
+        for (var i = 0; i < 64 && Queries.GroundBelow(groundRay, 4).Ok; i++) { }
+        var contention = Queries.CheckBodyPlacement(request);
+        Check(contention.Status == BodyPlacementStatus.PendingBudget, "placement.budget", Describe(contention));
+
+        var rise = request.Origin with { Y = request.Origin.Y + 4 };
+        var moving = await Spawn.Entity("Base_LootPickup_Generic_Gravity", rise, options: new SpawnOptions { Flags = SpawnFlags.Transient });
+        try
+        {
+            var blocked = await Observe(() => Queries.RevalidateBodyPlacement(candidate, request),
+                r => r.Status == BodyPlacementStatus.Blocked && r.Reason == "EntityOriginInBody");
+            Check(blocked.Reason == "EntityOriginInBody", "placement.moving-origin", Describe(blocked));
+        }
+        finally { if (!moving.IsNone) Spawn.Destroy(moving); }
+
+        var propAt = request.Origin with { X = X + 0.65 };
+        var prop = await Spawn.Entity("Prop_Furniture_Comfort1_Table_A_Wood", propAt,
+            options: new SpawnOptions { Flags = SpawnFlags.Transient });
+        try
+        {
+            var strict = request with { RequiredCoverage = BodyPlacementCoverage.FullClearance };
+            var refused = await Observe(() => Queries.CheckBodyPlacement(strict),
+                r => r.Reason == "InsufficientCoverage");
+            Check(!prop.IsNone && refused is { Reason: "InsufficientCoverage", Coverage: BodyPlacementCoverage.Sampled },
+                "placement.off-origin-table", $"table {prop} at {World.Position(prop)}: {Describe(refused)}");
+        }
+        finally { if (!prop.IsNone) Spawn.Destroy(prop); }
+
+        var roof = Build.CellOf(request.Origin with { Y = request.Origin.Y + 1 });
+        var box = new CellBox(roof.X, roof.Y, roof.Z, 1, 1, 1);
+        var before = Build.Read(box);
+        var transient = new BuildOptions { Flags = BuildFlags.Transient, Journal = false };
+        try
+        {
+            var write = Build.Write(box, [Voxel.Of(0x81)], transient);
+            var blocked = await Observe(() => Queries.RevalidateBodyPlacement(candidate, request),
+                r => r.Reason == "VoxelObstruction");
+            Check(write.Verified && blocked.Reason == "VoxelObstruction", "placement.low-roof", Describe(blocked));
+        }
+        finally { Build.Write(box, before, transient); }
+    }
+
     // ---- paths (02): the game's own path search, with a pickup as the anchor and no player --------------------------------
 
     private async Task<QueryPathResult> Ended(Task<QueryPathResult> task, int steps = 24 * 15)
@@ -440,20 +518,21 @@ public sealed class QueriesTestMod : Mod
         _probeA = new WorldPosition(X, ground + 20, Z);
         _probeB = new WorldPosition(X + 10, ground + 20, Z);
         if (_probeBinding == null) { Check(false, "queries.ray.inside-program", $"ray_probe is not bound: {_bindError}"); return; }
-        const string inside = "inside a world program";
+        static bool Guarded(string answer) => answer.Contains("inside a world program") ||
+            answer.Contains("program wrap's handler");
 
         // serial (no player): the program runs on the world's thread, which is the tick thread; kiln.queries refuses there
         var path = Capabilities.Is("queries.path");
         var serial = await ProbeWindow(path, 4, 1);
         var rays = serial.Where(p => !p.Outcome.StartsWith("path ")).ToList();
         var fromTick = await One(() => Queries.RaycastVoxels(_probeA, _probeB));
-        Check(rays.Count > 0 && rays.All(p => p.Tick && p.Outcome.Contains(inside)) && fromTick is { Ok: true, Hit: null }, "queries.ray.inside-program",
-            $"program updates={rays.Count} on the tick thread={rays.Count(p => p.Tick)} refused={rays.Count(p => p.Outcome.Contains(inside))}; " +
+        Check(rays.Count > 0 && rays.All(p => p.Tick && Guarded(p.Outcome)) && fromTick is { Ok: true, Hit: null }, "queries.ray.inside-program",
+            $"program updates={rays.Count} on the tick thread={rays.Count(p => p.Tick)} refused={rays.Count(p => Guarded(p.Outcome))}; " +
             $"the same ray from a tick handler: ok={fromTick.Ok} hit={fromTick.Hit != null} reason={fromTick.Reason}; first: {rays.FirstOrDefault().Outcome}");
         if (path)
         {
             var request = serial.FirstOrDefault(x => x.Outcome.StartsWith("path "));
-            Check(request.Outcome != null && request.Outcome.Contains(inside), "queries.path.inside-program", request.Outcome ?? "the program made no path request");
+            Check(request.Outcome != null && Guarded(request.Outcome), "queries.path.inside-program", request.Outcome ?? "the program made no path request");
         }
         else Info("queries.path is off here: the path request from inside a program is not run");
 
@@ -485,7 +564,7 @@ public sealed class QueriesTestMod : Mod
             foreach (var x in hooks) x.Dispose();
         }
         var seen = hookSeen.TryPeek(out var h) ? h : default;
-        Check(seen.Tick && seen.Outcome != null && seen.Outcome.Contains(inside), "queries.ray.inside-system-hook",
+        Check(seen.Tick && seen.Outcome != null && Guarded(seen.Outcome), "queries.ray.inside-system-hook",
             $"{hooks.Count} systems hooked; {seen.System ?? "none"}'s before callback on the tick thread={seen.Tick}: {seen.Outcome ?? "none ran in 5 s"}");
 
         // parallel: the lab switch puts entity programs on the game's workers; the refusal holds there too

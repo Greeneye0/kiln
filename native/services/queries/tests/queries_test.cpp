@@ -729,10 +729,15 @@ static void test_placement_origins() {
     world_in_program = 0;
     const KilnEntity ignored = 1;
     CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && out.written == 0);
+    CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded");
+    ++service_step;
     CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && out.ok && out.total == 0);
+    ++service_step;
     position_result = KILN_ERR_NOT_FOUND;
     CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
           std::string(out.reason.ptr, out.reason.len) == "OriginUnreadable");
+    ++service_step;
     find_result = KILN_ERR_BUFFER_TOO_SMALL;
     CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
           std::string(out.reason.ptr, out.reason.len) == "OriginScanLimit");

@@ -819,6 +819,7 @@ internal static partial class KilnApis
         "M:Kiln.ProtectedTrip.Cancel", // ProtectedTrip.Cancel(): Game.AssertTickThread
         "M:Kiln.Queries.CanReach(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.CanReach(QueryPathRequest, CancellationToken): Services.RequireTickThread
         "M:Kiln.Queries.CancelPath(System.UInt64)", // Queries.CancelPath(ulong): Services.RequireTickThread
+        "M:Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest)", // Queries.CheckBodyPlacement(BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
         "M:Kiln.Queries.EntitiesInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.EntitiesInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.EntitiesInSphere(WorldPosition, double, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.FindPath(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.FindPath(QueryPathRequest, CancellationToken): via Queries.Submit(QueryPathRequest, string, string)
@@ -826,6 +827,7 @@ internal static partial class KilnApis
         "M:Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.LineOfSight,System.Byte)", // Queries.LineOfSightBetween(WorldPosition, WorldPosition, LineOfSight, byte): Services.RequireTickThread
         "M:Kiln.Queries.RaycastVoxels(Kiln.WorldPosition,Kiln.WorldPosition,System.Byte)", // Queries.RaycastVoxels(WorldPosition, WorldPosition, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.RequestPath(Kiln.QueryPathRequest)", // Queries.RequestPath(QueryPathRequest): via Queries.Submit(QueryPathRequest, string, string)
+        "M:Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate,Kiln.BodyPlacementRequest)", // Queries.RevalidateBodyPlacement(BodyPlacementCandidate, BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
         "M:Kiln.Queries.VoxelLineOfSight(Kiln.EntityId,Kiln.EntityId,Kiln.VoxelSightOptions)", // Queries.VoxelLineOfSight(EntityId, EntityId, VoxelSightOptions?): Services.RequireTickThread
         "M:Kiln.Queries.VoxelLineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.VoxelSightOptions)", // Queries.VoxelLineOfSightBetween(WorldPosition, WorldPosition, VoxelSightOptions?): Services.RequireTickThread
         "M:Kiln.Queries.WaterArea(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Queries.WaterArea(WorldPosition, double, double, double): Services.RequireTickThread

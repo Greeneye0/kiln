@@ -184,7 +184,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             "unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers " +
             "throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. " +
             "EntitiesInSphere and EntitiesInBox read the harness's fake world: entity origins, closed shapes, nearest first. " +
-            "Body placement uses the ray script and a bounded scan of the fake entity origins (four scans per step). " +
+            "Body placement uses the ray script and a bounded scan of the fake entity origins (one scan per step). " +
             "RequestPath, FindPath, CancelPath and CanReach run on a fake queue with the service's rules (8 open per mod and 32 in all, counting results not yet delivered; " +
             "one terminal per request; an anchor that goes ends OwnerGone): a request answers after KilnHarness.Queries.PathSteps steps what the test scripts " +
             "(KilnHarness.Queries.Paths; without a script a straight walking route to the target). There is no path grid offline."));
@@ -335,7 +335,7 @@ internal sealed unsafe class QueriesFake : IKitFake
                 state.PlacementStep = step;
                 state.PlacementScans = 0;
             }
-            if (state.PlacementScans >= 4)
+            if (state.PlacementScans >= 1)
             {
                 answer->Reason = Str("BudgetExceeded");
                 return FakeTables.Ok;

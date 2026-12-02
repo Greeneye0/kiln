@@ -39,6 +39,10 @@ public sealed class BodyPlacementTests
         Assert.NotNull(partial.Candidate);
         Assert.Equal(BodyPlacementCoverage.Sampled, partial.Coverage);
 
+        var contention = kiln.Run(() => Queries.CheckBodyPlacement(Spot));
+        Assert.Equal(BodyPlacementStatus.PendingBudget, contention.Status);
+        Assert.Equal("BudgetExceeded", contention.Reason);
+        kiln.Step();
         var strict = kiln.Run(() => Queries.CheckBodyPlacement(Spot with { RequiredCoverage = BodyPlacementCoverage.FullClearance }));
         Assert.Equal(BodyPlacementStatus.Unresolved, strict.Status);
         Assert.Equal("InsufficientCoverage", strict.Reason);
