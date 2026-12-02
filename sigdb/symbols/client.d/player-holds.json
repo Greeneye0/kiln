@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/player-holds.json",
+  "comment": "The three sites match on client 27063612, which shares the authority and prediction program bodies."
+}

@@ -73,6 +73,7 @@ pub mod kiln_npcspeech;
 pub mod kiln_pacing;
 pub mod kiln_pets;
 pub mod kiln_pins;
+pub mod kiln_player_action_holds;
 pub mod kiln_playeranim;
 pub mod kiln_players;
 pub mod kiln_playerstate;

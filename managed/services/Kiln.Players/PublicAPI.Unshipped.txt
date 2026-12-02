@@ -64,3 +64,24 @@ static Kiln.PlayerStates.InputSessionOf(Kiln.EntityId player) -> Kiln.PlayerInpu
 ~override Kiln.PlayerInputSample.ToString() -> string
 ~override Kiln.PlayerInputSession.Equals(object obj) -> bool
 ~override Kiln.PlayerInputSession.ToString() -> string
+Kiln.Player.GetActionHoldAvailability(Kiln.PlayerActions actions) -> Kiln.PlayerActionHoldAvailability
+Kiln.Player.HoldActions(Kiln.PlayerActions actions) -> Kiln.PlayerActionHold!
+Kiln.PlayerActionHold
+Kiln.PlayerActionHold.Dispose() -> void
+Kiln.PlayerActionHoldAvailability
+Kiln.PlayerActionHoldAvailability.Available.get -> Kiln.PlayerActions
+Kiln.PlayerActionHoldAvailability.Available.init -> void
+Kiln.PlayerActionHoldAvailability.Deconstruct(out Kiln.PlayerActions Available, out Kiln.PlayerActions Held, out string! Reason) -> void
+Kiln.PlayerActionHoldAvailability.Equals(Kiln.PlayerActionHoldAvailability other) -> bool
+Kiln.PlayerActionHoldAvailability.Held.get -> Kiln.PlayerActions
+Kiln.PlayerActionHoldAvailability.Held.init -> void
+Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability() -> void
+Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability(Kiln.PlayerActions Available, Kiln.PlayerActions Held, string! Reason) -> void
+Kiln.PlayerActionHoldAvailability.Reason.get -> string!
+Kiln.PlayerActionHoldAvailability.Reason.init -> void
+Kiln.PlayerActions
+Kiln.PlayerActions.Building = 8 -> Kiln.PlayerActions
+Kiln.PlayerActions.Dodge = 4 -> Kiln.PlayerActions
+Kiln.PlayerActions.Glider = 2 -> Kiln.PlayerActions
+Kiln.PlayerActions.Movement = 1 -> Kiln.PlayerActions
+Kiln.PlayerActions.None = 0 -> Kiln.PlayerActions

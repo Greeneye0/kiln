@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Player action holds, statically matched in exact builds 27054986 (server) and 27063612 (client).",
+  "symbols": {
+    "playerHolds/Frame": {
+      "comment": "server_player_input_begin_frame after writing ServerInputConsumer.logicalStates, before any action reader. rbx = ProgramContext, rbp+0x1f = ServerConsumedPlayerInput, rbp+7 = PlayerInput. The matched setup and consumer call prepare logical bits from raw input.",
+      "find": [
+        { "pattern": "48 8B 55 07 48 8B 4D FF 48 89 4D C7 48 8B 4D 0F 48 89 4D CF 48 8D 4A 08 48 89 4D D7 48 89 7D DF 40 88 7D E7 48 8B 8A A8 05 00 00 48 89 4D DF 0F B6 8A B0 05 00 00 88 4D E7 48 8B 4D 17 0F B6 51 69 48 8B C8 C0 EA 02 80 E2 01 E8 ?? ?? ?? ?? 48 8B 4D 47 84 C0 0F 95 45 E8 48 85 C9 74 22 0F B6 45 41 4C 8B 4D 37 4C 8B 45 2F 48 8B 55 27 88 44 24 28 0F B7 45 3F 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 4D 1F 48 8D 55 C7 E8 ?? ?? ?? ?? 41 B8 60 00 00 00 48 8D 55 F7 48 8B CB", "offset": 141 }
+      ]
+    },
+    "playerHolds/Movement": {
+      "comment": "player_control_locomotion copies raw stick to ActorInput; r13 is ProgramContext and xmm0/xmm2 are the two axes before the first store.",
+      "find": [
+        { "pattern": "48 8B 4D C8 B2 07 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? F3 41 0F 10 87 C0 02 00 00 F3 41 0F 10 97 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00", "offset": 37 }
+      ]
+    },
+    "playerHolds/GliderHint": {
+      "comment": "CanTriggerGlider boolean before the normal PlayerState change check and mark. rbx is ProgramContext; cl is the merged predicate.",
+      "find": [
+        { "pattern": "66 0F 73 D9 08 66 48 0F 7E C8 48 C1 E8 20 85 C0 74 04 B1 01 EB 02 32 C9 48 8B 54 24 78 8B 42 34 C1 E8 06 24 01 3A C1 74 4C", "offset": 24 }
+      ]
+    }
+  },
+  "features": {
+    "players.action_hold_input": {
+      "symbols": ["playerHolds/Frame", "world/CurrentEntityId", "items/JobStorage"],
+      "constants": ["world.storage", "storage.kind"]
+    },
+    "players.action_hold_movement": {
+      "symbols": ["playerHolds/Movement"]
+    },
+    "players.action_hold_glider": {
+      "symbols": ["playerHolds/GliderHint"]
+    }
+  }
+}

@@ -29,6 +29,7 @@
 #include "game_functions/world.g.h"
 #include "gameplay_flags.h"
 #include "character_name.h"
+#include "action_holds.h"
 #include "log_tracker.h"
 #include "jump.h"
 #include "special_full.h"
@@ -977,6 +978,7 @@ void KILN_CALL on_ready(void*) {
     kiln::progression::ready();
     kiln::playerstate::ready();
     kiln::gate_players_live::ready();  // playerState, a kind of the Gate (lane G8)
+    kiln::actionholds::ready(g_api, g_owner);
 }
 
 }  // namespace

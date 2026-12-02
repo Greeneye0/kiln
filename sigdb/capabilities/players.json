@@ -1134,6 +1134,100 @@
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients and 4 servers (native/services/players/tests/special_full_sigdb_test.py); not yet seen in a running game."
+    },
+    "players.action_hold_input": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "filter the player's logical actions before game programs consume them",
+          "via": [
+            "playerHolds/Frame"
+          ],
+          "at": "native/services/players/action_holds.cpp"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "static"
+    },
+    "players.action_hold_movement": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "suppress stick movement before it is copied into ActorInput",
+          "via": [
+            "playerHolds/Movement"
+          ],
+          "at": "native/services/players/action_holds.cpp"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "static"
+    },
+    "players.action_hold_glider": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "suppress the CanTriggerGlider flag in the game's hint producer",
+          "via": [
+            "playerHolds/GliderHint"
+          ],
+          "at": "native/services/players/action_holds.cpp"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "static"
+    },
+    "kiln.player_action_holds": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "players.action_hold_input"
+        ]
+      },
+      "writes": [
+        {
+          "what": "owner-scoped holds take effect at the corresponding game action gate",
+          "at": "native/services/players/action_holds.cpp"
+        }
+      ],
+      "api": [
+        "Player.HoldActions",
+        "Player.GetActionHoldAvailability"
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_test.cpp"
+      ],
+      "confidence": "static"
     }
   }
 }
