@@ -51,7 +51,7 @@ public static unsafe partial class ActorAnimations
         if (rc != 0) return new(null, RuntimeReason(rc));
         PlayerAnimNative.Target target;
         rc = table->Capture(actor.Value, &target);
-        if (rc != 0) return new(null, RuntimeReason(rc));
+        if (rc != 0) return new(null, CaptureReason(actor, rc));
         PlayerAnimNative.Frame frame;
         rc = table->SequenceFrame(&target, &frame);
         if (rc != 0) return new(null, RuntimeReason(rc));

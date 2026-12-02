@@ -69,7 +69,7 @@ public static unsafe partial class ActorAnimations
         if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
         PlayerAnimNative.Target target;
         var rc = table->Capture(actor.Value, &target);
-        if (rc != 0) return new(null, RuntimeReason(rc));
+        if (rc != 0) return new(null, CaptureReason(actor, rc));
         uint a, b;
         rc = table->Locomotion(&target, &a, &b, null, null);
         if (rc != 0) return new(null, RuntimeReason(rc));
@@ -226,6 +226,14 @@ public static unsafe partial class ActorAnimations
     }
 
     private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Busy or Unreadable
+
+    private static string CaptureReason(EntityId actor, int rc)
+    {
+        if (rc == 3 && !actor.IsPlayer && Capabilities.Get("anim.nonplayer_identity") is
+            { Reason: CapabilityReason.Policy, ReasonText: { Length: > 0 } reason })
+            return $"non-player playback is held: {reason}";
+        return RuntimeReason(rc);
+    }
 
     private static string RuntimeReason(int rc) => rc switch
     {

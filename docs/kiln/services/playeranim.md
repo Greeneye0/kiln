@@ -109,6 +109,11 @@ through the game's value. Releasing a winning layer returns its fields to the ne
 The game still chooses between idle and moving by speed. The runtime refuses the affected operation when its verified
 layout, world identity, or program contract is absent.
 
+For non-player actors, check `anim.nonplayer_identity` before relying on playback or gait overrides. The current
+dedicated build exposes the parent ID in its generation field, which cannot distinguish a replacement actor. Kiln
+holds both operations, including cleanup writes, until the engine provides a qualified entity lifetime. Player poses
+use the separate login incarnation from the server's player records.
+
 
 ## Looping player poses
 

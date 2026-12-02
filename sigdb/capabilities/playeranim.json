@@ -2,6 +2,20 @@
   "format": 1,
   "area": "playeranim",
   "capabilities": {
+    "anim.nonplayer_identity": {
+      "kind": "service-row",
+      "sides": ["client", "server"],
+      "producer": "kiln.playeranim",
+      "class": 1,
+      "inputs": {
+        "capabilities": ["engine.profile", "world.ecs_read"],
+        "constants": ["spawn/record.parent"],
+        "engineProfile": ["ecsReadLayout"]
+      },
+      "evidence": ["native/services/playeranim/playback.cpp:50-70", "native/services/playeranim/playback.cpp:262-267"],
+      "confidence": "checked",
+      "note": "Reports the native build-level identity gate. Non-player animation capture and recapture require qualified/world.entity_incarnation. No supported build establishes that proof yet."
+    },
     "anim.player_states": {
       "kind": "service-row",
       "sides": [

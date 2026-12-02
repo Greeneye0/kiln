@@ -215,6 +215,7 @@ confirmed is listed in each release's notes under "Not yet tried in a real game"
 | `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not supported |
 | `anim.player_states` | native, static | kiln.playeranim, decided before the mods load and never pending | mods' states in the player's animation graph ([playeranim.md](playeranim.md)) |
 | `anim.villager_states` | native, static (since 0.2.0-dev.31.33) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
+| `anim.nonplayer_identity` | native, static | kiln.playeranim, checked at service startup | actor playback needs a qualified entity incarnation to acquire, update or restore a non-player target. On the current dedicated build the reported generation is the parent ID, so non-player sequence playback and authored gait overrides are held. Player poses use the player record's login incarnation. |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
 

@@ -9,8 +9,10 @@
 #include "blob.h"
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/services/animation_sequences.h"
+#include "../engine/include/kiln_engine_native.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_players.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
@@ -27,6 +29,7 @@ const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
 std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
 uint32_t stop_id;
+bool actor_lifetime_qualified;
 
 constexpr const char* kLocomotion = "keen::ecs::DynamicNetworkLocomotion";
 constexpr const char* kActor = "keen::ecs::Actor";
@@ -43,6 +46,29 @@ struct Layout {
 } layout;
 
 KilnStr str(std::string_view s) { return {s.data(), s.size()}; }
+
+const char* actor_lifetime_refusal() {
+    const auto* engine = kiln_engine_native(api, owner, offsetof(KilnEngineNativeApi, ecs_view), nullptr, 0);
+    const auto* layout = engine && engine->layout ? engine->layout() : nullptr;
+    int64_t parent = -1;
+    if (!layout || !layout->ecs || api->constant(str("spawn/record.parent"), &parent) != KILN_OK || parent < 0)
+        return "no exact entity incarnation and parent layout is available";
+    if (layout->entities.entity_generation == static_cast<size_t>(parent))
+        return "the mapped entity generation is the engine parent ID";
+    if (!api->feature(str("qualified/world.entity_incarnation")))
+        return "the entity incarnation field has no exact birth and reuse qualification";
+    return nullptr;
+}
+
+void report_actor_lifetime() {
+    const char* refusal = actor_lifetime_refusal();
+    actor_lifetime_qualified = !refusal;
+    const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report)
+        caps->report(owner, str("anim.nonplayer_identity"), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
+                     refusal ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_NONE, str(refusal ? refusal : ""));
+    if (refusal) api->log(owner, KILN_LOG_INFO, str(refusal));
+}
 
 const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
     for (const auto* f : db.all_fields(db.resolve(t)))
@@ -141,6 +167,7 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     abilities = static_cast<const KilnAbilitiesApi*>(a->service(str(KILN_ABILITIES_SERVICE), KILN_ABILITIES_VERSION));
     if (abilities && abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play))
         abilities = nullptr;
+    report_actor_lifetime();
 }
 
 void load_layouts(const TypeDb& db) {
@@ -235,6 +262,9 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
 KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     if (!target || !entity) return KILN_ERR_INVALID_ARGUMENT;
     if (auto rc = phase(); rc != KILN_OK) return rc;
+    // Every write and its cleanup recaptures. A parent ID cannot distinguish an incarnation
+    // even if the replacement has the same layout and animation state.
+    if (entity > kiln::entitystamp::kMaxPlayerId && !actor_lifetime_qualified) return KILN_ERR_UNAVAILABLE;
     KilnObjectRef result{};
     if (auto rc = world->entity_open(owner, owner, KILN_WORLD_SERVER, 0, entity, &result); rc != KILN_OK) return rc;
     if (!result.session || !result.layout_stamp) return KILN_ERR_UNAVAILABLE;
