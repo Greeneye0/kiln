@@ -88,8 +88,12 @@ private:
                a.connection == b.connection && a.peer == b.peer;
     }
     static bool fresh(const Slot& slot, uint64_t step, uint32_t clock) {
-        return slot.sample.sample_step && step >= slot.sample.sample_step &&
-               step - slot.sample.sample_step <= MaxAgeTicks && clock - slot.packet_clock <= MaxAgeTicks;
+        if (!slot.sample.sample_step || step < slot.sample.sample_step) return false;
+        const uint64_t age = step - slot.sample.sample_step;
+        // The lab writer and observer use the same server step. Under load the game clock can jump between those
+        // steps, so judge its continuity by producer steps. Real packets have their own clock and expire against it.
+        if (slot.sample.source == KILN_PLAYER_INPUT_SYNTHETIC) return age <= 1;
+        return age <= MaxAgeTicks && clock - slot.packet_clock <= MaxAgeTicks;
     }
 
     static KilnPlayerInputSample make_sample(const InputValues& values) {

@@ -318,9 +318,10 @@ samples.
 
 In Pre, read the latest completed input sample. In Post, a packet accepted during the step can already be visible.
 `SampleStep` is the server step that observed it, `ReadStep` is the step of the read, and `AgeSteps` is their
-difference. An input older than eight 60 Hz game-clock ticks or eight server steps is stale. The reader never
-refreshes a retained component on an idle step. It checks the clock of each accepted copy and rejects out-of-order
-and duplicate packets. Stop applying commands as soon as input is stale or unavailable.
+difference. Replicated input older than eight 60 Hz game-clock ticks or eight server steps is stale. The reader
+checks the clock of each accepted copy and rejects out-of-order and duplicate packets. The synthetic lab reader
+requires a producer write in the current or previous server step. Stop applying commands as soon as input is
+stale or unavailable.
 
 `Pressed` and `Released` describe observed up/down changes. Each edge stays visible for the sample's step and
 the following Pre, so deduplicate by `SampleStep` when reading from multiple phases. Each button must be observed

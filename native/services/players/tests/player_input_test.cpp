@@ -23,7 +23,7 @@ int main() {
     InputValues b_values{Move | Jump, 0, {-0.5f, 0.0f}, {}};
     history.observe(a, Synthetic, 1, 100, 100, a_values);
     history.observe(b, Synthetic, 1, 100, 100, b_values);
-    auto sample = history.read(a, 2, 102);
+    auto sample = history.read(a, 2, 130);  // a loaded server may advance many game-clock ticks between consecutive steps
     assert(sample.status == Fresh && sample.source == Synthetic && sample.sample_step == 1 && sample.read_step == 2);
     assert(sample.fields == a_values.fields && sample.held == 0 && sample.pressed == 0);
     assert(sample.move[0] == 0.6f && sample.move[1] == 0.8f && sample.look[2] == 1.0f);
@@ -48,7 +48,7 @@ int main() {
     a_values.held = Sprint;
     history.observe(a, Synthetic, 5, 108, 108, a_values);
     assert(history.read(a, 6, 110).released == Jump);
-    auto stale = history.read(a, 20, 128);
+    auto stale = history.read(a, 7, 110);  // two simulation steps with no synthetic producer, regardless of the game clock
     assert(stale.status == Stale && stale.sample_step == 5 && stale.fields == 0 && stale.held == 0 && stale.released == 0);
     history.observe(a, Synthetic, 21, 130, 130, a_values);
     assert(history.read(a, 22, 131).held == 0);
