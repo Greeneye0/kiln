@@ -35,7 +35,7 @@ public sealed record OwnedEntityChange(OwnedEntityRecord Record, Task<OwnedEntit
 
 /// <summary>Character-owned entity records stored with this server world's saves. Each mod sees records for its own definitions.</summary>
 /// <remarks>Creating a record requests no gameplay write. Existing pets use their own IDs, storage and lifecycle.</remarks>
-public static class OwnedEntityRecords
+public static partial class OwnedEntityRecords
 {
     /// <summary>Lists this mod's active records for the character. Unavailable definitions keep their records.</summary>
     [RequiresCapability("kiln.saves")]

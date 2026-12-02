@@ -47,6 +47,7 @@ internal static partial class PetsRuntime
     {
         ThisWorld();
         BodyEntities.Add(e.Value);
+        OwnedEntityRuntime.PetBody ??= IsPetBody;
     }
 
     internal static void BodyGone(EntityId e)

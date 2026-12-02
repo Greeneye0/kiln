@@ -123,10 +123,10 @@ internal sealed class OwnedRecordStore(WorldStore world)
             throw new ArgumentException("an owned entity needs a character (account and character ID)", nameof(owner));
     }
 
-    private static bool InNamespace(string definition, string mod) =>
+    internal static bool InNamespace(string definition, string mod) =>
         definition.Length > mod.Length && definition[mod.Length] == ':' && definition.StartsWith(mod, StringComparison.Ordinal);
 
-    private static bool ValidDefinition(string? id)
+    internal static bool ValidDefinition(string? id)
     {
         if (string.IsNullOrEmpty(id) || id.Length > MaxDefinition) return false;
         var colon = id.IndexOf(':');

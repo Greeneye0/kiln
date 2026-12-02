@@ -344,6 +344,16 @@ enum: None, Cost, RequestConflict, NotKept
 ## PaidChangeState `0.2.54` — Where a paid change is.
 enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 
+## OwnedEntityBodyDefinition `upcoming` — Declares the world body of an owned definition and the upright bounds it occupies at yaw zero.
+- `OwnedEntityBodyDefinition(string Id, TemplateInfo Template, uint PayloadVersion, double HalfWidth, double HalfDepth, double Height)`
+- `DisplayName { get; } -> string` — The template's name for players.
+- `HalfDepth { get; init; } -> double` — The body's Z half extent in metres.
+- `HalfWidth { get; init; } -> double` — The body's X half extent in metres.
+- `Height { get; init; } -> double` — The body's height above the feet in metres.
+- `Id { get; init; } -> string` — This mod's namespaced definition ID.
+- `PayloadVersion { get; init; } -> uint` — The owned payload version this definition supports.
+- `Template { get; init; } -> TemplateInfo` — The body's Kiln spawn template.
+
 ## OwnedEntityChange `upcoming` — A change in the live record service, with separate confirmation of the world's save.
 - `OwnedEntityChange(OwnedEntityRecord Record, Task<OwnedEntityReceipt?> Receipt)`
 - `Receipt { get; init; } -> Task<OwnedEntityReceipt?>` — Completes when the exact revision is saved, or with null if superseded without confirmation or the world closes.
@@ -372,10 +382,19 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 
 ## OwnedEntityRecords `upcoming` — Character-owned entity records stored with this server world's saves.
 - `static Create(CharacterKey owner, string definition, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange` — Creates an independent record for a definition in the calling mod's namespace.
+- `static DefineBody(OwnedEntityBodyDefinition definition) -> void` — Registers a body's template and bounds for this mod load.
 - `static Delete(OwnedEntityRecord expected) -> OwnedEntityChange?` — Deletes the current revision in this world session.
 - `static Find(CharacterKey owner, Guid id) -> OwnedEntityRecord?` — Finds one of this mod's active records for the character by its stable ID.
 - `static For(CharacterKey owner) -> IReadOnlyList<OwnedEntityRecord>` — Lists this mod's active records for the character.
+- `static Restore(OwnedEntityRecord expected, WorldPosition feet) -> OwnedEntityRestoreResult` — Restores the current record at the supplied feet position in the overworld, or returns its existing qualified body.
 - `static Update(OwnedEntityRecord expected, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange?` — Updates the record if the supplied snapshot is current in this world session and the payload version stays the same...
+
+## OwnedEntityRestoreResult `upcoming` — The current result of an owned-body restore request.
+- `OwnedEntityRestoreResult()`
+- `OwnedEntityRestoreResult(EntityRef Body, string? Reason)`
+- `Body { get; init; } -> EntityRef` — The live generation of this record, or `EntityRef.None` when no body was published.
+- `Ok { get; } -> bool` — True when the record has a live binding now.
+- `Reason { get; init; } -> string?` — The reason a body could not be published.
 
 ## `ParkedInstance<T>` — A saved value that is not on an item now (`InstanceData.Parked`).
 - `Character { get; } -> CharacterKey` — The character, for a record of a player's inventory; `CharacterKey.None` otherwise.

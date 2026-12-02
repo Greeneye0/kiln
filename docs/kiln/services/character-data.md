@@ -311,3 +311,18 @@ With `mods/samples` native quest data on both sides: start a native quest on wor
 
 ### Afterwards (game closed)
 `tools/lab/lab.sh stop character-data`; `tools/client/client.sh undeploy --real`, or redeploy your usual set. The test's sidecars are in the client's `kiln/data/characters/`; delete them to start over.
+
+### Restoring the body
+
+Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the current spawn template, its compatible
+payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
+The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
+joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
+Otherwise it requires full placement clearance and a transient spawn path qualified on the current dedicated build.
+When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
+available for another location.
+
+A bound body is retired when the character leaves, the definition unloads, or the record is dismissed, changed or
+deleted. If Kiln cannot establish what happened to a spawned body, it holds the claim until that generation is gone or
+the world ends. Successful restoration returns a live entity generation. The record's save receipt separately confirms
+the durable record revision. Adoption and the restoration of existing pet records remain under Pets.

@@ -1,4 +1,22 @@
 #nullable enable
+Kiln.OwnedEntityBodyDefinition
+Kiln.OwnedEntityBodyDefinition.<Clone>$() -> Kiln.OwnedEntityBodyDefinition!
+Kiln.OwnedEntityBodyDefinition.Deconstruct(out string! Id, out Kiln.TemplateInfo! Template, out uint PayloadVersion, out double HalfWidth, out double HalfDepth, out double Height) -> void
+Kiln.OwnedEntityBodyDefinition.DisplayName.get -> string!
+Kiln.OwnedEntityBodyDefinition.Equals(Kiln.OwnedEntityBodyDefinition? other) -> bool
+Kiln.OwnedEntityBodyDefinition.HalfDepth.get -> double
+Kiln.OwnedEntityBodyDefinition.HalfDepth.init -> void
+Kiln.OwnedEntityBodyDefinition.HalfWidth.get -> double
+Kiln.OwnedEntityBodyDefinition.HalfWidth.init -> void
+Kiln.OwnedEntityBodyDefinition.Height.get -> double
+Kiln.OwnedEntityBodyDefinition.Height.init -> void
+Kiln.OwnedEntityBodyDefinition.Id.get -> string!
+Kiln.OwnedEntityBodyDefinition.Id.init -> void
+Kiln.OwnedEntityBodyDefinition.OwnedEntityBodyDefinition(string! Id, Kiln.TemplateInfo! Template, uint PayloadVersion, double HalfWidth, double HalfDepth, double Height) -> void
+Kiln.OwnedEntityBodyDefinition.PayloadVersion.get -> uint
+Kiln.OwnedEntityBodyDefinition.PayloadVersion.init -> void
+Kiln.OwnedEntityBodyDefinition.Template.get -> Kiln.TemplateInfo!
+Kiln.OwnedEntityBodyDefinition.Template.init -> void
 Kiln.OwnedEntityChange
 Kiln.OwnedEntityChange.<Clone>$() -> Kiln.OwnedEntityChange!
 Kiln.OwnedEntityChange.Deconstruct(out Kiln.OwnedEntityRecord! Record, out System.Threading.Tasks.Task<Kiln.OwnedEntityReceipt?>! Receipt) -> void
@@ -49,6 +67,19 @@ Kiln.OwnedEntityRecord.PayloadVersion.init -> void
 Kiln.OwnedEntityRecord.Revision.get -> ulong
 Kiln.OwnedEntityRecord.Revision.init -> void
 Kiln.OwnedEntityRecords
+Kiln.OwnedEntityRestoreResult
+Kiln.OwnedEntityRestoreResult.Body.get -> Kiln.EntityRef
+Kiln.OwnedEntityRestoreResult.Body.init -> void
+Kiln.OwnedEntityRestoreResult.Deconstruct(out Kiln.EntityRef Body, out string? Reason) -> void
+Kiln.OwnedEntityRestoreResult.Equals(Kiln.OwnedEntityRestoreResult other) -> bool
+Kiln.OwnedEntityRestoreResult.Ok.get -> bool
+Kiln.OwnedEntityRestoreResult.OwnedEntityRestoreResult() -> void
+Kiln.OwnedEntityRestoreResult.OwnedEntityRestoreResult(Kiln.EntityRef Body, string? Reason) -> void
+Kiln.OwnedEntityRestoreResult.Reason.get -> string?
+Kiln.OwnedEntityRestoreResult.Reason.init -> void
+override Kiln.OwnedEntityBodyDefinition.Equals(object? obj) -> bool
+override Kiln.OwnedEntityBodyDefinition.GetHashCode() -> int
+override Kiln.OwnedEntityBodyDefinition.ToString() -> string!
 override Kiln.OwnedEntityChange.Equals(object? obj) -> bool
 override Kiln.OwnedEntityChange.GetHashCode() -> int
 override Kiln.OwnedEntityChange.ToString() -> string!
@@ -58,6 +89,9 @@ override Kiln.OwnedEntityReceipt.ToString() -> string!
 override Kiln.OwnedEntityRecord.Equals(object? obj) -> bool
 override Kiln.OwnedEntityRecord.GetHashCode() -> int
 override Kiln.OwnedEntityRecord.ToString() -> string!
+override Kiln.OwnedEntityRestoreResult.GetHashCode() -> int
+static Kiln.OwnedEntityBodyDefinition.operator !=(Kiln.OwnedEntityBodyDefinition? left, Kiln.OwnedEntityBodyDefinition? right) -> bool
+static Kiln.OwnedEntityBodyDefinition.operator ==(Kiln.OwnedEntityBodyDefinition? left, Kiln.OwnedEntityBodyDefinition? right) -> bool
 static Kiln.OwnedEntityChange.operator !=(Kiln.OwnedEntityChange? left, Kiln.OwnedEntityChange? right) -> bool
 static Kiln.OwnedEntityChange.operator ==(Kiln.OwnedEntityChange? left, Kiln.OwnedEntityChange? right) -> bool
 static Kiln.OwnedEntityReceipt.operator !=(Kiln.OwnedEntityReceipt? left, Kiln.OwnedEntityReceipt? right) -> bool
@@ -65,7 +99,13 @@ static Kiln.OwnedEntityReceipt.operator ==(Kiln.OwnedEntityReceipt? left, Kiln.O
 static Kiln.OwnedEntityRecord.operator !=(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
 static Kiln.OwnedEntityRecord.operator ==(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
 static Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey owner, string! definition, string! displayName, uint payloadVersion, string! payloadJson, bool desiredPresence) -> Kiln.OwnedEntityChange!
+static Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition! definition) -> void
 static Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord! expected) -> Kiln.OwnedEntityChange?
 static Kiln.OwnedEntityRecords.Find(Kiln.CharacterKey owner, System.Guid id) -> Kiln.OwnedEntityRecord?
 static Kiln.OwnedEntityRecords.For(Kiln.CharacterKey owner) -> System.Collections.Generic.IReadOnlyList<Kiln.OwnedEntityRecord!>!
+static Kiln.OwnedEntityRecords.Restore(Kiln.OwnedEntityRecord! expected, Kiln.WorldPosition feet) -> Kiln.OwnedEntityRestoreResult
 static Kiln.OwnedEntityRecords.Update(Kiln.OwnedEntityRecord! expected, string! displayName, uint payloadVersion, string! payloadJson, bool desiredPresence) -> Kiln.OwnedEntityChange?
+static Kiln.OwnedEntityRestoreResult.operator !=(Kiln.OwnedEntityRestoreResult left, Kiln.OwnedEntityRestoreResult right) -> bool
+static Kiln.OwnedEntityRestoreResult.operator ==(Kiln.OwnedEntityRestoreResult left, Kiln.OwnedEntityRestoreResult right) -> bool
+~override Kiln.OwnedEntityRestoreResult.Equals(object obj) -> bool
+~override Kiln.OwnedEntityRestoreResult.ToString() -> string

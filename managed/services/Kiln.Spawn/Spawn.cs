@@ -473,6 +473,20 @@ public static unsafe partial class Spawn
         return Try(() => ItemCore(item.Value, amount, position, level, options), nameof(item));
     }
 
+    // Owned restoration captures the stamped body before any public spawn handler can replace it.
+    internal static SpawnResult TrySpawnOwnedTransient(Guid template, WorldPosition position)
+    {
+        RequireTickThread("OwnedEntityRecords.Restore");
+        var options = new SpawnOptions { Flags = SpawnFlags.Transient | SpawnFlags.NoTrack };
+        return Try(() => SpawnRaw(Require("OwnedEntityRecords.Restore"), template, null, position, 0, options, null, 0, publish: false), nameof(template));
+    }
+
+    internal static void PublishOwnedSpawn(EntityRef body, Guid template, WorldPosition position)
+    {
+        if (Events.HasSubscribers<EntitySpawnedEvent>())
+            Events.Post(new EntitySpawnedEvent(body.Id, SpawnedKind.Entity, template, null, position, 0, 0, null, Origin));
+    }
+
     // The one error rule over SpawnCore's exceptions: an unknown template or a bad request is the caller's argument,
     // an unavailable capability passes through, and only the engine's own refusal is a result.
     private static SpawnResult Try(Func<EntityId> spawn, string argument)
@@ -630,7 +644,7 @@ public static unsafe partial class Spawn
     }
 
     private static EntityId SpawnRaw(Table* t, Guid guid, string? name, WorldPosition p, float yaw, SpawnOptions? options,
-        NativeComponent* comps, uint compCount)
+        NativeComponent* comps, uint compCount, bool publish = true)
     {
         var req = new Request
         {
@@ -661,7 +675,7 @@ public static unsafe partial class Spawn
             rc = By(t) is var by && by != null && owner != 0 ? by->SpawnBy(owner, &req, &id) : t->Spawn(&req, &id);
         }
         Check(rc, name ?? guid.ToString());
-        if (Events.HasSubscribers<EntitySpawnedEvent>())
+        if (publish && Events.HasSubscribers<EntitySpawnedEvent>())
             Events.Post(new EntitySpawnedEvent(new EntityId(id), SpawnedKind.Entity, guid == System.Guid.Empty ? null : guid, name, p,
                 0, 0, options?.Tag, Origin));
         return new EntityId(id);

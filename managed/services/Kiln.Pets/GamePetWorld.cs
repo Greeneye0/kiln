@@ -326,6 +326,7 @@ internal sealed partial class GamePetWorld : IPetWorld
 
     public PetSourceReading? ReadSource(EntityRef creature)
     {
+        if (OwnedEntityRuntime.IsOwnedBody(creature.Id)) return null;
         try
         {
             if (creature.IsNone || !Spawn.Exists(creature.Id)) return null;

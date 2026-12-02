@@ -17,7 +17,7 @@ public sealed class OwnedRestoreClaimsTests
         public bool Transient, Placement, Pet, Unreadable, Publish = true, CanRetire = true;
         public readonly Dictionary<EntityRef, OwnedRestoreClaim> Bodies = [];
         public readonly List<EntityRef> Retired = [];
-        public Action? DuringPlacement;
+        public Action? DuringPlacement, DuringRetirement;
 
         public OwnedRestoreDemand? Current(OwnedRestoreKey key) => key == Key ? Demand : null;
         public bool CanSpawnTransient(OwnedRestoreClaim claim) => Transient;
@@ -37,7 +37,9 @@ public sealed class OwnedRestoreClaimsTests
         public bool TryRetire(OwnedRestoreClaim claim, EntityRef body)
         {
             Retired.Add(body);
-            return CanRetire && Bodies.Remove(body);
+            var gone = CanRetire && Bodies.Remove(body);
+            DuringRetirement?.Invoke();
+            return gone;
         }
     }
 
@@ -107,6 +109,19 @@ public sealed class OwnedRestoreClaimsTests
         Assert.True(claims.Complete(second, Second));
         Assert.False(claims.Complete(first, First));
         Assert.Equal(Second, claims.Live(Key));
+    }
+
+    [Fact]
+    public void A_retirement_callback_cannot_admit_another_attempt_before_retirement_returns()
+    {
+        var world = new World { Transient = true, Placement = true, Publish = false };
+        var claims = new OwnedRestoreClaims(world);
+        var first = claims.Begin(Key)!;
+        world.Bodies.Add(First, first);
+        world.DuringRetirement = () => Assert.Null(claims.Begin(Key));
+        Assert.False(claims.Complete(first, First));
+        Assert.Equal([First], world.Retired);
+        Assert.NotNull(claims.Begin(Key));
     }
 
     [Theory]

@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: MIT
+using System.Runtime.InteropServices;
+
+namespace Kiln;
+
+/// <summary>Connects owned claims to the server tick and game services. Definitions are registered by mod load, and
+/// the save pump reconciles only claims which have been requested.</summary>
+internal static class OwnedEntityRuntime
+{
+    private sealed record Definition(OwnedEntityBodyDefinition Spec, ModContext Mod, string Namespace, ulong Generation);
+    private sealed record Witness(OwnedRestoreClaim Claim, EntityRef Body, ConcurrentEntity? Native);
+
+    private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.Ordinal);
+    private static readonly Dictionary<OwnedRestoreKey, string> Active = [];
+    private static readonly Dictionary<EntityId, Witness> Bodies = [];
+    private static readonly GameWorld World = new();
+    private static readonly OwnedRestoreClaims Claims = new(World);
+    private static ulong _nextDefinition, _bodyWorld, _owner;
+    internal static Func<EntityId, bool>? PetBody { get; set; }
+    internal static Func<Guid, bool>? AuthoredCreature { get; set; }
+
+    internal static void Define(ModContext mod, OwnedEntityBodyDefinition definition)
+    {
+        var scope = mod.Info.Id.ToLowerInvariant();
+        ArgumentNullException.ThrowIfNull(definition.Template);
+        if (!OwnedRecordStore.ValidDefinition(definition.Id) || !OwnedRecordStore.InNamespace(definition.Id, scope) ||
+            definition.Template.Id == Guid.Empty || definition.PayloadVersion == 0 ||
+            !(definition.HalfWidth is >= 0.05 and <= 8) || !(definition.HalfDepth is >= 0.05 and <= 8) ||
+            !(definition.Height is >= 0.05 and <= 16))
+            throw new ArgumentException("the owned body needs the mod's own definition ID, a template, a payload version and valid bounds", nameof(definition));
+        var entry = new Definition(definition, mod, scope, ++_nextDefinition);
+        if (!Definitions.TryAdd(definition.Id, entry))
+            throw new ArgumentException($"owned body '{definition.Id}' is already registered", nameof(definition));
+        mod.Retiring += () =>
+        {
+            if (Definitions.GetValueOrDefault(definition.Id) == entry)
+                Definitions.Remove(definition.Id);
+            foreach (var key in Active.Where(kv => kv.Value == definition.Id).Select(kv => kv.Key).ToArray())
+                Claims.Reconcile(key);
+        };
+    }
+
+    internal static OwnedEntityRestoreResult Restore(OwnedEntityRecord record, WorldPosition feet)
+    {
+        if (!Definitions.TryGetValue(record.Definition, out var def) || !def.Mod.Alive ||
+            def.Spec.PayloadVersion != record.PayloadVersion)
+            return new(EntityRef.None, "OwnedDefinitionUnavailable");
+        if (World.ServerSession == 0 || !OwnedEntityEngine.TransientQualified() ||
+            (_owner == 0 && (_owner = Backend.Current.OwnerCreate("kiln.owned_entities")) == 0))
+            return new(EntityRef.None, "OwnedTransientSpawnUnavailable");
+
+        SyncWorld();
+        var key = new OwnedRestoreKey(record.Owner, record.Id);
+        Active[key] = record.Definition;
+        var old = Claims.Live(key);
+        if (!old.IsNone) return new(old, null);
+
+        var restore = new PlacementAttempt(new(feet, def.Spec.HalfWidth, def.Spec.HalfDepth, def.Spec.Height));
+        var prior = World.Placement;
+        OwnedRestoreClaim? claim;
+        World.Placement = restore;
+        try { claim = Claims.Begin(key); }
+        finally { World.Placement = prior; }
+        if (claim is null)
+        {
+            if (!Claims.Holds(key)) Active.Remove(key);
+            return new(EntityRef.None, restore.Refusal ?? "OwnedRestorePending");
+        }
+
+        SpawnResult made;
+        try { made = Spawn.TrySpawnOwnedTransient(def.Spec.Template.Id, feet); }
+        catch (Exception error) when (error is ArgumentException or KilnUnavailableException)
+        {
+            // The spawn wrapper throws these only before creation or after a checked native refusal before creation.
+            Claims.NoBody(claim);
+            return new(EntityRef.None, "OwnedSpawnRefused");
+        }
+        if (!made.Ok)
+        {
+            // An internal engine fault can leave the outcome unknown. Keep its claim in that case.
+            if (made.Code is 1 or 2 or 3 or 4) Claims.NoBody(claim);
+            return new(EntityRef.None, made.Reason ?? "OwnedSpawnRefused");
+        }
+        var native = WorldConcurrent.OpenForService(_owner, made.Entity.Id);
+        if (!made.Entity.IsNone && !made.Entity.Id.IsPlayer)
+            Bodies[made.Entity.Id] = new Witness(claim, made.Entity, native.IsOk ? native.Value : null);
+        if (!Claims.Complete(claim, made.Entity)) return new(EntityRef.None, "OwnedBodyUnpublished");
+
+        Spawn.PublishOwnedSpawn(made.Entity, def.Spec.Template.Id, feet);
+        var live = Claims.Live(key);
+        return live.IsNone ? new(EntityRef.None, "OwnedBodyChanged") : new(live, null);
+    }
+
+    internal static void Tick()
+    {
+        if (Active.Count == 0 || World.ServerSession == 0) return;
+        SyncWorld();
+        foreach (var key in Active.Keys.ToArray())
+        {
+            Claims.Reconcile(key);
+            if (!Claims.Holds(key)) Active.Remove(key);
+        }
+    }
+
+    internal static bool IsOwnedBody(EntityId entity) =>
+        World.ServerSession != 0 && Bodies.TryGetValue(entity, out var witness) &&
+        witness.Claim.Demand.ServerSession == World.ServerSession &&
+        World.Observe(witness.Claim, witness.Body) != OwnedRestoreBodyEvidence.Gone;
+
+    private static void SyncWorld()
+    {
+        var session = World.ServerSession;
+        if (session == _bodyWorld) return;
+        Bodies.Clear();
+        _bodyWorld = session;
+        foreach (var key in Active.Keys.ToArray())
+        {
+            Claims.Reconcile(key);
+            if (!Claims.Holds(key)) Active.Remove(key);
+        }
+    }
+
+    private sealed class PlacementAttempt(BodyPlacementRequest request)
+    {
+        internal readonly BodyPlacementRequest Request = request;
+        internal string? Refusal;
+    }
+
+    private sealed class GameWorld : IOwnedRestoreWorld
+    {
+        internal PlacementAttempt? Placement;
+
+        public ulong ServerSession => Lifecycle.IsServerRunning ? (ulong)Lifecycle.ServerSession : 0;
+
+        public OwnedRestoreDemand? Current(OwnedRestoreKey key)
+        {
+            var store = SavesRuntime.Store;
+            if (ServerSession == 0 || !SavesRuntime.WorldDataReady || store.OwnedRecords.Unmatched ||
+                !Active.TryGetValue(key, out var id) || !Definitions.TryGetValue(id, out var def) || !def.Mod.Alive ||
+                store.OwnedRecords.Find(key.Owner, key.Id, def.Namespace) is not { DesiredPresence: true } record ||
+                record.PayloadVersion != def.Spec.PayloadVersion) return null;
+            try
+            {
+                foreach (var player in Players.All)
+                {
+                    if (CharacterData.KeyOf(player.Entity) != key.Owner) continue;
+                    var visit = EntityRef.Of(player.Entity);
+                    if (visit.HasSerial)
+                        return new OwnedRestoreDemand(ServerSession, store.Session, Capabilities.CurrentBinding.Epoch,
+                            record.Revision, def.Generation, visit);
+                    break;
+                }
+            }
+            catch (KilnUnavailableException) { }
+            return null;
+        }
+
+        public bool CanSpawnTransient(OwnedRestoreClaim claim)
+        {
+            if (Placement is not { } attempt) return false;
+            if (!Spawn.Available || !Spawn.WorldRunning || !WorldConcurrent.IsAvailable ||
+                Capabilities.Get("spawn.destroy").State != CapabilityState.Available ||
+                !Active.TryGetValue(claim.Key, out var id) || !Definitions.TryGetValue(id, out var def))
+            {
+                attempt.Refusal = "OwnedTransientSpawnUnavailable";
+                return false;
+            }
+            var templateId = def.Spec.Template.Id;
+            if (Spawn.Template(templateId) is { LoadedByGame: true, Expires: false } template &&
+                (template.Kind is TemplateKind.Prop or TemplateKind.Creature ||
+                 template is { Kind: TemplateKind.Other, Shipped: false } && AuthoredCreature?.Invoke(templateId) == true))
+                return true;
+            attempt.Refusal = "OwnedTemplateUnavailable";
+            return false;
+        }
+
+        public bool HasFullPlacement(OwnedRestoreClaim claim)
+        {
+            if (Placement is not { } attempt) return false;
+            var answer = Queries.CheckBodyPlacement(attempt.Request);
+            attempt.Refusal = answer.Reason ?? "OwnedPlacementUnqualified";
+            return answer.Status == BodyPlacementStatus.Candidate && answer.Candidate is { } candidate &&
+                (candidate.Coverage & BodyPlacementCoverage.FullClearance) == BodyPlacementCoverage.FullClearance;
+        }
+
+        public OwnedRestoreBodyEvidence Observe(OwnedRestoreClaim claim, EntityRef body)
+        {
+            if (claim.Demand.ServerSession != ServerSession || !Bodies.TryGetValue(body.Id, out var stamp) || stamp.Body != body ||
+                !ReferenceEquals(claim, stamp.Claim) || stamp.Native is not { } original)
+                return OwnedRestoreBodyEvidence.Unknown;
+            var state = WorldConcurrent.ValidateForService(_owner, original);
+            if (state == ReadStatus.Ok)
+                return PetBody?.Invoke(body.Id) == true
+                    ? OwnedRestoreBodyEvidence.Pet : OwnedRestoreBodyEvidence.SpawnedByClaim;
+            var current = WorldConcurrent.OpenForService(_owner, body.Id);
+            if (current.Status == ReadStatus.Absent ||
+                (current.IsOk && current.Value.Session == original.Session && current.Value.Generation != original.Generation))
+            {
+                Bodies.Remove(body.Id);
+                return OwnedRestoreBodyEvidence.Gone;
+            }
+            return OwnedRestoreBodyEvidence.Unknown;
+        }
+
+        public bool CanPublish(OwnedRestoreClaim claim, EntityRef body) =>
+            Bodies.TryGetValue(body.Id, out var stamp) && stamp.Body == body && ReferenceEquals(stamp.Claim, claim) &&
+            stamp.Native is { } original && WorldConcurrent.ReadForService<byte>(_owner, original, "DoNotSave").IsOk;
+
+        public bool TryRetire(OwnedRestoreClaim claim, EntityRef body)
+        {
+            if (Observe(claim, body) != OwnedRestoreBodyEvidence.SpawnedByClaim) return false;
+            try
+            {
+                if (body.HasSerial) Spawn.DestroyIfAlive(body);
+                else Spawn.Destroy(body.Id); // the checked native ECS generation still identifies the body
+            }
+            catch (Exception error) when (error is SpawnException or KilnUnavailableException)
+            {
+                return false;
+            }
+            return Observe(claim, body) == OwnedRestoreBodyEvidence.Gone;
+        }
+    }
+}
+
+internal static unsafe class OwnedEntityEngine
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IdentityTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<Identity*, int> Read;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Identity
+    {
+        public uint Size, Status, Side, Archive, Timestamp, ImageSize, Sections, Schema;
+        public fixed byte Target[32], Sha256[65], Profile[63];
+    }
+
+    // The authored-horse and prop restart pair currently qualifies this one exact dedicated profile.
+    internal static bool TransientQualified()
+    {
+        var table = Services.Get<IdentityTable>("kiln.engine", 1);
+        if (table == null || table->Header.Size < (uint)sizeof(IdentityTable) || table->Read == null) return false;
+        var identity = new Identity { Size = (uint)sizeof(Identity) };
+        var profile = "enshrouded-server-27054986\0"u8;
+        return table->Read(&identity) == 0 && identity.Status == 1 &&
+            new ReadOnlySpan<byte>(identity.Profile, 63).StartsWith(profile);
+    }
+}

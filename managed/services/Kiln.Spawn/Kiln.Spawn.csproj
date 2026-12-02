@@ -13,6 +13,7 @@
   <ItemGroup>
     <!-- dev.32 displayname-reg: the template registries' names (TemplateRegistryNames) -->
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
+    <InternalsVisibleTo Include="Kiln.Saves" />
     <!-- 0.2.0-dev.32.18: TemplateInfo.Family's names in place of kiln.types' (Spawn.FamilyValuesOverride) -->
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
   </ItemGroup>

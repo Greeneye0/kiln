@@ -413,6 +413,8 @@ public static unsafe partial class Creatures
         if (t == null) return;
         if (Interlocked.Exchange(ref _listening, 1) != 0) return;
         t->SetListener(&OnEvents, null);
+        OwnedEntityRuntime.AuthoredCreature = id => Template(id) is
+            { IsLoaded: true, IsRuntime: true, Kind: CreatureKind.Animal or CreatureKind.Wildlife or CreatureKind.Enemy };
         ContentLink.Register();
     }
 

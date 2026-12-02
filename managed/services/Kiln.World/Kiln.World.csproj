@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Kiln.Game" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <InternalsVisibleTo Include="Kiln.World.Tests" />
+    <InternalsVisibleTo Include="Kiln.Saves" />
     <InternalsVisibleTo Include="Kiln.Game.Tests" />
     <!-- WorldConcurrent's tests run real Kiln tasks on the task API's fake pool (Kiln.Api.Tests/FakeTaskBackend.cs) -->
     <InternalsVisibleTo Include="Kiln.Api.Tests" />

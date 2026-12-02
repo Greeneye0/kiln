@@ -371,6 +371,7 @@ internal static unsafe class SavesRuntime
             Store.Storage.PollWrites();
             Store.Instances.Tick();
             PaidChanges.Flush();
+            OwnedEntityRuntime.Tick();
             InstanceCapabilities.Refresh();
         }
         finally

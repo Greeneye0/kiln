@@ -56,7 +56,7 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
     {
         internal readonly OwnedRestoreClaim Claim = claim;
         internal EntityRef Body;
-        internal bool Reported, Published;
+        internal bool Reported, Published, Retiring;
     }
 
     private readonly Dictionary<OwnedRestoreKey, Slot> _slots = [];
@@ -116,6 +116,8 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
             slot.Claim.Demand.ServerSession == world.ServerSession ? slot.Body : EntityRef.None;
     }
 
+    internal bool Holds(OwnedRestoreKey key) => _slots.ContainsKey(key);
+
     internal void Reconcile(OwnedRestoreKey key)
     {
         if (!_slots.TryGetValue(key, out var slot)) return;
@@ -127,7 +129,7 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
             _slots.Remove(key);
             return;
         }
-        if (!slot.Reported || !Stamped(slot.Body)) return;
+        if (slot.Retiring || !slot.Reported || slot.Body.IsNone || slot.Body.Id.IsPlayer) return;
         var evidence = world.Observe(claim, slot.Body);
         if (evidence == OwnedRestoreBodyEvidence.Gone)
         {
@@ -138,8 +140,13 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
             IsCurrent(claim) && world.CanPublish(claim, slot.Body) && IsCurrent(claim)) return;
 
         slot.Published = false;
-        if (evidence == OwnedRestoreBodyEvidence.SpawnedByClaim && claim.Demand.ServerSession == world.ServerSession &&
-            world.TryRetire(claim, slot.Body)) _slots.Remove(key);
+        if (evidence != OwnedRestoreBodyEvidence.SpawnedByClaim || claim.Demand.ServerSession != world.ServerSession) return;
+        slot.Retiring = true;
+        try
+        {
+            if (world.TryRetire(claim, slot.Body) && CurrentSlot(claim) is not null) _slots.Remove(key);
+        }
+        finally { slot.Retiring = false; }
     }
 
     private Slot? CurrentSlot(OwnedRestoreClaim claim) =>

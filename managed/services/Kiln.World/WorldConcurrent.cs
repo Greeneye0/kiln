@@ -335,8 +335,10 @@ public static unsafe partial class WorldConcurrent
     /// <see cref="ReadStatus.Absent"/> when there is no such entity.</summary>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
     public static ConcurrentRead<ConcurrentEntity> Open(EntityId id, WorldKind world = WorldKind.Server)
+        => OpenForService(Caller("WorldConcurrent.Open"), id, world);
+
+    internal static ConcurrentRead<ConcurrentEntity> OpenForService(ulong owner, EntityId id, WorldKind world = WorldKind.Server)
     {
-        var owner = Caller("WorldConcurrent.Open");
         if ((uint)world > 2) throw new ArgumentOutOfRangeException(nameof(world), world, "not a world kind");
         if (id.IsNone) return new(ReadStatus.Absent, default);
         var t = Members();
@@ -351,13 +353,16 @@ public static unsafe partial class WorldConcurrent
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
     public static ReadStatus Validate(ConcurrentEntity entity)
+        => ValidateForService(Caller("WorldConcurrent.Validate"), entity);
+
+    internal static ReadStatus ValidateForService(ulong owner, ConcurrentEntity entity)
     {
-        var owner = Caller("WorldConcurrent.Validate");
         var r = RefOf(entity);
         var t = Members();
         if (t == null) return ReadStatus.Unavailable;
         EcsObjectInfoNative info = default;
         info.Size = (uint)sizeof(EcsObjectInfoNative);
+        info.Status = uint.MaxValue;
         var rc = t->EntityValidate(owner, &r, &info);
         if (rc == InvalidArgument) throw Bug("WorldConcurrent.Validate");
         return info.Status <= EcsReadConstants.Unsupported ? (ReadStatus)info.Status : StatusOf(rc, "WorldConcurrent.Validate");
@@ -368,8 +373,11 @@ public static unsafe partial class WorldConcurrent
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>, or no component name.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
     public static ConcurrentRead<T> Read<T>(ConcurrentEntity entity, string component, ReadMode mode = ReadMode.Stable) where T : unmanaged
+        => ReadForService<T>(Caller("WorldConcurrent.Read"), entity, component, mode);
+
+    internal static ConcurrentRead<T> ReadForService<T>(ulong owner, ConcurrentEntity entity, string component,
+        ReadMode mode = ReadMode.Stable) where T : unmanaged
     {
-        var owner = Caller("WorldConcurrent.Read");
         var r = RefOf(entity);
         var hash = Hash(component);
         var quiet = Quiet(mode);

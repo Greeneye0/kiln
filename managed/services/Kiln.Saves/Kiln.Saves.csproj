@@ -19,6 +19,7 @@
     <InternalsVisibleTo Include="Kiln.Admin" />
     <!-- 19d: Kiln.Pets keeps its per-character records through ServiceCharacters (service scope, staged receipts) -->
     <InternalsVisibleTo Include="Kiln.Pets" />
+    <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
     <InternalsVisibleTo Include="Kiln.World.Tests" />
     <InternalsVisibleTo Include="Kiln.Terrain" />
@@ -40,6 +41,8 @@
     <!-- Instance data reads the game's items through Kiln.Items' internal face (kiln.items v4: InstanceGame.cs). Kiln.Items
          references only Kiln.Api, so there is no cycle. -->
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <!-- Profiles and the launcher use the same English skill names even on a server without localization data. -->
