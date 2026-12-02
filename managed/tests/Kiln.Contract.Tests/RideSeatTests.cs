@@ -212,16 +212,28 @@ public sealed class RideSeatTests
     public void OperatorUsesTheRegisteredAdminPermission()
     {
         var seats = new RideSeatCoordinator();
-        var r = seats.Board(new Binding(generation: 0));
+        var first = new Binding(generation: 0);
+        var r = seats.Board(first);
+        Step(seats);
+        first.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
         using var command = RideSeats.RegisterOperatorCommand(seats);
         var guest = CommandSource.Remote("read-only", admin: false);
         Assert.True(Commands.Execute(guest, $"rides end {r.Id}").Denied);
-        Assert.Equal(RideStatus.Boarding, seats.Inspect(r.Id, 5).Status);
+        Assert.Equal(RideStatus.Active, seats.Inspect(r.Id, 5).Status);
         Assert.Contains(Commands.Execute(CommandSource.Console, "rides list").Output,
             line => line.StartsWith(r.Id.ToString() + " ", StringComparison.Ordinal));
+
+        Assert.Equal(RideStatus.Exiting, seats.End(r.Id, 5).Status);
+        first.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        var replacement = seats.Board(new Binding(generation: 0));
         Assert.True(Commands.Execute(CommandSource.Console, $"rides end {r.Id}").Ok);
         Assert.Equal(RideStatus.Ended, seats.Inspect(r.Id, 5).Status);
         Assert.True(Commands.Execute(CommandSource.Console, $"rides end {r.Id}").Ok);
+        Assert.Equal(RideStatus.Boarding, seats.Inspect(replacement.Id, 5).Status);
+        Assert.True(Commands.Execute(CommandSource.Console, $"rides end {replacement.Id}").Ok);
+        Assert.Equal(RideReason.Forced, seats.Inspect(replacement.Id, 5).Reason);
     }
 
     [Fact]
