@@ -1410,8 +1410,8 @@ typedef struct KilnWorldApi {
     const void*(KILN_CALL* template_component)(KilnEntity entity, uint32_t hash, uint32_t* size);
 } KilnWorldApi;
 
-/* Additive extension of kiln.world v4. Check base.header.size before using it. A complete find within both the
- * hash-bucket and output bounds, or BUFFER_TOO_SMALL with no usable output. Tick thread between world steps. */
+/* Additive extension of kiln.world v4. Check base.header.size before using it. A complete find within the
+ * hash-bucket and occupied-entry bounds, or BUFFER_TOO_SMALL with no usable output. Tick thread between world steps. */
 typedef struct KilnWorldBoundedFindApi {
     KilnWorldApi base;
     KilnResult(KILN_CALL* find_bounded)(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t max_slots,

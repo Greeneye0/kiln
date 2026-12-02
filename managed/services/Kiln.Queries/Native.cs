@@ -143,10 +143,10 @@ internal static unsafe partial class QueriesNative
         public delegate* unmanaged[Cdecl]<uint> InProgram;  // kiln.world v4, offset 360
     }
 
-    public static bool InsideProgram()
+    public static bool? InsideProgram()
     {
         var world = Services.Get<PlacementWorld>("kiln.world", 4);
-        return world != null && world->InProgram != null && world->InProgram() != 0;
+        return world != null && world->InProgram != null ? world->InProgram() != 0 : null;
     }
 
     /// <summary>The owner-taking members when the service has them, else null.</summary>

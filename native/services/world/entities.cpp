@@ -40,6 +40,77 @@ bool has_by_call(uintptr_t world, uint32_t hash, uint32_t e) {
     return gf::world::getComponent::call(g_owner, &s, reinterpret_cast<void*>(world), hash, e).ok() && s.ptr;
 }
 
+template <class T>
+bool read_at(uintptr_t base, uint64_t offset, T& value) {
+    return base && offset <= UINTPTR_MAX - base &&
+           seh_copy(&value, reinterpret_cast<const void*>(base + offset), sizeof value);
+}
+
+KilnResult registered_component(uintptr_t storage, uint32_t hash, uint32_t max_slots) {
+    uintptr_t registry = 0;
+    if (!read_at(storage, 0, registry) || !registry || L.reg_components < 0) return KILN_ERR_NOT_FOUND;
+    const uintptr_t map = registry + L.reg_components;
+    uint64_t slots = 0;
+    uintptr_t bits = 0, keys = 0, values = 0;
+    if (!read_at(map, L.map.cap, slots)) return KILN_ERR_NOT_FOUND;
+    if (slots > max_slots) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!slots || (slots & (slots - 1)) || !read_at(map, L.map.bits, bits) ||
+        !read_at(map, L.map.keys, keys) || !read_at(map, L.map.values, values)) return KILN_ERR_NOT_FOUND;
+    uint64_t slot = hash & (slots - 1);
+    for (uint64_t probe = 0; probe < slots; ++probe) {
+        uint64_t occupied = 0;
+        uint32_t key = 0;
+        if (!read_at(bits, (slot >> 6) * sizeof occupied, occupied) || !((occupied >> (slot & 63)) & 1) ||
+            !read_at(keys, slot * sizeof key, key)) return KILN_ERR_NOT_FOUND;
+        if (key == hash) {
+            uint16_t type = 0;
+            return read_at(values, slot * sizeof type, type) ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
+        slot = (slot + 1) & (slots - 1);
+    }
+    return KILN_ERR_NOT_FOUND;
+}
+
+// Placement can call a scan complete only after reading every occupied row. Probe the component through the
+// guarded engine call so an archetype-layout mismatch or a fault cannot become a successful empty overlap.
+KilnResult find_complete(uintptr_t world, uint32_t hash, KilnEntity* out, uint32_t capacity,
+                         uint32_t* out_count, uint32_t max_slots) {
+    if (!L.map.ok() || L.world_storage < 0 || L.storage_entities < 0 || L.entity_id < 0) return KILN_ERR_UNAVAILABLE;
+    const uintptr_t storage = storage_of(world);
+    if (const auto rc = registered_component(storage, hash, max_slots); rc != KILN_OK) return rc;
+    const uintptr_t map = storage + L.storage_entities;
+    uint64_t slots = 0;
+    uint32_t expected = 0;
+    if (!read_at(map, L.map.cap, slots) || !read_at(map, L.map.count, expected)) return KILN_ERR_NOT_FOUND;
+    if (slots > max_slots || expected > capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!slots || (slots & (slots - 1)) || expected > slots) return KILN_ERR_NOT_FOUND;
+
+    uintptr_t bits = 0, keys = 0, values = 0;
+    if (!read_at(map, L.map.bits, bits) || !read_at(map, L.map.keys, keys) || !read_at(map, L.map.values, values))
+        return KILN_ERR_NOT_FOUND;
+    uint32_t visited = 0, found = 0;
+    for (uint64_t w = 0; w < (slots + 63) / 64; ++w) {
+        uint64_t word = 0;
+        if (!read_at(bits, w * sizeof word, word)) return KILN_ERR_NOT_FOUND;
+        while (word) {
+            const uint64_t slot = w * 64 + std::countr_zero(word);
+            word &= word - 1;
+            uint32_t entity = 0, named = 0;
+            uintptr_t record = 0;
+            if (slot >= slots || ++visited > expected ||
+                !read_at(keys, slot * sizeof entity, entity) || !entity ||
+                !read_at(values, slot * sizeof record, record) ||
+                !read_at(record, L.entity_id, named) || named != entity) return KILN_ERR_NOT_FOUND;
+            Slice value{};
+            if (!seh_get_component(world, hash, entity, &value)) return KILN_ERR_NOT_FOUND;
+            if (value.ptr) out[found++] = entity;
+        }
+    }
+    if (visited != expected) return KILN_ERR_NOT_FOUND;
+    if (out_count) *out_count = found;
+    return KILN_OK;
+}
+
 }  // namespace
 
 bool map_find_u16(uintptr_t map, uint32_t key, uint16_t* value) {
@@ -135,8 +206,10 @@ KilnResult transform(KilnEntity entity, KilnTransform* out) {
     if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;
     if (!g_world.load()) return KILN_ERR_UNAVAILABLE;
     uint32_t size = 0;
-    const auto* p = static_cast<const uint8_t*>(component(entity, kCurrentTransform, &size));
-    return transform_decode(p, size, out) ? KILN_OK : KILN_ERR_NOT_FOUND;  // transform_layout.h
+    const auto* p = component(entity, kCurrentTransform, &size);
+    uint8_t bytes[kTransformMinSize];
+    if (!p || size < sizeof bytes || !seh_copy(bytes, p, sizeof bytes)) return KILN_ERR_NOT_FOUND;
+    return transform_decode(bytes, sizeof bytes, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 KilnResult position(KilnEntity entity, KilnVec3* out) {
@@ -156,11 +229,11 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
     if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;
     const uintptr_t world = g_world.load(std::memory_order_acquire);
     if (!world) return KILN_ERR_UNAVAILABLE;
+    if (max_slots) return find_complete(world, hash, out, capacity, out_count, max_slots);
     uint16_t type = 0;
     if (!map_find_u16(registry_of(world) + L.reg_components, hash, &type)) return KILN_ERR_NOT_FOUND;
     const uintptr_t map = storage_of(world) + L.storage_entities;
     const uint64_t cap = rd<uint64_t>(map + L.map.cap);
-    if (max_slots && cap > max_slots) return KILN_ERR_BUFFER_TOO_SMALL;
     const uintptr_t bits = rd<uintptr_t>(map + L.map.bits);
     const uintptr_t keys = rd<uintptr_t>(map + L.map.keys);
     const uintptr_t values = rd<uintptr_t>(map + L.map.values);
@@ -190,7 +263,6 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
             }
             if (!has) continue;
             if (n < capacity) out[n] = e;
-            else if (max_slots) return KILN_ERR_BUFFER_TOO_SMALL;
             ++n;
         }
     }
@@ -200,7 +272,7 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
             KW_E("find: the archetype bitset disagreed with GetComponent for %u of %u entities; using GetComponent "
                  "per entity from now on",
                  disagree, checked);
-            return find(hash, out, capacity, out_count, max_slots);
+            return find(hash, out, capacity, out_count);
         }
         g_find_mode.store(1);
         KW_I("find: archetype bitset agrees with GetComponent (%u entities checked)", checked);

@@ -143,6 +143,34 @@ public sealed class BodyPlacementTests
     }
 
     [Fact]
+    public void A_body_that_disappears_during_sampling_cannot_still_be_excluded()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<PlacementMod>(new ModManifest("body-placement-test"));
+        kiln.Step(2);
+        var body = kiln.Entities.Create(Spot.Origin);
+        var bodyRef = kiln.As(mod, () => WorldConcurrent.Open(body));
+        Assert.True(bodyRef.IsOk);
+        var request = Spot with { Body = bodyRef.Value };
+        var removed = false;
+        kiln.Queries.Voxels = ray =>
+        {
+            if (!removed)
+            {
+                removed = true;
+                kiln.Entities.Destroy(body);
+            }
+            return Floor(ray);
+        };
+
+        var result = kiln.As(mod, () => Queries.CheckBodyPlacement(request));
+        Assert.True(removed);
+        Assert.Equal(BodyPlacementStatus.Unresolved, result.Status);
+        Assert.Equal("BodyIdentityUnavailable", result.Reason);
+        Assert.Null(result.Candidate);
+    }
+
+    [Fact]
     public void A_changed_destination_and_realm_are_checked_from_scratch()
     {
         using var kiln = Started();

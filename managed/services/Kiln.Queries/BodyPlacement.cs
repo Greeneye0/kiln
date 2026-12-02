@@ -145,7 +145,8 @@ public static unsafe partial class Queries
     private static BodyPlacementResult CheckBodyPlacementCore(BodyPlacementCandidate? previous, BodyPlacementRequest request, string api)
     {
         Services.RequireTickThread(api);
-        if (QueriesNative.InsideProgram())
+        var inProgram = QueriesNative.InsideProgram();
+        if (inProgram is true)
             throw new InvalidOperationException($"{api} requires a tick handler between world steps");
         ArgumentNullException.ThrowIfNull(request);
         CheckBodyNumbers(request);
@@ -156,23 +157,16 @@ public static unsafe partial class Queries
             ? BodyPlacementStatus.PendingBudget : BodyPlacementStatus.Unresolved, reason);
         var session = Lifecycle.ServerSession;
         var binding = Capabilities.CurrentBinding.Epoch;
+        var step = ServiceTick.Step;
         if (!Lifecycle.IsServerRunning) return Refused("WorldNotReady");
+        if (inProgram is null) return Refused("ProgramGuardUnavailable");
         if (previous is not null && (session != previous.Session || binding != previous.Binding))
             return Refused("WorldChanged");
 
-        Span<uint> excluded = stackalloc uint[MaxBodyPlacementExclusions + 1];
-        var exclusions = request.Exclusions.Span;
-        var count = 0;
-        if (!request.Body.IsNone)
-        {
-            if (!ValidPlacementEntity(request.Body)) return Refused("BodyIdentityUnavailable");
-            excluded[count++] = request.Body.Id.Value;
-        }
-        foreach (var entity in exclusions)
-        {
-            if (!ValidPlacementEntity(entity)) return Refused("ExclusionIdentityUnavailable");
-            excluded[count++] = entity.Id.Value;
-        }
+        Span<ConcurrentEntity> copiedExclusions = stackalloc ConcurrentEntity[MaxBodyPlacementExclusions];
+        var exclusions = copiedExclusions[..request.Exclusions.Length];
+        request.Exclusions.Span.CopyTo(exclusions);
+        if (IdentityRefusal(request.Body, exclusions) is { } initialRefusal) return Refused(initialRefusal);
 
         var feet = request.Origin;
         Span<WorldPosition> samples =
@@ -222,11 +216,20 @@ public static unsafe partial class Queries
             return Refused("RealmOrRayUnavailable");
         }
 
+        if (!Lifecycle.IsServerRunning || Lifecycle.ServerSession != session || Capabilities.CurrentBinding.Epoch != binding)
+            return Refused("WorldChanged");
+        if (ServiceTick.Step != step) return Refused("StepChanged");
+        if (IdentityRefusal(request.Body, exclusions) is { } finalRefusal) return Refused(finalRefusal);
+
         if ((request.RequiredCoverage & BodyPlacementCoverage.EntityOrigins) != 0)
         {
             if (request.Realm != 0) return Refused("EntityRealmUnavailable");
             try { QueriesCaps.Require(QueriesCaps.OverlapOrigins); }
             catch (KilnUnavailableException) { return Refused("OriginQueryUnavailable"); }
+            Span<uint> excluded = stackalloc uint[MaxBodyPlacementExclusions + 1];
+            var count = 0;
+            if (!request.Body.IsNone) excluded[count++] = request.Body.Id.Value;
+            foreach (var entity in exclusions) excluded[count++] = entity.Id.Value;
             var (known, occupied, reason) = BodyOriginOccupied(request, excluded[..count], api);
             if (!known) return Refused(reason);
             if (occupied) return Fail(BodyPlacementStatus.Blocked, "EntityOriginInBody");
@@ -236,6 +239,14 @@ public static unsafe partial class Queries
         if ((request.RequiredCoverage & coverage) != request.RequiredCoverage) return Refused("InsufficientCoverage");
         return new BodyPlacementResult(BodyPlacementStatus.Candidate, coverage, null,
             new BodyPlacementCandidate(request, coverage, session, binding));
+    }
+
+    private static string? IdentityRefusal(ConcurrentEntity body, ReadOnlySpan<ConcurrentEntity> exclusions)
+    {
+        if (!body.IsNone && !ValidPlacementEntity(body)) return "BodyIdentityUnavailable";
+        foreach (var entity in exclusions)
+            if (!ValidPlacementEntity(entity)) return "ExclusionIdentityUnavailable";
+        return null;
     }
 
     private static bool ValidPlacementEntity(ConcurrentEntity entity) =>

@@ -234,12 +234,11 @@ is available. Realm membership for entity origins is unavailable, so the overwor
 report an obstruction from any server-world entity at the same coordinates. Mortal recovery requires stronger clearance
 evidence.
 
-Call from a server tick handler between world steps. Each check uses at most ten rays from the existing shared ray
-budget and, when requested, one origin scan. Origin scans share a limit of one per step. Each scan bounds the hash
-table at 4,194,304 slots (a 512 KiB occupancy bitmap) and the transform list at 4,096 entries. Exceeding either returns
-`OriginScanLimit`. Budget
-refusals retain completed groups for diagnosis and produce no candidate. No background work or partial results are
-carried to another step.
+Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
+ten rays from the shared ray budget and one origin scan when requested. Origin scans share a limit of one per step.
+Each scan bounds both hash tables at 4,194,304 slots and the occupied world-entity list at 4,096 entries. Exceeding a
+bound returns `OriginScanLimit`. Budget refusals retain completed groups for diagnosis and produce no candidate.
+A later step starts a fresh check.
 
 `Queries.RevalidateBodyPlacement(candidate, currentRequest)` repeats the entire check against the current body,
 geometry, exclusions and realm. It rejects a candidate from a previous server world or service binding. Revalidate
