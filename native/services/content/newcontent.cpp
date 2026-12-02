@@ -118,6 +118,8 @@ struct NcSubs {
     gf::Subscription item_find;
     gf::Subscription loca_lookup;
     gf::Subscription loca_record;
+    gf::Subscription loca_lookup_after;  // dev.33: custom offer prompt texts
+    gf::Subscription loca_record_after;
     gf::Subscription ui_tex;
     gf::Subscription recipe_all;
     gf::Subscription item_shown;
@@ -700,6 +702,69 @@ uint32_t shown_tag(uint32_t tag, const void* pool, const TextView** own) {
         tag = next;
     }
     return tag;
+}
+
+// Unlike definitions, prompts may be replaced every time a mod adds or removes an offer. Reader-owned snapshots
+// release their maps; the engine may keep returned views, so the small, immutable backing arena has a lifetime cap.
+constexpr size_t kMaxOfferTexts = 128, kMaxRetainedOfferTexts = 4096;
+using OfferTextMap = std::unordered_map<uint32_t, const TextView*>;
+std::atomic<std::shared_ptr<const OfferTextMap>> g_offer_texts;
+std::unordered_map<uint32_t, std::unique_ptr<TextView>> g_retained_offer_texts; // under g_text_mu
+
+const TextView* offer_text_for(uint32_t tag) {
+    const auto active = g_offer_texts.load(std::memory_order_acquire);
+    if (!active) return nullptr;
+    const auto it = active->find(tag);
+    return it == active->end() ? nullptr : it->second;
+}
+
+uint32_t offer_text_id(std::string_view text) {
+    uint32_t hash = 2166136261u;
+    for (uint8_t c : std::string_view("emf.verb:")) hash = (hash ^ c) * 16777619u;
+    for (uint8_t c : text) hash = (hash ^ c) * 16777619u;
+    return hash;
+}
+
+KilnResult replace_offer_texts(KilnStr json) {
+    if (!json.ptr || !json.len || json.len > 64 * 1024) return KILN_ERR_INVALID_ARGUMENT;
+    const auto parsed = nlohmann::json::parse(json.ptr, json.ptr + json.len, nullptr, false);
+    if (!parsed.is_array() || parsed.size() > kMaxOfferTexts) return KILN_ERR_INVALID_ARGUMENT;
+    if (parsed.empty()) {
+        g_offer_texts.store({}, std::memory_order_release);
+        return KILN_OK;
+    }
+    std::map<uint32_t, std::string> pending;
+    for (const auto& row : parsed) {
+        if (!row.is_object() || !row.contains("id") || !row["id"].is_number_unsigned() ||
+            !row.contains("text") || !row["text"].is_string()) return KILN_ERR_INVALID_ARGUMENT;
+        const uint64_t raw_id = row["id"].get<uint64_t>();
+        if (raw_id == 0 || raw_id > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
+        const auto id = static_cast<uint32_t>(raw_id);
+        const auto& text = row["text"].get_ref<const std::string&>();
+        if (text.empty() || text.size() > 63 || text.find('\0') != std::string::npos ||
+            offer_text_id(text) != id || !pending.emplace(id, text).second) return KILN_ERR_INVALID_ARGUMENT;
+    }
+    std::lock_guard lock(g_text_mu);
+    size_t new_count = 0;
+    for (const auto& [tag, text] : pending) {
+        const auto it = g_retained_offer_texts.find(tag);
+        if (it == g_retained_offer_texts.end()) ++new_count;
+        else if (!same_view(*it->second, &text)) return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (new_count > kMaxRetainedOfferTexts - g_retained_offer_texts.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    auto next = std::make_shared<OfferTextMap>();
+    next->reserve(pending.size());
+    for (const auto& [tag, text] : pending) {
+        auto it = g_retained_offer_texts.find(tag);
+        if (it == g_retained_offer_texts.end()) {
+            auto view = std::make_unique<TextView>(make_view(tag, text));
+            if (!view->rec) return KILN_ERR_INTERNAL;
+            it = g_retained_offer_texts.emplace(tag, std::move(view)).first;
+        }
+        next->emplace(tag, it->second.get());
+    }
+    g_offer_texts.store(std::move(next), std::memory_order_release);
+    return KILN_OK;
 }
 
 // UI texture GUID aliases: new item GUID -> base item GUID (same scheme).
@@ -4664,6 +4729,19 @@ void on_locarec_before(gf::content::locaRecord::BeforeEvent& ev) {
     }
 }
 
+// dev.33: a custom offer prompt's text (replace_offer_texts) answers a tag the game's tables do not have (the game's
+// "not found", 0x1f), after the game's own lookup; the game's and Kiln's own texts come first.
+void on_locarec_after(gf::content::locaRecord::AfterEvent& ev) {
+    if (ev.cancelled() || ev.unwinding()) return;
+    auto* result = static_cast<LocaRecResult*>(ev.result());
+    if (result && result->error == 0x1f)
+        if (const auto* text = offer_text_for(ev.id); text && text->rec) {
+            result->error = 0;
+            result->zero = 0;
+            result->rec = text->rec;
+        }
+}
+
 struct LocaResult {  // the game's Result<StringView>
     uint8_t error;
     uint8_t pad[3];
@@ -4696,6 +4774,19 @@ void on_loca_before(gf::content::locaLookup::BeforeEvent& ev) {
             ev.id = id;  // a Kiln tag without a text in this language: the game answers the tag it stands in for
         }
     }
+}
+
+// dev.33: as on_locarec_after, for the text lookup
+void on_loca_after(gf::content::locaLookup::AfterEvent& ev) {
+    if (t_loca_bypass || ev.cancelled() || ev.unwinding()) return;
+    auto* result = static_cast<LocaResult*>(ev.result());
+    if (result && result->error == 0x1f)
+        if (const auto* text = offer_text_for(ev.id)) {
+            result->error = 0;
+            result->zero = 0;
+            result->text = text->p;
+            result->len = text->n;
+        }
 }
 
 // ============================================================================================= shown items =====
@@ -4907,6 +4998,13 @@ KilnResult missing_index_set(const char* text, size_t len) {
     }
 }
 
+KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot) {
+    if (!g_text_on) return KILN_ERR_UNAVAILABLE;
+    if (!on_main_thread()) return KILN_ERR_WRONG_THREAD;
+    try { return replace_offer_texts(snapshot); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+
 KilnResult nc_text(uint32_t id, std::string* out) {
     out->clear();
     if (!g_text_on) return KILN_ERR_UNAVAILABLE;
@@ -4923,6 +5021,11 @@ KilnResult nc_text(uint32_t id, std::string* out) {
     LocaResult r{};
     if (!call_lookup(pool, id, &r)) return KILN_ERR_INTERNAL;
     if (r.error == 3) return KILN_ERR_UNAVAILABLE;  // "Loading": the English table is not loaded yet
+    if (r.error == 0x1f)  // Unknown Tag Id: dynamic prompts only fill gaps in native content.
+        if (const auto* text = offer_text_for(id)) {
+            out->assign(text->p, static_cast<size_t>(text->n));
+            return KILN_OK;
+        }
     if (r.error) return KILN_ERR_NOT_FOUND;         // 0x1f "Unknown Tag Id", 0x12 id 0
     if (!r.len) return KILN_OK;
     if (!r.text || r.len > kMaxText) return KILN_ERR_INTERNAL;
@@ -6707,10 +6810,14 @@ void nc_boot() {
     if (N.loca) {
         s.loca_lookup = gf::content::locaLookup::before(g_owner, &on_loca_before, 0, 0, "content/LocaLookup");
         s.loca_record = gf::content::locaRecord::before(g_owner, &on_locarec_before, 0, 0, "content/LocaRecord");
-        N.loca = s.loca_lookup.ok() && s.loca_record.ok();
+        s.loca_lookup_after = gf::content::locaLookup::after(g_owner, &on_loca_after, 0, 0, "content/LocaLookup");
+        s.loca_record_after = gf::content::locaRecord::after(g_owner, &on_locarec_after, 0, 0, "content/LocaRecord");
+        N.loca = s.loca_lookup.ok() && s.loca_record.ok() && s.loca_lookup_after.ok() && s.loca_record_after.ok();
         if (!N.loca) {
             s.loca_lookup.reset();
             s.loca_record.reset();
+            s.loca_lookup_after.reset();
+            s.loca_record_after.reset();
         }
     }
     // text_language() / item_name() (since 0.2.0-dev.32.17): the pool's languages, its two slots and the per-slot search

@@ -765,6 +765,7 @@ std::string nc_info_json(const std::string& refs_json);  // v4 info(): languages
 KilnResult nc_text(uint32_t loca_id, std::string* out);  // the game client's main thread (else KILN_ERR_WRONG_THREAD)
 void nc_text_info(KilnContentTextInfo* out);            // any thread
 void nc_text_boot();                                    // kiln_plugin_main, after nc_boot: reports the row content.text
+KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot);
 KilnResult KILN_CALL nc_text_api(uint32_t loca_id, char* buffer, size_t cap, size_t* out_len);  // the table's text()
 KilnResult KILN_CALL nc_text_info_api(KilnContentTextInfo* out);                              // the table's text_info()
 // since 0.2.0-dev.32.17: the text pool's languages and item names from any thread (newcontent.cpp, "text languages")

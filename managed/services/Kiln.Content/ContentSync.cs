@@ -106,7 +106,7 @@ public static unsafe class ContentSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     internal const byte CodecDeflate = 1;
-    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3;
+    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4;
     // Compressed bytes per message at most. The server cuts parts to fit one kiln.net frame (its max frame minus the
     // headers), so the state never depends on Kiln.Network's fragmentation; up to PartBytes a client accepts any size.
     internal const int PartBytes = 96 * 1024;
@@ -404,13 +404,16 @@ public static unsafe class ContentSync
                     .Register<PartMsg>(MsgPart, static (m, w) => m.Encode(w), static (ref NetReader r) => PartMsg.Decode(ref r), OnPart, NetDirection.ToClient)
                     .Register<AckMsg>(MsgAck, static (m, w) => m.Encode(w), static (ref NetReader r) => AckMsg.Decode(ref r), OnAck, NetDirection.ToServer)
                     .Register<ResendMsg>(MsgResend, static (m, w) => m.Encode(w), static (ref NetReader r) => ResendMsg.Decode(ref r), OnResend, NetDirection.ToServer)
-                    .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer);
+                    .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
+                    .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
+                        static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender), NetDirection.ToClient);
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
                 Network.SetHandshakeProperty(HeldAnswerProperty, static () => "1");
                 Network.SetHandshakeProperty(ResendProperty, static () => "1");
                 Network.SetHandshakeProperty(MissingItemsProperty, static () => "1");
                 Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
+                Network.SetHandshakeProperty(OfferTextSync.Property, static () => "1");
                 EnsureContentAdmission();
             }
             finally
@@ -452,6 +455,8 @@ public static unsafe class ContentSync
     private static void Tick(in TickInfo tick)
     {
         if (_leavePending) Leave("left the server");
+        var settings = SyncSettings.Current;
+        OfferTextSync.Tick(_channel, tick.Step, ServerRole, Kiln.Client.IsClient, settings.SendContent, settings.AcceptContent);
         if (_dirty || tick.Step % 25 == 0) ClientTick();
         MissingTick();
         // live-balance 4d: a balance change goes out at the next step instead of the 10-second periodic export
@@ -895,6 +900,7 @@ public static unsafe class ContentSync
         json = WithoutMachineLocal(json, MachineLocal(), out _);
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
+        json = OfferTextSync.WithDefinitions(json);
         json = WithPrograms(json, out var programCount);
         json = WithItemIndex(json);  // last: the one part a client can go without, left out when it alone passes maxContentKiB
         var filtered = WithoutBalance(json, out var balanceFields);
@@ -1746,6 +1752,8 @@ public static unsafe class ContentSync
             Log(LogLevel.Info, $"content state {stateId:x8}: {programs} program(s) from the server served here" +
                                (localPrograms > 0 ? $" ({localPrograms} this game has itself)" : ""));
         server.Remove("@programs");
+        if (Network.Server is { } peer && OfferTextSync.ReadDefinitions(server) is { } offerTexts)
+            OfferTextSync.Receive(offerTexts, peer);
         var (defined, localDefs, defErrors) = DefineFromServer(server);
         if (defined > 0 || localDefs > 0)
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +

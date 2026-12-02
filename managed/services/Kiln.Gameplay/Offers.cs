@@ -80,10 +80,11 @@ public static class Offers
     internal sealed class Spec
     {
         public uint Verb, Sequence;
+        public string? Text;
         public byte Range;
         public bool LowPriority, BuildMode;
 
-        public bool SameAs(Spec o) => Verb == o.Verb && Sequence == o.Sequence && Range == o.Range &&
+        public bool SameAs(Spec o) => Text == o.Text && Verb == o.Verb && Sequence == o.Sequence && Range == o.Range &&
                                       LowPriority == o.LowPriority && BuildMode == o.BuildMode;
     }
 
@@ -111,6 +112,7 @@ public static class Offers
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static IDisposable? _tick;
     private static int _steps;
+    private static bool _textsDirty;
     private static IOfferWorld? _world;
 
     internal static IOfferWorld World { get => _world ??= new NativeOfferWorld(); set => _world = value; }
@@ -213,13 +215,11 @@ public static class Offers
 
     internal static Spec SpecOf(string? text, uint verb, OfferOptions? o)
     {
-        if (text != null)
-        {
-            var n = Encoding.UTF8.GetByteCount(text);
-            if (n is 0 or > 63) throw new ArgumentException("text must be 1 to 63 bytes", nameof(text));
-        }
+        if (text != null && !OfferTextSync.ValidText(text))
+            throw new ArgumentException("text must be 1 to 63 UTF-8 bytes with no NUL", nameof(text));
         return new Spec
         {
+            Text = text,
             Verb = text != null ? CustomVerbId(text) : verb != 0 ? verb : OfferVerbs.Use,
             Sequence = o?.Sequence is { } s and not 0 ? s : OfferSequences.Touch,
             Range = o?.RangeMeters is { } r and not 0 ? r : DefaultRange,
@@ -261,6 +261,13 @@ public static class Offers
         if (!w.Exists(entity)) return "the entity does not exist";
         if (w.IsPlayer(entity)) return "never a player";
         if (w.Has(entity, InteractionOfferRuntime)) return "it has its own offer from the game (a chest, a bench, a bed...)";
+        if (spec.Text is { } text)
+        {
+            var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost).Select(e => e.Spec.Verb).ToHashSet();
+            if (!active.Contains(spec.Verb) && active.Count >= OfferTextSync.MaxActive)
+                return "the world's active custom offer-text limit has been reached";
+            if (OfferTextSync.Register(spec.Verb, text) is { } refusal) return refusal;
+        }
 
         var entry = new Entry { Entity = entity, Reference = w.Reference(entity), Owner = owner, Spec = spec, Handler = handler };
         var rc = w.Change(owner?.Owner ?? 0, entity, InteractionOfferRuntime, RuntimeBytes(spec), true);
@@ -286,6 +293,7 @@ public static class Offers
     {
         if (!Entries.TryGetValue(entity, out var e) || !ReferenceEquals(e.Owner, owner) || e.Removing || e.Lost) return false;
         e.Removing = true;
+        _textsDirty |= e.Spec.Text != null;
         if (e.Pending.Count == 0)
         {
             e.RemovesSent = true;
@@ -321,6 +329,7 @@ public static class Offers
         if (Entries.Count == 0)
         {
             _steps = 0;
+            PublishTexts();
             return;  // nothing to do (and nothing allocated) without offers
         }
         var w = World;
@@ -350,6 +359,7 @@ public static class Offers
                     }
                 }
                 if (e.Pending.Count > 0) continue;
+                _textsDirty |= e.Spec.Text != null;
                 if (!exists) Entries.Remove(e.Entity);
                 else if (e.Lost || e.Removing)
                 {
@@ -363,16 +373,28 @@ public static class Offers
                 }
             }
         }
-        if (++_steps < UpkeepSteps) return;
-        _steps = 0;
-        foreach (var e in Entries.Values.ToList())
+        if (++_steps >= UpkeepSteps)
         {
-            if (e.Pending.Count > 0 || e.Removing || e.Lost) continue;
-            var here = w.Exists(e.Entity);
-            if (here && StillOurs(e)) continue;
-            Entries.Remove(e.Entity);
-            Log(e, here ? "dropped: its offer is not Kiln's now" : "dropped: the entity is gone");
+            _steps = 0;
+            foreach (var e in Entries.Values.ToList())
+            {
+                if (e.Pending.Count > 0 || e.Removing || e.Lost) continue;
+                var here = w.Exists(e.Entity);
+                if (here && StillOurs(e)) continue;
+                Entries.Remove(e.Entity);
+                _textsDirty |= e.Spec.Text != null;
+                Log(e, here ? "dropped: its offer is not Kiln's now" : "dropped: the entity is gone");
+            }
         }
+        PublishTexts();
+    }
+
+    private static void PublishTexts()
+    {
+        if (!_textsDirty) return;
+        _textsDirty = false;
+        OfferTextSync.Publish(Entries.Values.Where(e => e.Spec.Text != null && e.Pending.Count == 0 && !e.Removing && !e.Lost)
+            .Select(e => new OfferTextSync.Text(e.Spec.Verb, e.Spec.Text!)).Distinct());
     }
 
     private static void Log(Entry e, string what)
@@ -417,6 +439,8 @@ public static class Offers
         _tick = null;
         _steps = 0;
         _world = null;
+        _textsDirty = false;
+        OfferTextSync.Publish([]);
     }
 }
 

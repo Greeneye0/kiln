@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Kiln;
+
+/// <summary>The current custom offer verbs, served with content definitions and refreshed on the same channel.</summary>
+internal static unsafe class OfferTextSync
+{
+    internal const string Property = "kiln.content.offer_texts";
+    internal const int MaxActive = 128;
+    private const int MaxRetained = 4096;
+    private const string DefinitionKey = "offerTexts";
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly Dictionary<uint, string> Known = new(); // server process; a hash cannot change its meaning
+    private static readonly Dictionary<uint, (NetPeer Peer, Snapshot Value)> Sent = new();
+    private static readonly object InboxLock = new();
+    private static Snapshot _server = new(0, 0, []);
+    private static Snapshot? _sentSnapshot, _installed;
+    private static bool _send = true;
+    private static (NetPeer Peer, Snapshot Value)? _received;
+    private static NetPeer? _installedPeer;
+
+    internal readonly record struct Text(uint Id, string Value);
+
+    internal sealed record Snapshot(ulong Epoch, ulong Revision, IReadOnlyList<Text> Texts)
+    {
+        internal bool IsNewerThan(Snapshot? other) => other is null || Epoch > other.Epoch ||
+            (Epoch == other.Epoch && Revision > other.Revision);
+
+        internal void Encode(NetWriter writer)
+        {
+            writer.UInt64(Epoch).UInt64(Revision).VarUInt((ulong)Texts.Count);
+            foreach (var text in Texts) writer.UInt32(text.Id).String(text.Value);
+        }
+
+        internal static Snapshot Decode(ref NetReader reader)
+        {
+            var epoch = reader.UInt64();
+            var revision = reader.UInt64();
+            var count = reader.VarUInt();
+            if (epoch == 0 || count > MaxActive) throw new NetFormatException("invalid offer-text snapshot header");
+            var texts = new Text[(int)count];
+            for (var i = 0; i < texts.Length; i++) texts[i] = new Text(reader.UInt32(), reader.String(63));
+            if (!Valid(texts)) throw new NetFormatException("invalid offer-text snapshot entries");
+            return new Snapshot(epoch, revision, texts);
+        }
+
+        internal JsonArray Entries() => new(Texts.Select(t => (JsonNode)new JsonObject
+        {
+            ["id"] = t.Id, ["text"] = t.Value,
+        }).ToArray());
+    }
+
+    internal static uint TagId(string text)
+    {
+        var h = 2166136261u;
+        foreach (var b in "emf.verb:"u8) h = (h ^ b) * 16777619u;
+        foreach (var b in Utf8.GetBytes(text)) h = (h ^ b) * 16777619u;
+        return h;
+    }
+
+    internal static bool ValidText(string text)
+    {
+        try { return !text.Contains('\0') && Utf8.GetByteCount(text) is >= 1 and <= 63; }
+        catch (EncoderFallbackException) { return false; }
+    }
+
+    private static bool Valid(IReadOnlyList<Text> texts)
+    {
+        var ids = new HashSet<uint>();
+        return texts.Count <= MaxActive && texts.All(t => ValidText(t.Value) && t.Id != 0 && TagId(t.Value) == t.Id && ids.Add(t.Id));
+    }
+
+    internal static string? Register(uint id, string text)
+    {
+        if (id == 0 || !ValidText(text) || TagId(text) != id) return "custom prompt must be 1 to 63 UTF-8 bytes and have a nonzero tag";
+        if (Known.TryGetValue(id, out var existing)) return existing == text ? null : "this prompt tag already names different text";
+        if (Known.Count >= MaxRetained) return "the server's lifetime limit for custom offer texts has been reached";
+        Known.Add(id, text);
+        return null;
+    }
+
+    private static ulong Epoch => (ulong)Math.Max(0, Lifecycle.ServerSession);
+
+    private static void ObserveEpoch()
+    {
+        var epoch = Epoch;
+        if (_server.Epoch == epoch) return;
+        _server = new Snapshot(epoch, 0, []);
+        Sent.Clear();
+    }
+
+    internal static void Publish(IEnumerable<Text> active)
+    {
+        ObserveEpoch();
+        var texts = active.OrderBy(t => t.Id).ToArray();
+        if (!_server.Texts.SequenceEqual(texts)) _server = new Snapshot(_server.Epoch, _server.Revision + 1, texts);
+    }
+
+    // Older clients already skip definition-array entries that have no `definition` object.
+    internal static string WithDefinitions(string json)
+    {
+        if (_server.Epoch == 0 || _server.Revision == 0 || JsonNode.Parse(json) is not JsonObject doc) return json;
+        if (doc["@definitions"] is not JsonArray definitions) doc["@definitions"] = definitions = new JsonArray();
+        definitions.Add(new JsonObject
+        {
+            [DefinitionKey] = new JsonObject
+            {
+                ["epoch"] = _server.Epoch, ["revision"] = _server.Revision, ["texts"] = _server.Entries(),
+            },
+        });
+        return doc.ToJsonString();
+    }
+
+    internal static Snapshot? ReadDefinitions(JsonObject doc)
+    {
+        if (doc["@definitions"] is not JsonArray definitions) return null;
+        var section = definitions.OfType<JsonObject>().FirstOrDefault(def => def.ContainsKey(DefinitionKey))?[DefinitionKey];
+        if (section is not JsonObject snapshot || snapshot["epoch"] is not JsonValue epochField ||
+            !epochField.TryGetValue<ulong>(out var epoch) || epoch == 0 || snapshot["revision"] is not JsonValue revisionField ||
+            !revisionField.TryGetValue<ulong>(out var revision) || snapshot["texts"] is not JsonArray list || list.Count > MaxActive) return null;
+        var texts = new List<Text>(list.Count);
+        foreach (var row in list)
+        {
+            if (row is not JsonObject entry || entry["id"] is not JsonValue idField || !idField.TryGetValue<uint>(out var id) ||
+                entry["text"] is not JsonValue textField || !textField.TryGetValue<string>(out var text) || text is null) return null;
+            texts.Add(new Text(id, text));
+        }
+        return Valid(texts) ? new Snapshot(epoch, revision, texts) : null;
+    }
+
+    internal static void Receive(Snapshot snapshot, NetPeer sender)
+    {
+        if (!ReferenceEquals(sender, Network.Server) || sender.State != NetPeerState.Ready || sender.Properties.GetValueOrDefault(Property) != "1") return;
+        lock (InboxLock)
+        {
+            if (_received is { } received && ReferenceEquals(received.Peer, sender) && !snapshot.IsNewerThan(received.Value)) return;
+            _received = (sender, snapshot);
+        }
+    }
+
+    internal static void Tick(NetChannel? channel, ulong step, bool server, bool hasClient, bool send, bool accept)
+    {
+        if (server)
+        {
+            ObserveEpoch();
+            if (_send != send)
+            {
+                _send = send;
+                if (_server.Revision != 0) _server = _server with { Revision = _server.Revision + 1 };
+            }
+            if (hasClient && _installed != _server && Install(_server))
+            {
+                _installed = _server;
+                _installedPeer = null;
+            }
+            if (channel is null || _server.Epoch == 0 || (_server.Revision == 0 && Sent.Count == 0) ||
+                (ReferenceEquals(_sentSnapshot, _server) && step % 25 != 0)) return;
+            _sentSnapshot = _server;
+            var peers = Network.Peers;
+            var value = send ? _server : new Snapshot(_server.Epoch, _server.Revision, []);
+            foreach (var peer in peers)
+            {
+                if (peer.State != NetPeerState.Ready || !peer.HasChannel(ContentSync.ChannelName) ||
+                    peer.Properties.GetValueOrDefault(Property) != "1") continue;
+                if (Sent.TryGetValue(peer.Id, out var sent) && ReferenceEquals(sent.Peer, peer) && !value.IsNewerThan(sent.Value)) continue;
+                if (channel.SendTo(peer, value)) Sent[peer.Id] = (peer, value);
+            }
+            foreach (var id in Sent.Keys.Where(id => !peers.Any(p => p.Id == id)).ToArray()) Sent.Remove(id);
+            return;
+        }
+        if (!hasClient) return;
+        (NetPeer Peer, Snapshot Value)? remote;
+        lock (InboxLock) remote = _received;
+        if (accept && remote is { } wanted && ReferenceEquals(Network.Server, wanted.Peer) && wanted.Peer.State == NetPeerState.Ready)
+        {
+            if (ReferenceEquals(_installedPeer, wanted.Peer) && _installed == wanted.Value) return;
+            if (!Install(wanted.Value)) return;
+            _installedPeer = wanted.Peer;
+            _installed = wanted.Value;
+        }
+        else if (_installed is not null && Install(null))
+        {
+            _installed = null;
+            _installedPeer = null;
+        }
+    }
+
+    private static bool Install(Snapshot? snapshot)
+    {
+        var table = Content.T;
+        if (table == null || table->Header.Size < (uint)Marshal.SizeOf<ContentNative.Table>() || table->ReplaceOfferTexts == null) return false;
+        using var payload = new ContentNative.Utf8(snapshot?.Entries().ToJsonString() ?? "[]");
+        return table->ReplaceOfferTexts(payload.Str) == ContentNative.Ok;
+    }
+}
