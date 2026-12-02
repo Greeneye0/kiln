@@ -26,9 +26,9 @@ public sealed class RideSeatTests
         }
     }
 
-    private sealed class Binding(uint rider = 16, ulong owner = 5, uint body = 8000, ulong world = 2) : IRideBinding
+    private sealed class Binding(uint rider = 16, ulong owner = 5, uint body = 8000, ulong world = 2, uint generation = 12) : IRideBinding
     {
-        public RideCandidate Candidate { get; } = new(world, new(body), 12, new(rider), owner, "fixture");
+        public RideCandidate Candidate { get; } = new(world, new(body), generation, new(rider), owner, "fixture");
         public RideReason Reason { get; set; }
         public RideAuthority Authority { get; set; } = RideAuthority.Ready;
         public bool LoanLease { get; set; } = true;
@@ -212,7 +212,7 @@ public sealed class RideSeatTests
     public void OperatorUsesTheRegisteredAdminPermission()
     {
         var seats = new RideSeatCoordinator();
-        var r = seats.Board(new Binding());
+        var r = seats.Board(new Binding(generation: 0));
         using var command = RideSeats.RegisterOperatorCommand(seats);
         var guest = CommandSource.Remote("read-only", admin: false);
         Assert.True(Commands.Execute(guest, $"rides end {r.Id}").Denied);

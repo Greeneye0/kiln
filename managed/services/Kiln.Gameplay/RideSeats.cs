@@ -18,8 +18,7 @@ public static class RideSeats
     public static RideSnapshot Board(RideSeat seat, EntityId player)
     {
         var owner = Caller();
-        var key = seat.Body.Key;
-        if (seat.Body.Id.IsNone || key.Generation == 0 || seat.Body.World == 0 || player.IsNone ||
+        if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
             !seat.InheritScale || !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         if (PlayerStates.InputSessionOf(player) is not { } input ||
@@ -121,7 +120,7 @@ public static class RideSeats
         if (parts.Length != 4 ||
             !ulong.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var world) || world == 0 ||
             !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var body) || body == 0 ||
-            !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var generation) || generation == 0 ||
+            !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var generation) ||
             !ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var sequence) || sequence == 0)
             return false;
         id = new(world, new EntityId(body), generation, sequence);
