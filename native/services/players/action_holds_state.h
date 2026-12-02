@@ -19,13 +19,13 @@ struct PlayerKey {
 // Native entry points and programs share a mutex around this store. The hot path has an independent empty check.
 class Holds {
 public:
-    uint64_t acquire(uint64_t owner, PlayerKey player, uint32_t actions, uint32_t available) {
+    uint64_t acquire(uint64_t owner, PlayerKey player, uint32_t actions, uint32_t available, bool remote = false) {
         if (!owner || !player.world || !player.entity || !player.connection || !actions || (actions & ~available))
             return 0;
         for (auto& slot : slots_) {
             if (slot.id) continue;
             if (!next_) return 0;
-            slot = {next_++, owner, player, actions};
+            slot = {next_++, owner, player, actions, remote};
             ++count_;
             return slot.id;
         }
@@ -56,6 +56,15 @@ public:
     }
 
     void remove(PlayerKey player) { remove_if([&](PlayerKey key) { return player == key; }); }
+    void remove_remote(uint32_t entity, uint64_t connection) {
+        for (auto& slot : slots_)
+            if (slot.id && slot.remote && slot.player.entity == entity && slot.player.connection == connection)
+                erase(slot);
+    }
+    void clear_remote() {
+        for (auto& slot : slots_)
+            if (slot.id && slot.remote) erase(slot);
+    }
     void retire(uint64_t owner) {
         for (auto& slot : slots_)
             if (slot.id && slot.owner == owner) erase(slot);
@@ -71,6 +80,7 @@ private:
         uint64_t id = 0, owner = 0;
         PlayerKey player;
         uint32_t actions = 0;
+        bool remote = false;
     };
     void erase(Slot& slot) {
         slot = {};

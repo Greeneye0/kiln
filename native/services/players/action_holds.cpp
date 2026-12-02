@@ -9,6 +9,7 @@
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/owners_internal.h"
 #include "action_holds.h"
+#include "action_holds_link.h"
 #include "action_holds_state.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_client.h"
@@ -40,6 +41,9 @@ MidHook2 g_frame, g_movement, g_glider;
 std::mutex g_mutex;
 Holds g_holds;
 std::atomic<bool> g_active{false}; // any hold or key waiting for a physical release
+std::atomic<bool> g_server_active{false};
+std::atomic<KilnPlayerHoldsPeer> g_peer_mask{nullptr};
+std::atomic<KilnOwner> g_bridge{0};
 Projection g_projection;
 uint64_t g_client_link = 0;
 bool g_projecting = false;
@@ -76,6 +80,7 @@ template <class F> bool resolve(const char* name, F& fn) {
 }
 
 void refresh_active() {
+    g_server_active.store(g_holds.active(), std::memory_order_release);
     g_active.store(g_holds.active() || g_projecting || g_rearming, std::memory_order_release);
 }
 
@@ -227,6 +232,15 @@ void KILN_CALL on_player(const KilnPlayerEvent* event, void*) {
 
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lock(g_mutex);
+    if (owner == g_bridge.load(std::memory_order_relaxed)) {
+        g_peer_mask.store(nullptr, std::memory_order_release);
+        g_bridge.store(0, std::memory_order_release);
+        g_projection.clear();
+        g_projecting = false;
+        g_client_link = 0;
+        g_holds.clear_remote();
+        clear_keys(KILN_WORLD_PREDICTION);
+    }
     g_holds.retire(owner);
     refresh_active();
 }
@@ -244,32 +258,52 @@ bool lab_bot(const KilnPlayer& player) {
     return false;
 }
 
+bool server_key(KilnEntity entity, uint64_t requested_stamp, PlayerKey& key, KilnPlayer& player) {
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (g_api->session(&session) != KILN_OK || !session.worlds[KILN_WORLD_SERVER] || !current_player(entity, player) ||
+        stamp(player) != requested_stamp)
+        return false;
+    key = {session.sessions[KILN_WORLD_SERVER], entity, requested_stamp};
+    return key.world != 0;
+}
+
+bool player_machine(const KilnPlayer& player, uint32_t& machine) {
+    KilnPlayerSlotRaw slot{};
+    slot.size = sizeof slot;
+    if (!g_players->raw_slot || g_players->raw_slot(player.slot, &slot) != KILN_OK ||
+        slot.state != 3 || slot.entity != player.entity || slot.handle != player.handle)
+        return false;
+    machine = slot.peer;
+    return true;
+}
+
+uint32_t projected_peer_mask(const KilnPlayer& player) {
+    const auto peer_mask = g_peer_mask.load(std::memory_order_acquire);
+    uint32_t machine = 0;
+    return peer_mask && player_machine(player, machine) ? peer_mask(player.entity, machine, stamp(player)) : 0;
+}
+
 KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint32_t actions,
-                               PlayerKey& key, uint32_t& available, const char*& reason) {
+                               PlayerKey& key, uint32_t& available, const char*& reason, bool& remote) {
     if (!g_api->on_world_thread(KILN_WORLD_SERVER) || (g_world && g_world->in_program && g_world->in_program()))
         return KILN_ERR_WRONG_THREAD;
     if (!g_installed) { reason = g_setup_reason; return KILN_OK; }
 
-    KilnSessionInfo session{};
-    session.size = sizeof session;
     KilnPlayer player{};
-    if (g_api->session(&session) != KILN_OK || !session.worlds[KILN_WORLD_SERVER] || !current_player(entity, player) ||
-        stamp(player) != requested_stamp)
-        return KILN_ERR_NOT_FOUND;
-    key = {session.sessions[KILN_WORLD_SERVER], entity, requested_stamp};
+    if (!server_key(entity, requested_stamp, key, player)) return KILN_ERR_NOT_FOUND;
 
     KilnClientState client{};
     client.size = sizeof client;
     const bool local_host = g_client && g_client->state(&client) == KILN_OK &&
         client.session == KILN_SESSION_HOST && client.local_player == entity;
-    if (!local_host && !lab_bot(player)) {
-        reason = "the player's connection has no ready action hold projection";
-        return KILN_OK;
-    }
-    available = g_installed & actions;
+    remote = !local_host && !lab_bot(player);
+    const auto peer = remote ? projected_peer_mask(player) : g_installed;
+    available = g_installed & peer & actions;
     if (actions & Build) reason = "building hold requires qualified placement, removal, and undo gates";
     else if (actions & Dodge) reason = "dodge hold has no qualified pre-cost gate";
     else if (actions & ~g_installed) reason = "a required game action gate is unavailable on this build";
+    else if (actions & ~peer) reason = "the player's connection lacks a ready projection for the requested actions";
     return KILN_OK;
 }
 
@@ -280,7 +314,8 @@ KilnResult KILN_CALL status(KilnEntity entity, uint64_t player_stamp, uint32_t a
     result.size = sizeof result;
     PlayerKey key{};
     const char* reason = "";
-    const auto rc = player_availability(entity, player_stamp, actions, key, result.available, reason);
+    bool remote = false;
+    const auto rc = player_availability(entity, player_stamp, actions, key, result.available, reason, remote);
     if (rc != KILN_OK) return rc;
     std::lock_guard lock(g_mutex);
     result.held = g_holds.mask(key);
@@ -296,13 +331,15 @@ KilnResult KILN_CALL acquire(KilnOwner owner, KilnEntity entity, uint64_t player
     PlayerKey key{};
     uint32_t available = 0;
     const char* reason = "";
-    const auto rc = player_availability(entity, player_stamp, actions, key, available, reason);
+    bool remote = false;
+    const auto rc = player_availability(entity, player_stamp, actions, key, available, reason, remote);
     if (rc != KILN_OK) return rc;
     if (available != actions) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mutex);
     uint32_t grants = 0;
     if (g_owners->grants(owner, &grants) != KILN_OK) return KILN_ERR_REVOKED;
-    *out = g_holds.acquire(owner, key, actions, available);
+    if (remote && !g_bridge.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    *out = g_holds.acquire(owner, key, actions, available, remote);
     refresh_active();
     return *out ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
@@ -316,6 +353,78 @@ KilnResult KILN_CALL release(KilnOwner owner, KilnHandle hold) {
 
 const KilnPlayerActionHoldsApi kTable{
     {sizeof(KilnPlayerActionHoldsApi), KILN_PLAYER_ACTION_HOLDS_VERSION}, &status, &acquire, &release
+};
+
+uint32_t KILN_CALL installed() { return g_installed; }
+
+bool linked(KilnOwner owner) { return owner && g_bridge.load(std::memory_order_acquire) == owner; }
+
+KilnResult KILN_CALL attach(KilnOwner owner, KilnPlayerHoldsPeer peer) {
+    if (!owner || !peer) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_installed) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_mutex);
+    uint32_t grants = 0;
+    if (g_owners->grants(owner, &grants) != KILN_OK) return KILN_ERR_REVOKED;
+    if (g_bridge.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    g_bridge.store(owner, std::memory_order_release);
+    g_peer_mask.store(peer, std::memory_order_release);
+    return KILN_OK;
+}
+
+uint32_t KILN_CALL server_active(KilnOwner owner) {
+    return linked(owner) && g_server_active.load(std::memory_order_acquire);
+}
+
+uint32_t KILN_CALL server_mask(KilnOwner owner, KilnEntity entity, uint64_t requested_stamp, uint32_t machine) {
+    if (!linked(owner) || !g_api->on_world_thread(KILN_WORLD_SERVER)) return 0;
+    PlayerKey key{};
+    KilnPlayer player{};
+    uint32_t current_machine = 0;
+    if (!server_key(entity, requested_stamp, key, player) || !player_machine(player, current_machine) ||
+        current_machine != machine)
+        return 0;
+    std::lock_guard lock(g_mutex);
+    return g_holds.mask(key);
+}
+
+void KILN_CALL server_peer_ended(KilnOwner owner, KilnEntity entity, uint64_t disconnected) {
+    if (!linked(owner) || !entity || !disconnected) return;
+    std::lock_guard lock(g_mutex);
+    g_holds.remove_remote(entity, disconnected);
+    refresh_active();
+}
+
+KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity, uint32_t actions) {
+    if (!linked(owner)) return KILN_ERR_REVOKED;
+    if (!link || !revision || !entity || (actions & ~g_installed)) return KILN_ERR_INVALID_ARGUMENT;
+    KilnClientState client{};
+    client.size = sizeof client;
+    if (!g_client || g_client->state(&client) != KILN_OK || !client.local_player || client.session != KILN_SESSION_REMOTE)
+        return KILN_ERR_UNAVAILABLE;
+    if (client.local_player != entity) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_mutex);
+    if (!g_projection.update(client.client_session, entity, link, revision, actions, g_installed))
+        return KILN_ERR_NOT_FOUND;
+    g_client_link = link;
+    g_projecting = actions != 0;
+    refresh_active();
+    return KILN_OK;
+}
+
+void KILN_CALL client_clear(KilnOwner owner, uint64_t link) {
+    if (!linked(owner)) return;
+    std::lock_guard lock(g_mutex);
+    if (g_client_link != link) return;
+    g_projection.clear();
+    g_projecting = false;
+    g_client_link = 0;
+    clear_keys(KILN_WORLD_PREDICTION);
+    refresh_active();
+}
+
+const KilnPlayerHoldsLink kLink{
+    {sizeof(KilnPlayerHoldsLink), 1}, &installed, &attach, &server_active, &server_mask, &server_peer_ended,
+    &client_replace, &client_clear
 };
 
 bool hook(MidHook2& h, const char* name, void (*fn)(KilnRegisters&)) {
@@ -369,10 +478,11 @@ void ready(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
     g_players = service<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION,
-                                       offsetof(KilnPlayersApi, subscribe) + sizeof(void*));
+                                       offsetof(KilnPlayersApi, raw_slot) + sizeof(void*));
     g_world = service<KilnWorldApi>(KILN_WORLD_SERVICE, 4, offsetof(KilnWorldApi, in_program) + sizeof(void*));
     g_client = service<KilnClientApi>(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION, offsetof(KilnClientApi, state) + sizeof(void*));
     install();
     api->register_service(owner, str(KILN_PLAYER_ACTION_HOLDS_SERVICE), &kTable);
+    api->register_service(owner, str(KILN_PLAYER_HOLDS_LINK), &kLink);
 }
 }

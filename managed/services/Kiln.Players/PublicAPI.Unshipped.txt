@@ -85,3 +85,8 @@ Kiln.PlayerActions.Dodge = 4 -> Kiln.PlayerActions
 Kiln.PlayerActions.Glider = 2 -> Kiln.PlayerActions
 Kiln.PlayerActions.Movement = 1 -> Kiln.PlayerActions
 Kiln.PlayerActions.None = 0 -> Kiln.PlayerActions
+override Kiln.PlayerActionHoldAvailability.GetHashCode() -> int
+static Kiln.PlayerActionHoldAvailability.operator !=(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
+static Kiln.PlayerActionHoldAvailability.operator ==(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
+~override Kiln.PlayerActionHoldAvailability.Equals(object obj) -> bool
+~override Kiln.PlayerActionHoldAvailability.ToString() -> string

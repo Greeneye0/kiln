@@ -913,6 +913,7 @@ internal static class NetEngine
         NetChannelReady.RaisePending(server: true);
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
+        PlayerHoldProjection.PumpServer();
         if (AfterServerDispatch is { } after)
         {
             try { after(); }
@@ -1043,7 +1044,11 @@ internal static class NetEngine
     // ------------------------------------------------------------------------------------------------------------
     // Client role
 
-    private static void ClientTick(in TickInfo tick) => ClientTimers();
+    private static void ClientTick(in TickInfo tick)
+    {
+        ClientTimers();
+        PlayerHoldProjection.PumpClient();
+    }
 
     /// <summary>The game's UI frame on a client (kiln.ui.tick, the game's main thread, as the client world's step and the
     /// frame delivery): the handshake timers while the link is still connecting. A client world does not step while it
@@ -1558,5 +1563,6 @@ internal static class NetworkStartup
         ConfigSync.Start();  // docs/kiln/sync.md
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
         GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well
+        PlayerHoldProjection.Start();
     }
 }

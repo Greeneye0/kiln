@@ -213,6 +213,34 @@ The hook is `players/JumpTypeChosen`, in `sigdb/symbols/{server,client}.d/player
 The signature and register contract are checked statically on both pinned builds, and the native/managed listener paths
 are host-tested. Live hook execution and joined-client/hosted prediction behavior have not yet been verified in game.
 
+## Holding player actions
+
+A server mod can hold actions for an in-game player during a scripted interaction. Check
+`player.GetActionHoldAvailability(actions)` before starting an interaction that requires a hold. The availability
+result gives the supported subset and a refusal reason. `player.HoldActions(actions)` acquires the full set at
+once. Call both methods in server Pre or Post.
+
+```csharp
+var required = PlayerActions.Movement | PlayerActions.Glider;
+var availability = player.GetActionHoldAvailability(required);
+if (availability.Available == required)
+{
+    using var hold = player.HoldActions(required);
+    // The hold lasts until the interaction ends and the handle is disposed.
+}
+```
+
+Movement holds suppress the player's movement axes, jump and speed controls. Glider holds suppress deployment
+and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
+glide to the game's own rules. Raw input stays readable throughout, including the separate Jump and Glider inputs
+that Space can produce together. Movement axes resume on release. A held Jump or Glider input needs a fresh press
+after release.
+
+Holds from different mods overlap. Releasing one handle, including repeated disposal, releases that handle only.
+The hold also ends on mod unload, player departure or world stop. A joined player's game needs a ready action-hold
+channel and matching local gates. Kiln sends the current aggregate to that player's client for prediction. Dodge
+and Building currently return an unavailable result.
+
 ## Events
 ```csharp
 public sealed class MyMod : Mod

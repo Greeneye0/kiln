@@ -35,6 +35,16 @@ int main() {
     holds.clear();
     assert(!holds.active());
 
+    const auto local = holds.acquire(11, player, Move, Move | Glide);
+    assert(local);
+    assert(holds.acquire(22, player, Glide, Move | Glide, true));
+    assert(holds.acquire(22, rejoined, Glide, Move | Glide, true));
+    holds.remove_remote(player.entity, player.connection);
+    assert(holds.mask(player) == Move && holds.mask(rejoined) == Glide);
+    holds.clear_remote();
+    assert(holds.mask(player) == Move && !holds.mask(rejoined));
+    holds.clear();
+
     constexpr uint64_t jump = uint64_t{1} << 32;
     constexpr uint64_t glide = uint64_t{1} << 37;
     constexpr uint64_t sprint = uint64_t{1} << 54;

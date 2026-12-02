@@ -1,0 +1,10 @@
+{
+  "id": "action-holds-test",
+  "name": "Player action holds lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ActionHoldsTest.dll",
+  "side": "server",
+  "advanced": true,
+  "description": "Observes input, movement, glide and stamina in a disposable server lab."
+}
