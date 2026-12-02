@@ -374,9 +374,13 @@ uint32_t projected_peer_mask(const KilnPlayer& player) {
     return peer_mask && player_machine(player, machine) ? peer_mask(player.entity, machine) : 0;
 }
 
+bool in_server_tick() {
+    return g_api->on_world_thread(KILN_WORLD_SERVER) && !(g_world && g_world->in_program && g_world->in_program());
+}
+
 KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint32_t actions,
                                PlayerKey& key, uint32_t& available, const char*& reason, bool& remote) {
-    if (!g_api->on_world_thread(KILN_WORLD_SERVER) || (g_world && g_world->in_program && g_world->in_program()))
+    if (!in_server_tick())
         return KILN_ERR_WRONG_THREAD;
     if (!g_installed) { reason = g_setup_reason; return KILN_OK; }
 
@@ -441,8 +445,27 @@ KilnResult KILN_CALL release(KilnOwner owner, KilnHandle hold) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL is_installed(KilnOwner owner, KilnHandle handle, uint32_t* out) {
+    if (!owner || !handle || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (!in_server_tick()) return KILN_ERR_WRONG_THREAD;
+    Holds::Hold hold{};
+    {
+        std::lock_guard lock(g_mutex);
+        const auto* live = g_holds.find(owner, handle);
+        if (!live) return KILN_OK;
+        hold = *live;
+    }
+    PlayerKey key{};
+    KilnPlayer player{};
+    if (!server_key(hold.player.entity, hold.player.connection, key, player) || key != hold.player) return KILN_OK;
+    std::lock_guard lock(g_mutex);
+    *out = g_holds.find(owner, handle) && !hold.remote;
+    return KILN_OK;
+}
+
 const KilnPlayerActionHoldsApi kTable{
-    {sizeof(KilnPlayerActionHoldsApi), KILN_PLAYER_ACTION_HOLDS_VERSION}, &status, &acquire, &release
+    {sizeof(KilnPlayerActionHoldsApi), KILN_PLAYER_ACTION_HOLDS_VERSION}, &status, &acquire, &release, &is_installed
 };
 
 uint32_t KILN_CALL installed() { return g_installed; }

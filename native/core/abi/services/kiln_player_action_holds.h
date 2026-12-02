@@ -34,11 +34,13 @@ typedef struct KilnPlayerActionHoldsApi {
     KilnResult(KILN_CALL* acquire)(KilnOwner owner, KilnEntity entity, uint64_t player_stamp, uint32_t actions,
                                   KilnHandle* out);
     KilnResult(KILN_CALL* release)(KilnOwner owner, KilnHandle hold);
+    /* True if this live hold is installed locally or confirmed by its current peer. Call in server Pre/Post. */
+    KilnResult(KILN_CALL* is_installed)(KilnOwner owner, KilnHandle hold, uint32_t* out);
 } KilnPlayerActionHoldsApi;
 
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnPlayerHoldStatus) == 176 && offsetof(KilnPlayerHoldStatus, reason) == 16);
-static_assert(sizeof(KilnPlayerActionHoldsApi) == 32 && offsetof(KilnPlayerActionHoldsApi, release) == 24);
+static_assert(sizeof(KilnPlayerActionHoldsApi) == 40 && offsetof(KilnPlayerActionHoldsApi, is_installed) == 32);
 #endif
 #endif

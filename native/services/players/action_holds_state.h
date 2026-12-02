@@ -19,6 +19,20 @@ struct PlayerKey {
 // Native entry points and programs share a mutex around this store. The hot path has an independent empty check.
 class Holds {
 public:
+    struct Hold {
+        uint64_t id = 0, owner = 0;
+        PlayerKey player;
+        uint32_t actions = 0;
+        bool remote = false;
+    };
+
+    const Hold* find(uint64_t owner, uint64_t id) const {
+        if (!owner || !id) return nullptr;
+        for (const auto& hold : slots_)
+            if (hold.id == id && hold.owner == owner) return &hold;
+        return nullptr;
+    }
+
     uint64_t acquire(uint64_t owner, PlayerKey player, uint32_t actions, uint32_t available, bool remote = false) {
         if (!owner || !player.world || !player.entity || !player.connection || !actions || (actions & ~available))
             return 0;
@@ -76,17 +90,11 @@ public:
     bool active() const { return count_ != 0; }
 
 private:
-    struct Slot {
-        uint64_t id = 0, owner = 0;
-        PlayerKey player;
-        uint32_t actions = 0;
-        bool remote = false;
-    };
-    void erase(Slot& slot) {
+    void erase(Hold& slot) {
         slot = {};
         --count_;
     }
-    std::array<Slot, 256> slots_{};
+    std::array<Hold, 256> slots_{};
     uint64_t next_ = 1;
     uint32_t count_ = 0;
 };

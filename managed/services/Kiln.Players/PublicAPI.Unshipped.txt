@@ -68,6 +68,7 @@ Kiln.Player.GetActionHoldAvailability(Kiln.PlayerActions actions) -> Kiln.Player
 Kiln.Player.HoldActions(Kiln.PlayerActions actions) -> Kiln.PlayerActionHold!
 Kiln.PlayerActionHold
 Kiln.PlayerActionHold.Dispose() -> void
+Kiln.PlayerActionHold.IsInstalled.get -> bool
 Kiln.PlayerActionHoldAvailability
 Kiln.PlayerActionHoldAvailability.Available.get -> Kiln.PlayerActions
 Kiln.PlayerActionHoldAvailability.Available.init -> void

@@ -38,6 +38,19 @@ public sealed class PlayerActionHold : IDisposable
         _handle = unchecked((long)handle);
     }
 
+    /// <summary>Whether this live hold is installed on the local game or confirmed by its current joined client.</summary>
+    /// <remarks>Check in server Pre or Post. A newly acquired remote hold can take time to install.</remarks>
+    [ServerOnly]
+    [TickThreadOnly]
+    public bool IsInstalled
+    {
+        get
+        {
+            var handle = unchecked((ulong)Interlocked.Read(ref _handle));
+            return handle != 0 && PlayerActionHoldsNative.IsInstalled(_owner, handle);
+        }
+    }
+
     /// <summary>Releases this hold once. Other mods' holds stay in effect.</summary>
     [AnyThread]
     public unsafe void Dispose()
@@ -98,6 +111,23 @@ internal static unsafe class PlayerActionHoldsNative
         public delegate* unmanaged[Cdecl]<uint, ulong, PlayerActions, NativeStatus*, int> Status;
         public delegate* unmanaged[Cdecl]<ulong, uint, ulong, PlayerActions, ulong*, int> Acquire;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Release;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct InstalledTable
+    {
+        public NativeTable Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint*, int> IsInstalled;
+    }
+
+    internal static bool IsInstalled(ulong owner, ulong handle)
+    {
+        var table = Services.Get<InstalledTable>(Service, 1);
+        if (table == null || table->IsInstalled == null) return false;
+        uint installed;
+        var code = table->IsInstalled(owner, handle, &installed);
+        if (code == WrongThread) throw WrongThreadException();
+        return code == Ok && installed != 0;
     }
 
     internal static NativeTable* Table
