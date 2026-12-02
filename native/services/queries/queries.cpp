@@ -452,8 +452,8 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
     static Clock last{};
     if (last.session == clock.session && last.step == clock.step) return KQ_REFUSE(out, "BudgetExceeded");
-    last = clock;
     if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
+    last = clock;
     auto stopped = [&](const char* why, bool blocked) -> KilnResult {
         const auto after = now();
         if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");

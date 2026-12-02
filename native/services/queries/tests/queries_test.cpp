@@ -753,6 +753,21 @@ static void test_placement_origins() {
     g_world = &service_world;
 }
 
+static void test_placement_volume_budget() {
+    service_start(kRayMinLengthBits);
+    ++service_step;
+    service_world.in_program = [] { return world_in_program; };
+    const KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
+    gate_answer = KILN_ERR_UNAVAILABLE;
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "FrameBudget");
+    gate_answer = KILN_OK;
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");
+}
+
 // ---- paths -----------------------------------------------------------------------------------------------------------
 
 static std::vector<RawPoint> route(std::initializer_list<std::array<float, 3>> pts, uint8_t move = 0) {
@@ -1560,6 +1575,7 @@ int main() {
     test_ray_charge();
     test_entity_dependencies();
     test_placement_origins();
+    test_placement_volume_budget();
     test_path_classify();
     test_path_params();
     test_path_layout_refusal();
