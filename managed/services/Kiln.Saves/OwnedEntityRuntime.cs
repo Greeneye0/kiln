@@ -212,9 +212,18 @@ internal static class OwnedEntityRuntime
                 ? OwnedRestoreBodyEvidence.Pet : OwnedRestoreBodyEvidence.SpawnedByClaim;
         }
 
-        public bool CanPublish(OwnedRestoreClaim claim, EntityRef body) =>
-            Bodies.TryGetValue(body.Id, out var stamp) && stamp.Body == body && ReferenceEquals(stamp.Claim, claim) &&
-            stamp.Native is { } original && WorldConcurrent.ReadForService<byte>(_owner, original, "DoNotSave").IsOk;
+        public OwnedRestorePublication Publication(OwnedRestoreClaim claim, EntityRef body)
+        {
+            if (!Bodies.TryGetValue(body.Id, out var stamp) || stamp.Body != body || !ReferenceEquals(stamp.Claim, claim) ||
+                stamp.Native is not { } original) return OwnedRestorePublication.Unknown;
+
+            return WorldConcurrent.ReadForService<byte>(_owner, original, "DoNotSave").Status switch
+            {
+                ReadStatus.Ok => OwnedRestorePublication.Ready,
+                ReadStatus.Absent or ReadStatus.SizeMismatch => OwnedRestorePublication.Refused,
+                _ => OwnedRestorePublication.Unknown,
+            };
+        }
 
         public bool TryRetire(OwnedRestoreClaim claim, EntityRef body)
         {

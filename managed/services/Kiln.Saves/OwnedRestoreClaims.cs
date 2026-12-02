@@ -22,6 +22,13 @@ internal enum OwnedRestoreBodyEvidence
     Pet,
 }
 
+internal enum OwnedRestorePublication
+{
+    Unknown,
+    Refused,
+    Ready,
+}
+
 internal interface IOwnedRestoreWorld
 {
     /// <summary>Nonzero during one native server world. A different value means the previous world's entities are gone.</summary>
@@ -42,7 +49,7 @@ internal interface IOwnedRestoreWorld
     OwnedRestoreBodyEvidence Observe(OwnedRestoreClaim claim, EntityRef body);
 
     /// <summary>Checks publication eligibility without exposing the body to callers.</summary>
-    bool CanPublish(OwnedRestoreClaim claim, EntityRef body);
+    OwnedRestorePublication Publication(OwnedRestoreClaim claim, EntityRef body);
 
     /// <summary>Retires this attempt's stamped body after rechecking its authority, and returns true once it is gone.</summary>
     bool TryRetire(OwnedRestoreClaim claim, EntityRef body);
@@ -56,7 +63,7 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
     {
         internal readonly OwnedRestoreClaim Claim = claim;
         internal EntityRef Body;
-        internal bool Reported, Published, Retiring;
+        internal bool Reported, Published, Visible, Retiring;
     }
 
     private readonly Dictionary<OwnedRestoreKey, Slot> _slots = [];
@@ -99,9 +106,9 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
 
         if (Stamped(body) && IsCurrent(claim) &&
             world.Observe(claim, body) == OwnedRestoreBodyEvidence.SpawnedByClaim &&
-            world.CanPublish(claim, body) && IsCurrent(claim))
+            world.Publication(claim, body) == OwnedRestorePublication.Ready && IsCurrent(claim))
         {
-            slot.Published = true;
+            slot.Visible = slot.Published = true;
             return true;
         }
 
@@ -112,7 +119,7 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
     internal EntityRef Live(OwnedRestoreKey key)
     {
         Reconcile(key);
-        return world.ServerSession != 0 && _slots.TryGetValue(key, out var slot) && slot.Published &&
+        return world.ServerSession != 0 && _slots.TryGetValue(key, out var slot) && slot.Visible &&
             slot.Claim.Demand.ServerSession == world.ServerSession ? slot.Body : EntityRef.None;
     }
 
@@ -136,11 +143,18 @@ internal sealed class OwnedRestoreClaims(IOwnedRestoreWorld world)
             _slots.Remove(key);
             return;
         }
-        if (slot.Published && evidence == OwnedRestoreBodyEvidence.SpawnedByClaim &&
-            IsCurrent(claim) && world.CanPublish(claim, slot.Body) && IsCurrent(claim)) return;
-
-        slot.Published = false;
+        slot.Visible = false;
         if (evidence != OwnedRestoreBodyEvidence.SpawnedByClaim || claim.Demand.ServerSession != world.ServerSession) return;
+
+        if (slot.Published && IsCurrent(claim))
+        {
+            var publication = world.Publication(claim, slot.Body);
+            if (publication != OwnedRestorePublication.Refused && IsCurrent(claim))
+            {
+                slot.Visible = publication == OwnedRestorePublication.Ready;
+                return;
+            }
+        }
         slot.Retiring = true;
         try
         {

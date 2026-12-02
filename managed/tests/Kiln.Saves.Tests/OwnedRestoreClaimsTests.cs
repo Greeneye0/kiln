@@ -14,7 +14,7 @@ public sealed class OwnedRestoreClaimsTests
     {
         public ulong ServerSession { get; set; } = 1;
         public OwnedRestoreDemand? Demand = new(1, 5, 2, 1, 1, Player);
-        public bool Transient, Placement, Pet, Unreadable, Publish = true, CanRetire = true;
+        public bool Transient, Placement, Pet, Unreadable, PublishUnreadable, Publish = true, CanRetire = true;
         public readonly Dictionary<EntityRef, OwnedRestoreClaim> Bodies = [];
         public readonly List<EntityRef> Retired = [];
         public Action? DuringPlacement, DuringRetirement;
@@ -33,7 +33,8 @@ public sealed class OwnedRestoreClaimsTests
             if (!Bodies.TryGetValue(body, out var origin)) return OwnedRestoreBodyEvidence.Gone;
             return ReferenceEquals(claim, origin) ? OwnedRestoreBodyEvidence.SpawnedByClaim : OwnedRestoreBodyEvidence.Unknown;
         }
-        public bool CanPublish(OwnedRestoreClaim claim, EntityRef body) => Publish;
+        public OwnedRestorePublication Publication(OwnedRestoreClaim claim, EntityRef body) =>
+            PublishUnreadable ? OwnedRestorePublication.Unknown : Publish ? OwnedRestorePublication.Ready : OwnedRestorePublication.Refused;
         public bool TryRetire(OwnedRestoreClaim claim, EntityRef body)
         {
             Retired.Add(body);
@@ -222,6 +223,27 @@ public sealed class OwnedRestoreClaimsTests
         claims.Reconcile(Key);
         Assert.Equal([First], world.Retired);
         Assert.NotNull(claims.Begin(Key));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_transiently_unreadable_published_body_resumes_the_same_binding_on_recovery(bool tagOnly)
+    {
+        var world = new World { Transient = true, Placement = true };
+        var claims = new OwnedRestoreClaims(world);
+        var claim = claims.Begin(Key)!;
+        world.Bodies.Add(First, claim);
+        Assert.True(claims.Complete(claim, First));
+
+        world.Unreadable = !tagOnly;
+        world.PublishUnreadable = tagOnly;
+        Assert.True(claims.Live(Key).IsNone);
+        Assert.Empty(world.Retired);
+
+        world.Unreadable = world.PublishUnreadable = false;
+        Assert.Equal(First, claims.Live(Key));
+        Assert.Empty(world.Retired);
     }
 
     [Fact]
