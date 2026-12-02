@@ -423,6 +423,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
         rider_fall::stopping();
+        rider_teleport_stop();
         ecs_writes_drain();
     }
 }
@@ -449,6 +450,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                        L.tp_target_entity > 0 && L.tp_target_entity <= 80 ? static_cast<uint32_t>(L.tp_target_entity) : 0,
                                        &g_teleport_source, &why)) KW_W("teleport transform: %s", why.c_str());
             ecs_prod_ready();
+            rider_teleport_ready();
             rider_recovery_ready();
             attachments_ready();
             named_services_ready();

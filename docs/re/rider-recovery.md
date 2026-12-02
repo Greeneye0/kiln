@@ -11,3 +11,18 @@ The deadline is 120 ticks on the game's 60 Hz simulation clock, starting at the 
 The older and current dedicated server builds examined were Steam 26430253 and 27054986. The stock `Teleport.ToSpawnPoint` branch composes one of five fixed offsets, indexed by `(riderId - 1) % 5`, on the spawn pad transform. The selector itself makes no occupancy query. On 27054986 the teleport update at RVA `0x92880` calls the offset selector at `0x1662b0`. The optional ground branch calls `0x178a60`, which delegates to a separate grid search with fixed parameters. At `0x92c34` the caller can continue using the original pad after an unsuccessful search. The TeleportCount receipt proves displacement. Full body clearance and destination realm remain unestablished.
 
 The native collider query used by path checks accepts a segment and exits empty below its minimum length. The shape-overlap branch used for combat has a different contract and filter. It needs a dedicated clearance qualification before recovery or boarding can use it.
+
+## Guarding the stock teleport
+
+The internal `kiln.internal.rider_recovery.teleport` service can queue an exact 32.32 destination on the verified
+27054986 dedicated server. It installs its stock `teleport` program wrapper on a trusted provider's first readiness
+request. The existing public teleport path remains available.
+
+The private component is created with `applied=1`. The engine's stock update queues removal for this value without
+moving the body. On the simulation step that would consume it, server Pre checks the live player session and body
+generation and asks the provider to revalidate support, volume and realm at the exact target. One worker may use that
+proof, only for the exact component bytes and address on a one-row slice. Before enabling the native update, it
+rechecks the generation, world and archetype and calls the provider's lock-free continuity check for the target's
+support, clearance and realm. Missing proof, an unrecognized slice or a retired wrapper leaves the removal branch in
+effect. Ordinary rows run the original update. A confirmed TeleportCount change records displacement. The recovery
+provider still needs a separate standing or terminal confirmation before it releases fall protection.

@@ -258,6 +258,15 @@ KilnResult KILN_CALL t_entity_validate(KilnOwner owner, const KilnObjectRef* ref
     if (bad_owner(owner)) return KILN_ERR_INVALID_ARGUMENT;
     return ecs::entity_validate(backend(), owner, ref, out);
 }
+// Kiln's own world-lifetime references have no mod owner or reload epoch to consult on an ECS worker.
+KilnResult core_entity_open(uint64_t world, KilnEntity entity, KilnObjectRef* out) {
+    return ecs::entity_open(backend(), 0, 0, KILN_WORLD_SERVER, world, entity, out);
+}
+bool core_entity_live(const KilnObjectRef& ref) {
+    KilnObjectInfo info{};
+    info.size = sizeof info;
+    return ecs::entity_validate(backend(), 0, &ref, &info) == KILN_OK;
+}
 KilnResult KILN_CALL t_ecs_context_snapshot(KilnEcsContextInfo* out) {
     return ecs::ecs_context_snapshot(backend(), out);
 }

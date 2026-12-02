@@ -7,12 +7,18 @@
 //   Pre (tick thread)     validate the request (components, dead, duplicates), build the payload   -> staged
 //   kiln_world program    QueuePush kind 3 (+ kind 0x10 checkpoint for players)                    -> pushed
 //   Pre, later steps      TeleportCount changed -> MOVED callback; 10 s without -> kind-4 remove, FAILED
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <string_view>
 
+#include "../../core/src/entity_stamp.h"
+#include "rider_recovery_teleport.h"
+#include "rider_teleport_permit.h"
 #include "world_internal.h"
+#include "wraps.h"
 #include "transform_layout.h"
 
 namespace kw {
@@ -28,6 +34,9 @@ constexpr size_t kMaxPending = 256;
 constexpr double kTimeoutMs = 10000.0;  // stuck Teleport: remove it (re_teleport.md §5.2 step 5)
 constexpr double kBusyMs = 2000.0;      // the entity already has a Teleport (the game is moving it)
 constexpr double kStagedMs = 3000.0;    // our program did not push
+constexpr uint32_t kServer = KILN_WORLD_SERVER;
+constexpr uint64_t kStockTeleportUpdate = 0x92880;
+constexpr char kGuardedServerHash[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
 
 enum State { QUEUED, STAGED, PUSHED, REMOVING, DONE };
 
@@ -46,9 +55,13 @@ struct Request {
     double t0 = 0;        // accepted (ms)
     double t_push = 0;    // pushed (ms)
     uint8_t baseline = 0; // TeleportCount.counter before the push
-    uint8_t payload[kTeleportSize] = {};
+    rider_teleport::Packet payload{};
     bool removed = false; // the kind-4 removal was pushed
     bool forced = false;  // self-test only: staged without the checks (an entity the engine never moves)
+    std::unique_ptr<RiderRecoveryTeleportRequest> guarded;
+    KilnObjectRef push_ref{};
+    uint64_t pushed_step = 0;
+    bool licensed = false;
 };
 
 struct Result {
@@ -68,6 +81,20 @@ std::atomic<bool> g_work{false};  // the program has work (staged pushes or remo
 std::atomic<bool> g_broken{false};
 uint64_t g_step = 0;
 
+struct GuardFrame {
+    RiderRecoveryTeleportRequest request{};
+    KilnObjectRef rider{};
+    int32_t write_slot = -1;
+    std::atomic<bool> ran{false};
+};
+
+kiln::entitystamp::Source g_player_stamp;
+rider_teleport::Permit g_permit;
+GuardFrame g_guard_frame;
+KilnHandle g_guard_wrap = 0;
+int32_t g_guard_slot = -1;
+bool g_guard_build = false;
+
 double now_ms() {
     using namespace std::chrono;
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
@@ -81,6 +108,105 @@ T rd(const void* p, size_t off = 0) {
 }
 
 bool pos_of(KilnEntity e, KilnVec3* out) { return position(e, out) == KILN_OK; }
+
+bool open_rider(const KilnAttachmentKey& key, KilnObjectRef* out) {
+    uint64_t player_session = 0;
+    return key.world && game_world_session(kServer) == key.world && key.player_session &&
+           core_entity_open(key.world, key.entity, out) == KILN_OK && out->generation == key.generation &&
+           g_player_stamp.now(key.entity, kiln::entitystamp::kPlayers, &player_session) &&
+           player_session == key.player_session;
+}
+
+struct GuardSlice {
+    KilnGameSlice* slice;
+    uint8_t* packet = nullptr;
+};
+
+uint32_t KILN_CALL find_guarded_packet(uint64_t* iter, uint32_t, KilnEntity entity, void* opaque) {
+    auto& search = *static_cast<GuardSlice*>(opaque);
+    if (entity != g_guard_frame.rider.entity) return 0;
+    uint32_t size = 0;
+    uint8_t writable = 0;
+    auto* packet = static_cast<uint8_t*>(game_slice_slot(search.slice, iter, KILN_GAME_LIST_WRITE,
+                                                       g_guard_frame.write_slot, &size, &writable));
+    if (packet && writable && size == kTeleportSize &&
+        g_permit.matches(game_world_session(kServer), search.slice->step, entity, packet))
+        search.packet = packet;
+    return 1;
+}
+
+void run_authorized(KilnGameSlice* slice, uint8_t* packet) {
+    __try {
+        packet[rider_teleport::kApplied] = 0;
+        g_guard_frame.ran.store(game_slice_run_original(slice) == KILN_OK, std::memory_order_release);
+    } __finally {
+        // Stock normally sets applied itself. Reseal even when it returns without applying or faults.
+        packet[rider_teleport::kApplied] = 1;
+    }
+}
+
+void KILN_CALL guarded_teleport_slice(KilnGameSlice* slice, void*) {
+    // A multi-row stock invocation can move another body before it reaches ours. Only enable the
+    // single intended row here; the stock update still handles all ordinary rows on every slice.
+    if (slice->world_kind == kServer && slice->count == 1 && g_permit.active(slice->step)) {
+        GuardSlice search{slice};
+        if (game_slice_iterate(slice, &find_guarded_packet, &search) == KILN_OK && search.packet) {
+            const auto& rider = g_guard_frame.rider;
+            if (core_entity_live(rider) && g_guard_frame.request.current(&g_guard_frame.request, slice->step) &&
+                g_permit.claim(game_world_session(kServer), slice->step, rider.entity, search.packet)) {
+                run_authorized(slice, search.packet);
+                return;
+            }
+        }
+    }
+    game_slice_run_original(slice);
+}
+
+bool KILN_CALL guarded_ready() {
+    if (!g_guard_build || !g_api->on_tick_thread() || in_program() || !teleport_init() ||
+        !ecs_prod_available() || !F.dead || g_broken.load() || g_queue_broken.load() ||
+        L.tp_applied != rider_teleport::kApplied || L.tp_find_ground != 0x49 || L.tp_target_entity != 0x38)
+        return false;
+    const int32_t index = game_program_find(kServer, KilnStr{"teleport", 8});
+    KilnGameProgramInfo program{};
+    program.size = sizeof program;
+    if (index < 0 || game_program_info(kServer, index, &program) != KILN_OK ||
+        program.update_rva != kStockTeleportUpdate)
+        return false;
+    KilnStr writes[32]{};
+    const int32_t count = game_program_list(kServer, index, KILN_GAME_LIST_WRITE, writes, 32);
+    if (count <= 0 || count > 32) return false;
+    g_guard_slot = -1;
+    for (int32_t i = 0; i < count; ++i) {
+        const std::string_view name(writes[i].ptr, writes[i].len);
+        if (name == "Teleport" || name == "keen::ecs::Teleport") g_guard_slot = i;
+    }
+    if (g_guard_slot < 0) return false;
+    if (!g_guard_wrap && game_program_wrap(g_owner, kServer, index, KILN_WRAP_REPLACE, 0, &guarded_teleport_slice,
+                                         nullptr, &g_guard_wrap) != KILN_OK)
+        return false;
+    KilnGameWrapInfo wrap{};
+    wrap.size = sizeof wrap;
+    return game_wrap_info(g_guard_wrap, &wrap) == KILN_OK && wrap.state == KILN_WRAP_ACTIVE && !wrap.disabled;
+}
+
+bool publish_guard(Request& q) {
+    KilnObjectRef rider{};
+    if (g_step != q.pushed_step + 1 || !guarded_ready() || !open_rider(q.guarded->rider, &rider)) return false;
+    uint32_t size = 0;
+    const auto* packet = static_cast<const uint8_t*>(component(q.entity, kTeleport, &size));
+    rider_teleport::Packet observed{};
+    if (!packet || size != kTeleportSize || !seh_copy(observed.data(), packet, observed.size()) || observed != q.payload)
+        return false;
+    if (!q.guarded->revalidate(q.guarded.get(), g_step)) return false;
+    g_guard_frame.request = *q.guarded;
+    g_guard_frame.rider = rider;
+    g_guard_frame.write_slot = g_guard_slot;
+    g_guard_frame.ran.store(false, std::memory_order_relaxed);
+    g_permit.publish(rider.session, g_step, q.entity, packet, q.payload);
+    q.licensed = true;
+    return true;
+}
 
 double dist(const KilnVec3& a, const KilnVec3& b) {
     const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -97,7 +223,8 @@ void finish(Request& q, uint32_t status, uint32_t flags, const std::string& reas
     r.status = status;
     r.flags = flags;
     r.target = q.target;
-    pos_of(q.entity, &r.position);
+    KilnObjectRef ref{};
+    if (!q.guarded || open_rider(q.guarded->rider, &ref)) pos_of(q.entity, &r.position);
     r.distance = (status == KILN_TELEPORT_MOVED) ? dist(r.position, q.target) : 0;
     r.steps = static_cast<uint32_t>(g_step >= q.step0 ? g_step - q.step0 : 0);
     if (status == KILN_TELEPORT_MOVED) {
@@ -164,12 +291,13 @@ bool stage(Request& q, std::string& why, bool& wait) {
     }
     // keen::ecs::Teleport: WorldTransform targetTransform @0 (i64 x,y,z 32.32; quat @0x18; scale @0x28),
     // EntityId targetEntityId @0x38, Time delayEndTime @0x40, bool applied @0x48, bool searchBestSpawnPosition @0x49.
-    uint8_t* p = q.payload;
-    std::memset(p, 0, sizeof q.payload);
-    const int64_t fx = m_to_fixed(q.target.x), fy = m_to_fixed(q.target.y), fz = m_to_fixed(q.target.z);
-    std::memcpy(p + g_teleport_source.position[0], &fx, sizeof fx);
-    std::memcpy(p + g_teleport_source.position[1], &fy, sizeof fy);
-    std::memcpy(p + g_teleport_source.position[2], &fz, sizeof fz);
+    q.payload.fill(0);
+    uint8_t* p = q.payload.data();
+    const int64_t xyz[] = {m_to_fixed(q.target.x), m_to_fixed(q.target.y), m_to_fixed(q.target.z)};
+    const int64_t* pos = q.guarded ? q.guarded->target : xyz;
+    std::memcpy(p + g_teleport_source.position[0], &pos[0], sizeof pos[0]);
+    std::memcpy(p + g_teleport_source.position[1], &pos[1], sizeof pos[1]);
+    std::memcpy(p + g_teleport_source.position[2], &pos[2], sizeof pos[2]);
     if (q.flags & KILN_TELEPORT_FACE_YAW) {
         const double h = q.yaw * 3.14159265358979323846 / 360.0;
         const float quat[4] = {0.0f, static_cast<float>(std::sin(h)), 0.0f, static_cast<float>(std::cos(h))};
@@ -181,6 +309,7 @@ bool stage(Request& q, std::string& why, bool& wait) {
     std::memcpy(p + L.tp_target_entity, &q.spawn_point, 4);
     p[L.tp_find_ground] = (q.flags & KILN_TELEPORT_FIND_GROUND) ? 1 : 0;
     p[L.tp_applied] = 0;
+    if (q.guarded) rider_teleport::seal(q.payload, q.id);
     q.baseline = rd<uint8_t>(tc);
     return true;
 }
@@ -195,7 +324,64 @@ void deliver(std::vector<Result>& results) {
     }
 }
 
+KilnResult KILN_CALL submit_guarded(const RiderRecoveryTeleportRequest* req, uint64_t* out) {
+    if (out) *out = 0;
+    if (!req || req->size < sizeof *req || !out || !req->revalidate || !req->current || !req->result)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
+    KilnObjectRef rider{};
+    if (!guarded_ready() || !open_rider(req->rider, &rider)) return KILN_ERR_UNAVAILABLE;
+    const KilnVec3 target{fixed_to_m(req->target[0]), fixed_to_m(req->target[1]), fixed_to_m(req->target[2])};
+    if (target.x < -1000 || target.x > 12000 || target.z < -1000 || target.z > 12000 ||
+        target.y < -1000 || target.y > 5000)
+        return KILN_ERR_INVALID_ARGUMENT;
+    auto q = std::make_unique<Request>();
+    q->guarded = std::make_unique<RiderRecoveryTeleportRequest>(*req);
+    q->id = g_next_id.fetch_add(1);
+    q->entity = req->rider.entity;
+    q->target = target;
+    q->cb = req->result;
+    q->user = req->user;
+    q->t0 = now_ms();
+    {
+        std::lock_guard lock(g_mutex);
+        auto guarded = [](const auto& pending) { return pending->guarded != nullptr; };
+        if (std::any_of(g_active.begin(), g_active.end(), guarded) ||
+            std::any_of(g_incoming.begin(), g_incoming.end(), guarded) ||
+            g_incoming.size() + g_active.size() >= kMaxPending)
+            return KILN_ERR_UNAVAILABLE;
+        *out = q->id;
+        g_incoming.push_back(std::move(q));
+    }
+    g_any.store(true, std::memory_order_release);
+    return KILN_OK;
+}
+
 }  // namespace
+
+void rider_teleport_ready() {
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    g_guard_build = g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
+        build.side == KILN_SIDE_SERVER && std::string_view(build.exe_sha256) == kGuardedServerHash;
+    if (!g_guard_build) return;
+    g_player_stamp.init(g_api);
+    static const RiderRecoveryTeleportApi table{{sizeof table, kRiderRecoveryTeleportVersion},
+                                                &guarded_ready, &submit_guarded};
+    g_api->register_service(g_owner, KilnStr{kRiderRecoveryTeleportService, sizeof kRiderRecoveryTeleportService - 1},
+                            &table);
+}
+
+void rider_teleport_stop() {
+    // STOPPING follows the world's job drain. Private callback state belongs to the stopped world.
+    g_permit.revoke();
+    std::lock_guard lock(g_mutex);
+    auto guarded = [](const auto& pending) { return pending->guarded != nullptr; };
+    std::erase_if(g_incoming, guarded);
+    std::erase_if(g_active, guarded);
+    g_guard_frame.request = {};
+    g_guard_frame.rider = {};
+}
 
 // Self-test only (selftest.cpp): a teleport of an entity without TeleportCount/LastTransform, staged without the
 // checks. The engine's teleport program never applies it, so it exercises the 10 s watchdog (kind-4 removal).
@@ -208,10 +394,11 @@ KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user
     q->id = g_next_id.fetch_add(1);
     q->entity = entity;
     if (!transform_position(static_cast<const uint8_t*>(ct), size, &q->target)) return KILN_ERR_UNAVAILABLE;
+    uint8_t* p = q->payload.data();
     for (unsigned i = 0; i < 3; ++i)
-        std::memcpy(q->payload + g_teleport_source.position[i], static_cast<const uint8_t*>(ct) + g_transform_source.position[i], 8);
-    std::memcpy(q->payload + g_teleport_source.rotation, static_cast<const uint8_t*>(ct) + g_transform_source.rotation, 16);
-    std::memcpy(q->payload + g_teleport_source.scale, static_cast<const uint8_t*>(ct) + g_transform_source.scale, 12);
+        std::memcpy(p + g_teleport_source.position[i], static_cast<const uint8_t*>(ct) + g_transform_source.position[i], 8);
+    std::memcpy(p + g_teleport_source.rotation, static_cast<const uint8_t*>(ct) + g_transform_source.rotation, 16);
+    std::memcpy(p + g_teleport_source.scale, static_cast<const uint8_t*>(ct) + g_transform_source.scale, 12);
     q->cb = cb;
     q->user = user;
     q->t0 = now_ms();
@@ -275,12 +462,12 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
 KilnResult teleport_cancel(uint64_t id) {
     std::lock_guard lock(g_mutex);
     for (auto& q : g_incoming)
-        if (q->id == id) {
+        if (q->id == id && !q->guarded) {
             q->cb = nullptr;
             return KILN_OK;
         }
     for (auto& q : g_active)
-        if (q->id == id && q->state != DONE) {
+        if (q->id == id && !q->guarded && q->state != DONE) {
             q->cb = nullptr;
             return KILN_OK;
         }
@@ -288,6 +475,7 @@ KilnResult teleport_cancel(uint64_t id) {
 }
 
 void teleport_pre(const KilnTickInfo* tick) {
+    g_permit.revoke();
     g_step = tick->step;
     if (!g_any.load(std::memory_order_acquire)) return;
     std::vector<Result> results;
@@ -313,18 +501,22 @@ void teleport_pre(const KilnTickInfo* tick) {
                         finish(q, KILN_TELEPORT_FAILED, 0, "teleport was turned off after a fault", results);
                         break;
                     }
+                    if (q.guarded && !open_rider(q.guarded->rider, &q.push_ref)) {
+                        finish(q, KILN_TELEPORT_FAILED, 0, "rider identity changed", results);
+                        break;
+                    }
                     std::string why;
                     bool wait = false;
                     if (stage(q, why, wait)) {
                         q.state = STAGED;
                         work = true;
-                    } else if (!wait || now - q.t0 > kBusyMs) {
+                    } else if (q.guarded || !wait || now - q.t0 > kBusyMs) {
                         finish(q, KILN_TELEPORT_FAILED, 0, why, results);
                     }
                     break;
                 }
                 case STAGED:
-                    if (now - q.t0 > kStagedMs)
+                    if (q.guarded || now - q.t0 > kStagedMs)
                         finish(q, KILN_TELEPORT_FAILED, 0, "kiln.world's program did not run (no server world step)",
                                results);
                     else
@@ -333,6 +525,21 @@ void teleport_pre(const KilnTickInfo* tick) {
                 case PUSHED:
                 case REMOVING: {
                     uint32_t size = 0;
+                    if (q.guarded) {
+                        // The command applies at the end of push_step. Only the immediately following
+                        // stock update may consume it; an unclaimed packet retains its remove-only flag.
+                        if (g_step == q.pushed_step + 1 && publish_guard(q)) break;
+                        KilnObjectRef current{};
+                        const bool moves = q.licensed && g_step == q.pushed_step + 2 &&
+                            g_guard_frame.ran.load(std::memory_order_acquire) &&
+                            open_rider(q.guarded->rider, &current);
+                        const auto* tc = moves ? component(q.entity, kTeleportCount, &size) : nullptr;
+                        if (tc && size && rd<uint8_t>(tc) != q.baseline)
+                            finish(q, KILN_TELEPORT_MOVED, 0, "", results);
+                        else
+                            finish(q, KILN_TELEPORT_FAILED, 0, "guarded stock move refused or unconfirmed", results);
+                        break;
+                    }
                     const void* tc = component(q.entity, kTeleportCount, &size);
                     if (!exists(q.entity) || (!tc && !q.forced)) {
                         finish(q, KILN_TELEPORT_FAILED, 0, "the entity disappeared", results);
@@ -384,6 +591,7 @@ void teleport_in_program(KilnProgramCtx* ctx) {
     for (auto& qp : g_active) {
         Request& q = *qp;
         if (q.state == STAGED) {
+            if (q.guarded && !core_entity_live(q.push_ref)) continue;
             auto* r = static_cast<uint8_t*>(queue_push(ctx, 3, static_cast<uint32_t>(L.tp_add_size), q.entity));
             if (!r) {
                 more = true;  // buffer full: next step
@@ -392,12 +600,13 @@ void teleport_in_program(KilnProgramCtx* ctx) {
             const uint16_t sz = kTeleportSize;
             std::memcpy(r + L.rec_hashes, &kTeleport, 4);
             std::memcpy(r + L.rec_sizes, &sz, 2);
-            std::memcpy(r + L.rec_data, q.payload, kTeleportSize);
+            std::memcpy(r + L.rec_data, q.payload.data(), kTeleportSize);
             if ((q.flags & KILN_TELEPORT_CHECKPOINT) && q.entity >= 1 && q.entity <= 1023) {
                 if (auto* c = static_cast<uint8_t*>(queue_push(ctx, 0x10, 0x10, q.entity)))
                     std::memcpy(c + 0xC, &q.entity, 4);
             }
             q.state = PUSHED;
+            if (q.guarded) q.pushed_step = g_step;
             q.t_push = now_ms();
         } else if (q.state == REMOVING && !q.removed) {
             if (queue_remove(ctx, q.entity, kTeleport) == KILN_OK)

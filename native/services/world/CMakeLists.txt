@@ -31,3 +31,8 @@ add_library(kiln-rider-fall-lab SHARED EXCLUDE_FROM_ALL tests/rider_fall_lab.cpp
 target_include_directories(kiln-rider-fall-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
 set_target_properties(kiln-rider-fall-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(kiln-rider-fall-lab kiln-build-stamp)
+# Explicit lab fixture for the exact-build stock teleport guard. Never staged in the bundle.
+add_library(kiln-rider-teleport-lab SHARED EXCLUDE_FROM_ALL tests/rider_teleport_lab.cpp "${CMAKE_SOURCE_DIR}/cmake/kiln_build_stamp.cpp")
+target_include_directories(kiln-rider-teleport-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
+set_target_properties(kiln-rider-teleport-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+add_dependencies(kiln-rider-teleport-lab kiln-build-stamp)

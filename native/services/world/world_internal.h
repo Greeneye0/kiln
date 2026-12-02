@@ -279,6 +279,8 @@ void ecs_check_pre(const KilnTickInfo* tick);   // server Pre
 KilnResult KILN_CALL t_entity_open(KilnOwner owner, uint64_t reload_epoch, uint32_t world_kind,
                                    uint64_t expected_session, KilnEntity entity, KilnObjectRef* out);
 KilnResult KILN_CALL t_entity_validate(KilnOwner owner, const KilnObjectRef* ref, KilnObjectInfo* out);
+KilnResult core_entity_open(uint64_t world, KilnEntity entity, KilnObjectRef* out);
+bool core_entity_live(const KilnObjectRef& ref);
 KilnResult KILN_CALL t_ecs_context_snapshot(KilnEcsContextInfo* out);
 KilnResult KILN_CALL t_ecs_query(KilnOwner owner, const KilnEcsQueryRequest* request, KilnObjectRef* out,
                                  uint32_t capacity, uint32_t* required, uint32_t* state);
@@ -338,6 +340,8 @@ int64_t m_to_fixed(double m);
 
 // ---- teleport.cpp ----
 bool teleport_init();
+void rider_teleport_ready();
+void rider_teleport_stop();
 void teleport_pre(const KilnTickInfo* tick);       // tick thread, Pre
 void teleport_in_program(KilnProgramCtx* ctx);      // kiln.world's own program update (worker thread)
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out);
