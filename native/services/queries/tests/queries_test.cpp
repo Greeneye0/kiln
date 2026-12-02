@@ -293,6 +293,7 @@ static bool service_tick = true, game_fault = false, game_reenter = false;
 static int game_calls = 0, ray_reports = 0;
 static std::string ray_report_text;
 static std::map<std::string, uint32_t> reported_rows;
+static bool placement_exclusions_reported = false;
 static uint32_t ray_report_state = KILN_CAP_AVAILABLE;
 static std::string service_feature_off;
 static std::string start_feature_off;  // the feature off from kiln_plugin_main on (service_start)
@@ -456,6 +457,7 @@ static void service_start(uint32_t minimum) {
     ray_report_state = KILN_CAP_AVAILABLE;
     ray_report_text.clear();
     reported_rows.clear();
+    placement_exclusions_reported = false;
     service_feature_off = start_feature_off;
     find_result = position_result = KILN_OK;
     service_session = 1;
@@ -474,6 +476,12 @@ static void service_start(uint32_t minimum) {
     service_caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     service_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
         const std::string row(name.ptr, name.len);
+        if (row == "queries.placement_exclusions") {
+            CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_POLICY &&
+                  std::string(text.ptr, text.len) == "EntityLifetimeUnverified");
+            placement_exclusions_reported = true;
+            return KILN_OK;
+        }
         if (row == "queries.door_control" || row == "queries.door_persistence") {
             CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SERVICE_MISSING);
             return KILN_OK; // this fixture intentionally has no reflected door fields
@@ -720,6 +728,7 @@ static void test_entity_dependencies() {
 
 static void test_placement_origins() {
     service_start(kRayMinLengthBits);
+    CHECK(placement_exclusions_reported);
     ++service_step;
     KilnQueryEntityRequest r{};
     r.size = sizeof r;
