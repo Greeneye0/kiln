@@ -337,14 +337,22 @@ public static unsafe partial class WorldConcurrent
     public static ConcurrentRead<ConcurrentEntity> Open(EntityId id, WorldKind world = WorldKind.Server)
         => OpenForService(Caller("WorldConcurrent.Open"), id, world);
 
-    internal static ConcurrentRead<ConcurrentEntity> OpenForService(ulong owner, EntityId id, WorldKind world = WorldKind.Server)
+    internal static ulong ServerSessionForService()
+    {
+        var (rc, info) = Context();
+        return rc == Ok && info.ExactProfile != 0 && (info.PresentMask & (1u << (int)WorldKind.Server)) != 0
+            ? info.Sessions[(int)WorldKind.Server] : 0;
+    }
+
+    internal static ConcurrentRead<ConcurrentEntity> OpenForService(ulong owner, EntityId id, WorldKind world = WorldKind.Server,
+        ulong expectedSession = 0)
     {
         if ((uint)world > 2) throw new ArgumentOutOfRangeException(nameof(world), world, "not a world kind");
         if (id.IsNone) return new(ReadStatus.Absent, default);
         var t = Members();
         if (t == null) return new(ReadStatus.Unavailable, default);
         EcsObjectRefNative r;
-        var rc = t->EntityOpen(owner, owner, (uint)world, 0, id.Value, &r);  // the owner id is the mod load's epoch
+        var rc = t->EntityOpen(owner, owner, (uint)world, expectedSession, id.Value, &r);  // the owner id is the mod load's epoch
         return rc == Ok ? new(ReadStatus.Ok, new ConcurrentEntity(r)) : new(StatusOf(rc, "WorldConcurrent.Open"), default);
     }
 

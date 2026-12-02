@@ -8,7 +8,7 @@ namespace Kiln;
 internal static class OwnedEntityRuntime
 {
     private sealed record Definition(OwnedEntityBodyDefinition Spec, ModContext Mod, string Namespace, ulong Generation);
-    private sealed record Witness(OwnedRestoreClaim Claim, EntityRef Body, ConcurrentEntity? Native);
+    private sealed record Witness(OwnedRestoreClaim Claim, EntityRef Body, ulong NativeSession, ConcurrentEntity? Native);
 
     private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.Ordinal);
     private static readonly Dictionary<OwnedRestoreKey, string> Active = [];
@@ -68,6 +68,13 @@ internal static class OwnedEntityRuntime
             return new(EntityRef.None, restore.Refusal ?? "OwnedRestorePending");
         }
 
+        var nativeSession = WorldConcurrent.ServerSessionForService();
+        if (nativeSession == 0)
+        {
+            Claims.NoBody(claim);
+            return new(EntityRef.None, "OwnedTransientSpawnUnavailable");
+        }
+
         SpawnResult made;
         try { made = Spawn.TrySpawnOwnedTransient(def.Spec.Template.Id, feet); }
         catch (Exception error) when (error is ArgumentException or KilnUnavailableException)
@@ -82,9 +89,11 @@ internal static class OwnedEntityRuntime
             if (made.Code is 1 or 2 or 3 or 4) Claims.NoBody(claim);
             return new(EntityRef.None, made.Reason ?? "OwnedSpawnRefused");
         }
-        var native = WorldConcurrent.OpenForService(_owner, made.Entity.Id);
         if (!made.Entity.IsNone && !made.Entity.Id.IsPlayer)
-            Bodies[made.Entity.Id] = new Witness(claim, made.Entity, native.IsOk ? native.Value : null);
+        {
+            var native = WorldConcurrent.OpenForService(_owner, made.Entity.Id, expectedSession: nativeSession);
+            Bodies[made.Entity.Id] = new Witness(claim, made.Entity, nativeSession, native.IsOk ? native.Value : null);
+        }
         if (!Claims.Complete(claim, made.Entity)) return new(EntityRef.None, "OwnedBodyUnpublished");
 
         Spawn.PublishOwnedSpawn(made.Entity, def.Spec.Template.Id, feet);
@@ -203,7 +212,8 @@ internal static class OwnedEntityRuntime
             var original = stamp.Native.GetValueOrDefault();
             if (original.IsNone || WorldConcurrent.ValidateForService(_owner, original) != ReadStatus.Ok)
             {
-                var evidence = RefreshBodyWitness(ref original, WorldConcurrent.OpenForService(_owner, body.Id));
+                var evidence = RefreshBodyWitness(ref original,
+                    WorldConcurrent.OpenForService(_owner, body.Id, expectedSession: stamp.NativeSession));
                 if (evidence == OwnedRestoreBodyEvidence.Gone) Bodies.Remove(body.Id);
                 if (evidence != OwnedRestoreBodyEvidence.SpawnedByClaim) return evidence;
                 Bodies[body.Id] = stamp with { Native = original };
