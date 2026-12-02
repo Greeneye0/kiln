@@ -124,6 +124,48 @@ public sealed class OwnedRestoreClaimsTests
         Assert.NotNull(claims.Begin(Key));
     }
 
+    [Fact]
+    public void An_archetype_change_refreshes_the_same_body_but_a_reused_id_never_qualifies()
+    {
+        static ConcurrentEntity Entity(uint generation, ulong layout, ulong session = 6) => new(new EcsObjectRefNative
+        {
+            Size = 40, Entity = 4001, Generation = generation, WorldKind = (uint)WorldKind.Server,
+            Session = session, LayoutStamp = layout, ReloadEpoch = 1,
+        });
+
+        var original = Entity(17, 21);
+        var moved = Entity(17, 28);
+        Assert.NotEqual(original, moved);
+        Assert.Equal(OwnedRestoreBodyEvidence.SpawnedByClaim,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Ok, moved)));
+        Assert.Equal(moved, original);
+        Assert.Equal(OwnedRestoreBodyEvidence.Gone,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Ok, Entity(18, 28))));
+        Assert.Equal(OwnedRestoreBodyEvidence.Unknown,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Ok, Entity(17, 28, session: 7))));
+        Assert.Equal(OwnedRestoreBodyEvidence.Unknown,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Unreadable, default)));
+        Assert.Equal(moved, original);
+    }
+
+    [Fact]
+    public void A_body_with_no_initial_native_stamp_can_only_be_released_after_checked_absence()
+    {
+        ConcurrentEntity original = default;
+        var occupied = new ConcurrentEntity(new EcsObjectRefNative
+        {
+            Size = 40, Entity = 4001, Generation = 17, WorldKind = (uint)WorldKind.Server,
+            Session = 6, LayoutStamp = 21, ReloadEpoch = 1,
+        });
+        Assert.Equal(OwnedRestoreBodyEvidence.Unknown,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Ok, occupied)));
+        Assert.Equal(OwnedRestoreBodyEvidence.Unknown,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Busy, default)));
+        Assert.Equal(OwnedRestoreBodyEvidence.Gone,
+            OwnedEntityRuntime.RefreshBodyWitness(ref original, new(ReadStatus.Absent, default)));
+        Assert.True(original.IsNone);
+    }
+
     [Theory]
     [InlineData("deleted")]
     [InlineData("dismissed")]

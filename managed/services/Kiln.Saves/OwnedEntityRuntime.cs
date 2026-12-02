@@ -55,6 +55,7 @@ internal static class OwnedEntityRuntime
         var old = Claims.Live(key);
         if (!old.IsNone) return new(old, null);
 
+        feet = Spawn.OwnedTransientPosition(feet);
         var restore = new PlacementAttempt(new(feet, def.Spec.HalfWidth, def.Spec.HalfDepth, def.Spec.Height));
         var prior = World.Placement;
         OwnedRestoreClaim? claim;
@@ -106,6 +107,18 @@ internal static class OwnedEntityRuntime
         World.ServerSession != 0 && Bodies.TryGetValue(entity, out var witness) &&
         witness.Claim.Demand.ServerSession == World.ServerSession &&
         World.Observe(witness.Claim, witness.Body) != OwnedRestoreBodyEvidence.Gone;
+
+    // ECS archetype moves can invalidate the layout stamp without replacing the entity.
+    internal static OwnedRestoreBodyEvidence RefreshBodyWitness(ref ConcurrentEntity original,
+        ConcurrentRead<ConcurrentEntity> read)
+    {
+        if (read.Status == ReadStatus.Absent) return OwnedRestoreBodyEvidence.Gone;
+        if (!read.IsOk || original.IsNone || read.Value.IsNone || read.Value.Session != original.Session ||
+            read.Value.World != original.World || read.Value.Id != original.Id) return OwnedRestoreBodyEvidence.Unknown;
+        if (read.Value.Generation != original.Generation) return OwnedRestoreBodyEvidence.Gone;
+        original = read.Value;
+        return OwnedRestoreBodyEvidence.SpawnedByClaim;
+    }
 
     private static void SyncWorld()
     {
@@ -186,20 +199,17 @@ internal static class OwnedEntityRuntime
         public OwnedRestoreBodyEvidence Observe(OwnedRestoreClaim claim, EntityRef body)
         {
             if (claim.Demand.ServerSession != ServerSession || !Bodies.TryGetValue(body.Id, out var stamp) || stamp.Body != body ||
-                !ReferenceEquals(claim, stamp.Claim) || stamp.Native is not { } original)
-                return OwnedRestoreBodyEvidence.Unknown;
-            var state = WorldConcurrent.ValidateForService(_owner, original);
-            if (state == ReadStatus.Ok)
-                return PetBody?.Invoke(body.Id) == true
-                    ? OwnedRestoreBodyEvidence.Pet : OwnedRestoreBodyEvidence.SpawnedByClaim;
-            var current = WorldConcurrent.OpenForService(_owner, body.Id);
-            if (current.Status == ReadStatus.Absent ||
-                (current.IsOk && current.Value.Session == original.Session && current.Value.Generation != original.Generation))
+                !ReferenceEquals(claim, stamp.Claim)) return OwnedRestoreBodyEvidence.Unknown;
+            var original = stamp.Native.GetValueOrDefault();
+            if (original.IsNone || WorldConcurrent.ValidateForService(_owner, original) != ReadStatus.Ok)
             {
-                Bodies.Remove(body.Id);
-                return OwnedRestoreBodyEvidence.Gone;
+                var evidence = RefreshBodyWitness(ref original, WorldConcurrent.OpenForService(_owner, body.Id));
+                if (evidence == OwnedRestoreBodyEvidence.Gone) Bodies.Remove(body.Id);
+                if (evidence != OwnedRestoreBodyEvidence.SpawnedByClaim) return evidence;
+                Bodies[body.Id] = stamp with { Native = original };
             }
-            return OwnedRestoreBodyEvidence.Unknown;
+            return PetBody?.Invoke(body.Id) == true
+                ? OwnedRestoreBodyEvidence.Pet : OwnedRestoreBodyEvidence.SpawnedByClaim;
         }
 
         public bool CanPublish(OwnedRestoreClaim claim, EntityRef body) =>

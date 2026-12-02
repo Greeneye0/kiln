@@ -473,6 +473,13 @@ public static unsafe partial class Spawn
         return Try(() => ItemCore(item.Value, amount, position, level, options), nameof(item));
     }
 
+    // Match the native spawn transform's signed 32.32 rounding before placement checks.
+    internal static WorldPosition OwnedTransientPosition(WorldPosition p)
+    {
+        static double Snap(double value) => Math.Round(value * 4294967296.0, MidpointRounding.AwayFromZero) / 4294967296.0;
+        return new(Snap(p.X), Snap(p.Y), Snap(p.Z));
+    }
+
     // Owned restoration captures the stamped body before any public spawn handler can replace it.
     internal static SpawnResult TrySpawnOwnedTransient(Guid template, WorldPosition position)
     {
