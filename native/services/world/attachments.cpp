@@ -7,6 +7,7 @@
 
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/owners_internal.h"
+#include "../engine/include/kiln_engine_native.h"
 #include "attachment_core.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -46,6 +47,7 @@ KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
 bool contract_present = false;
+bool lifetime_qualified = false;
 bool point_contract_present = false;
 std::mutex work_mutex;
 std::vector<Work> pending_work;
@@ -459,13 +461,27 @@ bool point_layout(const KilnTypesApi& types) {
 
 bool tick() { return g_api->on_tick_thread() && !t_in_program; }
 
+const char* lifetime_refusal() {
+    const auto* engine = kiln_engine_native(g_api, g_owner, offsetof(KilnEngineNativeApi, ecs_view), nullptr, 0);
+    const auto* layout = engine && engine->layout ? engine->layout() : nullptr;
+    int64_t parent = -1;
+    if (!layout || !layout->ecs ||
+        g_api->constant(ks("spawn/record.parent"), &parent) != KILN_OK || parent < 0)
+        return "no exact entity incarnation and parent layout is available";
+    if (layout->entities.entity_generation == static_cast<size_t>(parent))
+        return "the mapped entity generation is the engine parent ID";
+    if (!g_api->feature(ks("qualified/attachments.entity_incarnation")))
+        return "the entity incarnation field has no exact birth and reuse qualification";
+    return nullptr;
+}
+
 KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
     if (!owner_alive(owner)) return KILN_ERR_REVOKED;
     if (!out || !entity) return KILN_ERR_INVALID_ARGUMENT;
     *out = {};
     const uint64_t world = game.world();
-    if (!world || !ecs_prod_available()) return KILN_ERR_UNAVAILABLE;
+    if (!lifetime_qualified || !world || !ecs_prod_available()) return KILN_ERR_UNAVAILABLE;
     KilnObjectRef ref{};
     const auto rc = open_entity(entity, world, &ref);
     if (rc != KILN_OK) return rc;
@@ -555,6 +571,12 @@ void attachments_ready() {
     report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "waiting for verified animated slot types");
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
     g_api->register_service(g_owner, ks(KILN_ATTACHMENT_POINTS_SERVICE), &point_api);
+    if (const char* reason = lifetime_refusal()) {
+        report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
+        report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
+        return;
+    }
+    lifetime_qualified = true;
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
