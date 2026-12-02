@@ -185,6 +185,45 @@ typedef struct KilnMoverSpawnCommand {
     uint32_t reserved2;
 } KilnMoverSpawnCommand;
 
+/* Flight is bound to one verified input lease transition. Length fields are metres and time is seconds. */
+typedef struct KilnFlightAuthority {
+    KilnControlBodyKey body;
+    KilnHandle lease;
+    uint64_t transition_sequence;
+} KilnFlightAuthority;
+
+typedef struct KilnFlightProfile {
+    uint32_t size;
+    uint32_t mode;
+    float horizontal_mps, climb_mps, acceleration_mps2, ceiling_metres;
+} KilnFlightProfile;
+
+enum { KILN_FLIGHT_HOVER = 0 };
+
+enum {
+    KILN_FLIGHT_GROUNDED = 0, KILN_FLIGHT_TAKING_OFF = 1, KILN_FLIGHT_AIRBORNE = 2,
+    KILN_FLIGHT_LANDING = 3, KILN_FLIGHT_TIMED_OUT = 4, KILN_FLIGHT_LOST_AUTHORITY = 5,
+};
+
+enum {
+    KILN_FLIGHT_ACCEPTED = 0, KILN_FLIGHT_UNAVAILABLE = 1, KILN_FLIGHT_NO_AUTHORITY = 2,
+    KILN_FLIGHT_UNSUPPORTED_BODY = 3, KILN_FLIGHT_NOT_READY = 4, KILN_FLIGHT_NOT_STARTED = 5,
+};
+
+typedef struct KilnFlightCommand {
+    uint32_t size, reserved;
+    KilnFlightAuthority authority;
+    float move_x, move_y, move_z;
+    float look_x, look_y, look_z;
+} KilnFlightCommand;
+
+typedef struct KilnFlightState {
+    uint32_t size, phase, result, reserved;
+    uint64_t command_step;
+    float velocity_x, velocity_y, velocity_z;
+    float clearance_metres; /* -1 when the floor cannot be established */
+} KilnFlightState;
+
 typedef struct KilnCreatureControlApi {
     KilnServiceHeader header; /* { sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION } */
 
@@ -249,6 +288,13 @@ typedef struct KilnCreatureControlApi {
     /* Revoke authority now, retire the exact owned body at the next safe Pre. A wrong owner or stale key is
      * KILN_ERR_NOT_FOUND. A repeat while retirement is pending is harmless. Tick thread. */
     KilnResult(KILN_CALL* retire_mover)(KilnOwner owner, KilnControlBodyKey body);
+    /* Flight operations are tick-thread only. The result field of each receipt is KILN_FLIGHT_*.
+     * Starting captures a flight profile for the lease. Repeated calls inspect the same flight.
+     * The driver submits per-step axes and look to the same authority. Motion expires after an unrefreshed step;
+     * hover brakes within its profile. Inspect reports the current phase or lost authority. */
+    KilnResult(KILN_CALL* start_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightProfile*, KilnFlightState*);
+    KilnResult(KILN_CALL* drive_flight)(KilnOwner owner, const KilnFlightCommand*, uint32_t* result);
+    KilnResult(KILN_CALL* inspect_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 } KilnCreatureControlApi;
 
 #ifdef __cplusplus
@@ -263,6 +309,9 @@ static_assert(offsetof(KilnControlState, body) == 24 && offsetof(KilnControlStat
 static_assert(sizeof(KilnGroundDriveCommand) == 72 && offsetof(KilnGroundDriveCommand, move_x) == 48);
 static_assert(sizeof(KilnMoverSpawnCommand) == 56 && offsetof(KilnMoverSpawnCommand, position) == 24);
 static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(KilnCreatureControlApi, spawn_mover) == 104 &&
-              offsetof(KilnCreatureControlApi, retire_mover) == 112 && sizeof(KilnCreatureControlApi) == 120);
+              offsetof(KilnCreatureControlApi, retire_mover) == 112 && offsetof(KilnCreatureControlApi, start_flight) == 120 &&
+              offsetof(KilnCreatureControlApi, inspect_flight) == 136 && sizeof(KilnCreatureControlApi) == 144);
+static_assert(sizeof(KilnFlightAuthority) == 40 && sizeof(KilnFlightProfile) == 24 &&
+              sizeof(KilnFlightCommand) == 72 && sizeof(KilnFlightState) == 40);
 #endif
 #endif

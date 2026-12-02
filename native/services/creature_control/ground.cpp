@@ -52,7 +52,7 @@ bool apply(void* arg) {
 }
 
 bool drive(KilnProgramCtx* ctx, uint64_t* iter, const GroundFeed& f) {
-    if (!has_authority(f)) return false;
+    if (!has_authority(f) || flight_owns_body(f.body.entity)) return false;
     uint32_t size = 0;
     const auto* actor = world->read_other(ctx, iter[read_slots[0]], f.body.entity, &size);
     if (!has_ground_actor(actor, size)) return false;
@@ -178,6 +178,7 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
     *result = KILN_GROUND_NO_AUTHORITY;
     if (!has_authority(f)) return KILN_OK;
     *result = KILN_GROUND_UNSUPPORTED_BODY;
+    if (flight_owns_body(q->body.entity)) return KILN_OK;
     uint32_t size = 0;
     const auto* actor = world->component(q->body.entity, required_hashes[0], &size);
     if (!has_ground_actor(actor, size)) return KILN_OK;

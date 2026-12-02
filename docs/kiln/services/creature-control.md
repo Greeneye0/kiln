@@ -179,6 +179,36 @@ creature's steering and AI when released.
 Native callers check the table size before `spawn_mover` (offset 104) and `retire_mover` (112). The spawn command
 is 56 bytes. Existing `bind_body` cannot claim a mover created through this path.
 
+## Scripted flight
+
+Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
+flight state. Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
+snapshot with `DriveFlight(authority, move, look)` and `InspectFlight(authority)`. The Ridden role has separate
+admission and recovery requirements and is refused by this controller.
+
+```csharp
+var profile = new FlightProfile(6, 4, 20, 14); // m/s horizontal, m/s vertical, m/s² and metres of clearance
+var phase = CreatureControl.StartFlight(authority, profile);
+if (phase.Result == FlightResult.Accepted && phase.Phase == FlightPhase.Airborne)
+    CreatureControl.DriveFlight(authority, Vector3.UnitX, Vector3.UnitX);
+```
+
+A grounded body first plays its native takeoff. Kiln leaves root motion in charge until the engine is airborne.
+The engine can use a takeoff accepted during the lease even if the lease ends after emission. A takeoff that
+does not reach the airborne phase times out after ten simulation seconds. When authority changes, the old
+transition can no longer write its input or velocity. An active transition keeps its chosen profile.
+
+Drive input is world space. The X/Z length is clamped to one, Y is clamped to −1 through +1, and zero look
+preserves facing. Input expires after the next server step. The hover controller then brakes toward zero.
+A loaded terrain or building surface below the flyer determines the ceiling for commanded ascent. If the
+surface cannot be read, the controller holds a neutral target. The first flight step and any interruption
+must confirm a velocity-store write under neutral input before nonzero drive input resumes. Actual motion remains in the
+engine, and the creature's own animation uses `ActorInput`.
+
+Availability is reported by `creature_control.flight`. A verified server world, ordered flight input program,
+matching layout and both native velocity stores are required. The native table appends `start_flight`,
+`drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136. Check the table size before using them.
+
 ## Managed face
 ```csharp
 [ServerOnly] public static class CreatureControl {

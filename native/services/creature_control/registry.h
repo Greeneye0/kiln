@@ -146,9 +146,10 @@ public:
     uint32_t can_drive(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
                        uint64_t transition_sequence) const;  // any thread
     // Like can_drive, restricted to input roles. If supplied, the byte write runs while revocation is excluded.
-    // No engine calls from the callback.
+    // Scripted flight additionally requires PetFollow. No engine calls from the callback.
     bool with_ground_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
-                               uint64_t transition_sequence, bool (*write)(void*) = nullptr, void* data = nullptr) const;
+                               uint64_t transition_sequence, bool (*write)(void*) = nullptr, void* data = nullptr,
+                               bool scripted_flight = false) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
     KilnResult spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& command, KilnControlState* out);

@@ -171,6 +171,7 @@ void go_off(uint32_t reason, const std::string& why) {
     report(false, reason, why);
     ground_report(reason, "creature control broker unavailable: " + why);
     jump_report(reason, "creature control broker unavailable: " + why);
+    flight_report(reason, "creature control broker unavailable: " + why);
     logf(KILN_LOG_WARN, "creature_control is off: %s", why.c_str());
 }
 
@@ -215,6 +216,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     std::vector<Op> ops;
     g_broker->pre(g_sim_ns, &ops);
     program_publish(std::move(ops));
+    flight_pre(epoch, broker_id, tick, g_sim_ns);
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
@@ -328,10 +330,26 @@ KilnResult KILN_CALL t_retire_mover(KilnOwner owner, KilnControlBodyKey body) {
     return g_broker->retire_mover(owner, body);
 }
 
+KilnResult KILN_CALL t_start_flight(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightProfile* p, KilnFlightState* s) {
+    TICK_ONLY();
+    return flight_start(owner, a, p, s);
+}
+
+KilnResult KILN_CALL t_drive_flight(KilnOwner owner, const KilnFlightCommand* command, uint32_t* result) {
+    TICK_ONLY();
+    return flight_submit(owner, command, result);
+}
+
+KilnResult KILN_CALL t_inspect_flight(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightState* s) {
+    TICK_ONLY();
+    return flight_inspect(owner, a, s);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
     &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground, &t_spawn_mover, &t_retire_mover,
+    &t_start_flight, &t_drive_flight, &t_inspect_flight,
 };
 
 void KILN_CALL on_ready(void*) {
@@ -420,6 +438,17 @@ void KILN_CALL on_ready(void*) {
             jump_report(KILN_CAP_REASON_SESSION, "awaiting an active server jump program");
         }
     }
+    if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
+        flight_report(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
+    } else if (!build.verified || !build.hooks_enabled || !g_lifecycle_watched || g_world_storage < 0) {
+        flight_report(KILN_CAP_REASON_POLICY, "flight needs a verified build with server lifetime and body identity");
+    } else if (!guard.ground_ok || !guard.flight_ok) {
+        flight_report(KILN_CAP_REASON_SYMBOL_MISSING, "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
+    } else if (!flight_register(W, &why)) {
+        flight_report(KILN_CAP_REASON_SYMBOL_MISSING, why);
+    } else {
+        flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");
+    }
     g_ready = true;
     g_off.clear();
     g_broker->set_operational(true, "");
@@ -439,6 +468,14 @@ void ground_report(uint32_t reason, const std::string& why) {
 
 void jump_report(uint32_t reason, const std::string& why) {
     constexpr char row[] = "creature_control.ground.jump";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+void flight_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.flight";
     if (g_caps && g_caps->report)
         g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
                        reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,

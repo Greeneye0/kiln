@@ -57,6 +57,14 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             File.Delete(startFile);
             _driver = LabBots.Join("Qualification Driver", LabBotGroup.Least);
             var player = await Ready(_driver);
+            if (File.Exists(Path.Combine(Context.DataDirectory, "production-flight-only")))
+            {
+                var floor = await Ground(player);
+                await Check("production flight", () => ProductionFlight(floor));
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-dragon")))
+                    await Check("production dragon takeoff", () => ProductionDragonTakeoff(floor));
+                return;
+            }
             await Check("synthetic input", async () =>
             {
                 _control = LabBots.Join("Qualification Control", LabBotGroup.Least);

@@ -82,7 +82,7 @@ uint32_t KILN_CALL submit_jump(uint64_t* iter, uint32_t, KilnEntity entity, void
             has_pending.store(!pending.empty(), std::memory_order_release);
         }
     }
-    if (!request.lease || !g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence)) return 0;
+    if (!request.lease || flight_owns_body(entity) || !g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence)) return 0;
     uint32_t n = 0;
     const auto* actor = static_cast<const uint8_t*>(world->game_slice_slot(slice, iter, KILN_GAME_LIST_WRITE,
                                                                           actor_slot, &n, nullptr));

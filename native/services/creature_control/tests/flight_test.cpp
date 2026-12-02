@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+#include <cassert>
+#include <cmath>
+#include <limits>
+
+#include "flight_math.h"
+
+int main() {
+    using namespace kcc;
+    FlightVector input;
+    assert(!recent_flight_store(2, 0));
+    assert(recent_flight_store(2, 1));
+    assert(!recent_flight_store(3, 1));
+    assert(!recent_flight_store(1, 2));
+    assert(!flight_input({0, std::numeric_limits<float>::infinity(), 0}, &input));
+    assert(flight_input({1, 2, 1}, &input));
+    assert(input.y == 1 && input.x == input.z && std::abs(input.x - 0.707106f) < 0.00001f);
+    FlightTuning tuning{10, 6, 20, 50};
+    FlightVector velocity = hover_velocity({}, {1, 0, 0}, tuning, 0.1f, 20, true);
+    assert(velocity.x == 2 && velocity.y == 0);
+    velocity = hover_velocity(velocity, {}, tuning, 0.1f, 20, true);
+    assert(velocity.x == 0 && velocity.y == 0);
+    velocity = hover_velocity({0, 6, 0}, {0, 1, 0}, tuning, 0.1f, 49.8f, true);
+    assert(velocity.y <= 2.001f);
+    velocity = hover_velocity({1, 3, 1}, {1, 1, 1}, tuning, 0.1f, 0, false);
+    assert(velocity.x == 0 && velocity.y == 0 && velocity.z == 0);
+    assert(flight_phase(false, true, false, false, 0.1f) == FlightPhase::Grounded);
+    assert(flight_phase(false, true, true, true, 0.1f) == FlightPhase::TakingOff);
+    assert(flight_phase(true, false, true, true, 0.1f) == FlightPhase::TakingOff);
+    assert(flight_phase(true, false, false, true, 0.1f) == FlightPhase::Airborne);
+    assert(flight_phase(false, false, false, true, 12.0f) == FlightPhase::TimedOut);
+}

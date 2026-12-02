@@ -208,7 +208,7 @@ void test_abi() {
     CHECK(offsetof(KilnControlState, reason) == 88);
     CHECK(offsetof(KilnControlRequest, body) == 8);
     CHECK(offsetof(KilnControlRequest, request_id) == 32);
-    CHECK(sizeof(KilnCreatureControlApi) == 8 + 14 * sizeof(void*));
+    CHECK(sizeof(KilnCreatureControlApi) == 8 + 17 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, drive_ground) == 8 + 11 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, spawn_mover) == 8 + 12 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, retire_mover) == 8 + 13 * sizeof(void*));
@@ -854,6 +854,8 @@ void test_ridden_preempts_and_resumes() {
     CHECK(fp.lease_state == KILN_CONTROL_PREEMPTED && fp.result == KILN_CONTROL_RESULT_PREEMPTED);
     CHECK(w.broker.can_drive(kOwner, f.lease, k, 1) == 0);
     CHECK(ra.lease_state == KILN_CONTROL_ACTIVE && ra.transition_sequence == 2 && ra.effective_role == KILN_CONTROL_ROLE_RIDDEN);
+    CHECK(w.broker.with_ground_authority(kOther, r.lease, k, 2));
+    CHECK(!w.broker.with_ground_authority(kOther, r.lease, k, 2, nullptr, nullptr, true));
     CHECK(fp.effective_role == KILN_CONTROL_ROLE_RIDDEN && fp.winning_lease == r.lease);  // a Preempted lease sees the winner
     CHECK(!body.steering && body.ai_off == 1);
     CHECK(w.broker.release(kOther, r.lease) == KILN_OK);

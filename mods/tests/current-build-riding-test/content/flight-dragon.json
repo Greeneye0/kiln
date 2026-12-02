@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "templates": {
+    "add": [
+      {
+        "guid": "e366f592-c341-4897-b410-32b252347620",
+        "name": "Kiln_Qualification_Fog_Dragon",
+        "base": "Enemy_Boss_Fog_Dragon",
+        "removeComponents": [
+          "Boss", "BossHealthBar", "BossMusicTag", "CombatLifetimeCameraOverride", "EnemyPhases",
+          "KnowledgeTriggerOnKill", "MapMarker", "IsPlayerInRange", "SubEntities", "EntityTagContainer", "ClientNoBuildZone"
+        ],
+        "addComponents": ["ScaleComponent"],
+        "fields": {
+          "Flying.flyAfterSpawn": false,
+          "ScaleComponent.uniformScale": 0.3
+        }
+      }
+    ]
+  }
+}

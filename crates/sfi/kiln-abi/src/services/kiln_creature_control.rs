@@ -51,6 +51,19 @@ pub const KILN_CONTROL_ROLE_RIDDEN: i32 = 3;
 pub const KILN_CONTROL_ROLE_VEHICLE: i32 = 5;
 pub const KILN_CREATURE_CONTROL_SERVICE: &[u8] = b"kiln.creature_control\0";
 pub const KILN_CREATURE_CONTROL_VERSION: u32 = 1;
+pub const KILN_FLIGHT_ACCEPTED: i32 = 0;
+pub const KILN_FLIGHT_AIRBORNE: i32 = 2;
+pub const KILN_FLIGHT_GROUNDED: i32 = 0;
+pub const KILN_FLIGHT_HOVER: i32 = 0;
+pub const KILN_FLIGHT_LANDING: i32 = 3;
+pub const KILN_FLIGHT_LOST_AUTHORITY: i32 = 5;
+pub const KILN_FLIGHT_NOT_READY: i32 = 4;
+pub const KILN_FLIGHT_NOT_STARTED: i32 = 5;
+pub const KILN_FLIGHT_NO_AUTHORITY: i32 = 2;
+pub const KILN_FLIGHT_TAKING_OFF: i32 = 1;
+pub const KILN_FLIGHT_TIMED_OUT: i32 = 4;
+pub const KILN_FLIGHT_UNAVAILABLE: i32 = 1;
+pub const KILN_FLIGHT_UNSUPPORTED_BODY: i32 = 3;
 pub const KILN_GROUND_JUMP_UNAVAILABLE: i32 = 4;
 pub const KILN_GROUND_NO_AUTHORITY: i32 = 2;
 pub const KILN_GROUND_QUEUED: i32 = 0;
@@ -127,6 +140,53 @@ pub struct KilnMoverSpawnCommand {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnFlightAuthority {
+    pub body: KilnControlBodyKey,
+    pub lease: KilnHandle,
+    pub transition_sequence: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightProfile {
+    pub size: u32,
+    pub mode: u32,
+    pub horizontal_mps: f32,
+    pub climb_mps: f32,
+    pub acceleration_mps2: f32,
+    pub ceiling_metres: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightCommand {
+    pub size: u32,
+    pub reserved: u32,
+    pub authority: KilnFlightAuthority,
+    pub move_x: f32,
+    pub move_y: f32,
+    pub move_z: f32,
+    pub look_x: f32,
+    pub look_y: f32,
+    pub look_z: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightState {
+    pub size: u32,
+    pub phase: u32,
+    pub result: u32,
+    pub reserved: u32,
+    pub command_step: u64,
+    pub velocity_x: f32,
+    pub velocity_y: f32,
+    pub velocity_z: f32,
+    pub clearance_metres: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureControlApi {
     pub header: KilnServiceHeader,
     pub bind_body: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnControlBodyKey) -> KilnResult>,
@@ -143,4 +203,7 @@ pub struct KilnCreatureControlApi {
     pub drive_ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnGroundDriveCommand, *mut u32) -> KilnResult>,
     pub spawn_mover: Option<unsafe extern "C" fn(KilnOwner, *const KilnMoverSpawnCommand, *mut KilnControlState) -> KilnResult>,
     pub retire_mover: Option<unsafe extern "C" fn(KilnOwner, KilnControlBodyKey) -> KilnResult>,
+    pub start_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnFlightProfile, *mut KilnFlightState) -> KilnResult>,
+    pub drive_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightCommand, *mut u32) -> KilnResult>,
+    pub inspect_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *mut KilnFlightState) -> KilnResult>,
 }

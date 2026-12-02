@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+
+namespace Kiln;
+
+/// <summary>The server flight controller phase for this lease transition.</summary>
+public enum FlightPhase
+{
+    /// <summary>The body is on the ground.</summary>
+    Grounded = 0,
+    /// <summary>The native takeoff is pending or playing. The controller leaves its root motion in charge.</summary>
+    TakingOff = 1,
+    /// <summary>The body accepts flight input.</summary>
+    Airborne = 2,
+    /// <summary>The body is approaching a supported landing.</summary>
+    Landing = 3,
+    /// <summary>The native takeoff did not complete in time.</summary>
+    TimedOut = 4,
+    /// <summary>The transition no longer owns the body.</summary>
+    LostAuthority = 5,
+}
+
+/// <summary>The outcome of a server flight operation.</summary>
+public enum FlightResult
+{
+    /// <summary>The operation was accepted for the current transition.</summary>
+    Accepted = 0,
+    /// <summary>The checked flight controller is unavailable.</summary>
+    Unavailable = 1,
+    /// <summary>The snapshot does not authorize flight.</summary>
+    NoAuthority = 2,
+    /// <summary>The body lacks compatible native flight data.</summary>
+    UnsupportedBody = 3,
+    /// <summary>The actor is not ready or its native state does not allow the operation.</summary>
+    NotReady = 4,
+    /// <summary>The transition has no active flight.</summary>
+    NotStarted = 5,
+}
+
+/// <summary>Limits held for one flight lease transition.</summary>
+/// <param name="HorizontalMetresPerSecond">Maximum horizontal speed, 0.5 to 60 m/s.</param>
+/// <param name="ClimbMetresPerSecond">Maximum vertical speed, 0.5 to 20 m/s.</param>
+/// <param name="AccelerationMetresPerSecondSquared">Maximum acceleration, 0.5 to 60 m/s².</param>
+/// <param name="CeilingMetres">Maximum commanded rise above the loaded surface, 2 to 200 m.</param>
+public readonly record struct FlightProfile(
+    float HorizontalMetresPerSecond,
+    float ClimbMetresPerSecond,
+    float AccelerationMetresPerSecondSquared,
+    float CeilingMetres);
+
+/// <summary>The flight controller's last server-step reading.</summary>
+/// <param name="Phase">The body's current phase.</param>
+/// <param name="Result">The outcome of the operation.</param>
+/// <param name="CommandStep">The most recent accepted input's server step, or zero before input.</param>
+/// <param name="CommandedVelocity">World velocity sent to the controller in m/s.</param>
+/// <param name="ClearanceMetres">The last loaded surface reading below the body, or null when unavailable.</param>
+public readonly record struct FlightState(
+    FlightPhase Phase, FlightResult Result, ulong CommandStep, Vector3 CommandedVelocity, float? ClearanceMetres);
+
+public static unsafe partial class CreatureControl
+{
+    /// <summary>Requests native takeoff from the ground or takes over an already-airborne compatible body.</summary>
+    /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. The profile is fixed for the transition. The
+    /// native transition finishes before steering begins. This operation controls the creature alone.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        if (!(profile.HorizontalMetresPerSecond is >= 0.5f and <= 60 &&
+              profile.ClimbMetresPerSecond is >= 0.5f and <= 20 &&
+              profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60 &&
+              profile.CeilingMetres is >= 2 and <= 200))
+            throw new ArgumentOutOfRangeException(nameof(profile), "flight limits must be finite and within their supported ranges");
+
+        var table = FlightTable();
+        if (table == null || table->Start == null) return UnavailableFlight();
+        var key = FlightKey(authority);
+        var request = new CreatureControlNative.FlightProfile
+        {
+            Size = (uint)sizeof(CreatureControlNative.FlightProfile),
+            Horizontal = profile.HorizontalMetresPerSecond,
+            Climb = profile.ClimbMetresPerSecond,
+            Acceleration = profile.AccelerationMetresPerSecondSquared,
+            Ceiling = profile.CeilingMetres,
+        };
+        CreatureControlNative.FlightState state = default;
+        state.Size = (uint)sizeof(CreatureControlNative.FlightState);
+        Check(table->Start(OwnerOfCaller(), &key, &request, &state), "CreatureControl.StartFlight");
+        return ConvertFlight(in state);
+    }
+
+    /// <summary>Submits world-space flight input for the caller's exact active transition.</summary>
+    /// <param name="authority">The exact active transition.</param>
+    /// <param name="move">World X/Z direction of length at most one and vertical input between -1 and +1.</param>
+    /// <param name="look">World facing. Zero preserves the prior facing request.</param>
+    /// <remarks>Input expires after the next server step without a refresh. In hover, expired input decelerates toward
+    /// a stationary position. Physics may first consume the next command in the following step.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        if (!FiniteFlightVector(move) || !FiniteFlightVector(look))
+            throw new ArgumentException("flight directions must be finite");
+
+        var table = FlightTable();
+        if (table == null || table->Drive == null) return FlightResult.Unavailable;
+        var request = new CreatureControlNative.FlightCommand
+        {
+            Size = (uint)sizeof(CreatureControlNative.FlightCommand), Authority = FlightKey(authority), Move = move, Look = look,
+        };
+        uint result;
+        Check(table->Drive(OwnerOfCaller(), &request, &result), "CreatureControl.DriveFlight");
+        return (FlightResult)result;
+    }
+
+    /// <summary>Reads the flight phase for a transition owned by the caller.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightState InspectFlight(ControlLeaseSnapshot authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        var table = FlightTable();
+        if (table == null || table->Inspect == null) return UnavailableFlight();
+        var key = FlightKey(authority);
+        CreatureControlNative.FlightState state = default;
+        state.Size = (uint)sizeof(CreatureControlNative.FlightState);
+        Check(table->Inspect(OwnerOfCaller(), &key, &state), "CreatureControl.InspectFlight");
+        return ConvertFlight(in state);
+    }
+
+    private static FlightState ConvertFlight(in CreatureControlNative.FlightState state)
+        => new((FlightPhase)state.Phase, (FlightResult)state.Result, state.CommandStep, state.Velocity,
+               state.Clearance >= 0 ? state.Clearance : null);
+
+    private static FlightState UnavailableFlight() => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
+
+    private static bool FiniteFlightVector(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+    private static CreatureControlNative.FlightAuthority FlightKey(ControlLeaseSnapshot authority) => new()
+    {
+        Body = new()
+        {
+            WorldEpoch = authority.Body.WorldEpoch,
+            BodyGeneration = authority.Body.BodyGeneration,
+            Entity = authority.Body.Entity.Value,
+        },
+        Lease = authority.Lease.Value,
+        TransitionSequence = authority.TransitionSequence,
+    };
+
+    private static CreatureControlNative.FlightTable* FlightTable()
+    {
+        var table = CreatureControlNative.T;
+        return table == null || table->Header.Size < sizeof(CreatureControlNative.FlightTable)
+            ? null : (CreatureControlNative.FlightTable*)table;
+    }
+}

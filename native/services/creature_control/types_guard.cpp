@@ -91,7 +91,7 @@ bool resolve(const KilnTypesApi* t, const GuardPath& p, uint64_t* found, uint32_
 GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     GuardResult r;
     r.total = static_cast<uint32_t>(sizeof kGuardPaths / sizeof kGuardPaths[0]);
-    bool broker = true, footprint = true, ground = true, jump = true;
+    bool broker = true, footprint = true, ground = true, jump = true, flight = true;
     const bool usable = types && types->header.size >= sizeof(KilnTypesApi) && types->type_by_name && types->type_info &&
                         types->type_field && types->type_enum;
     for (const GuardPath& p : kGuardPaths) {
@@ -124,6 +124,9 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
             } else if (p.use == GuardUse::GroundJump) {
                 if (jump) r.jump_why = item;
                 jump = false;
+            } else if (p.use == GuardUse::Flight) {
+                if (flight) r.flight_why = item;
+                flight = false;
             } else {
                 footprint = false;
             }
@@ -132,6 +135,7 @@ GuardResult run_guard(const KilnTypesApi* types, Layout* out) {
     r.broker_ok = broker;
     r.ground_ok = ground;
     r.jump_ok = jump;
+    r.flight_ok = flight;
     r.footprint_ok = footprint;
     if (out) *out = Layout{};  // the table's values: used only when broker_ok
     return r;

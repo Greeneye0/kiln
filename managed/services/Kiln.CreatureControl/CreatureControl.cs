@@ -29,6 +29,7 @@ public static unsafe partial class CreatureControl
         /// program and the AI switch are there).</summary>
         public const string Operational = "creature_control";
         public const string Ground = "creature_control.ground";
+        public const string Flight = "creature_control.flight";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report);
 

@@ -16,6 +16,7 @@ namespace kcc {
 
 enum class GuardUse : uint8_t {
     Broker = 0,     // the broker reads or writes it: a mismatch lowers creature_control
+    Flight = 4,     // guarded flight body and take-off event
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
@@ -58,6 +59,12 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::actor::StateFlag", "::Grounded", 0, 0, GuardUse::GroundJump},
     {"keen::actor::StateFlag", "::Jumping", 1, 0, GuardUse::GroundJump},
     {"keen::actor::StateFlag", "::Sitting", 9, 0, GuardUse::GroundJump},
+    {"keen::ecs::Flying", "", 176, 0, GuardUse::Flight},
+    {"keen::ecs::Velocity", "", 12, 0, GuardUse::Flight},
+    {"keen::ecs::Velocity", "velocity", 0x0, 12, GuardUse::Flight},
+    {"keen::ecs::StartFlyingEvent", "", 16, 0, GuardUse::Flight},
+    {"keen::ecs::StartFlyingEvent", "targetId", 8, 4, GuardUse::Flight},
+    {"keen::actor::StateFlag", "::Grounded", 0, 0, GuardUse::Flight},
     {"keen::ecs::MovementColliderConfig", "width", 0x0, 4, GuardUse::Footprint},
     {"keen::ecs::MovementColliderConfig", "height", 0x4, 4, GuardUse::Footprint},
     {"keen::ecs::PathWalker", "horizontalRadius", 0x38, 4, GuardUse::Footprint},
@@ -76,6 +83,8 @@ struct Layout {
 
 struct GuardResult {
     bool broker_ok = false;     // every Broker path matched
+    bool flight_ok = false;
+    std::string flight_why;
     bool jump_ok = false;
     std::string jump_why;
     bool ground_ok = false;     // every Ground path matched

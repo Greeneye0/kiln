@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The native table of kiln.creature_control v1 (native/core/abi/services/kiln_creature_control.h), mirrored field by
 // field. Sizes: body key 24, request 48, state 248 bytes (pinned by Kiln.CreatureControl.Tests).
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -90,6 +91,46 @@ internal static unsafe class CreatureControlNative
         public GroundTable Ground;
         public delegate* unmanaged[Cdecl]<ulong, MoverSpawnCommand*, State*, int> SpawnMover;
         public delegate* unmanaged[Cdecl]<ulong, BodyKey, int> RetireMover;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightAuthority
+    {
+        public BodyKey Body;
+        public ulong Lease, TransitionSequence;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightProfile
+    {
+        public uint Size, Mode;
+        public float Horizontal, Climb, Acceleration, Ceiling;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightCommand
+    {
+        public uint Size, Reserved;
+        public FlightAuthority Authority;
+        public Vector3 Move, Look;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightState
+    {
+        public uint Size, Phase, Result, Reserved;
+        public ulong CommandStep;
+        public Vector3 Velocity;
+        public float Clearance;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightTable
+    {
+        public MoverTable Mover;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightProfile*, FlightState*, int> Start;
+        public delegate* unmanaged[Cdecl]<ulong, FlightCommand*, uint*, int> Drive;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightState*, int> Inspect;
     }
 
     private static Table* _table;
