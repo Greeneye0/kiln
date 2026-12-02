@@ -825,7 +825,8 @@ public static unsafe partial class Gameplay
             }
             case GameplayNative.Interact:
             {
-                var offerDenied = Offers.RejectRequest(e->Actor, e->Target);
+                var offer = Offers.CurrentOffer(e->Target);
+                var offerDenied = Offers.RejectRequest(e->Actor, offer);
                 if (!Events.HasSubscribers<InteractEvent>()) return offerDenied ? GameplayNative.Cancel : GameplayNative.Keep;
                 var ev = new InteractEvent
                 {
@@ -834,7 +835,10 @@ public static unsafe partial class Gameplay
                     HostPosition = Pos(e->Position), Kind = kind,
                 };
                 Events.Post(ev);
-                return offerDenied ? GameplayNative.Cancel : Verdict(e, ev);
+                // A listener can withdraw the offer, move the guest, or replace the entity before native acceptance.
+                if (offerDenied || offer != null && (!ReferenceEquals(offer, Offers.CurrentOffer(e->Target)) ||
+                                                     Offers.RejectRequest(e->Actor, offer))) return GameplayNative.Cancel;
+                return Verdict(e, ev);
             }
             case GameplayNative.Interacted when Events.HasSubscribers<InteractionResultEvent>():
                 Events.Post(new InteractionResultEvent

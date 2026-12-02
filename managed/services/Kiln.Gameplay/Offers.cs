@@ -87,14 +87,14 @@ public static class Offers
                                       LowPriority == o.LowPriority && BuildMode == o.BuildMode;
     }
 
-    private sealed class Change(uint hash, bool add)
+    internal sealed class Change(uint hash, bool add)
     {
         public readonly uint Hash = hash;
         public readonly bool Add = add;
         public int Waited;
     }
 
-    private sealed class Entry
+    internal sealed class Entry
     {
         public required uint Entity;
         public required EntityRef Reference;
@@ -386,13 +386,16 @@ public static class Offers
     internal static bool Wanted => Entries.Count > 0;
 
     // The game checks the current offer id, but its active flag can be set by a different nearby player.
-    internal static bool RejectRequest(uint guest, uint host)
+    internal static Entry? CurrentOffer(uint host) =>
+        Entries.TryGetValue(host, out var entry) && StillOurs(entry) ? entry : null;
+
+    internal static bool RejectRequest(uint guest, Entry? entry)
     {
-        if (!Entries.TryGetValue(host, out var e) || !StillOurs(e)) return false;
-        if (e.Removing || e.Lost || e.Owner is { Alive: false }) return true;
+        if (entry == null) return false;
+        if (entry.Removing || entry.Lost || entry.Owner is { Alive: false }) return true;
         var w = World;
-        return w.Position(guest) is not { } from || w.Position(host) is not { } to ||
-               !(from.DistanceTo(to) <= e.Spec.Range);
+        return w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to ||
+               !(from.DistanceTo(to) <= entry.Spec.Range);
     }
 
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>

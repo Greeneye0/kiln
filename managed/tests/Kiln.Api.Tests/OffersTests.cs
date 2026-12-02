@@ -163,6 +163,28 @@ public sealed class OffersTests : KilnTest
         Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public unsafe void Interaction_listener_can_invalidate_the_current_offer(bool replaceTarget)
+    {
+        const uint guest = 7;
+        _w.Spawn(guest);
+        _w.Serials[Prop] = 11;
+        _w.Positions[Prop] = _w.Positions[guest] = new WorldPosition(3, 0, 4);
+        var mod = NewMod("observer");
+        As(mod, () => Offers.Add(new EntityId(Prop), null, OfferVerbs.Inspect, _ => { }));
+        _w.EndStep();
+        Run();
+        using var sub = Events.On<InteractEvent>(_ =>
+        {
+            if (replaceTarget) _w.Serials[Prop]++;
+            else _w.Positions[guest] = new WorldPosition(300, 0, 4);
+        });
+        var e = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = guest, Target = Prop };
+        Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
+    }
+
     [Fact]
     public void Remove_takes_off_only_what_kiln_added()
     {
