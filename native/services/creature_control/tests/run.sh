@@ -14,6 +14,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" \
     "$here/pets_test.cpp" "$here/../pets_safety.cpp" -o "$out/pets-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/.." -I"$here/../../../core/abi" "$here/ground_test.cpp" -o "$out/ground-test"
+"$out/ground-test"
 "$out/pets-test"
 "$out/broker-test"
 python3 "$here/guard_dump_test.py"

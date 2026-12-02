@@ -350,6 +350,46 @@
       ],
       "confidence": "guess",
       "note": "pets summoned (bodies spawned); the row's report (PetsRuntime.ReportRows) was not walked"
+    },
+    "creature_control.ground": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "creature_control",
+          "kiln.world"
+        ],
+        "constants": [
+          "world.storage",
+          "items/storage.next_id"
+        ]
+      },
+      "writes": [
+        {
+          "what": "leased ground body's movement, facing and gait",
+          "layouts": [
+            "keen::ecs::ActorInput.desiredLocalMoveInput",
+            "keen::ecs::ActorInput.desiredWorldMoveInput",
+            "keen::ecs::ActorInput.desiredWorldLookDirection",
+            "keen::ecs::ActorInput.locomotionSpeed"
+          ],
+          "at": "native/services/creature_control/ground.cpp"
+        }
+      ],
+      "api": [
+        "CreatureControl.DriveGround"
+      ],
+      "evidence": [
+        "native/services/creature_control/ground.cpp",
+        "native/services/creature_control/tests/ground_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Server authority on verified builds with matching layouts and the ground program registered after the broker. The client side is a host running a server world."
     }
   }
 }

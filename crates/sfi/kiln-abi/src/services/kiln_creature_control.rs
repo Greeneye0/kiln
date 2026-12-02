@@ -51,6 +51,14 @@ pub const KILN_CONTROL_ROLE_RIDDEN: i32 = 3;
 pub const KILN_CONTROL_ROLE_VEHICLE: i32 = 5;
 pub const KILN_CREATURE_CONTROL_SERVICE: &[u8] = b"kiln.creature_control\0";
 pub const KILN_CREATURE_CONTROL_VERSION: u32 = 1;
+pub const KILN_GROUND_JUMP_UNAVAILABLE: i32 = 4;
+pub const KILN_GROUND_NO_AUTHORITY: i32 = 2;
+pub const KILN_GROUND_QUEUED: i32 = 0;
+pub const KILN_GROUND_RUN: i32 = 1;
+pub const KILN_GROUND_SPRINT: i32 = 2;
+pub const KILN_GROUND_UNAVAILABLE: i32 = 1;
+pub const KILN_GROUND_UNSUPPORTED_BODY: i32 = 3;
+pub const KILN_GROUND_WALK: i32 = 0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -92,6 +100,22 @@ pub struct KilnControlState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnGroundDriveCommand {
+    pub size: u32,
+    pub gait: u32,
+    pub body: KilnControlBodyKey,
+    pub lease: KilnHandle,
+    pub transition_sequence: u64,
+    pub move_x: f32,
+    pub move_z: f32,
+    pub look_x: f32,
+    pub look_z: f32,
+    pub jump: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureControlApi {
     pub header: KilnServiceHeader,
     pub bind_body: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnControlBodyKey) -> KilnResult>,
@@ -105,4 +129,5 @@ pub struct KilnCreatureControlApi {
     pub root_policy: Option<unsafe extern "C" fn(u64, KilnEntity) -> u32>,
     pub next_request: Option<unsafe extern "C" fn(KilnOwner, *mut u64) -> KilnResult>,
     pub release_body: Option<unsafe extern "C" fn(KilnOwner, KilnControlBodyKey) -> KilnResult>,
+    pub drive_ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnGroundDriveCommand, *mut u32) -> KilnResult>,
 }

@@ -57,6 +57,23 @@ internal static unsafe class CreatureControlNative
         public delegate* unmanaged[Cdecl]<ulong, BodyKey, int> ReleaseBody;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GroundCommand
+    {
+        public uint Size, Gait;
+        public BodyKey Body;
+        public ulong Lease, TransitionSequence;
+        public float MoveX, MoveZ, LookX, LookZ;
+        public uint Jump, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GroundTable
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, GroundCommand*, uint*, int> DriveGround;
+    }
+
     private static Table* _table;
 
     /// <summary>The table, or null when kiln.creature_control is not here (its row says why). A missing table is asked

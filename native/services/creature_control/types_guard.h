@@ -16,6 +16,7 @@ namespace kcc {
 
 enum class GuardUse : uint8_t {
     Broker = 0,     // the broker reads or writes it: a mismatch lowers creature_control
+    Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
 };
 
@@ -44,6 +45,11 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::actor::ActionSequenceFlags", "::IsActive", 0, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::IsReadyForGameplay", 50, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::Dead", 7, 0, GuardUse::Broker},
+    {"keen::actor::StateFlag", "::Flying", 39, 0, GuardUse::Ground},
+    {"keen::ecs::LocomotionSpeedSelector", "::Zero", 0, 0, GuardUse::Ground},
+    {"keen::ecs::LocomotionSpeedSelector", "::Walk", 2, 0, GuardUse::Ground},
+    {"keen::ecs::LocomotionSpeedSelector", "::Run", 3, 0, GuardUse::Ground},
+    {"keen::ecs::LocomotionSpeedSelector", "::Sprint", 4, 0, GuardUse::Ground},
     {"keen::ecs::MovementColliderConfig", "width", 0x0, 4, GuardUse::Footprint},
     {"keen::ecs::MovementColliderConfig", "height", 0x4, 4, GuardUse::Footprint},
     {"keen::ecs::PathWalker", "horizontalRadius", 0x38, 4, GuardUse::Footprint},
@@ -62,6 +68,8 @@ struct Layout {
 
 struct GuardResult {
     bool broker_ok = false;     // every Broker path matched
+    bool ground_ok = false;     // every Ground path matched
+    std::string ground_why;
     bool footprint_ok = false;  // every Footprint path matched
     uint32_t matched = 0, total = 0;
     std::string line;           // every path with "ok" or what was found, for kiln.log

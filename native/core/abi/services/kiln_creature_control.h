@@ -149,6 +149,33 @@ typedef struct KilnControlState {
     char reason[160];         /* UTF-8, NUL-terminated */
 } KilnControlState;
 
+/* Input on the world X/Z plane. Gait selectors are Kiln values; body speed comes from its own movement definition. */
+enum {
+    KILN_GROUND_WALK = 0,
+    KILN_GROUND_RUN = 1,
+    KILN_GROUND_SPRINT = 2,
+};
+
+enum {
+    KILN_GROUND_QUEUED = 0,
+    KILN_GROUND_UNAVAILABLE = 1,
+    KILN_GROUND_NO_AUTHORITY = 2,
+    KILN_GROUND_UNSUPPORTED_BODY = 3,
+    KILN_GROUND_JUMP_UNAVAILABLE = 4,
+};
+
+typedef struct KilnGroundDriveCommand {
+    uint32_t size; /* sizeof(KilnGroundDriveCommand) */
+    uint32_t gait;
+    KilnControlBodyKey body;
+    KilnHandle lease;
+    uint64_t transition_sequence;
+    float move_x, move_z; /* finite; clamped to unit length */
+    float look_x, look_z; /* finite; zero keeps the previous look direction */
+    uint32_t jump;       /* 0 or 1: request one jump */
+    uint32_t reserved;   /* 0 */
+} KilnGroundDriveCommand;
+
 typedef struct KilnCreatureControlApi {
     KilnServiceHeader header; /* { sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION } */
 
@@ -200,6 +227,11 @@ typedef struct KilnCreatureControlApi {
      * on the body; KILN_ERR_NOT_FOUND when the owner holds no reference. The binding goes when no reference, lease or
      * pin is left and the baseline is restored. Tick thread. */
     KilnResult(KILN_CALL* release_body)(KilnOwner owner, KilnControlBodyKey body);
+    /* Queues a command under the caller's exact winning input lease. Tick thread. KILN_OK reports KILN_GROUND_* in
+     * out; QUEUED acknowledges admission only. Latest accepted command per body wins until the next drive program
+     * update. An unrefreshed command neutralizes movement at the following update while its lease still owns input.
+     * The update rechecks authority before writing. A lost or resumed lease cannot replay the old transition. */
+    KilnResult(KILN_CALL* drive_ground)(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* out);
 } KilnCreatureControlApi;
 
 #ifdef __cplusplus
@@ -211,6 +243,7 @@ static_assert(offsetof(KilnControlState, body) == 24 && offsetof(KilnControlStat
                   offsetof(KilnControlState, request_id) == 64 && offsetof(KilnControlState, transition_sequence) == 72 &&
                   offsetof(KilnControlState, notice_sequence) == 80 && offsetof(KilnControlState, reason) == 88,
               "KilnControlState offsets");
-static_assert(sizeof(KilnCreatureControlApi) == 96, "KilnCreatureControlApi is 96 bytes in v1");
+static_assert(sizeof(KilnGroundDriveCommand) == 72 && offsetof(KilnGroundDriveCommand, move_x) == 48);
+static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && sizeof(KilnCreatureControlApi) == 104);
 #endif
 #endif

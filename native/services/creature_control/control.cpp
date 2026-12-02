@@ -151,6 +151,7 @@ void go_off(uint32_t reason, const std::string& why) {
     g_off = why;
     if (g_broker) g_broker->set_operational(false, why);
     report(false, reason, why);
+    ground_report(reason, "creature control broker unavailable: " + why);
     logf(KILN_LOG_WARN, "creature_control is off: %s", why.c_str());
 }
 
@@ -169,13 +170,15 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     const uint64_t epoch = current_epoch();
     g_broker->set_world(epoch, "the server world ended");
     pets_pre(epoch, tick ? tick->step : 0);
+    uint32_t broker_id = 0;
     // once a server world runs its programs, the broker's program must be in it, or nothing can be moved
     if (g_ready && epoch) {
-        const uint32_t st = program_state();
+        const uint32_t st = program_state(&broker_id);
         if (st == KILN_PROGRAM_ACTIVE) {
             if (!g_program_checked.exchange(true, std::memory_order_relaxed))
                 logf(KILN_LOG_INFO, "program kiln_creature_control is active in server world %llu", static_cast<unsigned long long>(epoch));
         } else if (st != KILN_PROGRAM_PENDING) {
+            broker_id = 0;
             // two-phase withdrawal: nothing can be moved or restored without the program; the row goes off now, every
             // bound body is quarantined (its leases lose authority at once) and retired from the next Pre on
             g_program_checked.store(true, std::memory_order_relaxed);
@@ -186,6 +189,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             g_broker->withdraw(why);
         }
     }
+    ground_program_update(epoch, broker_id);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;
     std::vector<Op> ops;
@@ -286,10 +290,15 @@ KilnResult KILN_CALL t_release_body(KilnOwner owner, KilnControlBodyKey body) {
     return g_broker->release_body(owner, body);
 }
 
+KilnResult KILN_CALL t_drive_ground(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* result) {
+    TICK_ONLY();
+    return ground_submit(owner, command, result);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
-    &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body,
+    &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground,
 };
 
 void KILN_CALL on_ready(void*) {
@@ -352,6 +361,19 @@ void KILN_CALL on_ready(void*) {
     // 4. the program
     std::string why;
     if (!program_register(W, &why)) return go_off(KILN_CAP_REASON_FAULTED, why);
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
+        ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
+    } else if (g_world_storage < 0) {
+        ground_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive needs the server entity counter to verify body identity");
+    } else if (!guard.ground_ok) {
+        ground_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive layout guard: " + guard.ground_why);
+    } else if (!ground_program_register(W, &why)) {
+        ground_report(KILN_CAP_REASON_FAULTED, why);
+    } else {
+        ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
+    }
     g_ready = true;
     g_off.clear();
     g_broker->set_operational(true, "");
@@ -361,6 +383,15 @@ void KILN_CALL on_ready(void*) {
 }
 
 }  // namespace
+
+void ground_report(uint32_t reason, const std::string& why) {
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{kGroundRow, sizeof kGroundRow - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
 
 uint64_t server_epoch() { return current_epoch(); }
 bool body_exists(KilnEntity e) { return W && W->exists(e); }

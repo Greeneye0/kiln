@@ -58,7 +58,7 @@ Quarantine > Ridden > Vehicle > PetCombat > PetFollow = PetStay = EngineGuard; o
 | PetFollow, PetStay | input: SteeringAgent removed, the broker's AI-off layer held | the **base group** with EngineGuard: one base lease per body. The same owner's next base role replaces its old one at once (old: Released, result Canceled, reason `Replaced`; no restore in between); another owner's is `Busy` |
 | EngineGuard | AI on: the game's own guard drives | base group; AI-on (below) |
 | PetCombat | AI on: the game's AI fights | AI-on (below); preempts the base group |
-| Ridden | input | one per body (the mount service shares it among seats); preempts every role below it and keeps them Preempted; they resume after the ride through verification, with a new `transition_sequence` and no second snapshot |
+| Ridden | input | one per body; preempts every role below it and keeps them Preempted; they resume after the ride through verification, with a new `transition_sequence` and no second snapshot |
 | Vehicle | input, and the body's `DynamicEnemy01BehaviorState` removed for good | a permanent no-AI base: a Vehicle lease that was Active is not released on a live body (`release_control` answers `KILN_ERR_INVALID_ARGUMENT`, RetireRequired); the owner destroys the body and calls `body_retired` |
 | Quarantine | the broker's own policy, never requested | see below |
 
@@ -103,9 +103,31 @@ same id with another request is `RequestConflict`, an id at or below one already
 every lease you hold). Ceilings: 256 bodies, 1024 open leases, 2048 retained lease slots (open plus terminal), a request queue of 1024 per step, refused before
 anything is allocated.
 
-A native client (the mount service) feeds the body from its own world program: register it after the broker's
-(`kiln_creature_control`, which declares other-write `ActorInput` and `SteeringAgent`) and declare a write of
-`ActorInput` too, so the two never run side by side; call `can_drive` in the update before each write.
+The native `drive_ground` table member and managed `CreatureControl.DriveGround` feed a current input lease. Kiln checks
+that its ground program has a greater engine registration ID than the broker program and declares a conflicting
+write of `ActorInput`. The program validates the owner, winning lease, world, body generation and transition
+sequence immediately before the write. Native callers check that the table covers `drive_ground` first; its byte offset
+is 96. The ABI command is 72 bytes.
+
+## Drive on the ground
+
+A script or player adapter can drive without attaching anyone. Acquire an input lease and wait for it to be active.
+On each server tick while that source has fresh input, inspect the lease and submit a command.
+
+```csharp
+var command = new GroundDriveCommand(new Vector2(1, 0), new Vector2(1, 0), GroundGait.Run);
+if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
+    CreatureControl.DriveGround(authority, command);
+```
+
+Move and Look are on the world's X/Z plane. Move is clamped to unit length and gait uses the body's configured
+speed. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
+next drive update writes neutral movement while the same lease transition still owns input. On preemption, use
+a freshly inspected snapshot only after the broker verifies a new transition. Releasing the final temporary
+lease restores AI. Walking bodies need normal ground locomotion components. Ground drive declines flying,
+dead or inactive actors and `JumpUnavailable` reports a jump request with no qualified path. A rejected command
+is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
+measured displacement can take longer as the body accelerates.
 
 ## Managed face
 ```csharp
@@ -113,6 +135,7 @@ A native client (the mount service) feeds the body from its own world program: r
     [AnyThread] public static bool Available { get; }
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static ControlRequestId NewRequestId();
     [TickThreadOnly, RequiresCapability("creature_control")] public static ControlRequestResult Acquire(EntityRef body, ControlRole role, ControlRequestId requestId);
+    [TickThreadOnly, RequiresCapability("creature_control.ground")] public static GroundDriveResult DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command);
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static Task<ControlLeaseResult> WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5);
     [AnyThread, RequiresCapability("kiln.creature_control")] public static ControlLeaseSnapshot? Inspect(ControlLeaseId lease);
     [TickThreadOnly, RequiresCapability("kiln.creature_control")] public static Task<ControlLeaseResult> Release(ControlLeaseId lease);
@@ -139,6 +162,7 @@ A native client (the mount service) feeds the body from its own world program: r
 | Row | Says |
 |---|---|
 | `kiln.creature_control` | the table is here (the core's row): queries, waits and releases work |
+| `creature_control.ground` | the verified build exposes the body identity counter and ground input layout, and the server world registered the ground program after the broker |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
 The layout guard resolves every path through the game's own reflection (`kiln.types`, base classes walked) and compares

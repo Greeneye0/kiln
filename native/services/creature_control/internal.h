@@ -26,7 +26,15 @@ bool on_tick();
 // program.cpp: the broker's serial world program (SYSTEM, host only, other-write ActorInput and SteeringAgent).
 // Registered once from on_ready; executes the ops each Pre hands it, in the step that follows.
 bool program_register(const KilnWorldApi* world, std::string* why);
-uint32_t program_state();             // KILN_PROGRAM_* (PENDING before the first server world registers its programs)
+uint32_t program_state(uint32_t* engine_id = nullptr);             // KILN_PROGRAM_* (PENDING before the first server world registers its programs)
+// ground.cpp: the source-independent input program and its per-world capability.
+constexpr char kGroundRow[] = "creature_control.ground";
+bool ground_program_register(const KilnWorldApi* world, std::string* why);
+void ground_program_update(uint64_t epoch, uint32_t broker_program_id);
+KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* result);
+void ground_report(uint32_t reason, const std::string& why);
+bool world_stopping(uint64_t epoch);
+
 void program_publish(std::vector<Op>&& ops);  // replaces what the program has not run yet
 struct ProgramCounters {
     uint64_t runs, zeroed, removed, added, failed;

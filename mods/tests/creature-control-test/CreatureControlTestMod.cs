@@ -182,12 +182,67 @@ public sealed class CreatureControlTestMod : Mod
             Info("kiln/data/kiln.creatures/force-ready may be missing: the creatures will not become ready without a player");
         var at = await Anchor();
         Info($"anchor {at}");
+        if (File.Exists(Path.Combine(Context.DataDirectory, "ground-drive")))
+        {
+            await GroundDriveLife(at);
+            return;
+        }
         await LeaseLife(at);
         await Attack(at with { X = at.X + 12 });
         await Lost(at with { Z = at.Z + 12 });
         await Roles(at with { Z = at.Z - 12 });
         await QuarantineAndRoot(at with { X = at.X - 12 });
         await Worker(at with { X = at.X + 24 });
+    }
+
+    private async Task GroundDriveLife(WorldPosition at)
+    {
+        if (!Check(Capabilities.Is("creature_control.ground"), $"ground row: {Capabilities.Why("creature_control.ground")}")) return;
+        var body = await Creature(Ground, at);
+        if (!Check(!body.IsNone, "ground: fixture spawned")) return;
+        var follow = Acquire(body, ControlRole.PetFollow);
+        if (!Check(follow.Ok && (await CreatureControl.WaitActive(follow.Lease, 5)).Ok, "ground: acquired script lease")) return;
+        var original = CreatureControl.Inspect(follow.Lease)!;
+        var forward = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
+        var begin = Pos(body);
+        int firstMotion = 0, accepted = 0;
+        for (var step = 1; step <= 40; step++)
+        {
+            if (CreatureControl.DriveGround(original, forward) == GroundDriveResult.Queued) accepted++;
+            await Steps(1);
+            if (firstMotion == 0 && Pos(body).X > begin.X + 0.02) firstMotion = step;
+        }
+        Check(accepted == 40 && Pos(body).X - begin.X >= 5,
+            $"ground: script moved {Pos(body).X - begin.X:0.00} m east in 40 steps; {accepted} commands, first 0.02 m at step {firstMotion}");
+        var stalledAt = Pos(body);
+        await Steps(16);
+        var afterStop = Pos(body);
+        await Steps(12);
+        Check(Flat(afterStop, Pos(body)) < 0.2,
+            $"ground: after script stopped, braking displacement {Flat(stalledAt, afterStop):0.00} m, then {Flat(afterStop, Pos(body)):0.00} m");
+
+        var ridden = Acquire(body, ControlRole.Ridden);
+        if (!Check(ridden.Ok && (await CreatureControl.WaitActive(ridden.Lease, 5)).Ok, "ground: unseated higher-priority lease active")) return;
+        var driver = CreatureControl.Inspect(ridden.Lease)!;
+        var reverse = new GroundDriveCommand(-Vector2.UnitX, -Vector2.UnitX, GroundGait.Sprint);
+        var turn = Pos(body);
+        int denied = 0, driverAccepted = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            if (CreatureControl.DriveGround(driver, reverse) == GroundDriveResult.Queued) driverAccepted++;
+            if (CreatureControl.DriveGround(original, forward) == GroundDriveResult.NoAuthority) denied++;
+            await Steps(1);
+        }
+        Check(driverAccepted == 40 && denied == 40 && turn.X - Pos(body).X >= 5,
+            $"ground: unseated input moved {turn.X - Pos(body).X:0.00} m west; {driverAccepted} current and {denied} stale refusals");
+        await CreatureControl.Release(ridden.Lease);
+        var resumed = CreatureControl.Inspect(follow.Lease)!;
+        Check(resumed.CanDrive && resumed.TransitionSequence > original.TransitionSequence &&
+              CreatureControl.DriveGround(original, forward) == GroundDriveResult.NoAuthority &&
+              CreatureControl.DriveGround(resumed, forward) == GroundDriveResult.Queued,
+            $"ground: script resumed through fresh sequence {original.TransitionSequence} to {resumed.TransitionSequence}");
+        var released = await CreatureControl.Release(follow.Lease);
+        Check(released.Ok && AiOn(body) && World.Has(body, "SteeringAgent"), "ground: release restored creature AI and steering");
     }
 
     private async Task LeaseLife(WorldPosition at)

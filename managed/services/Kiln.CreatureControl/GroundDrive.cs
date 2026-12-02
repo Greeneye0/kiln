@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+
+namespace Kiln;
+
+/// <summary>The creature's configured ground gait.</summary>
+public enum GroundGait
+{
+    /// <summary>Use the body's walk speed.</summary>
+    Walk = 0,
+    /// <summary>Use the body's run speed.</summary>
+    Run = 1,
+    /// <summary>Use the body's sprint speed.</summary>
+    Sprint = 2,
+}
+
+/// <summary>A command for one ground-drive update.</summary>
+/// <param name="Move">Horizontal direction and intensity in world X/Z, clamped to unit length.</param>
+/// <param name="Look">Horizontal facing in world X/Z. Zero preserves the previous facing request.</param>
+/// <param name="Gait">Selects the body's configured gait while moving.</param>
+/// <param name="Jump">Requests one jump on a supported body and build.</param>
+public readonly record struct GroundDriveCommand(Vector2 Move, Vector2 Look, GroundGait Gait, bool Jump = false);
+
+/// <summary>The result of submitting a ground drive command.</summary>
+public enum GroundDriveResult
+{
+    /// <summary>The command was queued. Writes will recheck authority in the native world program.</summary>
+    Queued = 0,
+    /// <summary>The ground drive program is unavailable. See <c>creature_control.ground</c>.</summary>
+    Unavailable = 1,
+    /// <summary>The snapshot is stale, belongs to another owner, or does not hold input authority.</summary>
+    NoAuthority = 2,
+    /// <summary>The current body cannot be driven on the ground.</summary>
+    UnsupportedBody = 3,
+    /// <summary>This build or body has no qualified ground jump path.</summary>
+    JumpUnavailable = 4,
+}
+
+public static unsafe partial class CreatureControl
+{
+    /// <summary>Queues one world update of ground input under the caller's exact winning lease transition.</summary>
+    /// <remarks>Read a current snapshot after a lease becomes active. The most recent accepted command for the
+    /// body wins. With no refresh, the next update neutralizes movement while that transition still owns input.
+    /// Game locomotion can first consume the new input in the following step.</remarks>
+    /// <exception cref="ArgumentException">A direction is non-finite, or the gait is invalid.</exception>
+    /// <exception cref="InvalidOperationException">Not on the server tick thread.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Ground)]
+    public static GroundDriveResult DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
+            !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
+            throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
+
+        var table = CreatureControlNative.T;
+        if (table == null || table->Header.Size < (uint)sizeof(CreatureControlNative.GroundTable))
+            return GroundDriveResult.Unavailable;
+        var ground = (CreatureControlNative.GroundTable*)table;
+        if (ground->DriveGround == null) return GroundDriveResult.Unavailable;
+        var request = new CreatureControlNative.GroundCommand
+        {
+            Size = (uint)sizeof(CreatureControlNative.GroundCommand),
+            Body = new CreatureControlNative.BodyKey
+            {
+                WorldEpoch = authority.Body.WorldEpoch,
+                BodyGeneration = authority.Body.BodyGeneration,
+                Entity = authority.Body.Entity.Value,
+            },
+            Lease = authority.Lease.Value,
+            TransitionSequence = authority.TransitionSequence,
+            Gait = (uint)command.Gait,
+            MoveX = command.Move.X,
+            MoveZ = command.Move.Y,
+            LookX = command.Look.X,
+            LookZ = command.Look.Y,
+            Jump = command.Jump ? 1u : 0u,
+        };
+        uint result;
+        var rc = ground->DriveGround(OwnerOfCaller(), &request, &result);
+        Check(rc, "CreatureControl.DriveGround");
+        return (GroundDriveResult)result;
+    }
+}

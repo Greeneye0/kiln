@@ -115,11 +115,13 @@ bool program_register(const KilnWorldApi* world, std::string* why) {
     return true;
 }
 
-uint32_t program_state() {
+uint32_t program_state(uint32_t* engine_id) {
     if (!W || !g_program) return KILN_PROGRAM_REFUSED;
     KilnProgramInfo info{};
     info.size = sizeof info;
-    return W->program_info(g_program, &info) == KILN_OK ? info.state : KILN_PROGRAM_REFUSED;
+    if (W->program_info(g_program, &info) != KILN_OK) return KILN_PROGRAM_REFUSED;
+    if (engine_id) *engine_id = info.engine_id;
+    return info.state;
 }
 
 void program_publish(std::vector<Op>&& ops) {

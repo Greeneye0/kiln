@@ -1,1 +1,24 @@
 #nullable enable
+Kiln.GroundDriveCommand
+Kiln.GroundDriveCommand.Deconstruct(out System.Numerics.Vector2 Move, out System.Numerics.Vector2 Look, out Kiln.GroundGait Gait, out bool Jump) -> void
+Kiln.GroundDriveCommand.Gait.get -> Kiln.GroundGait
+Kiln.GroundDriveCommand.Gait.init -> void
+Kiln.GroundDriveCommand.GroundDriveCommand() -> void
+Kiln.GroundDriveCommand.GroundDriveCommand(System.Numerics.Vector2 Move, System.Numerics.Vector2 Look, Kiln.GroundGait Gait, bool Jump = false) -> void
+Kiln.GroundDriveCommand.Jump.get -> bool
+Kiln.GroundDriveCommand.Jump.init -> void
+Kiln.GroundDriveCommand.Look.get -> System.Numerics.Vector2
+Kiln.GroundDriveCommand.Look.init -> void
+Kiln.GroundDriveCommand.Move.get -> System.Numerics.Vector2
+Kiln.GroundDriveCommand.Move.init -> void
+Kiln.GroundDriveResult
+Kiln.GroundDriveResult.JumpUnavailable = 4 -> Kiln.GroundDriveResult
+Kiln.GroundDriveResult.NoAuthority = 2 -> Kiln.GroundDriveResult
+Kiln.GroundDriveResult.Queued = 0 -> Kiln.GroundDriveResult
+Kiln.GroundDriveResult.Unavailable = 1 -> Kiln.GroundDriveResult
+Kiln.GroundDriveResult.UnsupportedBody = 3 -> Kiln.GroundDriveResult
+Kiln.GroundGait
+Kiln.GroundGait.Run = 1 -> Kiln.GroundGait
+Kiln.GroundGait.Sprint = 2 -> Kiln.GroundGait
+Kiln.GroundGait.Walk = 0 -> Kiln.GroundGait
+static Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot! authority, Kiln.GroundDriveCommand command) -> Kiln.GroundDriveResult

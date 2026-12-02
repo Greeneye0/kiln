@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+#include <utility>
+
+#include "ground.h"
+#include "internal.h"
+#include "services/kiln_caps.h"
+
+namespace kcc {
+namespace {
+
+constexpr KilnStr kInput = {"ActorInput", 10};
+constexpr KilnStr kRequired[] = {{"Actor", 5}, {"DynamicLocomotion", 17}, {"MovementCollider", 16}};
+constexpr uint64_t kFlying = uint64_t{1} << 39;  // reflection guard
+
+struct Feed {
+    KilnOwner owner;
+    KilnControlBodyKey body;
+    KilnHandle lease;
+    uint64_t sequence;
+    GroundCommand command;
+};
+
+const KilnWorldApi* world = nullptr;
+KilnHandle program = 0;
+uint32_t required_hashes[std::size(kRequired)]{};
+int32_t input_slot = -1, read_slots[std::size(kRequired)]{};
+GroundLayout layout{};
+bool registered = false;
+uint32_t last_reason = KILN_CAP_REASON_SESSION;
+uint64_t active_epoch = 0;  // changes at the Pre job barrier
+std::mutex feed_mu;
+std::unordered_map<KilnEntity, Feed> queued;
+std::unordered_map<KilnEntity, Feed> applied;
+std::atomic<bool> has_work{false};
+
+bool has_ground_actor(const void* actor, uint32_t size) {
+    if (!actor || size < g_layout.actor_state + sizeof(uint64_t)) return false;
+    uint64_t flags;
+    std::memcpy(&flags, static_cast<const uint8_t*>(actor) + g_layout.actor_state, sizeof flags);
+    const uint64_t ready = uint64_t{1} << g_layout.bit_ready;
+    const uint64_t dead = uint64_t{1} << g_layout.bit_dead;
+    return (flags & (ready | dead | kFlying)) == ready;
+}
+
+bool has_authority(const Feed& f) {
+    return f.body.world_epoch == active_epoch && !world_stopping(active_epoch) &&
+           g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence);
+}
+
+struct GroundWrite {
+    uint8_t* data;
+    uint32_t size;
+    const Feed& feed;
+};
+
+bool apply(void* arg) {
+    const auto& write = *static_cast<const GroundWrite*>(arg);
+    return !world_stopping(write.feed.body.world_epoch) &&
+           write_ground(write.data, write.size, layout, write.feed.command);
+}
+
+bool drive(KilnProgramCtx* ctx, uint64_t* iter, const Feed& f) {
+    if (!has_authority(f)) return false;
+    uint32_t size = 0;
+    const auto* actor = world->read_other(ctx, iter[read_slots[0]], f.body.entity, &size);
+    if (!has_ground_actor(actor, size)) return false;
+    for (size_t i = 1; i < std::size(read_slots); ++i)
+        if (!world->read_other(ctx, iter[read_slots[i]], f.body.entity, nullptr)) return false;
+    auto* data = static_cast<uint8_t*>(world->write_other(ctx, iter[input_slot], f.body.entity, &size));
+    if (!data || size < layout.input.size) return false;
+    GroundWrite write{data, size, f};
+    return g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence, &apply, &write);
+}
+
+void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
+    if (!has_work.load(std::memory_order_acquire)) return;
+    // Submission is at a tick boundary. Release the queue lock before an ECS access.
+    std::unordered_map<KilnEntity, Feed> next;
+    {
+        std::lock_guard lock(feed_mu);
+        next.swap(queued);
+    }
+    for (auto& [entity, prev] : applied) {
+        if (next.contains(entity)) continue;
+        prev.command = GroundCommand{};
+        drive(ctx, iter, prev);
+    }
+    std::erase_if(next, [&](const auto& pair) { return !drive(ctx, iter, pair.second); });
+    applied.swap(next);
+    has_work.store(!applied.empty(), std::memory_order_release);
+}
+
+}  // namespace
+
+bool ground_program_register(const KilnWorldApi* w, std::string* why) {
+    world = w;
+    if (!world->read_other || world->header.size < offsetof(KilnWorldApi, write_other) + sizeof(world->write_other) ||
+        !world->write_other) {
+        *why = "kiln.world lacks other-entity component access";
+        return false;
+    }
+    layout = GroundLayout{{g_layout.input_size, g_layout.input_local_move, g_layout.input_world_move, g_layout.input_speed},
+                          g_layout.input_look};
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = KilnStr{"kiln_ground_drive", 17};
+    d.each = &each;
+    d.other_read = KilnNames{kRequired, std::size(kRequired), 0};
+    d.other_write = KilnNames{&kInput, 1, 0};
+    if (world->register_program(g_owner, &d, &program) != KILN_OK) {
+        *why = "kiln.world refused the ground drive program";
+        return false;
+    }
+    input_slot = world->program_slot(program, KILN_SLOT_OTHER_WRITE, kInput);
+    if (input_slot < 0) {
+        *why = "the ground drive program has no ActorInput write slot";
+        return false;
+    }
+    for (size_t i = 0; i < std::size(kRequired); ++i) {
+        required_hashes[i] = world->component_hash(kRequired[i]);
+        read_slots[i] = world->program_slot(program, KILN_SLOT_OTHER_READ, kRequired[i]);
+        if (!required_hashes[i] || read_slots[i] < 0) {
+            *why = "the ground drive program lacks a required body component";
+            return false;
+        }
+    }
+    registered = true;
+    return true;
+}
+
+void ground_program_update(uint64_t epoch, uint32_t broker_id) {
+    if (!registered) return;
+    KilnProgramInfo info{};
+    info.size = sizeof info;
+    const bool reported = world->program_info(program, &info) == KILN_OK;
+    const bool usable = epoch && broker_id && reported && info.state == KILN_PROGRAM_ACTIVE && info.engine_id > broker_id;
+    if (usable && active_epoch == epoch) return;
+    if (active_epoch) {
+        std::lock_guard lock(feed_mu);
+        if (!usable && active_epoch == epoch) {
+            // The feed can no longer neutralize a body in this world. Releasing returns it through broker recovery.
+            for (const auto& [_, f] : applied)
+                if (has_authority(f)) g_broker->release(f.owner, f.lease);
+            for (const auto& [_, f] : queued)
+                if (has_authority(f)) g_broker->release(f.owner, f.lease);
+        }
+        applied.clear();
+        queued.clear();
+        has_work.store(false, std::memory_order_release);
+    }
+    active_epoch = usable ? epoch : 0;
+    if (usable) {
+        last_reason = KILN_CAP_REASON_NONE;
+        ground_report(last_reason, "");
+        logf(KILN_LOG_INFO, "ground drive program #%u follows creature control broker #%u", info.engine_id, broker_id);
+    } else {
+        const uint32_t reason = epoch && (!reported || info.state != KILN_PROGRAM_PENDING)
+            ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION;
+        if (last_reason == reason) return;
+        last_reason = reason;
+        ground_report(reason, reason == KILN_CAP_REASON_FAULTED
+            ? "ground drive program is unavailable or out of order (see kiln.log)"
+            : "awaiting a server world with ordered creature control programs");
+    }
+}
+
+KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
+    if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
+        return KILN_ERR_INVALID_ARGUMENT;
+    Feed f{owner, q->body, q->lease, q->transition_sequence, {}};
+    if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
+        return KILN_ERR_INVALID_ARGUMENT;
+    *result = KILN_GROUND_UNAVAILABLE;
+    if (!active_epoch || world_stopping(active_epoch)) return KILN_OK;
+    *result = KILN_GROUND_NO_AUTHORITY;
+    if (!has_authority(f)) return KILN_OK;
+    *result = KILN_GROUND_UNSUPPORTED_BODY;
+    uint32_t size = 0;
+    const auto* actor = world->component(q->body.entity, required_hashes[0], &size);
+    if (!has_ground_actor(actor, size)) return KILN_OK;
+    for (size_t i = 1; i < std::size(required_hashes); ++i)
+        if (!world->component(q->body.entity, required_hashes[i], nullptr)) return KILN_OK;
+    if (q->jump) {
+        *result = KILN_GROUND_JUMP_UNAVAILABLE;
+        return KILN_OK;
+    }
+    std::lock_guard lock(feed_mu);
+    queued.insert_or_assign(f.body.entity, f);
+    has_work.store(true, std::memory_order_release);
+    *result = KILN_GROUND_QUEUED;
+    return KILN_OK;
+}
+
+}  // namespace kcc

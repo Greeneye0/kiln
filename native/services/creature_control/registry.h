@@ -142,6 +142,10 @@ public:
     KilnResult query(KilnHandle lease, KilnControlState* out) const;  // any thread
     uint32_t can_drive(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
                        uint64_t transition_sequence) const;  // any thread
+    // Like can_drive, restricted to input roles. If supplied, the byte write runs while revocation is excluded.
+    // No engine calls from the callback.
+    bool with_ground_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
+                               uint64_t transition_sequence, bool (*write)(void*) = nullptr, void* data = nullptr) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
     uint32_t root_policy(uint64_t world_epoch, KilnEntity root) const;  // any thread

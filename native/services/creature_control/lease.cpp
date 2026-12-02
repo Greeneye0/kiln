@@ -345,6 +345,8 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
         }
         const bool remove_behavior = vehicle && r.enemy_ai;
         if (!r.steering && !remove_behavior) {  // nothing to remove: a body without them, or the broker removed them already
+            // Clear any previous driver's input. A command from the new winner runs after this program.
+            ops->push_back(Op{e, OpKind::ZeroInput, {}});
             grant(b, want);
             return;
         }

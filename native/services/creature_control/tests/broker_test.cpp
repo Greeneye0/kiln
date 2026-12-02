@@ -1144,6 +1144,41 @@ void test_world_switch() {
     CHECK(w.broker.acquire(kOwner, &q, &s) == KILN_OK && s.result == KILN_CONTROL_RESULT_WORLD_ENDED);
 }
 
+void test_ground_write_authority() {
+    World w;
+    w.add(2000);
+    const auto key = w.bind(2000);
+    w.bind(2000, kOther);
+    const auto follow = w.acquire(key);
+    w.step(2);
+    const auto first = get(w, follow.lease);
+    unsigned writes = 0;
+    auto write = [](void* arg) { ++*static_cast<unsigned*>(arg); return true; };
+    auto allows = [&](KilnOwner owner, const KilnControlState& s, const KilnControlBodyKey& body) {
+        return w.broker.with_ground_authority(owner, s.lease, body, s.transition_sequence, write, &writes);
+    };
+    CHECK(allows(kOwner, first, key));
+    CHECK(!allows(kOther, first, key));
+    auto stale = key;
+    ++stale.body_generation;
+    CHECK(!allows(kOwner, first, stale));
+    stale = key;
+    ++stale.world_epoch;
+    CHECK(!allows(kOwner, first, stale));
+    const auto rider = w.acquire(key, KILN_CONTROL_ROLE_RIDDEN, kOther);
+    w.step();
+    CHECK(!allows(kOwner, first, key));
+    CHECK(allows(kOther, get(w, rider.lease), key));
+    CHECK(w.broker.release(kOther, rider.lease) == KILN_OK);
+    w.step();
+    const auto resumed = get(w, follow.lease);
+    CHECK(!allows(kOwner, first, key));
+    CHECK(allows(kOwner, resumed, key));
+    w.broker.owner_retiring(kOwner);
+    CHECK(!allows(kOwner, resumed, key));
+    CHECK(writes == 3);
+}
+
 void test_snapshot_helpers() {
     uint8_t input[456];
     std::memset(input, 0x7F, sizeof input);
@@ -1182,6 +1217,7 @@ int main() {
     test_notices_and_capacity();
     test_retention();
     test_snapshot_helpers();
+    test_ground_write_authority();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();
     test_vehicle();

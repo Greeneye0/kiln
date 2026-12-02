@@ -109,6 +109,9 @@ public sealed unsafe class CreatureControlTests
         Assert.Equal(80, (int)Marshal.OffsetOf<CreatureControlNative.State>(nameof(CreatureControlNative.State.NoticeSequence)));
         Assert.Equal(88, (int)Marshal.OffsetOf<CreatureControlNative.State>("Reason"));
         Assert.Equal(8 + 11 * IntPtr.Size, sizeof(CreatureControlNative.Table));
+        Assert.Equal(72, sizeof(CreatureControlNative.GroundCommand));
+        Assert.Equal(48, (int)Marshal.OffsetOf<CreatureControlNative.GroundCommand>(nameof(CreatureControlNative.GroundCommand.MoveX)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<CreatureControlNative.GroundTable>(nameof(CreatureControlNative.GroundTable.DriveGround)));
         // the numbers riding and pets code against
         Assert.Equal(3u, (uint)ControlRole.Ridden);
         Assert.Equal(5u, (uint)ControlRole.Vehicle);

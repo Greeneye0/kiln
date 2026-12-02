@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+#include "services/kiln_creature_control.h"
+#include "snapshot.h"
+
+namespace kcc {
+
+struct GroundLayout {
+    InputLayout input;
+    uint32_t look = 0x1b8;
+};
+
+struct GroundCommand {
+    float move_x = 0, move_z = 0, look_x = 0, look_z = 0;
+    uint8_t speed = 0;
+};
+
+inline bool prepare_ground(float mx, float mz, float lx, float lz, uint32_t gait, GroundCommand* out) {
+    if (!std::isfinite(mx) || !std::isfinite(mz) || !std::isfinite(lx) || !std::isfinite(lz) ||
+        gait > KILN_GROUND_SPRINT) return false;
+    const double move_length = std::hypot(static_cast<double>(mx), static_cast<double>(mz));
+    const double look_length = std::hypot(static_cast<double>(lx), static_cast<double>(lz));
+    const double move_scale = std::max(1.0, move_length);
+    *out = GroundCommand{static_cast<float>(mx / move_scale), static_cast<float>(mz / move_scale),
+                         look_length ? static_cast<float>(lx / look_length) : 0,
+                         look_length ? static_cast<float>(lz / look_length) : 0,
+                         move_length ? static_cast<uint8_t>(gait + 2) : uint8_t{0}};
+    return true;
+}
+
+inline bool write_ground(uint8_t* p, uint32_t n, const GroundLayout& layout, const GroundCommand& command) {
+    const auto& in = layout.input;
+    if (!p || n < in.size) return false;
+    const float world[] = {command.move_x, 0, command.move_z};
+    float look[] = {command.look_x, 0, command.look_z};
+    if (look[0] || look[2]) {
+        std::memcpy(p + layout.look, look, sizeof look);
+    } else {
+        std::memcpy(look, p + layout.look, sizeof look);
+        const double length = std::hypot(static_cast<double>(look[0]), static_cast<double>(look[2]));
+        if (std::isfinite(length) && length > 0) {
+            look[0] = static_cast<float>(look[0] / length);
+            look[2] = static_cast<float>(look[2] / length);
+        } else {
+            look[0] = 0;
+            look[2] = 1;
+        }
+    }
+    const float local[] = {world[0] * look[2] - world[2] * look[0], 0, world[0] * look[0] + world[2] * look[2]};
+    std::memcpy(p + in.local_move, local, sizeof local);
+    std::memcpy(p + in.world_move, world, sizeof world);
+    p[in.speed] = command.speed;
+    return true;
+}
+
+}  // namespace kcc

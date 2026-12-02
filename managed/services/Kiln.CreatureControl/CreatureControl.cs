@@ -28,6 +28,7 @@ public static unsafe partial class CreatureControl
         /// <summary>The broker can take new leases (reported by kiln.creature_control: the layout guard matched, its world
         /// program and the AI switch are there).</summary>
         public const string Operational = "creature_control";
+        public const string Ground = "creature_control.ground";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report);
 
