@@ -330,8 +330,10 @@ public static unsafe class ContentSync
     }
 
     // ---- client role (main thread; received data under Lock) ----
-    private sealed class Incoming(uint stateId, ushort parts)
+    private sealed class Incoming(NetPeer sender, uint worldSession, uint stateId, ushort parts)
     {
+        public readonly NetPeer Sender = sender;
+        public readonly uint WorldSession = worldSession;
         public readonly uint StateId = stateId;
         public readonly byte[]?[] Parts = new byte[]?[parts];
         public int Have, PackedBytes;
@@ -356,7 +358,8 @@ public static unsafe class ContentSync
     private static uint? _refusedSizeState;
     private static AckMsg? _lastAnswer;
     private static DateTime _answeredAgainAt;
-    private static (uint StateId, string Json, uint Fields, int Compressed)? _pending;
+    private sealed record ReceivedContent(NetPeer Sender, uint WorldSession, uint StateId, string Json, uint Fields, int Compressed);
+    private static ReceivedContent? _pending;
     private static uint _appliedState;
     private static ulong _appliedGeneration;
     private static volatile bool _dirty, _leavePending;
@@ -406,7 +409,7 @@ public static unsafe class ContentSync
                     .Register<ResendMsg>(MsgResend, static (m, w) => m.Encode(w), static (ref NetReader r) => ResendMsg.Decode(ref r), OnResend, NetDirection.ToServer)
                     .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
                     .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
-                        static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender), NetDirection.ToClient);
+                        static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender, OfferTextSync.ClientWorld), NetDirection.ToClient);
                 _channel.Ready += peer => _offerJoinExportDue |= OfferTextSync.PeerReady(peer);
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
@@ -1313,6 +1316,7 @@ public static unsafe class ContentSync
 
     private static void OnPart(PartMsg m, NetContext ctx)
     {
+        if (!ReferenceEquals(ctx.Sender, Network.Server)) return;
         if (m.Format != Format)
         {
             Log(LogLevel.Warn, $"content format {m.Format} from the server is not supported ({Format}); ignored");
@@ -1345,6 +1349,7 @@ public static unsafe class ContentSync
         var completed = false;
         lock (Lock)
         {
+            if (!ReferenceEquals(ctx.Sender, Network.Server)) return;
             if ((m.StateId == _pending?.StateId || m.StateId == _refusedSizeState) && (_incoming is null || _incoming.StateId != m.StateId))
             {
                 // Repeat a previous answer when the server retries a complete or size-refused state. A server before
@@ -1361,7 +1366,9 @@ public static unsafe class ContentSync
             else
             {
                 _refusedSizeState = null;
-                if (_incoming is null || _incoming.StateId != m.StateId || _incoming.Parts.Length != m.Parts) _incoming = new Incoming(m.StateId, m.Parts);
+                if (_incoming is null || !ReferenceEquals(_incoming.Sender, ctx.Sender) ||
+                    _incoming.StateId != m.StateId || _incoming.Parts.Length != m.Parts)
+                    _incoming = new Incoming(ctx.Sender, OfferTextSync.ClientWorld, m.StateId, m.Parts);
                 var inc = _incoming;
                 var limit = Math.Clamp(SyncSettings.Current.MaxContentKiB, 16, 65536) * 1024;
                 // Allow Deflate block overhead for incompressible input. Count a retransmitted part only once.
@@ -1507,7 +1514,7 @@ public static unsafe class ContentSync
             RefuseIncoming(m.StateId, error ?? "invalid document");
             return false;
         }
-        _pending = (m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
+        _pending = new ReceivedContent(inc.Sender, inc.WorldSession, m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
         return true;
@@ -1547,11 +1554,11 @@ public static unsafe class ContentSync
     /// (<see cref="AckDeferred"/>). It is applied once the world runs, and that ack decides.</summary>
     private static void AnswerWhileWaiting()
     {
-        (uint StateId, string Json, uint Fields, int Compressed) p;
+        ReceivedContent p;
         lock (Lock)
         {
             // _appliedState is the last connection's while the Leave of a new handshake still waits for a step
-            if (_pending is not { } pp || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId && _lastAnswer?.StateId == pp.StateId)) return;
+            if (_pending is not { } pp || !ReferenceEquals(pp.Sender, Network.Server) || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId && _lastAnswer?.StateId == pp.StateId)) return;
             p = pp;
         }
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
@@ -1567,7 +1574,7 @@ public static unsafe class ContentSync
         if (ack.Result == AckDeferred && !ServerTakesHeldAnswers) return;
         lock (Lock)
         {
-            if (_heldAnswered == p.StateId || _pending?.StateId != p.StateId) return;  // answered, or left meanwhile
+            if (_heldAnswered == p.StateId || !ReferenceEquals(_pending, p) || !ReferenceEquals(p.Sender, Network.Server)) return;  // answered, or left meanwhile
             _heldAnswered = p.StateId;
         }
         if (ack.Result == AckDeferred)
@@ -1642,7 +1649,7 @@ public static unsafe class ContentSync
             }
         }
         _dirty = false;
-        (uint StateId, string Json, uint Fields, int Compressed) p;
+        ReceivedContent p;
         ResendMsg? ask = null;
         lock (Lock)
         {
@@ -1662,7 +1669,7 @@ public static unsafe class ContentSync
         if (ask is { } r) _channel?.SendToServer(r);
         lock (Lock)
         {
-            if (_pending is not { } pp) return;
+            if (_pending is not { } pp || !ReferenceEquals(pp.Sender, Network.Server)) return;
             p = pp;
         }
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
@@ -1696,7 +1703,7 @@ public static unsafe class ContentSync
         if (_appliedState == p.StateId && _appliedGeneration == st.Generation && _lastAnswer?.StateId == p.StateId) return;
         try
         {
-            Apply(p.StateId, p.Json, p.Fields, p.Compressed, st.Generation);
+            Apply(p, st.Generation);
         }
         catch (Exception e)
         {
@@ -1722,8 +1729,9 @@ public static unsafe class ContentSync
     }
     internal static bool ApplySucceeded(int rc, IReadOnlyList<string> errors) => rc == ContentNative.Ok && errors.Count == 0;
 
-    private static void Apply(uint stateId, string json, uint fields, int compressed, ulong generation)
+    private static void Apply(ReceivedContent receipt, ulong generation)
     {
+        var (sender, worldSession, stateId, json, fields, compressed) = receipt;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var t = Content.T;
         JsonObject server;
@@ -1759,8 +1767,8 @@ public static unsafe class ContentSync
             Log(LogLevel.Info, $"content state {stateId:x8}: {programs} program(s) from the server served here" +
                                (localPrograms > 0 ? $" ({localPrograms} this game has itself)" : ""));
         server.Remove("@programs");
-        if (Network.Server is { } peer && OfferTextSync.ReadDefinitions(server) is { } offerTexts)
-            OfferTextSync.Receive(offerTexts, peer);
+        if (OfferTextSync.ReadDefinitions(server) is { } offerTexts)
+            OfferTextSync.Receive(offerTexts, sender, worldSession);
         var (defined, localDefs, defErrors) = DefineFromServer(server);
         if (defined > 0 || localDefs > 0)
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +

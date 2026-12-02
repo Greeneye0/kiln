@@ -18,7 +18,22 @@ internal static unsafe class OfferTextSync
     private static Snapshot _server = new(0, 0, []);
     private static Snapshot? _sentSnapshot, _joinSnapshot, _installed;
     private static bool _send = true;
-    private sealed record Receipt(NetPeer Peer, Snapshot Value);
+    internal sealed record Receipt(NetPeer Peer, Snapshot Value, uint WorldSession)
+    {
+        internal Receipt? Advance(Snapshot next, uint worldSession)
+        {
+            if (!next.IsNewerThan(Value)) return null;
+            // A later revision of the same server world belongs to the client world already bound to its epoch.
+            return new Receipt(Peer, next, next.Epoch == Value.Epoch && WorldSession != 0 ? WorldSession : worldSession);
+        }
+
+        internal Receipt? ForWorld(uint session)
+        {
+            if (session == 0) return null;
+            if (WorldSession == session) return this;
+            return WorldSession == 0 ? this with { WorldSession = session } : null;
+        }
+    }
     private static Receipt? _received;
     private static NetPeer? _installedPeer;
     private static uint _clientSession;
@@ -43,8 +58,17 @@ internal static unsafe class OfferTextSync
             var count = reader.VarUInt();
             if (epoch == 0 || count > MaxActive) throw new NetFormatException("invalid offer-text snapshot header");
             var texts = new Text[(int)count];
-            for (var i = 0; i < texts.Length; i++) texts[i] = new Text(reader.UInt32(), reader.String(63));
-            if (!Valid(texts)) throw new NetFormatException("invalid offer-text snapshot entries");
+            try
+            {
+                for (var i = 0; i < texts.Length; i++) texts[i] = new Text(reader.UInt32(), Utf8.GetString(reader.Bytes(63)));
+            }
+            catch (DecoderFallbackException)
+            {
+                throw new NetFormatException("invalid UTF-8 in offer-text snapshot");
+            }
+            // Game transport may pad the body by up to three zero bytes.
+            if (!Valid(texts) || reader.Remaining > 3 || !reader.Rest().TrimEnd((byte)0).IsEmpty)
+                throw new NetFormatException("invalid offer-text snapshot entries");
             return new Snapshot(epoch, revision, texts);
         }
 
@@ -82,6 +106,8 @@ internal static unsafe class OfferTextSync
         Known.Add(id, text);
         return null;
     }
+
+    internal static uint ClientWorld => Client.InGame ? Client.ClientWorldSession : 0;
 
     private static ulong Epoch => (ulong)Math.Max(0, Lifecycle.ServerSession);
 
@@ -151,13 +177,15 @@ internal static unsafe class OfferTextSync
     private static bool CurrentLink(NetPeer sender) => ReferenceEquals(sender, Network.Server) && sender.State == NetPeerState.Ready &&
         sender.HasChannel(ContentSync.ChannelName) && sender.Properties.GetValueOrDefault(Property) == "1";
 
-    internal static void Receive(Snapshot snapshot, NetPeer sender)
+    internal static void Receive(Snapshot snapshot, NetPeer sender, uint worldSession)
     {
         lock (InboxLock)
         {
             if (!CurrentLink(sender)) return;
-            if (_received is { } received && ReferenceEquals(received.Peer, sender) && !snapshot.IsNewerThan(received.Value)) return;
-            Volatile.Write(ref _received, new Receipt(sender, snapshot));
+            var next = _received is { } received && ReferenceEquals(received.Peer, sender)
+                ? received.Advance(snapshot, worldSession)
+                : new Receipt(sender, snapshot, worldSession);
+            if (next is not null) Volatile.Write(ref _received, next);
         }
     }
 
@@ -171,7 +199,7 @@ internal static unsafe class OfferTextSync
     internal static void Tick(NetChannel? channel, ulong step, bool server, bool hasClient, bool send, bool accept)
     {
         if (_server.Revision == 0 && Volatile.Read(ref _received) is null && _installed is null) return;
-        var clientSession = hasClient ? Client.ClientWorldSession : 0;
+        var clientSession = hasClient ? ClientWorld : 0;
         if (_clientSession != clientSession)
         {
             _clientSession = clientSession;
@@ -186,7 +214,7 @@ internal static unsafe class OfferTextSync
                 _send = send;
                 if (_server.Revision != 0) _server = _server with { Revision = _server.Revision + 1 };
             }
-            if (hasClient && _installed != _server && Install(_server))
+            if (clientSession != 0 && _installed != _server && Install(_server))
             {
                 _installed = _server;
                 _installedPeer = null;
@@ -212,7 +240,12 @@ internal static unsafe class OfferTextSync
         {
             if (_received is { } current && !CurrentLink(current.Peer))
                 Volatile.Write(ref _received, null);
-            remote = _received;
+            // Keep the receipt as an ordering watermark even after its world ends. A packet received before
+            // the world opens can bind once; a receipt from an earlier world never installs again.
+            var received = _received;
+            remote = received?.ForWorld(clientSession);
+            if (remote is not null && !ReferenceEquals(remote, received))
+                Volatile.Write(ref _received, remote);
         }
         if (accept && remote is { } wanted && CurrentLink(wanted.Peer))
         {
