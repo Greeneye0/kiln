@@ -7,11 +7,22 @@ namespace Kiln;
 [Flags]
 public enum PlayerInputFields : uint
 {
+    /// <summary>No fields are available.</summary>
     None = 0,
+
+    /// <summary>The player's local movement axes are available.</summary>
     Move = 1 << 0,
+
+    /// <summary>The camera's forward direction is available.</summary>
     Look = 1 << 1,
+
+    /// <summary>The game's Jump action state is available.</summary>
     Jump = 1 << 2,
+
+    /// <summary>The game's Sprint action state is available.</summary>
     Sprint = 1 << 3,
+
+    /// <summary>The game's Sneak action state is available.</summary>
     Sneak = 1 << 4,
 }
 
@@ -20,9 +31,16 @@ public enum PlayerInputFields : uint
 [Flags]
 public enum PlayerInputButtons : uint
 {
+    /// <summary>No actions in this mask.</summary>
     None = 0,
+
+    /// <summary>The game's Jump action.</summary>
     Jump = (uint)PlayerInputFields.Jump,
+
+    /// <summary>The game's Sprint action.</summary>
     Sprint = (uint)PlayerInputFields.Sprint,
+
+    /// <summary>The game's Sneak action.</summary>
     Sneak = (uint)PlayerInputFields.Sneak,
 }
 
@@ -40,8 +58,13 @@ public enum PlayerInputStatus : uint
 /// <summary>Where the server obtained the input.</summary>
 public enum PlayerInputSource : uint
 {
+    /// <summary>No sample origin is known.</summary>
     None = 0,
+
+    /// <summary>Input the game accepted for the player connection.</summary>
     Replicated = 1,
+
+    /// <summary>Input written by the dedicated lab bot producer.</summary>
     Synthetic = 2,
 }
 

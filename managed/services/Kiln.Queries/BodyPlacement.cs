@@ -5,6 +5,7 @@ namespace Kiln;
 [Flags]
 public enum BodyPlacementCoverage
 {
+    /// <summary>No placement checks have confirmed this site.</summary>
     None = 0,
     /// <summary>Voxel support within 0.5 m under the centre and four corners.</summary>
     VoxelSupportSamples = 1,
@@ -14,7 +15,7 @@ public enum BodyPlacementCoverage
     EntityOrigins = 4,
     /// <summary>All voxel cells intersecting the body volume were loaded and clear.</summary>
     VoxelVolume = 8,
-    /// <summary>Complete volume clear of entity colliders. The current placement probes cannot establish this.</summary>
+    /// <summary>A qualified runtime check confirmed that the full body volume is clear of entity colliders.</summary>
     EntityColliders = 16,
     /// <summary>All currently supported samples and the origin check.</summary>
     Sampled = VoxelSupportSamples | VoxelHeadroomSamples | EntityOrigins,

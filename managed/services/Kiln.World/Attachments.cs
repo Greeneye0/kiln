@@ -38,66 +38,142 @@ public readonly struct AttachmentTarget
 }
 
 /// <summary>A position in metres and a unit quaternion in the selected parent frame.</summary>
+/// <param name="Position">Position relative to the selected frame, in metres.</param>
+/// <param name="Orientation">Unit quaternion relative to the selected frame.</param>
 public readonly record struct AttachmentOffset(Vector3 Position, Quaternion Orientation);
 
 /// <summary>An attachment's requested endpoints, frame, and local offset.</summary>
+/// <param name="Parent">The captured entity that carries the child.</param>
+/// <param name="Child">The captured entity to carry.</param>
+/// <param name="Target">The root or animated slot on the parent that supplies the frame.</param>
+/// <param name="Offset">The child's position and orientation in that frame.</param>
+/// <param name="InheritScale">Whether the child follows the parent's scale. A root requires true and an animated slot requires false.</param>
 public readonly record struct AttachmentRelation(
     AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale);
 
 /// <summary>The current phase of the attachment.</summary>
 public enum AttachmentStatus
 {
+    /// <summary>The requested operation was refused.</summary>
     Refused = 0,
+
+    /// <summary>The request is waiting for confirmation from the engine.</summary>
     Pending = 1,
+
+    /// <summary>The engine confirmed this relation.</summary>
     Active = 2,
+
+    /// <summary>Teardown has begun and its completion is pending.</summary>
     Ending = 3,
+
+    /// <summary>This relation reached a terminal state.</summary>
     Ended = 4,
 }
 
 /// <summary>Why an attachment change was refused or ended.</summary>
 public enum AttachmentReason
 {
+    /// <summary>No refusal or teardown reason has been recorded.</summary>
     None = 0,
+
+    /// <summary>The owning mod requested a voluntary end.</summary>
     Voluntary = 1,
+
+    /// <summary>The engine confirmed a new relation in place of this one.</summary>
     Replaced = 2,
+
+    /// <summary>The captured parent entity is gone.</summary>
     ParentGone = 3,
+
+    /// <summary>The captured child entity is gone.</summary>
     ChildGone = 4,
+
+    /// <summary>The parent actor died.</summary>
     ParentDied = 5,
+
+    /// <summary>The child actor died.</summary>
     ChildDied = 6,
+
+    /// <summary>A player endpoint's captured connection ended or changed.</summary>
     Disconnected = 7,
+
+    /// <summary>The relation's owning mod unloaded.</summary>
     OwnerUnloaded = 8,
+
+    /// <summary>The server world that owned the relation ended.</summary>
     WorldEnded = 9,
+
+    /// <summary>A required attachment capability or a verified read became unavailable.</summary>
     CapabilityLost = 10,
+
+    /// <summary>The engine's current attachment state conflicts with the requested or tracked relation.</summary>
     EngineConflict = 11,
+
+    /// <summary>An attachment watcher refused the proposal.</summary>
     Vetoed = 12,
+
+    /// <summary>A relation is already changing, or the service has reached its active relation limit.</summary>
     Busy = 13,
+
+    /// <summary>The captured endpoint or relation handle no longer matches the current relation.</summary>
     Stale = 14,
+
+    /// <summary>The proposed parent would make an attachment cycle.</summary>
     Cycle = 15,
+
+    /// <summary>Required rider protection or recovery could not be established.</summary>
     GuardUnavailable = 16,
+
+    /// <summary>The requested animated point is unavailable for these endpoints.</summary>
     PointUnavailable = 17,
+
+    /// <summary>The endpoints, target frame or requested transform are invalid.</summary>
     Invalid = 18,
+
+    /// <summary>The caller lacks authority over the relation or its owner has unloaded.</summary>
     NotOwner = 19,
+
+    /// <summary>The endpoints do not belong to the same current server world.</summary>
     WorldMismatch = 20,
+
+    /// <summary>Mandatory teardown was requested for this relation.</summary>
     Forced = 21,
 }
 
 /// <summary>The observed or proposed phase of a particular relation.</summary>
+/// <param name="Id">The process-local relation identifier, or zero when no relation was issued.</param>
+/// <param name="Status">The proposal's or relation's current phase.</param>
+/// <param name="Reason">The reason for refusal, teardown or replacement, when known.</param>
+/// <param name="Relation">The proposed or observed endpoints and transform, when known.</param>
 public readonly record struct AttachmentSnapshot(ulong Id, AttachmentStatus Status, AttachmentReason Reason, AttachmentRelation Relation);
 
 /// <summary>A stage in the ordered stream of attachment notices.</summary>
 public enum AttachmentPhase
 {
+    /// <summary>A voluntary end or replacement is proposed. A watcher can veto it.</summary>
     BeforeEnd = 1,
+
+    /// <summary>An attach or replacement is proposed. A watcher can veto it.</summary>
     BeforeAttach = 2,
+
+    /// <summary>The engine confirmed a newly attached relation.</summary>
     Attached = 3,
+
+    /// <summary>The engine confirmed an update to the existing relation.</summary>
     Updated = 4,
+
+    /// <summary>The relation ended. This notification cannot be vetoed.</summary>
     FinalEnd = 5,
 }
 
 /// <summary>An attachment proposal or confirmed result, identified by the relation ID.</summary>
+/// <param name="Phase">The stage of the attachment change being reported.</param>
+/// <param name="Snapshot">The proposed or confirmed relation at that stage.</param>
 public readonly record struct AttachmentNotice(AttachmentPhase Phase, AttachmentSnapshot Snapshot);
 
 /// <summary>The result of proposing an attachment. An accepted proposal still needs confirmation.</summary>
+/// <param name="Handle">The owned handle for an accepted proposal, or null when the proposal was refused.</param>
+/// <param name="Snapshot">The pending proposal or the reason for refusal.</param>
 public sealed record AttachmentStart(AttachmentHandle? Handle, AttachmentSnapshot Snapshot) : IKilnResult
 {
     /// <summary>Whether the attachment proposal was accepted.</summary>

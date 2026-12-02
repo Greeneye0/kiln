@@ -2,6 +2,8 @@
 namespace Kiln;
 
 /// <summary>The result of requesting an animation layer for a server actor.</summary>
+/// <param name="Lease">The mod-owned request handle, or null if the request was refused.</param>
+/// <param name="Reason">The reason for refusal, or null if the request was accepted.</param>
 public sealed record AnimationRequest(AnimationLease? Lease, string? Reason) : IKilnResult
 {
     /// <summary>The request belongs to the calling mod and was accepted.</summary>

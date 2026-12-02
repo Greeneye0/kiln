@@ -24,6 +24,9 @@ public enum PlayerActions : uint
 }
 
 /// <summary>The action gates available to a player and the actions held by any mod.</summary>
+/// <param name="Available">The requested actions with a qualified hold gate for this connection.</param>
+/// <param name="Held">The aggregate of actions currently held for this connection by any mod.</param>
+/// <param name="Reason">Why a requested gate is unavailable, or an empty string when every requested gate is available.</param>
 public readonly record struct PlayerActionHoldAvailability(PlayerActions Available, PlayerActions Held, string Reason);
 
 /// <summary>A hold owned by the mod that acquired it. It ends when released, when the player leaves or when the mod unloads.</summary>

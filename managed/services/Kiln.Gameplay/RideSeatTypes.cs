@@ -2,6 +2,10 @@
 namespace Kiln;
 
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
+/// <param name="Body">The captured server entity that carries the rider.</param>
+/// <param name="Offset">The rider's position in metres and orientation in the selected frame.</param>
+/// <param name="BoardingRange">The maximum distance in metres from the rider to the body during boarding. Valid values are greater than zero and at most 32.</param>
+/// <param name="InheritScale">Whether the rider inherits the body's scale. A root frame requires this to be true. A point frame requires false.</param>
 public readonly record struct RideSeat(
     AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
 {
@@ -10,6 +14,10 @@ public readonly record struct RideSeat(
 }
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
+/// <param name="World">The server world session in which boarding began.</param>
+/// <param name="Body">The reusable entity ID of the body carrying the rider.</param>
+/// <param name="BodyGeneration">The body generation recorded in the attachment capture.</param>
+/// <param name="Sequence">The sequence assigned to this ride. A new server process chooses a fresh starting sequence.</param>
 public readonly record struct RideSessionId(ulong World, EntityId Body, uint BodyGeneration, ulong Sequence)
 {
     /// <summary>The exact ID accepted by the operator's ride end command.</summary>
@@ -19,17 +27,82 @@ public readonly record struct RideSessionId(ulong World, EntityId Body, uint Bod
 /// <summary>The phase of one seat session.</summary>
 public enum RideStatus
 {
-    Refused, Boarding, Active, Exiting, Ended,
+    /// <summary>The request was refused. See the snapshot's reason.</summary>
+    Refused,
+
+    /// <summary>The seat and rider are reserved while the lease, action hold and attachment are acquired.</summary>
+    Boarding,
+
+    /// <summary>The rider is attached and the winning lease can drive the body.</summary>
+    Active,
+
+    /// <summary>Drive authority has been withdrawn and teardown is pending.</summary>
+    Exiting,
+
+    /// <summary>The session is closed and its reservation has been released.</summary>
+    Ended,
 }
 
 /// <summary>Why a seat operation was refused or a ride ended.</summary>
 public enum RideReason
 {
-    None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable,
-    AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut,
-    Voluntary, Forced, Disconnected, OwnerUnloaded,
+    /// <summary>No refusal or exit reason has been recorded.</summary>
+    None,
+
+    /// <summary>The seat, rider, or boarding range was invalid for this request.</summary>
+    InvalidSeat,
+
+    /// <summary>A different request or session already reserves the body.</summary>
+    SeatBusy,
+
+    /// <summary>The rider already has another seat reservation in this world.</summary>
+    RiderBusy,
+
+    /// <summary>The session or one of its captured endpoints no longer matches live state.</summary>
+    Stale,
+
+    /// <summary>The rider was outside the boarding range or the distance could not be confirmed.</summary>
+    OutOfRange,
+
+    /// <summary>The seat's current client eligibility check refused the player.</summary>
+    Ineligible,
+
+    /// <summary>A required capability or the seat session service could not accept the operation.</summary>
+    Unavailable,
+
+    /// <summary>The session failed to acquire or no longer holds the winning drive lease.</summary>
+    AuthorityLost,
+
+    /// <summary>The required player action hold could not be acquired or stopped reporting installation.</summary>
+    ActionsUnavailable,
+
+    /// <summary>The seat could not obtain the required rider protection and recovery.</summary>
+    ProtectionUnavailable,
+
+    /// <summary>The attachment operation was refused or the relation stopped being active.</summary>
+    AttachmentRefused,
+
+    /// <summary>Boarding exceeded its simulation-time deadline.</summary>
+    TimedOut,
+
+    /// <summary>The owning mod requested a voluntary exit.</summary>
+    Voluntary,
+
+    /// <summary>A forced exit was requested, such as through the operator command.</summary>
+    Forced,
+
+    /// <summary>The captured rider connection ended or changed.</summary>
+    Disconnected,
+
+    /// <summary>The mod that owned the seat session unloaded.</summary>
+    OwnerUnloaded,
 }
 
 /// <summary>The current state of a seat session.</summary>
+/// <param name="Id">The exact session identifier, or the default value for a request without a session.</param>
+/// <param name="Rider">The player's entity ID, when known.</param>
+/// <param name="Owner">The ID of the mod that owns or requested the session, when known.</param>
+/// <param name="Status">The current session phase or request outcome.</param>
+/// <param name="Reason">The reason for a refusal or exit, or <see cref="RideReason.None"/>.</param>
 public readonly record struct RideSnapshot(
     RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason);
