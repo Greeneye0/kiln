@@ -86,6 +86,7 @@ typedef struct KilnPaState {
 typedef struct KilnPaTarget {
     uint32_t entity, generation;
     uint64_t session, layout;
+    uint64_t player_session; /* exact record-backed incarnation for a reserved player ID, otherwise 0 */
 } KilnPaTarget;
 
 typedef struct KilnPaSequence {

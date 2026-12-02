@@ -36,7 +36,7 @@ internal static unsafe class PlayerAnimNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public readonly record struct Target(uint Entity, uint Generation, ulong Session, ulong Layout);
+    public readonly record struct Target(uint Entity, uint Generation, ulong Session, ulong Layout, ulong PlayerSession);
 
     [StructLayout(LayoutKind.Sequential)]
     public readonly record struct Ticket(uint Id, uint Call, long Time);

@@ -4,7 +4,7 @@
 #include "kiln_api.h"
 
 namespace kiln::animation {
-inline constexpr char service[] = "kiln.gamedata.boot_sequences";
+inline constexpr char service[] = "kiln.internal.gamedata.boot_sequences";
 struct Bridge {
     KilnServiceHeader header;
     // Queue a resource pinned by kiln.playeranim, before the engine creates a world.

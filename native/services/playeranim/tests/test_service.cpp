@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Execute the actual service lifecycle on the host, with fake assets/types/core tables, never a game process.
 #include "../playeranim.cpp"
+
+#include "../../../core/src/services/animation_sequences.h"
+
+static_assert(std::string_view(kiln::animation::service).starts_with("kiln.internal."));
+static_assert(sizeof(KilnPaTarget) == 32 && offsetof(KilnPaTarget, player_session) == 24);
 #include <iostream>
 #include <map>
 

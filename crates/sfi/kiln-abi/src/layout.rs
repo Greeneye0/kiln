@@ -5672,12 +5672,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, like) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, machine) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, reason) == 96);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaTarget>() == 24);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaTarget>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaTarget>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, entity) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, generation) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, session) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, layout) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, player_session) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaSequence>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaSequence>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaSequence, id) == 0);

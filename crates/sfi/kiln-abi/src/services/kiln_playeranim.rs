@@ -49,6 +49,7 @@ pub struct KilnPaTarget {
     pub generation: u32,
     pub session: u64,
     pub layout: u64,
+    pub player_session: u64,
 }
 
 #[repr(C)]

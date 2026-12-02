@@ -45,6 +45,14 @@ public sealed unsafe class VillagerTableTests
     }
 
     [Fact]
+    public void RuntimeTargetIncludesThePlayerIncarnation()
+    {
+        Assert.Equal(32, sizeof(PlayerAnimNative.Target));
+        var target = new PlayerAnimNative.Target(16, 1, 40, 399, 100);
+        Assert.NotEqual(target, target with { PlayerSession = 101 });
+    }
+
+    [Fact]
     public void TheTableEndsWithTheVillagerFunctions()
     {
         Assert.Equal(8 + 20 * sizeof(nint), sizeof(PlayerAnimNative.Table));  // kiln_playeranim.h: the header and 20 functions

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerAnimation (actor locomotion states and exact owned sequence triggers on the server tick)
 #include "playback.h"
 
 #include <cstring>
@@ -6,9 +7,11 @@
 #include <string_view>
 
 #include "blob.h"
+#include "../../core/src/entity_stamp.h"
 #include "../../core/src/services/animation_sequences.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_players.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 
@@ -19,6 +22,7 @@ const KilnApi* api;
 const KilnWorldApi* world;
 const KilnAbilitiesApi* abilities;
 const KilnAssetsApi* assets;
+const KilnPlayersApi* players;
 const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
 std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
@@ -93,8 +97,8 @@ KilnResult checked(const KilnPaTarget* target) {
     KilnPaTarget now{};
     const auto rc = capture(target->entity, &now);
     if (rc != KILN_OK) return rc;
-    return now.session == target->session && now.generation == target->generation && now.layout == target->layout
-        ? KILN_OK : KILN_ECS_ERR_STALE;
+    return now.session == target->session && now.generation == target->generation && now.layout == target->layout &&
+           now.player_session == target->player_session ? KILN_OK : KILN_ECS_ERR_STALE;
 }
 
 uint8_t* component(KilnEntity e, const char* type, size_t expected) {
@@ -118,12 +122,20 @@ bool same(const KilnPaSequence& a, const KilnPaSequence& b) {
 KilnPaSequence ticket(const uint8_t* runtime) {
     return {load<uint32_t>(runtime, layout.id), load<uint8_t>(runtime, layout.call), load<int64_t>(runtime, layout.time)};
 }
+
+bool registered(uint32_t id) {
+    const auto live_world = api->server_world();
+    return stop_id && sequences_bridge && live_world && sequences_bridge->ready(stop_id, live_world) &&
+           (id == stop_id || sequences_bridge->ready(id, live_world));
+}
 }  // namespace
 
 void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnTypesApi*) {
     api = a;
     owner = o;
     assets = store;
+    players = static_cast<const KilnPlayersApi*>(a->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    if (players && players->header.size < offsetof(KilnPlayersApi, get) + sizeof(players->get)) players = nullptr;
     world = static_cast<const KilnWorldApi*>(a->service(str(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     if (world && world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open)) world = nullptr;
     abilities = static_cast<const KilnAbilitiesApi*>(a->service(str(KILN_ABILITIES_SERVICE), KILN_ABILITIES_VERSION));
@@ -226,7 +238,17 @@ KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     KilnObjectRef result{};
     if (auto rc = world->entity_open(owner, owner, KILN_WORLD_SERVER, 0, entity, &result); rc != KILN_OK) return rc;
     if (!result.session || !result.layout_stamp) return KILN_ERR_UNAVAILABLE;
-    *target = {entity, result.generation, result.session, result.layout_stamp};
+    uint64_t player_session = 0;
+    if (entity <= kiln::entitystamp::kMaxPlayerId) {
+        KilnPlayer player{};
+        player.size = sizeof(player);
+        if (!players || !players->get || players->get(entity, &player) != KILN_OK ||
+            !(player.flags & KILN_PLAYER_FROM_RECORDS) || player.entity != entity ||
+            player.state != KILN_PLAYER_IN_GAME || !player.handle)
+            return KILN_ERR_NOT_FOUND;
+        player_session = kiln::entitystamp::player(player.handle, player.joined_step);
+    }
+    *target = {entity, result.generation, result.session, result.layout_stamp, player_session};
     return KILN_OK;
 }
 
@@ -254,9 +276,7 @@ KilnResult KILN_CALL sequence_asset(const uint8_t guid[16], uint32_t* duration) 
     if (!stop_id) return KILN_ERR_UNAVAILABLE;
     const auto it = sequences.find(fnv1a(guid, 16));
     if (it == sequences.end() || std::memcmp(it->second.first.b.data(), guid, 16)) return KILN_ERR_NOT_FOUND;
-    const auto live_world = api->server_world();
-    if (!sequences_bridge || !sequences_bridge->ready(stop_id, live_world) || !sequences_bridge->ready(it->first, live_world))
-        return KILN_ERR_UNAVAILABLE;
+    if (!registered(it->first)) return KILN_ERR_UNAVAILABLE;
     *duration = it->second.second;
     return KILN_OK;
 }
@@ -280,7 +300,9 @@ KilnResult KILN_CALL sequence_frame(const KilnPaTarget* target, KilnPaFrame* fra
 
 KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequence, const KilnPaSequence* expected,
                                      KilnPaSequence* queued) {
-    if (!expected || !queued || !stop_id || (sequence && !sequences.contains(sequence))) return KILN_ERR_INVALID_ARGUMENT;
+    if (!expected || !queued || !stop_id || (sequence && !sequences.contains(sequence)) ||
+        (expected->id && !sequences.contains(expected->id)) || (!sequence && !expected->id))
+        return KILN_ERR_INVALID_ARGUMENT;
     KilnPaFrame frame{};
     if (auto rc = sequence_frame(target, &frame); rc != KILN_OK) return rc;
     auto* input = component(target->entity, kInput, layout.input_size);
@@ -295,10 +317,12 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
     if (frame.pending.id || frame.dead) return KILN_ECS_ERR_CONFLICT;
     if (expected->id ? !same(frame.active, *expected) || !frame.playing : frame.playing)
         return KILN_ECS_ERR_CONFLICT;
-    if (auto rc = abilities->sequence_play(target->entity, sequence ? sequence : stop_id,
-                                          KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE); rc != KILN_OK) return rc;
+    const uint32_t requested = sequence ? sequence : stop_id;
+    if (!registered(requested)) return KILN_ERR_UNAVAILABLE;
+    if (auto rc = abilities->sequence_play(target->entity, requested, KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE); rc != KILN_OK)
+        return rc;
     *queued = ticket(input + layout.context);
-    return queued->id == (sequence ? sequence : stop_id) ? KILN_OK : KILN_ERR_INTERNAL;
+    return queued->id == requested ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
 }  // namespace kpa::playback
