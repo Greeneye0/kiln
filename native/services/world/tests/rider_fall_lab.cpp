@@ -26,6 +26,7 @@ int stage;
 uint64_t deadline;
 uint64_t hit;
 int32_t before;
+int32_t before_drop;
 KilnVec3 floor;
 constexpr std::string_view name = "Rider Fall Fixture";
 kiln::MidHook2 inject, verify;
@@ -35,9 +36,11 @@ intptr_t fall_frame;
 intptr_t fall_percent;
 std::atomic<KilnEntity> injected_body{0};
 std::atomic<bool> inserted{false}, settled{false};
+std::atomic<KilnEntity> dropping_body{0};
+std::atomic<uint64_t> ordinary_step{0};
+std::atomic<float> ordinary_fraction{0}, ordinary_distance{0};
 
-float* synthetic_sample(const KilnRegisters& registers) {
-    const auto target = injected_body.load(std::memory_order_acquire);
+float* fall_sample(const KilnRegisters& registers, KilnEntity target) {
     if (!target || !registers.r15 || !registers.rbp) return nullptr;
     __try {
         uint32_t id = 0;
@@ -51,14 +54,24 @@ float* synthetic_sample(const KilnRegisters& registers) {
 }
 
 void inject_fall(KilnRegisters& registers) {
-    if (auto* pct = synthetic_sample(registers); pct && !inserted.exchange(true)) *pct = 1.0f;
+    if (auto* pct = fall_sample(registers, injected_body.load(std::memory_order_acquire)); pct && !inserted.exchange(true))
+        *pct = 1.0f;
 }
 
 void verify_fall(KilnRegisters& registers) {
-    if (auto* pct = synthetic_sample(registers); pct && inserted.load(std::memory_order_acquire)) {
+    if (auto* pct = fall_sample(registers, injected_body.load(std::memory_order_acquire)); pct && inserted.load(std::memory_order_acquire)) {
         settled.store(*pct == -1.0f, std::memory_order_release);
         injected_body.store(0, std::memory_order_release);
     }
+    // After release only observe. Require the natural, positive fraction and the measured distance at infliction.
+    const auto* pct = fall_sample(registers, dropping_body.load(std::memory_order_acquire));
+    if (!pct || !std::isfinite(*pct) || *pct <= 0 || !std::isfinite(pct[-1]) || pct[-1] < 23 || pct[-1] > 28)
+        return;
+    KilnTickInfo tick{sizeof(KilnTickInfo)};
+    if (api->tick_info(&tick) != KILN_OK) return;
+    ordinary_fraction.store(*pct, std::memory_order_relaxed);
+    ordinary_distance.store(pct[-1], std::memory_order_relaxed);
+    ordinary_step.store(tick.step, std::memory_order_release);
 }
 
 bool install_probe() {
@@ -81,6 +94,7 @@ void log(const char* message) {
 }
 void fail(const char* message) {
     injected_body.store(0, std::memory_order_release);
+    dropping_body.store(0, std::memory_order_release);
     if (hold) fall->release(hold);
     hold = 0;
     stage = 4;
@@ -139,7 +153,8 @@ void KILN_CALL run(const KilnTickInfo* tick, void*) {
             return fail(details);
         }
         KilnHealth hp{sizeof(KilnHealth)};
-        if (combat->health(child, &hp) != KILN_OK || hp.current <= 10) return fail("bot not mortal and healthy");
+        if (combat->health(child, &hp) != KILN_OK || !hp.has_actor || hp.dead || hp.invulnerable || hp.current <= 10)
+            return fail("bot not healthy with an Actor and Kiln god mode off");
         before = hp.current;
         log("rider-fall-lab PASS: core hold acquired; stale generation and player session refused");
         deadline = tick->step + 120;
@@ -169,7 +184,11 @@ void KILN_CALL run(const KilnTickInfo* tick, void*) {
         stage = 2;
         return;
     }
-    if (stage == 2 && hp.current < before) {
+    if (stage == 2) {
+        KilnHitStatus damage{sizeof(KilnHitStatus)};
+        if (combat->hit_status(hit, &damage) != KILN_OK || damage.state == KILN_HIT_QUEUED) return;
+        if (damage.state != KILN_HIT_APPLIED || damage.health_after >= damage.health_before || hp.current <= 0)
+            return fail("the specific ordinary hit did not damage the living protected bot");
         if (!fall->valid(hold)) return fail("ordinary damage removed protection");
         log("rider-fall-lab PASS: ordinary damage reduced HP while protection was active");
         if (fall->release(hold) != KILN_OK || fall->valid(hold) || fall->release(hold) != KILN_OK)
@@ -182,12 +201,23 @@ void KILN_CALL run(const KilnTickInfo* tick, void*) {
         request.target.y += 25.5;
         uint64_t teleport = 0;
         if (world->teleport(owner, &request, &teleport) != KILN_OK || !teleport) return fail("drop teleport refused");
+        before_drop = hp.current;
+        dropping_body.store(child, std::memory_order_release);
         stage = 3;
         deadline = tick->step + 360;
         return;
     }
     if (stage == 3 && hp.current == 0) {
-        log("rider-fall-lab PASS: ordinary drop killed the mortal bot after release");
+        dropping_body.store(0, std::memory_order_release);
+        const auto witnessed = ordinary_step.load(std::memory_order_acquire);
+        const auto fraction = ordinary_fraction.load(std::memory_order_relaxed);
+        if (!witnessed || witnessed > tick->step || tick->step - witnessed > 2 || std::ceil(fraction * hp.max) < before_drop)
+            return fail("death had no matching lethal ordinary fall infliction after release");
+        char line[160];
+        std::snprintf(line, sizeof line, "rider-fall-lab PASS: ordinary native fall %.2f m, damage fraction %.3f, step %llu, HP %d to 0 by step %llu",
+                      ordinary_distance.load(std::memory_order_relaxed), fraction, static_cast<unsigned long long>(witnessed),
+                      before_drop, static_cast<unsigned long long>(tick->step));
+        log(line);
         log("rider-fall-lab done: PASS");
         stage = 4;
     }
