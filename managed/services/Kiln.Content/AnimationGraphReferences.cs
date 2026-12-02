@@ -12,7 +12,7 @@ internal static class AnimationGraphReferences
         var result = PlayerAnimStates.FindGameStates($"0x{id:x8}")
             .Select(s => new AnimationReferenceAnswer(s.Kind, true, "")).ToList();
         result.AddRange(PlayerAnimStates.All.Where(s => s.Id == id)
-            .Select(s => new AnimationReferenceAnswer(s.Kind, s.Status == PlayerAnimStateStatus.Live, s.Reason)));
+            .Select(s => new AnimationReferenceAnswer(s.Kind == PlayerAnimStateKind.Pose ? PlayerAnimStateKind.State : s.Kind, s.Status == PlayerAnimStateStatus.Live, s.Reason)));
         return result;
     }
 }

@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_PA_KIND_OVERLAY: i32 = 1;
+pub const KILN_PA_KIND_POSE: i32 = 2;
 pub const KILN_PA_KIND_STATE: i32 = 0;
 pub const KILN_PA_LIVE: i32 = 0;
 pub const KILN_PA_MERGED: i32 = 3;

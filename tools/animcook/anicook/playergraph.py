@@ -701,13 +701,19 @@ def _accept(g, states, clip_facts, report):
         if why:
             st.refuse(f"like {st.like!r}: {why}")
             continue
-        st.kind = kind
+        if st.pose and (kind != "state" or st.machine != "SM_Main"):
+            st.refuse("a pose needs a full-body neighbour in SM_Main")
+            continue
+        st.kind = "pose" if st.pose else kind
         lid = L["id"]["value"]
         if lid not in neighbours:
             neighbours[lid] = Neighbour(g, L, M, kind)
         nb = neighbours[lid]
         if nb.error:
             st.refuse(f"like {st.like!r} ({M['debugName']}/{L['debugName']}) cannot be a neighbour: {nb.error}")
+            continue
+        if st.pose and (nb.layer is not None or nb.clip["additiveType"] != "None"):
+            st.refuse("a pose needs a whole-body clip with no additive layer")
             continue
         if ENTRIES[kind].single not in g.first:
             st.refuse(f"the game's graph has no {ENTRIES[kind].single} node to copy as its condition")
@@ -718,6 +724,9 @@ def _accept(g, states, clip_facts, report):
             continue
         if not facts.get("fps"):
             st.refuse(f"clip {st.clip_ref!r} ({st.clip}) has 0 frames a second")
+            continue
+        if st.pose and facts.get("rootMotion"):
+            st.refuse("a player pose cannot have root motion")
             continue
         own = clip_facts(nb.clip["animation"])
         if own is None:

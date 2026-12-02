@@ -29,5 +29,8 @@ static Kiln.ActorAnimations.Release(Kiln.AnimationLease! lease) -> bool
 static Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease! lease, System.Guid? idle, System.Guid? moving) -> bool
 static Kiln.AnimationRequest.operator !=(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool
 static Kiln.AnimationRequest.operator ==(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool
+Kiln.PlayerAnimStateKind.Pose = 2 -> Kiln.PlayerAnimStateKind
 static Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId actor, uint? idle, uint? moving, int priority = 0) -> Kiln.AnimationRequest!
 static Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease! lease, uint? idle, uint? moving) -> bool
+static Kiln.PlayerAnimStates.DefinePose(Kiln.BootContext! boot, string! name, string! clip, float blendIn = 0.15) -> Kiln.PlayerAnimDefineResult!
+static Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId player, string! name, int priority = 0) -> Kiln.AnimationRequest!

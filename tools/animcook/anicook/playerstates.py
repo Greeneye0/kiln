@@ -26,7 +26,7 @@ from .graphgen import derive
 FORMAT = 1
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind")
 NAME_MAX = 64  # characters (Unicode code points)
 BLEND_MAX = 5.0  # seconds
 NEED_SIDE, NEED_CLIENTS = "both", "mod"
@@ -72,6 +72,7 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
+        self.pose = False
         self.status = self.reason = None
 
     def refuse(self, why):
@@ -150,6 +151,14 @@ def _check_state(st, value):
             problems.append("loop: true or false")
         else:
             st.loop = d["loop"]
+    if "kind" in d:
+        if d["kind"] != "pose":
+            problems.append("kind: pose")
+        else:
+            st.pose = True
+            if st.loop is False:
+                problems.append("a pose requires loop: true")
+            st.loop = True
     if "speed" in d:
         v = d["speed"]
         ok = _number(v) and v > 0

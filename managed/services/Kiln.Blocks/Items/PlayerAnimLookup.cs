@@ -49,7 +49,7 @@ internal sealed class PlayerAnimLookup(Func<bool> available, Func<bool> capabili
 
     internal static PlayerStateKind Map(PlayerAnimStateKind k) => k switch
     {
-        PlayerAnimStateKind.State => PlayerStateKind.State,
+        PlayerAnimStateKind.State or PlayerAnimStateKind.Pose => PlayerStateKind.State,
         PlayerAnimStateKind.Overlay => PlayerStateKind.Overlay,
         _ => throw new ArgumentOutOfRangeException(nameof(k), k, "a kind of player state Kiln.Blocks does not know"),
     };

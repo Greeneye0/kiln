@@ -88,6 +88,7 @@ struct ActorSequenceDefinition {
     uint32_t duration;
 };
 std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_sequences;
+std::map<std::pair<std::string, std::string>, std::pair<uint64_t, ojson>> g_boot_poses;
 
 // What came of it.
 ojson g_report;
@@ -435,7 +436,7 @@ void keep_states() {
         // a state the merge being off took (the Python's "the merge is off: ..."), or one refused for its own reason
         const bool unavailable = !live && st.reason && st.reason->find(": the merge is off: ") != std::string::npos;
         s.status = live ? KILN_PA_LIVE : unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED;
-        s.kind = st.kind && *st.kind == "overlay" ? KILN_PA_KIND_OVERLAY : KILN_PA_KIND_STATE;
+        s.kind = st.pose ? KILN_PA_KIND_POSE : st.kind && *st.kind == "overlay" ? KILN_PA_KIND_OVERLAY : KILN_PA_KIND_STATE;
         s.id = st.id;
         Guid g;
         if (Guid::parse(st.guid, &g)) std::memcpy(s.guid, g.b.data(), 16);
@@ -620,6 +621,21 @@ void villager_publish() {
 
 // ---- the merge, once ------------------------------------------------------------------------------------------------------
 
+constexpr uint32_t kPoseDuration = 216'000;
+
+bool serve_stop_sequence() {
+    Guid stop;
+    Guid::parse(derive("kiln", "state", "actor-animation/stop"), &stop);
+    return playback::register_sequence(*g_db, stop, {}, 6, "kiln.animation-stop");
+}
+
+bool serve_pose_sequence(const State& state) {
+    Guid id, target;
+    if (!Guid::parse(derive(state.mod, "state", "player-pose/" + state.name), &id) ||
+        !Guid::parse(state.guid, &target)) return false;
+    return playback::register_sequence(*g_db, id, target, kPoseDuration, state.mod + "." + state.name);
+}
+
 void merge_locked() {
     const Clock::time_point t0 = Clock::now();
     std::string why;
@@ -666,6 +682,23 @@ void merge_locked() {
     MergeHooks hooks;
     hooks.missing_field = g_cfg.test_missing_field;
     MergeResult res = merge(src, *g_db, g_mods, facts, &hooks);
+    std::set<std::pair<std::string, std::string>> refused_poses;
+    std::optional<bool> stop;
+    for (const State& state : res.states) {
+        if (!state.pose || state.status != "live") continue;
+        if (!stop.has_value()) stop = serve_stop_sequence();
+        if (!*stop || !serve_pose_sequence(state)) refused_poses.emplace(state.mod, state.name);
+    }
+    if (!refused_poses.empty()) {
+        // The network graph signature covers only usable poses. Preserve the rest of the graph if a pose's
+        // generated sequence could not be published on this side.
+        auto definitions = g_mods;
+        for (ModStates& mod : definitions)
+            for (State& state : mod.states)
+                if (refused_poses.contains({state.mod, state.name}))
+                    state.refuse("its boot animation sequence could not be served");
+        res = merge(src, *g_db, definitions, facts, &hooks);
+    }
     const Clock::time_point t2 = Clock::now();
     g_times.facts = facts_ms;
     g_times.merge = ms_between(t1, t2) - facts_ms;
@@ -695,9 +728,7 @@ void actor_resources() {
     if (!build_types(&why)) return;
     playback::load_layouts(*g_db);
     if (g_actor_sequences.empty()) return;
-    Guid stop;
-    Guid::parse(derive("kiln", "state", "actor-animation/stop"), &stop);
-    if (!playback::register_sequence(*g_db, stop, {}, 6, "kiln.animation-stop")) {
+    if (!serve_stop_sequence()) {
         PA_W("playeranim: failed to serve the animation-only stop sequence");
         return;
     }
@@ -713,14 +744,50 @@ void actor_resources() {
     }
 }
 
+void merge_boot_poses() {
+    if (g_boot_poses.empty()) return;
+    std::map<std::string, std::pair<std::string, ManifestFields>> manifests;
+    for (const auto& folder : g_folders) {
+        std::string text;
+        if (!read_file(to_path(folder) / L"kiln.mod.json", &text)) continue;
+        try {
+            auto fields = read_manifest_text(text, folder);
+            if (fields.id) {
+                const auto mod = *fields.id;
+                manifests.emplace(mod, std::pair{folder, std::move(fields)});
+            }
+        } catch (const DefinitionError&) { }
+    }
+    for (const auto& [key, definition] : g_boot_poses) {
+        const auto& [mod, name] = key;
+        const auto manifest = manifests.find(mod);
+        if (manifest == manifests.end() || !boot_committed(mod, definition.first)) continue;
+        // Preserve the file's definition if the mod declares the same state in two places.
+        bool in_file = false;
+        for (const ModStates& input : g_mods)
+            if (input.mod == mod && std::any_of(input.states.begin(), input.states.end(),
+                [&](const State& state) { return state.name == name; })) in_file = true;
+        if (in_file) {
+            PA_W("playeranim: %s/%s: OnBoot pose shadowed by player-states.json", mod.c_str(), name.c_str());
+            continue;
+        }
+        const auto& [folder, fields] = manifest->second;
+        const ojson doc = {{"format", 1}, {"states", {{name, definition.second}}}};
+        g_mods.push_back(load_bytes(doc.dump(), mod, fields.side, fields.clients, "OnBoot player pose"));
+        g_dir_of[mod] = folder;
+        g_state.store(KILN_PA_WAITING);
+    }
+}
+
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
     g_started = true;
     try {
         actor_resources();
+        merge_boot_poses();
     } catch (const std::exception& e) {
-        PA_W("playeranim: actor sequence setup failed: %s", e.what());
+        PA_W("playeranim: boot animation setup failed: %s", e.what());
     }
     try {
         villager_locked();
@@ -967,13 +1034,23 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
         const auto mod = doc.at("mod").get<std::string>();
         const auto name = doc.at("name").get<std::string>();
         const auto generation = doc.at("generation").get<uint64_t>();
-        const auto duration = doc.at("duration").get<uint32_t>();
-        Guid state;
         if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos ||
-            name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos ||
-            !generation || duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
+            name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos || !generation)
             return KILN_ERR_INVALID_ARGUMENT;
         const auto key = std::pair{mod, name};
+        if (const auto pose = doc.find("pose"); pose != doc.end()) {
+            if (!pose->is_object() || pose->value("kind", "") != "pose") return KILN_ERR_INVALID_ARGUMENT;
+            const auto it = g_boot_poses.find(key);
+            if (it != g_boot_poses.end())
+                return it->second.first == generation && it->second.second == *pose ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+            if (g_boot_poses.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
+            g_boot_poses.emplace(key, std::pair{generation, *pose});
+            return KILN_OK;
+        }
+        const auto duration = doc.at("duration").get<uint32_t>();
+        Guid state;
+        if (duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
+            return KILN_ERR_INVALID_ARGUMENT;
         const auto it = g_actor_sequences.find(key);
         if (it != g_actor_sequences.end())
             return it->second.generation == generation && it->second.duration == duration && it->second.state == state

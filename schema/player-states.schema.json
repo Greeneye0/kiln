@@ -43,6 +43,7 @@
           "maximum": 5,
           "description": "Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's."
         },
+        "kind": { "const": "pose", "description": "A looping whole-body pose; like must name a supported state in SM_Main." },
         "loop": { "type": "boolean", "description": "Default: the clip's own loop flag." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Play rate of the clip (the clip node's raw speed multiplier). Default: the neighbour's (1 in the game's nodes)." }
       }

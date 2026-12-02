@@ -162,6 +162,11 @@ def rules(out):
     m("rule1 no clip node", {"b": {"clip": "x", "like": "Attack_Hammer_Blend"}, "ok": {"clip": "x", "like": "Parry_FullBody"}})
     m("rule2 layer blend", {"guard": {"clip": "guard", "like": "Block_FullBody"}})
     m("rule2 plain pose", {"p": {"clip": "x", "like": "Parry_FullBody"}})
+    m("looping whole-body pose", {"seat": {"clip": "x", "like": "SM_Main/Parry_FullBody", "kind": "pose"},
+                                 "motion": {"clip": "z", "like": "Parry_FullBody", "kind": "pose"},
+                                 "attack": {"clip": "x", "like": h0, "kind": "pose"},
+                                 "layered": {"clip": "x", "like": "Block_FullBody", "kind": "pose"},
+                                 "once": {"clip": "x", "like": "Parry_FullBody", "kind": "pose", "loop": False}}, f2)
     m("rule2 layer over a clip", {"k": {"clip": "x", "like": "Attack_Skill_Kick_FullBody"}, "ok": {"clip": "x", "like": "Parry_FullBody"}})
     m("rule3 state node", {"a": {"clip": "x", "like": "Parry_FullBody", "blendIn": 0.07}, "b": {"clip": "x", "like": "Parry_FullBody"}})
     m("rule4 entry", {"a": {"clip": "x", "like": h0, "blendIn": 0.05}, "b": {"clip": "x", "like": h0}, "j": {"clip": "x", "like": "Jump_Attack_End_FullBody"}})

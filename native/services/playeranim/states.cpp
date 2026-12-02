@@ -486,8 +486,8 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
     if (!clip || clip->t != Json::Str || clip->s.empty()) {
@@ -525,6 +525,14 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     if (const Json* v = value.find("loop")) {
         if (v->t != Json::True && v->t != Json::False) problems.push_back("loop: true or false");
         else st.loop = v->t == Json::True;
+    }
+    if (const Json* v = value.find("kind")) {
+        if (v->t != Json::Str || v->s != "pose") problems.push_back("kind: pose");
+        else {
+            st.pose = true;
+            if (st.loop == false) problems.push_back("a pose requires loop: true");
+            st.loop = true;
+        }
     }
     if (const Json* v = value.find("speed")) {
         // _number(v) and v > 0, then 0 < f32(v) < inf; float() of a huge int and a finite value past float32's

@@ -439,6 +439,23 @@ class Rules(Base):
     def test_untouched_graph_round_trips(self):
         self.assertEqual(Encoder(TYPES).encode(TYPES.get(GRAPH), decode(self.raw)), self.raw)
 
+    def test_full_body_pose_loops_in_main_and_refuses_root_motion(self):
+        self.facts[mclip("y")] = facts(rm=True)
+        definition = {"clip": "x", "like": "SM_Main/Parry_FullBody", "kind": "pose"}
+        v, rep = self.merged({
+            "seat": definition,
+            "motion": dict(definition, clip="y"),
+            "attack": dict(definition, like="Attack_Hammer_00"),
+            "layered": dict(definition, like="Block_FullBody"),
+            "once": dict(definition, loop=False),
+        })
+        self.assertEqual(self.status(rep, "seat")["kind"], "pose")
+        self.assertTrue(self.node(v, "m", "seat", "clip")["loop"])
+        self.refused(rep, "motion", "cannot have root motion")
+        self.refused(rep, "attack", "full-body neighbour")
+        self.refused(rep, "layered", "whole-body clip")
+        self.refused(rep, "once", "requires loop")
+
     def test_rule1_clip_node(self):
         h0 = self.synth.hammer[0]
         v, _ = self.merged({"x": {"clip": "x", "like": h0}, "y": {"clip": "y", "like": h0, "loop": False, "speed": 1.25}})

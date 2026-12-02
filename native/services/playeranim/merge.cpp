@@ -1225,7 +1225,11 @@ private:
                 st.refuse("like " + py_repr(std::string_view(*st.like)) + ": " + why);
                 continue;
             }
-            st.kind = *kind;
+            if (st.pose && (*kind != "state" || *st.machine != "SM_Main")) {
+                st.refuse("a pose needs a full-body neighbour in SM_Main");
+                continue;
+            }
+            st.kind = st.pose ? "pose" : *kind;
             const Id lid = id_of(*L);
             auto it = neighbours.find(lid);
             if (it == neighbours.end()) it = neighbours.emplace(lid, std::make_unique<Neighbour>(g, L, M, *kind)).first;
@@ -1233,6 +1237,10 @@ private:
             if (nb->error) {
                 st.refuse("like " + py_repr(std::string_view(*st.like)) + " (" + py_str(M->at("debugName")) + "/" + py_str(L->at("debugName")) +
                           ") cannot be a neighbour: " + *nb->error);
+                continue;
+            }
+            if (st.pose && (nb->layer || !text_is(nb->clip->at("additiveType"), "None"))) {
+                st.refuse("a pose needs a whole-body clip with no additive layer");
                 continue;
             }
             const Entry& entry = entry_of(*kind);
@@ -1248,6 +1256,10 @@ private:
             }
             if (!facts->fps) {
                 st.refuse("clip " + py_repr(std::string_view(*st.clip_ref)) + " (" + *st.clip + ") has 0 frames a second");
+                continue;
+            }
+            if (st.pose && facts->root_motion) {
+                st.refuse("a player pose cannot have root motion");
                 continue;
             }
             const std::string own_guid = py_str(nb->clip->at("animation"));

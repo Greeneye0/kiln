@@ -38,6 +38,8 @@ public enum PlayerAnimStateKind
     State = 0,
     /// <summary><c>SetAnimationOverlayEvent.overlayName</c> = the state's GUID (overlay machines).</summary>
     Overlay = 1,
+    /// <summary>A looping whole-body pose entered by its animation sequence.</summary>
+    Pose = 2,
 }
 
 /// <summary>Where a mod's state stands.</summary>
@@ -119,7 +121,7 @@ public sealed record PlayerAnimDefineResult(string Mod, string Name, Guid Guid, 
 /// <remarks>Every type of this library starts with <c>PlayerAnim</c>: Kiln.Players' <c>PlayerState…</c> family
 /// (<c>PlayerStates</c>, <c>PlayerState</c>, <c>PlayerStateInfo</c>, <c>PlayerStateId</c> and more: the game's player state
 /// flags and the join state) means something else. These are states of the player's animation graph.</remarks>
-public static unsafe class PlayerAnimStates
+public static unsafe partial class PlayerAnimStates
 {
     /// <summary>The capability this class answers for.</summary>
     internal const string Capability = "anim.player_states";

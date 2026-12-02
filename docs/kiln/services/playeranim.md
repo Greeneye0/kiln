@@ -18,8 +18,8 @@ modder's guide is [modding/animations.md](../modding/animations.md), "Player sta
 | Test | `mods/tests/player-anim-test/` (`run.py` drives a lab server through its scenarios); sample `mods/samples/PlayerStates/` |
 
 ## When
-- `on_ready`: read `assets/player-states.json` and `kiln.mod.json` of every enabled mod folder. No state anywhere:
-  stop. Nothing is read from the game, nothing is put, the state is `untouched`.
+- `on_ready`: read `assets/player-states.json` and `kiln.mod.json` of every enabled mod folder. Open the window for
+  C# pose declarations from `OnBoot`. The graph is `untouched` when no enabled mod declares a state.
 - When the game's resource service comes up (kiln.assets' `when_resources_ready`, on the game's thread, before its
   first read): read the player's graph and the clips' facts through kiln.assets, the type layouts from the game's
   reflection table (kiln.types), merge, and put the result once, pinned for the process.
@@ -41,8 +41,8 @@ PlayerAnimGraphState g = PlayerAnimStates.Graph;                  // Off, Waitin
 PlayerAnimStateInfo? s = PlayerAnimStates.Find("my-mod", "cinder-slash-1");   // status Live, Refused, Pending, Unavailable
 IReadOnlyList<PlayerAnimGameState> game = PlayerAnimStates.FindGameStates("Attack_Sword_Shield_01");
 ```
-Any thread. `Available` says whether the service is here. `PlayerAnimStates.Define` (definitions from code) is not
-supported: it returns `Refused` with a reason and keeps nothing; write the state in `assets/player-states.json`.
+The lookups work on any thread. `Available` says whether the service is here. Declare ordinary states in
+`assets/player-states.json`. A full-body pose can also be declared with `DefinePose` from `OnBoot`.
 
 ## kiln.log
 ```
@@ -69,7 +69,7 @@ story is [villager-moves.md](villager-moves.md).
 - A state whose clip is not served (the mod's clips not cooked on this machine) is refused. A dedicated server that has
   not cooked a mod's clips therefore merges fewer states than a client that has, the graph hashes differ, and the join
   check refuses that client: a mod with player states needs its cook on the server too.
-- Definitions from code are not built (above).
+- The boot authoring frame is the only window for declaring a pose in code. A mod reload leaves the served graph in place.
 - The neighbours a state may be `like` are a fixed list (the modder's guide has it); anything else is refused by name.
 - Cost: the merge takes 50 to 90 ms of a boot when a mod has states (lab, a loaded machine: mean 80 ms, worst 167 ms
   over ten boots), nothing when none has.
@@ -105,5 +105,35 @@ sequence instance before touching the animation. Use gameplay APIs for ability, 
 For gaits, `ActorAnimations.OverrideLocomotion(actor, idleState, movingState, priority)` owns the idle and moving
 fields separately from action-sequence playback. Update the winning pair with `SetLocomotion`. A null field passes
 through the game's value. Releasing a winning layer returns its fields to the next request or to the engine's values.
+`OverrideLocomotionStates` and `SetLocomotionStates` take the named state IDs from `CreatureHandle.States`.
 The game still chooses between idle and moving by speed. The runtime refuses the affected operation when its verified
 layout, world identity, or program contract is absent.
+
+
+## Looping player poses
+
+A player pose plays an authored clip for as long as the owning request remains active. The clip uses the player
+skeleton and must be in place. The server and each joining client need the mod and the same boot graph.
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    PlayerAnimStates.DefinePose(boot, "saddle", "mounted-loop", blendIn: 0.2f);
+}
+
+// On the server tick after the ride starts
+var pose = PlayerAnimStates.RequestPose(rider, "saddle", priority: 10);
+
+// On dismount
+if (pose.Lease is { } lease) ActorAnimations.Release(lease);
+```
+
+Set `"boot": true`, `"side": "both"`, and `"clients": "mod"` in the manifest. A file definition may instead set
+`"kind": "pose"` and name a plain full-body neighbour in `SM_Main`, for example `Parry_FullBody`. The graph forces
+its clip to loop. Inspect the boot
+result with `PlayerAnimStates.Find(mod, name)`. A missing or refused state gives that reason on the pose request.
+The graph signature used at join includes only poses with a served animation sequence.
+
+A native hit or emote can interrupt the pose. It resumes after the native action ends if the request is still live
+and has the highest priority. Releasing during the interruption prevents re-entry. A pose does not change movement,
+damage or boarding rules.

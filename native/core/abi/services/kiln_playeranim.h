@@ -12,8 +12,8 @@
  * which graph a side serves, so the join handshake can compare them.
  *
  * The graph is served once and never changed: an override of it put while a player's graph is live kills the game.
- * A definition that arrives later (from code, define_json) waits for the next start; a mod's unload changes nothing
- * until then.
+ * Full-body poses declared by a committed OnBoot author are included before the first read.
+ * A mod's unload leaves the served graph in place until restart.
  *
  * Costs nothing without states: when no enabled mod defines one, nothing is read from the game at boot and nothing is
  * put; the game's graph is the game's own (state() is KILN_PA_UNTOUCHED). The first question about a game state
@@ -51,6 +51,7 @@ enum {
 enum {
     KILN_PA_KIND_STATE = 0,   /* SetAnimationEvent.animationName = the state's GUID (full-body machines) */
     KILN_PA_KIND_OVERLAY = 1, /* SetAnimationOverlayEvent.overlayName = the state's GUID (overlay machines) */
+    KILN_PA_KIND_POSE = 2,    /* a looping whole-body player pose */
 };
 
 /* KilnPaState.status */
@@ -121,14 +122,12 @@ typedef struct KilnPlayerAnimApi {
 
     /* ---- definitions from code, status ---- */
 
-    /* A definition from code: {"format": 1, "mod": "<id>", "dir": "<folder>", "states": {...}}, the states as in the
-     * file. The game reads its graph once, so a state the boot merge has unchanged is "live"; any other is kept for the
-     * next start ("pending"), never applied now. report: JSON with per state "status" and "reason".
-     * KILN_ERR_INVALID_ARGUMENT: the JSON or a state is wrong; KILN_ERR_BUFFER_TOO_SMALL sets *out_len. */
+    /* A transient OnBoot declaration: {"mod","generation","name","pose"} or
+     * {"mod","generation","name","state","duration"}. The mod's generation must commit before resources are
+     * served. Duration is in 60 Hz ticks. KILN_ERR_UNAVAILABLE after the resource-ready callback. */
     KilnResult(KILN_CALL* define_json)(KilnStr json, char* report, size_t capacity, size_t* out_len);
 
-    /* A mod's code ran: states it kept from code for names other than these (a JSON array) are dropped from the next
-     * start. */
+    /* Reserved, currently returns KILN_ERR_UNAVAILABLE. */
     KilnResult(KILN_CALL* prune_pending)(KilnStr mod, KilnStr defined_names_json);
 
     /* JSON: state, hash, the states with status and reason, the machines touched, bytes before and after, the merge's

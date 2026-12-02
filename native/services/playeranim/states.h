@@ -52,6 +52,7 @@ struct State {
     std::optional<std::string> clip_ref, clip, like;
     std::optional<double> blend_in, speed;  // float32 values
     std::optional<bool> loop;
+    bool pose = false;
     std::optional<std::string> kind, machine, status, reason;
 
     // Refuse with `why` (the text after "mod <mod>, state <name>: "). The first reason stays.
