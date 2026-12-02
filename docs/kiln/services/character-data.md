@@ -41,6 +41,7 @@ The world save holds **no** per-player progress (`docs/re/quests.md` section 4 s
 | Overflow ("shadow") nodes | `CharacterData.Carried`, "gameShadow" | **yes** |
 | Kiln talent trees | `CharacterData.Carried`, "talents:&lt;tree&gt;" | **yes** |
 | Your mod's data | your choice: `CharacterData` or `CharacterData.Carried` | your choice |
+| Character-owned entity records (`OwnedEntityRecords`) | this world, this character | no |
 | Your mod's data on one item in the character's inventory (`InstanceData`, `Persist.World`) | this world's record of the character (`character-instances/<key>/<mod>`) | **no**: the item's data stays with this world |
 | The same with `Persist.Carried` | (would be `CharacterData.Carried`) | always unavailable (`policy`) |
 | `WorldData`, `PlayerData`, `EntityData` | this world | no. `EntityData` on a player entity is `PlayerData`: per Steam id, not per character |
@@ -105,6 +106,32 @@ has run): that a character's inventory comes back at a join with the same flat s
 of the leave save, the items' destruction and the leave event. A lab with simulated players shows only that a
 character's records wait across a leave, a rejoin in another slot and a restart, and attach to nothing (a simulated
 player has no inventory).
+
+## Character-owned entity records
+
+`OwnedEntityRecords` stores independently created records in the server world's sidecar. A different character on the
+same account has its own records. Each mod creates and reads records under definitions in its own namespace. A record
+keeps its stable ID, definition, nonempty display name, positive payload version, JSON payload, desired presence and
+revision. The payload limit is 8 KiB of UTF-8 JSON and 16 levels of nesting. The display name is trimmed and may be at
+most 128 characters.
+
+`OwnedEntityRecords.Create` returns the in-memory record and a receipt task. `OwnedEntityRecords.Update` and
+`OwnedEntityRecords.Delete` apply to a current snapshot from this world session. After a restart or world reload,
+use `OwnedEntityRecords.Find` with the character and stable ID to obtain a new snapshot. A deletion hides the
+record immediately and saves a tombstone at the next save that captures it.
+
+The receipt names the world file revision and save time, the character and record ID, and the record revision that
+the sidecar actually committed. A change during a save can wait for the following save. A failed game write or
+sidecar confirmation issues no receipt. A still-current change can be confirmed by a later save, and a superseded
+change without a qualifying save completes with a null receipt. The task can finish outside the tick thread. Use
+the tick thread for further game calls.
+
+Unavailable definitions keep their data. Readers skip record envelopes written in an unknown format and preserve
+their contents when saving. An earlier Kiln reader preserves the service bundle through the generic sidecar store.
+Back up the world file with its sidecar. If the world file is newer than the available owned records, Kiln keeps
+them readable and refuses edits until a matching backup is restored. Existing pet records stay with
+[Pets](pets.md) and use its independent lifecycle. The record API stores desired presence for non-pet entities.
+It accepts no live body, entity ID, ride state or lease.
 
 ## When the mod list moves a skill node
 Native nodes live in the character's save, shadow nodes in `Carried`. A mod list that moves a node across keeps its unlock and level both ways: [skills.md](skills.md) "When the mod list moves a node". What the join check moved out of the save stays through a client's older carried copy coming in.

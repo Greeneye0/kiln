@@ -1,1 +1,71 @@
 #nullable enable
+Kiln.OwnedEntityChange
+Kiln.OwnedEntityChange.<Clone>$() -> Kiln.OwnedEntityChange!
+Kiln.OwnedEntityChange.Deconstruct(out Kiln.OwnedEntityRecord! Record, out System.Threading.Tasks.Task<Kiln.OwnedEntityReceipt?>! Receipt) -> void
+Kiln.OwnedEntityChange.Equals(Kiln.OwnedEntityChange? other) -> bool
+Kiln.OwnedEntityChange.OwnedEntityChange(Kiln.OwnedEntityRecord! Record, System.Threading.Tasks.Task<Kiln.OwnedEntityReceipt?>! Receipt) -> void
+Kiln.OwnedEntityChange.Receipt.get -> System.Threading.Tasks.Task<Kiln.OwnedEntityReceipt?>!
+Kiln.OwnedEntityChange.Receipt.init -> void
+Kiln.OwnedEntityChange.Record.get -> Kiln.OwnedEntityRecord!
+Kiln.OwnedEntityChange.Record.init -> void
+Kiln.OwnedEntityReceipt
+Kiln.OwnedEntityReceipt.<Clone>$() -> Kiln.OwnedEntityReceipt!
+Kiln.OwnedEntityReceipt.Deconstruct(out string! WorldId, out Kiln.CharacterKey Owner, out System.Guid Id, out ulong RecordRevision, out uint WorldRevision, out uint WorldUnix, out bool Deleted) -> void
+Kiln.OwnedEntityReceipt.Deleted.get -> bool
+Kiln.OwnedEntityReceipt.Deleted.init -> void
+Kiln.OwnedEntityReceipt.Equals(Kiln.OwnedEntityReceipt? other) -> bool
+Kiln.OwnedEntityReceipt.Id.get -> System.Guid
+Kiln.OwnedEntityReceipt.Id.init -> void
+Kiln.OwnedEntityReceipt.OwnedEntityReceipt(string! WorldId, Kiln.CharacterKey Owner, System.Guid Id, ulong RecordRevision, uint WorldRevision, uint WorldUnix, bool Deleted) -> void
+Kiln.OwnedEntityReceipt.Owner.get -> Kiln.CharacterKey
+Kiln.OwnedEntityReceipt.Owner.init -> void
+Kiln.OwnedEntityReceipt.RecordRevision.get -> ulong
+Kiln.OwnedEntityReceipt.RecordRevision.init -> void
+Kiln.OwnedEntityReceipt.WorldId.get -> string!
+Kiln.OwnedEntityReceipt.WorldId.init -> void
+Kiln.OwnedEntityReceipt.WorldRevision.get -> uint
+Kiln.OwnedEntityReceipt.WorldRevision.init -> void
+Kiln.OwnedEntityReceipt.WorldUnix.get -> uint
+Kiln.OwnedEntityReceipt.WorldUnix.init -> void
+Kiln.OwnedEntityRecord
+Kiln.OwnedEntityRecord.<Clone>$() -> Kiln.OwnedEntityRecord!
+Kiln.OwnedEntityRecord.Deconstruct(out System.Guid Id, out Kiln.CharacterKey Owner, out string! Definition, out string! DisplayName, out uint PayloadVersion, out string! PayloadJson, out bool DesiredPresence, out ulong Revision) -> void
+Kiln.OwnedEntityRecord.Definition.get -> string!
+Kiln.OwnedEntityRecord.Definition.init -> void
+Kiln.OwnedEntityRecord.DesiredPresence.get -> bool
+Kiln.OwnedEntityRecord.DesiredPresence.init -> void
+Kiln.OwnedEntityRecord.DisplayName.get -> string!
+Kiln.OwnedEntityRecord.DisplayName.init -> void
+Kiln.OwnedEntityRecord.Equals(Kiln.OwnedEntityRecord? other) -> bool
+Kiln.OwnedEntityRecord.Id.get -> System.Guid
+Kiln.OwnedEntityRecord.Id.init -> void
+Kiln.OwnedEntityRecord.OwnedEntityRecord(System.Guid Id, Kiln.CharacterKey Owner, string! Definition, string! DisplayName, uint PayloadVersion, string! PayloadJson, bool DesiredPresence, ulong Revision) -> void
+Kiln.OwnedEntityRecord.Owner.get -> Kiln.CharacterKey
+Kiln.OwnedEntityRecord.Owner.init -> void
+Kiln.OwnedEntityRecord.PayloadJson.get -> string!
+Kiln.OwnedEntityRecord.PayloadJson.init -> void
+Kiln.OwnedEntityRecord.PayloadVersion.get -> uint
+Kiln.OwnedEntityRecord.PayloadVersion.init -> void
+Kiln.OwnedEntityRecord.Revision.get -> ulong
+Kiln.OwnedEntityRecord.Revision.init -> void
+Kiln.OwnedEntityRecords
+override Kiln.OwnedEntityChange.Equals(object? obj) -> bool
+override Kiln.OwnedEntityChange.GetHashCode() -> int
+override Kiln.OwnedEntityChange.ToString() -> string!
+override Kiln.OwnedEntityReceipt.Equals(object? obj) -> bool
+override Kiln.OwnedEntityReceipt.GetHashCode() -> int
+override Kiln.OwnedEntityReceipt.ToString() -> string!
+override Kiln.OwnedEntityRecord.Equals(object? obj) -> bool
+override Kiln.OwnedEntityRecord.GetHashCode() -> int
+override Kiln.OwnedEntityRecord.ToString() -> string!
+static Kiln.OwnedEntityChange.operator !=(Kiln.OwnedEntityChange? left, Kiln.OwnedEntityChange? right) -> bool
+static Kiln.OwnedEntityChange.operator ==(Kiln.OwnedEntityChange? left, Kiln.OwnedEntityChange? right) -> bool
+static Kiln.OwnedEntityReceipt.operator !=(Kiln.OwnedEntityReceipt? left, Kiln.OwnedEntityReceipt? right) -> bool
+static Kiln.OwnedEntityReceipt.operator ==(Kiln.OwnedEntityReceipt? left, Kiln.OwnedEntityReceipt? right) -> bool
+static Kiln.OwnedEntityRecord.operator !=(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
+static Kiln.OwnedEntityRecord.operator ==(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
+static Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey owner, string! definition, string! displayName, uint payloadVersion, string! payloadJson, bool desiredPresence) -> Kiln.OwnedEntityChange!
+static Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord! expected) -> Kiln.OwnedEntityChange?
+static Kiln.OwnedEntityRecords.Find(Kiln.CharacterKey owner, System.Guid id) -> Kiln.OwnedEntityRecord?
+static Kiln.OwnedEntityRecords.For(Kiln.CharacterKey owner) -> System.Collections.Generic.IReadOnlyList<Kiln.OwnedEntityRecord!>!
+static Kiln.OwnedEntityRecords.Update(Kiln.OwnedEntityRecord! expected, string! displayName, uint payloadVersion, string! payloadJson, bool desiredPresence) -> Kiln.OwnedEntityChange?

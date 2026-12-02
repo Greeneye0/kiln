@@ -125,12 +125,15 @@ internal sealed unsafe class WorldStore
     /// "character-instances/&lt;character&gt;/&lt;mod&gt;" of the same generation.</summary>
     internal readonly InstanceStore Instances;
     internal readonly PlayerStorageStore Storage;
+    internal readonly OwnedRecordStore OwnedRecords;
+    internal int Session => _epoch;
 
     public WorldStore()
     {
         Entities = new EntityTable();
         Instances = new InstanceStore(this);
         Storage = new PlayerStorageStore(this);
+        OwnedRecords = new OwnedRecordStore(this);
     }
 
     public string? WorldId { get; private set; }
@@ -270,6 +273,7 @@ internal sealed unsafe class WorldStore
         Entities.Clear();
         Instances.Clear();
         Storage.Clear();
+        OwnedRecords.Clear();
         GateRecords.Clear();
         ServiceEntityData.RaiseWorldChanged();  // services drop what they keep per entity id (Kiln.World's waiting scales)
         if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Detached();  // the world's receipts and paid changes (kiln#248)
@@ -346,6 +350,7 @@ internal sealed unsafe class WorldStore
             GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
+            OwnedRecords.OnLoad(found.Match);
             Instances.OnLoaded(chosen.Revision, found.Match, found.Newer);
             if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Loaded(this);  // receipts back, intents decided (kiln#248)
             var level = found.Match == DataMatch.Older ? LogLevel.Warn : LogLevel.Info;
@@ -629,6 +634,7 @@ internal sealed unsafe class WorldStore
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
+        if (!late && WorldId is { } worldId) job.OwnedRecords = OwnedRecords.Stage(gen, worldId, bundles);
         Writer.Stage(job);
     }
 
@@ -740,7 +746,7 @@ internal sealed unsafe class WorldStore
     /// <summary>The world file of generation <paramref name="rev"/> is complete: the <see cref="Writer"/> confirms the
     /// staged manifest (and prunes, at the 3rd, 13th, 23rd... confirmation of the process: <see cref="PruneFirst"/>) off this thread. Tick thread.
     /// The shutdown event drains the writer after it also queues the final character sidecars (SavesRuntime.Dispatch).</summary>
-    public void Commit(uint rev, uint unix, SaveReason reason)
+    public void Commit(uint rev, uint unix, SaveReason reason, bool confirmOwnedRecords = true)
     {
         EnsureOpen();
         if (Root == null || rev == 0 || _deferred != null) return;
@@ -754,6 +760,9 @@ internal sealed unsafe class WorldStore
             Epoch = _epoch, Root = Root, WorldId = WorldId, Rev = rev, Unix = unix, Reason = reason, Prune = PrunesAt(++_commits), PruneIfCrowded = PruneIfCrowdedAt(_commits),
             WorldFile = unix == 0 ? SavesRuntime.WorldFile : null,
         };
+        var owned = OwnedRecords.Commit(rev);
+        if (confirmOwnedRecords) job.OwnedRecords = owned;
+        else owned?.Finish(0);
         // Every confirmation carries the save folder: a pruning that stopped for a staging runs again at the next one, and
         // it keeps the generations of the game's backups only when it can see them (review 1). A native path, no disk.
         job.SaveDir = Saves.SaveDirectory;

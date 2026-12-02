@@ -443,7 +443,9 @@ internal static unsafe class SavesRuntime
             {
                 _worldFile = null;
                 if (id != null) Store.AdoptWorld(id);
-                Store.Commit(ev.Revision, ev.WorldUnix, reason);
+                var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
+                    id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
+                Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingOwnedSave);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
                 if (reason == SaveReason.Shutdown)
                 {

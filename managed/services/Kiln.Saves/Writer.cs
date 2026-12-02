@@ -240,6 +240,7 @@ internal sealed unsafe class SaveWriter
         public string? Content, Key;
         public bool Written;
         public Action<bool>? Finished;
+        public OwnedRecordStore.Batch? OwnedRecords;
         public string? Head, DiskText;  // the log line's parts (null: the write failed and was logged)
         public double QueuedMs, WorkMs;
 
@@ -262,6 +263,8 @@ internal sealed unsafe class SaveWriter
         /// first pruning, again and again, never let the folder grow without bound). Its look is one folder listing.</summary>
         public bool PruneIfCrowded;
         public string? WorldFile;  // when the event had no file time: its header is read here
+        public OwnedRecordStore.Batch? OwnedRecords;
+        public uint OwnedWorldUnix;
         public string? SaveDir;    // pruning keeps the generations of the world files in it (and its backup/)
     }
 
@@ -936,6 +939,10 @@ internal sealed unsafe class SaveWriter
         catch (Exception e)
         {
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: the writer failed: {e}");
+        }
+        finally
+        {
+            if (job is CommitJob { OwnedRecords: { } batch } commit) batch.Finish(commit.OwnedWorldUnix);
         }
     }
 

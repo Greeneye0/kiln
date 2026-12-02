@@ -344,6 +344,39 @@ enum: None, Cost, RequestConflict, NotKept
 ## PaidChangeState `0.2.54` — Where a paid change is.
 enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 
+## OwnedEntityChange `upcoming` — A change in the live record service, with separate confirmation of the world's save.
+- `OwnedEntityChange(OwnedEntityRecord Record, Task<OwnedEntityReceipt?> Receipt)`
+- `Receipt { get; init; } -> Task<OwnedEntityReceipt?>` — Completes when the exact revision is saved, or with null if superseded without confirmation or the world closes.
+- `Record { get; init; } -> OwnedEntityRecord` — The revision produced by the change.
+
+## OwnedEntityReceipt `upcoming` — Confirmation that the game wrote a world file and Kiln confirmed the sidecar containing this record revision.
+- `OwnedEntityReceipt(string WorldId, CharacterKey Owner, Guid Id, ulong RecordRevision, uint WorldRevision, uint WorldUnix, bool Deleted)`
+- `Deleted { get; init; } -> bool` — Whether this revision is a deletion.
+- `Id { get; init; } -> Guid` — The stable record ID.
+- `Owner { get; init; } -> CharacterKey` — The owning character.
+- `RecordRevision { get; init; } -> ulong` — The exact revision serialized with this save.
+- `WorldId { get; init; } -> string` — The persistent world ID.
+- `WorldRevision { get; init; } -> uint` — The revision of the written world file.
+- `WorldUnix { get; init; } -> uint` — The UTC Unix seconds from the world file header.
+
+## OwnedEntityRecord `upcoming` — A character's saved entity record in the open world.
+- `OwnedEntityRecord(Guid Id, CharacterKey Owner, string Definition, string DisplayName, uint PayloadVersion, string PayloadJson, bool DesiredPresence, ulong Revision)`
+- `Definition { get; init; } -> string` — The namespaced definition ID.
+- `DesiredPresence { get; init; } -> bool` — Whether the record requests a body when the owner is present.
+- `DisplayName { get; init; } -> string` — The saved, nonempty name for this record.
+- `Id { get; init; } -> Guid` — The stable record ID.
+- `Owner { get; init; } -> CharacterKey` — The owning character, including its account ID.
+- `PayloadJson { get; init; } -> string` — The mod's saved JSON.
+- `PayloadVersion { get; init; } -> uint` — The mod's version for the saved payload.
+- `Revision { get; init; } -> ulong` — The record's revision within this world, starting at 1.
+
+## OwnedEntityRecords `upcoming` — Character-owned entity records stored with this server world's saves.
+- `static Create(CharacterKey owner, string definition, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange` — Creates an independent record for a definition in the calling mod's namespace.
+- `static Delete(OwnedEntityRecord expected) -> OwnedEntityChange?` — Deletes the current revision in this world session.
+- `static Find(CharacterKey owner, Guid id) -> OwnedEntityRecord?` — Finds one of this mod's active records for the character by its stable ID.
+- `static For(CharacterKey owner) -> IReadOnlyList<OwnedEntityRecord>` — Lists this mod's active records for the character.
+- `static Update(OwnedEntityRecord expected, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange?` — Updates the record if the supplied snapshot is current in this world session and the payload version stays the same...
+
 ## `ParkedInstance<T>` — A saved value that is not on an item now (`InstanceData.Parked`).
 - `Character { get; } -> CharacterKey` — The character, for a record of a player's inventory; `CharacterKey.None` otherwise.
 - `FlatSlot { get; } -> int` — The flat slot it was saved at (link x 8 + index).

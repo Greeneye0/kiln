@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln;
+
+[Collection("instance data")]
+public sealed class OwnedEntityRecordsTests : IDisposable
+{
+    private static readonly CharacterKey Hero = InstanceHarness.Hero;
+    private static readonly CharacterKey Other = new(Hero.Account, Guid.NewGuid());
+    private readonly InstanceHarness _h = new();
+    private readonly FakeSavesTable _native = new(barrier: false);
+
+    private T AsMod<T>(Func<T> body) => TestMods.As(_h.Mod, body);
+
+    private OwnedEntityChange Create(CharacterKey owner, string name = "Ash", string payload = "{\"coat\":\"grey\"}") =>
+        AsMod(() => OwnedEntityRecords.Create(owner, "sword-mod:horse", name, 1, payload, desiredPresence: true));
+
+    private OwnedEntityRecord? Find(CharacterKey owner, Guid id) => AsMod(() => OwnedEntityRecords.Find(owner, id));
+
+    private static OwnedEntityReceipt? Receipt(OwnedEntityChange change)
+    {
+        Assert.True(change.Receipt.IsCompleted);
+        return change.Receipt.GetAwaiter().GetResult();
+    }
+
+    private OwnedEntityChange Delete(OwnedEntityRecord record) => AsMod(() => OwnedEntityRecords.Delete(record))!;
+
+    public void Dispose()
+    {
+        _h.Dispose();
+        _native.Dispose();
+    }
+
+    [Fact]
+    public void Character_mod_and_world_scope_survive_the_same_save()
+    {
+        var horse = Create(Hero);
+        var other = Create(Other, "Bramble");
+        Assert.Null(Find(Other, horse.Record.Id));
+        Assert.Empty(TestMods.As(TestMods.Create("other-mod"), () => OwnedEntityRecords.For(Hero)));
+        Assert.Throws<ArgumentException>(() => TestMods.As(TestMods.Create("other-mod"),
+            () => OwnedEntityRecords.Create(Hero, "sword-mod:horse", "Ash", 1, "{}", true)));
+        _h.Save(1);
+        var receipt = Receipt(horse);
+        Assert.NotNull(receipt);
+        Assert.Equal(("instances-unit", Hero, horse.Record.Id, 1ul, 1u, 1001u, false),
+            (receipt.WorldId, receipt.Owner, receipt.Id, receipt.RecordRevision, receipt.WorldRevision, receipt.WorldUnix, receipt.Deleted));
+        Assert.NotEqual(horse.Record.Id, other.Record.Id);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equivalent(horse.Record, Find(Hero, horse.Record.Id));
+        Assert.Equivalent(other.Record, Find(Other, other.Record.Id));
+
+        SavesRuntime.EndSession();
+        InstanceHarness.OpenFolder(Path.Combine(_h.Root, "different-world"), "another-world");
+        Assert.Empty(AsMod(() => OwnedEntityRecords.For(Hero)));
+        Assert.Null(AsMod(() => OwnedEntityRecords.Delete(horse.Record)));
+    }
+
+    [Fact]
+    public void Deleting_during_a_world_write_acknowledges_only_the_staged_revision()
+    {
+        var horse = Create(Hero);
+        _h.StageOnly(1);
+        var deletion = Delete(horse.Record);
+        Assert.Null(Find(Hero, horse.Record.Id));
+        Assert.Null(AsMod(() => OwnedEntityRecords.Delete(horse.Record)));
+
+        InstanceHarness.Store.Commit(1, 1001, SaveReason.Request);
+        InstanceHarness.Written();
+        Assert.Equal(1ul, Receipt(horse)!.RecordRevision);
+        Assert.False(deletion.Receipt.IsCompleted);
+
+        _h.Save(2);
+        Assert.Equal(2ul, Receipt(deletion)!.RecordRevision);
+        Assert.True(Receipt(deletion)!.Deleted);
+        var tombstone = _h.Bundle(2, ServiceCharacters.Scope("kiln.owned-entities", Hero))!["keys"]![horse.Record.Id.ToString("N")]!;
+        Assert.True(tombstone["deleted"]!.GetValue<bool>());
+
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Null(Find(Hero, horse.Record.Id));
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equivalent(horse.Record, Find(Hero, horse.Record.Id));
+    }
+
+    [Fact]
+    public void Crashes_before_game_write_and_before_acknowledgement_choose_the_world_file()
+    {
+        _h.Save(1);
+        var horse = Create(Hero);
+        _h.StageOnly(2);
+        InstanceHarness.Written();
+        Assert.False(horse.Receipt.IsCompleted);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Null(Find(Hero, horse.Record.Id));
+        Assert.Null(Receipt(horse));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equivalent(horse.Record, Find(Hero, horse.Record.Id));
+    }
+
+    [Fact]
+    public void Final_snapshot_supersedes_the_save_requests_earlier_bytes()
+    {
+        var horse = Create(Hero);
+        InstanceHarness.Store.Stage(1, SaveReason.Request, late: false);
+        var deletion = Delete(horse.Record);
+        Assert.False(horse.Receipt.IsCompleted);
+        InstanceHarness.Store.Stage(1, SaveReason.Request, late: false, snapshot: true);
+        InstanceHarness.Store.Commit(1, 1001, SaveReason.Request);
+        InstanceHarness.Written();
+
+        Assert.Null(Receipt(horse));
+        Assert.True(Receipt(deletion)!.Deleted);
+    }
+
+    [Fact]
+    public void An_older_sidecar_refuses_mutations_even_after_the_next_save()
+    {
+        var horse = Create(Hero);
+        _h.Save(1);
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equivalent(horse.Record, Find(Hero, horse.Record.Id));
+        Assert.Throws<InvalidOperationException>(() => Create(Hero));
+
+        _h.Save(3);
+        Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.True(InstanceHarness.Store.OwnedRecords.Unmatched);
+        Assert.Throws<InvalidOperationException>(() => Create(Hero));
+    }
+
+    [Fact]
+    public void Receipt_requires_the_matching_game_save_and_world()
+    {
+        var world = Guid.NewGuid();
+        InstanceHarness.OpenFolder(_h.Root, world.ToString());
+        var horse = Create(Hero);
+
+        Dispatch(SavesNative.EvSaving, 10, 1, world);
+        Dispatch(SavesNative.EvWritten, 11, 1, world, saveSeq: 9, unix: 1001);
+        Assert.False(horse.Receipt.IsCompleted);
+
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        Dispatch(SavesNative.EvWritten, 21, 2, Guid.NewGuid(), saveSeq: 20, unix: 1002);
+        Assert.False(horse.Receipt.IsCompleted);
+
+        Dispatch(SavesNative.EvSaving, 30, 3, world);
+        Dispatch(SavesNative.EvWritten, 31, 3, world, saveSeq: 30, unix: 1003);
+        Assert.Equal(3u, Receipt(horse)!.WorldRevision);
+    }
+
+    private static unsafe void Dispatch(uint kind, ulong seq, uint revision, Guid world, ulong saveSeq = 0, uint unix = 0)
+    {
+        var ev = new SavesNative.Event
+        {
+            Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix,
+            Reason = (uint)SaveReason.Request, Flags = SavesNative.FlagHasGuid,
+        };
+        Assert.True(world.TryWriteBytes(new Span<byte>(ev.Guid, 16)));
+        typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
+    }
+
+    [Fact]
+    public void A_failed_confirmation_never_acknowledges_and_the_next_real_save_can_retry()
+    {
+        var horse = Create(Hero);
+        _h.StageOnly(1);
+        WorldStore.IoHook = op =>
+        {
+            if (op == "rename") throw new IOException("test confirmation failure");
+        };
+        try { InstanceHarness.Store.Commit(1, 1001, SaveReason.Request); }
+        finally { WorldStore.IoHook = null; }
+
+        Assert.False(horse.Receipt.IsCompleted);
+        _h.Save(2);
+        Assert.Equal(2u, Receipt(horse)!.WorldRevision);
+    }
+
+    [Fact]
+    public void Opaque_newer_records_and_the_existing_pet_document_survive_other_changes()
+    {
+        const string pet = "{\"schema\":1,\"pets\":[{\"id\":\"11111111111111111111111111111111\",\"definition\":\"sword-mod:cat\",\"life\":1}]}";
+        const string future = "{\"schema\":2,\"definition\":\"sword-mod:horse\",\"displayName\":\"Ash\",\"future\":{\"x\":[7,true]}}";
+        var id = Guid.NewGuid();
+        var scope = ServiceCharacters.Scope("kiln.owned-entities", Hero);
+        ServiceCharacters.Set("kiln.pets", Hero, pet);
+        InstanceHarness.Store.GetBundleRaw(scope, "kiln:owned-entities").Keys[id.ToString("N")] = new WorldStore.Slot { Json = future };
+        _h.Save(1);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+
+        var horse = Create(Hero);
+        Assert.Null(Find(Hero, id));
+        Assert.Equal(horse.Record, Assert.Single(AsMod(() => OwnedEntityRecords.For(Hero))));
+        _h.Save(2);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(future), _h.Bundle(2, scope)!["keys"]![id.ToString("N")]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(pet), _h.Bundle(2, ServiceCharacters.Scope("kiln.pets", Hero))!["keys"]!["record"]));
+    }
+
+    [Fact]
+    public void Only_valid_payloads_and_current_revisions_update_records()
+    {
+        Assert.Throws<ArgumentException>(() => Create(Hero, "  "));
+        Assert.Throws<ArgumentException>(() => Create(Hero, payload: "\""+ new string('é', 4096) + "\""));
+        Assert.Throws<ArgumentException>(() => Create(Hero, payload: "{oops}"));
+
+        var horse = Create(Hero, "  Ash  ");
+        var changed = AsMod(() => OwnedEntityRecords.Update(horse.Record, "Storm", 2, "{}", false));
+        Assert.NotNull(changed);
+        Assert.Equal("Ash", horse.Record.DisplayName);
+        Assert.Equal("Storm", changed.Record.DisplayName);
+        Assert.False(changed.Record.DesiredPresence);
+        Assert.Null(Receipt(horse));
+        Assert.Null(AsMod(() => OwnedEntityRecords.Update(horse.Record, "Older", 2, "{}", false)));
+        Assert.Null(AsMod(() => OwnedEntityRecords.Update(changed.Record, "Older", 1, "{}", false)));
+    }
+}
