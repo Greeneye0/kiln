@@ -35,7 +35,7 @@ const T* table(std::string_view name, uint32_t version) {
 
 const KilnOwnersInternalApi* owners = nullptr;
 const KilnCapsApi* caps = nullptr;
-kiln::entitystamp::Source stamp;
+const KilnPlayersApi* players = nullptr;
 uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slot_hash = 0, server_slot_hash = 0;
 uint32_t actor_size = 0, actor_state = 0;
 uint64_t dead_bit = 0;
@@ -71,6 +71,23 @@ Component read(const KilnObjectRef& ref, uint32_t hash, void* out = nullptr, uin
     if (rc == KILN_ERR_NOT_FOUND) return Component::Absent;
     if (rc == KILN_OK || (!out && rc == KILN_ERR_BUFFER_TOO_SMALL)) return Component::Present;
     return Component::Unknown;
+}
+
+Identity player_session(KilnEntity entity, uint64_t& session) {
+    if (!players || !players->status || !players->get) return Identity::Unknown;
+    KilnPlayersStatus status{};
+    status.size = sizeof status;
+    if (players->status(&status) != KILN_OK || status.source != KILN_PLAYERS_SOURCE_RECORDS || !status.layout_ok ||
+        status.world != g_api->world(kServer)) return Identity::Unknown;
+    KilnPlayer player{};
+    player.size = sizeof player;
+    const auto result = players->get(entity, &player);
+    if (result == KILN_ERR_NOT_FOUND) return Identity::Disconnected;
+    if (result != KILN_OK || !(player.flags & KILN_PLAYER_FROM_RECORDS) || player.entity != entity ||
+        !player.handle || player.slot + 1 != entity) return Identity::Unknown;
+    if (player.state != KILN_PLAYER_IN_GAME) return Identity::Disconnected;
+    session = kiln::entitystamp::player(player.handle, player.joined_step);
+    return Identity::Alive;
 }
 
 class LiveGame final : public Game {
@@ -112,9 +129,9 @@ public:
         const bool player_slot = key.entity <= kiln::entitystamp::kMaxPlayerId;
         if (player_slot) {
             uint64_t session = 0;
-            if (!key.player_session || !stamp.now(key.entity, kiln::entitystamp::kPlayers, &session) ||
-                session != key.player_session) {
-                body.identity = Identity::Disconnected;
+            const Identity result = player_session(key.entity, session);
+            if (result != Identity::Alive || session != key.player_session) {
+                body.identity = result == Identity::Alive ? Identity::Disconnected : result;
                 return body;
             }
         } else if (key.player_session) {
@@ -225,12 +242,17 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
             contract_present = program_info(program, &info) == KILN_OK && info.state == KILN_PROGRAM_ACTIVE &&
                                qualified_program();
         }
-        if (contract_present)
+        if (contract_present) {
             report("attachments.root", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "root attachment is available in this world");
-        else
+            KilnCapRow root{};
+            root.size = sizeof root;
+            contract_present = caps && caps->find && caps->find(ks("attachments.root"), &root) == KILN_OK &&
+                               root.state == KILN_CAP_AVAILABLE;
+        } else {
             report("attachments.root", world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
                    world ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION,
                    world ? "the verified root attachment program is unavailable" : "waiting for the server world");
+        }
     }
     if (lifecycle.idle()) return;
     std::vector<Result> results;
@@ -241,6 +263,20 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     auto work = lifecycle.advance(results);
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
+}
+
+void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
+    if (event->kind != kServer || event->event != KILN_WORLD_STOPPING) return;
+    // The core drains this world's jobs before STOPPING. No later Pre is necessary to close its handles.
+    checked_world = 0;
+    contract_present = false;
+    {
+        std::lock_guard lock(work_mutex);
+        pending_work.clear();
+        completed_work.clear();
+    }
+    lifecycle.world_stopping();
+    report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
 }
 
 bool type_info(const KilnTypesApi& types, const KilnType* type, KilnTypeInfo* out) {
@@ -327,8 +363,11 @@ KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
     const auto rc = open_entity(entity, world, &ref);
     if (rc != KILN_OK) return rc;
     uint64_t player = 0;
-    if (entity <= kiln::entitystamp::kMaxPlayerId && !stamp.now(entity, kiln::entitystamp::kPlayers, &player))
-        return KILN_ERR_NOT_FOUND;
+    if (entity <= kiln::entitystamp::kMaxPlayerId) {
+        const Identity result = player_session(entity, player);
+        if (result != Identity::Alive)
+            return result == Identity::Disconnected ? KILN_ERR_NOT_FOUND : KILN_ERR_UNAVAILABLE;
+    }
     *out = {entity, ref.generation, ref.session, player};
     return KILN_OK;
 }
@@ -386,13 +425,14 @@ void attachments_ready() {
     using namespace attachments;
     caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
     owners = table<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, KILN_OWNERS_INTERNAL_VERSION);
-    stamp.init(g_api);
+    players = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION);
     report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "named attachment points are awaiting qualification");
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
-    if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types)) {
+    if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
+        !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-               "root attachment requires verified types, world commands, and generation-aware world reads");
+               "root attachment requires verified types, world commands, generations, and drained world lifecycle");
         return;
     }
     root_hash = component_hash(kRoot);
@@ -409,9 +449,10 @@ void attachments_ready() {
     desc.name = ks("kiln_attachments");
     desc.other_write = {&root_name, 1, 0};
     desc.each = &update_program;
-    KilnHandle subscription = 0;
+    KilnHandle subscription = 0, lifecycle_subscription = 0;
     if (register_program(g_owner, &desc, &program, false) == KILN_OK &&
         (root_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, root_name)) >= 0 &&
+        g_api->subscribe_world(g_owner, &on_world_event, nullptr, &lifecycle_subscription) == KILN_OK &&
         g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &subscription) == KILN_OK) {
         report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server attachment program");
     } else {

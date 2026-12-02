@@ -38,6 +38,10 @@
           "world.ecs_read",
           "world.programs",
           "world.queue"
+        ],
+        "features": [
+          "world.lifecycle",
+          "tick.wait_jobs"
         ]
       },
       "writes": [

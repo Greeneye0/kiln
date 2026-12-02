@@ -256,6 +256,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         };
 
         // Confirm the command first, also when the owner has retired since it was issued.
+        uint32_t confirmed_phase = 0;
         if (row.submitted && pending.state.handle && matches(child, pending.bytes)) {
             const bool changed_handle = pending.state.handle != current.state.handle;
             if (changed_handle) terminal(current, KILN_ATTACH_REPLACED, ended);
@@ -266,7 +267,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             row.tries = 0;
             ++row.revision;
             emit_ended();
-            notices.emplace_back(changed_handle ? KILN_ATTACH_ATTACHED : KILN_ATTACH_UPDATED, current.state);
+            confirmed_phase = changed_handle ? KILN_ATTACH_ATTACHED : KILN_ATTACH_UPDATED;
         }
         if (row.submitted && current.state.state == KILN_ATTACH_PENDING && matches(child, current.bytes)) {
             current.state.state = KILN_ATTACH_ACTIVE;
@@ -274,13 +275,14 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             row.submitted = false;
             row.tries = 0;
             ++row.revision;
-            notices.emplace_back(KILN_ATTACH_ATTACHED, current.state);
+            confirmed_phase = KILN_ATTACH_ATTACHED;
         }
 
         uint32_t reason = KILN_ATTACH_NONE;
         if (child_key.world != world) reason = KILN_ATTACH_WORLD_ENDED;
         else if (!game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
         else reason = problem(child, true);
+        if (!reason && child.root == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && child.player && !current.guard) reason = KILN_ATTACH_GUARD_UNAVAILABLE;
         if (!reason && current.guard && !current.safety->valid(current.guard)) reason = KILN_ATTACH_CAPABILITY_LOST;
@@ -300,6 +302,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             }
         }
         if (reason) retire(row, reason);
+        else if (confirmed_phase) notices.emplace_back(confirmed_phase, current.state);
 
         if (current.state.state == KILN_ATTACH_ENDING) {
             const bool same_world = child_key.world == world;
@@ -345,6 +348,19 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
     return work;
 }
 
+void Lifecycle::world_stopping() {
+    if (idle()) return;
+    std::vector<State> ended;
+    for (auto& [_, row] : rows_) {
+        retire(row, KILN_ATTACH_WORLD_ENDED);
+        if (row.pending.state.handle && row.pending.state.handle != row.current.state.handle)
+            terminal(row.pending, KILN_ATTACH_WORLD_ENDED, ended);
+        terminal(row.current, KILN_ATTACH_WORLD_ENDED, ended);
+    }
+    rows_.clear();
+    for (const State& state : ended) notify(KILN_ATTACH_FINAL_END, state);
+}
+
 // The verified program runs after Pre and before Post. Tick API calls are excluded from the program itself.
 bool Lifecycle::can_execute(const Work& work) {
     const Row* row = child_row(work.child.entity);
@@ -359,8 +375,9 @@ bool Lifecycle::can_execute(const Work& work) {
     const bool replacing = work.operation == Operation::Write;
     bool player = false;
     const Link& link = replacing ? row->pending : row->current;
-    return link.state.handle == work.handle && !validate(link.state.relation, replacing ? row : nullptr, &player) &&
-           player == work.player;
+    if (link.state.handle != work.handle || validate(link.state.relation, replacing ? row : nullptr, &player) ||
+        player != work.player) return false;
+    return !player || (link.safety && link.guard && link.safety->valid(link.guard));
 }
 
 KilnHandle Lifecycle::watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user) {

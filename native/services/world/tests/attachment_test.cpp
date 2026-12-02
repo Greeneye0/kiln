@@ -245,6 +245,82 @@ void classification_drift() {
     check(f.service.query(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "classifier drift ends the relation");
 }
 
+void guard_must_survive_to_write_and_confirmation() {
+    Fixture f;
+    Watch watch(f);
+    FakeGame::current = &f.game;
+    const auto player = f.game.spawn(16, true);
+    const auto initial = f.service.attach(12, root(f.a, player));
+    auto work = f.step();
+    check(work.size() == 1, "prepare a guarded add");
+    f.game.guard_valid = false;
+    check(!f.service.can_execute(work.front()), "revoked guard prevents the queued add");
+    f.step();
+    check(f.service.query(12, initial.handle).state == KILN_ATTACH_ENDED, "refused add hands protection to recovery");
+
+    f.game.guard_valid = true;
+    const auto pending = f.service.attach(12, root(f.a, player));
+    f.apply(f.step());
+    f.game.guard_valid = false;
+    work = f.step();
+    check(work.size() == 1 && work.front().operation == Operation::Remove, "remove an installed but newly unqualified attachment");
+    for (const auto& [phase, handle] : watch.notices)
+        check(phase != KILN_ATTACH_ATTACHED || handle != pending.handle, "never publish activation after protection expired");
+    f.apply(work);
+    f.step();
+
+    f.game.guard_valid = true;
+    const auto active = f.attach(f.a, player);
+    check(f.service.update(12, active, {{2, 3, 4}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "prepare a guarded update");
+    work = f.step();
+    check(work.size() == 1 && work.front().operation == Operation::Write, "stage a guarded write");
+    f.game.guard_valid = false;
+    check(!f.service.can_execute(work.front()), "revoked guard prevents the queued write");
+    FakeGame::current = nullptr;
+}
+
+void world_stop_delivers_final_notices_without_another_step() {
+    Fixture f;
+    Watch watch(f);
+    FakeGame::current = &f.game;
+    const auto player = f.game.spawn(16, true);
+    const auto active = f.attach(f.a, player);
+    const auto pending = f.service.attach(12, root(f.a, f.b)).handle;
+    const auto work = f.step();
+    check(work.size() == 1, "one pending add exists at world stop");
+    f.service.world_stopping();
+    check(f.service.idle() && !f.service.can_execute(work.front()), "stop invalidates pending component commands now");
+    check(f.service.query(12, active).reason == KILN_ATTACH_WORLD_ENDED &&
+          f.service.query(12, pending).reason == KILN_ATTACH_WORLD_ENDED, "stop terminates active and pending handles");
+    check(f.game.preparing == 1 && f.game.completed == 1, "stop hands the live guard off exactly once");
+    const auto last = watch.notices.size();
+    check(last >= 2 && watch.notices[last - 2].first == KILN_ATTACH_FINAL_END &&
+          watch.notices[last - 1].first == KILN_ATTACH_FINAL_END, "both final notices are delivered immediately");
+    f.service.world_stopping();
+    check(watch.notices.size() == last, "repeated stop emits nothing");
+    FakeGame::current = nullptr;
+}
+
+void unreadable_child_keeps_protected_teardown_pending(bool identity) {
+    Fixture f;
+    FakeGame::current = &f.game;
+    const auto player = f.game.spawn(16, true);
+    const auto handle = f.attach(f.a, player);
+    auto& body = f.game.entities[player.entity].second;
+    if (identity) body.identity = Identity::Unknown;
+    body.root = Component::Unknown;
+    check(f.step().empty(), "unknown identity must prevent a component removal");
+    check(f.service.query(12, handle).state == KILN_ATTACH_ENDING, "unknown ownership ends active control");
+    check(f.game.preparing == 1 && f.game.completed == 0, "protective recovery waits for verified removal");
+    body.identity = Identity::Alive;
+    body.root = Component::Present;
+    f.apply(f.step());
+    f.step();
+    check(f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_CAPABILITY_LOST,
+          "exact identity restored, owned component removed, teardown completed");
+    FakeGame::current = nullptr;
+}
+
 void unload_and_loss() {
     Fixture f;
     Watch w(f);
@@ -272,6 +348,10 @@ int main() {
     stale_work_and_unknown_bytes();
     guarded_child();
     classification_drift();
+    guard_must_survive_to_write_and_confirmation();
+    world_stop_delivers_final_notices_without_another_step();
+    unreadable_child_keeps_protected_teardown_pending(true);
+    unreadable_child_keeps_protected_teardown_pending(false);
     unload_and_loss();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

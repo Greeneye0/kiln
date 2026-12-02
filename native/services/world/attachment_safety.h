@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln-internal. A process-pinned, trusted service supplies mortal rider safety.
-// Every call is on the server tick, outside an ECS program, and must not call back into attachments.
+// Only valid may run inside an ECS program. Other calls are on the server tick outside an ECS program.
+// No callback may call back into attachments.
 #pragma once
 
 #include "services/kiln_attachments.h"
@@ -13,7 +14,8 @@ struct KilnAttachmentSafetyApi {
     // KILN_OK and a nonzero token only after protection and a qualified bounded recovery are secured.
     KilnResult(KILN_CALL* begin)(KilnOwner owner, KilnHandle relation, const KilnAttachmentRequest* request,
                                 KilnHandle* protection);
-    // False seals normal writes and forces recovery. Protection remains in effect during teardown.
+    // A nonblocking snapshot of guard validity, safe on the program worker. False seals normal writes and forces
+    // recovery. Protection remains in effect during teardown.
     bool(KILN_CALL* valid)(KilnHandle protection);
     // Accept the proposed offset only within the same protection and recovery envelope.
     bool(KILN_CALL* update)(KilnHandle protection, const KilnAttachmentRequest* request);

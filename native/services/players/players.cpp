@@ -229,7 +229,7 @@ void on_register_singleton_after(gf::core::registerSingleton::AfterEvent& ev) {
 // ---------------------------------------------------------------------------------------------- state ------------
 struct SlotState {
     bool in_game = false;
-    uint32_t handle = 0;
+    uint32_t handle = 0, peer = 0;
     std::string name;
     uint64_t joined_step = 0;
     KilnPlayer last{};  // as last seen in game
@@ -303,7 +303,7 @@ uint64_t steam_for(uint32_t slot, std::string_view name, const std::array<LogSlo
 }
 
 // One record -> KilnPlayer. false: the slot is free (or inconsistent: *bad = true).
-bool read_record(uint32_t i, uintptr_t base, KilnPlayer& p, uint32_t* rec_entity, bool* bad) {
+bool read_record(uint32_t i, uintptr_t base, KilnPlayer& p, uint32_t* peer, bool* bad) {
     uint8_t rec[kRecCopy];
     if (!guarded_copy(rec, base + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.rec_stride), sizeof rec)) {
         *bad = true;
@@ -323,13 +323,14 @@ bool read_record(uint32_t i, uintptr_t base, KilnPlayer& p, uint32_t* rec_entity
     p.size = sizeof p;
     p.slot = i;
     p.handle = handle;
-    *rec_entity = rd<uint32_t>(rec, L.rec_entity);
-    p.entity = *rec_entity ? *rec_entity : i + 1;
+    *peer = rd<uint32_t>(rec, L.rec_peer);
+    const uint32_t rec_entity = rd<uint32_t>(rec, L.rec_entity);
+    p.entity = rec_entity ? rec_entity : i + 1;
     p.permissions = rd<uint8_t>(rec, L.rec_perms);
     p.user_group = rd<uint32_t>(rec, L.rec_group);
     p.account_id = rd<uint64_t>(rec, L.rec_account);
     p.flags = KILN_PLAYER_FROM_RECORDS | KILN_PLAYER_HAS_PERMISSIONS;
-    if (state == 3) p.state = *rec_entity ? KILN_PLAYER_IN_GAME : KILN_PLAYER_JOINING;
+    if (state == 3) p.state = rec_entity ? KILN_PLAYER_IN_GAME : KILN_PLAYER_JOINING;
     else if (state >= 4) p.state = KILN_PLAYER_LEAVING;
     else p.state = KILN_PLAYER_JOINING;
     const uintptr_t name_ptr = rd<uint64_t>(rec, L.rec_name);
@@ -509,14 +510,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
 
     std::vector<KilnPlayer> now;
+    std::array<uint32_t, LogTracker::kSlots> peers{};
     bool layout_ok = true;
     if (g_records_ok) {
         const uintptr_t base = g_server_players.load(), infos = g_basic_infos.load();
         for (uint32_t i = 0; i < g_slots; ++i) {
             KilnPlayer p;
-            uint32_t rec_entity = 0;
             bool bad = false;
-            if (!read_record(i, base, p, &rec_entity, &bad)) {
+            if (!read_record(i, base, p, &peers[i], &bad)) {
                 layout_ok = layout_ok && !bad;
                 continue;
             }
@@ -551,8 +552,8 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             SlotState& s = g_slot_state[i];
             const KilnPlayer* p = cur[i];
             const bool in_game = p && p->state == KILN_PLAYER_IN_GAME;
-            // Same connection: same handle (slot + generation) and, when both are readable, the same name.
-            const bool same = in_game && s.in_game && p->handle == s.handle &&
+            // A reconnect can reuse both the handle and name. The machine peer distinguishes that case.
+            const bool same = in_game && s.in_game && p->handle == s.handle && peers[i] == s.peer &&
                               (p->name_len == 0 || s.name.empty() || name_of(*p) == s.name);
             if (s.in_game && !same) {
                 push_event(KILN_PLAYER_LEFT, step, s.last, fired);
@@ -562,6 +563,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             if (in_game && !s.in_game) {
                 s.in_game = true;
                 s.handle = p->handle;
+                s.peer = peers[i];
                 s.name.assign(name_of(*p));
                 s.joined_step = step;
                 KilnPlayer j = *p;

@@ -85,6 +85,7 @@ public:
     KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
     bool unwatch(KilnOwner owner, KilnHandle handle);
     std::vector<Work> advance(const std::vector<Result>& results);
+    void world_stopping();
     bool can_execute(const Work& work);
     bool idle() const { return rows_.empty(); }
 
