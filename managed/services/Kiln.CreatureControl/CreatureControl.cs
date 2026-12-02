@@ -34,9 +34,14 @@ public static unsafe partial class CreatureControl
 
         private static void Report()
         {
-            // a missing table: the operational row says so too (the native service, which reports it, is not here)
-            if (CreatureControlNative.T == null && Capabilities.Get(Operational).Reason == CapabilityReason.Unknown)
+            // Native publishes the operational rows when its table and optional entry points are present.
+            var table = CreatureControlNative.T;
+            if (table == null && Capabilities.Get(Operational).Reason == CapabilityReason.Unknown)
                 ServiceCaps.Static(Operational, false, CapabilityReason.ServiceMissing, "kiln.creature_control is not loaded", Service);
+            if ((table == null || table->Header.Size < sizeof(CreatureControlNative.GroundTable) ||
+                 ((CreatureControlNative.GroundTable*)table)->DriveGround == null) &&
+                Capabilities.Get(Ground).Reason == CapabilityReason.Unknown)
+                ServiceCaps.Static(Ground, false, CapabilityReason.ServiceMissing, "kiln.creature_control with ground drive is not loaded", Service);
         }
     }
 
@@ -592,7 +597,7 @@ public static unsafe partial class CreatureControl
 }
 
 /// <summary>Started by Kiln (ServiceTick.AutoStart) at its first service tick: the rows kiln.creature_control and
-/// creature_control say why they are off before a mod asks (with no native service: "not loaded").</summary>
+/// its operational rows say why they are off before a mod asks.</summary>
 internal static class CreatureControlStartup
 {
     static CreatureControlStartup() => CreatureControl.Caps.Rows.Ensure();
