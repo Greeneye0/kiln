@@ -319,7 +319,8 @@ payload version and the upright bounds it occupies at yaw zero, measured from th
 The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
 Otherwise it requires full placement clearance plus transient spawning and entity lifetime checks qualified on the
-current dedicated build. When the lifetime check is unavailable, restoration waits before creating a body.
+current dedicated build. On server build 27054986, `Restore` reports `OwnedLifetimeUnverified` before it creates
+a body. The saved record remains available for restoration on a qualified build.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
 

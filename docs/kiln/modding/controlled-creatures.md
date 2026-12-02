@@ -1,10 +1,18 @@
 # Drive a creature and attach a prop
 
-Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself. The dedicated examples cover unseated movement on a stock sabertooth and a nonplayer prop on a Stoneling's animated chest joint. Mortal root boarding currently refuses on the dedicated candidate while terminal recovery remains unqualified.
+Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself.
+
+## Dedicated server 27054986
+
+The mapped ECS generation field is the parent ID. That field and the entity allocation counter leave open whether a nonplayer ID still names the same spawn. The integrated runtime holds direct root and point attachment, ground drive and jump, and owned mover admission until it can verify that lifetime through the write and cleanup. Keep saved owned-body records. `OwnedEntityRecords.Restore` returns `OwnedLifetimeUnverified` before it creates a body. Mortal root boarding also requires qualified terminal recovery. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
+
+The two demonstrations below exercised native behavior in disposable research builds before these holds. The example commands check the reported capabilities before creating any transients. On the integrated build, expect a capability refusal and report it to the operator.
 
 ## Drive an unseated actor
 
-Run `dotnet build -c Release` in the CreatureControlSample directory and deploy the sample to a disposable server. Join as an administrator, stand by a clear stretch of ground and run `/stroll`. The sample spawns a temporary sabertooth four metres to the east, drives it east at its configured walk speed for 45 server steps, lets its feed expire, releases the lease and removes the body. The command reports the measured horizontal distance and the lease result. [Sample project](../../../mods/samples/CreatureControlSample/CreatureControlSample.csproj) · [ScriptedStroll.cs](../../../mods/samples/CreatureControlSample/ScriptedStroll.cs)
+Run `dotnet build -c Release` in the CreatureControlSample directory and deploy the sample to a disposable server. On a server reporting `creature_control.ground` available, join as an administrator, stand by a clear stretch of ground and run `/stroll`. The sample spawns a temporary sabertooth four metres to the east, drives it east at its configured walk speed for 45 server steps, lets its feed expire, releases the lease and removes the body. The command reports the measured horizontal distance and the lease result. [Sample project](../../../mods/samples/CreatureControlSample/CreatureControlSample.csproj) · [ScriptedStroll.cs](../../../mods/samples/CreatureControlSample/ScriptedStroll.cs)
+
+**Research run.** Stock dedicated executable 27054986, Kiln baseline `9ac714c1` with research ground-drive overlay `eb892e08`, and sample source `468e78f6`. The body moved 0.70 m in the final run and the lease released.
 
 The complete example checks the build and captures the body's `EntityRef` before requesting control. It asks for `ControlRole.PetFollow` because that grants input under a temporary base lease. Its script chooses the motion. It waits for `CreatureControl.WaitActive` after admission and gives up the lease if that wait fails. Every command uses a fresh `CreatureControl.Inspect` result.
 
@@ -21,7 +29,9 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 ## Attach a cosmetic prop to a joint
 
-In the CreatureBlocks sample's directory, run `python3 make-creature.py --game /path/to/disposable-game-data` to generate the source mesh and cook it. Run `dotnet build -c Release`, deploy the sample and use the same authored content on the players' Kiln clients. Run `/jointprop` as an administrator on clear ground. The command spawns its own Stoneling and one temporary Twigs pickup as the badge. Use a noninteractive prop for a package that must prevent pickup. [CreatureBlocks project](../../../mods/samples/CreatureBlocks/CreatureBlocks.csproj) · [JointPropDemo.cs](../../../mods/samples/CreatureBlocks/JointPropDemo.cs)
+In the CreatureBlocks sample's directory, run `python3 make-creature.py --game /path/to/disposable-game-data` to generate the source mesh and cook it. Run `dotnet build -c Release`, deploy the sample and use the same authored content on the players' Kiln clients. On a server reporting `attachments.slot` available, run `/jointprop` as an administrator on clear ground. The command spawns its own Stoneling and one temporary Twigs pickup as the badge. Use a noninteractive prop for a package that must prevent pickup. [CreatureBlocks project](../../../mods/samples/CreatureBlocks/CreatureBlocks.csproj) · [JointPropDemo.cs](../../../mods/samples/CreatureBlocks/JointPropDemo.cs)
+
+**Research run.** Stock dedicated executable 27054986, Kiln baseline `9ac714c1` with research World overlay `ecec4914`, and sample source `468e78f6`. The server confirmed the live Chest relation and the example removed both transients. Client joint rendering still needs observation.
 
 The sample's body maps its `Chest` slot to the authored `chest` joint. The named point gives the joint a local offset at body scale 1.
 
@@ -70,9 +80,10 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 
 | Operation | Before asking | What to do on refusal |
 | --- | --- | --- |
-| Script a ground body | `creature_control` and `creature_control.ground` on the authoritative server. A near, ready actor with ground locomotion data. | A Pending or Preempted lease grants no drive permission. On `UnsupportedBody` or `Unavailable`, stop feeding input and release. On `NoAuthority`, read the current snapshot and resume only after a new active transition. |
-| Attach a prop to the root | `attachments.root` and two live entity keys. Root carry inherits scale. | Recheck stale keys or occupied relations. Get explicit scale consent from the prop's author. |
-| Attach a prop to an animated point | `attachments.slot`, a live initialized slot on the expected cooked rig and a nonplayer child. | `PointUnavailable` can mean initialization is pending. Retry briefly with the same live keys. Recook a mismatched rig or choose another valid point. |
+| Script a ground body | `creature_control` and `creature_control.ground` on the authoritative server. A near, ready actor with ground locomotion data. | Check `Capabilities.Why("creature_control.ground")` and skip setup if unavailable. A Pending or Preempted lease grants no drive permission. On `UnsupportedBody` or `Unavailable`, stop feeding input and release. On `NoAuthority`, read the current snapshot and resume only after a new active transition. |
+| Attach a prop to the root | `attachments.root` and two live entity keys. Root carry inherits scale. | Skip setup if the capability is unavailable. Recheck stale keys or occupied relations. Get explicit scale consent from the prop's author. |
+| Attach a prop to an animated point | `attachments.slot`, a live initialized slot on the expected cooked rig and a nonplayer child. | Skip setup if the capability is unavailable. `PointUnavailable` can mean initialization is pending. Retry briefly with the same live keys. Recook a mismatched rig or choose another valid point. |
+| Restore a saved owned body | A current owned record, transient spawn and lifetime support, and full placement clearance on the authoritative server. | For `OwnedLifetimeUnverified`, leave the saved record in place until lifetime support is qualified. Retry pending placement when the destination is loaded. |
 | Carry or recover a player | Qualified rider protection, movement hold and recovery for the world and placement. | `RideReason.ProtectionUnavailable` means the seat did not have qualified protection or recovery. `RideReason.ActionsUnavailable` means the action hold could not be confirmed. Direct attachment reports `AttachmentReason.GuardUnavailable` when the rider safety provider is unavailable. |
 | Publish custom offer text | The clients must know the current verb text through their supported content channel, with content sync enabled. | Preserve a stock verb for a pack with no custom text requirement. A removed or replaced offer needs its current ID and live target checked when accepted. |
 | Show a pose, cooked graph or camera view | Match the required mod and boot content on the relevant clients. Check the camera capabilities for the requested endpoint. | Keep the stock view when the client declines an optional camera profile. A required cooked graph is a pack admission condition. |

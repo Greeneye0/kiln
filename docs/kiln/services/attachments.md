@@ -2,7 +2,7 @@
 
 `Kiln.World` exposes `Attachments` on the server tick for mods that need an entity to follow another entity's transform. The engine applies root carry during its own attachment program. Kiln owns admission, generation checks, updates, and teardown. Check the `attachments.root` capability before using root carry.
 
-The [creature author guide](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint) includes a runnable named-point prop example.
+The [creature author guide](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint) shows a named-point prop example, the capabilities it needs, and the revision used for its research run.
 
 Capture both endpoints in the active server world with `Attachments.Capture`. The key makes a later relation specific to that world session and entity generation. A player's key also includes that incarnation of the login. Capture again after a respawn, a reconnect or a world change.
 
