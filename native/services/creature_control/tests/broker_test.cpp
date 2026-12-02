@@ -1168,6 +1168,7 @@ void test_owned_mover() {
     CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
     CHECK(state.lease && state.lease_state == KILN_CONTROL_PENDING);
     const auto key = state.body;
+    CHECK(!w.game.ai_on(key.entity));  // no interim step for NPC decisions before admission
     CHECK(w.broker.retire_mover(kOther, key) == KILN_ERR_NOT_FOUND);
     CHECK(w.broker.release(kOwner, state.lease) == KILN_ERR_INVALID_ARGUMENT);
     w.step(2);

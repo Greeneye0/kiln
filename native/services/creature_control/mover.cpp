@@ -41,6 +41,14 @@ KilnResult Broker::spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& com
     if (!read.exists || read.player || !read.readable || read.dead || !game_->mover_compatible(entity)) {
         refuse(out, request, KILN_CONTROL_RESULT_NONE, "UnsupportedBody: the template does not have compatible ground locomotion");
     } else {
+        // A temporary lease may wait for the next Pre to inhibit AI. An owned mover starts parked as soon as it exists.
+        if (read.enemy_ai) body.ai_layer = game_->ai_layer(entity, true) == KILN_OK;
+        if (read.enemy_ai && (!body.ai_layer || game_->ai_enabled(entity) != 0)) {
+            refuse(out, request, KILN_CONTROL_RESULT_AI_INHIBITED, "AiInhibited: the mover's AI could not be disabled on spawn");
+            body.fatal = true;
+            latch(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE);
+            return KILN_OK;
+        }
         admitted = next_request(owner, &request.request_id);
         if (admitted == KILN_OK) admitted = acquire(owner, &request, out);
         if (admitted == KILN_OK && out->lease) {

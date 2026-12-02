@@ -57,6 +57,7 @@ std::string g_off = "kiln.creature_control has not started";
 uint64_t g_sim_ns = 0;
 std::atomic<uint64_t> g_stopped{0};  // the server world session that is being destroyed (STOPPING), 0 = none
 std::atomic<bool> g_program_checked{false};
+bool g_lifecycle_watched = false;
 
 uint32_t hash(const char* name) { return W ? W->component_hash(KilnStr{name, std::strlen(name)}) : 0; }
 uint32_t h_actor = 0, h_input = 0, h_steering = 0, h_dyn = 0, h_player = 0;
@@ -393,6 +394,9 @@ void KILN_CALL on_ready(void*) {
     build.size = sizeof build;
     if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
         ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
+    } else if (!g_lifecycle_watched) {
+        ground_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
+        jump_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
     } else if (g_world_storage < 0) {
         ground_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive needs the server entity counter to verify body identity");
     } else if (!guard.ground_ok) {
@@ -454,8 +458,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_broker = &broker;
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;
-    if (api->feature && api->feature(KilnStr{"world.lifecycle", 15}) && api->subscribe_world)
-        api->subscribe_world(owner, &on_world, nullptr, &h);
+    g_lifecycle_watched = api->feature && api->feature(KilnStr{"world.lifecycle", 15}) && api->subscribe_world &&
+                          api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK;
     pets_register(api, owner);  // dev.32: kiln.pets, the pets' native safety module, beside the broker
     return api->register_service(owner, KilnStr{KILN_CREATURE_CONTROL_SERVICE, sizeof(KILN_CREATURE_CONTROL_SERVICE) - 1}, &kTable);
 }
