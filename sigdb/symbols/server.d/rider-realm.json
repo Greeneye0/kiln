@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Rider geometry on the exact dedicated build. See docs/re/rider-realm.md for cache ownership, program descriptors and worker observations.",
+  "constants": {
+    "riderRealm/collider.physics": { "value": 416 },
+    "riderRealm/queries.world_thread_realm": { "value": 0 },
+    "riderRealm/actor.contract": { "value": 511951327 },
+    "riderRealm/movement.contract": { "value": 2442982213 }
+  },
+  "features": {
+    "world.rider_realm": {
+      "requires": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray"],
+      "constants": ["queries/grid.realms", "queries/grid.realm_count", "queries/realm.stride", "riderRealm/collider.physics",
+                    "riderRealm/queries.world_thread_realm", "riderRealm/actor.contract", "riderRealm/movement.contract"],
+      "qualification": {
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": { "queries/grid.realms": 7160, "queries/grid.realm_count": 7168, "queries/realm.stride": 14448,
+                           "riderRealm/collider.physics": 416, "riderRealm/queries.world_thread_realm": 0,
+                           "riderRealm/actor.contract": 511951327, "riderRealm/movement.contract": 2442982213 }
+          }
+        ]
+      }
+    }
+  }
+}

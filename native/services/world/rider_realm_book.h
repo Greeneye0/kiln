@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include "services/kiln_attachments.h"
+#include "services/kiln_window_clock.h"
 
 namespace kw::rider_realm {
 
@@ -24,8 +25,8 @@ public:
         return world && step && step_.load() == step && world_.load() == world && step_.load() == step;
     }
 
-    bool publish(const KilnAttachmentKey& key, uint32_t realm, uint64_t step) {
-        if (!player(key) || !frame(key.world, step)) return false;
+    bool publish(const KilnAttachmentKey& key, uint32_t realm, uint64_t step, uint32_t phase) {
+        if (phase != KILN_WINDOW_PRE || !player(key) || !frame(key.world, step)) return false;
         auto& proof = proofs_[key.entity];
         proof.version.fetch_add(1);
         proof.world.store(key.world);
@@ -38,17 +39,23 @@ public:
     }
 
     void invalidate(uint32_t entity) {
-        if (entity && entity <= MaxPlayer) proofs_[entity].step.store(0);
+        if (!entity || entity > MaxPlayer) return;
+        auto& proof = proofs_[entity];
+        proof.version.fetch_add(1);
+        proof.step.store(0);
+        proof.version.fetch_add(1);
     }
 
-    bool current(const KilnAttachmentKey& key, uint32_t realm, uint64_t step) const {
+    template <class IsLive>
+    bool current(const KilnAttachmentKey& key, uint32_t realm, uint64_t step, IsLive is_live) const {
         if (!player(key) || !frame(key.world, step)) return false;
         const auto& proof = proofs_[key.entity];
         const auto version = proof.version.load();
         if (!version || version % 2) return false;
         return proof.world.load() == key.world && proof.step.load() == step &&
             proof.session.load() == key.player_session && proof.generation.load() == key.generation &&
-            proof.realm.load() == realm && proof.version.load() == version && frame(key.world, step);
+            proof.realm.load() == realm && proof.version.load() == version && frame(key.world, step) &&
+            is_live(key.world, step);
     }
 
     static bool player(const KilnAttachmentKey& key) {

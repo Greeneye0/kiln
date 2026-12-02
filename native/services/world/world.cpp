@@ -423,12 +423,13 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     programs_client_pre(tick);
 }
 void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
+    const bool stopping = event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING;
+    if (stopping) rider_realm::stopping();
     game_programs_world_event(event);
     programs_world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
-    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
-        rider_realm::stopping();
+    if (stopping) {
         rider_fall::stopping();
         rider_teleport_stop();
         ecs_writes_drain();
@@ -493,15 +494,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         KW_W("no tick subscription: teleport is off");
         F.teleport = false;
     }
+    bool world_events = false;
     // The game's own programs: the client world's directory (a game client) and every world's start and stop.
     if (api->size >= offsetof(KilnApi, session) + sizeof(void*)) {
         KilnHandle h = 0;
         bool client_tick = false;
         if (api->side() == KILN_SIDE_CLIENT)
             client_tick = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) == KILN_OK;
-        const bool events = api->subscribe_world(owner, &on_world_event, nullptr, &h) == KILN_OK;
-        wraps_client_ready(client_tick, events);
-        programs_client_init(client_tick, events);  // world.programs.client: before on_ready's reservations
+        world_events = api->subscribe_world(owner, &on_world_event, nullptr, &h) == KILN_OK;
+        wraps_client_ready(client_tick, world_events);
+        programs_client_init(client_tick, world_events);  // world.programs.client: before on_ready's reservations
     } else {
         programs_client_init(false, false);
     }
@@ -516,7 +518,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
     // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
     if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
-    if (rc == KILN_OK) rider_realm::init();
+    if (rc == KILN_OK && world_events) rider_realm::init();
     if (rc == KILN_OK) rider_fall::init();
     // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
     if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)

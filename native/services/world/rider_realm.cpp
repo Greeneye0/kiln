@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder rider_realm (verified world registry and stock geometry reads)
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/services/rider_realm.h"
 #include "rider_realm_book.h"
@@ -7,15 +8,10 @@
 namespace kw::rider_realm {
 namespace {
 
-constexpr std::string_view qualified_server = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
-constexpr uint32_t actor_contract = 0x1e83c1df, movement_contract = 0x919cf345;
-// The world's own movement_collider job uses the world-thread cache slot. Actor collision workers use other
-// cache slots, but all of them must point at this very VoxelGrid. See docs/re/rider-realm.md.
-constexpr uint32_t world_thread_grid = 0;
-constexpr uintptr_t collider_physics = 0x1a0;
-
 Book<kiln::entitystamp::kMaxPlayerId> book;
-int64_t grid_realms{}, grid_count{}, realm_stride{};
+const KilnWindowClockApiV1* window_clock{};
+int64_t grid_realms{}, grid_count{}, realm_stride{}, collider_physics{}, world_thread_grid{};
+int64_t actor_contract{}, movement_contract{};
 bool enabled{};
 uint64_t programs_world{};
 uint32_t collider{}, movement{};
@@ -38,7 +34,8 @@ bool shared_geometry(uintptr_t world) {
     uintptr_t table{}, physics{};
     uint64_t count{};
     if (!grid || !system || !read(system + collider_physics, physics) || !physics ||
-        !read(grid + grid_realms, table) || !table || !read(grid + grid_count, count) || !count || count > 256)
+        !read(grid + grid_realms, table) || !table || !read(grid + grid_count, count) ||
+        count <= static_cast<uint64_t>(world_thread_grid) || count > 256)
         return false;
     for (uint64_t i = 0; i < count; ++i) {
         uintptr_t backing{};
@@ -50,10 +47,9 @@ bool shared_geometry(uintptr_t world) {
 bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
     if (!enabled || !rider || !realm || !book.player(*rider) || !g_api->on_tick_thread() ||
         t_in_program || game_in_slice()) return false;
-    KilnTickInfo tick{};
-    if (g_api->tick_info(&tick) != KILN_OK || tick.world_kind != KILN_WORLD_SERVER ||
-        !book.frame(rider->world, tick.step)) return false;
-    book.invalidate(rider->entity);
+    KilnWindowStateV1 window{};
+    if (window_clock->get(&window) != KILN_OK || window.phase != KILN_WINDOW_PRE ||
+        !book.frame(rider->world, window.step)) return false;
 
     const auto* attachments = static_cast<const KilnAttachmentsApi*>(
         g_api->service(kstr(KILN_ATTACHMENTS_SERVICE), KILN_ATTACHMENTS_VERSION));
@@ -62,23 +58,33 @@ bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
         attachments->open(g_owner, rider->entity, &observed) != KILN_OK || observed.entity != rider->entity ||
         observed.generation != rider->generation || observed.world != rider->world ||
         observed.player_session != rider->player_session) return false;
+    book.invalidate(rider->entity);
     uint32_t bytes{};
     if (!component(rider->entity, collider, &bytes) || !bytes ||
         !component(rider->entity, movement, &bytes) || !bytes || !shared_geometry(g_api->server_world()))
         return false;
 
     if (programs_world != rider->world) {
-        if (!contract("resolve_actor_collider", actor_contract) || !contract("movement_collider", movement_contract))
+        if (!contract("resolve_actor_collider", static_cast<uint32_t>(actor_contract)) || !contract("movement_collider", static_cast<uint32_t>(movement_contract)))
             return false;
         programs_world = rider->world;
     }
-    if (!book.publish(*rider, world_thread_grid, tick.step)) return false;
-    *realm = world_thread_grid;
+    const auto index = static_cast<uint32_t>(world_thread_grid);
+    if (!book.publish(*rider, index, window.step, window.phase)) return false;
+    *realm = index;
     return true;
 }
 
+// The core clears live world pointers immediately when its tick hook faults, even if Post/STOPPING cannot run.
+bool server_live(uint64_t world, uint64_t step) {
+    KilnSessionInfo live{};
+    live.size = sizeof live;
+    return g_api->session(&live) == KILN_OK && live.worlds[KILN_WORLD_SERVER] &&
+           live.steps[KILN_WORLD_SERVER] == step && game_world_session(KILN_WORLD_SERVER) == world;
+}
+
 bool KILN_CALL current(const KilnAttachmentKey* rider, uint32_t realm, uint64_t native_step) {
-    return rider && book.current(*rider, realm, native_step);
+    return rider && book.current(*rider, realm, native_step, &server_live);
 }
 
 void KILN_CALL post(const KilnTickInfo*, void*) { book.stop(); }
@@ -91,12 +97,18 @@ void init() {
     KilnBuildInfo build{};
     build.size = sizeof(build);
     if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
-        build.exe_sha256 != qualified_server || !F.entities || !g_api->feature(kstr("world.lifecycle")) ||
-        !g_api->feature(kstr("tick.wait_jobs")) || !g_api->feature(kstr("queries.voxel_ray")))
+        !F.entities || !g_api->feature(kstr("qualified/world.rider_realm")))
         return;
-    if (g_api->constant(kstr("queries/grid.realms"), &grid_realms) != KILN_OK || grid_realms != 0x1bf8 ||
-        g_api->constant(kstr("queries/grid.realm_count"), &grid_count) != KILN_OK || grid_count != 0x1c00 ||
-        g_api->constant(kstr("queries/realm.stride"), &realm_stride) != KILN_OK || realm_stride != 0x3870)
+    window_clock = static_cast<const KilnWindowClockApiV1*>(g_api->service(kstr(KILN_WINDOW_CLOCK_SERVICE),
+                                                                           KILN_WINDOW_CLOCK_VERSION));
+    if (!window_clock || window_clock->header.size < sizeof *window_clock || !window_clock->get) return;
+    if (g_api->constant(kstr("queries/grid.realms"), &grid_realms) != KILN_OK ||
+        g_api->constant(kstr("queries/grid.realm_count"), &grid_count) != KILN_OK ||
+        g_api->constant(kstr("queries/realm.stride"), &realm_stride) != KILN_OK ||
+        g_api->constant(kstr("riderRealm/collider.physics"), &collider_physics) != KILN_OK ||
+        g_api->constant(kstr("riderRealm/queries.world_thread_realm"), &world_thread_grid) != KILN_OK ||
+        g_api->constant(kstr("riderRealm/actor.contract"), &actor_contract) != KILN_OK ||
+        g_api->constant(kstr("riderRealm/movement.contract"), &movement_contract) != KILN_OK)
         return;
     collider = component_hash("Collider");
     movement = component_hash("MovementCollider");

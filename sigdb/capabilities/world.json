@@ -873,6 +873,17 @@
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
     },
+    "world.rider_realm": {
+      "kind": "sigdb-feature",
+      "sides": ["server"],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray", "kiln.window_clock"]
+      },
+      "evidence": ["docs/re/rider-realm.md:5-39", "native/services/world/tests/rider_realm_test.cpp:8-59"],
+      "confidence": "checked"
+    },
     "world.read_other": {
       "kind": "sigdb-feature",
       "sides": [

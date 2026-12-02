@@ -32,7 +32,10 @@ Server Pre can resolve a rider’s exact attachment key and verify both game pro
 singletons, and every live voxel cache row’s owner. The private table `kiln.internal.rider_realm` v1 then
 publishes the world-thread query slot 0 for that rider and native step. The consuming worker compares the
 world, entity, generation, player session, realm and step against that publication using lock-free load
-operations. The proof expires when Post starts or the world stops. Higher-level safety checks still require
+operations. The window clock confines publication to authoritative Pre. The provider closes the book
+in Post after the core drains native workers, and at the start of its world-stop callback. The consuming
+worker also checks the live core's current server step and world generation, including a core tick fault
+that suppresses the normal callbacks. Higher-level safety checks still require
 current residency, complete geometry coverage, and a valid destination.
 
 The table is qualified only for the executable above. A missing live row, a different backing grid, an
