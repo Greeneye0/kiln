@@ -407,13 +407,14 @@ public static unsafe class ContentSync
                     .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
                     .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
                         static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender), NetDirection.ToClient);
+                _channel.Ready += peer => _offerJoinExportDue |= OfferTextSync.PeerReady(peer);
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
                 Network.SetHandshakeProperty(HeldAnswerProperty, static () => "1");
                 Network.SetHandshakeProperty(ResendProperty, static () => "1");
                 Network.SetHandshakeProperty(MissingItemsProperty, static () => "1");
                 Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
-                Network.SetHandshakeProperty(OfferTextSync.Property, static () => "1");
+                Network.SetHandshakeProperty(OfferTextSync.Property, static () => ServerRole || OfferTextSync.NativeAvailable ? "1" : "");
                 EnsureContentAdmission();
             }
             finally
@@ -460,7 +461,7 @@ public static unsafe class ContentSync
         if (_dirty || tick.Step % 25 == 0) ClientTick();
         MissingTick();
         // live-balance 4d: a balance change goes out at the next step instead of the 10-second periodic export
-        if (BalanceMoved() || tick.Step % 25 == 0) ServerTick(tick.Step);
+        if (_offerJoinExportDue || BalanceMoved() || tick.Step % 25 == 0) ServerTick(tick.Step);
     }
 
     /// <summary>While this process serves content: one read of kiln-content's balance revision per step. True when it moved
@@ -597,7 +598,7 @@ public static unsafe class ContentSync
     private static bool BalanceUnsupported(NetPeer peer) => _hasBalanceChanges && peer.Properties.GetValueOrDefault(BalanceProperty) != "1";
     private static Export? ExportFor(NetPeer peer) => peer.Properties.GetValueOrDefault(BalanceProperty) == "1" ? _export : _withoutBalance;
     private static uint _serverSession;
-    private static bool _serving;
+    private static bool _serving, _offerJoinExportDue;
 
     /// <summary>Whether this process serves content states now (dedicated server, or a hosting client).</summary>
     internal static bool ServerRole => !Kiln.Client.IsClient || Kiln.Client.IsHosting;
@@ -674,7 +675,7 @@ public static unsafe class ContentSync
         // export revision says the export changed (host10s; without the revision: every 10 s, as before); a balance change
         // (kiln-content's balance revision moved) at once, coalesced to one export per step and at most one a second
         var lookAt = Clock();
-        var prompt = _export is null || _export.Generation != st.Generation || _export.Changed != st.Changed ||
+        var prompt = _offerJoinExportDue || _export is null || _export.Generation != st.Generation || _export.Changed != st.Changed ||
                      _export.MaxKiB != settings.MaxContentKiB || _export.SendContent != settings.SendContent ||
                      _export.KilnTemplates != templates || balanceDue;
         var due = prompt || (lookAt - _exportAt >= ExportGap && ExportMayHaveChanged(lookAt));
@@ -690,6 +691,7 @@ public static unsafe class ContentSync
             if (Build(st, templates))
             {
                 _balanceExported = balanceRevision;
+                _offerJoinExportDue = false;
                 _exportRevisionBuilt = exportRevision;
                 _marksBuilt = marks;
                 if (!prompt) NoteSameBuild(before, exportRevision);

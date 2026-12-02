@@ -709,7 +709,20 @@ uint32_t shown_tag(uint32_t tag, const void* pool, const TextView** own) {
 constexpr size_t kMaxOfferTexts = 128, kMaxRetainedOfferTexts = 4096;
 using OfferTextMap = std::unordered_map<uint32_t, const TextView*>;
 std::atomic<std::shared_ptr<const OfferTextMap>> g_offer_texts;
-std::unordered_map<uint32_t, std::unique_ptr<TextView>> g_retained_offer_texts; // under g_text_mu
+struct RetainedOfferText {
+    std::array<uint8_t, 24 + 64> record{};
+    TextView view;
+    RetainedOfferText(uint32_t tag, std::string_view text)
+        : view{reinterpret_cast<const char*>(record.data() + 24), text.size(), record.data()} {
+        const int32_t offset = 24 - 4;
+        const auto len = static_cast<uint32_t>(text.size());
+        std::memcpy(record.data(), &tag, sizeof tag);
+        std::memcpy(record.data() + 4, &offset, sizeof offset);
+        std::memcpy(record.data() + 8, &len, sizeof len);
+        std::memcpy(record.data() + 24, text.data(), len);
+    }
+};
+std::unordered_map<uint32_t, std::unique_ptr<RetainedOfferText>> g_retained_offer_texts; // under g_text_mu
 
 const TextView* offer_text_for(uint32_t tag) {
     const auto active = g_offer_texts.load(std::memory_order_acquire);
@@ -749,19 +762,16 @@ KilnResult replace_offer_texts(KilnStr json) {
     for (const auto& [tag, text] : pending) {
         const auto it = g_retained_offer_texts.find(tag);
         if (it == g_retained_offer_texts.end()) ++new_count;
-        else if (!same_view(*it->second, &text)) return KILN_ERR_INVALID_ARGUMENT;
+        else if (!same_view(it->second->view, &text)) return KILN_ERR_INVALID_ARGUMENT;
     }
     if (new_count > kMaxRetainedOfferTexts - g_retained_offer_texts.size()) return KILN_ERR_BUFFER_TOO_SMALL;
     auto next = std::make_shared<OfferTextMap>();
     next->reserve(pending.size());
     for (const auto& [tag, text] : pending) {
         auto it = g_retained_offer_texts.find(tag);
-        if (it == g_retained_offer_texts.end()) {
-            auto view = std::make_unique<TextView>(make_view(tag, text));
-            if (!view->rec) return KILN_ERR_INTERNAL;
-            it = g_retained_offer_texts.emplace(tag, std::move(view)).first;
-        }
-        next->emplace(tag, it->second.get());
+        if (it == g_retained_offer_texts.end())
+            it = g_retained_offer_texts.emplace(tag, std::make_unique<RetainedOfferText>(tag, text)).first;
+        next->emplace(tag, &it->second->view);
     }
     g_offer_texts.store(std::move(next), std::memory_order_release);
     return KILN_OK;
@@ -5000,7 +5010,6 @@ KilnResult missing_index_set(const char* text, size_t len) {
 
 KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot) {
     if (!g_text_on) return KILN_ERR_UNAVAILABLE;
-    if (!on_main_thread()) return KILN_ERR_WRONG_THREAD;
     try { return replace_offer_texts(snapshot); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
@@ -6254,6 +6263,7 @@ void nc_world_ready(uintptr_t world, uint32_t kind) {
 void nc_world_stopping(uintptr_t world) {
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
         if (g_ws[k].world == world) {
+            if (k == KILN_WORLD_SERVER || k == KILN_WORLD_CLIENT) g_offer_texts.store({}, std::memory_order_release);
             if (k == KILN_WORLD_SERVER) loot_world_reset(), drops_world_reset();
             reset_ws(k, 0, 0);
         }

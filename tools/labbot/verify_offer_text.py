@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check offer text publication and replay using Kiln protocol stand-ins on a disposable lab."""
+import argparse
+import json
+import time
+import zlib
+
+from labbot import Lab, nt
+from verify_ride_inputs import report, wait_for, near
+
+CHANNEL = "kiln:content"
+MSG_PART = 0
+MSG_TEXT = 3
+PROPERTY = "kiln.content.offer_texts"
+
+
+def peer(port, name):
+    return Lab(port, name=name, channels=[(CHANNEL, "1")], props={PROPERTY: "1"})
+
+
+def snapshot(body):
+    r = nt.R(body)
+    epoch, revision, count = r.u64(), r.u64(), r.varu()
+    return {"epoch": epoch, "revision": revision, "texts": {r.u32(): r.string() for _ in range(count)}}
+
+
+def receive(link, expected, seconds=15):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        body = link.take(CHANNEL, MSG_TEXT, seconds=1)
+        if body is not None:
+            message = snapshot(body)
+            if set(message["texts"].values()) == set(expected):
+                return message
+    raise AssertionError(f"{link.name}: no offer snapshot for {expected!r}")
+
+
+def definitions(link, expected, seconds=28):
+    end = time.monotonic() + seconds
+    items = {}
+    while time.monotonic() < end:
+        body = link.take(CHANNEL, MSG_PART, seconds=1)
+        if body is None:
+            continue
+        r = nt.R(body)
+        format_id, state = r.u16(), r.u32()
+        r.u64()  # generation
+        r.u32()  # decompressed length
+        r.u32()  # field count
+        part, count, codec, content = r.u16(), r.u16(), r.u8(), r.blob()
+        if format_id != 1 or codec != 1 or count == 0:
+            continue
+        pieces = items.setdefault(state, {})
+        pieces[part] = content
+        if len(pieces) != count:
+            continue
+        doc = json.loads(zlib.decompress(b"".join(pieces[i] for i in range(count)), -15))
+        for row in doc.get("@definitions", []):
+            if "offerTexts" in row:
+                snap = row["offerTexts"]
+                if {text["text"] for text in snap["texts"]} == set(expected):
+                    return snap
+    raise AssertionError(f"{link.name}: no join definition with current offer text")
+
+
+def open_offer(lab, body, text):
+    assert lab.call("offer_fixture", target=body, text=text, range=12)["added"]
+    return wait_for(lambda: lab.call("offer_state", target=body), lambda s: s.get("offered") and s.get("accepts") == 0,
+                    f"offer did not activate on {body}")
+
+
+def withdraw(lab, body):
+    assert lab.call("offer_fixture", target=body, remove=True)["removed"]
+    wait_for(lambda: lab.call("offer_state", target=body), lambda s: s["status"] == "None" and "offer" not in s,
+             f"offer did not clear on {body}")
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("port", type=int)
+    with Lab(args.parse_args().port, name="offer-text-driver") as lab, peer(lab.port, "offer-text-existing") as existing:
+        bot = lab.spawn("Text Visitor", group="least")
+        bodies = []
+        try:
+            p = bot.position()
+            for x in (-2, 2):
+                bodies.append(lab.spawn_entity("Prop_Deco_Steppeprops_Barrel_01", *near(p, x=x)))
+            a, b = bodies
+            left, right, replacement = "Inspect the saddle", "Trade travel supplies", "Inspect the new saddle"
+            a_old = open_offer(lab, a, left)
+            b_offer = open_offer(lab, b, right)
+            old = receive(existing, [left, right])
+            assert old["texts"] == {a_old["verb"]: left, b_offer["verb"]: right}, (old, a_old, b_offer)
+            report("distinct prompt texts", snapshot=old, targets=bodies)
+
+            withdraw(lab, a)
+            removed = receive(existing, [right])
+            assert removed["epoch"] == old["epoch"] and removed["revision"] > old["revision"], removed
+            a_new = open_offer(lab, a, replacement)
+            live = receive(existing, [replacement, right])
+            assert live["revision"] > removed["revision"] and a_old["verb"] not in live["texts"], live
+            assert live["texts"] == {a_new["verb"]: replacement, b_offer["verb"]: right}, live
+            report("in-range replacement", removed=removed, replacement=live)
+
+            with peer(lab.port, "offer-text-late") as late:
+                replay = receive(late, [replacement, right])
+                assert replay == live, replay
+                initial = definitions(late, [replacement, right])
+                assert initial["epoch"] == live["epoch"] and initial["revision"] == live["revision"], initial
+                report("late peer join export and live replay", definition=initial, replay=replay)
+
+            accept = bot.accept(a)
+            accepted = wait_for(lambda: lab.call("offer_state", target=a), lambda s: s.get("accepts") == 1,
+                                "replacement target acceptance did not run")
+            assert accept["target"] == a and accepted["results"][-1]["accepted"], (accept, accepted)
+            assert lab.call("offer_state", target=b)["accepts"] == 0
+            report("current offer reached only its target", acceptance=accepted)
+
+            withdraw(lab, a)
+            withdraw(lab, b)
+            empty = receive(existing, [])
+            assert empty["revision"] > live["revision"], empty
+            report("cleared last prompt texts", snapshot=empty)
+        finally:
+            for body in bodies:
+                lab.destroy(body)
+            bot.leave()
+
+
+if __name__ == "__main__":
+    main()

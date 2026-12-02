@@ -106,7 +106,8 @@ public sealed partial class LabBotTestMod
         var target = new EntityId(U32(rq, "target"));
         if (rq["remove"]?.GetValue<bool>() == true) return new JsonObject { ["removed"] = Offers.Remove(target) };
         var range = rq["range"]?.GetValue<byte>() ?? 6;
-        var added = Offers.TryAdd(target, null, OfferVerbs.Inspect, a =>
+        var text = rq["text"]?.GetValue<string>();
+        var added = Offers.TryAdd(target, text, OfferVerbs.Inspect, a =>
             Log.Info($"labbot-test: stock offer handler guest {a.Player} target {a.Entity} at step {_probeStep}"),
             out var why, new OfferOptions { RangeMeters = range });
         return new JsonObject { ["added"] = added, ["reason"] = why };

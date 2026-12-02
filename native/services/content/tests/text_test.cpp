@@ -517,6 +517,32 @@ void case_texts() {
     fake::loading = false;
 }
 
+void case_offer_texts() {
+    client_boot();
+    fake::set_language(1);
+    fake::ui_draws(fake::kManaCost);
+    host_thread_id = 7;
+    const std::string label = "Inspect the saddle";
+    const auto tag = kc::offer_text_id(label);
+    auto apply = [](const std::string& json) { return kc::nc_offer_texts_api({json.data(), json.size()}); };
+    auto rows = nlohmann::json::array({{{"id", tag}, {"text", label}}});
+    check(apply(rows.dump()) == KILN_OK, "custom prompt snapshot installed");
+    const auto* held = kc::offer_text_for(tag);
+    check(held && fake::ui_draws(tag) == label, "the native lookup hook answers the custom tag");
+    std::string text_out;
+    check(text(tag, &text_out) == KILN_OK && text_out == label, "content text lookup sees the same prompt");
+    auto invalid = rows;
+    invalid[0]["text"] = "another meaning";
+    check(apply(invalid.dump()) == KILN_ERR_INVALID_ARGUMENT && kc::offer_text_for(tag) == held,
+          "a mismatched hash leaves the active snapshot intact");
+    kc::set_text(tag, "definition owns this tag");
+    check(fake::ui_draws(tag) == "definition owns this tag", "the existing definition has precedence");
+    check(apply("[]") == KILN_OK && !kc::offer_text_for(tag) && held && std::string(held->p, held->n) == label,
+          "removal hides the tag and a view returned to the game remains valid");
+    host_thread_id = 9; // A hosted world's simulation can publish from a different thread.
+    check(apply(rows.dump()) == KILN_OK && kc::offer_text_for(tag) == held, "replay from the server thread reuses the same view");
+}
+
 void case_client_world_thread() {
     KilnResult rc;
     fake::ui_loaded = false;  // no kiln.ui: the client world's thread is the main thread
@@ -864,6 +890,7 @@ int main() {
         {"pending, then available", &case_pending_then_available},
         {"texts on the main thread", &case_texts},
         {"the client world's thread", &case_client_world_thread},
+        {"custom offer text snapshots", &case_offer_texts},
         {"copied out", &case_copy_out},
         {"text_language on a dedicated server", &case_language_server},
         {"text_language without content.loca_tables", &case_language_no_tables},

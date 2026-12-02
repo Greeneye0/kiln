@@ -99,6 +99,7 @@ public static class Offers
     {
         public required uint Entity;
         public required EntityRef Reference;
+        public required long WorldSession;
         public required ModContext? Owner;
         public required Spec Spec;
         public required Action<OfferAccepted> Handler;
@@ -130,7 +131,7 @@ public static class Offers
     /// <summary>
     /// Puts an offer on <paramref name="entity"/>: players near it see a prompt; <paramref name="handler"/> runs (tick
     /// thread, as your mod) each time one accepts. <paramref name="text"/> non-null makes a custom prompt word (its id
-    /// is EMF's: FNV-1a of "emf.verb:" + text; a client shows it only if it has a text for that id), otherwise
+    /// is EMF's: FNV-1a of "emf.verb:" + text; matched clients receive the text through content sync), otherwise
     /// <paramref name="verb"/> (<see cref="OfferVerbs"/>) is used. The prompt appears a step or two later. Adding the
     /// same offer again only replaces the handler. Throws <see cref="InvalidOperationException"/> with the reason when
     /// refused (no such entity, a player, the game's own offer, another mod's offer); use <see cref="TryAdd"/> to get
@@ -239,7 +240,8 @@ public static class Offers
         return b;
     }
 
-    private static bool SameEntity(Entry e) => !e.Reference.HasSerial || World.Reference(e.Entity) == e.Reference;
+    private static bool SameEntity(Entry e) => e.WorldSession == Lifecycle.ServerSession &&
+        (!e.Reference.HasSerial || World.Reference(e.Entity) == e.Reference);
 
     private static bool StillOurs(Entry e) => SameEntity(e) && World.ReadRuntime(e.Entity) is { } got &&
         got.Sequence == e.Spec.Sequence && got.Verb == e.Spec.Verb;
@@ -269,7 +271,11 @@ public static class Offers
             if (OfferTextSync.Register(spec.Verb, text) is { } refusal) return refusal;
         }
 
-        var entry = new Entry { Entity = entity, Reference = w.Reference(entity), Owner = owner, Spec = spec, Handler = handler };
+        var entry = new Entry
+        {
+            Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
+            Owner = owner, Spec = spec, Handler = handler,
+        };
         var rc = w.Change(owner?.Owner ?? 0, entity, InteractionOfferRuntime, RuntimeBytes(spec), true);
         if (rc != 0) return $"changing components was refused (kiln error {rc})";
         entry.Pending.Add(new Change(InteractionOfferRuntime, true));
@@ -393,7 +399,7 @@ public static class Offers
     {
         if (!_textsDirty) return;
         _textsDirty = false;
-        OfferTextSync.Publish(Entries.Values.Where(e => e.Spec.Text != null && e.Pending.Count == 0 && !e.Removing && !e.Lost)
+        OfferTextSync.Publish(Entries.Values.Where(e => e.Spec.Text != null && e.Pending.Count == 0 && !e.Removing && !e.Lost && StillOurs(e))
             .Select(e => new OfferTextSync.Text(e.Spec.Verb, e.Spec.Text!)).Distinct());
     }
 

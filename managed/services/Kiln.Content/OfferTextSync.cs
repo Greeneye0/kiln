@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -17,10 +16,12 @@ internal static unsafe class OfferTextSync
     private static readonly Dictionary<uint, (NetPeer Peer, Snapshot Value)> Sent = new();
     private static readonly object InboxLock = new();
     private static Snapshot _server = new(0, 0, []);
-    private static Snapshot? _sentSnapshot, _installed;
+    private static Snapshot? _sentSnapshot, _joinSnapshot, _installed;
     private static bool _send = true;
-    private static (NetPeer Peer, Snapshot Value)? _received;
+    private sealed record Receipt(NetPeer Peer, Snapshot Value);
+    private static Receipt? _received;
     private static NetPeer? _installedPeer;
+    private static uint _clientSession;
 
     internal readonly record struct Text(uint Id, string Value);
 
@@ -88,7 +89,9 @@ internal static unsafe class OfferTextSync
     {
         var epoch = Epoch;
         if (_server.Epoch == epoch) return;
-        _server = new Snapshot(epoch, 0, []);
+        // A change of world also publishes a tombstone if peers knew this process's previous world.
+        _server = new Snapshot(epoch, _server.Revision == 0 ? 0UL : 1UL, []);
+        _joinSnapshot = null;
         Sent.Clear();
     }
 
@@ -99,16 +102,30 @@ internal static unsafe class OfferTextSync
         if (!_server.Texts.SequenceEqual(texts)) _server = new Snapshot(_server.Epoch, _server.Revision + 1, texts);
     }
 
+    // Channel readiness is raised on the relevant world's tick thread. Only new server-side routes need replay.
+    internal static bool PeerReady(NetPeer peer)
+    {
+        if (peer.IsServer || peer.Properties.GetValueOrDefault(Property) != "1") return false;
+        ObserveEpoch();
+        Sent.Remove(peer.Id);
+        _sentSnapshot = null;
+        if (_server.Epoch == 0 || _server.Revision == 0 || ReferenceEquals(_joinSnapshot, _server)) return false;
+        _joinSnapshot = _server;
+        return true;
+    }
+
+    // Only a join captures a fresh definition entry. Live changes use the small message and leave the regular
+    // content document alone, so those changes do not trigger full content reapplication every export interval.
     // Older clients already skip definition-array entries that have no `definition` object.
     internal static string WithDefinitions(string json)
     {
-        if (_server.Epoch == 0 || _server.Revision == 0 || JsonNode.Parse(json) is not JsonObject doc) return json;
+        if (_joinSnapshot is not { } snapshot || JsonNode.Parse(json) is not JsonObject doc) return json;
         if (doc["@definitions"] is not JsonArray definitions) doc["@definitions"] = definitions = new JsonArray();
         definitions.Add(new JsonObject
         {
             [DefinitionKey] = new JsonObject
             {
-                ["epoch"] = _server.Epoch, ["revision"] = _server.Revision, ["texts"] = _server.Entries(),
+                ["epoch"] = snapshot.Epoch, ["revision"] = snapshot.Revision, ["texts"] = snapshot.Entries(),
             },
         });
         return doc.ToJsonString();
@@ -133,16 +150,24 @@ internal static unsafe class OfferTextSync
 
     internal static void Receive(Snapshot snapshot, NetPeer sender)
     {
-        if (!ReferenceEquals(sender, Network.Server) || sender.State != NetPeerState.Ready || sender.Properties.GetValueOrDefault(Property) != "1") return;
         lock (InboxLock)
         {
+            if (!ReferenceEquals(sender, Network.Server) || sender.State != NetPeerState.Ready || sender.Properties.GetValueOrDefault(Property) != "1") return;
             if (_received is { } received && ReferenceEquals(received.Peer, sender) && !snapshot.IsNewerThan(received.Value)) return;
-            _received = (sender, snapshot);
+            Volatile.Write(ref _received, new Receipt(sender, snapshot));
         }
     }
 
     internal static void Tick(NetChannel? channel, ulong step, bool server, bool hasClient, bool send, bool accept)
     {
+        if (_server.Revision == 0 && Volatile.Read(ref _received) is null && _installed is null) return;
+        var clientSession = hasClient ? Client.ClientWorldSession : 0;
+        if (_clientSession != clientSession)
+        {
+            _clientSession = clientSession;
+            _installed = null; // the native world hook clears the active map
+            _installedPeer = null;
+        }
         if (server)
         {
             ObserveEpoch();
@@ -172,12 +197,22 @@ internal static unsafe class OfferTextSync
             return;
         }
         if (!hasClient) return;
-        (NetPeer Peer, Snapshot Value)? remote;
-        lock (InboxLock) remote = _received;
+        Receipt? remote;
+        lock (InboxLock)
+        {
+            if (_received is { } current && (!ReferenceEquals(Network.Server, current.Peer) || current.Peer.State != NetPeerState.Ready))
+                Volatile.Write(ref _received, null);
+            remote = _received;
+        }
         if (accept && remote is { } wanted && ReferenceEquals(Network.Server, wanted.Peer) && wanted.Peer.State == NetPeerState.Ready)
         {
             if (ReferenceEquals(_installedPeer, wanted.Peer) && _installed == wanted.Value) return;
             if (!Install(wanted.Value)) return;
+            if (!ReferenceEquals(Network.Server, wanted.Peer) || wanted.Peer.State != NetPeerState.Ready)
+            {
+                Install(null);
+                return;
+            }
             _installedPeer = wanted.Peer;
             _installed = wanted.Value;
         }
@@ -188,10 +223,19 @@ internal static unsafe class OfferTextSync
         }
     }
 
+    internal static bool NativeAvailable
+    {
+        get
+        {
+            var table = Content.T;
+            return table != null && table->Header.Size >= (uint)sizeof(ContentNative.Table) && table->ReplaceOfferTexts != null;
+        }
+    }
+
     private static bool Install(Snapshot? snapshot)
     {
+        if (!NativeAvailable) return false;
         var table = Content.T;
-        if (table == null || table->Header.Size < (uint)Marshal.SizeOf<ContentNative.Table>() || table->ReplaceOfferTexts == null) return false;
         using var payload = new ContentNative.Utf8(snapshot?.Entries().ToJsonString() ?? "[]");
         return table->ReplaceOfferTexts(payload.Str) == ContentNative.Ok;
     }
