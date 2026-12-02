@@ -66,6 +66,11 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                     return;
                 }
                 var floor = await Ground(player);
+                if (File.Exists(Path.Combine(Context.DataDirectory, "production-lifetime-hold")))
+                {
+                    await Check("production lifetime hold", () => ControlLifetimeHold(floor));
+                    return;
+                }
                 var profileFile = Path.Combine(Context.DataDirectory, "production-profile");
                 if (File.Exists(profileFile))
                 {
