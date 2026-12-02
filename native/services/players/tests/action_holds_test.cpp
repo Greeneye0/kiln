@@ -76,6 +76,21 @@ int main() {
     assert(keys.filter(sprint | evade, move_bits, jump_and_glide) == evade);
     assert(keys.filter(sprint | evade, 0, jump_and_glide) == (sprint | evade));
 
+    InputRearm build_keys;
+    constexpr uint64_t main = uint64_t{1} << 1, main_release = uint64_t{1} << 2;
+    constexpr uint64_t contextual = uint64_t{1} << 3, contextual_hold = uint64_t{1} << 4;
+    constexpr uint64_t primary_action = main | main_release, contextual_action = contextual | contextual_hold;
+    const std::array build_groups{primary_action, contextual_action};
+    const uint64_t building_edges = primary_action | contextual_action;
+    assert(!build_keys.filter(main, primary_action, building_edges, build_groups));
+    assert(!build_keys.filter(main_release, 0, building_edges, build_groups));
+    assert(!build_keys.filter(0, 0, building_edges, build_groups) && build_keys.empty());
+    assert(build_keys.filter(main, 0, building_edges, build_groups) == main);
+    assert(!build_keys.filter(contextual, contextual_action, building_edges, build_groups));
+    assert(build_keys.filter(contextual | contextual_hold | main, 0, building_edges, build_groups) == main);
+    assert(!build_keys.filter(0, 0, building_edges, build_groups) && build_keys.empty());
+    assert(build_keys.filter(contextual_hold, 0, building_edges, build_groups) == contextual_hold);
+
     Projection incoming;
     assert(!incoming.update(3, 8, 10, 0, Glide, Move | Glide));
     assert(incoming.update(3, 8, 10, 1, Glide, Move | Glide));

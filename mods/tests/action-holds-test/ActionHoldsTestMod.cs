@@ -298,7 +298,8 @@ public sealed class ActionHoldsTestMod : Mod
             var inventory = Inventory();
             var primaryInput = Button("MainhandAction") | Button("MainhandAction_Tap");
             var primaryRelease = Button("MainhandAction_Release");
-            var dismantle = Button("ContextualAction") | Button("ContextualAction_Hold");
+            var contextual = Button("ContextualAction");
+            var dismantle = contextual | Button("ContextualAction_Hold");
             var undo = Button("BuildingUndo");
             var done = new List<string>();
 
@@ -311,7 +312,7 @@ public sealed class ActionHoldsTestMod : Mod
                     Aim();
                     Write(entity, "PlayerInput", bits, keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL);
                     await Context.Scheduler.NextTick();
-                    if (pressed == dismantle) dismantling |= PlayerStates.Is(entity, PlayerStateId.ActionDismantle);
+                    if ((pressed & dismantle) != 0) dismantling |= PlayerStates.Is(entity, PlayerStateId.ActionDismantle);
                 }
                 return dismantling;
             }
@@ -325,16 +326,25 @@ public sealed class ActionHoldsTestMod : Mod
                 {
                     using var hold = player.HoldActions(PlayerActions.Building);
                     Require(hold.IsInstalled, "the local building hold was not installed");
-                    var started = await Feed(pressed, 0, 35, keepDown: true);
-                    Require((Read<ulong>(entity, "PlayerInput", bits) & pressed) == pressed, $"the {label} hold changed raw input");
+                    // A long contextual hold can arrive as a different bit after dismissal of the Kiln hold.
+                    var initial = pressed == dismantle ? contextual : pressed;
+                    var started = await Feed(initial, 0, 35, keepDown: true);
+                    Require((Read<ulong>(entity, "PlayerInput", bits) & initial) == initial, $"the {label} hold changed raw input");
                     Require(!started && Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
                         $"held {label} started or reached a stock effect");
                     hold.Dispose();
                     started = await Feed(pressed, 0, 35, keepDown: true);
                     Require(!started && Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
                         $"releasing the hold replayed {label}");
-                    Write(entity, "PlayerInput", bits, 0UL);
-                    await Context.Scheduler.NextTick();
+                    if (release != 0)
+                    {
+                        Aim();
+                        Write(entity, "PlayerInput", bits, release);
+                        await Context.Scheduler.NextTick();
+                    }
+                    await Feed(0, 0, 16);
+                    Require(Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
+                        $"the physical release after a hold replayed {label}");
                 }
                 var actionStarted = await Feed(pressed, release, 70);
                 var outcomes = _observedBuild.Skip(events).Where(e => e.Player == entity).ToArray();
@@ -412,7 +422,16 @@ public sealed class ActionHoldsTestMod : Mod
                     await Feed(dismantle, 0, 60, keepDown: true);
                     Require(late.IsInstalled && World.Exists(next) && Inventory() == paid && _observedBuild.Count == beforeEvents,
                         "an in-flight stock dismantle reached its effect after a hold was acquired");
-                    Log.Info("building protected an in-flight dismantle before the stock pickup and refund");
+                    late.Dispose();
+                    Require(!await Feed(dismantle, 0, 35, keepDown: true) &&
+                        World.Exists(next) && Inventory() == paid && _observedBuild.Count == beforeEvents,
+                        "disposing a late hold replayed the in-flight dismantle");
+                    await Feed(0, 0, 16);
+                    Require(await Feed(dismantle, 0, 70) && !World.Exists(next) && Inventory() == paid + 1 &&
+                        _observedBuild.Any(e => e.Player == entity && e.Kind == BuildKind.PickUpProp &&
+                            e.Target == next && e.Outcome == BuildOutcome.Done),
+                        "the first fresh input did not start and complete the stock dismantle after a late hold");
+                    Log.Info("building blocked an in-flight dismantle and let a fresh press pick up the prop and refund it");
                 }
             }
             else await Operation("undo", undo, 0, () => Inventory() == inventory && Build.Read(voxels).SequenceEqual(empty));

@@ -30,6 +30,12 @@ BUILD_EFFECTS = (
     ("PlaceBlueprint",), ("PlaceProp",), ("DismantleBlock", "DismantleBlock2", "PickUpProp"), ("Undo",),
 )
 UNDO = {"server": 0x22c1a0, "client": 0x496ce0}
+BUILD_ITERATE = (
+    "41 b8 28 01 00 00 48 8d 55 90 49 8b cf",
+    "41 b8 88 01 00 00 48 8d 55 90 49 8b cf",
+    "41 b8 88 01 00 00 48 8d 95 c0 01 00 00 49 8b cd",
+    "41 b8 58 01 00 00 48 8d 95 90 00 00 00 48 8b ce",
+)
 
 
 def match(img, find, rva, constants, captures):
@@ -79,6 +85,19 @@ def test(side, exe):
             target = UNDO[side] if effect == "Undo" else int(build["symbols"]["gameplay/" + effect], 16)
             assert dst == target, (side, effect, hex(call), hex(dst), hex(target))
     iterator = int(build["symbols"]["world/IterNext"], 16)
+    for (entry, advance), setup in zip(BUILDING[side], BUILD_ITERATE):
+        # Stock row advances initialize R8 (slice size), RDX (slice), and RCX (context) before the call.
+        prefix = bytes.fromhex(setup)
+        call = advance + len(prefix)
+        assert img.img[advance:call + 1] == prefix + b"\xe8"
+        assert call + 5 + struct.unpack_from("<i", img.img, call + 1)[0] == iterator
+        # Dismantle and undo initialize their callback RCX again after the iterator and before the next row.
+        back = call + 5
+        if setup in BUILD_ITERATE[2:]:
+            assert img.img[back:back + 3] == bytes.fromhex("48 8d 0d")
+            back += 7
+        assert img.img[back:back + 4] == bytes.fromhex("84 c0 0f 85")
+        assert back + 8 + struct.unpack_from("<i", img.img, back + 4)[0] == entry
     # The iterator reads [ctx+0] into r8. In its write iterator setup it follows [ctx+0] then [job+0].
     assert img.img[iterator + 6:iterator + 9] == bytes.fromhex("4c 8b 01")
     assert bytes.fromhex("49 8b 09 48 8b 11 48 81 c2") in img.img[iterator:iterator + 0x240]

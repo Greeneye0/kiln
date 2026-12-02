@@ -129,8 +129,13 @@ struct Confirmation {
 // An input held during the hold is never replayed as a new press. Axes and continuous levels can resume immediately.
 class InputRearm {
 public:
-    uint64_t filter(uint64_t raw, uint64_t suppressed, uint64_t edge_actions) {
-        latched_ = (latched_ | (suppressed & edge_actions)) & raw;
+    uint64_t filter(uint64_t raw, uint64_t suppressed, uint64_t edge_actions,
+                    std::array<uint64_t, 2> groups = {}) {
+        const uint64_t pending = latched_ | (suppressed & edge_actions);
+        latched_ = pending & raw;
+        // Tap, hold and release may arrive in later frames of the same physical press.
+        for (const auto group : groups)
+            if ((pending & group) && (raw & group)) latched_ |= group;
         return raw & ~(suppressed | latched_);
     }
     bool empty() const { return latched_ == 0; }

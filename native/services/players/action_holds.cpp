@@ -290,7 +290,7 @@ void on_frame(KilnRegisters& r) {
         const auto actions = mask(p);
         const auto cursor = (actions & Build) ? read<uintptr_t>(r.rbp + g_layout.cursor_slot) : 0;
         const auto suppressed = suppressed_inputs(actions, cursor);
-        const auto passed = keys.input.filter(held, suppressed, g_layout.edges);
+        const auto passed = keys.input.filter(held, suppressed, g_layout.edges, {g_layout.building_primary, g_layout.building_context});
         const bool latched = !keys.input.empty();
         if (was_latched != latched) {
             if (latched) ++g_rearming;
