@@ -402,27 +402,6 @@ internal static class NpcCompiler
         return null;
     }
 
-    // The dedicated cook declares the creature's client RenderModel in assets.json. Its cooked graph supplies
-    // the dedicated server's skeleton.
-    private static Guid? ServerFlightModel(BlockContext ctx, string mod, BodyBlock body)
-    {
-        if (NpcServerSide.IsClient() || body.Cloth is { Count: > 0 } || body.Chains is { Count: > 0 }) return null;
-        var model = ModelName(body.Model!);
-        var stem = model.Replace('/', '_');
-        var dir = Cooked(ctx, mod);
-        if (File.Exists(Path.Combine(dir, $"{stem}.model.json")) ||
-            ReadJson(Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "assets.json"))?["entries"] is not JsonArray entries) return null;
-        var expected = BlockIds.Derive(mod, "model", model);
-        foreach (var entry in entries.OfType<JsonObject>())
-        {
-            static string? Text(JsonObject row, string key) => row[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-            if (Text(entry, "kind") == "resource" && Text(entry, "type") == "keen::RenderModel" &&
-                Text(entry, "file")?.Replace('\\', '/') == $"cooked/{stem}.bin" &&
-                Guid.TryParse(Text(entry, "guid"), out var id) && id == expected) return id;
-        }
-        return null;
-    }
-
     private static string ModelName(string file) => file.Contains('.') ? file[..file.LastIndexOf('.')].Replace('\\', '/') : file;
     private static string Stem(string file) => Path.GetFileNameWithoutExtension(file);
 
@@ -482,17 +461,7 @@ internal static class NpcCompiler
             NpcBodyRig.SkeletonNames(ctx, bodySkeleton, skeleton);
             var graphName = body.Slots is { Count: > 0 } ? $"{p.Anim.Name}.{p.Body.Name}" : p.Anim.Name;
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
-            Guid modelSkeleton;
-            if (anim.FlightRoles != null && ServerFlightModel(ctx, p.Body.Mod, body) is { } serverModel)
-            {
-                model = serverModel;
-                modelSkeleton = graph.Skeleton;
-                if (body.VisualBounds is { } bounds)
-                    box = new JsonObject { ["min"] = new JsonArray((double)bounds.Min.X, (double)bounds.Min.Y, (double)bounds.Min.Z),
-                        ["max"] = new JsonArray((double)bounds.Max.X, (double)bounds.Max.Y, (double)bounds.Max.Z) };
-            }
-            else
-                (model, modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
+            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
         else

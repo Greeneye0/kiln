@@ -20,6 +20,11 @@ public sealed record FlightRolesBlock
 }
 
 /// <summary>The five declared flight animation state IDs from the body's cooked graph.</summary>
+/// <param name="Grounded">The stationary state on the ground.</param>
+/// <param name="Takeoff">The one-shot state for leaving the ground.</param>
+/// <param name="Hover">The looping state for stationary flight.</param>
+/// <param name="Forward">The looping state for forward flight.</param>
+/// <param name="Touchdown">The one-shot state for making contact at the end of a landing.</param>
 public readonly record struct CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown);
 
 internal sealed record NpcFlightRoles(CreatureFlightStates States, Guid Takeoff, Guid Hover, Guid Forward, Guid Touchdown)
