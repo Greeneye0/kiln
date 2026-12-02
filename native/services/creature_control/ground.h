@@ -19,6 +19,11 @@ struct GroundCommand {
     uint8_t speed = 0;
 };
 
+// A submission made after the world's update also has one chance on the following step.
+inline bool current_ground_command(uint64_t submitted, uint64_t step) {
+    return submitted && submitted <= step && step - submitted <= 1;
+}
+
 inline bool prepare_ground(float mx, float mz, float lx, float lz, uint32_t gait, GroundCommand* out) {
     if (!std::isfinite(mx) || !std::isfinite(mz) || !std::isfinite(lx) || !std::isfinite(lz) ||
         gait > KILN_GROUND_SPRINT) return false;

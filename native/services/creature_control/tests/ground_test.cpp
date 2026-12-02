@@ -9,6 +9,8 @@
 
 int main() {
     using namespace kcc;
+    assert(current_ground_command(20, 20) && current_ground_command(20, 21));
+    assert(!current_ground_command(20, 19) && !current_ground_command(20, 22) && !current_ground_command(0, 1));
     GroundCommand move{};
     assert(!prepare_ground(0, std::numeric_limits<float>::infinity(), 0, 0, KILN_GROUND_WALK, &move));
     assert(!prepare_ground(0, 1, 0, 1, 7, &move));

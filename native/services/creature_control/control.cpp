@@ -203,7 +203,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             g_broker->withdraw(why);
         }
     }
-    ground_program_update(epoch, broker_id);
+    ground_program_update(epoch, broker_id, tick ? tick->step : 0);
     ground_jump_pre(ground_ready(epoch) ? epoch : 0, tick);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;

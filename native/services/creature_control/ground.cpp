@@ -17,6 +17,7 @@ struct Feed {
     KilnControlBodyKey body;
     KilnHandle lease;
     uint64_t sequence;
+    uint64_t submitted;
     GroundCommand command;
     bool jump;
 };
@@ -28,7 +29,7 @@ int32_t input_slot = -1, read_slots[std::size(kRequired)]{};
 GroundLayout layout{};
 bool registered = false;
 uint32_t last_reason = KILN_CAP_REASON_SESSION;
-uint64_t active_epoch = 0;  // changes at the Pre job barrier
+uint64_t active_epoch = 0, current_step = 0;  // change at the Pre job barrier
 std::mutex feed_mu;
 std::unordered_map<KilnEntity, Feed> queued;
 std::unordered_map<KilnEntity, Feed> applied;
@@ -83,6 +84,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         std::lock_guard lock(feed_mu);
         next.swap(queued);
     }
+    std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
     for (auto& [entity, prev] : applied) {
         if (next.contains(entity)) continue;
         prev.command = GroundCommand{};
@@ -133,12 +135,13 @@ bool ground_program_register(const KilnWorldApi* w, std::string* why) {
     return true;
 }
 
-void ground_program_update(uint64_t epoch, uint32_t broker_id) {
+void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
     if (!registered) return;
+    current_step = step;
     KilnProgramInfo info{};
     info.size = sizeof info;
     const bool reported = world->program_info(program, &info) == KILN_OK;
-    const bool usable = epoch && broker_id && reported && info.state == KILN_PROGRAM_ACTIVE && info.engine_id > broker_id;
+    const bool usable = epoch && step && broker_id && reported && info.state == KILN_PROGRAM_ACTIVE && info.engine_id > broker_id;
     if (usable && active_epoch == epoch) return;
     if (active_epoch) {
         std::lock_guard lock(feed_mu);
@@ -183,7 +186,7 @@ bool ground_ready(uint64_t epoch) { return epoch && epoch == active_epoch && !wo
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
     if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
-    Feed f{owner, q->body, q->lease, q->transition_sequence, {}, q->jump != 0};
+    Feed f{owner, q->body, q->lease, q->transition_sequence, current_step, {}, q->jump != 0};
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
     *result = KILN_GROUND_UNAVAILABLE;
