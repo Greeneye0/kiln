@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Explicit fixture DLL for a disposable server. Never staged by a release.
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
 
 #include "../../../core/src/entity_stamp.h"
+#include "kiln_hook.hpp"
 #include "services/kiln_combat.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_world.h"
@@ -26,11 +28,59 @@ uint64_t hit;
 int32_t before;
 KilnVec3 floor;
 constexpr std::string_view name = "Rider Fall Fixture";
+kiln::MidHook2 inject, verify;
+using CurrentEntity = uint32_t* (*)(void*, uint32_t*);
+CurrentEntity current_entity;
+intptr_t fall_frame;
+intptr_t fall_percent;
+std::atomic<KilnEntity> injected_body{0};
+std::atomic<bool> inserted{false}, settled{false};
+
+float* synthetic_sample(const KilnRegisters& registers) {
+    const auto target = injected_body.load(std::memory_order_acquire);
+    if (!target || !registers.r15 || !registers.rbp) return nullptr;
+    __try {
+        uint32_t id = 0;
+        const auto* current = current_entity(reinterpret_cast<void*>(registers.r15), &id);
+        if (!current || *current != target) return nullptr;
+        const auto* data = *reinterpret_cast<uint8_t**>(registers.rbp + fall_frame);
+        return data ? reinterpret_cast<float*>(const_cast<uint8_t*>(data) + fall_percent) : nullptr;
+    } __except (1) {
+        return nullptr;
+    }
+}
+
+void inject_fall(KilnRegisters& registers) {
+    if (auto* pct = synthetic_sample(registers); pct && !inserted.exchange(true)) *pct = 1.0f;
+}
+
+void verify_fall(KilnRegisters& registers) {
+    if (auto* pct = synthetic_sample(registers); pct && inserted.load(std::memory_order_acquire)) {
+        settled.store(*pct == -1.0f, std::memory_order_release);
+        injected_body.store(0, std::memory_order_release);
+    }
+}
+
+bool install_probe() {
+    uintptr_t at = 0, entity = 0;
+    int64_t frame = 0, pct = 0;
+    auto str = [](std::string_view s) { return KilnStr{s.data(), s.size()}; };
+    if (!api->feature(str("combat.falls")) || api->symbol(str("combat/FallCheck"), &at) != KILN_OK ||
+        api->symbol(str("world/CurrentEntityId"), &entity) != KILN_OK ||
+        api->constant(str("combat/fall.frame"), &frame) != KILN_OK || frame < 0x80 || frame > 0xFF ||
+        api->constant(str("combat/fall.pct"), &pct) != KILN_OK || pct != 0xC) return false;
+    current_entity = reinterpret_cast<CurrentEntity>(entity);
+    fall_frame = frame - 0x100;
+    fall_percent = pct;
+    return inject.install(api, owner, at, &inject_fall, "rider-fall-lab/inject", 10) &&
+           verify.install(api, owner, at, &verify_fall, "rider-fall-lab/verify", -10);
+}
 
 void log(const char* message) {
     api->log(owner, KILN_LOG_INFO, {message, std::strlen(message)});
 }
 void fail(const char* message) {
+    injected_body.store(0, std::memory_order_release);
     if (hold) fall->release(hold);
     hold = 0;
     stage = 4;
@@ -93,22 +143,24 @@ void KILN_CALL run(const KilnTickInfo* tick, void*) {
         before = hp.current;
         log("rider-fall-lab PASS: core hold acquired; stale generation and player session refused");
         deadline = tick->step + 120;
-        stage = 1;
+        stage = 5;
         return;
     }
     if (tick->step > deadline) return fail("step deadline expired");
     KilnHealth hp{sizeof(KilnHealth)};
     if (combat->health(child, &hp) != KILN_OK) return fail("lost bot HP");
+    if (stage == 5) {
+        if (tick->step + 110 > deadline) return;
+        if (!fall->valid(hold) || !install_probe()) return fail("cannot stage the infliction hook probe");
+        injected_body.store(child, std::memory_order_release);
+        stage = 1;
+        return;
+    }
     if (stage == 1) {
-        uint32_t size = 0;
-        constexpr std::string_view fall_name = "DynamicFallDamage";
-        const auto* record = static_cast<const float*>(world->component(child, world->component_hash({fall_name.data(), fall_name.size()}), &size));
-        if (!record || size != 16 || !fall->valid(hold) ||
-            !fall->suppress(child, world->server_world(), record + 3, tick->step) ||
-            fall->suppress(child, world->server_world(), record + 3, tick->step + 1) ||
-            fall->suppress(child, world->server_world(), record + 2, tick->step))
-            return fail("runtime suppression predicate did not pin the current record/current step");
-        log("rider-fall-lab PASS: only the exact active fall record and step match protection");
+        if (!inserted.load(std::memory_order_acquire) || injected_body.load(std::memory_order_acquire)) return;
+        if (!settled.load(std::memory_order_acquire) || hp.current != before || !fall->valid(hold))
+            return fail("the stock infliction hook did not settle the synthetic lethal fall on the armed rider");
+        log("rider-fall-lab PASS: production infliction hook settled a synthetic lethal fall on the armed mortal bot");
         KilnDamageRequest request{};
         request.size = sizeof request;
         request.target = child;

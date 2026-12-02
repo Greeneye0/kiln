@@ -17,3 +17,9 @@ open.
 Build and run `rider_fall_test.cpp` for the session, generation, step and release checks. The explicit
 `kiln-rider-fall-lab` CMake target stages separately from shipping service DLLs. It tests the production table with the
 `Rider Fall Fixture` bot placed in the documented stock lab's 25 m test column.
+
+The dedicated fixture acquired protection on a generation-zero player and refused stale generation and player-session
+keys. A synthetic lethal percentage at the real fall-infliction check was settled before health changed. An ordinary
+hit still reduced HP while protection was active. After release, the bot died from an ordinary 25.5 m fall. The
+synthetic infliction probe establishes that the backstop runs. A separate stock-carry fixture measures descent and
+per-step rider state maintenance.
