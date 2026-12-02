@@ -10,6 +10,11 @@ public sealed partial class CurrentBuildRidingTestMod
     {
         Require(!_mount.IsNone && CreatureControl.Inspect(_lease) is { CanDrive: true }, "stock parent is unavailable");
         Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
+        var actorState = Field<ulong>("Actor", "currentState");
+        var ready = 1UL << Enum("keen::actor::StateFlag", "IsReadyForGameplay");
+        var sitting = 1UL << Enum("keen::actor::StateFlag", "Sitting");
+        await Until(() => (Read<ulong>(player, "Actor", actorState) & ready) != 0, 1500, "bot actor did not finish its gameplay intro");
+        var originallySitting = (Read<ulong>(player, "Actor", actorState) & sitting) != 0;
         const string fall = "DynamicFallDamage";
         var falling = Field<byte>(fall, "wasFalling");
         var apex = Field<byte>(fall, "resetFallAltitudeOnApex");
@@ -37,20 +42,23 @@ public sealed partial class CurrentBuildRidingTestMod
         {
             if (e.Target == player) Log.Info($"{Test}: rider incoming hit: source {e.Source} attacker {e.Attacker}");
         });
-        double first = 0, minimum = double.PositiveInfinity;
+        double peak = double.NegativeInfinity, minimum = double.PositiveInfinity;
         var maxVelocity = 0f;
         Task<TeleportResult>? descent = null;
         try
         {
+            Write(player, "Actor", actorState, Read<ulong>(player, "Actor", actorState) | sitting);
             _pending.Enqueue(ctx => ctx.QueueAdd(player, Root, data));
             await Until(() => World.Has(player, Root), 30, "mortal root relation did not materialize");
-            first = Transform(player).Position.Y;
+            Log.Info($"{Test}: ready sitting bot component materialized at Y {Transform(player).Position.Y:F3}, parent {Transform(_mount).Position.Y:F3}");
             for (var i = 0; i < 100; ++i)
             {
                 Require(LabBots.Info(_driver) is { InGame: true } bot && bot.Entity == player && World.Has(player, Root),
                     "mortal rider identity or relation changed");
                 var y = Transform(player).Position.Y;
-                minimum = Math.Min(y, minimum);
+                if (i is 35 or 75) Log.Info($"{Test}: carried step {i}, rider Y {y:F3}, parent Y {Transform(_mount).Position.Y:F3}, state 0x{Read<ulong>(player, "Actor", actorState):x}");
+                if (y > peak) { peak = y; minimum = y; }
+                else minimum = Math.Min(y, minimum);
                 maxVelocity = Math.Max(maxVelocity, Read<Vector3>(player, "Velocity", velocity).Length());
                 Write(player, fall, falling, (byte)0);
                 Write(player, fall, apex, (byte)0);
@@ -58,7 +66,7 @@ public sealed partial class CurrentBuildRidingTestMod
                 Write(player, fall, distance, 0f);
                 Write(player, "Velocity", velocity, Vector3.Zero);
                 var hp = Combat.GetHealth(player)?.Current;
-                Require(hp >= initial.Current, $"guarded carried fall reduced HP {initial.Current} -> {hp}, drop {first - minimum:F2} m, backstop events {canceled}");
+                Require(hp >= initial.Current, $"guarded carried fall reduced HP {initial.Current} -> {hp}, drop {peak - minimum:F2} m, backstop events {canceled}");
                 // Move the parent through the same open column while independently maintaining the rider each step.
                 if (i is >= 10 and <= 60 && i % 10 == 0)
                 {
@@ -69,17 +77,22 @@ public sealed partial class CurrentBuildRidingTestMod
                 await Context.Scheduler.NextTick();
             }
             Require(descent is { IsCompletedSuccessfully: true } && descent.Result.Ok, "final descent waypoint was not reached");
-            Require(first - minimum > 20, $"carried drop only moved {first - minimum:F2} m");
+            Require(peak - minimum > 20, $"carried drop only moved {peak - minimum:F2} m");
         }
         finally
         {
             _pending.Enqueue(ctx => ctx.QueueRemove(player, Root));
-            await Until(() => !World.Has(player, Root), 30, "mortal root relation did not detach");
+            try { await Until(() => !World.Has(player, Root), 30, "mortal root relation did not detach"); }
+            finally
+            {
+                if (!originallySitting && World.Exists(player))
+                    Write(player, "Actor", actorState, Read<ulong>(player, "Actor", actorState) & ~sitting);
+            }
             var moved = await Teleport.To(player, floor, new TeleportOptions { FindGround = true });
             Require(moved.Ok, $"fixture teardown could not return rider to floor: {moved.Reason}");
             Write(player, "Velocity", velocity, Vector3.Zero);
         }
-        return $"carried {first - minimum:F2} m, {initial.Current} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
+        return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), {initial.Current} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
     }
 
     private sealed record FlightOverride(uint Entity, Vector3 Velocity);
