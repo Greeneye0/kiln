@@ -73,7 +73,9 @@ public sealed class TablesTests
     [InlineData("P:Kiln.Crosshair.Available", "client.crosshair")]
     [InlineData("P:Kiln.PadInput.Available", "kiln.ui.input")]             // UiNative.Input == null: false
     [InlineData("P:Kiln.Items.CheckedMovesAvailable", "items.move")]       // => Can(Caps.Move) && ... (0.2.0-dev.31.30)
+    [InlineData("P:Kiln.Items.CheckedTakesAvailable", "kiln.items")]
     [InlineData("P:Kiln.Items.MovesWithinAvailable", "items.move")]        // => Can(Caps.Move) && ... (0.2.0-dev.32.11)
+    [InlineData("P:Kiln.Attachments.RootAvailable", "attachments.root")]
     // dev.32 api-shape (docs lane C's C8): guarded the documented way, these still got KILN121
     [InlineData("P:Kiln.Registry.Registries.Available", "kiln.registry")]     // [CapabilityGuard]: the host's transport
     [InlineData("P:Kiln.Registry.Registries.Available", "kiln.registry.live")]
