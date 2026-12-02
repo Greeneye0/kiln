@@ -18,6 +18,7 @@ const RiderRecoveryTeleportApi* guard;
 kiln::entitystamp::Source players;
 KilnAttachmentKey rider{};
 KilnVec3 origin{};
+int64_t pad_target[3]{};
 uint64_t outstanding;
 uint64_t deadline;
 unsigned scenario = 0;
@@ -68,18 +69,24 @@ bool KILN_CALL current(const RiderRecoveryTeleportRequest* request, uint64_t ste
 void KILN_CALL moved(const KilnTeleportResult* result, void*) {
     const bool moved = result->status == KILN_TELEPORT_MOVED;
     const bool expected = scenario >= 2;
-    const unsigned expected_pre = scenario == 3 ? 0 : 1;
+    const unsigned expected_pre = scenario >= 3 ? 0 : 1;
     const unsigned expected_worker = (scenario == 1 || scenario == 2) ? 1 : 0;
+    double error = result->distance;
+    if (scenario == 4) {
+        const double parts[] = {result->position.x, result->position.y, result->position.z};
+        error = 0;
+        for (unsigned i = 0; i < 3; ++i) error += std::abs(parts[i] - pad_target[i] / 4294967296.0);
+    }
     const bool pass = result->request == outstanding && before == expected_pre && worker == expected_worker &&
-        moved == expected && (!expected || result->distance < 0.05);
+        moved == expected && (!expected || error < 0.05);
     char line[300];
     std::snprintf(line, sizeof line,
                   "rider-teleport-lab %s scenario=%u moved=%u pre=%u worker=%u distance=%.6f reason=%.*s",
-                  pass ? "PASS" : "FAIL", scenario, moved, before.load(), worker.load(), result->distance,
+                  pass ? "PASS" : "FAIL", scenario, moved, before.load(), worker.load(), error,
                   static_cast<int>(result->reason.len), result->reason.ptr);
     log(line);
     outstanding = 0;
-    if (!pass || ++scenario == 4) {
+    if (!pass || ++scenario == 5) {
         complete = true;
         log(pass ? "rider-teleport-lab DONE" : "rider-teleport-lab ABORT");
     }
@@ -101,12 +108,36 @@ void KILN_CALL tick(const KilnTickInfo* info, void*) {
     worker = 0;
     KilnResult rc = KILN_ERR_UNAVAILABLE;
     const KilnVec3 target{origin.x + 0.06 * (scenario + 1), origin.y + 0.15, origin.z};
-    if (scenario == 3) {
+    if (scenario >= 3) {
         KilnTeleportRequest ordinary{};
         ordinary.size = sizeof ordinary;
         ordinary.entity = rider.entity;
         ordinary.target = target;
         ordinary.callback = &moved;
+        if (scenario == 4) {
+            constexpr KilnEntity stock_pad = 3825468182u;  // stock spawn pad in the disposable lab world
+            KilnObjectRef ref{};
+            ref.size = sizeof ref;
+            if (world->entity_open(owner, 1, KILN_WORLD_SERVER, rider.world, stock_pad, &ref) != KILN_OK) {
+                log("rider-teleport-lab FAIL opening the stock pad");
+                complete = true;
+                return;
+            }
+            KilnAttachmentKey pad{ref.entity, ref.generation + 1, ref.session, 0};
+            if (guard->pad_target(&rider, &pad, pad_target) == KILN_OK) {
+                log("rider-teleport-lab FAIL stale pad admitted");
+                complete = true;
+                return;
+            }
+            pad.generation = ref.generation;
+            if (guard->pad_target(&rider, &pad, pad_target) != KILN_OK) {
+                log("rider-teleport-lab FAIL resolving the stock pad");
+                complete = true;
+                return;
+            }
+            ordinary.spawn_point = stock_pad;
+            ordinary.flags = KILN_TELEPORT_FACE_YAW;  // exact stock pad target at yaw 0
+        }
         rc = world->teleport(owner, &ordinary, &outstanding);
     } else {
         const auto fixed = [](double v) { return static_cast<int64_t>(std::llround(v * 4294967296.0)); };

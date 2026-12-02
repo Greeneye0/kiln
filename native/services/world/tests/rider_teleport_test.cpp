@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../rider_teleport_permit.h"
+#include "../rider_spawn_pad.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -40,5 +41,22 @@ int main() {
     permit.publish(4, 22, 16, candidate.data(), candidate);
     permit.revoke();
     check(!permit.claim(4, 22, 16, candidate.data()), "revoked");
+    constexpr int64_t unit = 1ll << 32;
+    PadBytes pads{};
+    const float first[] = {0.125f, 0.25f, 0, 0.5f, -0.375f, 0.75f};
+    std::memcpy(pads.data() + 4, first, sizeof first);
+    const float second[] = {2, 3, 4, 0, 0, 0};
+    std::memcpy(pads.data() + 44, second, sizeof second);
+    const Target center{3704 * unit, 905 * unit, 1171 * unit};
+    Target target{};
+    check(spawn_pad_target(16, center, pads, &target) &&
+              target == Target{center[0] + 5 * unit / 8, center[1] - unit / 8, center[2] + 3 * unit / 4},
+          "select and compose stock player pad 0");
+    check(spawn_pad_target(17, center, pads, &target) &&
+              target == Target{center[0] + 2 * unit, center[1] + 3 * unit, center[2] + 4 * unit},
+          "select stock player pad 1");
+    check(!spawn_pad_target(0, center, pads, &target), "no player id");
+    pads[0] = 255;
+    check(!spawn_pad_target(16, center, pads, &target), "unknown pad type");
     std::puts("PASS rider teleport sealed packet and single-step worker permit");
 }

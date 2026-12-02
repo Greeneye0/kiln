@@ -16,6 +16,7 @@
 
 #include "../../core/src/entity_stamp.h"
 #include "rider_recovery_teleport.h"
+#include "rider_spawn_pad.h"
 #include "rider_teleport_permit.h"
 #include "world_internal.h"
 #include "wraps.h"
@@ -29,6 +30,7 @@ constexpr uint32_t kTeleportCount = 0xbffe34efu;     // keen::ecs::TeleportCount
 constexpr uint32_t kLastTransform = 0x4b6abcf9u;     // keen::ecs::LastTransform
 constexpr uint32_t kCurrentTransform = 0x027ac564u;  // keen::ecs::CurrentTransform
 constexpr uint32_t kActor = 0x009e8b34u;             // keen::ecs::Actor (state u64 @actor.state, bit 7 = Dead)
+constexpr uint32_t kPlayerSpawnPoint = 0x08060e71u;  // keen::ecs::PlayerSpawnPoint (204 bytes)
 constexpr uint32_t kTeleportSize = 80;
 constexpr size_t kMaxPending = 256;
 constexpr double kTimeoutMs = 10000.0;  // stuck Teleport: remove it (re_teleport.md §5.2 step 5)
@@ -357,6 +359,29 @@ KilnResult KILN_CALL submit_guarded(const RiderRecoveryTeleportRequest* req, uin
     return KILN_OK;
 }
 
+KilnResult KILN_CALL guarded_pad_target(const KilnAttachmentKey* rider, const KilnAttachmentKey* pad, int64_t* out) {
+    if (!rider || !pad || !out || !pad->entity || pad->world != rider->world || pad->player_session)
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::fill_n(out, 3, 0);
+    if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
+    KilnObjectRef child{}, anchor{};
+    if (!g_guard_build || !open_rider(*rider, &child) || core_entity_open(pad->world, pad->entity, &anchor) != KILN_OK ||
+        anchor.generation != pad->generation)
+        return KILN_ERR_UNAVAILABLE;
+    rider_teleport::Target origin{}, target{};
+    rider_teleport::PadBytes landing{};
+    uint32_t transform_size = 0, pad_size = 0;
+    const auto* transform = component(pad->entity, kCurrentTransform, &transform_size);
+    const auto* point = component(pad->entity, kPlayerSpawnPoint, &pad_size);
+    if (!transform || transform_size != 56 || !point || pad_size != landing.size() ||
+        !seh_copy(origin.data(), transform, sizeof origin) || !seh_copy(landing.data(), point, landing.size()) ||
+        !core_entity_live(child) || !core_entity_live(anchor) ||
+        !rider_teleport::spawn_pad_target(rider->entity, origin, landing, &target))
+        return KILN_ERR_UNAVAILABLE;
+    std::copy(target.begin(), target.end(), out);
+    return KILN_OK;
+}
+
 }  // namespace
 
 void rider_teleport_ready() {
@@ -367,7 +392,7 @@ void rider_teleport_ready() {
     if (!g_guard_build) return;
     g_player_stamp.init(g_api);
     static const RiderRecoveryTeleportApi table{{sizeof table, kRiderRecoveryTeleportVersion},
-                                                &guarded_ready, &submit_guarded};
+                                                &guarded_ready, &submit_guarded, &guarded_pad_target};
     g_api->register_service(g_owner, KilnStr{kRiderRecoveryTeleportService, sizeof kRiderRecoveryTeleportService - 1},
                             &table);
 }

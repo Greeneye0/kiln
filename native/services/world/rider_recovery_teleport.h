@@ -29,4 +29,7 @@ struct RiderRecoveryTeleportApi {
     bool(KILN_CALL* ready)();
     // One request outstanding. Callbacks and user data must remain live until result or server stop.
     KilnResult(KILN_CALL* submit)(const RiderRecoveryTeleportRequest*, uint64_t* request);
+    // Captures the native spawn pad coordinates at yaw 0 for the exact rider and pad identity.
+    // The caller still qualifies the pad's realm, standing support and volume before using the target.
+    KilnResult(KILN_CALL* pad_target)(const KilnAttachmentKey* rider, const KilnAttachmentKey* pad, int64_t target[3]);
 };

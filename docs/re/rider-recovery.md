@@ -26,3 +26,7 @@ rechecks the generation, world and archetype and calls the provider's lock-free 
 support, clearance and realm. Missing proof, an unrecognized slice or a retired wrapper leaves the removal branch in
 effect. Ordinary rows run the original update. A confirmed TeleportCount change records displacement. The recovery
 provider still needs a separate standing or terminal confirmation before it releases fall protection.
+
+The same private service resolves the engine-supported alternate's exact spawn pad coordinates from a live
+`PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
+still require a separate realm, grounding and whole-volume check.
