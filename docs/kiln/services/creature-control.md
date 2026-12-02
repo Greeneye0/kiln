@@ -197,7 +197,8 @@ if (phase.Result == FlightResult.Accepted && phase.Phase == FlightPhase.Airborne
     CreatureControl.DriveFlight(authority, Vector3.UnitX, Vector3.UnitX);
 ```
 
-A grounded body first plays its native takeoff. Kiln leaves root motion in charge until the engine is airborne.
+A grounded body can request native takeoff after its current action finishes. Kiln leaves root motion in charge
+and refuses steering until the engine reaches the airborne phase and writes through the checked neutral store.
 The engine can use a takeoff accepted during the lease even if the lease ends after emission. A takeoff that
 does not reach the airborne phase times out after ten simulation seconds. When authority changes, the old
 transition can no longer write its input or velocity. An active transition keeps its chosen profile.
@@ -242,7 +243,8 @@ Use `StartMomentumFlight(authority, profile, momentum)` to pick momentum for a n
 the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
 toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
 specified deceleration in m/s². An active transition retains its chosen controller until the broker yields a new
-transition. A controlled landing uses its own slower approach in either flight mode.
+transition. Starting the other mode during this transition returns `NotReady`. A controlled landing uses its own
+slower approach in either flight mode.
 
 ### Controlled landing
 

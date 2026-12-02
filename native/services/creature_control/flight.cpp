@@ -31,7 +31,9 @@ struct Flight {
     KilnOwner owner;
     KilnFlightAuthority authority;
     FlightTuning tuning;
-    uint64_t start_ns, command_step = 0, store_step = 0;
+    uint64_t start_ns, command_step = 0;
+    FlightStoreWitness stores{};
+    uint32_t mode = KILN_FLIGHT_HOVER;
     FlightPhase phase = FlightPhase::TakingOff;
     bool start_sent = false;
     bool reached_air = false;
@@ -45,9 +47,9 @@ struct Frame {
     KilnOwner owner;
     KilnFlightAuthority authority;
     FlightVector move, look, velocity;
-    bool start, stop, flying;
-    bool stop_enqueued = false;
-    mutable uint32_t store_observed = 0;
+    bool start, stop, flying, allow_active_store;
+    bool start_enqueued = false, stop_enqueued = false;
+    mutable uint32_t stores_observed = 0;
 };
 
 struct FlyingEvent {
@@ -269,7 +271,7 @@ bool apply_velocity(void* data) {
     return true;
 }
 
-void velocity_store(KilnRegisters& r) {
+void velocity_store(KilnRegisters& r, FlightStore store) {
     if (!frame_ready.load(std::memory_order_acquire) || !r.rsi || !r.rax) return;
     const uintptr_t storage = server_storage.load(std::memory_order_acquire);
     if (!storage) return;
@@ -281,14 +283,17 @@ void velocity_store(KilnRegisters& r) {
     KilnEntity entity = 0;
     current_entity(reinterpret_cast<void*>(ctx), &entity);
     for (const auto& f : frames) {
-        if (!f.flying || f.authority.body.entity != entity) continue;
+        if (!f.flying || f.authority.body.entity != entity || (store == ActiveStore && !f.allow_active_store)) continue;
         RegisterWrite write{r, f};
         if (g_broker->with_ground_authority(f.owner, f.authority.lease, f.authority.body, f.authority.transition_sequence,
                                             &apply_velocity, &write, true))
-            std::atomic_ref(f.store_observed).store(1, std::memory_order_relaxed);
+            std::atomic_ref(f.stores_observed).fetch_or(store, std::memory_order_relaxed);
         break;
     }
 }
+
+void active_velocity_store(KilnRegisters& r) { velocity_store(r, ActiveStore); }
+void neutral_velocity_store(KilnRegisters& r) { velocity_store(r, NeutralStore); }
 
 struct InputWrite {
     uint8_t* data;
@@ -315,6 +320,19 @@ bool apply_input(void* raw) {
     return true;
 }
 
+struct EventWrite {
+    KilnProgramCtx* context;
+    const Frame& frame;
+};
+
+bool enqueue_flight_event(void* raw) {
+    const auto& write = *static_cast<const EventWrite*>(raw);
+    const auto& f = write.frame;
+    if (world_stopping(f.authority.body.world_epoch)) return false;
+    const FlyingEvent event{0, f.authority.body.entity, 0};
+    return world->program_emit(write.context, f.start ? kStart : kStop, &event, sizeof event) == KILN_OK;
+}
+
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     if (!frame_ready.load(std::memory_order_acquire)) return;
     for (auto& f : frames) {
@@ -323,19 +341,15 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         uint32_t size = 0;
         auto* input = static_cast<uint8_t*>(world->write_other(ctx, iter[input_slot], entity, &size));
         InputWrite write{input, size, f};
-        g_broker->with_ground_authority(f.owner, f.authority.lease, f.authority.body, f.authority.transition_sequence,
-                                         &apply_input, &write, true);
-        // program_emit only enqueues a copy for a later engine program. There is no reentrant gameplay callback.
-        if (f.start && allowed(f.owner, f.authority)) {
-            const FlyingEvent event{0, entity, 0};
-            const auto result = world->program_emit(ctx, kStart, &event, sizeof event);
-            if (result != KILN_OK)
-                logf(KILN_LOG_WARN, "flight start event failed for body %u (%u)", entity, static_cast<uint32_t>(result));
-        }
-        if (f.stop && allowed(f.owner, f.authority)) {
-            const FlyingEvent event{0, entity, 0};
-            f.stop_enqueued = world->program_emit(ctx, kStop, &event, sizeof event) == KILN_OK;
-        }
+        if (!g_broker->with_ground_authority(f.owner, f.authority.lease, f.authority.body, f.authority.transition_sequence,
+                                            &apply_input, &write, true)) continue;
+        if (!f.start && !f.stop) continue;
+        // program_emit copies the event for a later engine program while the broker holds current authority.
+        EventWrite event{ctx, f};
+        const bool enqueued = g_broker->with_ground_authority(f.owner, f.authority.lease, f.authority.body,
+            f.authority.transition_sequence, &enqueue_flight_event, &event, true);
+        f.start_enqueued = f.start && enqueued;
+        f.stop_enqueued = f.stop && enqueued;
     }
 }
 
@@ -353,8 +367,10 @@ void status(uint32_t reason, const std::string& why) {
 
 void fill(const Flight& f, KilnFlightState* out) {
     out->phase = static_cast<uint32_t>(f.phase);
-    out->result = f.phase == FlightPhase::Airborne && !recent_flight_store(step, f.store_step)
-        ? KILN_FLIGHT_NOT_READY : KILN_FLIGHT_ACCEPTED;
+    out->result = KILN_FLIGHT_ACCEPTED;
+    if (f.phase == FlightPhase::LostAuthority) out->result = KILN_FLIGHT_NO_AUTHORITY;
+    if (f.phase == FlightPhase::TimedOut || (f.phase == FlightPhase::Airborne && !f.stores.ready(step)))
+        out->result = KILN_FLIGHT_NOT_READY;
     if (f.landing.aborted) out->result = KILN_FLIGHT_LANDING_ABORTED;
     out->command_step = f.command_step;
     out->velocity_x = f.velocity.x;
@@ -366,7 +382,7 @@ void fill(const Flight& f, KilnFlightState* out) {
 }  // namespace
 
 bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, std::string* why) {
-    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8);
+    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: event sizes and target offsets verified by types_guard.h
     world = w;
     if (world->header.size < offsetof(KilnWorldApi, program_emit) + sizeof(world->program_emit) || !world->program_emit || !world->write_other || !world->component || !world->template_component || !world->position) {
         *why = "flight needs checked world input, position and native events";
@@ -426,8 +442,8 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         *why = "the world refused the flight input program";
         return false;
     }
-    if (!active_hook.install_checked(g_api, g_owner, active, &velocity_store, "creature-flight/active") ||
-        !neutral_hook.install_checked(g_api, g_owner, neutral, &velocity_store, "creature-flight/neutral")) {
+    if (!active_hook.install_checked(g_api, g_owner, active, &active_velocity_store, "creature-flight/active") ||
+        !neutral_hook.install_checked(g_api, g_owner, neutral, &neutral_velocity_store, "creature-flight/neutral")) {
         active_hook.revoke();
         neutral_hook.revoke();
         *why = "kiln.hooks could not install both flight stores";
@@ -444,7 +460,8 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
     for (const auto& frame : frames) {
         auto i = flights.find(frame.authority.body.entity);
         if (i == flights.end() || !match(i->second.authority, frame.authority)) continue;
-        if (std::atomic_ref(frame.store_observed).load(std::memory_order_relaxed)) i->second.store_step = step;
+        i->second.stores.record(step, std::atomic_ref(frame.stores_observed).load(std::memory_order_relaxed));
+        if (frame.start_enqueued) i->second.start_sent = true;
         if (frame.stop_enqueued) i->second.landing.stop_sent = sim_ns;
     }
     frames.clear();
@@ -485,7 +502,8 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         if (f.phase == FlightPhase::LostAuthority || f.phase == FlightPhase::TimedOut) continue;
         const bool flying = (flags & kFlying) != 0, grounded = (flags & kGrounded) != 0;
         const bool taking_off = !f.reached_air;
-        const bool controlled = flying && recent_flight_store(step, f.store_step);
+        const bool controlled = flying && f.stores.ready(step);
+        const bool has_command = controlled && current_ground_command(f.command_step, step);
         const auto actual = flying ? velocity_of(f.authority.body.entity) : FlightVector{};
         f.clearance = flying ? surface_clearance(f.owner, f.authority.body.entity, f.tuning.ceiling_metres + 30) : -1;
         FlightVector move{};
@@ -495,7 +513,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             if (controlled) { move = update.move; stop = update.stop; }
         } else {
             f.phase = flight_phase(flying, grounded, action, taking_off, static_cast<float>(sim_ns - f.start_ns) / kSecond);
-            if (controlled && current_ground_command(f.command_step, step)) move = f.move;
+            if (has_command) move = f.move;
         }
         if (f.phase == FlightPhase::TimedOut || f.phase == FlightPhase::LostAuthority || f.phase == FlightPhase::Grounded) {
             f.velocity = {};
@@ -503,12 +521,11 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             continue;
         }
         const bool steer = flying && (f.phase == FlightPhase::Airborne || f.phase == FlightPhase::Landing);
-        const bool start = taking_off && !flying && grounded && !f.start_sent;
-        f.start_sent |= start;
+        const bool start = taking_off && !flying && grounded && !action && !f.start_sent;
         f.reached_air |= steer;
         f.velocity = {};
         if (steer) {
-            if (f.momentum.deceleration_mps2 > 0 && f.phase == FlightPhase::Airborne) {
+            if (f.mode == KILN_FLIGHT_MOMENTUM && f.phase == FlightPhase::Airborne) {
                 // The neutral-store witness also uses the incoming measured velocity for a momentum handoff.
                 f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, f.clearance);
             } else if (controlled) {
@@ -516,13 +533,15 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             }
         }
         if (!steer || f.clearance < 0) move = {};
-        frames.push_back(Frame{f.owner, f.authority, move, steer ? f.look : FlightVector{}, f.velocity, start, stop, steer});
+        frames.push_back(Frame{f.owner, f.authority, move, has_command ? f.look : FlightVector{}, f.velocity,
+            start, stop, steer, controlled});
     }
     frame_ready.store(!frames.empty(), std::memory_order_release);
 }
 
 KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightProfile* p, KilnFlightState* out) {
     if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t mode = p ? p->mode : static_cast<uint32_t>(KILN_FLIGHT_HOVER);
     FlightTuning tuning{};
     MomentumTuning momentum{};
     if (p) {
@@ -543,6 +562,11 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     auto it = flights.find(a->body.entity);
     const bool same_transition = it != flights.end() && it->second.owner == owner && match(it->second.authority, *a);
     if (same_transition) {
+        if (it->second.mode != mode) {
+            fill(it->second, out);
+            out->result = KILN_FLIGHT_NOT_READY;
+            return KILN_OK;
+        }
         if (it->second.phase != FlightPhase::Grounded) {
             fill(it->second, out);
             return KILN_OK;
@@ -561,8 +585,9 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     bool action = false;
     if (!read_actor(a->body.entity, &flags, &action) || !(flags & (kFlying | kGrounded))) return KILN_OK;
     Flight f{owner, *a, tuning, now_ns};
+    f.mode = mode;
     f.momentum = momentum;
-    if (flags & kFlying) {
+    if ((flags & kFlying) && !action) {
         f.reached_air = true;
         f.phase = FlightPhase::Airborne;
     }
@@ -586,7 +611,7 @@ KilnResult flight_submit(KilnOwner owner, const KilnFlightCommand* q, uint32_t* 
     if (i == flights.end() || i->second.owner != owner || !match(i->second.authority, q->authority)) return KILN_OK;
     auto& f = i->second;
     if (f.phase == FlightPhase::TimedOut || f.phase == FlightPhase::Grounded || f.phase == FlightPhase::LostAuthority) return KILN_OK;
-    if (f.landing.active || (f.phase == FlightPhase::Airborne && !recent_flight_store(step, f.store_step))) {
+    if (f.phase != FlightPhase::Airborne || !f.stores.ready(step)) {
         *result = KILN_FLIGHT_NOT_READY;
         return KILN_OK;
     }
@@ -628,7 +653,7 @@ KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority* a, const Kiln
     if (i == flights.end() || i->second.owner != owner || !match(i->second.authority, *a)) return KILN_OK;
     auto& f = i->second;
     out->result = KILN_FLIGHT_NOT_READY;
-    if (f.phase != FlightPhase::Airborne || !recent_flight_store(step, f.store_step)) return KILN_OK;
+    if (f.phase != FlightPhase::Airborne || !f.stores.ready(step)) return KILN_OK;
     KilnVec3 p{};
     LandingEnvelope shape{};
     if (!landing_envelope(a->body.entity, &shape) || world->position(a->body.entity, &p) != KILN_OK) return KILN_OK;

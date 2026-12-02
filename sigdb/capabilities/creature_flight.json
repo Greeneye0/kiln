@@ -28,7 +28,11 @@
       "writes": [
         {
           "what": "native takeoff event, leased creature input, and both world velocity stores",
-          "layouts": ["keen::ecs::StartFlyingEvent.targetId", "keen::ecs::ActorInput.desiredWorldMoveInput", "keen::ecs::Velocity.velocity"],
+          "layouts": [
+            "keen::ecs::StartFlyingEvent.targetId", "keen::ecs::Velocity.velocity",
+            "keen::ecs::ActorInput.desiredLocalMoveInput", "keen::ecs::ActorInput.desiredWorldMoveInput",
+            "keen::ecs::ActorInput.desiredWorldLookDirection", "keen::ecs::ActorInput.locomotionSpeed"
+          ],
           "at": "native/services/creature_control/flight.cpp:1"
         }
       ],

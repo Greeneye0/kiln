@@ -32,6 +32,8 @@ public sealed partial class CurrentBuildRidingTestMod
             var grant = CreatureControl.Inspect(lease)!;
             var start = CreatureControl.StartFlight(grant, profile);
             Require(start.Result == FlightResult.Accepted, $"start refused: {start}");
+            Require(CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitZ) == FlightResult.NotReady,
+                "a new transition could steer before observing its own neutral velocity store");
             await Until(() => CreatureControl.InspectFlight(grant).Phase == FlightPhase.Airborne, 300, "native takeoff did not finish");
             await Until(() => CreatureControl.InspectFlight(grant) is { Result: FlightResult.Accepted, ClearanceMetres: not null }, 60, "loaded surface or checked velocity store unavailable");
 
@@ -98,7 +100,9 @@ public sealed partial class CurrentBuildRidingTestMod
                 Require(groundRequest.Ok, $"ground fixture broker refused: {groundRequest.Reason}");
                 groundLease = groundRequest.Lease;
                 Require((await CreatureControl.WaitActive(groundLease, 5)).Ok, "ground lease never activated");
-                Require(CreatureControl.StartFlight(CreatureControl.Inspect(groundLease)!, profile).Result == FlightResult.UnsupportedBody,
+                var groundGrant = CreatureControl.Inspect(groundLease)!;
+                Require(CreatureControl.StartFlight(groundGrant, profile).Result == FlightResult.UnsupportedBody &&
+                        CreatureControl.StartMomentumFlight(groundGrant, profile, new FlightMomentum(2, 90)).Result == FlightResult.UnsupportedBody,
                     "ground body gained a flight controller");
             }
             finally
@@ -214,10 +218,11 @@ public sealed partial class CurrentBuildRidingTestMod
                 await Steps(Vector3.UnitX, 42);
                 var speed = CreatureControl.InspectFlight(grant).CommandedVelocity.X;
                 Require(speed is >= 5.8f and <= 6.01f, $"unexpected steady speed {speed:F2} m/s");
-                // Repeating Start with the other mode keeps this transition's original mode.
+                // An opposite-mode Start must report refusal while the original controller remains responsive.
                 var retained = momentum ? CreatureControl.StartFlight(grant, profile)
                     : CreatureControl.StartMomentumFlight(grant, profile, new FlightMomentum(2, 90));
-                Require(retained.Result == FlightResult.Accepted, $"active flight could not be inspected through start: {retained}");
+                Require(retained is { Phase: FlightPhase.Airborne, Result: FlightResult.NotReady },
+                    $"active transition did not refuse another flight mode: {retained}");
                 var before = Transform(flyer).Position;
                 await Steps(Vector3.Zero, 20);
                 var coast = Transform(flyer).Position.X - before.X;
