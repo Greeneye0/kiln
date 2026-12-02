@@ -33,7 +33,8 @@ internal sealed record NpcFlightRoles(CreatureFlightStates States, Guid Takeoff,
         {
             var path = $"animation.flightRoles.{role}";
             if (string.IsNullOrWhiteSpace(state)) throw new BlockError(ctx.Block, path, "required state name");
-            if (!graph.States.TryGetValue(state, out var identity) || identity.Hash == 0 || identity.Guid == null)
+            if (!graph.States.TryGetValue(state, out var identity) || identity.Hash == 0 ||
+                identity.Guid == null || identity.Guid == Guid.Empty)
                 throw new BlockError(ctx.Block, path, $"{state} is not a GUID-backed state in cooked graph {graph.Name}");
             if (!used.Add(identity.Hash)) throw new BlockError(ctx.Block, path, $"{state} already serves another flight role");
             if (role == "grounded" && identity.Engine != "Idle")

@@ -266,6 +266,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `flightRoles` | object |  | Exact cooked state names for native flight animation roles. |
 | `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
 | `idle` | [animClip](#animclip) |  |  |

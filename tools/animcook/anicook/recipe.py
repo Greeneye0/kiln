@@ -437,7 +437,7 @@ class Run:
         for role, loop in B.FLIGHT_ROLES.items():
             state = mapping[role]
             identity = states[state]
-            if not identity["guid"]:
+            if not identity["guid"] or identity["guid"] == "00000000-0000-0000-0000-000000000000":
                 raise RecipeError(f"{where}, flightRoles.{role}: state {state!r} has no GUID for the native sequence")
             entry = {"state": state, "id": identity["id"], "guid": identity["guid"]}
             if role != "grounded":
@@ -447,7 +447,10 @@ class Run:
                 if not 0 < speed < float("inf") or clip["duration"] <= 0:
                     raise RecipeError(f"{where}, flightRoles.{role}: requires a positive clip duration and speed")
                 seq = G.derive(self.mod, "flight-sequence", f"{name}.{role}")
-                duration = {"value": round(clip["duration"] / speed * 1e9)}
+                nanos = clip["duration"] / speed * 1e9
+                if not 1 <= nanos < 2**63:
+                    raise RecipeError(f"{where}, flightRoles.{role}: clip duration is outside native time range")
+                duration = {"value": round(nanos)}
                 event_type = "keen::actor::SetAnimationEvent"
                 if not self.t.get(ACTOR_SEQUENCE) or not self.t.get(event_type):
                     raise RecipeError(f"{where}, flightRoles.{role}: game actor sequence reflection is required")

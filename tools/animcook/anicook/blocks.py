@@ -174,7 +174,7 @@ def check_flight_roles(roles, states, clips, where):
     at = f"{where}, flightRoles"
     if not isinstance(roles, dict):
         raise BlocksError(f"{at}: expected an object of state names")
-    for extra in roles.keys() - FLIGHT_ROLES.keys():
+    for extra in sorted(roles.keys() - FLIGHT_ROLES.keys()):
         raise BlocksError(f"{at}.{extra}: unknown flight role")
     used = set()
     for role, loop in FLIGHT_ROLES.items():
