@@ -100,11 +100,7 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
-bool KILN_CALL valid(KilnHandle token) {
-    if (!edge()) return false;
-    auto game = frame();
-    return game.present() && recovery.valid(token, game);
-}
+bool KILN_CALL valid(KilnHandle token) { return recovery.worker_valid(token); }
 
 bool KILN_CALL update(KilnHandle token, const KilnAttachmentRequest* req) {
     if (!edge() || !req || req->size < sizeof *req || !recovery.owns(token, of(req->child))) return false;
@@ -139,6 +135,11 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
         KW_E("rider recovery: terminal contract failed; retaining current protection and holding new mortal carry");
 }
 
+void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
+    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING)
+        recovery.world_stopped();
+}
+
 constexpr KilnAttachmentSafetyApi safety{
     {sizeof(KilnAttachmentSafetyApi), KILN_ATTACHMENT_SAFETY_VERSION}, &begin, &valid, &update, &prepare_end, &complete_end,
 };
@@ -146,10 +147,15 @@ constexpr KilnAttachmentSafetyApi safety{
 } // namespace
 
 void rider_recovery_ready() {
-    KilnHandle tick = 0;
-    if (g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &tick) != KILN_OK) return;
+    KilnHandle tick = 0, world = 0;
+    if (!g_api->subscribe_world || g_api->subscribe_world(g_owner, &world_event, nullptr, &world) != KILN_OK) return;
+    if (g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &tick) != KILN_OK) {
+        g_api->unsubscribe(world);
+        return;
+    }
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENT_SAFETY_SERVICE), &safety) != KILN_OK) {
         g_api->unsubscribe(tick);
+        g_api->unsubscribe(world);
         return;
     }
     if (!frame().present()) KW_I("rider recovery: mortal carry is held until fall protection and same-realm terminal placement are qualified");

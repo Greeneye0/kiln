@@ -15,7 +15,8 @@ struct RiderRecoveryDestinationsApi {
     // Qualifies the exact player and seat, two same-realm destinations and a safe terminal outcome.
     bool(KILN_CALL* seat)(const KilnAttachmentRequest* request);
     kw::recover::Live(KILN_CALL* live)(const KilnAttachmentKey* rider);
-    // Proof for this rider's current realm, including the engine-supported destination and terminal.
+    // Cheap current readiness for this rider's realm, including the engine-supported destination and terminal.
+    // Repeated every Pre while mounted. The geometry checks belong to can_place() and place().
     bool(KILN_CALL* qualified)(const KilnAttachmentKey* rider);
     // Look ahead for a voluntary exit. The rider is still attached at this point.
     bool(KILN_CALL* can_place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock);

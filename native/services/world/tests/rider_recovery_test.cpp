@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <thread>
 
 using namespace kw::recover;
 
@@ -54,6 +55,7 @@ int main() {
         Game game;
         const auto token = service.begin(rider, 1, game);
         assert(token && service.valid(token, game));
+        std::thread([&] { assert(service.worker_valid(token)); }).join();
         assert(service.begin(rider, 2, game) == 0);
         game.primary = game.alternate = false;
         assert(!service.prepare(token, false, 100, game));
@@ -61,6 +63,7 @@ int main() {
         game.primary = true;
         assert(service.prepare(token, false, 101, game));
         assert(!service.valid(token, game));
+        std::thread([&] { assert(!service.worker_valid(token)); }).join();
         service.tick(102, game);
         assert(game.moves == 0); // do not displace an attached rider
         game.primary = false;
@@ -74,6 +77,29 @@ int main() {
         service.detached(token);
         service.tick(105, game);
         assert(game.moves == 1 && game.releases == 1);
+    }
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        game.protection_ok = false;
+        service.tick(100, game);
+        std::thread([&] { assert(!service.worker_valid(token)); }).join();
+        game.protection_ok = true;
+        service.tick(101, game);
+        assert(!service.worker_valid(token));
+        service.world_stopped();
+        assert(service.empty());
+        assert(!service.worker_valid(token));
+        auto next = rider;
+        ++next.world;
+        const auto newer = service.begin(next, 2, game);
+        assert(newer && newer != token && service.worker_valid(newer));
+        service.detached(token);
+        assert(service.worker_valid(newer));
+        game.state = Live::Unknown;
+        service.tick(102, game);
+        std::thread([&] { assert(!service.worker_valid(newer)); }).join();
     }
     {
         Recovery service;

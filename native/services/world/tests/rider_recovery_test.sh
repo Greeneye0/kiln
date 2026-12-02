@@ -4,6 +4,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-/tmp/kiln-rider-recovery-test}
 mkdir -p "$out"
-${CXX:-g++} -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined \
+${CXX:-g++} -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/rider_recovery_test.cpp" -o "$out/rider-recovery-test"
 "$out/rider-recovery-test"

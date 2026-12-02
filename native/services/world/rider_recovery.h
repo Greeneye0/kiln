@@ -4,6 +4,7 @@
 #include "kiln_api.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace kw::recover {
@@ -41,6 +42,8 @@ class Recovery {
     };
 
     std::array<Slot, 16> slots_{};
+    static_assert(std::atomic<KilnHandle>::is_always_lock_free);
+    std::array<std::atomic<KilnHandle>, 16> writable_{};
     KilnHandle next_ = 0;
     bool faulted_ = false;
 
@@ -49,9 +52,14 @@ class Recovery {
         return nullptr;
     }
 
+    std::atomic<KilnHandle>& writable(Slot& slot) { return writable_[&slot - slots_.data()]; }
+
+    void revoke(Slot& slot) { writable(slot).store(0, std::memory_order_release); }
+
     template <typename Game>
-    static void finish(Slot& slot, Game& game) {
+    void finish(Slot& slot, Game& game) {
         const auto protection = slot.protection;
+        revoke(slot);
         slot = {};
         game.release(protection);
     }
@@ -63,6 +71,20 @@ public:
     }
 
     bool faulted() const { return faulted_; }
+
+    // Work inside the stock scheduling edge must not call the placement or protection services.
+    // Full entity-generation and session checks still run in the native attachment write path.
+    bool worker_valid(KilnHandle token) const {
+        if (token) for (const auto& slot : writable_) if (slot.load(std::memory_order_acquire) == token) return true;
+        return false;
+    }
+
+    // World STOPPING runs after world jobs drain. L06 clears protection for the whole world independently.
+    // Keep the serial so an old completion cannot address the next world's rider.
+    void world_stopped() {
+        for (auto& slot : writable_) slot.store(0, std::memory_order_release);
+        slots_ = {};
+    }
 
     template <typename Game>
     KilnHandle begin(const Key& rider, KilnHandle relation, Game& game) {
@@ -78,14 +100,18 @@ public:
         const auto protection = game.acquire(rider);
         if (!protection) return 0;
         *free = Slot{rider, ++next_, relation, protection};
+        writable(*free).store(free->token, std::memory_order_release);
         return free->token;
     }
 
     template <typename Game>
     bool valid(KilnHandle token, Game& game) {
-        const auto* slot = find(token);
-        return slot && slot->phase == Phase::Riding && game.live(slot->rider) == Live::Same &&
-            game.qualified(slot->rider) && game.protected_now(slot->protection);
+        auto* slot = find(token);
+        if (!slot || !worker_valid(token)) return false;
+        if (game.live(slot->rider) == Live::Same && game.qualified(slot->rider) && game.protected_now(slot->protection))
+            return true;
+        revoke(*slot);
+        return false;
     }
 
     bool owns(KilnHandle token, const Key& rider) {
@@ -102,6 +128,7 @@ public:
             (!game.can_place(slot->rider, Destination::Nearby, clock) &&
              !game.can_place(slot->rider, Destination::EngineDestination, clock))))
             return false;
+        revoke(*slot);
         slot->phase = Phase::Detaching;
         slot->since = clock;
         return true;
@@ -124,7 +151,10 @@ public:
                 finish(slot, game);
                 continue;
             }
-            if (slot.phase == Phase::Riding) continue;
+            if (slot.phase == Phase::Riding) {
+                if (live != Live::Same || !game.qualified(slot.rider) || !game.protected_now(slot.protection)) revoke(slot);
+                continue;
+            }
             if (live != Live::Same) {
                 if (clock - slot.since >= DeadlineClocks) faulted_ = true;
                 continue;
