@@ -746,9 +746,13 @@ static void test_placement_origins() {
     const KilnEntity ignored = 1;
     CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && out.written == 0);
     CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "EntityLifetimeUnverified");
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
           std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded");
     ++service_step;
-    CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && out.ok && out.total == 0);
+    CHECK(t_placement_origins_by(0, &r, &ignored, 1, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "EntityLifetimeUnverified");
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1);
     ++service_step;
     position_result = KILN_ERR_NOT_FOUND;
     CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && !out.ok &&
@@ -774,6 +778,9 @@ static void test_placement_volume_budget() {
     out.size = sizeof out;
     auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
     gate_answer = KILN_ERR_UNAVAILABLE;
+    const KilnEntity excluded = 1;
+    CHECK(t_placement_volume_by(7, 0, &box, &excluded, 1, 2, &out) == KILN_OK && !out.ok &&
+          reason() == "EntityLifetimeUnverified");
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "FrameBudget");
     gate_answer = KILN_OK;
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");

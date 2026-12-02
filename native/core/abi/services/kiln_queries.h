@@ -448,7 +448,8 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* playable_bounds)(KilnQueryPlayableBounds* out);
     KilnResult(KILN_CALL* shroud_sample)(KilnOwner owner, const KilnQueryShroudRequest* request, KilnQueryShroudResult* out);
     /* Since dev.33. A bounded overworld placement origin check, between world steps. request->shape is BOX and
-     * request->exclude is 0. Up to 9 IDs in excluded (caller has already checked their generations).
+     * request->exclude is 0. Up to 9 IDs in excluded. Nonempty exclusions are refused with EntityLifetimeUnverified
+     * unless the build has a qualified entity lifetime stamp (queries.placement_exclusions).
      * A successful result has total 0 or 1 (whether a nonexcluded origin is in the box) and written 0.
      * No partial success on an unreadable origin, a scan limit or a per-step budget refusal. */
     KilnResult(KILN_CALL* placement_origins_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
@@ -456,7 +457,7 @@ typedef struct KilnQueriesApi {
     /* Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live collider
      * volume. An incomplete query never reports empty. ok+total=1 proves a blocking contact; ok+total=0 proves
      * the requested checks completed on the same tick. written reports the subset of checks that passed, even on
-     * partial results. The caller pins all excluded generations. */
+     * partial results. Exclusions have the same lifetime qualification as placement_origins_by. */
     KilnResult(KILN_CALL* placement_volume_by)(KilnOwner owner, uint32_t realm, const KilnQueryEntityRequest* box,
                                                const KilnEntity* excluded, uint32_t count, uint32_t checks,
                                                KilnQueryEntityResult* result);

@@ -162,6 +162,8 @@ public static unsafe partial class Queries
         if (inProgram is null) return Refused("ProgramGuardUnavailable");
         if (previous is not null && (session != previous.Session || binding != previous.Binding))
             return Refused("WorldChanged");
+        if ((!request.Body.IsNone || !request.Exclusions.IsEmpty) && !Capabilities.Is(QueriesCaps.PlacementExclusions))
+            return Refused("EntityLifetimeUnverified");
 
         Span<ConcurrentEntity> copiedExclusions = stackalloc ConcurrentEntity[MaxBodyPlacementExclusions];
         var exclusions = copiedExclusions[..request.Exclusions.Length];

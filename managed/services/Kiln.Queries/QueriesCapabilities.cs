@@ -17,6 +17,7 @@ internal static unsafe class QueriesCaps
     public const string LineOfSight = "queries.line_of_sight";
     /// <summary><see cref="Queries.EntitiesInSphere"/> and <see cref="Queries.EntitiesInBox"/>: entity origins from kiln.world.</summary>
     public const string OverlapOrigins = "queries.overlap_origins";
+    internal const string PlacementExclusions = "queries.placement_exclusions";
 
     /// <summary>sigdb: the game's path queries (<see cref="Queries.RequestPath"/>, <see cref="Queries.FindPath"/>).</summary>
     public const string Path = "queries.path";

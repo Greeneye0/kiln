@@ -216,7 +216,9 @@ feet, X and Z half extents, height, and voxel realm. Use the upright axis-aligne
 destination, including its current scale. The query leaves the proposed position as supplied. For a live body or other
 entity to exclude, use the calling mod's current `ConcurrentEntity` from `WorldConcurrent.Open`. The body counts as
 one automatic exclusion, with up to eight more explicit exclusions. A stale, unreadable or foreign reference stops the
-check.
+check. Exclusions require the build's verified lifetime identity, reported by `queries.placement_exclusions`. When this
+capability is unavailable, a body or any explicit exclusion returns `EntityLifetimeUnverified` before spending the
+query budget. Requests without exclusions continue to check origins normally.
 
 | Status | Meaning |
 |---|---|

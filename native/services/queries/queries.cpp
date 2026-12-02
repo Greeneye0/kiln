@@ -371,6 +371,10 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
     return KILN_OK;
 }
 
+// The loaded entity layouts have no verified lifetime stamp for exclusions. Both placement entry points enforce
+// the same policy reported to managed callers, before either query spends its budget.
+constexpr char kPlacementExclusions[] = "queries.placement_exclusions";
+constexpr char kEntityLifetimeUnverified[] = "EntityLifetimeUnverified";
 constexpr uint32_t kPlacementOrigins = 4096;
 // The engine keeps a sparse world map even in an empty save. find_bounded visits its occupancy bitmap
 // (one word per 64 slots), then reads at most kPlacementOrigins transforms.
@@ -389,6 +393,7 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     const kq::Shape box{true, {req->center.x, req->center.y, req->center.z},
                         {req->half_extents.x, req->half_extents.y, req->half_extents.z}};
     if (!kq::valid_shape(box)) return KILN_ERR_INVALID_ARGUMENT;
+    if (count) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     if (!g_world || g_world->header.size < sizeof(KilnWorldBoundedFindApi) || !g_transform_hash ||
         !g_world->position || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find")))
         return KILN_ERR_UNAVAILABLE;
@@ -448,6 +453,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!kq::valid_shape(shape) || shape.half[0] <= 0 || shape.half[1] <= 0 || shape.half[2] <= 0)
         return KILN_ERR_INVALID_ARGUMENT;
     if (realm) return KQ_REFUSE(out, "VolumeRealmUnavailable");
+    if (count) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     const auto clock = now();
     if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
     static Clock last{};
@@ -541,6 +547,9 @@ void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(KQ_STR(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(KQ_STR(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KQ_STR(kPlacementExclusions), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
+                       KQ_STR(kEntityLifetimeUnverified));
     // sigdb can resolve every symbol while the mandatory live byte/layout check fails. The table still serves origins,
     // but every capability reader must see that its ray is unusable, including callers that never try a ray themselves.
     if (!g_ray_on.load(std::memory_order_acquire) && !g_ray_start_failure.empty() && g_api->feature(KQ_STR(kRayFeature)))

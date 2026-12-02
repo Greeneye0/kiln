@@ -116,10 +116,32 @@ public sealed class BodyPlacementTests
         Assert.Equal(BodyPlacementStatus.Candidate, kiln.Run(() => Queries.CheckBodyPlacement(Spot)).Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unqualified_lifetime_blocks_exclusions_without_spending_the_ordinary_query_budget(bool asBody)
+    {
+        using var kiln = Started();
+        var mod = kiln.Load<PlacementMod>(new ModManifest("held-placement-test"));
+        var body = kiln.Entities.Create(Spot.Origin);
+        var opened = kiln.As(mod, () => WorldConcurrent.Open(body));
+        Assert.True(opened.IsOk);
+        var request = asBody ? Spot with { Body = opened.Value } : Spot with { Exclusions = new[] { opened.Value } };
+        var held = kiln.As(mod, () => Queries.CheckBodyPlacement(request));
+        Assert.Equal(BodyPlacementStatus.Unresolved, held.Status);
+        Assert.Equal("EntityLifetimeUnverified", held.Reason);
+        Assert.Equal(BodyPlacementCoverage.None, held.Coverage);
+        Assert.Empty(kiln.Queries.Rays);
+        var ordinary = kiln.As(mod, () => Queries.CheckBodyPlacement(Spot));
+        Assert.Equal(BodyPlacementStatus.Blocked, ordinary.Status);
+        Assert.Equal("EntityOriginInBody", ordinary.Reason);
+    }
+
     [Fact]
     public void Body_and_exclusions_are_current_generations()
     {
         using var kiln = new KilnHarness();
+        kiln.Capabilities.Override("queries.placement_exclusions", true); // test-only authoritative generations
         var mod = kiln.Load<PlacementMod>(new ModManifest("body-placement-test"));
         kiln.Queries.Voxels = Floor;
         kiln.Step(2);
@@ -157,6 +179,7 @@ public sealed class BodyPlacementTests
     public void A_body_that_disappears_during_sampling_cannot_still_be_excluded()
     {
         using var kiln = new KilnHarness();
+        kiln.Capabilities.Override("queries.placement_exclusions", true); // test-only authoritative generations
         var mod = kiln.Load<PlacementMod>(new ModManifest("body-placement-test"));
         kiln.Step(2);
         var body = kiln.Entities.Create(Spot.Origin);
