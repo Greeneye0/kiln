@@ -22,6 +22,7 @@ internal interface IRideBinding
     bool SameRider(IRideBinding other);
     RideReason Validate(bool checkRange);
     IDisposable? Lease();
+    ControlLeaseId ControlLease { get; }
     RideAuthority Authority { get; }
     IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
@@ -80,6 +81,17 @@ internal sealed class RideSeatCoordinator
         if (_rides.TryGetValue(id, out var entry) && entry.Binding.Candidate.Owner == owner) return entry.Snapshot;
         if (_ended.TryGetValue(id, out var ended) && ended.Owner == owner) return ended.Snapshot;
         return Refused(RideReason.Stale);
+    }
+
+    internal ControlLeaseId? ActiveGaitLease(RideSessionId id, ulong owner, ulong world)
+    {
+        if (world == 0 || id.World != world || owner == 0 ||
+            !_rides.TryGetValue(id, out var entry) || entry.Binding.Candidate.Owner != owner ||
+            entry.Status != RideStatus.Active || entry.Lease is null || !entry.Binding.OwnerAlive ||
+            entry.Hold is not { IsInstalled: true } || entry.Attachment?.Current.Status != AttachmentStatus.Active)
+            return null;
+        var lease = entry.Binding.ControlLease;
+        return lease.Value != 0 ? lease : null;
     }
 
     internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false)

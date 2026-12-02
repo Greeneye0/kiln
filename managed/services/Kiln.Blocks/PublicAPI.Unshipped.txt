@@ -88,3 +88,4 @@ Kiln.CreatureGaitDriver.RequestedState.get -> uint?
 Kiln.CreatureGaitDriver.Reset() -> void
 Kiln.CreatureGaitDriver.Stop() -> void
 Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId lease, int priority = 0) -> Kiln.CreatureGaitDriver?
+Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId ride, int priority = 0) -> Kiln.CreatureGaitDriver?

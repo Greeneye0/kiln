@@ -65,6 +65,16 @@ public static class RideSeats
     /// <summary>Requests a voluntary exit. If protection cannot prepare a destination, the rider may stay attached.</summary>
     public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller().Owner);
 
+    // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
+    internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
+    {
+        var owner = Caller();
+        if (Seats.ActiveGaitLease(id, owner.Owner, TaskBackend.Current?.ServerSession ?? 0) is not { } lease)
+            throw new InvalidOperationException("Starting gaits requires the calling mod's active ride in this server world.");
+        return (lease, () => owner.Alive && !owner.Unloading &&
+            Seats.ActiveGaitLease(id, owner.Owner, TaskBackend.Current?.ServerSession ?? 0) == lease);
+    }
+
     private static ModContext Caller()
     {
         Services.RequireTickThread("RideSeats");
@@ -153,6 +163,7 @@ public static class RideSeats
         public RideCandidate Candidate { get; } = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner,
             owner.Info.Id);
         public bool OwnerAlive => owner.Alive;
+        public ControlLeaseId ControlLease => _lease;
         public bool SameRider(IRideBinding other) => other is LiveRide ride && ride.Input == Input && ride.Seat == Seat;
         private PlayerInputSession Input => input;
         private RideSeat Seat => seat;

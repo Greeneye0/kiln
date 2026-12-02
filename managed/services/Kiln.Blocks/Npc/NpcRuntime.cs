@@ -274,6 +274,23 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
         return Info.Gaits is { } gaits ? CreatureGaitDriver.Start(gaits, Info.TemplateGuid, lease, priority) : null;
     }
 
+    /// <summary>Starts selecting authored gaits for the calling mod's active ride on this creature template.
+    /// Returns null when the animation declares no speed gaits. The driver stops when the seat ends.</summary>
+    /// <param name="ride">The active ride ID returned by <see cref="RideSeats.Board"/>.</param>
+    /// <param name="priority">Animation layer priority. Higher priority requests take precedence.</param>
+    /// <exception cref="ArgumentException"><paramref name="ride"/> does not identify a session.</exception>
+    /// <exception cref="InvalidOperationException">The caller lacks a current active ride and ground lease
+    /// on a body of this template in the authoritative server world.</exception>
+    [TickThreadOnly]
+    public CreatureGaitDriver? StartGaits(RideSessionId ride, int priority = 0)
+    {
+        if (ride.Sequence == 0) throw new ArgumentException("A ride session is required.", nameof(ride));
+        Game.AssertTickThread();
+        if (Info.Gaits is not { } gaits) return null;
+        var source = RideSeats.GaitSource(ride);
+        return CreatureGaitDriver.Start(gaits, Info.TemplateGuid, source.Lease, priority, source.IsActive);
+    }
+
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
     {

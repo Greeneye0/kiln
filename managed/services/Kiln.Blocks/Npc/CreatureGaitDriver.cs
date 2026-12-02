@@ -10,22 +10,26 @@ public sealed class CreatureGaitDriver
     private readonly ControlLeaseId _control;
     private readonly int _priority;
     private readonly ModContext _owner;
+    private readonly Func<bool>? _seatActive;
     private readonly GroundSpeedSample _motion = new();
     private readonly SpeedGaitSelection _selection;
     private AnimationLease? _animation;
 
-    private CreatureGaitDriver(GaitProfile gaits, Guid template, ControlLeaseSnapshot control, int priority, ModContext owner)
+    private CreatureGaitDriver(GaitProfile gaits, Guid template, ControlLeaseSnapshot control, int priority, ModContext owner,
+        Func<bool>? seatActive)
     {
         _template = template;
         _body = control.Body;
         _control = control.Lease;
         _priority = priority;
         _owner = owner;
+        _seatActive = seatActive;
         _selection = new SpeedGaitSelection(gaits);
         _owner.Tick.Pre += Update;
     }
 
-    internal static CreatureGaitDriver Start(GaitProfile gaits, Guid template, ControlLeaseId lease, int priority)
+    internal static CreatureGaitDriver Start(GaitProfile gaits, Guid template, ControlLeaseId lease, int priority,
+        Func<bool>? seatActive = null)
     {
         if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 } ||
             ModContext.CurrentMod is not { } owner || !Capabilities.Is(CreatureControl.Caps.Ground) ||
@@ -33,7 +37,7 @@ public sealed class CreatureGaitDriver
             throw new InvalidOperationException("Starting gaits requires the calling mod's active ground control lease.");
         if (template == Guid.Empty || !Spawn.Available || Spawn.Inspect(control.Body.Entity)?.Template != template)
             throw new InvalidOperationException("The control lease must be on a body of this creature's authored template.");
-        return new CreatureGaitDriver(gaits, template, control, priority, owner);
+        return new CreatureGaitDriver(gaits, template, control, priority, owner, seatActive);
     }
 
     /// <summary>The measured horizontal speed in metres per second over up to the last 200 ms of game time.</summary>
@@ -45,6 +49,12 @@ public sealed class CreatureGaitDriver
 
     private void Update(in TickInfo tick)
     {
+        if (_seatActive?.Invoke() == false)
+        {
+            _owner.Tick.Pre -= Update;
+            Invalidate("The ride seat ended or lost confirmation.");
+            return;
+        }
         if (!Capabilities.Is(CreatureControl.Caps.Ground) || CreatureControl.Inspect(_control) is not { } control ||
             control.IsTerminal || control.Body != _body)
         {
@@ -88,7 +98,8 @@ public sealed class CreatureGaitDriver
         {
             // Both paths use the measured gait. The engine may still call its stock idle branch while the body coasts.
             var result = ActorAnimations.OverrideLocomotionStates(entity, state, _priority, () =>
-                Capabilities.Is(CreatureControl.Caps.Ground) && CreatureControl.CanDriveGround(_owner.Owner, control));
+                _seatActive?.Invoke() != false && Capabilities.Is(CreatureControl.Caps.Ground) &&
+                CreatureControl.CanDriveGround(_owner.Owner, control));
             if (!result.Ok)
             {
                 Reason = result.Reason;

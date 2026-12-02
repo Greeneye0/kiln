@@ -85,6 +85,7 @@ public sealed class RideSeatTests
         public bool CanHold { get; set; } = true;
         public bool ActionsInstalled { get; set; } = true;
         public bool OwnerAlive { get; set; } = true;
+        public ControlLeaseId ControlLease { get; set; } = new(41);
         public RideReason AttachmentFailure { get; set; }
         public FixtureAttachment? Attachment { get; set; }
         public RideReason DriveFailure { get; set; }
@@ -115,6 +116,59 @@ public sealed class RideSeatTests
         var replacement = new RideSeatCoordinator().Board(new Binding()).Id;
         Assert.NotEqual(original, replacement);
         Assert.True(original.Sequence >= (1UL << 32));
+    }
+
+    [Fact]
+    public void GaitLeaseRequiresTheOwnedActiveRideAndItsCurrentWorld()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var id = seats.Board(binding).Id;
+        Assert.Null(seats.ActiveGaitLease(id, 5, 2));
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+
+        Assert.Equal(binding.ControlLease, seats.ActiveGaitLease(id, 5, 2));
+        Assert.Null(seats.ActiveGaitLease(id, 6, 2));
+        Assert.Null(seats.ActiveGaitLease(id, 5, 3));
+        Assert.Null(seats.ActiveGaitLease(id with { BodyGeneration = id.BodyGeneration + 1 }, 5, 2));
+        binding.ActionsInstalled = false;
+        Assert.Null(seats.ActiveGaitLease(id, 5, 2));
+        binding.ActionsInstalled = true;
+        binding.Attachment.Status = AttachmentStatus.Ending;
+        Assert.Null(seats.ActiveGaitLease(id, 5, 2));
+        binding.Attachment.Status = AttachmentStatus.Active;
+        binding.OwnerAlive = false;
+        Assert.Null(seats.ActiveGaitLease(id, 5, 2));
+    }
+
+    [Fact]
+    public void GaitLeaseCannotOpenAnExitingOrReplacedSeat()
+    {
+        var seats = new RideSeatCoordinator();
+        var original = new Binding();
+        var oldId = seats.Board(original).Id;
+        Step(seats);
+        original.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.Equal(original.ControlLease, seats.ActiveGaitLease(oldId, 5, 2));
+
+        Assert.Equal(RideStatus.Exiting, seats.End(oldId, 5).Status);
+        Assert.Null(seats.ActiveGaitLease(oldId, 5, 2));
+        original.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(oldId, 5).Status);
+        Assert.Null(seats.ActiveGaitLease(oldId, 5, 2));
+
+        var replacement = new Binding { ControlLease = new(42) };
+        var newId = seats.Board(replacement).Id;
+        Step(seats);
+        replacement.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.NotEqual(oldId.Sequence, newId.Sequence);
+        Assert.Null(seats.ActiveGaitLease(oldId, 5, 2));
+        Assert.Equal(replacement.ControlLease, seats.ActiveGaitLease(newId, 5, 2));
     }
 
     [Theory]
