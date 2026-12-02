@@ -11,6 +11,8 @@
     <Description>Hold a stock Vukah (/hold), spawn a creature whose brain walks to you (/pacer), or drive an unseated sabertooth (/stroll).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <KilnServices>Blocks;Chat;Creatures;CreatureControl;Spawn;World</KilnServices>
+    <!-- The source SDK may copy host and test dependencies transitively. This mod uses the runtime's copies. -->
+    <KilnPackExclude>assets/cooked/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
   </PropertyGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

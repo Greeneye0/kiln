@@ -10,6 +10,8 @@
     <Description>A creature made of its own files, a Vukah that rallies, a stone sentinel driven by C#, and Tobin, who trades a little.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <KilnServices>Blocks;Chat;Combat;Creatures;Items;Quests;Spawn;World</KilnServices>
+    <!-- The source SDK may copy host and test dependencies transitively. This mod uses the runtime's copies. -->
+    <KilnPackExclude>assets/cooked/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
   </PropertyGroup>
   <ItemGroup>
     <None Include="models/**" CopyToOutputDirectory="PreserveNewest" />
