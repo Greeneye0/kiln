@@ -665,6 +665,7 @@ internal static partial class KilnApis
         "M:Kiln.LabBots.Join(System.String,Kiln.LabBotGroup,System.Int32)", // LabBots.Join(string, LabBotGroup, int): Services.RequireTickThread
         "M:Kiln.LabBots.Leave(System.Int32,System.Boolean)", // LabBots.Leave(int, bool): Services.RequireTickThread
         "M:Kiln.LabBots.SetCamera(System.Int32,Kiln.WorldPosition,System.Numerics.Quaternion,System.Single)", // LabBots.SetCamera(int, WorldPosition, Quaternion, float): via LabBots.Input(int, ref LabBotNative.InputData, string)
+        "M:Kiln.LabBots.SetDriveInput(System.Int32,System.Single,System.Single,System.Boolean,System.Boolean,System.Boolean,System.Boolean)", // LabBots.SetDriveInput(int, float, float, bool, bool, bool, bool): Services.RequireTickThread
         "M:Kiln.LabBots.SetReady(System.Int32,System.Boolean)", // LabBots.SetReady(int, bool): via LabBots.Input(int, ref LabBotNative.InputData, string)
         "M:Kiln.LootChests.Clear(Kiln.EntityId)", // LootChests.Clear(EntityId): via LootChestRuntime.Require(string)
         "M:Kiln.LootChests.ClearPolicy(Kiln.EntityId,Kiln.BuildOptions)", // LootChests.ClearPolicy(EntityId, BuildOptions?): via LootChestRuntime.Require(string)
