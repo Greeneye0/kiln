@@ -6,12 +6,19 @@ the figure stands in for what you would export from Blender.
 
     python3 mods/samples/CreatureBlocks/make-creature.py
 """
+import argparse
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--game", type=Path, help="cook against this explicit game-data folder")
+args = parser.parse_args()
 (HERE / "models").mkdir(exist_ok=True)
 subprocess.check_call([sys.executable, str(ROOT / "tools/modelcook/samples/rigged_figure.py"), str(HERE / "models/stoneling.glb")])
-subprocess.check_call([sys.executable, str(ROOT / "tools/animcook/animcook.py"), "recipe", str(HERE / "assets/cook.json"), "--update-manifest"])
+cook = [sys.executable, str(ROOT / "tools/animcook/animcook.py")]
+if args.game is not None:
+    cook.extend(["--game", str(args.game)])
+subprocess.check_call([*cook, "recipe", str(HERE / "assets/cook.json"), "--update-manifest"])

@@ -111,6 +111,8 @@ is 96. The ABI command is 72 bytes.
 
 ## Drive on the ground
 
+The [scripted stroll example](../modding/controlled-creatures.md#drive-an-unseated-actor) walks an unseated stock creature and releases its lease.
+
 A script or player adapter can drive without attaching anyone. Acquire an input lease and wait for it to be active.
 On each server tick while that source has fresh input, inspect the lease and submit a command.
 

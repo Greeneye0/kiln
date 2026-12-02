@@ -13,6 +13,7 @@
     "stone-body": {
       "model": "models/stoneling.glb", "scale": 1.2,
       "slots": { "HandR": "hand_r", "HandL": "hand_l", "Head": "head", "Chest": "chest", "Pelvis": "pelvis" },
+      "attachmentPoints": [ { "name": "badge", "slot": "Chest", "offset": [0, 0.15, 0.45] } ],
       "size": { "radius": 0.5, "height": 2.2 },
       "colliders": [ { "shape": "capsule", "radius": 0.5, "height": 2.2 } ]
     }

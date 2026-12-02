@@ -1,0 +1,86 @@
+# Drive a creature and attach a prop
+
+Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself. The examples drive a stock sabertooth without a rider and hang a temporary badge from a Stoneling's animated chest joint.
+
+## Drive an unseated actor
+
+Run `dotnet build -c Release` in the CreatureControlSample directory and deploy the sample to a disposable server. Join as an administrator, stand by a clear stretch of ground and run `/stroll`. The sample spawns a temporary sabertooth four metres to the east, drives it east at its configured walk speed for 45 server steps, lets its feed expire, releases the lease and removes the body. The command reports the measured horizontal distance and the lease result. [Sample project](../../../mods/samples/CreatureControlSample/CreatureControlSample.csproj) · [ScriptedStroll.cs](../../../mods/samples/CreatureControlSample/ScriptedStroll.cs)
+
+The complete example checks the build and captures the body's `EntityRef` before requesting control. It asks for `ControlRole.PetFollow` because that grants input under a temporary base lease. Its script chooses the motion. It waits for `CreatureControl.WaitActive` after admission and gives up the lease if that wait fails. Every command uses a fresh `CreatureControl.Inspect` result.
+
+```csharp
+var walkEast = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Walk);
+if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
+{
+    var queued = CreatureControl.DriveGround(authority, walkEast);
+    if (queued != GroundDriveResult.Queued) Log.Warn($"Ground drive declined ({queued})");
+}
+```
+
+`Move` and `Look` are world X/Z vectors. `Move` is clamped to unit length. `Look = Vector2.Zero` preserves facing input. `GroundGait` selects the body's configured movement speed. The command applies for one update. When the lease still owns input and you skip a refresh, Kiln supplies neutral movement on the next update. The body can coast. Releasing revokes drive permission immediately and completes after the broker restores or hands off the body. [Creature control](../services/creature-control.md)
+
+## Attach a cosmetic prop to a joint
+
+In the CreatureBlocks sample's directory, run `python3 make-creature.py --game /path/to/disposable-game-data` to generate the source mesh and cook it. Run `dotnet build -c Release`, deploy the sample and use the same authored content on the players' Kiln clients. Run `/jointprop` as an administrator on clear ground. The command spawns its own Stoneling and one temporary Twigs pickup as the badge. Use a noninteractive prop for a package that must prevent pickup. [CreatureBlocks project](../../../mods/samples/CreatureBlocks/CreatureBlocks.csproj) · [JointPropDemo.cs](../../../mods/samples/CreatureBlocks/JointPropDemo.cs)
+
+The sample's body maps its `Chest` slot to the authored `chest` joint. The named point gives the joint a local offset at body scale 1.
+
+```json
+{
+  "slots": { "Chest": "chest" },
+  "attachmentPoints": [
+    { "name": "badge", "slot": "Chest", "offset": [0, 0.15, 0.45] }
+  ]
+}
+```
+
+Read `creature.AttachmentPoints["badge"]` from the compiled `CreatureHandle`. The example spawns from that same handle to use the point's graph and skeleton. Verify the live rig when attaching to a body supplied by another mod. Live slot initialization is separate from having a matching cooked graph. Capture both `AttachmentEntity` keys in the current world. A pending result still needs `handle.Current.Status == AttachmentStatus.Active` before you report success.
+
+```csharp
+var offset = new AttachmentOffset(point.OffsetMetres(parentScale), Quaternion.Identity);
+var relation = new AttachmentRelation(parent, prop, AttachmentTarget.Point((byte)point.Slot),
+    offset, InheritScale: false);
+var pending = Attachments.Attach(relation);
+if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
+```
+
+`parentScale` is the current uniform body scale. Multiply the point offset once through `OffsetMetres`. The animated point supplies a unit-scale frame, so the prop keeps its own scale. The engine applies the relation as it updates the parent. Keep the handle and request `End()` on teardown. Despawning an endpoint also forces teardown. The sample owns both transient entities and removes them on completion or unload. [Named attachment points](npc-blocks.md#named-attachment-points) · [Attachments](../services/attachments.md)
+
+## A creature interaction from offer to cleanup
+
+1. Register your offer on the authoritative server tick. Keep offers tied to a specific live body and decide who can use it in the callback. One live Kiln offer fits on each entity. A stock interactable can take precedence.
+2. For a ground root seat, use `RideSeats.Board` from the offer callback. It reserves the seat and checks the exact player's eligibility, range and current body. It owns the ride's ground lease, input, action hold and attachment, and requires qualified rider protection and recovery before carrying the player. A stand-alone mover can skip boarding and own a ground lease directly.
+3. Keep the returned `RideSessionId`. `Boarding` is an admission. Read `RideSeats.Inspect` until it is `Active` before starting the presentation you own. An attachment for a cosmetic prop has its own handle and teardown.
+4. Feed fresh samples when you own a separate scripted ground lease. Use measured horizontal speed for authored gaits. Reacquire after a reconnect or handoff. Each login and body spawn has its own identity.
+5. For a root ride, ask `RideSeats.End` and read the result. A deferred or vetoed exit can leave the session active while the rider still needs protection. End the pose or view you own and remove or restore the offer when the ride ends. Disconnection, owner unload and body loss can force the coordinator to recover the rider. Observe the current session before clearing your state.
+
+## Units in the pack
+
+| Setting | Unit and frame |
+| --- | --- |
+| `body.scale` | Uniform multiplier applied to the authored body. `1` preserves source size. |
+| `body.size`, `colliders`, `attachmentPoints[].seat` | Authored metres. Seat radius and full capsule height describe a rest-pose clearance check. Movement collider, navigation size and render bounds describe different geometry. |
+| `attachmentPoints[].offset` | Unscaled joint-local metres on X/Y/Z. The cooked joint supplies its own orientation. |
+| `AttachmentOffset.Position` | Local metres. Select the root or animated point explicitly. Supply a finite unit quaternion for `Orientation`. |
+| `visualBounds` | Unscaled render extents in body-local metres. Supply scale when framing a live body. The bounds exclude collision and terrain queries. |
+| `animation.gaits[].enterAt` and `leaveBelow` | Horizontal metres per second. List the bands in ascending order and give each its own lower exit threshold. Measure over game time and clear the speed history after repositioning or a control handoff. |
+| Camera distance and height | Absolute metres. `Camera` follows sampled transforms. Calibrate clipping and blend timing separately from body navigation. |
+
+## Compatibility and failures
+
+| Operation | Before asking | What to do on refusal |
+| --- | --- | --- |
+| Script a ground body | `creature_control` and `creature_control.ground` on the authoritative server. A near, ready actor with ground locomotion data. | A Pending or Preempted lease grants no drive permission. On `UnsupportedBody` or `Unavailable`, stop feeding input and release. On `NoAuthority`, read the current snapshot and resume only after a new active transition. |
+| Attach a prop to the root | `attachments.root` and two live entity keys. Root carry inherits scale. | Recheck stale keys or occupied relations. Get explicit scale consent from the prop's author. |
+| Attach a prop to an animated point | `attachments.slot`, a live initialized slot on the expected cooked rig and a nonplayer child. | `PointUnavailable` can mean initialization is pending. Retry briefly with the same live keys. Recook a mismatched rig or choose another valid point. |
+| Carry or recover a player | Qualified rider protection, movement hold and recovery for the world and placement. | `GuardUnavailable` means decline boarding. A failed clearance or unavailable world needs an explicit safe recovery path. A cosmetic attachment or camera layer cannot provide one. |
+| Publish custom offer text | The clients must know the current verb text through their supported content channel, with content sync enabled. | Preserve a stock verb for a pack with no custom text requirement. A removed or replaced offer needs its current ID and live target checked when accepted. |
+| Show a pose, cooked graph or camera view | Match the required mod and boot content on the relevant clients. Check the camera capabilities for the requested endpoint. | Keep the stock view when the client declines an optional camera profile. A required cooked graph is a pack admission condition. |
+
+Declare `"clients": "mod"` in a riding pack and distribute the same mod and cook inputs. The dedicated server can verify control, relation state, range and cleanup. Seeing the joint motion, prompt, pose and view requires a real client. Check hosted and joined play and ask a joined observer to confirm what they see. [Client requirements](manifest.md#clients) · [Current-build riding tests](../../re/current-build-riding.md)
+
+## Migrate an existing mod
+
+- **Pets.** Keep acquisition, saved pet records, follow orders and dismissal on the [Pets API](pets.md). The pet system already owns its normal control lease. Use an eligible higher role for a temporary control handoff. Wait for its new transition and let Pets resume when it is released. Avoid a second owner taking over the same base role.
+- **Offers.** Keep the [Offers API](offers.md) callback and its target entity. Add the interaction on the creature itself and handle the refusal reason. Use a stock verb by passing `text: null`. Custom text belongs to the offer on that entity and is shared by its viewers. Use `Remove` before adding a different label and wait for the next offer to become active.
+- **Camera.** Keep a [camera lease](../services/camera.md) for the current driver or observer. Use `SetLocal` for that client's own visual or `Set` for the qualified remote endpoint. Recompute an authored bounds profile when body scale changes and end the view on teardown. Camera changes leave aim and server movement under their separate controls.

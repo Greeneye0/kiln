@@ -8,7 +8,7 @@
     <KilnModId>creature-control-sample</KilnModId>
     <KilnModName>Creature control (broker sample)</KilnModName>
     <Version>0.1.0</Version>
-    <Description>A lease of the creature control broker on a game Vukah (/hold), and a creature whose brain walks it to you (/pacer).</Description>
+    <Description>Hold a stock Vukah (/hold), spawn a creature whose brain walks to you (/pacer), or drive an unseated sabertooth (/stroll).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <KilnServices>Blocks;Chat;Creatures;CreatureControl;Spawn;World</KilnServices>
   </PropertyGroup>

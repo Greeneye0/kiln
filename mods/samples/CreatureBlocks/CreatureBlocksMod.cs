@@ -5,7 +5,7 @@ using Kiln;
 
 namespace CreatureBlocks;
 
-public sealed class CreatureBlocksMod : Mod
+public sealed partial class CreatureBlocksMod : Mod
 {
     public override void OnLoad()
     {
@@ -13,7 +13,7 @@ public sealed class CreatureBlocksMod : Mod
         var shards = Blocks.Define("shards", new EffectBlock { Area = new AreaBlock { Radius = 4, Effects = [new EffectBlock { Damage = Damage.Pierce(15) }] } });
 
         // a creature of the mod's own files: skeleton, clips, graph and model cooked from models/stoneling.glb
-        var stoneling = (CreatureHandle)Blocks.Define("stoneling", new CreatureBlock
+        _stoneling = (CreatureHandle)Blocks.Define("stoneling", new CreatureBlock
         {
             Name = "Stoneling",
             Body = "stone-body",
@@ -60,11 +60,11 @@ public sealed class CreatureBlocksMod : Mod
             },
         });
 
-        Log.Info($"stonelings: {stoneling.Variant} on {stoneling.Template}");
+        Log.Info($"stonelings: {_stoneling.Variant} on {_stoneling.Template}");
     }
 
     [Command("stoneling", Description = "a stoneling 10 m from you", Permission = CommandPermission.Admin)]
-    private async Task Spawn(CommandContext c) => await Near(c, "stoneling");
+    private async Task SpawnStoneling(CommandContext c) => await Near(c, "stoneling");
 
     [Command("sentinel", Description = "a stone sentinel 10 m from you", Permission = CommandPermission.Admin)]
     private async Task SpawnSentinel(CommandContext c) => await Near(c, "sentinel");

@@ -10,7 +10,7 @@ using Kiln;
 
 namespace CreatureControlSample;
 
-public sealed class CreatureControlSampleMod : Mod
+public sealed partial class CreatureControlSampleMod : Mod
 {
     private readonly HashSet<ulong> _held = [];
 

@@ -9,7 +9,7 @@
     <Version>0.1.0</Version>
     <Description>A creature made of its own files, a Vukah that rallies, a stone sentinel driven by C#, and Tobin, who trades a little.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <KilnServices>Blocks;Creatures;Quests</KilnServices>
+    <KilnServices>Blocks;Chat;Combat;Creatures;Items;Quests;Spawn;World</KilnServices>
   </PropertyGroup>
   <ItemGroup>
     <None Include="models/**" CopyToOutputDirectory="PreserveNewest" />
