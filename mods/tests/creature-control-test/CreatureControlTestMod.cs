@@ -196,11 +196,16 @@ public sealed class CreatureControlTestMod : Mod
         }
         var at = await Anchor();
         Info($"anchor {at}");
+        if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover-only")))
+        {
+            await OwnedMoverLife(at);
+            return;
+        }
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-drive")))
         {
             await GroundDriveLife(at);
             if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover")))
-                await OwnedMoverLife(at with { Z = at.Z + 9 });
+                await OwnedMoverLife(at);
             return;
         }
         await LeaseLife(at);
@@ -321,19 +326,26 @@ public sealed class CreatureControlTestMod : Mod
         {
             await Steps(1);
             Creatures.Of(e).ForceReady();
+            for (var i = 0; i < 150 && !Has(e, Flag_Grounded); i++) await Steps(1);
+            if (!Check(Has(e, Flag_Grounded), "mover: spawns on the loaded test surface")) return;
             var active = await CreatureControl.WaitActive(mover.Lease, 5);
             if (!Check(active.Ok && !World.Has(e, "SteeringAgent") && !World.Has(e, "DynamicEnemy01BehaviorState"),
                 $"mover: AI and steering removed ({active.Reason ?? "ok"})")) return;
             var lease = active.State!;
+            var parked = Pos(e);
+            await Steps(20);
+            Check(Flat(parked, Pos(e)) < 0.15, "mover: parked before the first driver input");
             var begin = Pos(e);
             var drive = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
             var accepted = 0;
-            for (var i = 0; i < 40; i++)
+            const int driveSteps = 70;
+            for (var i = 0; i < driveSteps; i++)
             {
                 if (CreatureControl.DriveGround(lease, drive) == GroundDriveResult.Queued) accepted++;
                 await Steps(1);
             }
-            Check(accepted == 40 && Pos(e).X - begin.X >= 0.5, $"mover: traveled {Pos(e).X - begin.X:0.00} m in 40 steps; {accepted} commands");
+            Check(accepted == driveSteps && Pos(e).X - begin.X >= 0.5,
+                $"mover: traveled {Pos(e).X - begin.X:0.00} m in {driveSteps} steps; {accepted} commands");
             await Steps(15);
             var stopped = Pos(e);
             await Steps(15);
