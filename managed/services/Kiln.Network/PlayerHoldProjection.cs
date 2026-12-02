@@ -119,7 +119,7 @@ internal static unsafe class PlayerHoldProjection
 
     internal static void Start()
     {
-        var link = Services.Get<Link>("kiln.internal.player_action_holds_link", 2);
+        var link = Services.Get<Link>("kiln.internal.player_action_holds_link_v2", 2);
         if (link == null || link->Installed == null || link->Attach == null || link->ServerActive == null ||
             link->ServerState == null || link->ServerConfirm == null || link->ServerPeerEnded == null ||
             link->ClientReplace == null || link->ClientInstalled == null || link->ClientClear == null)

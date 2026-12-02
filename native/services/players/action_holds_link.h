@@ -4,7 +4,7 @@
 #pragma once
 #include "kiln_api.h"
 
-#define KILN_PLAYER_HOLDS_LINK "kiln.internal.player_action_holds_link"
+#define KILN_PLAYER_HOLDS_LINK "kiln.internal.player_action_holds_link_v2"
 
 using KilnPlayerHoldsPeer = uint32_t(KILN_CALL*)(KilnEntity entity, uint32_t machine);
 struct KilnPlayerHoldsLink {
