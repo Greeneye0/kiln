@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <cstring>
 
 #include "kiln_game_enum.hpp"
@@ -44,7 +45,9 @@ struct Layout {
     std::array<uint64_t, std::size(Buttons)> digital_bits{};
 } g_layout;
 
-uint32_t g_fields = 0;
+// The service table is published before on_ready. Its AnyThread field-mask reader also publishes
+// the availability of the already-resolved, immutable input layout and producer tables.
+std::atomic<uint32_t> g_fields{0};
 uint64_t g_storage = 0, g_clock = 0;
 uintptr_t g_world = 0;
 uint64_t g_world_session = 0;
@@ -106,7 +109,7 @@ void report(std::string_view row, bool on, uint32_t reason, std::string_view det
 bool on_server() { return g_api->on_world_thread(KILN_WORLD_SERVER); }
 
 bool current_world(uintptr_t storage) {
-    return g_fields && on_server() && g_world && g_api->world(KILN_WORLD_SERVER) == g_world &&
+    return fields() && on_server() && g_world && g_api->world(KILN_WORLD_SERVER) == g_world &&
            (!storage || storage == g_world + g_storage);
 }
 
@@ -151,14 +154,15 @@ bool component_input(KilnEntity entity, uintptr_t destination, InputValues& valu
     uint32_t size = 0;
     const uintptr_t component = reinterpret_cast<uintptr_t>(g_components->component(entity, g_layout.component_hash, &size));
     if (!component || (destination && destination != component)) return false;
-    if ((g_fields & KILN_PLAYER_INPUT_MOVE) && within(g_layout.move, sizeof values.move, size) &&
+    const uint32_t supported = fields();
+    if ((supported & KILN_PLAYER_INPUT_MOVE) && within(g_layout.move, sizeof values.move, size) &&
         guarded_read(component + g_layout.move, values.move)) values.fields |= KILN_PLAYER_INPUT_MOVE;
-    if ((g_fields & KILN_PLAYER_INPUT_LOOK) && within(g_layout.rotation, sizeof values.rotation, size) &&
+    if ((supported & KILN_PLAYER_INPUT_LOOK) && within(g_layout.rotation, sizeof values.rotation, size) &&
         guarded_read(component + g_layout.rotation, values.rotation)) values.fields |= KILN_PLAYER_INPUT_LOOK;
     uint64_t held = 0;
-    if ((g_fields & InputHistory::Buttons) && within(g_layout.digital, sizeof held, size) &&
+    if ((supported & InputHistory::Buttons) && within(g_layout.digital, sizeof held, size) &&
         guarded_read(component + g_layout.digital, held)) {
-        values.fields |= g_fields & InputHistory::Buttons;
+        values.fields |= supported & InputHistory::Buttons;
         for (size_t i = 0; i < std::size(Buttons); ++i)
             if (held & g_layout.digital_bits[i]) values.held |= Buttons[i].field;
     }
@@ -246,7 +250,7 @@ void install() {
         g_lab->list && g_lab->drive_sample && g_api->feature(str("players.client_action_hold")) &&
         g_api->symbol(str("gameplay/DeliverEvents"), &address) == KILN_OK && address)
         g_deliver.install(g_api, g_owner, address, reinterpret_cast<void*>(&on_deliver), "players/SyntheticInput", -10);
-    if (g_applied || g_deliver) g_fields = g_layout.fields;
+    if (g_applied || g_deliver) g_fields.store(g_layout.fields, std::memory_order_release);
 }
 }  // namespace
 
@@ -261,11 +265,12 @@ void ready(const KilnApi* api, KilnOwner owner) {
     report("players.input.replicated", static_cast<bool>(g_applied), capture_mapped ? failure : missing,
         capture_mapped ? "server input could not establish the capture hook, live connection records, or world lifecycle" :
                          "the accepted player input copy did not resolve on this build");
-    report("players.input", g_fields != 0, g_layout.fields ? failure : missing,
+    const uint32_t supported = fields();
+    report("players.input", supported != 0, g_layout.fields ? failure : missing,
         g_layout.fields ? "no server input producer is available" : "no typed fields resolved in PlayerInput");
     auto field = [&](std::string_view row, uint32_t flag, std::string_view detail) {
         const bool mapped = (g_layout.fields & flag) != 0;
-        report(row, (g_fields & flag) != 0, mapped ? failure : missing, mapped ? "no server input producer is available" : detail);
+        report(row, (supported & flag) != 0, mapped ? failure : missing, mapped ? "no server input producer is available" : detail);
     };
     field("players.input.move", KILN_PLAYER_INPUT_MOVE, "PlayerInput.fromClient.movementStick is missing or its size changed");
     field("players.input.look", KILN_PLAYER_INPUT_LOOK, "PlayerInput.fromClient.camera.orientation is missing or its size changed");
@@ -273,12 +278,12 @@ void ready(const KilnApi* api, KilnOwner owner) {
         field(button.row, button.field, "this PlayerInputType bit or PlayerInput.fromClient.digitalInput did not resolve");
 }
 
-uint32_t KILN_CALL fields() { return g_fields; }
+uint32_t KILN_CALL fields() { return g_fields.load(std::memory_order_acquire); }
 
 KilnResult KILN_CALL session(KilnEntity entity, KilnPlayerInputSession* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = {};
-    if (!g_fields) return KILN_ERR_UNAVAILABLE;
+    if (!fields()) return KILN_ERR_UNAVAILABLE;
     if (!on_server()) return KILN_ERR_WRONG_THREAD;
     if (!current_world(0) || !g_world_session) return KILN_ERR_UNAVAILABLE;
     return live_session(entity, *out);
@@ -288,7 +293,7 @@ KilnResult KILN_CALL read(const KilnPlayerInputSession* session, KilnPlayerInput
     if (!session || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
     *out = {};
     out->size = sizeof *out;
-    if (!g_fields) return KILN_OK;
+    if (!fields()) return KILN_OK;
     if (!on_server()) return KILN_ERR_WRONG_THREAD;
     out->status = KILN_PLAYER_INPUT_STALE;
     if (!current_world(0) || !g_world_session) return KILN_OK;
