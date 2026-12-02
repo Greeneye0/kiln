@@ -8,7 +8,7 @@ public sealed class RejoinTestMod : Mod
 {
     private const string BotName = "Rejoin Test";
     private readonly HashSet<int> observedSpawns = [];
-    private readonly HashSet<int> observedMortality = [];
+    private readonly HashSet<int> observedHealth = [];
     private IDisposable? falls;
 
     public override void OnLoad()
@@ -18,7 +18,10 @@ public sealed class RejoinTestMod : Mod
         falls = Events.On<EntityFallEvent>(fall =>
         {
             if (LabBots.All().Any(bot => bot.Name == BotName && bot.InGame && bot.Entity == fall.Entity))
-                Record("fall", new { fall.Step, fall.Entity.Value, fall.Position, fall.Distance, fall.OriginalDamage, fall.HealthBefore });
+                Record("fall-event", new
+                {
+                    fall.Step, fall.Entity.Value, fall.Position, fall.Distance, fall.OriginalDamage, fall.HealthBefore, fall.Canceled,
+                });
         }, receiveCanceled: true);
     }
 
@@ -32,15 +35,15 @@ public sealed class RejoinTestMod : Mod
     {
         foreach (var bot in LabBots.All())
         {
-            if (!bot.InGame || bot.Name != BotName || observedMortality.Contains(bot.Id)) continue;
+            if (!bot.InGame || bot.Name != BotName || observedHealth.Contains(bot.Id)) continue;
             if (!World.TryGetPosition(bot.Entity, out var position)) continue;
+            var player = new { bot.Id, bot.Entity.Value, bot.Connection, bot.Machine, bot.InGameStep, bot.CharacterId };
+            if (observedSpawns.Add(bot.Id)) Record("first-position", new { tick.Step, player, position });
             var health = Combat.GetHealth(bot.Entity);
-            var observation = new { tick.Step, bot.Id, bot.Connection, bot.InGameStep, bot.CharacterId, position, health };
-            if (observedSpawns.Add(bot.Id)) Record("first-position", observation);
-            if (health is { Dead: false, Invulnerable: false, Current: > 0 })
+            if (health is { HasActor: true, Dead: false, Invulnerable: false, Current: > 0 })
             {
-                observedMortality.Add(bot.Id);
-                Record("first-mortal-health", observation);
+                observedHealth.Add(bot.Id);
+                Record("first-health-without-kiln-god", new { tick.Step, player, position, health });
             }
         }
     }
