@@ -26,7 +26,7 @@ struct Hold {
 class Book {
 public:
     uint64_t begin(Key key) {
-        if (!key.world || !key.entity || key.entity > MaxPlayer || !key.generation || !key.session ||
+        if (!key.world || !key.entity || key.entity > MaxPlayer || !key.session ||
             holds_[key.entity].handle || serial_ == (UINT64_MAX >> 10)) return 0;
         const uint64_t handle = (++serial_ << 10) | key.entity;
         holds_[key.entity] = {handle, key};

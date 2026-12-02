@@ -6,7 +6,7 @@ using namespace kw::rider_fall;
 
 int main() {
     Book book;
-    const Key first{4, 16, 7, 101};
+    const Key first{4, 16, 0, 101};
     const Key same_slot{4, 16, 8, 102};
     const Key another{4, 15, 7, 103};
     float record{}, other_record{};
