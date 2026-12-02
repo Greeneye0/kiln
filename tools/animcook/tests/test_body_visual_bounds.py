@@ -20,7 +20,8 @@ class VisualBounds(unittest.TestCase):
             write({"min": [-1, 0, -.25], "max": [1, 2, .25]})
             self.assertEqual([], B.plan(root)["models"])
             for bounds in ({"max": [1, 2, 3]}, {"min": [0, 0, 1], "max": [1, 1, 0]},
-                           {"min": [0, 0, 0], "max": [0, 0, 0]}, {"min": [0, 0, 0], "max": [1, 1, float("inf")]}):
+                           {"min": [0, 0, 0], "max": [0, 0, 0]}, {"min": [0, 0, 0], "max": [1, 1, float("inf")]},
+                           {"min": [100, 0, 0], "max": [100.000001, 0, 0]}):
                 with self.subTest(bounds=bounds):
                     write(bounds)
                     with self.assertRaisesRegex(B.BlocksError, "visualBounds"):

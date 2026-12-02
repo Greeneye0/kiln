@@ -2,6 +2,7 @@
 """Authoring checks for a body's slot points and visual extents."""
 import math
 import re
+import struct
 import warnings
 
 from cook.gltf import GltfError
@@ -26,7 +27,8 @@ def check_visual_bounds(body, where, error):
     field = f"{where}.visualBounds"
     if not isinstance(bounds, dict) or set(bounds) != {"min", "max"} or not all(_vec3(v) for v in bounds.values()):
         raise error(f"{field}: min and max must each have three finite coordinates in metres")
-    lo, hi = bounds["min"], bounds["max"]
+    # Kiln.Blocks deserializes these coordinates as floats. A box that collapses there also fails cook.
+    lo, hi = (struct.unpack("<3f", struct.pack("<3f", *bounds[key])) for key in ("min", "max"))
     if lo == hi or any(a > b for a, b in zip(lo, hi)):
         raise error(f"{field}: each min must be no greater than max, with positive extent on at least one axis")
 

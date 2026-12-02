@@ -18,7 +18,7 @@ public static class BodyFraming
 {
     /// <summary>Centres a <see cref="CameraRotationMode.FreeOrbit"/> profile on the bounds and fits their enclosing sphere.
     /// The camera uses absolute distances in metres and follows one completed client step behind. The profile has no terrain collision.</summary>
-    /// <param name="target">The entity to follow.</param>
+    /// <param name="target">The entity to follow. <see cref="EntityId.None"/> follows the local player.</param>
     /// <param name="bounds">The author's visual envelope, including any animation or visual parts to keep in frame.</param>
     /// <param name="instanceScale">The target's total uniform scale relative to the authored body.</param>
     /// <param name="viewAngleDegrees">The smaller horizontal or vertical angle available in the view, in degrees.</param>
