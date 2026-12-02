@@ -33,11 +33,17 @@ int32_t actor_slot = -1, input_slot = -1;
 uint32_t collider_config_hash = 0;
 uint32_t physics_hashes[std::size(kPhysics)]{};
 bool active = false, incompatible_program = false;
-std::atomic<bool> incompatible_slice{false};
+enum class SliceFailure : uint32_t { None, Actor, Input, Tracker, Iterate, Cleanup, Original };
+std::atomic<SliceFailure> incompatible_slice{SliceFailure::None};
 uint32_t reason = KILN_CAP_REASON_SESSION;
 std::mutex pending_mu;
 std::unordered_map<KilnEntity, Pending> pending;
 std::atomic<bool> has_pending{false};
+
+void slice_failed(SliceFailure failure) {
+    auto unset = SliceFailure::None;
+    incompatible_slice.compare_exchange_strong(unset, failure, std::memory_order_acq_rel);
+}
 
 void status(uint32_t why, const std::string& text) {
     if (why == reason) return;
@@ -79,8 +85,8 @@ uint32_t KILN_CALL submit_jump(uint64_t* iter, uint32_t, KilnEntity entity, void
     uint32_t n = 0;
     const auto* actor = static_cast<const uint8_t*>(world->game_slice_slot(slice, iter, KILN_GAME_LIST_WRITE,
                                                                           actor_slot, &n, nullptr));
-    if (!actor || n < g_layout.actor_state + sizeof(uint64_t) || n <= g_layout.actor_play_state) {
-        incompatible_slice.store(true, std::memory_order_release);
+    if (!actor || (n && (n < g_layout.actor_state + sizeof(uint64_t) || n <= g_layout.actor_play_state))) {
+        slice_failed(SliceFailure::Actor);
         return 0;
     }
     if (actor[g_layout.actor_play_state] & (1u << g_layout.bit_active)) return 0;
@@ -88,16 +94,19 @@ uint32_t KILN_CALL submit_jump(uint64_t* iter, uint32_t, KilnEntity entity, void
     std::memcpy(&flags, actor + g_layout.actor_state, sizeof flags);
     uint8_t writable = 0;
     auto* input = static_cast<uint8_t*>(world->game_slice_slot(slice, iter, KILN_GAME_LIST_WRITE, input_slot, &n, &writable));
-    if (!input || !writable || n < kLayout.input_size) {
-        incompatible_slice.store(true, std::memory_order_release);
+    if (!input || !writable || (n && n < kLayout.input_size)) {
+        slice_failed(SliceFailure::Input);
         return 0;
     }
     if (input[kLayout.type] != kLayout.invalid) return 0;
-    if (world->game_slice_mark(slice, iter, KILN_GAME_LIST_WRITE, input_slot) != KILN_OK) {
-        incompatible_slice.store(true, std::memory_order_release);
+    const auto marked = world->game_slice_mark(slice, iter, KILN_GAME_LIST_WRITE, input_slot);
+    // Native actor_jump also writes this ephemeral input when its optional per-slice change tracker is absent.
+    // The named write slot and the independent ActorInput layout guard must still be valid.
+    if (marked != KILN_OK && marked != KILN_ERR_UNAVAILABLE) {
+        slice_failed(SliceFailure::Tracker);
         return 0;
     }
-    JumpWrite write{input, n, flags};
+    JumpWrite write{input, n ? n : kLayout.input_size, flags};
     if (g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence, &apply, &write))
         job.written[job.count++] = entity;
     return 0;
@@ -111,7 +120,11 @@ uint32_t KILN_CALL clear_unconsumed_jump(uint64_t* iter, uint32_t, KilnEntity en
     uint8_t writable = 0;
     auto* input = static_cast<uint8_t*>(world->game_slice_slot(job.slice, iter, KILN_GAME_LIST_WRITE,
                                                               input_slot, &size, &writable));
-    if (writable && pending_ground_jump(input, size, kLayout, ecs_time)) {
+    if (!input || !writable) {
+        slice_failed(SliceFailure::Cleanup);
+        return 1;
+    }
+    if (pending_ground_jump(input, size ? size : kLayout.input_size, kLayout, ecs_time)) {
         // The Before write already marked this same slice record. Clear only the pulse the body let us set.
         input[kLayout.type] = kLayout.invalid;
     }
@@ -142,8 +155,9 @@ void KILN_CALL around_jump(KilnGameSlice* slice, void*) {
     const auto ran = world->game_slice_run_original(slice);
     // A completed engine update usually consumed the request. It cannot carry over to a later lease or step.
     const auto finished = job.count ? world->game_slice_iterate(slice, &clear_unconsumed_jump, &job) : KILN_OK;
-    if (prepared != KILN_OK || ran != KILN_OK || finished != KILN_OK)
-        incompatible_slice.store(true, std::memory_order_release);
+    if (prepared != KILN_OK) slice_failed(SliceFailure::Iterate);
+    if (ran != KILN_OK) slice_failed(SliceFailure::Original);
+    if (finished != KILN_OK) slice_failed(SliceFailure::Cleanup);
 }
 
 bool resolve_program(int32_t program) {
@@ -185,7 +199,7 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
         if (wrap) world->game_program_unwrap(wrap);
         wrap = 0;
         incompatible_program = false;
-        incompatible_slice.store(false, std::memory_order_release);
+        incompatible_slice.store(SliceFailure::None, std::memory_order_release);
         epoch = next_epoch;
         std::lock_guard lock(pending_mu);
         pending.clear();
@@ -205,10 +219,7 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
         has_pending.store(!pending.empty(), std::memory_order_release);
     }
     if (incompatible_program) return;
-    if (incompatible_slice.load(std::memory_order_acquire)) {
-        status(KILN_CAP_REASON_FAULTED, "the native jump stage could not verify its ActorInput write");
-        return;
-    }
+    const auto failure = incompatible_slice.load(std::memory_order_acquire);
     if (!wrap) {
         const int32_t program = world->game_program_find(KILN_WORLD_SERVER, kProgram);
         if (program < 0) return;
@@ -224,6 +235,11 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
     if (world->game_wrap_info(wrap, &info) != KILN_OK || info.disabled || info.gone || info.state == KILN_WRAP_REFUSED ||
         info.state == KILN_WRAP_REMOVED) {
         status(KILN_CAP_REASON_FAULTED, "the native jump stage is unavailable");
+        return;
+    }
+    if (failure != SliceFailure::None || std::string_view(info.detail).starts_with("no slot view")) {
+        status(KILN_CAP_REASON_FAULTED, "the native jump stage could not verify its write (stage " +
+               std::to_string(static_cast<uint32_t>(failure)) + "): " + info.detail);
         return;
     }
     active = info.state == KILN_WRAP_ACTIVE && ecs_time > 0;
