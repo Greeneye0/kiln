@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "blob.h"
+#include "../../core/src/services/animation_sequences.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_types.h"
@@ -18,6 +19,7 @@ const KilnApi* api;
 const KilnWorldApi* world;
 const KilnAbilitiesApi* abilities;
 const KilnAssetsApi* assets;
+const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
 std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
 uint32_t stop_id;
@@ -159,6 +161,9 @@ void load_layouts(const TypeDb& db) {
 bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name) {
     if (!assets || !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
         return false;
+    if (!sequences_bridge)
+        sequences_bridge = static_cast<const kiln::animation::Bridge*>(api->service(str(kiln::animation::service), 1));
+    if (!sequences_bridge || sequences_bridge->header.size < sizeof(kiln::animation::Bridge)) return false;
     const auto* root = db.get(kSequence);
     const auto* seqs = field(db, root, "subSequences");
     const auto* st = seqs ? db.resolve(seqs->t) : nullptr;
@@ -188,7 +193,7 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     action.set("length", Value::hk(ns));
     action.set("name", Value::text(std::string(name)));
     action.set("sourceSubSequenceId", Value::guid(id));
-    // External triggers carry no major direction. Zero is a real direction on supported layouts.
+    // External triggers carry no major direction.
     action.set("majorDirection", Value::text("Invalid"));
     if (!state.zero()) {
         Value variant;
@@ -209,6 +214,7 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     key.type = fnv1a(kSequence);
     if (assets->resource_put(owner, &key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN) != KILN_OK)
         return false;
+    if (sequences_bridge->stage(key.guid) != KILN_OK) return false;
     if (state.zero()) stop_id = hash;
     else sequences.emplace(hash, std::pair{id, duration});
     return true;
@@ -248,6 +254,9 @@ KilnResult KILN_CALL sequence_asset(const uint8_t guid[16], uint32_t* duration) 
     if (!stop_id) return KILN_ERR_UNAVAILABLE;
     const auto it = sequences.find(fnv1a(guid, 16));
     if (it == sequences.end() || std::memcmp(it->second.first.b.data(), guid, 16)) return KILN_ERR_NOT_FOUND;
+    const auto live_world = api->server_world();
+    if (!sequences_bridge || !sequences_bridge->ready(stop_id, live_world) || !sequences_bridge->ready(it->first, live_world))
+        return KILN_ERR_UNAVAILABLE;
     *duration = it->second.second;
     return KILN_OK;
 }

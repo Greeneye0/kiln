@@ -82,6 +82,18 @@ int main() {
     static_assert(offsetof(KilnContentApi, text) == 264 && offsetof(KilnContentApi, text_info) == 272);
     Def invalid; invalid.section=KILN_GD_SEQUENCES; invalid.state="error"; invalid.problem="sequence types unavailable";
     if (listing(invalid)["registrations"]["client"]["state"] != "failed") throw std::runtime_error("resource refusal was incorrectly pending");
+    Def generated;
+    generated.data = 16;
+    generated.guid[0] = 0x12;
+    const auto generated_id = kc::fnv1a(generated.guid, 16);
+    auto& animation = g_animation_sequences.emplace(generated_id, generated).first->second;
+    if (animation_sequence_ready(generated_id, 2)) throw std::runtime_error("asset registration is not world readiness");
+    register_animation_sequences(2);
+    if (!animation_sequence_ready(generated_id, 2) || animation_sequence_ready(generated_id, 1))
+        throw std::runtime_error("generated animation readiness crosses worlds");
+    generated.data = 32;
+    if (ensure_seq(generated, 2, false) || !animation.worlds.contains(2))
+        throw std::runtime_error("a generated sequence may not replace another entry");
     set(kc::E.hm_count, uint32_t{4});
     Def full; full.section=KILN_GD_SEQUENCES; full.data=16; full.guid[0]=0x55; full.worlds.insert(1);
     if (ensure_seq(full, 2) || listing(full)["registrations"]["client"]["retryable"].get<bool>()) throw std::runtime_error("full map must be a permanent refusal");
@@ -100,5 +112,5 @@ int main() {
         if (map_header_extent() != 0) throw std::runtime_error("a field before the header was scanned");
         kc::E.hm_count = count_at;
     }
-    std::puts("PASS sequence worlds: 16 runtime checks; 8 gamedata/content ABI assertions (the gamedata and content tables grew at their ends)");
+    std::puts("PASS sequence worlds: 19 runtime checks; 8 gamedata/content ABI assertions (the gamedata and content tables grew at their ends)");
 }

@@ -48,6 +48,7 @@
 #include <set>
 #include <unordered_set>
 
+#include "../../core/src/services/animation_sequences.h"
 #include "gamedata.h"
 #include "game_functions/gamedata.g.h"
 #include "registry_entries.h"
@@ -148,6 +149,7 @@ bool same_definition_json(const gjson& a, const gjson& b) {
 
 std::recursive_mutex g_mu;
 std::vector<Def> g_defs;
+std::map<uint32_t, Def> g_animation_sequences;  // pinned assets; discovered independently in each live action registry
 uint64_t g_export_changes = 0;  // g_mu: actual body/exportability mutations, not listing-version churn
 // g_defs by GUID: the place of each clone (registry-fixes item 4: a pack's every definition and its journal's rollback looked
 // each GUID up in every clone, quadratic per mod). Kept with g_defs (define_parsed adds, clones_forget_unbound rebuilds).
@@ -500,13 +502,14 @@ uintptr_t map_header_extent() {
     return static_cast<uintptr_t>(end);
 }
 // Inserts (or replaces the value of) key; refuses beyond half the capacity (the game's own load factor).
-// Return values: 1 updated/inserted, 0 full, -1 write faulted.
-KC_NOINLINE int map_put_guarded(uintptr_t map, const MapView& m, uint32_t key, uint64_t value) {
+// Return values: 1 updated/inserted/unchanged, 2 existing different value with !replace, 0 full, -1 write faulted.
+KC_NOINLINE int map_put_guarded(uintptr_t map, const MapView& m, uint32_t key, uint64_t value, bool replace) {
     __try {
         uint64_t i = key & (m.cap - 1);
         for (uint64_t n = 0; n < m.cap; ++n) {
             if (!((m.bits[i >> 6] >> (i & 63)) & 1)) break;
             if (m.keys[i] == key) {
+                if (!replace) return m.values[i] == value ? 1 : 2;
                 reinterpret_cast<volatile uint64_t*>(m.values)[i] = value;
                 return 1;
             }
@@ -524,14 +527,18 @@ KC_NOINLINE int map_put_guarded(uintptr_t map, const MapView& m, uint32_t key, u
     }
 }
 
-bool map_put(uintptr_t map, uint32_t key, uint64_t value, const char* what, std::string* err) {
+bool map_put(uintptr_t map, uint32_t key, uint64_t value, const char* what, std::string* err, bool replace = true) {
     MapView m;
     if (!map_view(map, &m)) {
         *err = std::string("the ") + what + "'s map is not readable";
         return false;
     }
-    const int r = map_put_guarded(map, m, key, value);
-    if (r > 0) return true;
+    const int r = map_put_guarded(map, m, key, value, replace);
+    if (r == 1) return true;
+    if (r == 2) {
+        *err = std::string("an existing entry has this id in the ") + what;
+        return false;
+    }
     *err = std::string(r == 0 ? "the " : "writing the ") + what + (r == 0 ? " is full" : " faulted");
     return false;
 }
@@ -589,13 +596,13 @@ uintptr_t seq_map_of(uintptr_t world, std::string* err) {
     return id_map_of(g_seq_maps, world, "ActionSequenceRegistry", "sequence registry", want, err);
 }
 
-bool ensure_seq(Def& d, uintptr_t world) {
+bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     if (d.worlds.count(world)) return true;
     auto& outcome = d.sequence_failures[world];
     if (outcome.permanent) return false;
     std::string err;
     const uintptr_t map = seq_map_of(world, &err);
-    if (!map || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err)) {
+    if (!map || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
         if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s", d.name.c_str(), wname(world), err.c_str());
         outcome.reason = err;
         // A full map cannot grow here; a missing reflected type cannot appear in this session.
@@ -606,8 +613,11 @@ bool ensure_seq(Def& d, uintptr_t world) {
     }
     d.sequence_failures.erase(world);
     d.worlds.insert(world);
-    LOGI("gamedata: sequence %s (%s, clone of %s) registered in the %s world's sequence registry", d.name.c_str(),
-         guid_text(d.guid).c_str(), d.base.c_str(), wname(world));
+    if (replace)
+        LOGI("gamedata: sequence %s (%s, clone of %s) registered in the %s world's sequence registry", d.name.c_str(),
+             guid_text(d.guid).c_str(), d.base.c_str(), wname(world));
+    else
+        LOGI("gamedata: generated sequence %s registered in the %s world's sequence registry", d.name.c_str(), wname(world));
     return true;
 }
 
@@ -653,6 +663,46 @@ const GEntry* sequence_of_item(const std::string& item, bool* ready, std::string
     const GEntry* s = greg(KILN_GD_SEQUENCES).get(fnv1a(g, 16));
     if (!s) *err = "the item " + item + " casts the sequence " + guid_text(g) + ", which is not in the sequence registry";
     return s;
+}
+
+KilnResult KILN_CALL stage_animation_sequence(const uint8_t guid[16]) {
+    if (!guid || !fnv1a(guid, 16)) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_api->world(KILN_WORLD_SERVER) || g_api->world(KILN_WORLD_CLIENT)) return KILN_ERR_UNAVAILABLE;
+    const auto* assets = assets_api();
+    if (!assets_ok(assets)) return KILN_ERR_UNAVAILABLE;
+    const uint32_t id = fnv1a(guid, 16);
+    KilnAssetKey key{};
+    std::memcpy(key.guid, guid, 16);
+    key.type = fnv1a("keen::actor::ActorSequenceResource");
+    const void* data = nullptr;
+    size_t length = 0;
+    if (assets->resource_data(&key, &data, &length) != KILN_OK || !data || length < 16 ||
+        std::memcmp(guid, data, 16)) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_mu);
+    if (auto it = g_animation_sequences.find(id); it != g_animation_sequences.end())
+        return std::memcmp(it->second.guid, guid, 16) ? KILN_ERR_INVALID_ARGUMENT : KILN_OK;
+    if (g_animation_sequences.size() >= 1025) return KILN_ERR_BUFFER_TOO_SMALL;
+    auto& d = g_animation_sequences[id];
+    std::memcpy(d.guid, guid, 16);
+    d.name = guid_text(d.guid);
+    d.data = reinterpret_cast<uintptr_t>(data);
+    return KILN_OK;
+}
+
+bool KILN_CALL animation_sequence_ready(uint32_t id, uintptr_t world) {
+    if (!world) return false;
+    std::lock_guard lock(g_mu);
+    const auto it = g_animation_sequences.find(id);
+    return it != g_animation_sequences.end() && it->second.worlds.contains(world);
+}
+
+const kiln::animation::Bridge kAnimationBridge{
+    {sizeof(kiln::animation::Bridge), 1}, &stage_animation_sequence, &animation_sequence_ready,
+};
+
+void register_animation_sequences(uintptr_t world) {
+    for (auto& [id, definition] : g_animation_sequences)
+        ensure_seq(definition, world, false);
 }
 
 void register_sequence(Def& d, uintptr_t world) {
@@ -2390,9 +2440,11 @@ bool attach_sequence(Def& d, uintptr_t world) {
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (tick->step % 25 != 11) return;
     const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT);
-    if (!cw || !g_api->world(KILN_WORLD_SERVER)) return;
+    if (!cw) return;
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
+    register_animation_sequences(cw);
+    if (!g_api->world(KILN_WORLD_SERVER)) return;
     for (Def& d : g_defs) {
         if (d.section == KILN_GD_SEQUENCES && d.data) {
             attach_sequence(d, cw);
@@ -2440,6 +2492,8 @@ void clones_boot() {
         if (hooks->subscribe_owner_retiring(g_owner, &on_owner_retiring, nullptr, &h) != KILN_OK)
             LOGW("gamedata: kiln.hooks refused the owner-retiring subscription: a gone mod's buff clones count as in use until kiln.content sees it go");
     }
+    if (g_api->register_service)
+        g_api->register_service(g_owner, KilnStr{kiln::animation::service, sizeof(kiln::animation::service) - 1}, &kAnimationBridge);
     pending_replay();  // freeze prior-process requests now; admit once the host supplies loaded mods
     LOGI("gamedata: template clones %s; sequence, perk and buff clones on (the game's buff lookup %s)",
          g_templates ? "on" : "OFF (gamedata.template_clones not resolved)", g_can_get_buff ? "resolved for the self-check" : "not resolved");
@@ -2477,6 +2531,7 @@ void clones_world_ready(uintptr_t world, uint32_t) {
     }
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
+    register_animation_sequences(world);
     pending_settle();
 }
 
@@ -2493,6 +2548,10 @@ void clones_world_reset() {
         d.probed.clear();
         d.lookup_found.clear();
     }
+    for (auto& [id, definition] : g_animation_sequences) {
+        definition.worlds.clear();
+        definition.sequence_failures.clear();
+    }
     g_seq_maps.clear();
     g_perk_maps.clear();
     BM.worlds.clear();
@@ -2505,6 +2564,7 @@ void clones_tick(uint64_t step) {
     if (!w || !g_api->on_world_thread(active_kind())) return;
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
+    register_animation_sequences(w);
     g_batch = true;  // the clones that waited for the world's registries: one header, one attach
     for (Def& d : g_defs)
         if (d.state == "waiting") register_def(d, w);
