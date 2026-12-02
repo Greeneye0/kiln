@@ -7,7 +7,47 @@
 #include "ground.h"
 #include "ground_jump.h"
 
+void test_ground_feed_cleanup() {
+    using namespace kcc;
+    KilnControlBodyKey body{3, 5, 7, 0};
+    constexpr KilnOwner owner = 9;
+    const GroundFeed old{owner, body, 11, 13, 18, GroundCommand{1, 0, 0, 0, 2}, true};
+    auto replacement = old;
+    replacement.submitted = 20;
+    replacement.command.move_x = -1;
+    GroundFeeds previous{{body.entity, old}};
+    GroundFeeds next{{body.entity, replacement}};
+    float desired_x = 1;
+    bool ready = false, live = true;
+    const auto owns = [&](const GroundFeed& f) { return live && f.sequence == old.sequence; };
+    const auto drive = [&](const GroundFeed& f) {
+        // The ground requirements temporarily disappear. Neither a replacement nor a zero can be written.
+        if (!ready) return false;
+        desired_x = f.command.move_x;
+        assert(!f.jump);
+        return true;
+    };
+    settle_ground_feeds(next, previous, drive, owns);
+    assert(next.contains(body.entity));
+    assert(next.at(body.entity).command.move_x == 0 && !next.at(body.entity).jump);
+    assert(desired_x == 1);
+
+    // On recovery without new input the overdue cleanup writes zero, without replaying either command.
+    ready = true;
+    previous.swap(next);
+    next.clear();
+    settle_ground_feeds(next, previous, drive, owns);
+    assert(next.empty() && desired_x == 0);
+
+    // A replaced or released transition leaves cleanup to the broker. Its retired token cannot write.
+    live = false;
+    desired_x = 1;
+    settle_ground_feeds(next, previous, drive, owns);
+    assert(next.empty() && desired_x == 1);
+}
+
 int main() {
+    test_ground_feed_cleanup();
     using namespace kcc;
     assert(current_ground_command(20, 20) && current_ground_command(20, 21));
     assert(!current_ground_command(20, 19) && !current_ground_command(20, 22) && !current_ground_command(0, 1));

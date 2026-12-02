@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "services/kiln_creature_control.h"
 #include "snapshot.h"
@@ -18,6 +19,31 @@ struct GroundCommand {
     float move_x = 0, move_z = 0, look_x = 0, look_z = 0;
     uint8_t speed = 0;
 };
+
+struct GroundFeed {
+    KilnOwner owner;
+    KilnControlBodyKey body;
+    KilnHandle lease;
+    uint64_t sequence;
+    uint64_t submitted;
+    GroundCommand command;
+    bool jump;
+};
+
+using GroundFeeds = std::unordered_map<KilnEntity, GroundFeed>;
+
+template <class Drive, class Owns>
+void settle_ground_feeds(GroundFeeds& next, const GroundFeeds& applied, Drive drive, Owns owns) {
+    std::erase_if(next, [&](const auto& item) { return !drive(item.second); });
+    for (const auto& [entity, prev] : applied) {
+        if (next.contains(entity) || !owns(prev)) continue;
+        auto stop = prev;
+        stop.command = GroundCommand{};
+        stop.jump = false;
+        // Retain an outstanding stop while this transition still owns input. Eligibility can recover later.
+        if (!drive(stop) && owns(stop)) next.emplace(entity, stop);
+    }
+}
 
 // A submission made after the world's update also has one chance on the following step.
 inline bool current_ground_command(uint64_t submitted, uint64_t step) {

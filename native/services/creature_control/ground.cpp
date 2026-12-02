@@ -12,16 +12,6 @@ constexpr KilnStr kInput = {"ActorInput", 10};
 constexpr KilnStr kRequired[] = {{"Actor", 5}, {"DynamicLocomotion", 17}, {"MovementCollider", 16}};
 constexpr uint64_t kFlying = uint64_t{1} << 39;  // reflection guard
 
-struct Feed {
-    KilnOwner owner;
-    KilnControlBodyKey body;
-    KilnHandle lease;
-    uint64_t sequence;
-    uint64_t submitted;
-    GroundCommand command;
-    bool jump;
-};
-
 const KilnWorldApi* world = nullptr;
 KilnHandle program = 0;
 uint32_t required_hashes[std::size(kRequired)]{};
@@ -31,8 +21,8 @@ bool registered = false;
 uint32_t last_reason = KILN_CAP_REASON_SESSION;
 uint64_t active_epoch = 0, current_step = 0;  // change at the Pre job barrier
 std::mutex feed_mu;
-std::unordered_map<KilnEntity, Feed> queued;
-std::unordered_map<KilnEntity, Feed> applied;
+GroundFeeds queued;
+GroundFeeds applied;
 std::atomic<bool> has_work{false};
 
 bool has_ground_actor(const void* actor, uint32_t size) {
@@ -44,7 +34,7 @@ bool has_ground_actor(const void* actor, uint32_t size) {
     return (flags & (ready | dead | kFlying)) == ready;
 }
 
-bool has_authority(const Feed& f) {
+bool has_authority(const GroundFeed& f) {
     return f.body.world_epoch == active_epoch && !world_stopping(active_epoch) &&
            g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence);
 }
@@ -52,7 +42,7 @@ bool has_authority(const Feed& f) {
 struct GroundWrite {
     uint8_t* data;
     uint32_t size;
-    const Feed& feed;
+    const GroundFeed& feed;
 };
 
 bool apply(void* arg) {
@@ -61,7 +51,7 @@ bool apply(void* arg) {
            write_ground(write.data, write.size, layout, write.feed.command);
 }
 
-bool drive(KilnProgramCtx* ctx, uint64_t* iter, const Feed& f) {
+bool drive(KilnProgramCtx* ctx, uint64_t* iter, const GroundFeed& f) {
     if (!has_authority(f)) return false;
     uint32_t size = 0;
     const auto* actor = world->read_other(ctx, iter[read_slots[0]], f.body.entity, &size);
@@ -79,19 +69,13 @@ bool drive(KilnProgramCtx* ctx, uint64_t* iter, const Feed& f) {
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     if (!has_work.load(std::memory_order_acquire)) return;
     // Submission is at a tick boundary. Release the queue lock before an ECS access.
-    std::unordered_map<KilnEntity, Feed> next;
+    GroundFeeds next;
     {
         std::lock_guard lock(feed_mu);
         next.swap(queued);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
-    for (auto& [entity, prev] : applied) {
-        if (next.contains(entity)) continue;
-        prev.command = GroundCommand{};
-        prev.jump = false;
-        drive(ctx, iter, prev);
-    }
-    std::erase_if(next, [&](const auto& pair) { return !drive(ctx, iter, pair.second); });
+    settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, has_authority);
     applied.swap(next);
     has_work.store(!applied.empty(), std::memory_order_release);
 }
@@ -186,7 +170,7 @@ bool ground_ready(uint64_t epoch) { return epoch && epoch == active_epoch && !wo
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
     if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
-    Feed f{owner, q->body, q->lease, q->transition_sequence, current_step, {}, q->jump != 0};
+    GroundFeed f{owner, q->body, q->lease, q->transition_sequence, current_step, {}, q->jump != 0};
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
     *result = KILN_GROUND_UNAVAILABLE;
