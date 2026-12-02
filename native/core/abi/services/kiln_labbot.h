@@ -10,7 +10,7 @@
  * search, the player entity from the game's player template, user-group rights, saves, logout and removal. So a bot is
  * a real player of the game (Players, CharacterData, chat commands, kiln.net's player records all see it), with these
  * differences from a joined client: it has no network connection (what the server sends it goes nowhere), it never
- * acknowledges replication, and it moves only when something moves it (kiln.world teleport). Engine facts:
+ * acknowledges replication. A script can teleport it or give it synthetic movement input. Engine facts:
  * docs/re/labbot.md. Lab scripts: tools/labbot (docs: tools/lab/README.md).
  *
  * Lab servers only: every member but status answers KILN_ERR_UNAVAILABLE unless kiln.json's policy is "any" AND
@@ -140,6 +140,20 @@ typedef struct KilnLabBotInput {
     uint32_t ready;              /* KILN_LABBOT_INPUT_READY: 1 ready for gameplay, 0 not */
 } KilnLabBotInput;
 
+/* Canonical held bits for drive(), translated to the game's current input mapping. */
+enum {
+    KILN_LABBOT_HELD_JUMP = 0x01u,
+    KILN_LABBOT_HELD_SPRINT = 0x02u,
+    KILN_LABBOT_HELD_SNEAK = 0x04u,
+};
+
+typedef struct KilnLabBotDriveSample {
+    uint32_t size;          /* set by the caller */
+    uint32_t command;       /* sequence of accepted drive() requests during this join, starting at 1 */
+    uint64_t producer_step; /* most recent successful write to this bot's PlayerInput, in server simulation steps */
+    uint64_t command_step;  /* first successful write of this command */
+} KilnLabBotDriveSample;
+
 typedef struct KilnLabBotApi {
     KilnServiceHeader header; /* { sizeof(KilnLabBotApi), KILN_LABBOT_VERSION } */
     /* Any thread. KILN_OK also when bots are unavailable (out->available 0, out->why). */
@@ -165,6 +179,14 @@ typedef struct KilnLabBotApi {
      * zero) or whose distance is negative or not finite; KILN_ERR_NOT_FOUND: no such live bot; KILN_ERR_UNAVAILABLE: not a
      * lab server, or PlayerInput's client parts did not resolve in the game's reflection (kiln.log says which). */
     KilnResult(KILN_CALL* input)(uint32_t id, const KilnLabBotInput* input);
+
+    /* dev.33. Tick thread. Replaces the synthetic movement axes (local x right and y forward, each in [-1, 1])
+     * and complete held mask. The write repeats in server Pre while this bot is in game. (0, 0, 0) releases all.
+     * Returns the new command number. UNAVAILABLE when the reflected input layout or Pre hook is missing. */
+    KilnResult(KILN_CALL* drive)(uint32_t id, float x, float y, uint32_t held, uint32_t* command);
+    /* dev.33. Exact live bot entity and connection. NOT_FOUND until the most recently requested command was first
+     * written, or after leave. Any thread. Source of a returned sample is always synthetic. */
+    KilnResult(KILN_CALL* drive_sample)(KilnEntity entity, uint32_t connection, KilnLabBotDriveSample* out);
 } KilnLabBotApi;
 
 #ifdef __cplusplus
@@ -186,12 +208,16 @@ static_assert(sizeof(KilnLabBotInput) == 56 && offsetof(KilnLabBotInput, camera_
                   offsetof(KilnLabBotInput, camera_orientation) == 32 && offsetof(KilnLabBotInput, camera_distance) == 48 &&
                   offsetof(KilnLabBotInput, ready) == 52,
               "KilnLabBotInput layout");
-static_assert(sizeof(KilnLabBotApi) == 56 && offsetof(KilnLabBotApi, input) == 48, "KilnLabBotApi is 56 bytes");
+static_assert(sizeof(KilnLabBotDriveSample) == 24 && offsetof(KilnLabBotDriveSample, producer_step) == 8, "KilnLabBotDriveSample layout");
+static_assert(sizeof(KilnLabBotApi) == 72 && offsetof(KilnLabBotApi, input) == 48 &&
+                  offsetof(KilnLabBotApi, drive_sample) == 64,
+              "KilnLabBotApi layout");
 #else
 _Static_assert(sizeof(KilnLabBotJoin) == 56, "KilnLabBotJoin layout");
 _Static_assert(sizeof(KilnLabBotInfo) == 328, "KilnLabBotInfo layout");
 _Static_assert(sizeof(KilnLabBotStatus) == 224, "KilnLabBotStatus layout");
 _Static_assert(sizeof(KilnLabBotInput) == 56, "KilnLabBotInput layout");
-_Static_assert(sizeof(KilnLabBotApi) == 56, "KilnLabBotApi is 56 bytes");
+_Static_assert(sizeof(KilnLabBotDriveSample) == 24, "KilnLabBotDriveSample layout");
+_Static_assert(sizeof(KilnLabBotApi) == 72, "KilnLabBotApi layout");
 #endif
 #endif
