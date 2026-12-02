@@ -2,7 +2,7 @@
 
 The server observations below used dedicated server Steam build 27054986, executable SHA-256
 `d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605`, and data version
-`1313305|^/game38/branches/release_1.0|2026-12-01T08:26:27.186760Z`. The native fixture build was
+`1313305|^/game38/branches/release_1.0|2026-12-01T08:26:27.186760Z`. The native runtime build was
 `9ac714c1377fecc7468562bd5081befee48ab2c1`. It used a copy of the standard dedicated lab world, stock content and the
 [qualification fixture](../../mods/tests/current-build-riding-test/CurrentBuildRidingTestMod.cs).
 
@@ -22,7 +22,9 @@ binary and type records. The owner sessions cover client presentation and genuin
 | Carry fall-state maintenance | A gameplay-ready mortal bot with the historical Sitting flag followed the stock saber down 25.49 m through controlled waypoints. Four fall fields and velocity were maintained each step. HP stayed at 100, sampled velocity peaked at 1.250 m/s and the root relation was removed. | Static detection and infliction program contracts. |
 | Animation sequence playback | The `actor_animation` program consumes ActorInput and writes the animation graph input with ActionSequenceRegistry. Sequence playback under L11 remains open here. | Same program contract. |
 | Idle and moving graph states | The stock `locomotion_animation` program reads DynamicNetworkLocomotion and writes ServerAnimationGraphInput. Its static anchor is RVA 0x1da910. | Same contract and static anchor at RVA 0x43cfc0. Visible transitions require an owner session. |
-| Flight velocity stores | On a stock Whitewing Vulture, neutral override rose 5.000 m and active override moved 10.401 m, with 30 hits on each appropriate store. Override removal restored zero motion on neutral input. | Both static sites match. Client prediction and rendering remain open. |
+| Flight velocity stores | On a stock Whitewing Vulture in the flight probe, neutral override rose 5.000 m and active override moved 10.401 m, with 30 hits on each appropriate store. Override removal restored zero motion on neutral input. | Both static sites match. Client prediction and rendering remain open. |
+
+The measurements in the table can come from separate fixture runs.
 
 On both current builds `PlayerInput.fromClient` starts at +0x8, camera orientation is at +0x40, movementStick at +0x2c0,
 mask at +0x3b0 and digitalInput at +0x3b8. The mask and digitalInput offsets are each eight bytes later than on the
@@ -32,7 +34,7 @@ mask at +0x3b0 and digitalInput at +0x3b8. The mask and digitalInput offsets are
 The server root update at RVA 0x10a910 copies all 56 bytes of the target transform. Its offset helper at 0x6054b0
 rotates the local metre offset with the target quaternion and adds the world metre offset through 0x606170. Scale is
 inherited through the transform copy. The positional helpers leave scale alone and do not multiply the metre offset
-by that scale. This stationary reading of the code is separate from the unscaled server experiment.
+by that scale. This static reading of the code is separate from the unscaled server experiment.
 
 The [flight fragment](../../sigdb/symbols/server.d/creature-flight.json) scopes the active and neutral store sites to
 the flying helper. Both copy the register values X/Y from XMM6 and Z from EBX to a write-enabled Velocity record.

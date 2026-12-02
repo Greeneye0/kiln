@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.CreatureControl.Tests" />
+    <InternalsVisibleTo Include="CurrentBuildRidingTest" />
     <!-- Kiln.Blocks' brains lease their bodies under Kiln.Blocks' own owner (AcquireAs, CanDriveNow, ReleaseNow) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- Kiln.Pets holds its pets' leases under its own service owner (AcquireAs, CanDriveNow, ReleaseNow, QuarantineBody) -->

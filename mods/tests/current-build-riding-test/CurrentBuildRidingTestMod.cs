@@ -55,11 +55,11 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             var startFile = Path.Combine(Context.DataDirectory, "run");
             await Until(() => File.Exists(startFile), 12000, "fixture was not started after the dedicated world reached Run");
             File.Delete(startFile);
-            _driver = LabBots.Join("Qualification Driver");
+            _driver = LabBots.Join("Qualification Driver", LabBotGroup.Least);
             var player = await Ready(_driver);
             await Check("synthetic input", async () =>
             {
-                _control = LabBots.Join("Qualification Control");
+                _control = LabBots.Join("Qualification Control", LabBotGroup.Least);
                 return await Input(player, await Ready(_control));
             });
             var start = await Ground(player);
@@ -101,7 +101,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         await Until(() => !ReadyEntity().IsNone, 1000, "bot never joined");
         var entity = ReadyEntity();
         LabBots.SetReady(bot);
-        await Until(() => Players.All.Any(p => p.Entity == entity && p.InGame) && Combat.GetHealth(entity) is { Dead: false }, 1000,
+        await Until(() => Players.All.Any(p => p.Entity == entity && p.InGame) && Combat.GetHealth(entity) is { HasActor: true, Dead: false, Invulnerable: false, Current: > 0 }, 1000,
             "bot has no mortal player body");
         return entity;
     }
@@ -167,7 +167,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         var actorState = Field<ulong>("Actor", "currentState");
         var grounded = 1UL << Enum("keen::actor::StateFlag", "Grounded");
         await Until(() => (Read<ulong>(_mount, "Actor", actorState) & grounded) != 0, 200, "stock saber never grounded");
-        var req = CreatureControl.Acquire(new EntityRef(_mount, 0), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        var req = CreatureControl.Acquire(EntityRef.Of(_mount), ControlRole.PetFollow, CreatureControl.NewRequestId());
         Require(req.Ok, $"broker refused: {req.Reason}");
         _lease = req.Lease;
         var active = await CreatureControl.WaitActive(_lease, 5);
@@ -189,7 +189,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         var speed = (byte)Enum("LocomotionSpeedSelector", move == Vector3.Zero ? "Zero" : "Run");
         for (var i = 0; i < steps; i++)
         {
-            Require(CreatureControl.Inspect(_lease) is { CanDrive: true }, "lost stock lease during drive");
+            Require(CreatureControl.CanDriveNow(_lease), "lost stock lease during drive");
             Write(_mount, "ActorInput", world, move);
             if (move != Vector3.Zero) Write(_mount, "ActorInput", look, move);
             Write(_mount, "ActorInput", gait, speed);
@@ -207,20 +207,28 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         Require(!_child.IsNone, "attachment child did not spawn");
         try
         {
+            Require(!World.Has(_child, kind), $"fresh child already has {kind}");
             var data = new byte[Type(kind).Size];
             Set(data, kind, "attachedToEntityId", _mount.Value);
             Set(data, kind, "offset.localOffset", Offset);
             Set(data, kind, "offset.orientationOffset", Quaternion.Identity);
             if (kind == Slot)
             {
+                const string slots = "ServerAnimationGraphSlotComponent";
+                var chest = Enum("keen::AttachmentSlot", "Chest");
+                Require(chest is >= 0 and < 64, "Chest is outside the initialized-slots bitset");
+                var initialized = Field<ulong>(slots, "slotsInitialized");
+                await Until(() => World.Has(_mount, slots) && (Read<ulong>(_mount, slots, initialized) & (1UL << chest)) != 0,
+                    90, "stock parent's Chest slot never initialized");
                 Set(data, kind, "attachmentTarget", (byte)Enum("AttachmentTarget", "FirstValid"));
-                Set(data, kind, "attachmentSlot", (byte)Enum("keen::AttachmentSlot", "Chest"));
+                Set(data, kind, "attachmentSlot", (byte)chest);
             }
             var child = _child;
             _pending.Enqueue(ctx => ctx.QueueAdd(child, kind, data));
             await Until(() => World.Has(child, kind), 30, $"{kind} add did not materialize");
             double error = 0;
             var first = Transform(_mount);
+            var firstChild = Transform(child).Position;
             await Drive(Vector3.UnitZ, 30, () =>
             {
                 var parent = Transform(_mount);
@@ -233,11 +241,13 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                 error = Math.Max(error, Distance(actual, expected));
             });
             var travel = Flat(first.Position, Transform(_mount).Position);
-            Require(error < 0.01 && travel > 0.25, $"error {error:F6} m with parent travel {travel:F4} m");
+            var childTravel = Flat(firstChild, Transform(child).Position);
+            Require(error < 0.01 && travel > 0.25 && childTravel > 0.25,
+                $"error {error:F6} m with parent travel {travel:F4} m and child travel {childTravel:F4} m");
             _pending.Enqueue(ctx => ctx.QueueRemove(child, kind));
             await Until(() => !World.Has(child, kind), 30, $"{kind} removal did not materialize");
             await Drive(Vector3.Zero, 10);
-            return $"30 sampled steps, parent moved {travel:F4} m, max same-step error {error:F6} m, removed";
+            return $"30 sampled steps, parent moved {travel:F4} m, child moved {childTravel:F4} m, max same-step error {error:F6} m, removed";
         }
         finally
         {
@@ -249,8 +259,10 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
     private static WorldPosition ReadSlotPosition(EntityId child)
     {
         var raw = World.ReadBytes(child, Slot) ?? throw new InvalidOperationException("slot component disappeared");
-        var field = Field<long>(Slot, "attachmentTransform.position.x");
-        return new WorldPosition(Meters(field), Meters(field + 8), Meters(field + 16));
+        var x = Field<long>(Slot, "attachmentTransform.position.x");
+        var y = Field<long>(Slot, "attachmentTransform.position.y");
+        var z = Field<long>(Slot, "attachmentTransform.position.z");
+        return new WorldPosition(Meters(x), Meters(y), Meters(z));
         double Meters(int offset) => MemoryMarshal.Read<long>(raw.AsSpan(offset)) / 4294967296.0;
     }
 

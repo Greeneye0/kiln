@@ -8,7 +8,7 @@ public sealed partial class CurrentBuildRidingTestMod
 {
     private async Task<string> CarriedFall(EntityId player, WorldPosition floor)
     {
-        Require(!_mount.IsNone && CreatureControl.Inspect(_lease) is { CanDrive: true }, "stock parent is unavailable");
+        Require(!_mount.IsNone && CreatureControl.CanDriveNow(_lease), "stock parent is unavailable");
         Require(Capabilities.Is("combat.falls"), Capabilities.Why("combat.falls"));
         var actorState = Field<ulong>("Actor", "currentState");
         var ready = 1UL << Enum("keen::actor::StateFlag", "IsReadyForGameplay");
@@ -95,7 +95,7 @@ public sealed partial class CurrentBuildRidingTestMod
         return $"carried from Y {peak:F3} to {minimum:F3} ({peak - minimum:F2} m), {initial.Current} HP, maximum sampled speed {maxVelocity:F3} m/s, backstop canceled {canceled} fall events, root removed";
     }
 
-    private sealed record FlightOverride(uint Entity, Vector3 Velocity);
+    private sealed record FlightOverride(uint Entity, ControlLeaseId Lease, Vector3 Velocity);
 
     private FlightOverride? _flightOverride;
     private int _activeHits, _neutralHits;
@@ -108,7 +108,7 @@ public sealed partial class CurrentBuildRidingTestMod
         if (context == 0) return;
         uint current = 0;
         ((delegate* unmanaged[Cdecl]<nuint, uint*, nuint>)currentEntityId)(context, &current);
-        if (current != drive.Entity) return;
+        if (current != drive.Entity || !CreatureControl.CanDriveNow(drive.Lease)) return;
         var lanes = registers.Xmm(6);
         BitConverter.TryWriteBytes(lanes[..4], drive.Velocity.X);
         BitConverter.TryWriteBytes(lanes[4..8], drive.Velocity.Y);
@@ -129,7 +129,7 @@ public sealed partial class CurrentBuildRidingTestMod
         try
         {
             await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 100, "stock flyer has no flying body");
-            var request = CreatureControl.Acquire(new EntityRef(flyer, 0), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(request.Ok, $"flyer broker refused: {request.Reason}");
             lease = request.Lease;
             var granted = await CreatureControl.WaitActive(lease, 5);
@@ -156,10 +156,10 @@ public sealed partial class CurrentBuildRidingTestMod
                 var origin = Transform(flyer).Position;
                 for (var i = 0; i < steps; ++i)
                 {
-                    Require(CreatureControl.Inspect(lease) is { CanDrive: true }, "flyer drive authority lost");
+                    Require(CreatureControl.CanDriveNow(lease), "flyer drive authority lost");
                     Write(flyer, "ActorInput", inputField, command);
                     Write(flyer, "ActorInput", gaitField, command == Vector3.Zero ? zero : speed);
-                    Volatile.Write(ref _flightOverride, @override is { } v ? new FlightOverride(flyer.Value, v) : null);
+                    Volatile.Write(ref _flightOverride, @override is { } v ? new FlightOverride(flyer.Value, lease, v) : null);
                     await Context.Scheduler.NextTick();
                 }
                 var p = Transform(flyer).Position;
