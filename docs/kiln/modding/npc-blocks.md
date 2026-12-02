@@ -94,6 +94,33 @@ travel is scaled by the rigs' hip heights (`scale` sets it). What each field doe
 for paths) and `Colliders` (a capsule or sphere for hits and one for what it bumps into; one shape is both). Its bounds for culling are the model's.
 `Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
 
+#### Named attachment points
+
+`attachmentPoints` names places on an authored body's animation slots. Map the joint in `slots`, then name the slot in a point.
+For example, a rig with a `seat` joint can declare the following fields in its body:
+
+```json
+{
+  "slots": { "Generic00": "seat" },
+  "attachmentPoints": [
+    { "name": "saddle", "slot": "Generic00", "offset": [0, 0.10, 0],
+      "seat": { "radius": 0.30, "height": 1.65 } }
+  ]
+}
+```
+
+The cook checks all mapped joint names against the source rig, checks slot names and capacity, and refuses duplicate point names.
+A body can name up to 36 points. The graph has 36 slots. Points may share a slot and supply different offsets.
+When the body declares a movement collider, `seat` runs two rest-pose checks with an upright rider capsule based at the point.
+The cook warns when the capsule intersects the movement collider and when the rider extends past the collider's radial or vertical envelope.
+These warnings describe the authored rest pose. Animation, rider physics and terrain still require a ride check.
+
+Read the case-sensitive `AttachmentPoints` dictionary from the `CreatureHandle` or `NpcHandle` returned by the block compiler.
+Each resolved point carries its graph, skeleton, slot, joint and offset. Use it with a parent on that graph and the animated-slot path.
+The point's origin is the animated joint. Its local axes are the cooked game-space joint axes. The model's frame uses +X right,
++Y up and +Z forward, and individual joints can turn relative to that frame. Supply `OffsetMetres(currentParentScale)` to convert
+the offset once for the unit-scale animated frame. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them

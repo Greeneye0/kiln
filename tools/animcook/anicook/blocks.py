@@ -30,6 +30,8 @@ import re
 import warnings
 from pathlib import Path
 
+from . import bodypoints
+
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
                  "sneak": "Sneak", "dead": "Dead", "stun": "Stun"}
 LOOPED = {"Idle", "Walk", "Run", "Sprint", "IdleCombat", "IdleSneak", "Sneak"}
@@ -161,11 +163,15 @@ def plan(mod_dir):
         return sk
 
     bodies = []
+    point_slots = {}
     for fname, name, kind, b in blocks:
-        if kind != "body" or not isinstance(b.get("model"), str):
+        if kind != "body":
             continue
         where = f"blocks/{fname}: body {name}"
-        if not _in_mod(mod_dir, b["model"]):
+        model = b.get("model")
+        source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
+        wanted_slots = bodypoints.check(b, source, where, BlocksError)
+        if source is None:
             continue  # Kiln.Blocks names the missing file
         sk = skeleton_of(where, b["model"], b)
         models.append({"tool": "modelcook", "op": "model", "gltf": b["model"], "skeleton": sk, "name": model_name(b["model"]),
@@ -176,7 +182,7 @@ def plan(mod_dir):
                 raise BlocksError(f"{where}: its model {file} has cloth and chains from {physics_of[file]} already: declare a model's cloth and chains in one block")
             physics_of[file] = where
             physics.append({"model": file, "from": where, "physics": {"cloth": b.get("cloth") or [], "chains": b.get("chains") or []}})
-        bodies.append((name, sk, {_slot(s): j for s, j in (b.get("slots") or {}).items()}))
+        bodies.append((name, sk, {_slot(s): j for s, j in (b.get("slots") or {}).items()}, wanted_slots))
 
     for fname, name, kind, b in blocks:
         if kind != "animation" or not isinstance(b.get("clips"), str):
@@ -288,13 +294,15 @@ def plan(mod_dir):
         if layers:
             base["layers"] = layers
         graphs.append(base)
-        for bname, bsk, slots in bodies:
+        for bname, bsk, slots, wanted_slots in bodies:
             if bsk == sk and slots:
                 g = json.loads(json.dumps(base))
                 g["name"] = f"{name}.{bname}"
                 g["slots"] = slots
                 g["comment"] = f"{where}, with the slots of body {bname}"
                 graphs.append(g)
+                if wanted_slots:
+                    point_slots[g["name"]] = (sk, wanted_slots)
     for where, sk in wanted:
         if sk not in skeletons:
             raise BlocksError(f"{where}: retarget: no body or animation of the mod makes skeleton {sk!r} (has {', '.join(skeletons) or 'none'})")
@@ -304,7 +312,7 @@ def plan(mod_dir):
         for k in entries:
             if seen.setdefault(k, file) != file:
                 raise BlocksError(f"clip {k}: animation {entries[k]['animation']!r} comes from {seen[k]} and {file}, on skeleton {sk}: rename one of them")
-    return {"skeletons": skeletons, "clips": clips, "graphs": graphs, "models": models, "retargets": retargets, "physics": physics}
+    return {"skeletons": skeletons, "clips": clips, "graphs": graphs, "models": models, "retargets": retargets, "physics": physics, "pointSlots": point_slots}
 
 
 def _plan(mod_dir):
@@ -353,6 +361,15 @@ def add_to(doc, recipe_path):
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
     p = _plan(mod)
+    for st in doc.get("steps", []):
+        if st.get("op") != "graph" or st.get("name") not in p["pointSlots"]:
+            continue
+        skeleton, slots = p["pointSlots"][st["name"]]
+        if st.get("skeleton") != skeleton:
+            raise BlocksError(f"graph {st['name']}: the body's attachmentPoints require skeleton {skeleton!r}")
+        for slot, joint in slots.items():
+            if (st.get("slots") or {}).get(slot) != joint:
+                raise BlocksError(f"graph {st['name']}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
     for st in steps_from_blocks(mod, Path(recipe_path).resolve().parent, p):
         key = ("clips", (st["skeleton"], st["gltf"])) if st["op"] == "clips" else (st["op"], st["name"])
         if key not in have:

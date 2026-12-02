@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Text.Json.Nodes;
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -43,6 +44,31 @@ public sealed class NpcBodyLoweringTests
         Assert.Equal((string?)fixture.Vector["model"]!["skeleton"], (string?)body["skeleton"]);
         Assert.True(JsonNode.DeepEquals(fixture.Vector["body"]!["size"], body["size"]));
         Assert.True(JsonNode.DeepEquals(fixture.Vector["expected"], body["bindings"]), body.ToJsonString());
+    }
+
+    [Fact]
+    public void Named_points_require_the_right_cooked_slot_and_keep_unscaled_offsets()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["body"]!["attachmentPoints"] = JsonNode.Parse("""
+            [{"name":"badge","slot":"handR","offset":[0.25,0.5,-1]}]
+            """);
+        fixture.Vector["graph"]!["slotJoints"] = JsonNode.Parse("""{"HandR":"hand"}""");
+        fixture.Write();
+
+        var handle = Assert.IsType<NpcHandle>(fixture.Define());
+        Assert.False(handle.AttachmentPoints.ContainsKey("Badge"));
+        var point = handle.AttachmentPoints["badge"];
+        Assert.Equal(Slot.HandR, point.Slot);
+        Assert.Equal((int)fixture.Vector["graph"]!["slots"]!["HandR"]!, point.JointIndex);
+        Assert.Equal(Guid.Parse((string)fixture.Vector["graph"]!["guid"]!), point.Graph);
+        Assert.Equal(new Vector3(.25f, .5f, -1), point.OffsetUnscaled);
+        Assert.Equal(new Vector3(.5f, 1, -2), point.OffsetMetres(2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => point.OffsetMetres(0));
+
+        fixture.Vector["graph"]!["slotJoints"]!["HandR"] = "head";
+        fixture.Write();
+        Assert.Equal("body.attachmentPoints[0].slot", Assert.Throws<BlockError>(() => fixture.Define()).Field);
     }
 
     [Theory]
@@ -134,16 +160,20 @@ public sealed class NpcBodyLoweringTests
         {
             foreach (var kind in new[] { "graph", "model", "clips" }) File.WriteAllText(PathOf(kind), Vector[kind]!.ToJsonString());
         }
-        internal JsonNode Lower()
+        internal BlockHandle Define() => Compile().Handle;
+
+        internal JsonNode Lower() => Compile().Low.Json["npc"]!;
+
+        private (BlockHandle Handle, Lowered Low) Compile()
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
-            var (_, low, _) = Compiler.Lower(mod, "tobin", new NpcBlock
+            var (handle, low, _) = Compiler.Lower(mod, "tobin", new NpcBlock
             {
                 Name = "Tobin", Body = BlockJson.Parse<BodyBlock>(Vector["body"]!.ToJsonString()),
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 Motions = BlockJson.Parse<NpcMotionsBlock>(Vector["motions"]!.ToJsonString()), Roster = new RosterBlock(),
             });
-            return low.Json["npc"]!;
+            return (handle, low);
         }
         public void Dispose()
         {

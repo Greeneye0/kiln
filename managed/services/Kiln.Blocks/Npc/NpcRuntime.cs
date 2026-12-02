@@ -258,6 +258,9 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     public Guid? Arsenal => Info.Arsenal;
     /// <summary>The state ids its animation answers to, by name.</summary>
     public IReadOnlyDictionary<string, uint> States => Info.States;
+    /// <summary>The body's verified named points. Names are case-sensitive.</summary>
+    public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
+        System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
 
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
@@ -267,6 +270,16 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
         AiRuntime.Spawned(Info, e);   // npcai
         return e;
     }
+}
+
+/// <summary>The result of defining a roster NPC block.</summary>
+public sealed class NpcHandle : BlockHandle<NpcBlock>
+{
+    internal NpcHandle(string mod, string name, Guid guid, string gameName, NpcBlock block,
+        IReadOnlyDictionary<string, BodyAttachmentPoint> points) : base(mod, name, guid, gameName, block) => AttachmentPoints = points;
+
+    /// <summary>The body's verified named points. Names are case-sensitive.</summary>
+    public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>

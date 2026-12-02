@@ -1879,6 +1879,7 @@
         "scale": { "type": "number", "description": "1 as modelled.", "maximum": 20, "exclusiveMinimum": 0 },
         "colliders": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/collider" } },
         "slots": { "type": "object", "description": "The game's attachment slots on joints: { \"HandR\": \"hand_r\" }.", "additionalProperties": { "type": "string" } },
+        "attachmentPoints": { "type": "array", "maxItems": 36, "items": { "$ref": "#/$defs/bodyPoint" }, "description": "Case-sensitive names for slots on an authored body's skeleton." },
         "size": {
           "type": "object",
           "additionalProperties": false,
@@ -1889,7 +1890,18 @@
         "tool": { "type": "string" },
         "cloth": { "type": "array", "maxItems": 255, "items": { "$ref": "#/$defs/modelCloth" }, "description": "Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1." },
         "chains": { "type": "array", "items": { "$ref": "#/$defs/modelChain" }, "description": "Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1." }
-      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}]}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}]}}}, {"if": {"required": ["attachmentPoints"], "properties": {"attachmentPoints": {"minItems": 1}}}, "then": {"required": ["model", "slots"], "properties": {"slots": {"maxProperties": 36}}}}] },
+    "bodyPoint": {
+      "type": "object", "required": ["name", "slot"], "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+        "slot": { "type": "string", "description": "The engine slot declared on a named joint in this body's slots object." },
+        "offset": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Unscaled joint-local [x, y, z] metres in game axes, default [0, 0, 0]." },
+        "seat": { "type": "object", "required": ["radius", "height"], "additionalProperties": false, "properties": {
+          "radius": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 }
+        }, "description": "Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps." }
+      }
+    },
     "modelCloth": {
       "type": "object",
       "required": ["mesh", "primitive", "pin"],

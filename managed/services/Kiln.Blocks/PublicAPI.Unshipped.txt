@@ -1,1 +1,45 @@
 #nullable enable
+Kiln.BodyAttachmentPoint
+Kiln.BodyAttachmentPoint.Graph.get -> System.Guid
+Kiln.BodyAttachmentPoint.Joint.get -> string!
+Kiln.BodyAttachmentPoint.JointIndex.get -> int
+Kiln.BodyAttachmentPoint.OffsetMetres(float parentScale) -> System.Numerics.Vector3
+Kiln.BodyAttachmentPoint.OffsetUnscaled.get -> System.Numerics.Vector3
+Kiln.BodyAttachmentPoint.Skeleton.get -> System.Guid
+Kiln.BodyAttachmentPoint.Slot.get -> Kiln.Slot
+Kiln.BodyBlock.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPointBlock!>?
+Kiln.BodyBlock.AttachmentPoints.init -> void
+Kiln.BodyPointBlock
+Kiln.BodyPointBlock.<Clone>$() -> Kiln.BodyPointBlock!
+Kiln.BodyPointBlock.BodyPointBlock() -> void
+Kiln.BodyPointBlock.Equals(Kiln.BodyPointBlock? other) -> bool
+Kiln.BodyPointBlock.Name.get -> string!
+Kiln.BodyPointBlock.Name.init -> void
+Kiln.BodyPointBlock.Offset.get -> System.Numerics.Vector3
+Kiln.BodyPointBlock.Offset.init -> void
+Kiln.BodyPointBlock.Seat.get -> Kiln.BodySeatBlock?
+Kiln.BodyPointBlock.Seat.init -> void
+Kiln.BodyPointBlock.Slot.get -> Kiln.Slot
+Kiln.BodyPointBlock.Slot.init -> void
+Kiln.BodySeatBlock
+Kiln.BodySeatBlock.<Clone>$() -> Kiln.BodySeatBlock!
+Kiln.BodySeatBlock.BodySeatBlock(float Radius, float Height) -> void
+Kiln.BodySeatBlock.Deconstruct(out float Radius, out float Height) -> void
+Kiln.BodySeatBlock.Equals(Kiln.BodySeatBlock? other) -> bool
+Kiln.BodySeatBlock.Height.get -> float
+Kiln.BodySeatBlock.Height.init -> void
+Kiln.BodySeatBlock.Radius.get -> float
+Kiln.BodySeatBlock.Radius.init -> void
+Kiln.CreatureHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>!
+Kiln.NpcHandle
+Kiln.NpcHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>!
+override Kiln.BodyPointBlock.Equals(object? obj) -> bool
+override Kiln.BodyPointBlock.GetHashCode() -> int
+override Kiln.BodyPointBlock.ToString() -> string!
+override Kiln.BodySeatBlock.Equals(object? obj) -> bool
+override Kiln.BodySeatBlock.GetHashCode() -> int
+override Kiln.BodySeatBlock.ToString() -> string!
+static Kiln.BodyPointBlock.operator !=(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
+static Kiln.BodyPointBlock.operator ==(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
+static Kiln.BodySeatBlock.operator !=(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
+static Kiln.BodySeatBlock.operator ==(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool

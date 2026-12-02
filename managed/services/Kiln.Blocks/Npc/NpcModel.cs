@@ -322,6 +322,8 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public IReadOnlyList<ColliderBlock>? Colliders { get; init; }
     /// <summary>The game's attachment slots on the joints of its skeleton: where gear hangs and hits come from. <c>{ [Slot.HandR] = "hand_r" }</c>.</summary>
     public IDictionary<Slot, string>? Slots { get; init; }
+    /// <summary>Named runtime points on this authored body's animation slots.</summary>
+    public IReadOnlyList<BodyPointBlock>? AttachmentPoints { get; init; }
     /// <summary>How much room it needs to walk: radius and height in metres, for paths and steps.</summary>
     public BodySize? Size { get; init; }
     /// <summary>A game NPC's workshop: what a vendor on this body sells from (<c>0x…</c>).</summary>

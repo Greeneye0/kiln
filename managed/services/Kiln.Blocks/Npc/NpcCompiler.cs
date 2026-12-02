@@ -142,6 +142,7 @@ internal static class NpcCompiler
             if (c.Height < 0) ctx.Tolerate(Join(path, $"colliders[{i}].height"), $"{c.Height} must be at least 0; a sphere does not use its height, so it is ignored");
         }
         if (b.Colliders is { Count: > 2 }) throw new BlockError(ctx.Block, Join(path, "colliders"), "at most two: one for hits, one for what it bumps into");
+        BodyPoints.Validate(ctx, b, path);
         NpcPhysics.Check(ctx, b, path);
     }
 
@@ -312,7 +313,8 @@ internal static class NpcCompiler
     // ---- cooked files -----------------------------------------------------------------------------------------------
 
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
-    internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States, Dictionary<string, int> Slots, bool Game);
+    internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
+        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -333,7 +335,8 @@ internal static class NpcCompiler
             states[k] = (id, Guid.TryParse(v["guid"]?.GetValue<string>(), out var g) ? g : null, v["engine"]?.GetValue<string>());
         }
         var slots = (j["slots"]?.AsObject() ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<int>());
-        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()), states, slots, false);
+        var slotJoints = (j["slotJoints"] as JsonObject)?.ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
+        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()), states, slots, false, slotJoints);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -457,6 +460,8 @@ internal static class NpcCompiler
             graph = GameGraph(anim.Template!) ?? new Graph(anim.Template!, Guid.Empty, Guid.Empty, [], [], true);
         }
 
+        var points = BodyPoints.Cooked(ctx, body, graph);
+
         // what the AI and the behaviour ask of the animation
         var moves = ai.Moves != false;
         if (own)
@@ -561,7 +566,8 @@ internal static class NpcCompiler
             AiRuntime.Attach(info, ai);   // npcai: relations, sense filter (Ai/AiRuntime.cs)
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
         });
-        return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info);
+        return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
+        { AttachmentPoints = points };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>
@@ -928,6 +934,7 @@ internal static class NpcCompiler
         if (string.IsNullOrWhiteSpace(n.Name)) throw new BlockError(ctx.Block, "name", "an NPC needs a name players can read");
         var body = PartOf<BodyBlock>(ctx, n.Body, null, name, "body");
         JsonObject? ownBody = null;
+        IReadOnlyDictionary<string, BodyAttachmentPoint> points = System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
         var authored = body.Block.Model != null;
         NpcBodyCapRows.Rows.Ensure();  // an NPC block is a first use of Kiln.Blocks: blocks.npc_body from here
         if (authored)
@@ -948,6 +955,7 @@ internal static class NpcCompiler
                 throw new BlockError(ctx.Block, "animation", "an authored roster body needs this mod's cooked animation");
             NpcBodyRig.SkeletonNames(ctx, body.Block.Skeleton ?? Stem(body.Block.Model!), animation.Block.Skeleton ?? Stem(animation.Block.Clips));
             var graph = CookedGraph(ctx, mod, $"{animation.Name}.{body.Name}", "animation", "blocks/*.json");
+            points = BodyPoints.Cooked(ctx, body.Block, graph);
             // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)
             Guid model, skeleton;
@@ -1055,7 +1063,7 @@ internal static class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new BlockHandle<NpcBlock>(mod, name, cloneGuid, cloneName, n);
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points);
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>
