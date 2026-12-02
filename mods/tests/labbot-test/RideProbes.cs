@@ -9,7 +9,7 @@ public sealed partial class LabBotTestMod
 {
     private ulong _probeStep;
     private readonly Dictionary<int, (ulong Step, float X, float Y)> _movement = [];
-    private readonly Queue<InteractionResultEvent> _interactionResults = new();
+    private readonly Queue<(EntityId Host, EntityId Guest, uint Offer, ulong Step, bool Accepted, string Source)> _interactionResults = new();
 
     private JsonObject Drive(JsonObject rq)
     {
@@ -26,6 +26,16 @@ public sealed partial class LabBotTestMod
         var bot = InGame(rq);
         var result = Describe(bot);
         result["observationStep"] = _probeStep;
+        if (PlayerStates.Read(bot.Entity) is { } player)
+        {
+            result["ready"] = player.Check(PlayerStateId.IsReadyForGameplay);
+            result["spawning"] = player.Check(PlayerStateId.Spawning);
+            result["grounded"] = player.Check(PlayerStateId.Grounded);
+            result["jumpHeld"] = player.Check(PlayerStateId.InputJump);
+            result["sprintHeld"] = player.Check(PlayerStateId.InputSprint);
+            result["sneakHeld"] = player.Check(PlayerStateId.InputSneak);
+            result["gliderHeld"] = player.Check(PlayerStateId.InputGlider);
+        }
         if (Combat.GetHealth(bot.Entity) is { } health)
         {
             result["hp"] = health.Current;
@@ -60,10 +70,10 @@ public sealed partial class LabBotTestMod
             ["source"] = "synthetic", ["queuedStep"] = _probeStep };
     }
 
-    private void ObserveOfferResult(InteractionResultEvent result)
+    private void ObserveOfferResult(EntityId host, EntityId guest, uint offer, ulong step, bool accepted, string source)
     {
-        if (!LabBots.All().Any(b => b.InGame && b.Entity == result.Guest)) return;
-        _interactionResults.Enqueue(result);
+        if (!LabBots.All().Any(b => b.InGame && b.Entity == guest)) return;
+        _interactionResults.Enqueue((host, guest, offer, step, accepted, source));
         if (_interactionResults.Count > 32) _interactionResults.Dequeue();
     }
 
@@ -86,7 +96,7 @@ public sealed partial class LabBotTestMod
         }
         result["results"] = new JsonArray(_interactionResults.Where(x => x.Host == target).Select(x => (JsonNode)new JsonObject
         {
-            ["guest"] = x.Guest.Value, ["accepted"] = x.Accepted, ["offer"] = x.OfferId, ["step"] = x.Step,
+            ["guest"] = x.Guest.Value, ["accepted"] = x.Accepted, ["offer"] = x.Offer, ["step"] = x.Step, ["source"] = x.Source,
         }).ToArray());
         return result;
     }
@@ -100,6 +110,15 @@ public sealed partial class LabBotTestMod
             Log.Info($"labbot-test: stock offer handler guest {a.Player} target {a.Entity} at step {_probeStep}"),
             out var why, new OfferOptions { RangeMeters = range });
         return new JsonObject { ["added"] = added, ["reason"] = why };
+    }
+
+    private static JsonObject NativeOfferFixture()
+    {
+        var native = World.Find("InteractionOfferRuntime").FirstOrDefault(e => !e.IsPlayer && !Offers.IsActive(e));
+        if (native.IsNone) return Error("the test world has no loaded native interactable");
+        var added = Offers.TryAdd(native, null, OfferVerbs.Inspect, _ => { }, out var reason);
+        if (added) Offers.Remove(native);
+        return new JsonObject { ["target"] = native.Value, ["added"] = added, ["reason"] = reason };
     }
 
     private void ObserveMotion(ulong step)
@@ -142,6 +161,7 @@ public sealed partial class LabBotTestMod
             {
                 var active = await CreatureControl.WaitActive(request.Lease, 5);
                 if (!active.Ok) throw new InvalidOperationException(active.Reason ?? "creature control not active");
+                var startStep = _probeStep;
                 for (var i = 0; i < steps; ++i)
                 {
                     if (CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
@@ -151,7 +171,8 @@ public sealed partial class LabBotTestMod
                     await Context.Scheduler.NextTick();
                 }
                 var end = World.Position(target) ?? throw new InvalidOperationException("target disappeared");
-                res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start) };
+                res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
+                    ["startStep"] = startStep, ["endStep"] = _probeStep };
             }
             catch (Exception e) { res = Error(e.Message); }
             finally { _ = CreatureControl.Release(request.Lease); }

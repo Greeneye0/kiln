@@ -97,6 +97,7 @@ public static class Offers
     private sealed class Entry
     {
         public required uint Entity;
+        public required EntityRef Reference;
         public required ModContext? Owner;
         public required Spec Spec;
         public required Action<OfferAccepted> Handler;
@@ -114,7 +115,7 @@ public static class Offers
 
     internal static IOfferWorld World { get => _world ??= new NativeOfferWorld(); set => _world = value; }
 
-    /// <summary>True when offers work on this server (kiln.gameplay's component_change and kiln.world).</summary>
+    /// <summary>True when the server can change offer components, intercept interactions, and read positions.</summary>
     public static bool Available
     {
         get
@@ -238,14 +239,16 @@ public static class Offers
         return b;
     }
 
-    private static bool StillOurs(uint entity, Spec spec) =>
-        World.ReadRuntime(entity) is { } got && got.Sequence == spec.Sequence && got.Verb == spec.Verb;
+    private static bool SameEntity(Entry e) => !e.Reference.HasSerial || World.Reference(e.Entity) == e.Reference;
+
+    private static bool StillOurs(Entry e) => SameEntity(e) && World.ReadRuntime(e.Entity) is { } got &&
+        got.Sequence == e.Spec.Sequence && got.Verb == e.Spec.Verb;
 
     private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
     {
         if (owner is { Alive: false }) return "the mod is unloading";
         var w = World;
-        if (!w.Available) return "offers are not available on this server (kiln.gameplay component_change or kiln.world missing)";
+        if (!w.Available) return "offers need gameplay component changes, interaction events, and world positions";
         if (entity == 0) return "no entity";
         if (Entries.TryGetValue(entity, out var e))
         {
@@ -259,7 +262,7 @@ public static class Offers
         if (w.IsPlayer(entity)) return "never a player";
         if (w.Has(entity, InteractionOfferRuntime)) return "it has its own offer from the game (a chest, a bench, a bed...)";
 
-        var entry = new Entry { Entity = entity, Owner = owner, Spec = spec, Handler = handler };
+        var entry = new Entry { Entity = entity, Reference = w.Reference(entity), Owner = owner, Spec = spec, Handler = handler };
         var rc = w.Change(owner?.Owner ?? 0, entity, InteractionOfferRuntime, RuntimeBytes(spec), true);
         if (rc != 0) return $"changing components was refused (kiln error {rc})";
         entry.Pending.Add(new Change(InteractionOfferRuntime, true));
@@ -295,7 +298,7 @@ public static class Offers
     private static void SendRemoves(Entry e)
     {
         var w = World;
-        if (w.Exists(e.Entity) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e.Entity, e.Spec)))
+        if (w.Exists(e.Entity) && SameEntity(e) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e)))
             foreach (var hash in new[] { InteractionOfferRuntime, ClientInteractionOffer, CheckPlayerInRange })
                 if (e.Added.Contains(hash) && w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false) == 0)
                     e.Pending.Add(new Change(hash, false));
@@ -326,7 +329,7 @@ public static class Offers
             foreach (var e in Entries.Values.ToList())
             {
                 if (e.Pending.Count == 0) continue;
-                var exists = w.Exists(e.Entity);
+                var exists = w.Exists(e.Entity) && SameEntity(e);
                 for (var i = e.Pending.Count - 1; i >= 0; i--)
                 {
                     var c = e.Pending[i];
@@ -366,7 +369,7 @@ public static class Offers
         {
             if (e.Pending.Count > 0 || e.Removing || e.Lost) continue;
             var here = w.Exists(e.Entity);
-            if (here && StillOurs(e.Entity, e.Spec)) continue;
+            if (here && StillOurs(e)) continue;
             Entries.Remove(e.Entity);
             Log(e, here ? "dropped: its offer is not Kiln's now" : "dropped: the entity is gone");
         }
@@ -379,14 +382,24 @@ public static class Offers
         else Backend.Current.Log(0, LogLevel.Warn, "kiln: " + line);
     }
 
-    /// <summary>Kiln.Gameplay asks for INTERACTED events while any offer exists.</summary>
+    /// <summary>Kiln.Gameplay asks for interaction requests and results while any offer exists.</summary>
     internal static bool Wanted => Entries.Count > 0;
+
+    // The game checks the current offer id, but its active flag can be set by a different nearby player.
+    internal static bool RejectRequest(uint guest, uint host)
+    {
+        if (!Entries.TryGetValue(host, out var e) || !StillOurs(e)) return false;
+        if (e.Removing || e.Lost || e.Owner is { Alive: false }) return true;
+        var w = World;
+        return w.Position(guest) is not { } from || w.Position(host) is not { } to ||
+               !(from.DistanceTo(to) <= e.Spec.Range);
+    }
 
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>
     internal static void OnAccepted(uint guest, uint host)
     {
         if (guest == 0 || !Entries.TryGetValue(host, out var e) || e.Pending.Count > 0 || e.Removing || e.Lost) return;
-        if (!StillOurs(host, e.Spec)) return;  // the id is another entity's now
+        if (!StillOurs(e) || e.Owner is { Alive: false }) return;  // the id is another entity's now
         e.Accepts++;
         var h = e.Handler;
         ModInvoke.Run(e.Owner, () => h(new OfferAccepted(new EntityId(guest), new EntityId(host))), "an offer handler");
@@ -411,6 +424,8 @@ internal interface IOfferWorld
     bool Exists(uint entity);
     bool Has(uint entity, uint hash);
     bool IsPlayer(uint entity);
+    WorldPosition? Position(uint entity);
+    EntityRef Reference(uint entity);
     /// <summary>InteractionOfferRuntime's (defaultSequence, defaultVerbId), or null when the entity has none.</summary>
     (uint Sequence, uint Verb)? ReadRuntime(uint entity);
     /// <summary>Queues an add (data) or a remove; 0 = queued, else the kiln error.</summary>
@@ -421,13 +436,15 @@ internal interface IOfferWorld
 internal sealed unsafe class NativeOfferWorld : IOfferWorld
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct WorldTable  // the front of KilnWorldApi up to exists
+    private struct WorldTable  // the front of KilnWorldApi up to position
     {
         public ServiceHeader Header;
         public nint RegisterProgram, ProgramSlot, ProgramInfo, IterBegin, IterNext, CurrentEntity, CommandBuffer,
             QueuePush, QueueAdd, QueueRemove, MarkWritten, ReadOther, ComponentHash;
         public delegate* unmanaged[Cdecl]<uint, uint, uint*, void*> Component;
         public delegate* unmanaged[Cdecl]<uint, byte> Exists;
+        public nint Transform;
+        public delegate* unmanaged[Cdecl]<uint, GameplayNative.Vec3*, int> Position;
     }
 
     private static readonly uint PlayerInput = Hash("PlayerInput");
@@ -459,7 +476,17 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     private static delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint, uint, int> ChangeFn =>
         GameplayNative.ComponentChange(GameplayNative.T);
 
-    public bool Available => W != null && ChangeFn != null;
+    public bool Available
+    {
+        get
+        {
+            var t = GameplayNative.T;
+            if (W == null || W->Position == null || ChangeFn == null || t == null) return false;
+            GameplayNative.Status status = default;
+            status.Size = (uint)sizeof(GameplayNative.Status);
+            return t->Status(&status) == 0 && status.Intercept != 0;
+        }
+    }
     public bool Exists(uint entity) => W != null && entity != 0 && W->Exists(entity) != 0;
 
     public bool Has(uint entity, uint hash)
@@ -470,6 +497,20 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     }
 
     public bool IsPlayer(uint entity) => Has(entity, PlayerInput);
+
+    public WorldPosition? Position(uint entity)
+    {
+        var w = W;
+        GameplayNative.Vec3 result = default;
+        return entity != 0 && w != null && w->Position != null && w->Position(entity, &result) == 0 ? result.ToPosition() : null;
+    }
+
+    public EntityRef Reference(uint entity)
+    {
+        var id = new EntityId(entity);
+        try { return EntityRef.Of(id); }
+        catch (KilnUnavailableException) { return new EntityRef(id, 0); }
+    }
 
     public (uint Sequence, uint Verb)? ReadRuntime(uint entity)
     {

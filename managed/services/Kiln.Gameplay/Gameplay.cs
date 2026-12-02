@@ -722,7 +722,7 @@ public static unsafe partial class Gameplay
         uint m = 0;
         if (Events.HasSubscribers<CraftEvent>()) m |= GameplayNative.Mask(GameplayNative.Craft);
         if (Events.HasSubscribers<ItemCraftedEvent>()) m |= GameplayNative.Mask(GameplayNative.Crafted);
-        if (Events.HasSubscribers<InteractEvent>()) m |= GameplayNative.Mask(GameplayNative.Interact);
+        if (Events.HasSubscribers<InteractEvent>() || Offers.Wanted) m |= GameplayNative.Mask(GameplayNative.Interact);
         if (Events.HasSubscribers<InteractionResultEvent>() || Offers.Wanted) m |= GameplayNative.Mask(GameplayNative.Interacted);
         if (Events.HasSubscribers<LootEvent>()) m |= GameplayNative.Mask(GameplayNative.Loot);
         if (Events.HasSubscribers<ItemPickupEvent>()) m |= GameplayNative.Mask(GameplayNative.Pickup);
@@ -823,15 +823,18 @@ public static unsafe partial class Gameplay
                 });
                 return GameplayNative.Keep;
             }
-            case GameplayNative.Interact when Events.HasSubscribers<InteractEvent>():
+            case GameplayNative.Interact:
             {
+                var offerDenied = Offers.RejectRequest(e->Actor, e->Target);
+                if (!Events.HasSubscribers<InteractEvent>()) return offerDenied ? GameplayNative.Cancel : GameplayNative.Keep;
                 var ev = new InteractEvent
                 {
-                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Injected = injected, Canceled = canceled,
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Injected = injected, Canceled = canceled || offerDenied,
                     Guest = new EntityId(e->Actor), Host = new EntityId(e->Target), OfferId = e->Id,
                     HostPosition = Pos(e->Position), Kind = kind,
                 };
-                return Verdict(e, Events.Post(ev));
+                Events.Post(ev);
+                return offerDenied ? GameplayNative.Cancel : Verdict(e, ev);
             }
             case GameplayNative.Interacted when Events.HasSubscribers<InteractionResultEvent>():
                 Events.Post(new InteractionResultEvent

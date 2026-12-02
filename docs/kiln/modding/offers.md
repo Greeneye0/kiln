@@ -36,7 +36,7 @@ All calls run on the tick thread, on a server.
 | `Offers.IsActive(entity)` | You have an offer there (pending or active). |
 | `Offers.Status(entity)` | `None`, `Pending`, `Active` or `Removing`. |
 | `Offers.List()` | Every mod's offers (entity, owner, verb, accepts). |
-| `Offers.Available` | False when the server's Kiln has no `component_change` (older kiln.gameplay). |
+| `Offers.Available` | False if offer component changes, interaction events or world positions are unavailable. |
 
 - `text` makes a custom prompt word. Its id is `Offers.CustomVerbId(text)` (the same id EMF uses). A client shows
   the text only if it knows that id; otherwise pass `text: null` and a game word from `OfferVerbs`.
@@ -52,4 +52,7 @@ All calls run on the tick thread, on a server.
 - Kiln adds `InteractionOfferRuntime`, `ClientInteractionOffer` and `CheckPlayerInRange`, and removes only the
   ones it added. If the game replaced the offer meanwhile, Kiln leaves it alone.
 - When your mod unloads, Kiln removes its offers. Entities that go away drop their offers.
+- At acceptance, the server checks the guest's distance to the target's current position against `RangeMeters`. The
+  game validates the current offer ID. A nearby player can keep a prompt active for the target; each guest must be in
+  range to accept it.
 - Needs kiln.gameplay with `component_change` and kiln.world (`Offers.Available`).

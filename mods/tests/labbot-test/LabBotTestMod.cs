@@ -108,7 +108,11 @@ public sealed partial class LabBotTestMod : Mod
             ObserveMotion(tick.Step);
             PollLines();
         };
-        Events.On<InteractionResultEvent>(ObserveOfferResult);
+        Events.On<InteractionResultEvent>(e => ObserveOfferResult(e.Host, e.Guest, e.OfferId, e.Step, e.Accepted, "game"));
+        Events.On<InteractEvent>(e =>
+        {
+            if (e.Canceled) ObserveOfferResult(e.Host, e.Guest, e.OfferId, e.Step, false, "server guard");
+        }, receiveCanceled: true);
         Events.On<NetVanillaClientEvent>(LetBotsIn);
         string state;
         try
@@ -175,6 +179,7 @@ public sealed partial class LabBotTestMod : Mod
                 "motion" => Motion(rq),
                 "accept" => Accept(rq),
                 "offer_fixture" => OfferFixture(rq),
+                "native_offer_fixture" => NativeOfferFixture(),
                 "offer_state" => OfferState(rq),
                 "move_fixture" => MoveFixture(rq, sender, seq),
                 "use" => Use(rq, sender, seq),

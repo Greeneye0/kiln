@@ -8,6 +8,8 @@ internal sealed class FakeOfferWorld : IOfferWorld
 {
     public readonly Dictionary<uint, Dictionary<uint, byte[]>> Entities = new();
     public readonly HashSet<uint> Players = [];
+    public readonly Dictionary<uint, WorldPosition> Positions = [];
+    public readonly Dictionary<uint, ulong> Serials = [];
     public readonly List<(uint Entity, uint Hash, bool Add, byte[]? Data)> Queue = [];
     public readonly List<(uint Entity, uint Hash, bool Add)> Log = [];
     public bool Ignore;  // the engine drops every change
@@ -16,6 +18,8 @@ internal sealed class FakeOfferWorld : IOfferWorld
     public bool Exists(uint e) => Entities.ContainsKey(e);
     public bool Has(uint e, uint h) => Entities.TryGetValue(e, out var c) && c.ContainsKey(h);
     public bool IsPlayer(uint e) => Players.Contains(e);
+    public WorldPosition? Position(uint e) => Positions.TryGetValue(e, out var p) ? p : null;
+    public EntityRef Reference(uint e) => Exists(e) ? new(new EntityId(e), Serials.GetValueOrDefault(e)) : EntityRef.None;
 
     public (uint Sequence, uint Verb)? ReadRuntime(uint e) =>
         Entities.TryGetValue(e, out var c) && c.TryGetValue(Offers.InteractionOfferRuntime, out var b)
@@ -130,6 +134,33 @@ public sealed class OffersTests : KilnTest
     {
         Offers.TryAdd(new EntityId(e), null, verb, _ => { }, out var why);
         return why;
+    }
+
+    [Fact]
+    public unsafe void Interaction_rechecks_the_specific_guests_distance_and_leaves_native_offers_alone()
+    {
+        const uint guest = 7;
+        const uint native = 8;
+        _w.Spawn(guest);
+        _w.Spawn(native, Offers.InteractionOfferRuntime);
+        _w.Positions[Prop] = new WorldPosition(3, 0, 4);
+        _w.Positions[guest] = new WorldPosition(3, 0, 9);
+        _w.Serials[Prop] = 11;
+        var mod = NewMod("a");
+        As(mod, () => Offers.Add(new EntityId(Prop), null, OfferVerbs.Inspect, _ => { }, new OfferOptions { RangeMeters = 5 }));
+        _w.EndStep();
+        Run();
+
+        var e = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = guest, Target = Prop };
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
+        _w.Positions[Prop] = new WorldPosition(3, 0, 3);
+        Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
+        _w.Positions.Remove(guest);
+        Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
+        _w.Serials[Prop] = 12;  // reused entity id that still looks like our old offer
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
+        e.Target = native;
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
     }
 
     [Fact]
