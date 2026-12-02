@@ -16,6 +16,7 @@
 namespace kw {
 
 void attachments_ready();
+void rider_recovery_ready();
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -448,6 +449,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                        L.tp_target_entity > 0 && L.tp_target_entity <= 80 ? static_cast<uint32_t>(L.tp_target_entity) : 0,
                                        &g_teleport_source, &why)) KW_W("teleport transform: %s", why.c_str());
             ecs_prod_ready();
+            rider_recovery_ready();
             attachments_ready();
             named_services_ready();
             ecs_check_init();

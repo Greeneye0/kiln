@@ -1,0 +1,13 @@
+# Mortal rider recovery
+
+The native attachment safety provider owns rider recovery independently of the mod that requested the relation. Boarding requires a trusted destination provider and working fall protection for that exact player generation, server world and player session. No provider in this build supplies the required clearance and terminal outcome. The attachment API reports `GuardUnavailable` for mortal riders, including direct calls from mods.
+
+A voluntary exit first checks whether a suitable destination is available. A forced exit invalidates carry authority immediately and keeps protection on the captured rider. The recovery operation waits for the attachment service to confirm removal. It then rechecks the proposed near destination or the engine-supported alternate and applies a move only through a provider that carries the identity, realm and clearance proof to the actual write. Confirmed ordinary standing or the end of the exact player life completes the handoff. A failed or delayed notification from an earlier ride has no effect on a replacement.
+
+The deadline is 120 ticks on the game's 60 Hz simulation clock, starting at the first exit request. At the deadline the provider must confirm its qualified terminal transition. This transition must support a delayed detach without displacing a body still attached. Permission to release fall protection requires a confirmed terminal outcome or the end of the exact player session, world or life. A provider that violates its deadline seals new admissions and leaves existing protection in place while that rider is still live. No world save marker is written while the real-client restart outcome is unresolved.
+
+## Examined engine paths
+
+The older and current dedicated server builds examined were Steam 26430253 and 27054986. The stock `Teleport.ToSpawnPoint` branch composes one of five fixed offsets, indexed by `(riderId - 1) % 5`, on the spawn pad transform. The selector itself makes no occupancy query. On 27054986 the teleport update at RVA `0x92880` calls the offset selector at `0x1662b0`. The optional ground branch calls `0x178a60`, which delegates to a separate grid search with fixed parameters. At `0x92c34` the caller can continue using the original pad after an unsuccessful search. The TeleportCount receipt proves displacement. Full body clearance and destination realm remain unestablished.
+
+The native collider query used by path checks accepts a segment and exits empty below its minimum length. The shape-overlap branch used for combat has a different contract and filter. It needs a dedicated clearance qualification before recovery or boarding can use it.
