@@ -26,6 +26,9 @@ struct RiderRecoveryDestinationsApi {
     bool(KILN_CALL* place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock);
     // A same-session ordinary standing state with clearance verified, or a qualified terminal transition.
     bool(KILN_CALL* settled)(const KilnAttachmentKey* rider);
+    // The last accepted move ended without a safe standing result. Keep false while that move or
+    // its standing confirmation remains pending. True lets the core try the other route.
+    bool(KILN_CALL* placement_refused)(const KilnAttachmentKey* rider);
     // The bounded terminal route's result. May be polled until the already-admitted transition is verified.
     // False never grants permission to release protection. When still attached only a route that does
     // not displace the attached body may be used.

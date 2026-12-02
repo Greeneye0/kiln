@@ -16,6 +16,7 @@ struct Game {
     bool alternate = true;
     bool terminal_done = false;
     bool landed = false;
+    bool refused = false;
     int moves = 0, terminal_calls = 0, releases = 0;
     Destination route = Destination::Nearby;
 
@@ -33,6 +34,7 @@ struct Game {
         return true;
     }
     bool settled(const Key&) const { return landed; }
+    bool placement_refused(const Key&) const { return refused; }
     bool terminal(const Key&, bool) { ++terminal_calls; return terminal_done; }
     void release(KilnHandle token) { assert(token == 9); ++releases; }
 };
@@ -77,6 +79,26 @@ int main() {
         service.detached(token);
         service.tick(105, game);
         assert(game.moves == 1 && game.releases == 1);
+    }
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, true, 100, game));
+        service.detached(token);
+        service.tick(101, game);
+        assert(game.moves == 1 && game.route == Destination::Nearby);
+        service.tick(102, game);
+        assert(game.moves == 1 && game.releases == 0); // the accepted native move still has no result
+        game.refused = true;
+        service.tick(104, game);
+        assert(game.moves == 2 && game.route == Destination::EngineDestination && game.releases == 0);
+        service.tick(107, game); // a second refusal exhausts the candidate routes
+        service.tick(100 + DeadlineClocks - 1, game);
+        assert(game.moves == 2 && game.terminal_calls == 0 && game.releases == 0);
+        game.terminal_done = true;
+        service.tick(100 + DeadlineClocks, game);
+        assert(game.terminal_calls == 1 && game.releases == 1);
     }
     {
         Recovery service;

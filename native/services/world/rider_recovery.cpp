@@ -40,7 +40,7 @@ struct Frame {
     bool present() const {
         return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
             destinations->live && destinations->qualified && destinations->can_place && destinations->place &&
-            destinations->settled && destinations->terminal;
+            destinations->settled && destinations->placement_refused && destinations->terminal;
     }
     bool qualified(const Key& key) const {
         const auto rider = of(key);
@@ -69,6 +69,10 @@ struct Frame {
     bool settled(const Key& key) const {
         const auto rider = of(key);
         return destinations->settled(&rider);
+    }
+    bool placement_refused(const Key& key) const {
+        const auto rider = of(key);
+        return destinations->placement_refused(&rider);
     }
     bool terminal(const Key& key, bool detached) const {
         const auto rider = of(key);

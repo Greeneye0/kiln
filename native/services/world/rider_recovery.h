@@ -39,6 +39,8 @@ class Recovery {
         Phase phase = Phase::Riding;
         uint32_t since = 0;
         bool detached = false;
+        bool nearby_accepted = false;
+        bool alternate_accepted = false;
     };
 
     std::array<Slot, 16> slots_{};
@@ -186,10 +188,16 @@ public:
                 else faulted_ = true; // retain protection; a violated backend guarantee seals new admissions
                 continue;
             }
-            if (slot.phase == Phase::Seeking &&
-                (game.place(slot.rider, Destination::Nearby, clock) ||
-                 game.place(slot.rider, Destination::EngineDestination, clock)))
+            if (slot.phase == Phase::Settling && game.placement_refused(slot.rider))
+                slot.phase = Phase::Seeking;
+            if (slot.phase != Phase::Seeking) continue;
+            if (!slot.nearby_accepted && game.place(slot.rider, Destination::Nearby, clock)) {
+                slot.nearby_accepted = true;
                 slot.phase = Phase::Settling;
+            } else if (!slot.alternate_accepted && game.place(slot.rider, Destination::EngineDestination, clock)) {
+                slot.alternate_accepted = true;
+                slot.phase = Phase::Settling;
+            }
         }
     }
 };
