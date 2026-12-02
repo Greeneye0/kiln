@@ -25,4 +25,11 @@ inline bool write_ground_jump(uint8_t* input, uint32_t size, const GroundJumpLay
     return true;
 }
 
+inline bool pending_ground_jump(const uint8_t* input, uint32_t size, const GroundJumpLayout& layout, int64_t now) {
+    if (!input || size < layout.input_size || input[layout.type] != layout.ordinary) return false;
+    int64_t timestamp;
+    std::memcpy(&timestamp, input + layout.time, sizeof timestamp);
+    return timestamp == now;
+}
+
 }  // namespace kcc

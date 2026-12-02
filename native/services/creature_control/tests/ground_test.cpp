@@ -47,4 +47,8 @@ int main() {
     std::memcpy(&time, input.data() + jump.time, sizeof time);
     assert(time == 123456 && input[jump.type] == 1);
     assert(!write_ground_jump(input.data(), input.size(), jump, ready | grounded, 123457));
+    assert(pending_ground_jump(input.data(), input.size(), jump, 123456));
+    assert(!pending_ground_jump(input.data(), input.size(), jump, 123457));
+    input[jump.type] = jump.invalid;
+    assert(!pending_ground_jump(input.data(), input.size(), jump, 123456));
 }

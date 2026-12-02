@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include <algorithm>
+#include <array>
 #include <string_view>
 
 #include "ground_jump.h"
@@ -54,8 +56,16 @@ bool apply(void* arg) {
     return !world_stopping(epoch) && write_ground_jump(write.input, write.size, kLayout, write.flags, ecs_time);
 }
 
-uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
-    auto* slice = static_cast<KilnGameSlice*>(user);
+struct JumpSlice {
+    KilnGameSlice* slice;
+    std::array<KilnEntity, KILN_CONTROL_MAX_BODIES> written;
+    size_t count = 0;
+};
+
+uint32_t KILN_CALL submit_jump(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
+    auto& job = *static_cast<JumpSlice*>(user);
+    auto* slice = job.slice;
+    if (job.count >= job.written.size()) return 1;
     Pending request{};
     {
         std::lock_guard lock(pending_mu);
@@ -88,28 +98,51 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity entity, void* user)
         return 0;
     }
     JumpWrite write{input, n, flags};
-    g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence, &apply, &write);
+    if (g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence, &apply, &write))
+        job.written[job.count++] = entity;
     return 0;
 }
 
-void KILN_CALL before(KilnGameSlice* slice, void*) {
-    if (!active || !has_pending.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_SERVER ||
-        !slice->count || !slice->entity_ids || slice->step != step || world_stopping(epoch)) return;
-    // Skip unrelated slices without walking their component iterators.
-    bool relevant = false;
-    {
-        std::lock_guard lock(pending_mu);
-        const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-        for (uint32_t i = 0; i < slice->count; ++i) {
-            KilnEntity id;
-            std::memcpy(&id, ids + static_cast<size_t>(i) * slice->entity_stride, sizeof id);
-            if (const auto it = pending.find(id); it != pending.end() && it->second.written_at + 1 == step) {
-                relevant = true;
-                break;
-            }
-        }
+uint32_t KILN_CALL clear_unconsumed_jump(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
+    const auto& job = *static_cast<const JumpSlice*>(user);
+    const auto end = job.written.begin() + job.count;
+    if (std::find(job.written.begin(), end, entity) == end) return 0;
+    uint32_t size = 0;
+    uint8_t writable = 0;
+    auto* input = static_cast<uint8_t*>(world->game_slice_slot(job.slice, iter, KILN_GAME_LIST_WRITE,
+                                                              input_slot, &size, &writable));
+    if (writable && pending_ground_jump(input, size, kLayout, ecs_time)) {
+        // The Before write already marked this same slice record. Clear only the pulse the body let us set.
+        input[kLayout.type] = kLayout.invalid;
     }
-    if (relevant && world->game_slice_iterate(slice, &each, slice) != KILN_OK)
+    return 0;
+}
+
+bool slice_has_intent(KilnGameSlice* slice) {
+    if (!active || !has_pending.load(std::memory_order_acquire) || slice->world_kind != KILN_WORLD_SERVER ||
+        !slice->count || !slice->entity_ids || slice->step != step || world_stopping(epoch)) return false;
+    // Skip unrelated slices without walking their component iterators.
+    std::lock_guard lock(pending_mu);
+    const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+    for (uint32_t i = 0; i < slice->count; ++i) {
+        KilnEntity id;
+        std::memcpy(&id, ids + static_cast<size_t>(i) * slice->entity_stride, sizeof id);
+        if (const auto it = pending.find(id); it != pending.end() && it->second.written_at + 1 == step) return true;
+    }
+    return false;
+}
+
+void KILN_CALL around_jump(KilnGameSlice* slice, void*) {
+    if (!slice_has_intent(slice)) {
+        world->game_slice_run_original(slice);
+        return;
+    }
+    JumpSlice job{slice, {}};
+    const auto prepared = world->game_slice_iterate(slice, &submit_jump, &job);
+    const auto ran = world->game_slice_run_original(slice);
+    // A completed engine update usually consumed the request. It cannot carry over to a later lease or step.
+    const auto finished = job.count ? world->game_slice_iterate(slice, &clear_unconsumed_jump, &job) : KILN_OK;
+    if (prepared != KILN_OK || ran != KILN_OK || finished != KILN_OK)
         incompatible_slice.store(true, std::memory_order_release);
 }
 
@@ -135,7 +168,7 @@ bool ground_jump_init(const KilnWorldApi* w) {
     if (w->header.size < offsetof(KilnWorldApi, game_program_contract) + sizeof(w->game_program_contract) ||
         !w->template_component || !w->game_program_find || !w->game_program_list || !w->game_program_contract ||
         !w->game_program_wrap || !w->game_program_unwrap || !w->game_wrap_info || !w->game_slice_iterate ||
-        !w->game_slice_slot || !w->game_slice_mark) return false;
+        !w->game_slice_slot || !w->game_slice_mark || !w->game_slice_run_original) return false;
     collider_config_hash = w->component_hash(KilnStr{"MovementColliderConfig", 22});
     if (!collider_config_hash) return false;
     for (size_t i = 0; i < std::size(kPhysics); ++i) {
@@ -179,8 +212,8 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
     if (!wrap) {
         const int32_t program = world->game_program_find(KILN_WORLD_SERVER, kProgram);
         if (program < 0) return;
-        if (!resolve_program(program) || world->game_program_wrap(g_owner, KILN_WORLD_SERVER, program, KILN_WRAP_BEFORE,
-                                                                  0, &before, nullptr, &wrap) != KILN_OK) {
+        if (!resolve_program(program) || world->game_program_wrap(g_owner, KILN_WORLD_SERVER, program, KILN_WRAP_REPLACE,
+                                                                  0, &around_jump, nullptr, &wrap) != KILN_OK) {
             incompatible_program = true;
             status(KILN_CAP_REASON_SYMBOL_MISSING, "the native jump consumer or its checked writable slots are unavailable");
             return;
