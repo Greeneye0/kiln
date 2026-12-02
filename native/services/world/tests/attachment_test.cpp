@@ -358,6 +358,27 @@ void forced_end_is_owner_bound_and_non_vetoable() {
     check(f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_FORCED, "recovery is completed once");
     FakeGame::current = nullptr;
 }
+
+void exact_receipt_can_expire_after_verified_teardown() {
+    Fixture f;
+    const auto first = f.attach(f.a, f.b);
+    f.service.force_end(12, first);
+    f.apply(f.step());
+    f.step();
+    check(f.service.query(12, first).state == KILN_ATTACH_ENDED, "first receipt ends before eviction");
+    bool all_admitted = true;
+    for (unsigned i = 0; i < 1024; ++i) {
+        const auto pending = f.service.attach(12, root(f.a, f.b));
+        all_admitted &= pending.state == KILN_ATTACH_PENDING;
+        f.service.force_end(12, pending.handle);
+        f.step();
+    }
+    check(all_admitted, "intervening receipts all reached the bounded history");
+    const auto replacement = f.attach(f.a, f.b);
+    check(f.service.query(12, first).reason == KILN_ATTACH_STALE &&
+          f.service.force_end(12, first).reason == KILN_ATTACH_STALE, "evicted exact receipt is stale");
+    check(f.service.query(12, replacement).state == KILN_ATTACH_ACTIVE, "an expired handle cannot end the replacement");
+}
 }  // namespace
 
 int main() {
@@ -372,5 +393,6 @@ int main() {
     unreadable_child_keeps_protected_teardown_pending(false);
     unload_and_loss();
     forced_end_is_owner_bound_and_non_vetoable();
+    exact_receipt_can_expire_after_verified_teardown();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

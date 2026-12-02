@@ -252,7 +252,7 @@ public static class RideSeats
 
         private sealed class AttachmentBinding(LiveRide ride, AttachmentHandle handle) : IRideAttachment
         {
-            public AttachmentStatus Status => ride.AsOwner(() => handle.Current).Status;
+            public AttachmentSnapshot Current => Attachments.ExactReceipt(handle);
 
             public AttachmentReason End(bool forced) => ride.AsOwner(() => forced ? handle.ForceEnd() : handle.End()).Reason;
         }

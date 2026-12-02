@@ -7,7 +7,7 @@ internal enum RideAuthority { Waiting, Ready, Lost }
 
 internal interface IRideAttachment
 {
-    AttachmentStatus Status { get; }
+    AttachmentSnapshot Current { get; }
     AttachmentReason End(bool forced);
 }
 
@@ -182,7 +182,7 @@ internal sealed class RideSeatCoordinator
                     return;
                 }
             }
-            switch (entry.Attachment.Status)
+            switch (entry.Attachment.Current.Status)
             {
                 case AttachmentStatus.Pending: return;
                 case AttachmentStatus.Active: break;
@@ -193,7 +193,7 @@ internal sealed class RideSeatCoordinator
             if (current == RideReason.None && !entry.Hold.IsInstalled) current = RideReason.ActionsUnavailable;
             if (current != RideReason.None) { Close(entry, current); return; }
         }
-        else if (entry.Attachment?.Status != AttachmentStatus.Active)
+        else if (entry.Attachment?.Current.Status != AttachmentStatus.Active)
         {
             Close(entry, RideReason.AttachmentRefused);
             return;
@@ -246,9 +246,11 @@ internal sealed class RideSeatCoordinator
     private static bool EnsureDetached(Entry entry)
     {
         if (entry.AcquiringAttachment) return false;
-        if (!entry.Binding.OwnerAlive || entry.Attachment is not { } attachment || attachment.Status == AttachmentStatus.Ended)
-            return true;
-        if (entry.ForceDetach) attachment.End(true);
+        if (entry.Attachment is not { } attachment) return true;
+        // A native exact handle becomes stale only after its retired receipt is evicted. A failed read cannot prove removal.
+        if (attachment.Current is { Status: AttachmentStatus.Ended } or
+            { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale }) return true;
+        if (entry.ForceDetach && entry.Binding.OwnerAlive) attachment.End(true);
         return false;
     }
 

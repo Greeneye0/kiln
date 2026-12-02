@@ -105,6 +105,7 @@ typedef struct KilnAttachmentsApi {
     KilnResult(KILN_CALL* attach)(KilnOwner owner, const KilnAttachmentRequest* request, KilnAttachmentState* out);
     KilnResult(KILN_CALL* update)(KilnOwner owner, KilnHandle handle, const KilnAttachmentOffset* offset,
                                 KilnAttachmentState* out);
+    /* Exact owned receipt. After owner retirement, only terminal and expired receipts are readable. */
     KilnResult(KILN_CALL* query)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
     KilnResult(KILN_CALL* end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
     KilnResult(KILN_CALL* watch)(KilnOwner owner, KilnAttachmentWatchFn callback, void* user, KilnHandle* out);

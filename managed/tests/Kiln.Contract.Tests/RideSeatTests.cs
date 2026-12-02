@@ -22,14 +22,43 @@ public sealed class RideSeatTests
     private sealed class FixtureAttachment(List<string> trace) : IRideAttachment
     {
         public AttachmentStatus Status { get; set; } = AttachmentStatus.Pending;
+        public AttachmentReason Reason { get; set; }
+        public AttachmentSnapshot Current => new(1, Status, Reason, default);
         public bool Veto { get; set; }
         public AttachmentReason End(bool forced)
         {
             trace.Add(forced ? "force" : "voluntary");
+            if (Status == AttachmentStatus.Refused) return Reason;
             if (!forced && Veto) return AttachmentReason.Vetoed;
             Status = AttachmentStatus.Ending;
             return forced ? AttachmentReason.Forced : AttachmentReason.Voluntary;
         }
+    }
+
+    [Fact]
+    public void ExactExpiredReceiptCompletesExitButUnavailableQueryKeepsTheHold()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var pending = seats.Board(binding);
+        Step(seats);
+        var attachment = binding.Attachment!;
+        attachment.Status = AttachmentStatus.Active;
+        Step(seats);
+        seats.End(pending.Id, 0, forced: true);
+
+        attachment.Status = AttachmentStatus.Refused;
+        attachment.Reason = AttachmentReason.CapabilityLost;
+        binding.OwnerAlive = false;
+        Step(seats);
+        Assert.Equal(RideStatus.Exiting, seats.Inspect(pending.Id, 5).Status);
+        Assert.DoesNotContain("hold", binding.Trace);
+
+        attachment.Reason = AttachmentReason.Stale;
+        Step(seats);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(pending.Id, 5).Status);
+        Assert.Equal(["lease", "force", "hold"], binding.Trace);
+        Assert.True(seats.Idle);
     }
 
     private sealed class Binding(uint rider = 16, ulong owner = 5, uint body = 8000, ulong world = 2, uint generation = 12) : IRideBinding

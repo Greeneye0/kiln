@@ -388,9 +388,11 @@ KilnResult KILN_CALL update(KilnOwner owner, KilnHandle handle, const Offset* of
 
 KilnResult KILN_CALL query(KilnOwner owner, KilnHandle handle, State* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
-    if (!out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
-    *out = lifecycle.query(owner, handle);
+    if (!owner || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto state = lifecycle.query(owner, handle);
+    if (!owner_alive(owner) && state.state != KILN_ATTACH_ENDED && state.reason != KILN_ATTACH_STALE)
+        return KILN_ERR_REVOKED;
+    *out = state;
     return KILN_OK;
 }
 

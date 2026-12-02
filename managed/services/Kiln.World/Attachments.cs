@@ -184,6 +184,7 @@ public static unsafe class Attachments
     {
         var owner = Caller(nameof(AttachmentHandle));
         if (owner.Owner != handle.Owner) return Refused(AttachmentReason.NotOwner);
+        if (offset == null && !end) return ExactReceipt(handle);
         var table = AttachmentNative.T;
         if (table == null) return Refused(AttachmentReason.CapabilityLost);
 
@@ -192,8 +193,18 @@ public static unsafe class Attachments
         if (offset is { } value)
             rc = table->Update(owner.Owner, handle.Id, &value, &state);
         else
-            rc = end ? table->End(owner.Owner, handle.Id, &state) : table->Query(owner.Owner, handle.Id, &state);
+            rc = table->End(owner.Owner, handle.Id, &state);
         return rc == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+    }
+
+    // A core consumer can follow its existing exact receipt after its mod unloads. The native query decides what is retired.
+    internal static AttachmentSnapshot ExactReceipt(AttachmentHandle handle)
+    {
+        Services.RequireTickThread(nameof(AttachmentHandle));
+        var table = AttachmentNative.T;
+        if (table == null || table->Query == null) return Refused(AttachmentReason.CapabilityLost);
+        var state = AttachmentNative.Empty();
+        return table->Query(handle.Owner, handle.Id, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
     }
 
     internal static AttachmentSnapshot ForceEnd(AttachmentHandle handle)
