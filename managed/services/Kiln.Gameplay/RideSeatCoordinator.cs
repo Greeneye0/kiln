@@ -37,7 +37,8 @@ internal sealed class RideSeatCoordinator
     private readonly Dictionary<RideSessionId, Entry> _rides = [];
     private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
     private readonly Queue<RideSessionId> _previous = [];
-    private ulong _next;
+    // Native world and body-generation counters can repeat after a server restart.
+    private ulong _next = (ulong)Random.Shared.NextInt64(1L << 32, long.MaxValue);
 
     internal bool Idle => _rides.Count == 0;
 

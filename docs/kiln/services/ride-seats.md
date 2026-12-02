@@ -25,4 +25,5 @@ recovery path. Kiln keeps the action hold while it can still observe a pending n
 owns fall protection beyond removal of the attachment.
 
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
-`rides end <world/body/generation/sequence>`. Ending the old ID again leaves any replacement alone.
+`rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.
+Ending the old ID again leaves any replacement alone.

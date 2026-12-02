@@ -93,6 +93,15 @@ public sealed class RideSeatTests
         }
     }
 
+    [Fact]
+    public void OperatorSequenceDiffersWhenNativeWorldAndGenerationRepeat()
+    {
+        var original = new RideSeatCoordinator().Board(new Binding()).Id;
+        var replacement = new RideSeatCoordinator().Board(new Binding()).Id;
+        Assert.NotEqual(original, replacement);
+        Assert.True(original.Sequence >= (1UL << 32));
+    }
+
     [Theory]
     [InlineData(AttachmentStatus.Pending, 0)]
     [InlineData(AttachmentStatus.Active, 1)]
