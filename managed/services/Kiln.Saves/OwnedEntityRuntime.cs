@@ -45,8 +45,12 @@ internal static class OwnedEntityRuntime
         if (!Definitions.TryGetValue(record.Definition, out var def) || !def.Mod.Alive ||
             def.Spec.PayloadVersion != record.PayloadVersion)
             return new(EntityRef.None, "OwnedDefinitionUnavailable");
-        if (World.ServerSession == 0 || !OwnedEntityEngine.TransientQualified() ||
-            (_owner == 0 && (_owner = Backend.Current.OwnerCreate("kiln.owned_entities")) == 0))
+        var qualification = OwnedEntityEngine.Qualification();
+        if (World.ServerSession == 0 || (qualification & OwnedSpawnQualification.Transient) == 0)
+            return new(EntityRef.None, "OwnedTransientSpawnUnavailable");
+        if ((qualification & OwnedSpawnQualification.Incarnation) == 0)
+            return new(EntityRef.None, "OwnedLifetimeUnverified");
+        if (_owner == 0 && (_owner = Backend.Current.OwnerCreate("kiln.owned_entities")) == 0)
             return new(EntityRef.None, "OwnedTransientSpawnUnavailable");
 
         SyncWorld();
@@ -252,6 +256,14 @@ internal static class OwnedEntityRuntime
     }
 }
 
+[Flags]
+internal enum OwnedSpawnQualification
+{
+    None = 0,
+    Transient = 1,
+    Incarnation = 2,
+}
+
 internal static unsafe class OwnedEntityEngine
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -268,14 +280,18 @@ internal static unsafe class OwnedEntityEngine
         public fixed byte Target[32], Sha256[65], Profile[63];
     }
 
-    // The authored-horse and prop restart pair currently qualifies this one exact dedicated profile.
-    internal static bool TransientQualified()
+    internal static OwnedSpawnQualification Qualification()
     {
         var table = Services.Get<IdentityTable>("kiln.engine", 1);
-        if (table == null || table->Header.Size < (uint)sizeof(IdentityTable) || table->Read == null) return false;
+        if (table == null || table->Header.Size < (uint)sizeof(IdentityTable) || table->Read == null)
+            return OwnedSpawnQualification.None;
         var identity = new Identity { Size = (uint)sizeof(Identity) };
-        var profile = "enshrouded-server-27054986\0"u8;
-        return table->Read(&identity) == 0 && identity.Status == 1 &&
-            new ReadOnlySpan<byte>(identity.Profile, 63).StartsWith(profile);
+        return table->Read(&identity) == 0 && identity.Status == 1
+            ? QualificationForProfile(new ReadOnlySpan<byte>(identity.Profile, 63)) : OwnedSpawnQualification.None;
     }
+
+    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile) =>
+        // This profile has transient-spawn evidence. Its ECS field is unqualified as a lifetime stamp, and
+        // untracked SpawnTime can be shared by creations in one step.
+        profile.StartsWith("enshrouded-server-27054986\0"u8) ? OwnedSpawnQualification.Transient : OwnedSpawnQualification.None;
 }

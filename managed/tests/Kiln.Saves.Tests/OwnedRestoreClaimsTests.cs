@@ -45,6 +45,15 @@ public sealed class OwnedRestoreClaimsTests
     }
 
     [Fact]
+    public void The_transient_profile_cannot_admit_creation_without_a_qualified_incarnation()
+    {
+        Assert.Equal(OwnedSpawnQualification.Transient,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986\0"u8));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986-other\0"u8));
+    }
+
+    [Fact]
     public void New_body_requires_a_current_definition_full_placement_and_verified_transient_spawning()
     {
         var world = new World();

@@ -318,7 +318,8 @@ Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the 
 payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
 The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
-Otherwise it requires full placement clearance and a transient spawn path qualified on the current dedicated build.
+Otherwise it requires full placement clearance plus transient spawning and entity lifetime checks qualified on the
+current dedicated build. When the lifetime check is unavailable, restoration waits before creating a body.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
 
