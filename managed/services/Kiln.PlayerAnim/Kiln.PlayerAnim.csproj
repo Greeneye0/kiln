@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.PlayerAnim.Tests" />
+    <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- villager combat's contract (PlayerAnimStates.Villager*): Kiln.Creatures' VillagerMoves and its tests -->
     <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />

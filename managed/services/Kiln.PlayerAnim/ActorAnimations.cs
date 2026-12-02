@@ -56,7 +56,11 @@ public static unsafe partial class ActorAnimations
     public static AnimationRequest OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) =>
         OverrideLocomotionCore(actor, new(idle, moving), priority);
 
-    private static AnimationRequest OverrideLocomotionCore(EntityId actor, LocomotionStates states, int priority)
+    internal static AnimationRequest OverrideLocomotionStates(EntityId actor, uint state, int priority, Func<bool> isCurrent) =>
+        OverrideLocomotionCore(actor, new(state, state), priority, isCurrent);
+
+    private static AnimationRequest OverrideLocomotionCore(EntityId actor, LocomotionStates states, int priority,
+        Func<bool>? isCurrent = null)
     {
         var owner = Caller();
         if (states == default) return new(null, "select at least one locomotion state");
@@ -68,7 +72,7 @@ public static unsafe partial class ActorAnimations
         uint a, b;
         rc = table->Locomotion(&target, &a, &b, null, null);
         if (rc != 0) return new(null, RuntimeReason(rc));
-        return Add(new Request(owner, target, priority) { States = states });
+        return Add(new Request(owner, target, priority) { States = states, IsCurrent = isCurrent });
     }
 
     /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game.</summary>
@@ -167,6 +171,13 @@ public static unsafe partial class ActorAnimations
 
     private static void TickLocomotion(PlayerAnimNative.Table* table, PlayerAnimNative.Target target, ActorLayers layers)
     {
+        // A controller can lose its transition before its mod's Pre handler runs. Drop that layer
+        // before selecting the winner so this service tick restores the next live layer or the game's own values.
+        for (var i = layers.Requests.Count - 1; i >= 0; i--)
+        {
+            var request = layers.Requests[i];
+            if (request.IsCurrent is { } isCurrent && !isCurrent()) End(request, AnimationPlaybackStatus.Released);
+        }
         var winner = Winner(layers, sequence: false);
         if (winner is null && !layers.HasLocomotion) return;
         uint idle, moving;
@@ -226,6 +237,7 @@ public static unsafe partial class ActorAnimations
         public readonly int Priority = priority;
         public readonly AnimationLease Lease = new();
         public LocomotionStates States;
+        public Func<bool>? IsCurrent;
         public uint Sequence;
         public uint Duration;
         public bool Resume;

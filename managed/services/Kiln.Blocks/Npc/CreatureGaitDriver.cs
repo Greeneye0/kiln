@@ -29,7 +29,7 @@ public sealed class CreatureGaitDriver
     {
         if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 } ||
             ModContext.CurrentMod is not { } owner || !Capabilities.Is(CreatureControl.Caps.Ground) ||
-            CreatureControl.Inspect(lease) is not { } control || !CreatureControl.CanDriveGroundAsCaller(control))
+            CreatureControl.Inspect(lease) is not { } control || !CreatureControl.CanDriveGround(owner.Owner, control))
             throw new InvalidOperationException("Starting gaits requires the calling mod's active ground control lease.");
         if (template == Guid.Empty || !Spawn.Available || Spawn.Inspect(control.Body.Entity)?.Template != template)
             throw new InvalidOperationException("The control lease must be on a body of this creature's authored template.");
@@ -52,7 +52,7 @@ public sealed class CreatureGaitDriver
             Invalidate("Ground control ended.");
             return;
         }
-        if (!CreatureControl.CanDriveGroundAsCaller(control))
+        if (!CreatureControl.CanDriveGround(_owner.Owner, control))
         {
             Invalidate("Ground control is preempted or unavailable.");
             return;
@@ -87,7 +87,8 @@ public sealed class CreatureGaitDriver
         else
         {
             // Both paths use the measured gait. The engine may still call its stock idle branch while the body coasts.
-            var result = ActorAnimations.OverrideLocomotionStates(entity, state, state, _priority);
+            var result = ActorAnimations.OverrideLocomotionStates(entity, state, _priority, () =>
+                Capabilities.Is(CreatureControl.Caps.Ground) && CreatureControl.CanDriveGround(_owner.Owner, control));
             if (!result.Ok)
             {
                 Reason = result.Reason;
