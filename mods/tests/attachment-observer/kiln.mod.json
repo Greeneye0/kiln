@@ -1,0 +1,10 @@
+{
+  "id": "attachment-observer",
+  "name": "Attachment world observation",
+  "version": "0.1.0",
+  "entryAssembly": "AttachmentObserver.dll",
+  "apiVersion": "0.2.38",
+  "side": "client",
+  "features": ["tasks.pool"],
+  "clients": "none"
+}
