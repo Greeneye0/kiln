@@ -472,6 +472,8 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         if (!hit.known) collider_uncertainty = hit.reason;
         else if (!resident || !kq::check_collider_residency(clock, realm, req->center, req->half_extents))
             collider_uncertainty = "ColliderResidencyUnverified";
+        else if (!g_api->feature(KQ_STR("qualified/queries.collider_registration")))
+            collider_uncertainty = "ColliderRegistrationUnverified";
         else covered |= 2u;
     }
     if (checks & 1u) {

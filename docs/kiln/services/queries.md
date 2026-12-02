@@ -225,14 +225,9 @@ check.
 | `PendingBudget` | A shared budget or the caller's strict frame-read budget was spent. Retry the complete check on a later tick. |
 | `Candidate` | All requested checks passed at the sampled step. Read the candidate's `Coverage` to see what passed. |
 
-The default `RequiredCoverage` is `FullClearance`. Current probes cannot establish either `VoxelVolume` or
-`EntityColliders`. They sample the centre and four corners for voxel support and headroom, using the game's normal
-ray mode that skips thin terrain. The overworld origin check sees points in the box, so an overhanging prop can intersect
-it while its origin is outside it. A caller that can use advisory evidence may explicitly choose `Sampled`, or use both
-voxel sample flags alone when it only needs terrain samples. Other realms can answer voxel samples where the ray grid
-is available. Realm membership for entity origins is unavailable, so the overworld origin check can conservatively
-report an obstruction from any server-world entity at the same coordinates. Mortal recovery requires stronger clearance
-evidence.
+The default `RequiredCoverage` is `FullClearance`. On dedicated server build 27054986, five support rays and five headroom rays establish sampled clearance. The full voxel check reads every loaded half-metre cell touched by the body. A saturated read, unloaded page or world change can leave this coverage incomplete. The native shape query can detect an intersecting prop even when its origin lies outside the body.
+
+An empty physics query requires independent evidence about the streamed terrain, scene cells and shape registration. `ColliderResidencyUnverified` means the required region could not be shown resident. `ColliderRegistrationUnverified` means the game has loaded the region but the build lacks qualification for the source of every intersecting shape. Either result withholds `EntityColliders` and the full candidate. A successful whole-voxel check still appears in `Coverage`. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
 ten rays from the shared ray budget and one origin scan when requested. Origin scans share a limit of one per step.

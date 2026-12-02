@@ -813,6 +813,11 @@ static void test_placement_voxel_coverage_with_unknown_collider_residency() {
     CHECK(out.written == 1);  // complete voxel coverage only
     ++service_step;
     collider_resident = true;
+    service_feature_off = "qualified/queries.collider_registration";
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && !out.total && out.written == 1);
+    CHECK(std::string(out.reason.ptr, out.reason.len) == "ColliderRegistrationUnverified");
+    service_feature_off.clear();
+    ++service_step;
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && out.ok && !out.total && out.written == 3);
     ++service_step;
     lose_residency = true;
