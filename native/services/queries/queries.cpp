@@ -28,6 +28,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_queries.h"
 #include "services/kiln_world.h"
+#include "../world/placement_origins_api.h"
 #include "../../core/src/gate_internal.h"
 
 #include "budget.h"
@@ -411,6 +412,29 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     if (scans >= kPlacementScansPerStep) return KQ_REFUSE(out, "BudgetExceeded");
     ++scans;
 
+    if (g_world->header.size >= sizeof(KilnWorldPlacementOriginApi)) {
+        const auto* batch = reinterpret_cast<const KilnWorldPlacementOriginApi*>(g_world);
+        if (batch->origin_overlap) {
+            const KilnWorldPlacementOriginRequest request{current.session, current.step, req->center, req->half_extents};
+            KilnWorldPlacementOriginResult result{};
+            const auto rc = batch->origin_overlap(&request, &result);
+            if (rc == KILN_OK) {
+                if (!charge(owner, result.visited)) return KQ_REFUSE(out, "FrameBudget");
+                switch (result.status) {
+                    case KILN_WORLD_ORIGIN_CLEAR:
+                    case KILN_WORLD_ORIGIN_OCCUPIED:
+                        out->ok = 1;
+                        out->total = result.status == KILN_WORLD_ORIGIN_OCCUPIED ? 1 : 0;
+                        return KILN_OK;
+                    case KILN_WORLD_ORIGIN_BUDGET: return KQ_REFUSE(out, "BudgetExceeded");
+                    case KILN_WORLD_ORIGIN_LIMIT: return KQ_REFUSE(out, "OriginScanLimit");
+                    default: return KQ_REFUSE(out, "OriginUnreadable");
+                }
+            }
+            if (rc != KILN_ERR_UNAVAILABLE) return rc;
+        }
+    }
+
     KilnEntity ids[kPlacementOrigins];
     uint32_t found = 0;
     const auto find = world->find_bounded(g_transform_hash, ids, kPlacementOrigins, kPlacementHashSlots, &found);
@@ -420,9 +444,6 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     if (!charge(owner, found)) return KQ_REFUSE(out, "FrameBudget");
 
     for (uint32_t i = 0; i < found; ++i) {
-        bool skip = false;
-        for (uint32_t j = 0; j < count; ++j) if (ids[i] == excluded[j]) { skip = true; break; }
-        if (skip) continue;
         KilnVec3 p{};
         if (g_world->position(ids[i], &p) != KILN_OK ||
             !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))

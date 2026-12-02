@@ -13,6 +13,7 @@
 #include "transform_layout.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
+#include "placement_origins_api.h"
 
 namespace kw {
 
@@ -314,8 +315,8 @@ KilnResult KILN_CALL t_status(KilnWorldStatus* out) {
     return KILN_OK;
 }
 
-const KilnWorldBoundedFindApi kTable = {{
-    {sizeof(KilnWorldBoundedFindApi), KILN_WORLD_VERSION},
+const KilnWorldPlacementOriginApi kTable = {{{
+    {sizeof(KilnWorldPlacementOriginApi), KILN_WORLD_VERSION},
     &t_register_program,
     &t_program_slot,
     &t_program_info,
@@ -406,7 +407,7 @@ const KilnWorldBoundedFindApi kTable = {{
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
     &t_template_component,
-}, &t_find_bounded};
+}, &t_find_bounded}, &t_placement_origin_overlap};
 static_assert(offsetof(KilnWorldBoundedFindApi, find_bounded) == 672 && sizeof(KilnWorldBoundedFindApi) == 680);
 static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&
                   offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&

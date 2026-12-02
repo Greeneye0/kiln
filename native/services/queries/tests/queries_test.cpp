@@ -778,6 +778,48 @@ static void test_placement_origins() {
     g_world = &service_world;
 }
 
+static void test_placement_origin_batch() {
+    service_start(kRayMinLengthBits);
+    service_step += 500;
+    service_world.in_program = [] { return world_in_program; };
+    static uint32_t answer = KILN_WORLD_ORIGIN_CLEAR;
+    static KilnResult returned = KILN_OK;
+    static bool legacy_called = false;
+    KilnWorldPlacementOriginApi current{{service_world, [](uint32_t, KilnEntity* ids, uint32_t,
+                                                           uint32_t, uint32_t* found) -> KilnResult {
+        legacy_called = true;
+        ids[0] = 1;
+        *found = 1;
+        return KILN_OK;
+    }}, [](const KilnWorldPlacementOriginRequest* query, KilnWorldPlacementOriginResult* result) -> KilnResult {
+        CHECK(query->session == service_session && query->step == service_step);
+        CHECK(query->center.x == 1 && query->half_extents.x == 0.5);
+        *result = {answer, 12984};
+        return returned;
+    }};
+    current.previous.base.header.size = sizeof current;
+    g_world = &current.previous.base;
+    KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && !out.total);
+    ++service_step;
+    answer = KILN_WORLD_ORIGIN_OCCUPIED;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1);
+    ++service_step;
+    answer = KILN_WORLD_ORIGIN_BUDGET;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded" && !legacy_called);
+    ++service_step;
+    answer = KILN_WORLD_ORIGIN_UNREADABLE;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "OriginUnreadable" && !legacy_called);
+    ++service_step;
+    returned = KILN_ERR_UNAVAILABLE;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && legacy_called);
+    g_world = &service_world;
+}
+
 static void test_placement_volume_budget() {
     service_start(kRayMinLengthBits);
     ++service_step;
@@ -1649,6 +1691,7 @@ int main() {
     test_ray_charge();
     test_entity_dependencies();
     test_placement_origins();
+    test_placement_origin_batch();
     test_placement_volume_budget();
     test_placement_voxel_coverage_with_unknown_collider_residency();
     test_path_classify();

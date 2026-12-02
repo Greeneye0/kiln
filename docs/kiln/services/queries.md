@@ -233,8 +233,10 @@ An empty physics query requires independent evidence about the streamed terrain,
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
 ten rays from the shared ray budget and one origin scan when requested. Origin scans share a limit of one per step.
-Each scan bounds both hash tables at 4,194,304 slots and the occupied world-entity list at 4,096 entries. Exceeding a
-bound returns `OriginScanLimit`. Budget refusals retain completed groups for diagnosis and produce no candidate.
+On the verified dedicated server profile, the typed origin scan reads the current entity map and its CurrentTransform
+columns in the same call, with up to 4,194,304 hash slots, 16,384 occupied entries and a three-millisecond deadline. It
+includes transform origins of entities without colliders. The older checked origin scan has a 4,096-entry limit.
+Exceeding a scan limit returns `OriginScanLimit`. Budget refusals retain completed groups for diagnosis and produce no candidate.
 A later step starts a fresh check.
 
 `Queries.RevalidateBodyPlacement(candidate, currentRequest)` repeats the entire check against the current body,
