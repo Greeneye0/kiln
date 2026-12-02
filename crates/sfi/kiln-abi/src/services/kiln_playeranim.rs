@@ -43,6 +43,32 @@ pub struct KilnPaState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnPaTarget {
+    pub entity: u32,
+    pub generation: u32,
+    pub session: u64,
+    pub layout: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPaSequence {
+    pub id: u32,
+    pub call: u32,
+    pub time: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPaFrame {
+    pub active: KilnPaSequence,
+    pub pending: KilnPaSequence,
+    pub dead: u32,
+    pub playing: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnPlayerAnimApi {
     pub header: KilnServiceHeader,
     pub state: Option<unsafe extern "C" fn() -> i32>,
@@ -60,4 +86,9 @@ pub struct KilnPlayerAnimApi {
     pub villager_state: Option<unsafe extern "C" fn() -> i32>,
     pub villager_graph_hash: Option<unsafe extern "C" fn() -> KilnStr>,
     pub villager_enters: Option<unsafe extern "C" fn(u32) -> i32>,
+    pub capture: Option<unsafe extern "C" fn(KilnEntity, *mut KilnPaTarget) -> KilnResult>,
+    pub locomotion: Option<unsafe extern "C" fn(*const KilnPaTarget, *mut u32, *mut u32, *const u32, *const u32) -> KilnResult>,
+    pub sequence_asset: Option<unsafe extern "C" fn(*const u8, *mut u32) -> KilnResult>,
+    pub sequence_frame: Option<unsafe extern "C" fn(*const KilnPaTarget, *mut KilnPaFrame) -> KilnResult>,
+    pub sequence_change: Option<unsafe extern "C" fn(*const KilnPaTarget, u32, *const KilnPaSequence, *mut KilnPaSequence) -> KilnResult>,
 }

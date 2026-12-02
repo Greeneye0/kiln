@@ -73,3 +73,37 @@ story is [villager-moves.md](villager-moves.md).
 - The neighbours a state may be `like` are a fixed list (the modder's guide has it); anything else is refused by name.
 - Cost: the merge takes 50 to 90 ms of a boot when a mod has states (lab, a loaded machine: mean 80 ms, worst 167 ms
   over ten boots), nothing when none has.
+
+## Server actor animation
+
+An animation sequence is declared in the mod's `OnBoot` and available once that boot generation has committed and
+the game has loaded its resources. Use the state GUID from the actor's authored animation. Its graph transitions
+determine the blend.
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    ActorAnimations.DefineSequence(boot, "rear", rearState, TimeSpan.FromSeconds(1.6));
+}
+
+// Server tick
+AnimationRequest request = ActorAnimations.Play(horse, "rear", priority: 10);
+if (request.Lease is { } animation)
+{
+    // Inspect Status on a following step, or release the animation early.
+    ActorAnimations.Release(animation);
+}
+```
+
+Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
+the first live request. Native actions have priority over playback requests. A sequence can complete or end when its
+actor is replaced, dies, or takes a different native action. Unloading the requesting mod releases its requests.
+
+The generated sequence contains a single animation event. Its release checks the actor's exact pending or active
+sequence instance before touching the animation. Use gameplay APIs for ability, cost, and damage cancellation.
+
+For gaits, `ActorAnimations.OverrideLocomotion(actor, idleState, movingState, priority)` owns the idle and moving
+fields separately from action-sequence playback. Update the winning pair with `SetLocomotion`. A null field passes
+through the game's value. Releasing a winning layer returns its fields to the next request or to the engine's values.
+The game still chooses between idle and moving by speed. The runtime refuses the affected operation when its verified
+layout, world identity, or program contract is absent.

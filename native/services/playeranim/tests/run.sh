@@ -53,7 +53,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), and the
 # villager merge's lifecycle on the synthetic graphs.
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" -I"$here/../../../core/abi" \
-  "$here/test_service.cpp" "${src[@]:1}" -o "$out/test_service"
+  "$here/test_service.cpp" "$here/../playback.cpp" "${src[@]:1}" -o "$out/test_service"
 timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json"
 
 # Corrupt reflected typedef chains fail closed, including through the merge. Never let a regression hang the runner.

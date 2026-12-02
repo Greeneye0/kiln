@@ -36,6 +36,19 @@ internal static unsafe class PlayerAnimNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public readonly record struct Target(uint Entity, uint Generation, ulong Session, ulong Layout);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public readonly record struct Ticket(uint Id, uint Call, long Time);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Frame
+    {
+        public Ticket Active, Pending;
+        public uint Dead, Playing;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
         public ServiceHeader Header;
@@ -56,6 +69,11 @@ internal static unsafe class PlayerAnimNative
         public delegate* unmanaged[Cdecl]<int> VillagerState;
         public delegate* unmanaged[Cdecl]<NativeStr> VillagerGraphHash;
         public delegate* unmanaged[Cdecl]<uint, int> VillagerEnters;
+        public delegate* unmanaged[Cdecl]<uint, Target*, int> Capture;
+        public delegate* unmanaged[Cdecl]<Target*, uint*, uint*, uint*, uint*, int> Locomotion;
+        public delegate* unmanaged[Cdecl]<byte*, uint*, int> SequenceAsset;
+        public delegate* unmanaged[Cdecl]<Target*, Frame*, int> SequenceFrame;
+        public delegate* unmanaged[Cdecl]<Target*, uint, Ticket*, Ticket*, int> SequenceChange;
     }
 
     /// <summary>The table up to status_json: what every v1 table has.</summary>
@@ -72,5 +90,9 @@ internal static unsafe class PlayerAnimNative
     public static bool HasAt(Table* t) => t->Header.Size >= FirstSize + 2 * (uint)sizeof(nint);
 
     /// <summary>Whether the table has villager_state, villager_graph_hash and villager_enters (0.2.0-dev.31.33).</summary>
-    public static bool HasVillager(Table* t) => t->Header.Size >= (uint)sizeof(Table);
+    public static bool HasVillager(Table* t) => t->Header.Size >= FirstSize + 5 * (uint)sizeof(nint);
+
+    public static bool HasRuntime(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) &&
+        t->Capture != null && t->Locomotion != null && t->SequenceAsset != null &&
+        t->SequenceFrame != null && t->SequenceChange != null;
 }

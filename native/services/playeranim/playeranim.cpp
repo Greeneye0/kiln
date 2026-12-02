@@ -38,7 +38,9 @@
 #include "../types/scan.h"
 #include "kiln_api.h"
 #include "merge.h"
+#include "playback.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_playeranim.h"
 #include "services/kiln_profile.h"
@@ -80,6 +82,12 @@ std::vector<ModStates> g_mods;                 // the definitions read
 std::map<std::string, std::string> g_dir_of;   // mod id -> folder, for the mods with definitions
 std::vector<std::string> g_errors;             // definition files that could not be read
 bool g_started = false;
+struct ActorSequenceDefinition {
+    uint64_t generation;
+    Guid state;
+    uint32_t duration;
+};
+std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_sequences;
 
 // What came of it.
 ojson g_report;
@@ -673,10 +681,47 @@ void merge_locked() {
     g_times.total = ms_between(t0, Clock::now());
 }
 
+bool boot_committed(const std::string& mod, uint64_t generation) {
+    const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
+    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state)) return false;
+    KilnBootOwnerStateV1 status{};
+    status.size = sizeof status;
+    return boot->owner_state({mod.data(), mod.size()}, &status) == KILN_OK &&
+           status.generation == generation && status.state == 2;  // BootModState.Committed
+}
+
+void actor_resources() {
+    std::string why;
+    if (!build_types(&why)) return;
+    playback::load_layouts(*g_db);
+    if (g_actor_sequences.empty()) return;
+    Guid stop;
+    Guid::parse(derive("kiln", "state", "actor-animation/stop"), &stop);
+    if (!playback::register_sequence(*g_db, stop, {}, 6, "kiln.animation-stop")) {
+        PA_W("playeranim: failed to serve the animation-only stop sequence");
+        return;
+    }
+    for (const auto& [key, def] : g_actor_sequences) {
+        const auto& [mod, name] = key;
+        if (!boot_committed(mod, def.generation)) continue;
+        Guid id;
+        Guid::parse(derive(mod, "state", "actor-animation/" + name), &id);
+        if (!playback::register_sequence(*g_db, id, def.state, def.duration, mod + "." + name))
+            PA_W("playeranim: %s/%s: animation sequence could not be served", mod.c_str(), name.c_str());
+        else
+            PA_I("playeranim: %s/%s: animation-only sequence %s", mod.c_str(), name.c_str(), id.text().c_str());
+    }
+}
+
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
     g_started = true;
+    try {
+        actor_resources();
+    } catch (const std::exception& e) {
+        PA_W("playeranim: actor sequence setup failed: %s", e.what());
+    }
     try {
         villager_locked();
     } catch (const std::exception& e) {
@@ -909,10 +954,36 @@ KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
     return KILN_OK;
 }
 
-// Definitions from code: not in this version (they would be kept for the next start).
-KilnResult KILN_CALL t_define(KilnStr, char*, size_t, size_t* out_len) {
+// A boot declaration is copied now; it is used only if its author's generation commits. Runtime graph definitions
+// retain the existing refusal. An OnBoot declaration never writes to the running graph or registers a live resource.
+KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
     if (out_len) *out_len = 0;
-    return KILN_ERR_UNAVAILABLE;
+    if (!json.ptr || !json.len || json.len > 4096) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mu);
+    if (g_started || !g_assets || !g_cfg.enabled) return KILN_ERR_UNAVAILABLE;
+    const auto doc = ojson::parse(json.ptr, json.ptr + json.len, nullptr, false);
+    if (!doc.is_object() || !doc.contains("generation")) return KILN_ERR_UNAVAILABLE;
+    try {
+        const auto mod = doc.at("mod").get<std::string>();
+        const auto name = doc.at("name").get<std::string>();
+        const auto generation = doc.at("generation").get<uint64_t>();
+        const auto duration = doc.at("duration").get<uint32_t>();
+        Guid state;
+        if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos ||
+            name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos ||
+            !generation || duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
+            return KILN_ERR_INVALID_ARGUMENT;
+        const auto key = std::pair{mod, name};
+        const auto it = g_actor_sequences.find(key);
+        if (it != g_actor_sequences.end())
+            return it->second.generation == generation && it->second.duration == duration && it->second.state == state
+                ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+        if (g_actor_sequences.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
+        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, duration});
+        return KILN_OK;
+    } catch (const ojson::exception&) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
 }
 KilnResult KILN_CALL t_prune(KilnStr, KilnStr) { return KILN_ERR_UNAVAILABLE; }
 
@@ -956,6 +1027,11 @@ const KilnPlayerAnimApi kTable = {
     &t_villager_state,
     &t_villager_hash,
     &t_villager_enters,
+    &playback::capture,
+    &playback::locomotion,
+    &playback::sequence_asset,
+    &playback::sequence_frame,
+    &playback::sequence_change,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.
@@ -1009,6 +1085,7 @@ void KILN_CALL on_ready(void*) {
     std::unique_lock lock(g_mu);
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, KILN_ASSETS_VERSION));
     g_types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+    playback::bind(g_api, g_self, g_assets, g_types);
     if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*)) {
         g_assets = nullptr;
         go_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);

@@ -81,6 +81,22 @@ typedef struct KilnPaState {
     KilnStr mod, name, like, machine, reason;  /* machine: the debug name of the machine it is in; reason: empty when live */
 } KilnPaState;
 
+/* Qualified once on the server tick; every animation operation rechecks the entity. */
+typedef struct KilnPaTarget {
+    uint32_t entity, generation;
+    uint64_t session, layout;
+} KilnPaTarget;
+
+typedef struct KilnPaSequence {
+    uint32_t id, call;
+    int64_t time;
+} KilnPaSequence;
+
+typedef struct KilnPaFrame {
+    KilnPaSequence active, pending;
+    uint32_t dead, playing;
+} KilnPaFrame;
+
 typedef struct KilnPlayerAnimApi {
     KilnServiceHeader header; /* { sizeof(KilnPlayerAnimApi), KILN_PLAYERANIM_VERSION } */
 
@@ -142,6 +158,19 @@ typedef struct KilnPlayerAnimApi {
     /* 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a sequence's
      * SetAnimationEvent names); 0: it does not, or the villager graph is the game's own. */
     int32_t(KILN_CALL* villager_enters)(uint32_t state_id);
+
+    /* Runtime actor animation. Server tick outside a world program. Capture must resolve a real world/generation.
+     * Locomotion reads both fields; pass both new values to set them or neither to read only. */
+    KilnResult(KILN_CALL* capture)(KilnEntity entity, KilnPaTarget* target);
+    KilnResult(KILN_CALL* locomotion)(const KilnPaTarget* target, uint32_t* idle, uint32_t* moving,
+                                     const uint32_t* new_idle, const uint32_t* new_moving);
+    /* Recognises a single animation-only event in a served resource; duration in game-clock units (60 Hz). */
+    KilnResult(KILN_CALL* sequence_asset)(const uint8_t guid[16], uint32_t* duration);
+    KilnResult(KILN_CALL* sequence_frame)(const KilnPaTarget* target, KilnPaFrame* frame);
+    /* Start a proven sequence when idle or when the given ticket still owns the actor. With sequence 0, retract the
+     * owned pending trigger or stop the owned active sequence. Never overwrite an unrelated pending trigger. */
+    KilnResult(KILN_CALL* sequence_change)(const KilnPaTarget* target, uint32_t sequence, const KilnPaSequence* expected,
+                                          KilnPaSequence* queued);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

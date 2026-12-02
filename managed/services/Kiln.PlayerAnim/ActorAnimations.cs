@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>The result of requesting an animation layer for a server actor.</summary>
+public sealed record AnimationRequest(AnimationLease? Lease, string? Reason) : IKilnResult
+{
+    /// <summary>The request belongs to the calling mod and was accepted.</summary>
+    public bool Ok => Lease is not null;
+}
+
+/// <summary>A world- and spawn-qualified request owned by the mod that made it.</summary>
+public sealed class AnimationLease
+{
+    internal AnimationLease() { }
+
+    /// <summary>The status of this request. Read on the server tick.</summary>
+    public AnimationPlaybackStatus Status { get; internal set; }
+}
+
+/// <summary>The life of an animation request.</summary>
+public enum AnimationPlaybackStatus
+{
+    /// <summary>Waiting for the next step, another request or a native animation to finish.</summary>
+    Waiting,
+    /// <summary>The actor has taken the sequence or the locomotion override has been applied.</summary>
+    Playing,
+    /// <summary>The sequence reached its end.</summary>
+    Completed,
+    /// <summary>A different animation claimed the actor.</summary>
+    Interrupted,
+    /// <summary>The owner released the layer.</summary>
+    Released,
+    /// <summary>The actor or its world went away, or the write became unavailable.</summary>
+    Unavailable,
+}
+
+/// <summary>Animation-only requests on the authoritative server world.</summary>
+public static unsafe partial class ActorAnimations
+{
+    // Locomotion is separate from action sequences. Each actor has one winner for the pair.
+    private const int MaximumRequests = 512;
+    private static readonly Dictionary<AnimationLease, Request> Requests = new();
+    private static readonly Dictionary<PlayerAnimNative.Target, ActorLayers> Layers = new();
+    private static readonly HashSet<ModContext> Owners = new();
+    private static IDisposable? _tick;
+    
+
+    /// <summary>Supplies the actor's declared idle and moving states. Null leaves that field to the game.
+    /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step.</summary>
+    [TickThreadOnly]
+    public static AnimationRequest OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0)
+    {
+        var owner = Caller();
+        var states = HashStates(idle, moving);
+        if (states == default) return new(null, "select at least one locomotion state");
+        var table = PlayerAnimNative.Get();
+        if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
+        PlayerAnimNative.Target target;
+        var rc = table->Capture(actor.Value, &target);
+        if (rc != 0) return new(null, RuntimeReason(rc));
+        uint a, b;
+        rc = table->Locomotion(&target, &a, &b, null, null);
+        if (rc != 0) return new(null, RuntimeReason(rc));
+        return Add(new Request(owner, target, priority) { States = states });
+    }
+
+    /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game.</summary>
+    [TickThreadOnly]
+    public static bool SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving)
+    {
+        if (!TryOwn(lease, out var request) || request.Sequence != 0) return false;
+        request.States = HashStates(idle, moving);
+        return true;
+    }
+
+    /// <summary>Releases an owned request. Cleanup runs before the next server simulation step.</summary>
+    [TickThreadOnly]
+    public static bool Release(AnimationLease lease)
+    {
+        if (!TryOwn(lease, out var request)) return false;
+        End(request, AnimationPlaybackStatus.Released);
+        return true;
+    }
+
+    private static LocomotionStates HashStates(Guid? idle, Guid? moving)
+    {
+        static uint? Hash(Guid? value) => value is { } guid && guid != Guid.Empty ? PlayerAnimStates.IdOf(guid) : null;
+        return new(Hash(idle), Hash(moving));
+    }
+
+    private static ModContext Caller()
+    {
+        Game.AssertTickThread();
+        if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 })
+            throw new InvalidOperationException("ActorAnimations requires the authoritative server tick");
+        return ModContext.CurrentMod is { Unloading: false } owner
+            ? owner : throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+    }
+
+    private static bool TryOwn(AnimationLease lease, out Request request)
+    {
+        var owner = Caller();
+        ArgumentNullException.ThrowIfNull(lease);
+        return Requests.TryGetValue(lease, out request!) && request.Owner == owner;
+    }
+
+    private static AnimationRequest Add(Request request)
+    {
+        if (Requests.Count >= MaximumRequests) return new(null, "animation request limit reached");
+        if (!Layers.TryGetValue(request.Target, out var layers))
+            Layers.Add(request.Target, layers = new());
+        Requests.Add(request.Lease, request);
+        layers.Requests.Add(request);
+        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
+        if (Owners.Add(request.Owner))
+        {
+            var owner = request.Owner;
+            owner.UnloadStarting += () =>
+            {
+                foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
+                    End(item, AnimationPlaybackStatus.Released);
+                Owners.Remove(owner);
+                return null;
+            };
+        }
+        return new(request.Lease, null);
+    }
+
+    private static void End(Request request, AnimationPlaybackStatus status)
+    {
+        request.Lease.Status = status;
+        Requests.Remove(request.Lease);
+        if (Layers.TryGetValue(request.Target, out var layers)) layers.Requests.Remove(request);
+    }
+
+    private static void Step(in TickInfo tick)
+    {
+        var table = PlayerAnimNative.Get();
+        foreach (var (target, layers) in Layers)
+        {
+            if (!PlayerAnimNative.HasRuntime(table) || TaskBackend.Current?.ServerSession != target.Session)
+            {
+                foreach (var request in layers.Requests.ToArray()) End(request, AnimationPlaybackStatus.Unavailable);
+                Layers.Remove(target);
+                continue;
+            }
+            TickLocomotion(table, target, layers);
+            TickSequence(table, target, layers, tick.Clock);
+            if (layers.Requests.Count == 0 && !layers.HasLocomotion && layers.Sequence is null) Layers.Remove(target);
+        }
+    }
+
+    private static void TickLocomotion(PlayerAnimNative.Table* table, PlayerAnimNative.Target target, ActorLayers layers)
+    {
+        var winner = Winner(layers, sequence: false);
+        if (winner is null && !layers.HasLocomotion) return;
+        uint idle, moving;
+        var rc = table->Locomotion(&target, &idle, &moving, null, null);
+        if (rc == 0)
+        {
+            var desired = layers.Locomotion.Apply(new(idle, moving), winner?.States ?? default);
+            var newIdle = desired.Idle ?? idle;
+            var newMoving = desired.Moving ?? moving;
+            if (newIdle != idle || newMoving != moving)
+                rc = table->Locomotion(&target, &idle, &moving, &newIdle, &newMoving);
+        }
+        if (Retry(rc)) return;
+        layers.HasLocomotion = rc == 0 && winner is not null;
+        foreach (var request in layers.Requests.Where(r => r.Sequence == 0).ToArray())
+        {
+            if (rc != 0) End(request, AnimationPlaybackStatus.Unavailable);
+            else request.Lease.Status = request == winner ? AnimationPlaybackStatus.Playing : AnimationPlaybackStatus.Waiting;
+        }
+    }
+
+    private static Request? Winner(ActorLayers layers, bool sequence)
+    {
+        Request? best = null;
+        foreach (var request in layers.Requests)
+        {
+            if ((request.Sequence != 0) != sequence) continue;
+            if (best is null || request.Priority > best.Priority) best = request;
+        }
+        return best;
+    }
+
+    private static bool Retry(int rc) => rc is 102 or 103; // world.ecs_read Busy or Unreadable
+
+    private static string RuntimeReason(int rc) => rc switch
+    {
+        2 => "the actor or its animation component is absent",
+        3 => "the build has no qualified mapping for this animation operation",
+        4 => "animation requires the server tick outside a world program",
+        101 => "the actor or world was replaced",
+        102 or 103 => "the actor could not be read this step",
+        _ => $"animation operation refused ({rc})",
+    };
+
+    private sealed class ActorLayers
+    {
+        public readonly List<Request> Requests = new();
+        public readonly LocomotionLayer Locomotion = new();
+        public bool HasLocomotion;
+        public ActiveSequence? Sequence;
+    }
+
+    private sealed class Request(ModContext owner, PlayerAnimNative.Target target, int priority)
+    {
+        public readonly ModContext Owner = owner;
+        public readonly PlayerAnimNative.Target Target = target;
+        public readonly int Priority = priority;
+        public readonly AnimationLease Lease = new();
+        public LocomotionStates States;
+        public uint Sequence;
+        public uint Duration;
+        public bool Resume;
+    }
+}
