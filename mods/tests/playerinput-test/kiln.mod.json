@@ -1,0 +1,10 @@
+{
+  "id": "playerinput-test",
+  "name": "Player input test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "PlayerInputTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Disposable lab monitor of typed server input and session replacement. Records sampled fields and edges in Pre and Post."
+}

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+
+namespace Kiln;
+
+/// <summary>Fields supported by the build or present on one server input sample.</summary>
+[Flags]
+public enum PlayerInputFields : uint
+{
+    None = 0,
+    Move = 1 << 0,
+    Look = 1 << 1,
+    Jump = 1 << 2,
+    Sprint = 1 << 3,
+    Sneak = 1 << 4,
+}
+
+/// <summary>Typed action bits. Look at the corresponding field of <see cref="PlayerInputSample.Fields"/> before
+/// interpreting an up button or missing edge.</summary>
+[Flags]
+public enum PlayerInputButtons : uint
+{
+    None = 0,
+    Jump = (uint)PlayerInputFields.Jump,
+    Sprint = (uint)PlayerInputFields.Sprint,
+    Sneak = (uint)PlayerInputFields.Sneak,
+}
+
+/// <summary>Usability of the sample at the time of the read.</summary>
+public enum PlayerInputStatus : uint
+{
+    /// <summary>The reader or all sample fields are unavailable.</summary>
+    Unavailable = 0,
+    /// <summary>The session is no longer current, or it has no recent input.</summary>
+    Stale = 1,
+    /// <summary>One or more fields are recent. A fresh zero movement vector with Move present is neutral.</summary>
+    Fresh = 2,
+}
+
+/// <summary>Where the server obtained the input.</summary>
+public enum PlayerInputSource : uint
+{
+    None = 0,
+    Replicated = 1,
+    Synthetic = 2,
+}
+
+/// <summary>Identifies one player connection in one server world. It expires on disconnect or world replacement.</summary>
+public readonly record struct PlayerInputSession
+{
+    internal PlayerInputSession(PlayerStates.Native.InputSessionData data) => Native = data;
+    internal PlayerStates.Native.InputSessionData Native { get; }
+    /// <summary>The reusable entity ID. Use the complete session token for input reads.</summary>
+    public EntityId Entity => new(Native.Entity);
+}
+
+/// <summary>An immutable server input snapshot. Fields say which values are known. Stale and unavailable samples carry zero controls.</summary>
+/// <param name="Status">Whether the input is fresh, stale, or unavailable.</param>
+/// <param name="Source">The origin of the most recent sample of this session, when known.</param>
+/// <param name="Fields">Which values in the current sample are known.</param>
+/// <param name="SampleStep">The step at which the server observed the last sample, or zero if it has seen none.</param>
+/// <param name="ReadStep">The server step of the read, or zero without a usable server input reader.</param>
+/// <param name="Move">Local right (X) and forward (Y), clamped to unit length.</param>
+/// <param name="Look">The camera's unit forward vector in world space.</param>
+/// <param name="Held">Current held actions. A button must be observed up after a join or interruption before it can become held.</param>
+/// <param name="Pressed">Up-to-down edges for the current sample. Deduplicate by SampleStep across Pre and Post reads.</param>
+/// <param name="Released">Down-to-up edges for the current sample. An interruption clears held actions without emitting releases.</param>
+public readonly record struct PlayerInputSample(
+    PlayerInputStatus Status, PlayerInputSource Source, PlayerInputFields Fields, ulong SampleStep, ulong ReadStep,
+    Vector2 Move, Vector3 Look, PlayerInputButtons Held, PlayerInputButtons Pressed, PlayerInputButtons Released)
+{
+    /// <summary>Server steps elapsed since the sample was observed, or null if it has not been observed.</summary>
+    public ulong? AgeSteps => SampleStep != 0 && ReadStep >= SampleStep ? ReadStep - SampleStep : null;
+}
+
+public static unsafe partial class PlayerStates
+{
+    /// <summary>The fields the server input reader can obtain on this build. Check each sample's Fields for its usable values.</summary>
+    [AnyThread]
+    public static PlayerInputFields InputFields
+    {
+        get
+        {
+            var t = T;
+            return Native.Has(t, &t->InputFields) && t->InputFields != null
+                ? (PlayerInputFields)t->InputFields()
+                : PlayerInputFields.None;
+        }
+    }
+
+    /// <summary>Captures the current server connection for an entity. Null if no in-game connection exists or the input
+    /// reader is unavailable. Capture once when accepting a driver and retain the returned token for later reads.</summary>
+    /// <exception cref="InvalidOperationException">Called off the world's thread.</exception>
+    [TickThreadOnly]
+    public static PlayerInputSession? InputSessionOf(EntityId player)
+    {
+        Game.AssertTickThread();
+        var t = T;
+        if (!Native.Has(t, &t->InputSession) || t->InputSession == null || player.IsNone) return null;
+        Native.InputSessionData session = default;
+        var rc = t->InputSession(player.Value, &session);
+        return rc == Native.Ok ? new PlayerInputSession(session) : null;
+    }
+
+    /// <summary>Reads the latest server input for this connection. Pre sees the previously completed step's sample;
+    /// Post sees the current step's sample if input arrived. Every reader sees the same edges, without consuming them.</summary>
+    /// <exception cref="InvalidOperationException">Called off the world's thread.</exception>
+    [TickThreadOnly]
+    public static PlayerInputSample InputOf(PlayerInputSession session)
+    {
+        Game.AssertTickThread();
+        var t = T;
+        if (!Native.Has(t, &t->ReadInput) || t->ReadInput == null) return default;
+        var identity = session.Native;
+        Native.InputSampleData sample = new() { Size = (uint)sizeof(Native.InputSampleData) };
+        if (t->ReadInput(&identity, &sample) != Native.Ok) return default;
+        return new((PlayerInputStatus)sample.Status, (PlayerInputSource)sample.Source, (PlayerInputFields)sample.Fields,
+            sample.SampleStep, sample.ReadStep, new(sample.MoveX, sample.MoveY), new(sample.LookX, sample.LookY, sample.LookZ),
+            (PlayerInputButtons)sample.Held, (PlayerInputButtons)sample.Pressed, (PlayerInputButtons)sample.Released);
+    }
+}

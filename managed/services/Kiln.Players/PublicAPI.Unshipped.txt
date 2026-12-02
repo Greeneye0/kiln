@@ -1,3 +1,66 @@
 #nullable enable
 [KILNX001]static Kiln.LabBots.DriveSample(int id) -> (uint Command, ulong ProducerStep, ulong CommandStep)?
 [KILNX001]static Kiln.LabBots.SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false) -> uint
+Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Jump = 4 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.None = 0 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Sneak = 16 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.Sprint = 8 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Jump = 4 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Look = 2 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Move = 1 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.None = 0 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Sneak = 16 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.Sprint = 8 -> Kiln.PlayerInputFields
+Kiln.PlayerInputSample
+Kiln.PlayerInputSample.AgeSteps.get -> ulong?
+Kiln.PlayerInputSample.Deconstruct(out Kiln.PlayerInputStatus Status, out Kiln.PlayerInputSource Source, out Kiln.PlayerInputFields Fields, out ulong SampleStep, out ulong ReadStep, out System.Numerics.Vector2 Move, out System.Numerics.Vector3 Look, out Kiln.PlayerInputButtons Held, out Kiln.PlayerInputButtons Pressed, out Kiln.PlayerInputButtons Released) -> void
+Kiln.PlayerInputSample.Equals(Kiln.PlayerInputSample other) -> bool
+Kiln.PlayerInputSample.Fields.get -> Kiln.PlayerInputFields
+Kiln.PlayerInputSample.Fields.init -> void
+Kiln.PlayerInputSample.Held.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Held.init -> void
+Kiln.PlayerInputSample.Look.get -> System.Numerics.Vector3
+Kiln.PlayerInputSample.Look.init -> void
+Kiln.PlayerInputSample.Move.get -> System.Numerics.Vector2
+Kiln.PlayerInputSample.Move.init -> void
+Kiln.PlayerInputSample.PlayerInputSample() -> void
+Kiln.PlayerInputSample.PlayerInputSample(Kiln.PlayerInputStatus Status, Kiln.PlayerInputSource Source, Kiln.PlayerInputFields Fields, ulong SampleStep, ulong ReadStep, System.Numerics.Vector2 Move, System.Numerics.Vector3 Look, Kiln.PlayerInputButtons Held, Kiln.PlayerInputButtons Pressed, Kiln.PlayerInputButtons Released) -> void
+Kiln.PlayerInputSample.Pressed.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Pressed.init -> void
+Kiln.PlayerInputSample.ReadStep.get -> ulong
+Kiln.PlayerInputSample.ReadStep.init -> void
+Kiln.PlayerInputSample.Released.get -> Kiln.PlayerInputButtons
+Kiln.PlayerInputSample.Released.init -> void
+Kiln.PlayerInputSample.SampleStep.get -> ulong
+Kiln.PlayerInputSample.SampleStep.init -> void
+Kiln.PlayerInputSample.Source.get -> Kiln.PlayerInputSource
+Kiln.PlayerInputSample.Source.init -> void
+Kiln.PlayerInputSample.Status.get -> Kiln.PlayerInputStatus
+Kiln.PlayerInputSample.Status.init -> void
+Kiln.PlayerInputSession
+Kiln.PlayerInputSession.Entity.get -> Kiln.EntityId
+Kiln.PlayerInputSession.Equals(Kiln.PlayerInputSession other) -> bool
+Kiln.PlayerInputSession.PlayerInputSession() -> void
+Kiln.PlayerInputSource
+Kiln.PlayerInputSource.None = 0 -> Kiln.PlayerInputSource
+Kiln.PlayerInputSource.Replicated = 1 -> Kiln.PlayerInputSource
+Kiln.PlayerInputSource.Synthetic = 2 -> Kiln.PlayerInputSource
+Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Fresh = 2 -> Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Stale = 1 -> Kiln.PlayerInputStatus
+Kiln.PlayerInputStatus.Unavailable = 0 -> Kiln.PlayerInputStatus
+override Kiln.PlayerInputSample.GetHashCode() -> int
+override Kiln.PlayerInputSession.GetHashCode() -> int
+static Kiln.PlayerInputSample.operator !=(Kiln.PlayerInputSample left, Kiln.PlayerInputSample right) -> bool
+static Kiln.PlayerInputSample.operator ==(Kiln.PlayerInputSample left, Kiln.PlayerInputSample right) -> bool
+static Kiln.PlayerInputSession.operator !=(Kiln.PlayerInputSession left, Kiln.PlayerInputSession right) -> bool
+static Kiln.PlayerInputSession.operator ==(Kiln.PlayerInputSession left, Kiln.PlayerInputSession right) -> bool
+static Kiln.PlayerStates.InputFields.get -> Kiln.PlayerInputFields
+static Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession session) -> Kiln.PlayerInputSample
+static Kiln.PlayerStates.InputSessionOf(Kiln.EntityId player) -> Kiln.PlayerInputSession?
+~override Kiln.PlayerInputSample.Equals(object obj) -> bool
+~override Kiln.PlayerInputSample.ToString() -> string
+~override Kiln.PlayerInputSession.Equals(object obj) -> bool
+~override Kiln.PlayerInputSession.ToString() -> string

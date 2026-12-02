@@ -301,6 +301,32 @@ So about 1.4 us per player per step at most (lab under Wine, 16 spawned characte
 
 While a handler subscribes to `PlayerClientActionEvent`, the hold also reads `PlayerInput` and `ServerConsumedPlayerInput` of each player once per step, right before the programs, and every client action runs one step later.
 
+## Server input samples
+
+`PlayerStates.InputSessionOf(player)` captures an in-game player connection in the running server world. Retain
+that token while the player drives something and pass it to `PlayerStates.InputOf(session)` each server step. A
+disconnect or world replacement expires the token, including when another connection takes the same entity ID.
+Both calls run on the world's thread. A joined client's prediction world has no server input session.
+
+The sample carries local move (`X` right, `Y` forward), world-space camera forward, and held jump, sprint and
+sneak. Check `Fields` before using each value. A `Fresh` sample with `Move` present and a zero move vector is
+neutral. `Stale` means the session has no recent input or has expired. `Unavailable` means the reader or every
+field is unavailable. Stale and unavailable samples carry zero controls. The `players.input` capability and its
+`.move`, `.look`, `.jump`, `.sprint`, and `.sneak` rows describe the build's reader. `InputFields` returns the
+same field support as a mask. `Source` identifies game-replicated input and the dedicated test lab's synthetic
+samples.
+
+In Pre, read the latest completed input sample. In Post, a packet accepted during the step can already be visible.
+`SampleStep` is the server step that observed it, `ReadStep` is the step of the read, and `AgeSteps` is their
+difference. An input older than eight 60 Hz game-clock ticks or eight server steps is stale. The reader never
+refreshes a retained component on an idle step. It checks the clock of each accepted copy and rejects out-of-order
+and duplicate packets. Stop applying commands as soon as input is stale or unavailable.
+
+`Pressed` and `Released` describe observed up/down changes. Each edge stays visible for the sample's step and
+the following Pre, so deduplicate by `SampleStep` when reading from multiple phases. Each button must be observed
+up before its first hold after a join, stale gap or unknown field. Loss of availability clears the held state
+immediately without emitting a release. A key press and release between observed packets can be missed.
+
 ## What has been run
 With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`): every read; the state table against the running game; every event; `Cancel` on an emote, on eating, on a glide from input and on an equip action, also one written right after the game's own input copy, where a joined client's arrives (the ring stays, the same equip not canceled goes through); 5 mushrooms to 4 through the game's own consume code with a real used item, and drink and potion likewise; a glide, a jump and a dodge from input bits through the game's own control programs; fail-safe with the signatures broken on purpose. Item use from a key press, and everything on a real client, is a manual test: nothing here has seen a real player yet.
 

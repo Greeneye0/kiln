@@ -85,6 +85,17 @@
       "find": [
         { "scope": { "symbol": "SimStep", "size": 128 }, "pattern": "84 DB 74 ?? 48 8B CE E8 {players/InputApply:rel32} 48 8B CE 4C 89 BC 24 ?? ?? ?? ?? E8" }
       ]
+    },
+    "players/InputApplied": {
+      "comment": "After the copy into PlayerInput; EBX is the entity from the lookup, RSI the selected queue entry (translated clock at +4), R14 the server storage, R15D its clock. Read-only observer.",
+      "find": [
+        { "scope": { "symbol": "players/InputApply", "size": 1280 }, "offset": 41, "pattern": "89 5C 24 20 49 8B D6 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B 4C 24 30 48 85 C9 74 ?? 4C 8B 44 24 38 48 8B 56 10 E8 ?? ?? ?? ?? 8B 46 04 C6 46 20 01 89 87 30 0A 00 00" }
+      ]
+    },
+    "@players/InputApply.clock": {
+      "find": [
+        { "scope": { "symbol": "players/InputApply", "size": 128 }, "pattern": "44 8B B9 {storage.clock:d32} 0F 29 70 C8 F3 0F 10 35 ?? ?? ?? ?? 4D 8B 8E ?? ?? ?? ?? 8D 5D 01" }
+      ]
     }
   },
   "constants": {
@@ -137,6 +148,10 @@
     },
     "players.client_action_hold": {
       "symbols": ["SimStep", "players/InputApply", "@players/SimStep.input", "gameplay/DeliverEvents", "@gameplay/SimStep.deliver"]
+    },
+    "players.input_capture": {
+      "symbols": ["SimStep", "players/InputApply", "@players/SimStep.input", "players/InputApplied", "@players/InputApply.clock"],
+      "constants": ["world.storage", "storage.clock"]
     },
     "players.records": {
       "symbols": ["players/RegisterSingleton", "players/MachineLoggedIn", "players/UpdatePlayers", "players/HandleToEntity"],

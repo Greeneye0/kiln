@@ -473,6 +473,157 @@
       "confidence": "checked",
       "note": "the list is Kiln data; enforcing it disconnects a player (a game effect)"
     },
+    "players.input_capture": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "players/InputApplied",
+          "mode": "observe",
+          "at": "native/services/players/player_input.cpp"
+        }
+      ],
+      "api": [
+        "PlayerStates.InputOf"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/players.json",
+        "docs/re/player-state.md"
+      ],
+      "confidence": "checked",
+      "note": "The accepted copy observer reads the input and the selected packet's step. The client executable supplies this mapping to its hosted server world."
+    },
+    "players.input": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed server input reader in a dedicated or hosted server world."
+    },
+    "players.input.replicated": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed game-accepted packet reader in a dedicated or hosted server world."
+    },
+    "players.input.move": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed local movement axes in a dedicated or hosted server world."
+    },
+    "players.input.look": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed camera orientation in a dedicated or hosted server world."
+    },
+    "players.input.jump": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed held Jump in a dedicated or hosted server world."
+    },
+    "players.input.sprint": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed held Sprint in a dedicated or hosted server world."
+    },
+    "players.input.sneak": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Typed held Sneak in a dedicated or hosted server world."
+    },
     "players.jump_selection": {
       "kind": "managed-row",
       "sides": [

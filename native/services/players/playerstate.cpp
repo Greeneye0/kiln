@@ -38,6 +38,7 @@
 #include "game_functions/world.g.h"
 #include "held_inputs.h"
 #include "kiln_playerstate.h"
+#include "player_input.h"
 #include "playerstate.h"
 #include "services/kiln_build.h"
 #include "services/kiln_client.h"
@@ -1428,6 +1429,7 @@ KilnResult KILN_CALL t_attributes_bytes(KilnEntity e, void* out, uint32_t capaci
 
 static_assert(sizeof(KilnPlayerAim) == 64);
 static_assert(sizeof(KilnPlayerAttributeField) == 80);
+static_assert(sizeof(KilnPlayerInputSession) == 32 && sizeof(KilnPlayerInputSample) == 64);
 static_assert(sizeof(KilnPlayerSnapshot) == 544 && sizeof(KilnPlayerClientAction) == 64 && sizeof(KilnPlayerItemInfo) == 288 && sizeof(KilnPlayerEquipment) == 408 &&
               sizeof(KilnPlayerBuff) == 40 && sizeof(KilnPlayerStateStatus) == 200 && sizeof(KilnPlayerSourceInfo) == 216 &&
               sizeof(KilnPlayerHeldAction) == 184);
@@ -1457,6 +1459,9 @@ const KilnPlayerStateApi kTable = {
     &t_client_action_interest,  // since 0.2.0-dev.29
     &t_attributes_field,        // since 0.2.0-dev.32.37
     &t_attributes_bytes,
+    &input::fields,
+    &input::session,
+    &input::read,
 };
 
 void constant(const char* name, int64_t* out) {
@@ -1512,6 +1517,7 @@ void ready() {
     g_build = static_cast<const KilnBuildApi*>(g_api->service(kstr(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
     g_client = static_cast<const KilnClientApi*>(g_api->service(kstr(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     g_players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    input::ready(g_api, g_owner);
     if (g_hold_ok) {
         KilnHandle h = 0;
         if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) != KILN_OK)

@@ -372,6 +372,10 @@ public static unsafe partial class PlayerStates
             // since 0.2.0-dev.32.37: check Has() (the Attributes screen: Player.Attributes)
             public delegate* unmanaged[Cdecl]<uint, AttrField*, int> AttributesField;
             public delegate* unmanaged[Cdecl]<uint, void*, uint, uint*, uint*, int> AttributesBytes;
+            // since dev.33: each member is size checked by PlayerStates.Input*
+            public delegate* unmanaged[Cdecl]<uint> InputFields;
+            public delegate* unmanaged[Cdecl]<uint, InputSessionData*, int> InputSession;
+            public delegate* unmanaged[Cdecl]<InputSessionData*, InputSampleData*, int> ReadInput;
         }
 
         /// <summary>KilnPlayerAttributeField: one leaf field of keen::ecs::NetworkPlayerAttributes.</summary>
@@ -380,6 +384,22 @@ public static unsafe partial class PlayerStates
         {
             public uint Size, Offset, Width, Kind;
             public fixed byte Name[64];
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct InputSessionData
+        {
+            public ulong WorldSession, JoinedStep;
+            public uint Entity, Connection, Peer, Reserved;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct InputSampleData
+        {
+            public uint Size, Status, Source, Fields;
+            public ulong SampleStep, ReadStep;
+            public float MoveX, MoveY, LookX, LookY, LookZ;
+            public uint Held, Pressed, Released;
         }
 
         [StructLayout(LayoutKind.Sequential)]

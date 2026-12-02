@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check the dev.33 input-copy site and reflected fields against archived server and client executables."""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools" / "sigport"))
+
+from defs import Tree  # noqa: E402
+from peimg import Image  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+
+FEATURE = "players.input_capture"
+SITE = "players/InputApplied"
+CONTROL = "players.reflection"
+PINNED = {
+    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0x6050AF),
+    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", 0x96BF3F),
+}
+
+
+def check(side, path):
+    sha, rva = PINNED[side]
+    with path.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == sha, path
+    tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
+    assert not tree.problems, tree.problems
+    image = Image(path)
+    symbols, _, features = Resolver(image, tree.doc).run()
+    assert symbols[SITE]["ok"] and symbols[SITE]["rva"] == rva, symbols[SITE]
+    assert features[FEATURE] and features[CONTROL], features
+    assert image.img[rva:rva + 7] == bytes.fromhex("8b 46 04 c6 46 20 01"), "mapped clock load and consumed store"
+
+    # One missing observation site must leave established player reflection/cancellation capabilities usable.
+    missing = copy.copy(image)
+    missing.img = image.img[:rva] + b"\x90" + image.img[rva + 1:]
+    _, _, features = Resolver(missing, tree.doc).run()
+    assert not features[FEATURE] and features[CONTROL] and features["players.client_action_hold"], features
+
+    info = json.loads((ROOT / "sigdb" / "types" / side / (sha + ".json")).read_text())
+    types = {entry["qualifiedName"]: entry for entry in info["types"]}
+
+    def fields(name):
+        return {entry["name"]: entry["offset"] for entry in types["keen::ecs::" + name]["fields"]}
+
+    base = fields("PlayerInput")["fromClient"]
+    data = fields("ClientPlayerInputData")
+    assert base + data["movementStick"] == 0x2C0
+    assert base + data["camera"] + fields("ClientCamera")["orientation"] == 0x40
+    assert base + data["digitalInput"] == 0x3B8
+    buttons = {entry["name"]: entry["value"] for entry in types["keen::ecs::PlayerInputType"]["values"]}
+    assert {button: buttons[button] for button in ("Jump", "Sprint", "Sneak")} == {"Jump": 32, "Sprint": 54, "Sneak": 56}
+    print(f"{side} {sha[:8]}: accepted copy at {rva:#x}, three reflected buttons; missing copy disables input capture only")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--client", type=Path, required=True)
+    args = parser.parse_args()
+    check("server", args.server)
+    check("client", args.client)

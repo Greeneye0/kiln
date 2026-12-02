@@ -132,6 +132,43 @@ typedef struct KilnPlayerAim {
     int64_t server_time;   /* the world's ECS time, ns, when read */
 } KilnPlayerAim;
 
+/* Since dev.33: a connection in a server world. Keep this token instead of the reusable entity id. */
+typedef struct KilnPlayerInputSession {
+    uint64_t world_session; /* opaque identifier, advances on server world replacement */
+    uint64_t joined_step;   /* when the player roster observed this join */
+    KilnEntity entity;
+    uint32_t connection;   /* exact player record handle */
+    uint32_t peer;         /* machine handle, even when the player record handle is reused */
+    uint32_t reserved;
+} KilnPlayerInputSession;
+
+enum {
+    KILN_PLAYER_INPUT_MOVE = 0x01u,
+    KILN_PLAYER_INPUT_LOOK = 0x02u,
+    KILN_PLAYER_INPUT_JUMP = 0x04u,
+    KILN_PLAYER_INPUT_SPRINT = 0x08u,
+    KILN_PLAYER_INPUT_SNEAK = 0x10u,
+};
+enum {
+    KILN_PLAYER_INPUT_UNAVAILABLE = 0u,
+    KILN_PLAYER_INPUT_STALE = 1u,
+    KILN_PLAYER_INPUT_FRESH = 2u,
+};
+enum {
+    KILN_PLAYER_INPUT_NONE = 0u,
+    KILN_PLAYER_INPUT_REPLICATED = 1u,
+    KILN_PLAYER_INPUT_SYNTHETIC = 2u,
+};
+
+typedef struct KilnPlayerInputSample {
+    uint32_t size;         /* set by the caller */
+    uint32_t status, source, fields;
+    uint64_t sample_step, read_step;
+    float move[2];         /* local right and forward, in the unit disk */
+    float look[3];         /* camera forward in world space, unit length */
+    uint32_t held, pressed, released; /* jump/sprint/sneak bits use the same values as fields */
+} KilnPlayerInputSample;
+
 /* A versioned action the client sends (PlayerInput.fromClient and fromAdminClient, named by the game's own field): it
  * counts a version up, and a game program runs the action once when that differs from ServerConsumedPlayerInput. */
 typedef struct KilnPlayerClientAction {
@@ -264,6 +301,15 @@ typedef struct KilnPlayerStateApi {
      * server sent). KILN_ERR_NOT_FOUND: no such component on the entity. */
     KilnResult(KILN_CALL* attributes_field)(uint32_t index, KilnPlayerAttributeField* out);
     KilnResult(KILN_CALL* attributes_bytes)(KilnEntity entity, void* out, uint32_t capacity, uint32_t* bytes, uint32_t* world);
+    /* ---- since dev.33: check header.size ----
+     * Read-only server input. input_fields is the build's supported field mask (0 when intake is unavailable).
+     * The other entries are server world thread only. An expired or unmatched session never returns active fields.
+     * A valid sample's pressed/released edges are broadcast for its own step and the following Pre; dedupe by
+     * sample_step when reading at more than one phase. Starting or regaining freshness requires each button to be
+     * observed up before that button can report held or pressed. */
+    uint32_t(KILN_CALL* input_fields)(void);
+    KilnResult(KILN_CALL* input_session)(KilnEntity entity, KilnPlayerInputSession* out);
+    KilnResult(KILN_CALL* read_input)(const KilnPlayerInputSession* session, KilnPlayerInputSample* out);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

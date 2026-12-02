@@ -165,6 +165,16 @@ SimStep 0x6c8f10(storage, ticked)
 ```
 Kiln's Pre runs before SimStep, so a client's new version runs in the step it arrives in, and Pre sees it only afterwards, with the consumed version already equal. A cancel written there changes nothing. A real client showed exactly that: an equip "canceled" in Pre was applied anyway. The version a client sends is its own 60 Hz tick count, shared by all its actions. **[rt]**
 
+**Typed input freshness, dev.33.** The current dedicated server (27054986) and client host (27063612) copy the
+selected record at RVAs `0x6050aa` and `0x96bf3a`. Their next instruction loads the mapped 60 Hz input clock from
+`[RSI+4]`. `EBX` holds the entity from the component lookup, `R14` is server storage, and `R15D` holds the current
+storage clock. The accepted-copy observer uses that site to distinguish a fresh copy of unchanged input from a
+component left behind by an earlier packet. The observer reads named fields after the copy; it makes no gameplay
+changes. **[dis]** On both current builds the reflected move and camera orientation are at `0x2c0` and `0x40`.
+`digitalInput` moved to `0x3b8` and Sprint/Sneak became bits 54/56. Jump stayed at bit 32. **[refl]** These are
+static mappings for the game-replicated path. The dedicated synthetic producer supplies its own observation step
+and enters the same session and event history through a separate lab capture.
+
 So kiln.playerstate holds client actions at the start of `DeliverEvents`, after the input copy and before any program. A new version is hidden for one step: `PlayerInput`'s copy shows the consumed version, and the bytes are kept. In the next Pre the handlers decide. Released, the bytes go back and the program runs it a step late; canceled, its version is marked consumed. `ServerConsumedPlayerInput` (replicated back as `NetworkConsumedPlayerInput`) only moves when the game runs an action or Kiln cancels one. **[rt]** Lab, spawned `1_Player` with no client, a `changeEquipmentAction` written from a detour right after `InputApply` (where a client's input lands):
 ```
 before:  client timing, canceled: sent v4, event ... canceled True, ring1 Ring_T6_Ring_of_Shock, consumed v4; events [Ring1:Ring_T3_Ring_of_Light->Ring_T6_Ring_of_Shock]

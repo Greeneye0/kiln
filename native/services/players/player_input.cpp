@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: MIT
+// Observes the server's accepted input copy before gameplay and publishes values scoped to a live connection.
+#include <windows.h>
+
+#include <array>
+#include <cstring>
+
+#include "kiln_game_enum.hpp"
+#include "kiln_hook.hpp"
+#include "player_input.h"
+#include "player_input_history.h"
+#include "services/kiln_caps.h"
+#include "services/kiln_labbot.h"
+#include "services/kiln_world.h"
+
+namespace kiln::playerstate::input {
+namespace {
+
+constexpr std::string_view PlayerInputType = "keen::ecs::PlayerInput";
+constexpr std::string_view ClientInputType = "keen::ecs::ClientPlayerInputData";
+constexpr std::string_view CameraType = "keen::ecs::ClientCamera";
+constexpr std::string_view ButtonType = "keen::ecs::PlayerInputType";
+constexpr struct Button {
+    std::string_view name;
+    uint32_t field;
+    std::string_view row;
+} Buttons[] = {{"Jump", KILN_PLAYER_INPUT_JUMP, "players.input.jump"},
+               {"Sprint", KILN_PLAYER_INPUT_SPRINT, "players.input.sprint"},
+               {"Sneak", KILN_PLAYER_INPUT_SNEAK, "players.input.sneak"}};
+
+KilnStr str(std::string_view s) { return {s.data(), s.size()}; }
+
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 0;
+const KilnPlayersApi* g_players = nullptr;
+const KilnWorldApi* g_components = nullptr;
+const KilnLabBotApi* g_lab = nullptr;
+kiln::MidHook2 g_applied;
+kiln::RawHook g_deliver;
+
+struct Layout {
+    uint32_t fields = 0, component_hash = 0;
+    uint64_t move = 0, rotation = 0, digital = 0;
+    std::array<uint64_t, std::size(Buttons)> digital_bits{};
+} g_layout;
+
+uint32_t g_fields = 0;
+uint64_t g_storage = 0, g_clock = 0;
+uintptr_t g_world = 0;
+uint64_t g_world_session = 0;
+InputHistory g_history;
+
+template <class T>
+bool guarded_read(uintptr_t address, T& value) {
+    __try {
+        std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof value);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool within(uint64_t offset, uint32_t bytes, uint32_t parent) {
+    return bytes && offset <= parent && bytes <= parent - offset;
+}
+
+bool checked_field(const KilnTypesApi* t, std::string_view type, std::string_view name, uint32_t parent,
+                   uint32_t expected, uint64_t& offset) {
+    uint32_t size = 0;
+    return game_enum::field(t, type, name, &offset, &size) && size == expected && within(offset, size, parent);
+}
+
+void resolve_layout() {
+    const KilnTypesApi* t = game_enum::types(g_api);
+    const uint32_t size = game_enum::type_size(t, PlayerInputType);
+    const uint32_t client_size = game_enum::type_size(t, ClientInputType);
+    uint64_t client = 0;
+    if (!checked_field(t, PlayerInputType, "fromClient", size, client_size, client)) return;
+    if (checked_field(t, ClientInputType, "movementStick", client_size, sizeof(InputValues::move), g_layout.move)) {
+        g_layout.move += client;
+        g_layout.fields |= KILN_PLAYER_INPUT_MOVE;
+    }
+    uint64_t camera = 0;
+    const uint32_t camera_size = game_enum::type_size(t, CameraType);
+    if (checked_field(t, ClientInputType, "camera", client_size, camera_size, camera) &&
+        checked_field(t, CameraType, "orientation", camera_size, sizeof(InputValues::rotation), g_layout.rotation)) {
+        g_layout.rotation += client + camera;
+        g_layout.fields |= KILN_PLAYER_INPUT_LOOK;
+    }
+    if (checked_field(t, ClientInputType, "digitalInput", client_size, sizeof(uint64_t), g_layout.digital)) {
+        g_layout.digital += client;
+        for (size_t i = 0; i < std::size(Buttons); ++i) {
+            g_layout.digital_bits[i] = game_enum::bit(t, ButtonType, Buttons[i].name, 64);
+            if (g_layout.digital_bits[i]) g_layout.fields |= Buttons[i].field;
+        }
+    }
+}
+
+void report(std::string_view row, bool on, uint32_t reason, std::string_view detail) {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
+    caps->report(g_owner, str(row), on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+        on ? KILN_CAP_REASON_NONE : reason, on ? KilnStr{} : str(detail));
+}
+
+bool on_server() { return g_api->on_world_thread(KILN_WORLD_SERVER); }
+
+bool current_world(uintptr_t storage) {
+    return g_fields && on_server() && g_world && g_api->world(KILN_WORLD_SERVER) == g_world &&
+           (!storage || storage == g_world + g_storage);
+}
+
+KilnResult live_session(KilnEntity entity, KilnPlayerInputSession& session) {
+    if (!entity || entity > KILN_PLAYERS_MAX_SLOTS) return KILN_ERR_NOT_FOUND;
+    const uint32_t slot = entity - 1;
+    KilnPlayerSlotRaw raw{};
+    raw.size = sizeof raw;
+    const auto result = g_players->raw_slot(slot, &raw);
+    if (result == KILN_ERR_INVALID_ARGUMENT) return KILN_ERR_NOT_FOUND;
+    if (result != KILN_OK) return result;
+    // State 3 is the game's raw InGame record; the public enum contains a different, translated value.
+    constexpr uint32_t InGame = 3;
+    if (raw.state != InGame || raw.entity != entity || !raw.handle || (raw.handle & 63u) != slot)
+        return KILN_ERR_NOT_FOUND;
+    KilnPlayer cached{};
+    cached.size = sizeof cached;
+    const auto roster = g_players->get(entity, &cached);
+    if (roster != KILN_OK) return roster;
+    if (!(cached.flags & KILN_PLAYER_FROM_RECORDS) || cached.state != KILN_PLAYER_IN_GAME || cached.handle != raw.handle ||
+        cached.slot != slot || cached.entity != raw.entity) return KILN_ERR_NOT_FOUND;
+    session = {g_world_session, cached.joined_step, entity, raw.handle, raw.peer, 0};
+    return KILN_OK;
+}
+
+void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
+    if (event->kind != KILN_WORLD_SERVER) return;
+    if (event->event != KILN_WORLD_STARTED && event->event != KILN_WORLD_STOPPING) return;
+    g_history.clear();
+    g_world = event->event == KILN_WORLD_STARTED ? event->world : 0;
+    g_world_session = event->event == KILN_WORLD_STARTED ? event->session : 0;
+}
+
+bool step_now(uint64_t& step) {
+    KilnTickInfo info{};
+    if (g_api->tick_info(&info) != KILN_OK || info.world_kind != KILN_WORLD_SERVER || !info.step) return false;
+    step = info.step;
+    return true;
+}
+
+bool component_input(KilnEntity entity, uintptr_t destination, InputValues& values) {
+    uint32_t size = 0;
+    const uintptr_t component = reinterpret_cast<uintptr_t>(g_components->component(entity, g_layout.component_hash, &size));
+    if (!component || (destination && destination != component)) return false;
+    if ((g_fields & KILN_PLAYER_INPUT_MOVE) && within(g_layout.move, sizeof values.move, size) &&
+        guarded_read(component + g_layout.move, values.move)) values.fields |= KILN_PLAYER_INPUT_MOVE;
+    if ((g_fields & KILN_PLAYER_INPUT_LOOK) && within(g_layout.rotation, sizeof values.rotation, size) &&
+        guarded_read(component + g_layout.rotation, values.rotation)) values.fields |= KILN_PLAYER_INPUT_LOOK;
+    uint64_t held = 0;
+    if ((g_fields & InputHistory::Buttons) && within(g_layout.digital, sizeof held, size) &&
+        guarded_read(component + g_layout.digital, held)) {
+        values.fields |= g_fields & InputHistory::Buttons;
+        for (size_t i = 0; i < std::size(Buttons); ++i)
+            if (held & g_layout.digital_bits[i]) values.held |= Buttons[i].field;
+    }
+    return true;
+}
+
+// The signature pins the post-copy point and the register producers. The game's queued, time-mapped packet step is
+// [RSI+4], and R15D is the engine's current 60 Hz clock. Observe every accepted packet, including unchanged input.
+void on_applied(KilnRegisters& registers) {
+    if (!current_world(registers.r14)) return;
+    const auto entity = static_cast<KilnEntity>(registers.rbx);
+    const auto clock = static_cast<uint32_t>(registers.r15);
+    uint32_t packet_clock = 0;
+    uint64_t step = 0;
+    uintptr_t destination = 0;
+    KilnPlayerInputSession session{};
+    InputValues values;
+    if (!guarded_read(registers.rsi + 4, packet_clock) || clock - packet_clock > InputHistory::MaxAgeTicks ||
+        !guarded_read(registers.rsp + 0x30, destination) || !destination ||
+        live_session(entity, session) != KILN_OK || !step_now(step) || !component_input(entity, destination, values)) return;
+    g_history.observe(session, KILN_PLAYER_INPUT_REPLICATED, step, clock, packet_clock, values);
+}
+
+// Lab-only producer writes the same component in Pre and reports the exact step and connection of the write.
+// Observe after InputApply and before programs. Missing or failed producer writes cannot renew an old sample.
+void capture_synthetic(uintptr_t storage) {
+    if (!current_world(storage)) return;
+    uint64_t step = 0;
+    uint32_t clock = 0;
+    if (!step_now(step) || !guarded_read(storage + g_clock, clock)) return;
+    std::array<KilnLabBotInfo, KILN_LABBOT_MAX> bots{};
+    for (auto& bot : bots) bot.size = sizeof bot;
+    uint32_t count = 0;
+    if (g_lab->list(bots.data(), static_cast<uint32_t>(bots.size()), &count) != KILN_OK) return;
+    for (uint32_t i = 0; i < count && i < bots.size(); ++i) {
+        const KilnEntity entity = bots[i].entity;
+        KilnPlayerInputSession session{};
+        if (live_session(entity, session) != KILN_OK || session.peer != bots[i].machine) continue;
+        KilnLabBotDriveSample written{};
+        written.size = sizeof written;
+        if (g_lab->drive_sample(entity, session.connection, &written) != KILN_OK || written.producer_step != step) continue;
+        InputValues values;
+        if (component_input(entity, 0, values)) g_history.observe(session, KILN_PLAYER_INPUT_SYNTHETIC, step, clock, clock, values);
+    }
+}
+
+uintptr_t __fastcall on_deliver(uintptr_t storage, uintptr_t a, uintptr_t b, uintptr_t c) {
+    try {
+        capture_synthetic(storage);
+    } catch (...) {
+        // A lab producer failure cannot prevent the game's event dispatch.
+    }
+    return g_deliver.call<uintptr_t>(storage, a, b, c);
+}
+
+bool read_constant(std::string_view name, uint64_t& value) {
+    int64_t checked = 0;
+    if (g_api->constant(str(name), &checked) != KILN_OK || checked <= 0) return false;
+    value = static_cast<uint64_t>(checked);
+    return true;
+}
+
+void install() {
+    g_players = static_cast<const KilnPlayersApi*>(g_api->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    g_components = static_cast<const KilnWorldApi*>(g_api->service(str(KILN_WORLD_SERVICE), 1));
+    if (!g_players || g_players->header.size < offsetof(KilnPlayersApi, raw_slot) + sizeof(g_players->raw_slot) ||
+        !g_players->raw_slot || !g_players->get || !g_components ||
+        g_components->header.size < offsetof(KilnWorldApi, component) + sizeof(g_components->component) ||
+        !g_components->component || !g_components->component_hash) return;
+
+    g_layout.component_hash = g_components->component_hash(str("PlayerInput"));
+    if (!g_layout.fields || !g_layout.component_hash || !g_api->feature(str("world.lifecycle")) ||
+        !g_api->feature(str("players.records")) || !g_api->feature(str("world.entities")) ||
+        !read_constant("world.storage", g_storage) || !read_constant("storage.clock", g_clock)) return;
+    KilnHandle lifecycle = 0;
+    if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &lifecycle) != KILN_OK) return;
+
+    uintptr_t address = 0;
+    if (g_api->feature(str("players.input_capture")) &&
+        g_api->symbol(str("players/InputApplied"), &address) == KILN_OK && address)
+        g_applied.install_checked(g_api, g_owner, address, &on_applied, "players/InputApplied");
+
+    g_lab = static_cast<const KilnLabBotApi*>(g_api->service(str(KILN_LABBOT_SERVICE), KILN_LABBOT_VERSION));
+    if (g_lab && g_lab->header.size >= offsetof(KilnLabBotApi, drive_sample) + sizeof(g_lab->drive_sample) &&
+        g_lab->list && g_lab->drive_sample && g_api->feature(str("players.client_action_hold")) &&
+        g_api->symbol(str("gameplay/DeliverEvents"), &address) == KILN_OK && address)
+        g_deliver.install(g_api, g_owner, address, reinterpret_cast<void*>(&on_deliver), "players/SyntheticInput", -10);
+    if (g_applied || g_deliver) g_fields = g_layout.fields;
+}
+}  // namespace
+
+void ready(const KilnApi* api, KilnOwner owner) {
+    g_api = api;
+    g_owner = owner;
+    resolve_layout();
+    install();
+    const uint32_t missing = KILN_CAP_REASON_SYMBOL_MISSING;
+    const uint32_t failure = KILN_CAP_REASON_FAULTED;
+    const bool capture_mapped = g_api->feature(str("players.input_capture"));
+    report("players.input.replicated", static_cast<bool>(g_applied), capture_mapped ? failure : missing,
+        capture_mapped ? "server input could not establish the capture hook, live connection records, or world lifecycle" :
+                         "the accepted player input copy did not resolve on this build");
+    report("players.input", g_fields != 0, g_layout.fields ? failure : missing,
+        g_layout.fields ? "no server input producer is available" : "no typed fields resolved in PlayerInput");
+    auto field = [&](std::string_view row, uint32_t flag, std::string_view detail) {
+        const bool mapped = (g_layout.fields & flag) != 0;
+        report(row, (g_fields & flag) != 0, mapped ? failure : missing, mapped ? "no server input producer is available" : detail);
+    };
+    field("players.input.move", KILN_PLAYER_INPUT_MOVE, "PlayerInput.fromClient.movementStick is missing or its size changed");
+    field("players.input.look", KILN_PLAYER_INPUT_LOOK, "PlayerInput.fromClient.camera.orientation is missing or its size changed");
+    for (const auto& button : Buttons)
+        field(button.row, button.field, "this PlayerInputType bit or PlayerInput.fromClient.digitalInput did not resolve");
+}
+
+uint32_t KILN_CALL fields() { return g_fields; }
+
+KilnResult KILN_CALL session(KilnEntity entity, KilnPlayerInputSession* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    if (!g_fields) return KILN_ERR_UNAVAILABLE;
+    if (!on_server()) return KILN_ERR_WRONG_THREAD;
+    if (!current_world(0) || !g_world_session) return KILN_ERR_UNAVAILABLE;
+    return live_session(entity, *out);
+}
+
+KilnResult KILN_CALL read(const KilnPlayerInputSession* session, KilnPlayerInputSample* out) {
+    if (!session || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    out->size = sizeof *out;
+    if (!g_fields) return KILN_OK;
+    if (!on_server()) return KILN_ERR_WRONG_THREAD;
+    out->status = KILN_PLAYER_INPUT_STALE;
+    if (!current_world(0) || !g_world_session) return KILN_OK;
+    uint64_t step = 0;
+    uint32_t clock = 0;
+    if (!step_now(step) || !guarded_read(g_world + g_storage + g_clock, clock)) {
+        out->status = KILN_PLAYER_INPUT_UNAVAILABLE;
+        return KILN_OK;
+    }
+    out->read_step = step;
+    if (session->world_session != g_world_session) return KILN_OK;
+    KilnPlayerInputSession current{};
+    const auto result = live_session(session->entity, current);
+    if (result != KILN_OK && result != KILN_ERR_NOT_FOUND) out->status = KILN_PLAYER_INPUT_UNAVAILABLE;
+    if (result == KILN_OK && session->connection == current.connection && session->peer == current.peer &&
+        session->joined_step == current.joined_step) *out = g_history.read(*session, step, clock);
+    return KILN_OK;
+}
+
+}  // namespace kiln::playerstate::input
