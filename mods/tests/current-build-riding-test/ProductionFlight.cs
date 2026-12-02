@@ -183,7 +183,10 @@ public sealed partial class CurrentBuildRidingTestMod
 
     private async Task<string> ProductionMomentum(WorldPosition floor)
     {
-        async Task<(double Coast, Vector3 TurnVelocity)> Fly(bool momentum)
+        ulong steeringTicks = 0;
+        void Clock(in TickInfo tick) => steeringTicks += Math.Min(tick.ClockDelta, 12u);
+
+        async Task<(double Coast, ulong CoastTicks, double TurnDegrees, ulong TurnTicks, Vector3 TurnVelocity)> Fly(bool momentum)
         {
             var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
                 floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
@@ -224,15 +227,27 @@ public sealed partial class CurrentBuildRidingTestMod
                 Require(retained is { Phase: FlightPhase.Airborne, Result: FlightResult.NotReady },
                     $"active transition did not refuse another flight mode: {retained}");
                 var before = Transform(flyer).Position;
-                await Steps(Vector3.Zero, 20);
+                var coastStart = steeringTicks;
+                await Until(() => steeringTicks - coastStart >= 20, 120, "coast clock did not advance");
+                var coastTicks = steeringTicks - coastStart;
                 var coast = Transform(flyer).Position.X - before.X;
                 await Steps(Vector3.UnitX, 25);
+                var velocityField = Field<Vector3>("Velocity", "velocity");
+                var turnStart = Read<Vector3>(flyer, "Velocity", velocityField);
+                var turnClock = steeringTicks;
                 await Steps(Vector3.UnitZ, 7);
+                var turnTicks = steeringTicks - turnClock;
                 var turn = CreatureControl.InspectFlight(grant).CommandedVelocity;
-                var measured = Read<Vector3>(flyer, "Velocity", Field<Vector3>("Velocity", "velocity"));
+                var measured = Read<Vector3>(flyer, "Velocity", velocityField);
                 Require(Vector3.Distance(turn, measured) < 1.4f && measured.Length() <= 6.1f,
                     $"physical steady limits did not hold: {turn}/{measured}");
-                return (coast, measured);
+                var turnDegrees = Math.Abs(Math.IEEERemainder(
+                    (Math.Atan2(measured.Z, measured.X) - Math.Atan2(turnStart.Z, turnStart.X)) * 180 / Math.PI, 360));
+                Require(turnTicks > 0 && turnDegrees > 1, $"no measured turn: {turnDegrees:F2}° over {turnTicks} ticks");
+                if (momentum)
+                    Require(turnDegrees <= Math.Min(180, 90.0 * turnTicks / 60) + 3,
+                        $"momentum turned {turnDegrees:F2}° over {turnTicks} ticks, above the 90°/s limit");
+                return (coast, coastTicks, turnDegrees, turnTicks, measured);
             }
             finally
             {
@@ -241,11 +256,17 @@ public sealed partial class CurrentBuildRidingTestMod
             }
         }
 
-        var hover = await Fly(false);
-        var momentum = await Fly(true);
-        Require(momentum.Coast > hover.Coast + 0.6 && momentum.TurnVelocity.X > hover.TurnVelocity.X + 0.7f,
-            $"momentum and hover were not distinct: {hover} / {momentum}");
-        return $"same steps: hover braked over {hover.Coast:F2} m, momentum coasted {momentum.Coast:F2} m; measured turn velocity {hover.TurnVelocity} / {momentum.TurnVelocity} m/s";
+        Context.Tick.Post += Clock;
+        try
+        {
+            var hover = await Fly(false);
+            var momentum = await Fly(true);
+            Require(momentum.Coast > hover.Coast + 0.6, $"momentum and hover coast were not distinct: {hover} / {momentum}");
+            return $"hover braked {hover.Coast:F2} m in {hover.CoastTicks} ticks; momentum coasted {momentum.Coast:F2} m in {momentum.CoastTicks} ticks; " +
+                   $"hover turned {hover.TurnDegrees:F1}° in {hover.TurnTicks} ticks, momentum {momentum.TurnDegrees:F1}° in {momentum.TurnTicks} ticks; " +
+                   $"measured turn velocity {hover.TurnVelocity} / {momentum.TurnVelocity} m/s";
+        }
+        finally { Context.Tick.Post -= Clock; }
     }
 
     private async Task ProductionLanding(EntityId flyer, ControlLeaseSnapshot grant)
