@@ -63,23 +63,24 @@ public sealed class AttachmentObserverMod : Mod
         if (!opened.IsOk) return $"{world}[open={opened.Status}, relations=unknown]";
         var entity = opened.Value;
         Span<byte> buffer = stackalloc byte[256];
-        var control = WorldConcurrent.ReadBytes(entity, "CurrentTransform", buffer);
-        var render = Read(entity, "RenderTransform", buffer, control.Status, includeBytes: false);
-        var root = Read(entity, "EntityAttachment", buffer, control.Status);
-        var serverSlot = Read(entity, "ServerSlotAttachment", buffer, control.Status);
-        var slot = Read(entity, "SlotAttachment", buffer, control.Status);
+        var current = WorldConcurrent.ReadBytes(entity, "CurrentTransform", buffer);
+        var render = WorldConcurrent.ReadBytes(entity, "RenderTransform", buffer);
+        var hasControl = current.Status == ReadStatus.Ok || render.Status == ReadStatus.Ok;
+        var root = Read(entity, "EntityAttachment", buffer, hasControl);
+        var serverSlot = Read(entity, "ServerSlotAttachment", buffer, hasControl);
+        var slot = Read(entity, "SlotAttachment", buffer, hasControl);
         var valid = WorldConcurrent.Validate(entity);
         return valid != ReadStatus.Ok ? $"{world}[end={valid}, relations=unknown]" :
-            $"{world}[session={entity.Session},generation={entity.Generation},control={control.Status}," +
-            $"render={render},root={root},serverSlot={serverSlot},slot={slot}]";
+            $"{world}[session={entity.Session},generation={entity.Generation},current={current.Status}," +
+            $"render={render.Status},root={root},serverSlot={serverSlot},slot={slot}]";
     }
 
     private static string Read(ConcurrentEntity entity, string name, Span<byte> buffer,
-        ReadStatus control, bool includeBytes = true)
+        bool hasControl)
     {
         var copy = WorldConcurrent.ReadBytes(entity, name, buffer);
-        if (copy.Status == ReadStatus.Absent && control != ReadStatus.Ok) return "unknown(Absent,control unreadable)";
+        if (copy.Status == ReadStatus.Absent && !hasControl) return "unknown(Absent,control unreadable)";
         if (copy.Status != ReadStatus.Ok) return copy.Status.ToString();
-        return includeBytes ? $"present({Convert.ToHexString(buffer[..copy.Written])})" : "present";
+        return $"present({Convert.ToHexString(buffer[..copy.Written])})";
     }
 }
