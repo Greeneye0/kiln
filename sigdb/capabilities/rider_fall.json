@@ -17,7 +17,8 @@
           "combat.falls"
         ],
         "features": [
-          "world.lifecycle"
+          "world.lifecycle",
+          "world.rider_fall_guard"
         ]
       },
       "writes": [

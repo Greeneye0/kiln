@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Exact stock fall-infliction sites exercised by the scoped mortal rider guard and later ordinary fall control.",
+  "features": {
+    "world.rider_fall_guard": {
+      "symbols": [
+        "combat/FallCheck",
+        "combat/FallStore",
+        "combat/FallEntityId",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "combat/fall.frame",
+        "combat/fall.pct",
+        "combat/fall.pct2"
+      ],
+      "qualification": {
+        "level": "lab",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "combat/fall.frame": 176,
+              "combat/fall.pct": 12,
+              "combat/fall.pct2": 12
+            }
+          }
+        ]
+      }
+    }
+  }
+}

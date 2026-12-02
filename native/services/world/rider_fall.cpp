@@ -12,7 +12,6 @@
 namespace kw::rider_fall {
 namespace {
 constexpr std::string_view row = "world.rider_fall";
-constexpr std::string_view qualified_server = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
 constexpr std::string_view fall_type = "keen::ecs::DynamicFallDamage";
 constexpr std::string_view velocity_type = "keen::ecs::Velocity";
 
@@ -204,7 +203,7 @@ void init() {
     KilnBuildInfo build{};
     build.size = sizeof build;
     permitted_build = g_api->build_info(&build) == KILN_OK && build.side == KILN_SIDE_SERVER &&
-                      std::string_view(build.exe_sha256) == qualified_server;
+                      g_api->feature(kstr("qualified/world.rider_fall_guard"));
     if (g_api->register_service(g_owner, kstr(KILN_RIDER_FALL_SERVICE), &api) != KILN_OK)
         permitted_build = false;
 }
