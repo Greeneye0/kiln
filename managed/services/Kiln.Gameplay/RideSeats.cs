@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>Boards, drives and exits a server-world root seat while holding the winning creature lease.</summary>
+/// <summary>Boards, drives and exits a server-world seat while holding the winning creature lease.</summary>
 [ServerOnly]
 [TickThreadOnly]
 public static class RideSeats
@@ -19,8 +19,11 @@ public static class RideSeats
     {
         var owner = Caller();
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !seat.InheritScale || !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32)
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
+        var frame = ValidateFrame(seat);
+        if (frame != RideReason.None)
+            return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
         if (PlayerStates.InputSessionOf(player) is not { } input ||
             Attachments.Capture(EntityRef.Of(player)) is not { } rider || rider.World != seat.Body.World)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.Stale);
@@ -42,6 +45,18 @@ public static class RideSeats
             _tick ??= ServiceTick.Add("kiln rides", Pump);
         }
         return result;
+    }
+
+    internal static RideReason ValidateFrame(RideSeat seat)
+    {
+        if (seat.Target.Kind == AttachmentTarget.Root.Kind)
+            return seat.InheritScale ? RideReason.None : RideReason.InvalidSeat;
+        if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale)
+            return RideReason.InvalidSeat;
+
+        // A supported server point on a creature alone does not establish
+        // a player rider's prediction, protection or recovery on that point.
+        return RideReason.ProtectionUnavailable;
     }
 
     /// <summary>Reads a seat session owned by the calling mod.</summary>
@@ -201,7 +216,7 @@ public static class RideSeats
 
         public IRideAttachment? Attach(out RideReason reason)
         {
-            var start = AsOwner(() => Attachments.Attach(new(seat.Body, rider, AttachmentTarget.Root, seat.Offset, seat.InheritScale)));
+            var start = AsOwner(() => Attachments.Attach(new(seat.Body, rider, seat.Target, seat.Offset, seat.InheritScale)));
             reason = start.Snapshot.Reason == AttachmentReason.GuardUnavailable ? RideReason.ProtectionUnavailable : RideReason.AttachmentRefused;
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }

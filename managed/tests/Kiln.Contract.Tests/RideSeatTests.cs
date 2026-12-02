@@ -5,6 +5,21 @@ namespace Kiln.ContractTests;
 
 public sealed class RideSeatTests
 {
+    [Fact]
+    public void SeatTargetDefaultsToRootAndExplicitPointsRequireRiderQualification()
+    {
+        var root = new RideSeat(default, default, 3, InheritScale: true);
+        Assert.Equal(AttachmentTarget.Root, root.Target);
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(root));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(root with { InheritScale = false }));
+
+        var point = root with { Target = AttachmentTarget.Point(5), InheritScale = false };
+        Assert.Equal(AttachmentTarget.Point(5), point.Target);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFrame(point));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(255) }));
+    }
+
     private static void Step(RideSeatCoordinator seats, double elapsed = .02) =>
         seats.Advance(elapsed, error => throw new InvalidOperationException("Seat fixture failed.", error));
 

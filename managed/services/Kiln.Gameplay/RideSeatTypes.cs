@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>A root seat for one driver. The rider inherits the body's scale when explicitly accepted.</summary>
+/// <summary>A seat for one driver with an offset in the selected frame.</summary>
 public readonly record struct RideSeat(
-    AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale);
+    AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
+{
+    /// <summary>The seat frame, defaulting to the body root. Boarding an animated player seat requires rider qualification.</summary>
+    public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
+}
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
 public readonly record struct RideSessionId(ulong World, EntityId Body, uint BodyGeneration, ulong Sequence)

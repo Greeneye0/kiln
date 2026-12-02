@@ -1,9 +1,16 @@
 # Ground ride seats
 
-`RideSeats` coordinates one driver for a root seat on a creature. Capture the body with
+`RideSeats` coordinates one driver on a creature. Capture the body with
 `Attachments.Capture` for the current world and pass the resulting key to `RideSeat` with a local offset and
 boarding distance. Root carry requires explicit scale inheritance. Call `RideSeats.Board` on the server tick,
 usually from the owning mod's verified offer callback.
+
+The four-argument `RideSeat` constructor selects the root. A named point can be made explicit with
+`Target = AttachmentTarget.Point((byte)point.Slot)` and `InheritScale = false`, using the cooked point
+that matches the live body and its metre conversion for the offset. Player boarding at an animated
+point returns `ProtectionUnavailable` before taking the seat or creature lease. Client prediction and
+point-specific rider protection and recovery need qualification. Use the attachment service directly
+for a cosmetic prop or creature on a qualified server point.
 
 An accepted board first returns `Boarding` with a session ID. Keep the ID and read `RideSeats.Inspect` on later
 steps. The seat and player are reserved while Kiln waits for the creature broker's winning lease. It checks the

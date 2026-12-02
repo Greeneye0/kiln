@@ -30,6 +30,8 @@ Kiln.RideSeat.Offset.get -> Kiln.AttachmentOffset
 Kiln.RideSeat.Offset.init -> void
 Kiln.RideSeat.RideSeat() -> void
 Kiln.RideSeat.RideSeat(Kiln.AttachmentEntity Body, Kiln.AttachmentOffset Offset, float BoardingRange, bool InheritScale) -> void
+Kiln.RideSeat.Target.get -> Kiln.AttachmentTarget
+Kiln.RideSeat.Target.init -> void
 Kiln.RideSeats
 Kiln.RideSessionId
 Kiln.RideSessionId.Body.get -> Kiln.EntityId
