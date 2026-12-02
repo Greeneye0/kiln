@@ -208,7 +208,7 @@ void test_abi() {
     CHECK(offsetof(KilnControlState, reason) == 88);
     CHECK(offsetof(KilnControlRequest, body) == 8);
     CHECK(offsetof(KilnControlRequest, request_id) == 32);
-    CHECK(sizeof(KilnCreatureControlApi) == 8 + 17 * sizeof(void*));
+    CHECK(sizeof(KilnCreatureControlApi) == 8 + 18 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, drive_ground) == 8 + 11 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, spawn_mover) == 8 + 12 * sizeof(void*));
     CHECK(offsetof(KilnCreatureControlApi, retire_mover) == 8 + 13 * sizeof(void*));

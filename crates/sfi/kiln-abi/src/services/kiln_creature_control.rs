@@ -56,6 +56,7 @@ pub const KILN_FLIGHT_AIRBORNE: i32 = 2;
 pub const KILN_FLIGHT_GROUNDED: i32 = 0;
 pub const KILN_FLIGHT_HOVER: i32 = 0;
 pub const KILN_FLIGHT_LANDING: i32 = 3;
+pub const KILN_FLIGHT_LANDING_ABORTED: i32 = 6;
 pub const KILN_FLIGHT_LOST_AUTHORITY: i32 = 5;
 pub const KILN_FLIGHT_NOT_READY: i32 = 4;
 pub const KILN_FLIGHT_NOT_STARTED: i32 = 5;
@@ -206,4 +207,5 @@ pub struct KilnCreatureControlApi {
     pub start_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnFlightProfile, *mut KilnFlightState) -> KilnResult>,
     pub drive_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightCommand, *mut u32) -> KilnResult>,
     pub inspect_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *mut KilnFlightState) -> KilnResult>,
+    pub land_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnVec3, *mut KilnFlightState) -> KilnResult>,
 }

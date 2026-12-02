@@ -4,10 +4,18 @@
 #include <limits>
 
 #include "flight_math.h"
+#include "flight_landing.h"
 
 int main() {
     using namespace kcc;
     FlightVector input;
+    const FlightVector still{};
+    assert(land_approach(0, 8, 0, still, 0.65f, 4).move.y == -0.75f);
+    assert(!land_approach(0, 8, 0, still, 0.65f, 4).stop);
+    assert(land_approach(1, 3, 0, still, 0.65f, 4).move.y == 0);
+    assert(land_approach(0, 0.55f, 0, still, 0.65f, 4).stop);
+    assert(!land_approach(0, 0.55f, 0, {1, -0.9f, 0}, 0.65f, 4).stop);
+    assert(!land_approach(0, -0.2f, 0, still, 0.65f, 4).stop);
     assert(!recent_flight_store(2, 0));
     assert(recent_flight_store(2, 1));
     assert(!recent_flight_store(3, 1));

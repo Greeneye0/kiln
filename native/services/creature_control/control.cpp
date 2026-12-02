@@ -172,6 +172,7 @@ void go_off(uint32_t reason, const std::string& why) {
     ground_report(reason, "creature control broker unavailable: " + why);
     jump_report(reason, "creature control broker unavailable: " + why);
     flight_report(reason, "creature control broker unavailable: " + why);
+    landing_report(reason, "creature control broker unavailable: " + why);
     logf(KILN_LOG_WARN, "creature_control is off: %s", why.c_str());
 }
 
@@ -345,11 +346,16 @@ KilnResult KILN_CALL t_inspect_flight(KilnOwner owner, const KilnFlightAuthority
     return flight_inspect(owner, a, s);
 }
 
+KilnResult KILN_CALL t_land_flight(KilnOwner owner, const KilnFlightAuthority* a, const KilnVec3* site, KilnFlightState* s) {
+    TICK_ONLY();
+    return flight_land(owner, a, site, s);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
     &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground, &t_spawn_mover, &t_retire_mover,
-    &t_start_flight, &t_drive_flight, &t_inspect_flight,
+    &t_start_flight, &t_drive_flight, &t_inspect_flight, &t_land_flight,
 };
 
 void KILN_CALL on_ready(void*) {
@@ -444,7 +450,7 @@ void KILN_CALL on_ready(void*) {
         flight_report(KILN_CAP_REASON_POLICY, "flight needs a verified build with server lifetime and body identity");
     } else if (!guard.ground_ok || !guard.flight_ok) {
         flight_report(KILN_CAP_REASON_SYMBOL_MISSING, "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
-    } else if (!flight_register(W, &why)) {
+    } else if (!flight_register(W, guard.landing_ok, &why)) {
         flight_report(KILN_CAP_REASON_SYMBOL_MISSING, why);
     } else {
         flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");
@@ -472,6 +478,15 @@ void jump_report(uint32_t reason, const std::string& why) {
         g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
                        reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                        reason, KilnStr{why.data(), why.size()});
+}
+
+void landing_report(uint32_t reason, const std::string& why) {
+    if (g_caps && g_caps->report) {
+        constexpr char row[] = "creature_control.flight.landing";
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+    }
 }
 
 void flight_report(uint32_t reason, const std::string& why) {

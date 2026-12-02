@@ -105,3 +105,5 @@ static Kiln.FlightState.operator ==(Kiln.FlightState left, Kiln.FlightState righ
 ~override Kiln.FlightProfile.ToString() -> string
 ~override Kiln.FlightState.Equals(object obj) -> bool
 ~override Kiln.FlightState.ToString() -> string
+Kiln.FlightResult.LandingAborted = 6 -> Kiln.FlightResult
+static Kiln.CreatureControl.LandFlight(Kiln.ControlLeaseSnapshot! authority, Kiln.WorldPosition site) -> Kiln.FlightState

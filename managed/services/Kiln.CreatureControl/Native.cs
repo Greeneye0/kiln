@@ -133,6 +133,19 @@ internal static unsafe class CreatureControlNative
         public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightState*, int> Inspect;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightSite
+    {
+        public double X, Y, Z;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LandingTable
+    {
+        public FlightTable Flight;
+        public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightSite*, FlightState*, int> Land;
+    }
+
     private static Table* _table;
 
     /// <summary>The table, or null when kiln.creature_control is not here (its row says why). A missing table is asked

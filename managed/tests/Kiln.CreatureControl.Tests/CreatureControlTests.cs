@@ -123,6 +123,9 @@ public sealed unsafe class CreatureControlTests
         Assert.Equal(120, (int)Marshal.OffsetOf<CreatureControlNative.FlightTable>(nameof(CreatureControlNative.FlightTable.Start)));
         Assert.Equal(136, (int)Marshal.OffsetOf<CreatureControlNative.FlightTable>(nameof(CreatureControlNative.FlightTable.Inspect)));
         Assert.Equal(144, sizeof(CreatureControlNative.FlightTable));
+        Assert.Equal(24, sizeof(CreatureControlNative.FlightSite));
+        Assert.Equal(144, (int)Marshal.OffsetOf<CreatureControlNative.LandingTable>(nameof(CreatureControlNative.LandingTable.Land)));
+        Assert.Equal(152, sizeof(CreatureControlNative.LandingTable));
         // the numbers riding and pets code against
         Assert.Equal(3u, (uint)ControlRole.Ridden);
         Assert.Equal(5u, (uint)ControlRole.Vehicle);

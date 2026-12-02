@@ -208,6 +208,7 @@ enum {
 enum {
     KILN_FLIGHT_ACCEPTED = 0, KILN_FLIGHT_UNAVAILABLE = 1, KILN_FLIGHT_NO_AUTHORITY = 2,
     KILN_FLIGHT_UNSUPPORTED_BODY = 3, KILN_FLIGHT_NOT_READY = 4, KILN_FLIGHT_NOT_STARTED = 5,
+    KILN_FLIGHT_LANDING_ABORTED = 6,
 };
 
 typedef struct KilnFlightCommand {
@@ -295,6 +296,9 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* start_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightProfile*, KilnFlightState*);
     KilnResult(KILN_CALL* drive_flight)(KilnOwner owner, const KilnFlightCommand*, uint32_t* result);
     KilnResult(KILN_CALL* inspect_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
+    /* Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
+     * Retains the underlying lease through supported contact or bounded abort. */
+    KilnResult(KILN_CALL* land_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3* site, KilnFlightState*);
 } KilnCreatureControlApi;
 
 #ifdef __cplusplus
@@ -310,7 +314,8 @@ static_assert(sizeof(KilnGroundDriveCommand) == 72 && offsetof(KilnGroundDriveCo
 static_assert(sizeof(KilnMoverSpawnCommand) == 56 && offsetof(KilnMoverSpawnCommand, position) == 24);
 static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(KilnCreatureControlApi, spawn_mover) == 104 &&
               offsetof(KilnCreatureControlApi, retire_mover) == 112 && offsetof(KilnCreatureControlApi, start_flight) == 120 &&
-              offsetof(KilnCreatureControlApi, inspect_flight) == 136 && sizeof(KilnCreatureControlApi) == 144);
+              offsetof(KilnCreatureControlApi, inspect_flight) == 136 && offsetof(KilnCreatureControlApi, land_flight) == 144 &&
+              sizeof(KilnCreatureControlApi) == 152);
 static_assert(sizeof(KilnFlightAuthority) == 40 && sizeof(KilnFlightProfile) == 24 &&
               sizeof(KilnFlightCommand) == 72 && sizeof(KilnFlightState) == 40);
 #endif

@@ -69,6 +69,9 @@ public sealed partial class CurrentBuildRidingTestMod
             Require(Flat(hovering, Transform(flyer).Position) < 0.15 && Math.Abs(hovering.Y - Transform(flyer).Position.Y) < 0.15,
                 "neutral hover did not hold the measured position");
 
+            if (File.Exists(Path.Combine(Context.DataDirectory, "production-landing")))
+                await ProductionLanding(flyer, grant);
+
             var higher = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.Ridden, CreatureControl.NewRequestId());
             Require(higher.Ok, $"fixture preemption was refused: {higher.Reason}");
             try
@@ -110,6 +113,33 @@ public sealed partial class CurrentBuildRidingTestMod
             _ = Spawn.Destroy(flyer);
         }
     }
+    private async Task ProductionLanding(EntityId flyer, ControlLeaseSnapshot grant)
+    {
+        Require(Capabilities.Is("creature_control.flight.landing"), Capabilities.Why("creature_control.flight.landing"));
+        var origin = Transform(flyer).Position;
+        var below = Queries.GroundBelow(origin, 25);
+        var hit = below.Hit ?? throw new InvalidOperationException($"sample landing column missing: {below.Reason}");
+        var unsupported = hit.Position with { X = origin.X, Z = origin.Z, Y = hit.Position.Y + 1.5 };
+        var requested = CreatureControl.LandFlight(grant, unsupported);
+        Require(requested is { Phase: FlightPhase.Landing, Result: FlightResult.Accepted }, $"landing refused: {requested}");
+        await Until(() => CreatureControl.InspectFlight(grant) is { Phase: FlightPhase.Airborne, Result: FlightResult.LandingAborted },
+            240, "the controller did not abort the unsupported landing while airborne");
+        Require(Math.Abs(Transform(flyer).Position.Y - origin.Y) <= 0.15, "unsupported landing moved the flyer vertically");
+        Log.Info($"{Test}: unsupported landing aborted and held Y {origin.Y:F3}");
+
+        if (!File.Exists(Path.Combine(Context.DataDirectory, "require-supported-landing"))) return;
+        var supported = hit.Position with { X = origin.X, Z = origin.Z };
+        requested = CreatureControl.LandFlight(grant, supported);
+        Require(requested is { Phase: FlightPhase.Landing, Result: FlightResult.Accepted }, $"supported landing refused: {requested}");
+        await Until(() => CreatureControl.InspectFlight(grant).Phase != FlightPhase.Landing, 1600, "landing did not complete");
+        var ended = CreatureControl.InspectFlight(grant);
+        Require(ended is { Phase: FlightPhase.Grounded, Result: FlightResult.Accepted }, $"supported landing did not complete: {ended}");
+        var landed = Transform(flyer).Position;
+        Require(origin.Y - landed.Y > 2 && Math.Abs(landed.Y - supported.Y) < 1.3,
+            $"landing did not descend to the selected site: {origin} -> {landed}");
+        Log.Info($"{Test}: supported landing lowered the flyer from {origin.Y:F3} to {landed.Y:F3}, with no teleport");
+    }
+
     private async Task<string> ProductionDragonTakeoff(WorldPosition floor)
     {
         const string name = "Kiln_Qualification_Fog_Dragon";
@@ -141,10 +171,17 @@ public sealed partial class CurrentBuildRidingTestMod
             Require(started is { Result: FlightResult.Accepted, Phase: FlightPhase.TakingOff },
                 $"grounded clone refused native takeoff: {started}");
             var takeoffSteps = 0;
+            byte? lastNativeState = null;
             var moveField = Field<Vector3>("ActorInput", "desiredWorldMoveInput");
             for (var i = 0; i < 300; i++)
             {
                 var state = CreatureControl.InspectFlight(grant);
+                var dynamic = World.ReadBytes(dragon, "DynamicFlying");
+                if (dynamic is { Length: 32 } && lastNativeState != dynamic[0])
+                {
+                    lastNativeState = dynamic[0];
+                    Log.Info($"{Test}: dragon native flight state {lastNativeState}, phase {state.Phase}, flags 0x{Read<ulong>(dragon, "Actor", actorState):x}");
+                }
                 if (state is { Phase: FlightPhase.Airborne, Result: FlightResult.Accepted }) break;
                 Require(state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne, $"native takeoff ended as {state}");
                 _ = CreatureControl.DriveFlight(grant, Vector3.UnitZ, Vector3.UnitZ);

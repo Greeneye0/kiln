@@ -209,6 +209,24 @@ Availability is reported by `creature_control.flight`. A verified server world, 
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
 `drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136. Check the table size before using them.
 
+### Controlled landing
+
+Use `LandFlight(authority, site)` from an airborne scripted flight. Choose the intended surface explicitly and
+approach within 3 m horizontally and 32 m vertically. The controller slows over the site while it rechecks five
+support columns and the scale-adjusted collider envelope. It sends the native stop only at low speed within
+0.35 to 1.0 m of that validated surface, and reports `Grounded` after supported contact. The PetFollow lease
+remains active after landing.
+
+An unresolved or blocked site pauses commanded movement. Two simulation seconds without a verified site,
+or 30 seconds total approach time, aborts the request. If the body remains airborne, it returns to hover and
+`InspectFlight` reports `LandingAborted`. The script can resume driving or choose a new site. An accepted landing
+can finish with neutral or absent steering input as long as the lease remains active. Releasing the lease or
+being preempted stops all controller writes for that transition. The next lease or native AI then owns the body.
+
+The landing row `creature_control.flight.landing` requires the full loaded-volume query. A build or location
+where collider residency is uncertain cannot certify a landing. Native callers check for `land_flight`
+at byte offset 144.
+
 ## Managed face
 ```csharp
 [ServerOnly] public static class CreatureControl {

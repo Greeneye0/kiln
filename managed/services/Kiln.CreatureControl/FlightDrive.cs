@@ -35,6 +35,8 @@ public enum FlightResult
     NotReady = 4,
     /// <summary>The transition has no active flight.</summary>
     NotStarted = 5,
+    /// <summary>A suitable site or supported contact could not be confirmed within the landing window.</summary>
+    LandingAborted = 6,
 }
 
 /// <summary>Limits held for one flight lease transition.</summary>
@@ -127,6 +129,31 @@ public static unsafe partial class CreatureControl
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
         Check(table->Inspect(OwnerOfCaller(), &key, &state), "CreatureControl.InspectFlight");
+        return ConvertFlight(in state);
+    }
+
+    /// <summary>Starts a controlled approach to the chosen loaded surface under an active scripted flight lease.</summary>
+    /// <param name="authority">The exact active PetFollow transition.</param>
+    /// <param name="site">The intended standing surface at its centre, in world metres. Approach within 3 m
+    /// horizontally and 32 m above the site before requesting landing.</param>
+    /// <remarks>Keep the lease while the approach runs. The controller revalidates support and body space before
+    /// stopping native flight and verifies supported contact before reporting Grounded.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability("creature_control.flight.landing")]
+    public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        if (!double.IsFinite(site.X) || !double.IsFinite(site.Y) || !double.IsFinite(site.Z))
+            throw new ArgumentException("landing coordinates must be finite", nameof(site));
+        var table = CreatureControlNative.T;
+        if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
+        var landing = (CreatureControlNative.LandingTable*)table;
+        if (landing->Land == null) return UnavailableFlight();
+        var key = FlightKey(authority);
+        var request = new CreatureControlNative.FlightSite { X = site.X, Y = site.Y, Z = site.Z };
+        CreatureControlNative.FlightState state = default;
+        state.Size = (uint)sizeof(CreatureControlNative.FlightState);
+        Check(landing->Land(OwnerOfCaller(), &key, &request, &state), "CreatureControl.LandFlight");
         return ConvertFlight(in state);
     }
 

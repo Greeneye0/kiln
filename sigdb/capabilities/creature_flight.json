@@ -40,6 +40,30 @@
       ],
       "confidence": "checked",
       "note": "Requires a verified server world and an ordered flight input program. The controller accepts a scripted PetFollow transition."
+    },
+    "creature_control.flight.landing": {
+      "kind": "service-row",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["creature_control.flight", "queries.voxel_ray", "kiln.queries"]
+      },
+      "writes": [
+        {
+          "what": "native stop-flight event at low speed over a supported, revalidated destination",
+          "layouts": ["keen::ecs::StopFlyingEvent.targetId"],
+          "at": "native/services/creature_control/flight.cpp"
+        }
+      ],
+      "api": ["CreatureControl.LandFlight"],
+      "evidence": [
+        "native/services/creature_control/flight.cpp",
+        "native/services/creature_control/tests/flight_test.cpp",
+        "mods/tests/current-build-riding-test/ProductionFlight.cs"
+      ],
+      "confidence": "checked",
+      "note": "Requires complete voxel and collider volume coverage for every accepted landing site."
     }
   }
 }
