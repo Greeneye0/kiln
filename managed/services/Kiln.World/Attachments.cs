@@ -22,16 +22,19 @@ public readonly struct AttachmentEntity
 /// <summary>The parent frame in which an attachment's offset is applied.</summary>
 public readonly struct AttachmentTarget
 {
+    // KilnAttachmentRequest.target values from kiln_attachments.h.
+    internal const uint RootKind = 1;
+    internal const uint PointKind = 2;
     internal readonly uint Kind;
     internal readonly uint Slot;
 
     private AttachmentTarget(uint kind, uint slot) => (Kind, Slot) = (kind, slot);
 
     /// <summary>The body's root frame. The child inherits the parent's scale.</summary>
-    public static AttachmentTarget Root => new(1, 0);
+    public static AttachmentTarget Root => new(RootKind, 0);
 
     /// <summary>A numbered animated point. Reserved until the point capability becomes available.</summary>
-    public static AttachmentTarget Point(byte slot) => new(2, slot);
+    public static AttachmentTarget Point(byte slot) => new(PointKind, slot);
 }
 
 /// <summary>A position in metres and a unit quaternion in the selected parent frame.</summary>
@@ -308,8 +311,12 @@ internal static unsafe class AttachmentNative
         };
 
         public AttachmentRelation Public() => new(new AttachmentEntity(Parent), new AttachmentEntity(Child),
-            Target == 1 ? AttachmentTarget.Root : Target == 2 ? AttachmentTarget.Point((byte)Point) : default,
-            Offset, (Flags & 1) != 0);
+            Target switch
+            {
+                AttachmentTarget.RootKind => AttachmentTarget.Root,
+                AttachmentTarget.PointKind => AttachmentTarget.Point((byte)Point),
+                _ => default,
+            }, Offset, (Flags & 1) != 0);
     }
 
     [StructLayout(LayoutKind.Sequential)]

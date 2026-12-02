@@ -29,6 +29,7 @@ struct Root {
     std::array<float, 4> rotation;
     bool operator==(const Root&) const = default;
 };
+// kiln-game-value: kiln.types verifies the local mirror size and named offsets in root_layout before enabling writes.
 static_assert(sizeof(Root) == 44 && offsetof(Root, local) == 4 &&
               offsetof(Root, world) == 16 && offsetof(Root, rotation) == 28);
 
