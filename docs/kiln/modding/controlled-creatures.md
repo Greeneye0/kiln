@@ -1,6 +1,6 @@
 # Drive a creature and attach a prop
 
-Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself. The examples drive a stock sabertooth without a rider and hang a temporary badge from a Stoneling's animated chest joint.
+Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself. The dedicated examples cover unseated movement on a stock sabertooth and a nonplayer prop on a Stoneling's animated chest joint. Mortal root boarding currently refuses on the dedicated candidate while terminal recovery remains unqualified.
 
 ## Drive an unseated actor
 
@@ -73,11 +73,11 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 | Script a ground body | `creature_control` and `creature_control.ground` on the authoritative server. A near, ready actor with ground locomotion data. | A Pending or Preempted lease grants no drive permission. On `UnsupportedBody` or `Unavailable`, stop feeding input and release. On `NoAuthority`, read the current snapshot and resume only after a new active transition. |
 | Attach a prop to the root | `attachments.root` and two live entity keys. Root carry inherits scale. | Recheck stale keys or occupied relations. Get explicit scale consent from the prop's author. |
 | Attach a prop to an animated point | `attachments.slot`, a live initialized slot on the expected cooked rig and a nonplayer child. | `PointUnavailable` can mean initialization is pending. Retry briefly with the same live keys. Recook a mismatched rig or choose another valid point. |
-| Carry or recover a player | Qualified rider protection, movement hold and recovery for the world and placement. | `GuardUnavailable` means decline boarding. A failed clearance or unavailable world needs an explicit safe recovery path. A cosmetic attachment or camera layer cannot provide one. |
+| Carry or recover a player | Qualified rider protection, movement hold and recovery for the world and placement. | `RideReason.ProtectionUnavailable` means the seat did not have qualified protection or recovery. `RideReason.ActionsUnavailable` means the action hold could not be confirmed. Direct attachment reports `AttachmentReason.GuardUnavailable` when the rider safety provider is unavailable. |
 | Publish custom offer text | The clients must know the current verb text through their supported content channel, with content sync enabled. | Preserve a stock verb for a pack with no custom text requirement. A removed or replaced offer needs its current ID and live target checked when accepted. |
 | Show a pose, cooked graph or camera view | Match the required mod and boot content on the relevant clients. Check the camera capabilities for the requested endpoint. | Keep the stock view when the client declines an optional camera profile. A required cooked graph is a pack admission condition. |
 
-Declare `"clients": "mod"` in a riding pack and distribute the same mod and cook inputs. The dedicated server can verify control, relation state, range and cleanup. Seeing the joint motion, prompt, pose and view requires a real client. Check hosted and joined play and ask a joined observer to confirm what they see. [Client requirements](manifest.md#clients) · [Current-build riding tests](../../re/current-build-riding.md)
+Declare `"side": "both"` and `"clients": "mod"` in a riding pack and distribute the same mod and cook inputs. The dedicated server can verify control, relation state, range and cleanup. Seeing the joint motion, prompt, pose and view requires a real client. Check hosted and joined play and ask a joined observer to confirm what they see. [Client requirements](manifest.md#clients) · [Current-build riding tests](../../re/current-build-riding.md)
 
 ## Migrate an existing mod
 
