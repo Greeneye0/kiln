@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (tracked stock Teleport requests and checked recovery writes in the current world)
 // Teleport the way the game's fast travel does it (EMF docs/engine_parts/re_teleport.md §5 and §8.3, re-verified on
 // svn 1285601): kiln.world's own system program pushes a kind-3 "add component" record carrying the engine's 80-byte
 // Teleport component into its slice's command buffer; the engine adds it at the end of the step, its `teleport`
@@ -15,6 +16,7 @@
 #include <string_view>
 
 #include "../../core/src/entity_stamp.h"
+#include "kiln_game_enum.hpp"
 #include "rider_recovery_teleport.h"
 #include "rider_spawn_pad.h"
 #include "rider_teleport_permit.h"
@@ -37,8 +39,6 @@ constexpr double kTimeoutMs = 10000.0;  // stuck Teleport: remove it (re_telepor
 constexpr double kBusyMs = 2000.0;      // the entity already has a Teleport (the game is moving it)
 constexpr double kStagedMs = 3000.0;    // our program did not push
 constexpr uint32_t kServer = KILN_WORLD_SERVER;
-constexpr uint64_t kStockTeleportUpdate = 0x92880;
-constexpr char kGuardedServerHash[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
 
 enum State { QUEUED, STAGED, PUSHED, REMOVING, DONE };
 
@@ -96,6 +96,7 @@ GuardFrame g_guard_frame;
 KilnHandle g_guard_wrap = 0;
 int32_t g_guard_slot = -1;
 bool g_guard_build = false;
+uintptr_t g_stock_teleport = 0;
 
 double now_ms() {
     using namespace std::chrono;
@@ -139,11 +140,11 @@ uint32_t KILN_CALL find_guarded_packet(uint64_t* iter, uint32_t, KilnEntity enti
 
 void run_authorized(KilnGameSlice* slice, uint8_t* packet) {
     __try {
-        packet[rider_teleport::kApplied] = 0;
+        packet[L.tp_applied] = 0;
         g_guard_frame.ran.store(game_slice_run_original(slice) == KILN_OK, std::memory_order_release);
     } __finally {
         // Stock normally sets applied itself. Reseal even when it returns without applying or faults.
-        packet[rider_teleport::kApplied] = 1;
+        packet[L.tp_applied] = 1;
     }
 }
 
@@ -166,17 +167,16 @@ void KILN_CALL guarded_teleport_slice(KilnGameSlice* slice, void*) {
 
 bool KILN_CALL guarded_ready() {
     if (!g_guard_build || !g_api->on_tick_thread() || in_program() || !teleport_init() ||
-        !ecs_prod_available() || !F.dead || g_broken.load() || g_queue_broken.load() ||
-        L.tp_applied != rider_teleport::kApplied || L.tp_find_ground != 0x49 || L.tp_target_entity != 0x38)
+        !ecs_prod_available() || !F.dead || g_broken.load() || g_queue_broken.load())
         return false;
-    const int32_t index = game_program_find(kServer, KilnStr{"teleport", 8});
-    KilnGameProgramInfo program{};
-    program.size = sizeof program;
-    if (index < 0 || game_program_info(kServer, index, &program) != KILN_OK ||
-        program.update_rva != kStockTeleportUpdate)
+    ProgramRef program{};
+    uintptr_t current = 0;
+    if (!game_program_lookup(kServer, "teleport", &program) || !program.entry ||
+        !seh_copy(&current, reinterpret_cast<const void*>(program.entry + kEntryUpdateAt), sizeof current) ||
+        wraps_resolve(program.entry, current) != g_stock_teleport)
         return false;
     KilnStr writes[32]{};
-    const int32_t count = game_program_list(kServer, index, KILN_GAME_LIST_WRITE, writes, 32);
+    const int32_t count = game_program_list(kServer, program.index, KILN_GAME_LIST_WRITE, writes, 32);
     if (count <= 0 || count > 32) return false;
     g_guard_slot = -1;
     for (int32_t i = 0; i < count; ++i) {
@@ -184,7 +184,7 @@ bool KILN_CALL guarded_ready() {
         if (name == "Teleport" || name == "keen::ecs::Teleport") g_guard_slot = i;
     }
     if (g_guard_slot < 0) return false;
-    if (!g_guard_wrap && game_program_wrap(g_owner, kServer, index, KILN_WRAP_REPLACE, 0, &guarded_teleport_slice,
+    if (!g_guard_wrap && game_program_wrap(g_owner, kServer, program.index, KILN_WRAP_REPLACE, 0, &guarded_teleport_slice,
                                          nullptr, &g_guard_wrap) != KILN_OK)
         return false;
     KilnGameWrapInfo wrap{};
@@ -311,7 +311,7 @@ bool stage(Request& q, std::string& why, bool& wait) {
     std::memcpy(p + L.tp_target_entity, &q.spawn_point, 4);
     p[L.tp_find_ground] = (q.flags & KILN_TELEPORT_FIND_GROUND) ? 1 : 0;
     p[L.tp_applied] = 0;
-    if (q.guarded) rider_teleport::seal(q.payload, q.id);
+    if (q.guarded) rider_teleport::seal(q.payload, q.id, L.tp_applied, L.tp_target_entity, L.tp_find_ground);
     q.baseline = rd<uint8_t>(tc);
     return true;
 }
@@ -324,6 +324,32 @@ void deliver(std::vector<Result>& results) {
         if (!seh_teleport_cb(res.cb, &res.r, res.user, &code))
             KW_E("teleport #%llu: the result callback faulted (0x%08lx)", static_cast<unsigned long long>(res.id), code);
     }
+}
+
+bool guarded_layout() {
+    using namespace kiln::game_enum;
+    const auto* t = types(g_api);
+    const auto field_at = [&](std::string_view type, std::string_view name, uint64_t expected, uint32_t n) {
+        uint64_t offset = 0;
+        uint32_t bytes = 0;
+        return field(t, type, name, &offset, &bytes) && offset == expected && bytes == n;
+    };
+    constexpr std::string_view tp = "keen::ecs::Teleport";
+    constexpr std::string_view off = "keen::ecs::Offset";
+    constexpr std::string_view pad = "keen::ecs::PlayerSpawnPoint";
+    constexpr std::string_view kind = "keen::ecs::PlayerSpawnType";
+    return L.tp_applied >= 0 && L.tp_find_ground >= 0 && L.tp_target_entity >= 0 &&
+           type_size(t, tp) == kTeleportSize && type_size(t, pad) == rider_teleport::PadBytes{}.size() &&
+           field_at(tp, "targetEntityId", L.tp_target_entity, sizeof(KilnEntity)) &&
+           field_at(tp, "delayEndTime", L.tp_target_entity + 2 * sizeof(uint32_t), sizeof(uint64_t)) &&
+           field_at(tp, "applied", L.tp_applied, sizeof(uint8_t)) &&
+           field_at(tp, "searchBestSpawnPosition", L.tp_find_ground, sizeof(uint8_t)) &&
+           L.tp_find_ground + 1 + sizeof(uint32_t) <= kTeleportSize &&
+           field_at(pad, "target", 0, 1) && field_at(pad, "landingPads", 4, 200) &&
+           field_at(off, "localOffset", 0, 12) && field_at(off, "worldOffset", 12, 12) &&
+           field_at("keen::WorldTransform", "position", 0, sizeof(rider_teleport::Target)) &&
+           field_at("keen::ecs::CurrentTransform", "transform", 0, 56) &&
+           value(t, kind, "StartLocation") == 0 && value(t, kind, "SavePoint") == 1 && value(t, kind, "Base") == 2;
 }
 
 KilnResult KILN_CALL submit_guarded(const RiderRecoveryTeleportRequest* req, uint64_t* out) {
@@ -388,7 +414,9 @@ void rider_teleport_ready() {
     KilnBuildInfo build{};
     build.size = sizeof build;
     g_guard_build = g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
-        build.side == KILN_SIDE_SERVER && std::string_view(build.exe_sha256) == kGuardedServerHash;
+        build.side == KILN_SIDE_SERVER && g_api->feature(kstr("qualified/world.rider_teleport")) &&
+        g_api->symbol(kstr("world/GuardedTeleportUpdate"), &g_stock_teleport) == KILN_OK && g_stock_teleport &&
+        guarded_layout();
     if (!g_guard_build) return;
     g_player_stamp.init(g_api);
     static const RiderRecoveryTeleportApi table{{sizeof table, kRiderRecoveryTeleportVersion},

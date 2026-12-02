@@ -7,6 +7,7 @@
 #include <thread>
 
 using namespace kw::rider_teleport;
+constexpr size_t applied = 72;
 
 void check(bool result, const char* test) {
     if (!result) {
@@ -19,8 +20,8 @@ int main() {
     Packet candidate{};
     Packet other{};
     Permit permit;
-    seal(candidate, 33);
-    check(candidate[kApplied] == 1 && other[kApplied] == 0, "new packet sealed; stock packet still usable");
+    seal(candidate, 33, applied, 56, 73);
+    check(candidate[applied] == 1 && other[applied] == 0, "new packet sealed; stock packet still usable");
     check(candidate[0] == 0 && candidate[56] == 0 && candidate[64] == 0 && !candidate[73],
           "private tag preserves raw geometry and selector flags");
     const auto copy = candidate;
@@ -37,7 +38,7 @@ int main() {
     std::thread worker([&] { claimed = permit.claim(4, 20, 16, candidate.data()); });
     worker.join();
     check(claimed && !permit.claim(4, 20, 16, candidate.data()), "one worker claim");
-    check(candidate[kApplied] == 1, "claim leaves packet sealed until stock call");
+    check(candidate[applied] == 1, "claim leaves packet sealed until stock call");
     permit.publish(4, 22, 16, candidate.data(), candidate);
     permit.revoke();
     check(!permit.claim(4, 22, 16, candidate.data()), "revoked");

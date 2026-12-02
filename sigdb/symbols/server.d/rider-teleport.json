@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Stock Teleport update and its remove-only branch for the private rider move permit. See docs/re/rider-recovery.md.",
+  "symbols": {
+    "world/GuardedTeleportUpdate": {
+      "find": [
+        {"pattern": "40 55 56 48 8D AC 24 A8 FD FF FF 48 81 EC 58 03 00 00 41 B8 B0 01 00 00 48 8D 55 90 48 8B F1 E8 ?? ?? ?? ?? 41 B8 B0 01 00 00 48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84"}
+      ]
+    },
+    "@world/GuardedTeleportRemoveOnly": {
+      "find": [
+        {
+          "scope": {"symbol": "world/GuardedTeleportUpdate", "size": 364},
+          "pattern": "80 7B 48 00 74 4A 48 8B CE E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8B CE 48 8B D8 E8 ?? ?? ?? ?? 48 8D 53 10 41 B9 4C 00 00 00 41 B0 04"
+        }
+      ]
+    }
+  },
+  "features": {
+    "world.rider_teleport": {
+      "symbols": ["world/GuardedTeleportUpdate", "@world/GuardedTeleportRemoveOnly"],
+      "constants": ["world/teleport.applied", "world/teleport.target_entity", "world/teleport.find_ground"],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {"world/teleport.applied": 72, "world/teleport.target_entity": 56, "world/teleport.find_ground": 73}
+          }
+        ],
+        "runtime_requirement": "kiln.world also checks that the qualified routine is the live teleport program's original and that Teleport is a writable slot. The signed Teleport layout leaves four padding bytes after targetEntityId and six after searchBestSpawnPosition. The packet nonce uses four bytes of each range. The remove-only stock branch and the bypass for unrelated stock requests were checked live on the dedicated server."
+      }
+    }
+  }
+}

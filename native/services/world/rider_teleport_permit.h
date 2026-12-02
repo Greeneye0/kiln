@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (the stock teleport frame matches a sealed Kiln packet against its live ECS slot)
 #pragma once
 
 #include <array>
@@ -9,14 +10,14 @@
 namespace kw::rider_teleport {
 
 using Packet = std::array<uint8_t, 80>;
-inline constexpr size_t kApplied = 0x48;
 
 // The exact stock profile takes the remove-only branch for a nonzero applied byte. The two
 // four-byte nonce fields are padding in its Teleport layout. A new packet is always sealed.
-inline void seal(Packet& packet, uint64_t serial) {
-    packet[kApplied] = 1;
-    std::memcpy(packet.data() + 0x3c, &serial, 4);
-    std::memcpy(packet.data() + 0x4a, reinterpret_cast<const uint8_t*>(&serial) + 4, 4);
+inline void seal(Packet& packet, uint64_t serial, size_t applied, size_t target, size_t find_ground) {
+    packet[applied] = 1;
+    std::memcpy(packet.data() + target + sizeof(uint32_t), &serial, sizeof(uint32_t));
+    const auto high = static_cast<uint32_t>(serial >> 32);
+    std::memcpy(packet.data() + find_ground + sizeof(uint8_t), &high, sizeof high);
 }
 
 // Published from server Pre; the next Pre and STOPPING run after this world's jobs drain.
