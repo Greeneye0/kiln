@@ -37,6 +37,7 @@ ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint
                  "sneak": "Sneak", "dead": "Dead", "stun": "Stun"}
 LOOPED = {"Idle", "Walk", "Run", "Sprint", "IdleCombat", "IdleSneak", "Sneak"}
 DERIVED = ("IdleCombat", "Fall")  # states a graph gets from Idle when the block leaves them out (and Stagger, Stun, Dead: see plan())
+FLIGHT_ROLES = {"grounded": True, "takeoff": False, "hover": True, "forward": True, "touchdown": False}
 SECTIONS = ("animations", "bodies")
 INLINE = ("creatures", "npcs")
 
@@ -169,6 +170,35 @@ def _speed_gaits(bands, states, where):
     return names if bands else set()
 
 
+def check_flight_roles(roles, states, clips, where):
+    at = f"{where}, flightRoles"
+    if not isinstance(roles, dict):
+        raise BlocksError(f"{at}: expected an object of state names")
+    for extra in roles.keys() - FLIGHT_ROLES.keys():
+        raise BlocksError(f"{at}.{extra}: unknown flight role")
+    used = set()
+    for role, loop in FLIGHT_ROLES.items():
+        name = roles.get(role)
+        path = f"{at}.{role}"
+        if not isinstance(name, str) or not name.strip():
+            raise BlocksError(f"{path}: required state name")
+        if name not in states:
+            raise BlocksError(f"{path}: no state {name!r} in this graph")
+        if role == "grounded" and states[name].get("engine") != "Idle":
+            raise BlocksError(f"{path}: the engine's grounded Idle state is required")
+        if name in used:
+            raise BlocksError(f"{path}: state {name!r} already serves another flight role")
+        used.add(name)
+        state = states[name]
+        clip = clips.get(state.get("clip"))
+        if clip is None:
+            raise BlocksError(f"{path}: needs a single cooked clip")
+        if state.get("loop", clip["loop"]) != loop:
+            raise BlocksError(f"{path}: needs a {'looping' if loop else 'one-shot'} state")
+        if loop and clip.get("rootMotion"):
+            raise BlocksError(f"{path}: a looping flight role cannot use root motion")
+
+
 def plan(mod_dir):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
@@ -213,7 +243,10 @@ def plan(mod_dir):
         if kind != "animation":
             continue
         where = f"blocks/{fname}: animation {name}"
+        roles = b.get("flightRoles")
         if not isinstance(b.get("clips"), str):
+            if roles is not None:
+                raise BlocksError(f"{where}, flightRoles: requires authored clips")
             if b.get("gaits") not in (None, []):
                 raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
             continue
@@ -321,6 +354,9 @@ def plan(mod_dir):
                 own[lay["reference"]] = {"animation": ly["reference"], "loop": False}
             layers.append(lay)
         base = {"tool": "animcook", "op": "graph", "name": name, "skeleton": sk, "states": states, "comment": where}
+        if roles is not None:
+            check_flight_roles(roles, states, own, where)
+            base["flightRoles"] = roles
         if layers:
             base["layers"] = layers
         graphs.append(base)
@@ -337,11 +373,12 @@ def plan(mod_dir):
                     point_slots[g["name"]] = (sk, wanted_slots)
                 if wanted_gaits:
                     gait_states[g["name"]] = (sk, wanted_gaits)
-    if point_slots or gait_states:
+    flight_graphs = {g["name"] for g in graphs if "flightRoles" in g}
+    if point_slots or gait_states or flight_graphs:
         counts = Counter(graph["name"] for graph in graphs)
-        for name in dict.fromkeys((*point_slots, *gait_states)):
+        for name in dict.fromkeys((*point_slots, *gait_states, *sorted(flight_graphs))):
             if counts[name] != 1:
-                field = "attachmentPoints" if name in point_slots else "gaits"
+                field = "attachmentPoints" if name in point_slots else "gaits" if name in gait_states else "flightRoles"
                 raise BlocksError(f"graph {name}: multiple generated graphs share this name; {field} require a unique graph")
     for where, sk in wanted:
         if sk not in skeletons:
@@ -402,6 +439,7 @@ def add_to(doc, recipe_path):
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
     p = _plan(mod)
+    flight_graphs = {g["name"]: g for g in p["graphs"] if "flightRoles" in g}
     overrides = set()
     for st in doc.get("steps", []):
         if st.get("op") != "graph":
@@ -409,18 +447,21 @@ def add_to(doc, recipe_path):
         name = st.get("name")
         points = p["pointSlots"].get(name)
         gaits = p["gaitStates"].get(name)
-        if not points and not gaits:
+        flight = flight_graphs.get(name)
+        if not (points or gaits or flight):
             continue
-        field = "attachmentPoints" if points else "gaits"
+        field = "attachmentPoints" if points else "gaits" if gaits else "flightRoles"
         if name in overrides:
             raise BlocksError(f"graph {name}: multiple recipe steps share this name; {field} require a unique graph")
         overrides.add(name)
-        skeleton = (points or gaits)[0]
+        skeleton = (points or gaits)[0] if points or gaits else flight["skeleton"]
         if st.get("skeleton") != skeleton:
             raise BlocksError(f"graph {name}: {field} require skeleton {skeleton!r}")
         for slot, joint in (points[1].items() if points else ()):
             if (st.get("slots") or {}).get(slot) != joint:
                 raise BlocksError(f"graph {name}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
+        if flight and ("raw" in st or st.get("flightRoles") != flight["flightRoles"]):
+            raise BlocksError(f"graph {name}: an override must retain the authored flightRoles and declared states")
         if gaits and (missing := gaits[1] - (st.get("states") or {}).keys()):
             raise BlocksError(f"graph {name}: gaits require states {', '.join(sorted(missing))}")
     for st in steps_from_blocks(mod, Path(recipe_path).resolve().parent, p):

@@ -1,4 +1,33 @@
 #nullable enable
+Kiln.AnimationBlock.FlightRoles.get -> Kiln.FlightRolesBlock?
+Kiln.AnimationBlock.FlightRoles.init -> void
+Kiln.CreatureFlightStates
+Kiln.CreatureFlightStates.CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown) -> void
+Kiln.CreatureFlightStates.Deconstruct(out uint Grounded, out uint Takeoff, out uint Hover, out uint Forward, out uint Touchdown) -> void
+Kiln.CreatureFlightStates.Forward.get -> uint
+Kiln.CreatureFlightStates.Forward.init -> void
+Kiln.CreatureFlightStates.Grounded.get -> uint
+Kiln.CreatureFlightStates.Grounded.init -> void
+Kiln.CreatureFlightStates.Hover.get -> uint
+Kiln.CreatureFlightStates.Hover.init -> void
+Kiln.CreatureFlightStates.Takeoff.get -> uint
+Kiln.CreatureFlightStates.Takeoff.init -> void
+Kiln.CreatureFlightStates.Touchdown.get -> uint
+Kiln.CreatureFlightStates.Touchdown.init -> void
+Kiln.CreatureHandle.FlightStates.get -> Kiln.CreatureFlightStates?
+Kiln.FlightRolesBlock
+Kiln.FlightRolesBlock.<Clone>$() -> Kiln.FlightRolesBlock!
+Kiln.FlightRolesBlock.FlightRolesBlock() -> void
+Kiln.FlightRolesBlock.Forward.get -> string?
+Kiln.FlightRolesBlock.Forward.init -> void
+Kiln.FlightRolesBlock.Grounded.get -> string?
+Kiln.FlightRolesBlock.Grounded.init -> void
+Kiln.FlightRolesBlock.Hover.get -> string?
+Kiln.FlightRolesBlock.Hover.init -> void
+Kiln.FlightRolesBlock.Takeoff.get -> string?
+Kiln.FlightRolesBlock.Takeoff.init -> void
+Kiln.FlightRolesBlock.Touchdown.get -> string?
+Kiln.FlightRolesBlock.Touchdown.init -> void
 Kiln.BodyAttachmentPoint
 Kiln.BodyAttachmentPoint.Graph.get -> System.Guid
 Kiln.BodyAttachmentPoint.Joint.get -> string!

@@ -70,11 +70,28 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Hit` | Plays over everything when it is hit (the engine's hit overlay). With `Reference` it adds to what plays |
 | `Stagger` | What a hit reaction, a stun or a parry plays over the whole body. Default: `Hit`'s clip once, else Idle. `Stun` defaults to it, `Dead` to Idle, held |
 | `States` | Your own: `[new AnimState("slam")] = new Clip("Attack") { Speed = 1.2 }`, in JSON `"slam": { "clip": "Attack", "speed": 1.2 }`. `Then` moves on to another state when the clip ends |
+| `FlightRoles` | The five authored animation roles of a creature cloned from a native flying template |
 | `Layers` | More clips over the states, always or on an overlay |
 | `Skeleton` | The skeleton's name, the file's name by default: a body and an animation share a skeleton when they name the same one |
 | `Retarget` | The clips are authored on a rig of their own (an animation pack, another tool's skeleton): they play on `Skeleton`, a body's, by pairing joints. See below |
 
 A clip is a glTF animation's name. A state machine takes at most 34 transitions: the cook nests machines past that, and you list states.
+
+For a creature that uses a native flying template, put `flightRoles` beside the animation's `states` in `blocks/*.json`.
+Use the exact state names for that graph. Set `grounded` to `Idle`, `takeoff` and `touchdown` to one-shot states,
+and `hover` and `forward` to looping states. Each role uses a single clip. Looping flight roles move through native
+flight control, so author them without root motion. The cook names a missing or invalid role and uses the current
+game's reflection to cook native sequence bindings. `CreatureHandle.FlightStates` provides the resolved state IDs.
+
+```json
+"flightRoles": {
+  "grounded": "Idle",
+  "takeoff": "TakeOff",
+  "hover": "Hover",
+  "forward": "Forward",
+  "touchdown": "TouchDown"
+}
+```
 
 **Clips from another rig.** An animation pack rarely uses your body's joint names or proportions. Point `Clips` at the pack, `Skeleton` at the body's
 skeleton, and pair the joints:

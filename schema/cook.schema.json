@@ -421,6 +421,19 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
+              "flightRoles": {
+                "type": "object",
+                "description": "Exact cooked state names for native flight animation roles.",
+                "required": ["grounded", "takeoff", "hover", "forward", "touchdown"],
+                "additionalProperties": false,
+                "properties": {
+                  "grounded": { "const": "Idle" },
+                  "takeoff": { "type": "string", "minLength": 1 },
+                  "hover": { "type": "string", "minLength": 1 },
+                  "forward": { "type": "string", "minLength": 1 },
+                  "touchdown": { "type": "string", "minLength": 1 }
+                }
+              },
               "states": {
                 "type": "object",
                 "description": "State name -> what it plays and what enters it.",

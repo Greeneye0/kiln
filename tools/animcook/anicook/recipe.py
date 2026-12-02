@@ -36,12 +36,13 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 STEP_KEYS = {
     "skeleton": {"tool", "op", "comment", "name", "gltf", "skin", "root", "guid", "mode"},
     "clips": {"tool", "op", "comment", "skeleton", "gltf", "clips", "tolerance", "retarget"},  # gltf: needed by clips without "from"
-    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw"},
+    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles"},
 }
 CLIP_KEYS = {"animation", "loop", "rootMotion", "events", "guid", "mode", "tolerance", "comment"} | CO.KEYS
 HIER = "keen::ModelHierarchyResource"
 JOINT_ANIM = "keen::JointAnimation"
 GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
+ACTOR_SEQUENCE = "keen::actor::ActorSequenceResource"
 USED_TYPES = (HIER, JOINT_ANIM, GRAPH, "keen::RootMotionAnimation", "keen::LveAnimation", "keen::AnimationSequenceContainer", "keen::SequenceResource",
               "keen::anim_graph::BoneMaskResource")
 
@@ -408,6 +409,8 @@ class Run:
         if isinstance(guid, str) and guid.startswith("@"):
             guid = self.input_guid(guid, GRAPH)
         if "raw" in st:
+            if st.get("flightRoles") is not None:
+                raise RecipeError(f"graph {name}: flightRoles require declared, cooked states")
             value = json.loads((self.dir / st["raw"]).read_text())
             info = {"states": {}, "raw": st["raw"], "warnings": [], "nodes": len(value.get("nodeDefinitions", []))}
             masks = []
@@ -416,6 +419,8 @@ class Run:
             value, info = comp.compile()
             G.check_fields(self.t, value)
             masks = comp.masks
+            if st.get("flightRoles") is not None:
+                info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
@@ -423,6 +428,38 @@ class Run:
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
         return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
+
+    def flight_roles(self, graph, states, clips):
+        name, mapping = graph["name"], graph["flightRoles"]
+        where = f"graph {name}"
+        B.check_flight_roles(mapping, graph["states"], clips, where)
+        roles = {}
+        for role, loop in B.FLIGHT_ROLES.items():
+            state = mapping[role]
+            identity = states[state]
+            if not identity["guid"]:
+                raise RecipeError(f"{where}, flightRoles.{role}: state {state!r} has no GUID for the native sequence")
+            entry = {"state": state, "id": identity["id"], "guid": identity["guid"]}
+            if role != "grounded":
+                pose = graph["states"][state]
+                clip = clips[pose["clip"]]
+                speed = float(pose.get("speed", 1))
+                if not 0 < speed < float("inf") or clip["duration"] <= 0:
+                    raise RecipeError(f"{where}, flightRoles.{role}: requires a positive clip duration and speed")
+                seq = G.derive(self.mod, "flight-sequence", f"{name}.{role}")
+                duration = {"value": round(clip["duration"] / speed * 1e9)}
+                event_type = "keen::actor::SetAnimationEvent"
+                if not self.t.get(ACTOR_SEQUENCE) or not self.t.get(event_type):
+                    raise RecipeError(f"{where}, flightRoles.{role}: game actor sequence reflection is required")
+                event = {"animationName": identity["guid"], "duration": duration, "retriggerAnimation": True,
+                         "usePureLveLocomotion": bool(clip.get("rootMotion"))}
+                data = {"resourceId": seq, "subSequences": [{"name": f"{name}.{role}", "length": duration,
+                        "sourceSubSequenceId": seq, "majorDirection": "Invalid", "loop": loop,
+                        "events": [{"$type": event_type, "value": event}]}]}
+                self.emit(f"flight_{name}.{role}", ACTOR_SEQUENCE, seq, self.encode(ACTOR_SEQUENCE, data))
+                entry["sequence"] = seq
+            roles[role] = entry
+        return roles
 
     def run(self, update_manifest=False, game_info=None, types_info=None):
         deferred_files = set()

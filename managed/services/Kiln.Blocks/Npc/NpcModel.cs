@@ -251,6 +251,8 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public IDictionary<AnimState, Clip> States { get; init; } = new Dictionary<AnimState, Clip>();
     /// <summary>Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.</summary>
     public IReadOnlyList<AnimationGaitBlock>? Gaits { get; init; }
+    /// <summary>Optional authored flight animation roles for a creature cloned from a native flying template.</summary>
+    public FlightRolesBlock? FlightRoles { get; init; }
     /// <summary>More animations over the states.</summary>
     public IReadOnlyList<LayerBlock>? Layers { get; init; }
 

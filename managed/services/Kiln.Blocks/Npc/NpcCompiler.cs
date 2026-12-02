@@ -172,6 +172,7 @@ internal static class NpcCompiler
         if (a.Template != null)
         {
             if (a.Gaits is { Count: > 0 }) throw new BlockError(ctx.Block, gaits, "speed gaits need an authored graph");
+            if (a.FlightRoles != null) throw new BlockError(ctx.Block, Join(path, "flightRoles"), "requires authored clips");
             if (EngineClips(a).Any() || a.States.Count > 0 || a.Hit != null || a.Layers is { Count: > 0 })
                 throw new BlockError(ctx.Block, Join(path, "states"), $"the game's graph of {a.Template} is as it is: states of your own need clips of your own");
             if (a.Stagger != null) ctx.Tolerate(Join(path, "stagger"), $"the game's graph of {a.Template} is as it is: its own stagger plays, and this one is ignored");
@@ -319,7 +320,7 @@ internal static class NpcCompiler
 
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
-        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0);
+        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -344,7 +345,7 @@ internal static class NpcCompiler
             .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
         var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
         return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()),
-            states, slots, false, slotJoints, jointCount);
+            states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -397,6 +398,27 @@ internal static class NpcCompiler
                     return guid;
             }
             catch (Exception x) when (x is InvalidOperationException or FormatException) { }  // a field of another type: not this row
+        }
+        return null;
+    }
+
+    // The dedicated cook declares the creature's client RenderModel in assets.json. Its cooked graph supplies
+    // the dedicated server's skeleton.
+    private static Guid? ServerFlightModel(BlockContext ctx, string mod, BodyBlock body)
+    {
+        if (NpcServerSide.IsClient() || body.Cloth is { Count: > 0 } || body.Chains is { Count: > 0 }) return null;
+        var model = ModelName(body.Model!);
+        var stem = model.Replace('/', '_');
+        var dir = Cooked(ctx, mod);
+        if (File.Exists(Path.Combine(dir, $"{stem}.model.json")) ||
+            ReadJson(Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "assets.json"))?["entries"] is not JsonArray entries) return null;
+        var expected = BlockIds.Derive(mod, "model", model);
+        foreach (var entry in entries.OfType<JsonObject>())
+        {
+            static string? Text(JsonObject row, string key) => row[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Text(entry, "kind") == "resource" && Text(entry, "type") == "keen::RenderModel" &&
+                Text(entry, "file")?.Replace('\\', '/') == $"cooked/{stem}.bin" &&
+                Guid.TryParse(Text(entry, "guid"), out var id) && id == expected) return id;
         }
         return null;
     }
@@ -460,7 +482,17 @@ internal static class NpcCompiler
             NpcBodyRig.SkeletonNames(ctx, bodySkeleton, skeleton);
             var graphName = body.Slots is { Count: > 0 } ? $"{p.Anim.Name}.{p.Body.Name}" : p.Anim.Name;
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
-            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
+            Guid modelSkeleton;
+            if (anim.FlightRoles != null && ServerFlightModel(ctx, p.Body.Mod, body) is { } serverModel)
+            {
+                model = serverModel;
+                modelSkeleton = graph.Skeleton;
+                if (body.VisualBounds is { } bounds)
+                    box = new JsonObject { ["min"] = new JsonArray((double)bounds.Min.X, (double)bounds.Min.Y, (double)bounds.Min.Z),
+                        ["max"] = new JsonArray((double)bounds.Max.X, (double)bounds.Max.Y, (double)bounds.Max.Z) };
+            }
+            else
+                (model, modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
         else
@@ -469,6 +501,7 @@ internal static class NpcCompiler
         }
 
         var points = BodyPoints.Cooked(ctx, body, graph);
+        var flight = NpcFlightRoles.Read(ctx, anim.FlightRoles, graph, p.Anim.Mod);
 
         // what the AI and the behaviour ask of the animation
         var moves = ai.Moves != false;
@@ -511,6 +544,7 @@ internal static class NpcCompiler
             templateGuid = BlockIds.Derive(mod, "template", key);
             template = $"{mod}.{name}";
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
+            flight?.Apply(fields);
             // the base creature's gear hangs on its own slots: a body of your own does without it
             low.Clone("templates", templateGuid, template, aiBase, fields, removeComponents: GearOf(aiBase));
             // and its hit, stun and death sequences play this animation's states, not the base creature's
@@ -577,7 +611,7 @@ internal static class NpcCompiler
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
-        { AttachmentPoints = points, VisualBounds = body.VisualBounds };
+        { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>

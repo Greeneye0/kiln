@@ -258,6 +258,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     public Guid? Arsenal => Info.Arsenal;
     /// <summary>The state ids its animation answers to, by name.</summary>
     public IReadOnlyDictionary<string, uint> States => Info.States;
+    /// <summary>The body's checked flight animation state IDs, when supplied by its cook.</summary>
+    public CreatureFlightStates? FlightStates { get; internal init; }
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
