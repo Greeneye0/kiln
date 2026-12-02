@@ -219,30 +219,37 @@ matching layout and both native velocity stores are required. The native table a
 
 ### Movement profiles
 
-Ground gaits use the body's current movement attributes. Edits to the creatures registry's `speed.*` apply to
-new spawns. `StartFlight(authority)` uses the body's spawned run speed and its native flight acceleration.
-For a default scripted hover, its new flight transition samples the resolved acceleration multiplier of
-`kiln:hover` in the [declared registry](../modding/registries/declared.md) `kiln:movementProfiles`.
+`StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the
+[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's spawned
+run speed and native flight acceleration. They sample the registry when a new flight transition starts.
 
 ```json
 {
   "registry": {
     "alter": [
       { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" },
-        "field": "accelerationMultiplier", "op": 0.5 }
+        "field": "accelerationMultiplier", "op": 0.5 },
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:momentum" },
+        "field": "turnRate", "op": 45 }
     ]
   }
 }
 ```
 
-The multiplier is finite and ranges from 0.1 to 4, with a default of 1. The resulting acceleration is
-bounded from 0.5 to 60 m/s². Horizontal speed is capped at 60 m/s, vertical speed at 4 m/s and ascent clearance
-at 24 m. Normal pack precedence and conflict reporting apply. Removing a pack restores the preceding resolved
-value for future starts. An active flight keeps its profile. A caller's explicit profile takes precedence.
+| Field | Range and default | Mode |
+|---|---|---|
+| `accelerationMultiplier` | 0.1–4, default 1. Scales acceleration within 0.5–60 m/s². | Hover and momentum |
+| `deceleration` | 0.1–60 m/s², default 4 | Momentum |
+| `turnRate` | 5–720 degrees/s, default 90 | Momentum |
+
+Horizontal speed is capped at 60 m/s, vertical speed at 4 m/s and ascent clearance at 24 m. Normal pack precedence applies.
+A later absolute edit wins and an invalid field edit is refused with its entry and field. If the edited pack cannot be
+parsed, the pack loader keeps its last readable version. Removing an override exposes the next valid layer for future
+starts. An active flight keeps its profile. A caller's explicit limits take precedence.
 
 ### Momentum
 
-Use `StartMomentumFlight(authority, profile, momentum)` to pick momentum for a new transition. Both controllers use
+Use `StartMomentumFlight(authority, profile, momentum)` to supply limits directly for a new momentum transition. Both controllers use
 the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
 toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
 specified deceleration in m/s². An active transition retains its chosen controller until the broker yields a new

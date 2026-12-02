@@ -17,7 +17,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" "$here/ground_test.cpp" -o "$out/ground-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$here/.." "$here/flight_test.cpp" -o "$out/flight-test"
+    -I"$here/.." -I"$here/../../../third_party" "$here/flight_test.cpp" -o "$out/flight-test"
 "$out/flight-test"
 "$out/ground-test"
 "$out/pets-test"

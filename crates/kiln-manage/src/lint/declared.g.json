@@ -310,6 +310,24 @@
      "ops": "number",
      "readOnly": false,
      "type": "float"
+    },
+    "deceleration": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 60,
+     "min": 0.1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "turnRate": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 720,
+     "min": 5,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
     }
    },
    "version": "0.1.0"

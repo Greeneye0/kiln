@@ -200,7 +200,11 @@ typedef struct KilnFlightProfile {
     float deceleration_mps2, turn_degrees_per_second;
 } KilnFlightProfile;
 
-enum { KILN_FLIGHT_HOVER = 0, KILN_FLIGHT_MOMENTUM = 1 };
+enum {
+    KILN_FLIGHT_HOVER = 0,
+    KILN_FLIGHT_MOMENTUM = 1,
+    KILN_FLIGHT_MOMENTUM_DEFAULTS = 2, /* Request mode only. All explicit limits must be zero. */
+};
 
 enum {
     KILN_FLIGHT_GROUNDED = 0, KILN_FLIGHT_TAKING_OFF = 1, KILN_FLIGHT_AIRBORNE = 2,
@@ -295,7 +299,8 @@ typedef struct KilnCreatureControlApi {
      * Starting captures a flight profile for the lease. Repeated calls inspect the same flight.
      * The driver submits per-step axes and look to the same authority. Motion expires after an unrefreshed step;
      * hover brakes within its profile. Inspect reports the current phase or lost authority. */
-    /* A null profile selects body defaults when creature_control.flight.profiles is available. */
+    /* A null profile selects declared hover and body defaults when creature_control.flight.profiles is available.
+     * KILN_FLIGHT_MOMENTUM_DEFAULTS selects declared momentum and the same body defaults. */
     KilnResult(KILN_CALL* start_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightProfile*, KilnFlightState*);
     KilnResult(KILN_CALL* drive_flight)(KilnOwner owner, const KilnFlightCommand*, uint32_t* result);
     KilnResult(KILN_CALL* inspect_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);

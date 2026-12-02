@@ -6,6 +6,7 @@
 #include "flight_math.h"
 #include "flight_landing.h"
 #include "flight_momentum.h"
+#include "flight_profiles.h"
 
 int main() {
     using namespace kcc;
@@ -13,6 +14,21 @@ int main() {
     const FlightVector still{};
     const MomentumTuning coast{2, 90};
     const FlightTuning limits{6, 4, 20, 14};
+    const auto staged_profiles = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":0.5},"kiln:momentum":{"accelerationMultiplier":2,"deceleration":3,"turnRate":90}}})";
+    DeclaredFlightProfile declared{};
+    assert(read_declared_flight_profile(staged_profiles, false, true, &declared));
+    assert(declared.acceleration_multiplier == 0.5f && declared.momentum.deceleration_mps2 == 0);
+    assert(read_declared_flight_profile(staged_profiles, true, true, &declared));
+    assert(declared.acceleration_multiplier == 2 && declared.momentum.deceleration_mps2 == 3 &&
+           declared.momentum.turn_degrees_per_second == 90);
+    const auto base_profiles = R"({"staged":false,"entries":{"kiln:hover":{"accelerationMultiplier":1}}})";
+    assert(read_declared_flight_profile(base_profiles, false, false, &declared));
+    assert(!read_declared_flight_profile(base_profiles, false, true, &declared));
+    assert(!read_declared_flight_profile(base_profiles, true, false, &declared));
+    const auto invalid_turn = R"({"staged":true,"entries":{"kiln:momentum":{"accelerationMultiplier":2,"deceleration":3,"turnRate":721}}})";
+    assert(!read_declared_flight_profile(invalid_turn, true, true, &declared));
+    const auto invalid_scale = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":1e999}}})";
+    assert(!read_declared_flight_profile(invalid_scale, false, true, &declared));
     assert(valid_momentum(coast));
     assert(!valid_momentum({0, 90}));
     assert(std::abs(momentum_velocity({6, 0, 0}, {}, limits, coast, 1, 8).x - 4) < 0.001f);

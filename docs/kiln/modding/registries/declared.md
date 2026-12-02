@@ -74,7 +74,7 @@ and `select` take a declared registry's name too.
 | `kiln:playerRules` | the named rule sets (`kiln:creative`, `server:<file>`, `<mod>:<preset>`) | every one-value rule |
 | `kiln:modValues` | the mod values mods define (`<owner>:<id>`) | read-only: a definition is its mod's contract with saved values |
 | `kiln:gemSockets` | gem sockets on gear besides weapons (one entry, `kiln:sockets`): per kind (`rings`, `armour`, `shields`, `otherGear`) whether it may hold a gem and the chance a new item rolls an empty socket; the defaults allow nothing and roll nothing (since 0.2.0-dev.32, G11b) | `<kind>.allowed`, `<kind>.rollChance` |
-| `kiln:movementProfiles` | defaults for scripted flight, sampled once per new flight lease transition | `kiln:hover.accelerationMultiplier` |
+| `kiln:movementProfiles` | default scripted flight limits (`kiln:hover`, `kiln:momentum`) sampled once per new flight lease transition | `accelerationMultiplier`, plus `deceleration` and `turnRate` for momentum |
 | `kiln:itemCosts`, `kiln:toolFamilies`, `kiln:clearance` | costs Kiln's features charge, tool families, pets' measured clearance | read-only; declared, not fed yet in this release |
 
 Their schemas are `schema/registry/kiln/*.json`. Kiln's services are their binders: a block's or a layout's own values are the

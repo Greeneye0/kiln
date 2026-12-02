@@ -98,7 +98,20 @@ public static unsafe partial class CreatureControl
         return StartFlightCore(authority, profile, momentum);
     }
 
-    private static FlightState StartFlightCore(ControlLeaseSnapshot authority, FlightProfile? explicitProfile, FlightMomentum? momentum)
+    /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
+    /// <remarks>Each new flight lease transition samples acceleration, deceleration and turn rate together.
+    /// Subsequent pack edits apply on a new transition.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.FlightProfiles)]
+    public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        return Capabilities.Is(Caps.FlightProfiles)
+            ? StartFlightCore(authority, null, null, momentumDefaults: true) : UnavailableFlight();
+    }
+
+    private static FlightState StartFlightCore(ControlLeaseSnapshot authority, FlightProfile? explicitProfile,
+                                               FlightMomentum? momentum, bool momentumDefaults = false)
     {
         ArgumentNullException.ThrowIfNull(authority);
         var profile = explicitProfile.GetValueOrDefault();
@@ -114,7 +127,7 @@ public static unsafe partial class CreatureControl
         var request = new CreatureControlNative.FlightProfile
         {
             Size = (uint)sizeof(CreatureControlNative.FlightProfile),
-            Mode = momentum.HasValue ? 1u : 0u,
+            Mode = momentumDefaults ? 2u : momentum.HasValue ? 1u : 0u,
             Deceleration = momentum?.DecelerationMetresPerSecondSquared ?? 0,
             TurnRate = momentum?.TurnDegreesPerSecond ?? 0,
             Horizontal = profile.HorizontalMetresPerSecond,
@@ -124,7 +137,7 @@ public static unsafe partial class CreatureControl
         };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Start(OwnerOfCaller(), &key, explicitProfile.HasValue ? &request : null, &state), "CreatureControl.StartFlight");
+        Check(table->Start(OwnerOfCaller(), &key, explicitProfile.HasValue || momentumDefaults ? &request : null, &state), "CreatureControl.StartFlight");
         return ConvertFlight(in state);
     }
 

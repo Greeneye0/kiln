@@ -446,13 +446,16 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "doc": "Limits for creatures driven with Kiln's default scripted flight profile. A new lease transition samples the resolved profile. Explicit profiles take precedence.",
   "ids": {
     "game": "(none)",
-    "mod": "kiln:hover",
-    "rule": "One entry, kiln:hover, for default scripted hover."
+    "mod": "kiln:hover, kiln:momentum",
+    "rule": "One entry for each default scripted flight mode."
   },
   "entry": { "add": false, "remove": false },
   "raw": "refused",
   "applies": "now",
-  "entries": { "kiln:hover": { "accelerationMultiplier": 1 } },
+  "entries": {
+    "kiln:hover": { "accelerationMultiplier": 1 },
+    "kiln:momentum": { "accelerationMultiplier": 1, "deceleration": 4, "turnRate": 90 }
+  },
   "fields": {
     "accelerationMultiplier": {
       "type": "float",
@@ -462,6 +465,24 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "default": 1,
       "unit": "multiplier",
       "doc": "Multiplies the body's flight acceleration. The controller uses the result between 0.5 and 60 metres per second squared.",
+      "joinedClient": "serverOnly"
+    },
+    "deceleration": {
+      "type": "float",
+      "min": 0.1,
+      "max": 60,
+      "ops": "number",
+      "unit": "m/s²",
+      "doc": "The momentum controller's braking and coasting deceleration. Applies to kiln:momentum.",
+      "joinedClient": "serverOnly"
+    },
+    "turnRate": {
+      "type": "float",
+      "min": 5,
+      "max": 720,
+      "ops": "number",
+      "unit": "degrees/s",
+      "doc": "The momentum controller's maximum horizontal turn rate. Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     }
   }
