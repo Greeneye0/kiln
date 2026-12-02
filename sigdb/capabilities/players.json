@@ -1244,7 +1244,8 @@
       ],
       "api": [
         "Player.HoldActions",
-        "Player.GetActionHoldAvailability"
+        "Player.GetActionHoldAvailability",
+        "PlayerActionHold.IsInstalled"
       ],
       "evidence": [
         "native/services/players/tests/action_holds_test.cpp:8-59"

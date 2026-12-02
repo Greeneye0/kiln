@@ -5659,12 +5659,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerHoldStatus, held) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerHoldStatus, reserved) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerHoldStatus, reason) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi>() == 32);
+    assert!(core::mem::size_of::<crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi, status) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi, acquire) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi, release) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_player_action_holds::KilnPlayerActionHoldsApi, is_installed) == 32);
     assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaGameState>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaGameState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, size) == 0);

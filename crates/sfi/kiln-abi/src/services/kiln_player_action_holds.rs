@@ -26,4 +26,5 @@ pub struct KilnPlayerActionHoldsApi {
     pub status: Option<unsafe extern "C" fn(KilnEntity, u64, u32, *mut KilnPlayerHoldStatus) -> KilnResult>,
     pub acquire: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, u32, *mut KilnHandle) -> KilnResult>,
     pub release: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub is_installed: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut u32) -> KilnResult>,
 }

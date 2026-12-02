@@ -51,6 +51,21 @@ int main() {
     constexpr uint64_t evade = uint64_t{1} << 31;
     constexpr uint64_t jump_and_glide = jump | glide;
     constexpr uint64_t move_bits = jump | sprint;
+    Holds projected;
+    const auto remote = projected.acquire(11, player, Move, Move, true);
+    const auto baseline = projected.snapshot(player);
+    assert(remote && baseline.newest == remote && baseline.actions == Move);
+    const Confirmation ack{player, baseline.newest, 14, baseline.actions};
+    assert(ack.covers(*projected.find(11, remote), 14));
+    assert(!ack.covers(*projected.find(11, remote), 15));
+    assert(!projected.find(22, remote));
+    const auto overlap = projected.acquire(22, player, Move, Move, true);
+    assert(projected.snapshot(player).newest == overlap);
+    assert(!ack.covers(*projected.find(22, overlap), 14));
+    const auto another_world = projected.acquire(11, restarted, Move, Move, true);
+    assert(!ack.covers(*projected.find(11, another_world), 14));
+    assert(projected.release(11, remote) && !projected.find(11, remote));
+
     InputRearm keys;
     assert(keys.filter(jump_and_glide, glide, jump_and_glide) == jump);
     assert(keys.filter(jump_and_glide, glide, jump_and_glide) == jump);

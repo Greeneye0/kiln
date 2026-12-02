@@ -226,7 +226,7 @@ var availability = player.GetActionHoldAvailability(required);
 if (availability.Available == required)
 {
     using var hold = player.HoldActions(required);
-    // The hold lasts until the interaction ends and the handle is disposed.
+    // Check hold.IsInstalled before starting an interaction that depends on the hold.
 }
 ```
 
@@ -238,8 +238,11 @@ after release.
 
 Holds from different mods overlap. Releasing one handle, including repeated disposal, releases that handle only.
 The hold also ends on mod unload, player departure or world stop. A joined player's game needs a ready action-hold
-channel and matching local gates. Kiln sends the current aggregate to that player's client for prediction. Dodge
-and Building currently return an unavailable result.
+channel and matching local gates. Kiln sends the current aggregate to that player's client for prediction.
+Check `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on the hold.
+It is immediately true on the host and in local lab simulations. A joined game must confirm the current
+projection before it becomes true. If confirmation is lost or the player leaves, it returns false.
+Dodge and Building currently return an unavailable result.
 
 ## Events
 ```csharp

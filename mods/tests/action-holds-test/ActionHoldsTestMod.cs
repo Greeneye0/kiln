@@ -63,6 +63,8 @@ public sealed class ActionHoldsTestMod : Mod
             using var second = red ? null : player.HoldActions(Move);
             first?.Dispose();
             first?.Dispose();
+            if (!red) Require(first?.IsInstalled == false && second?.IsInstalled == true,
+                "native install readiness did not follow the two local handles");
             var before = World.Transform(player.Entity)!.Value.Position;
             try
             {

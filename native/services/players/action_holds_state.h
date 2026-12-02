@@ -64,6 +64,21 @@ public:
         return result;
     }
 
+    struct Snapshot {
+        uint64_t newest = 0;
+        uint32_t actions = 0;
+    };
+
+    Snapshot snapshot(PlayerKey player) const {
+        Snapshot result{};
+        for (const auto& hold : slots_) {
+            if (!hold.id || !hold.remote || hold.player != player) continue;
+            if (hold.id > result.newest) result.newest = hold.id;
+            result.actions |= hold.actions;
+        }
+        return result;
+    }
+
     template <class Gone> void remove_if(Gone gone) {
         for (auto& slot : slots_)
             if (slot.id && gone(slot.player)) erase(slot);
@@ -99,6 +114,18 @@ private:
     uint32_t count_ = 0;
 };
 
+// A confirmation covers only the same player incarnation and the holds that existed when it was sent.
+struct Confirmation {
+    PlayerKey player;
+    uint64_t newest = 0;
+    uint32_t machine = 0, actions = 0;
+
+    bool covers(const Holds::Hold& hold, uint32_t current_machine) const {
+        return hold.remote && machine == current_machine && player == hold.player &&
+               hold.id <= newest && (actions & hold.actions) == hold.actions;
+    }
+};
+
 // An input held during the hold is never replayed as a new press. Axes and continuous levels can resume immediately.
 class InputRearm {
 public:
@@ -130,6 +157,9 @@ public:
     }
     uint32_t mask(uint64_t session, uint32_t entity, uint64_t link) const {
         return session == session_ && entity == entity_ && link == link_ ? actions_ : 0;
+    }
+    bool matches(uint64_t session, uint32_t entity, uint64_t link, uint64_t revision, uint32_t actions) const {
+        return session == session_ && entity == entity_ && link == link_ && revision == revision_ && actions == actions_;
     }
     uint32_t entity() const { return entity_; }
     void clear() { *this = {}; }
