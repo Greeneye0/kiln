@@ -167,7 +167,7 @@ internal sealed class RideSeatCoordinator
         {
             if (entry.Attachment == null)
             {
-                // The testable reservation still belongs to this exact entry if a native callback runs other mods.
+                // A native callback may reenter End before Attach returns its handle.
                 entry.AcquiringAttachment = true;
                 try { entry.Attachment = entry.Binding.Attach(out current); }
                 finally { entry.AcquiringAttachment = false; }
@@ -179,6 +179,11 @@ internal sealed class RideSeatCoordinator
                 if (entry.Attachment == null)
                 {
                     Close(entry, current);
+                    return;
+                }
+                if (!entry.Hold.IsInstalled)
+                {
+                    Close(entry, RideReason.ActionsUnavailable);
                     return;
                 }
             }

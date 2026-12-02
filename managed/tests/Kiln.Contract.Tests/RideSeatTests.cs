@@ -93,8 +93,10 @@ public sealed class RideSeatTests
         }
     }
 
-    [Fact]
-    public void BoardWaitsForConfirmedActionsAndForcesExitIfConfirmationIsLost()
+    [Theory]
+    [InlineData(AttachmentStatus.Pending, 0)]
+    [InlineData(AttachmentStatus.Active, 1)]
+    public void BoardWaitsForConfirmedActionsAndForcesExitIfConfirmationIsLost(AttachmentStatus phase, int drives)
     {
         var seats = new RideSeatCoordinator();
         var binding = new Binding { ActionsInstalled = false };
@@ -106,17 +108,30 @@ public sealed class RideSeatTests
 
         binding.ActionsInstalled = true;
         Step(seats);
-        binding.Attachment!.Status = AttachmentStatus.Active;
+        binding.Attachment!.Status = phase;
         Step(seats);
-        Assert.Equal(RideStatus.Active, seats.Inspect(pending.Id, 5).Status);
+        Assert.Equal(phase == AttachmentStatus.Active ? RideStatus.Active : RideStatus.Boarding, seats.Inspect(pending.Id, 5).Status);
         binding.ActionsInstalled = false;
         Step(seats);
-        Assert.Equal(1, binding.Drives);
+        Assert.Equal(drives, binding.Drives);
         Assert.Equal(RideReason.ActionsUnavailable, seats.Inspect(pending.Id, 5).Reason);
         Assert.Equal(["lease", "force"], binding.Trace);
         binding.Attachment.Status = AttachmentStatus.Ended;
         Step(seats);
         Assert.Equal(["lease", "force", "hold"], binding.Trace);
+    }
+
+    [Fact]
+    public void LosingConfirmationInsideAttachForcesTeardownInTheSameStep()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var pending = seats.Board(binding);
+        binding.DuringAttach = () => binding.ActionsInstalled = false;
+        Step(seats);
+        Assert.Equal(RideReason.ActionsUnavailable, seats.Inspect(pending.Id, 5).Reason);
+        Assert.Equal(["lease", "force"], binding.Trace);
+        Assert.Equal(0, binding.Drives);
     }
 
     [Theory]
