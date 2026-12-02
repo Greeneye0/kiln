@@ -56,6 +56,12 @@ class Recovery {
 
     void revoke(Slot& slot) { writable(slot).store(0, std::memory_order_release); }
 
+    void start_detaching(Slot& slot, uint32_t clock) {
+        revoke(slot);
+        slot.phase = Phase::Detaching;
+        slot.since = clock;
+    }
+
     template <typename Game>
     void finish(Slot& slot, Game& game) {
         const auto protection = slot.protection;
@@ -128,10 +134,20 @@ public:
             (!game.can_place(slot->rider, Destination::Nearby, clock) &&
              !game.can_place(slot->rider, Destination::EngineDestination, clock))))
             return false;
-        revoke(*slot);
-        slot->phase = Phase::Detaching;
-        slot->since = clock;
+        start_detaching(*slot, clock);
         return true;
+    }
+
+    // The provider may fail before attachment receives its forced end or confirms removal. Seal the worker permits
+    // immediately and record a deadline while retaining the core fall tokens. Provider restoration cannot reopen them.
+    bool provider_lost(uint32_t clock) {
+        if (empty()) return false;
+        const bool first = !faulted_;
+        faulted_ = true;
+        for (auto& slot : slots_) {
+            if (slot.token && slot.phase == Phase::Riding) start_detaching(slot, clock);
+        }
+        return first;
     }
 
     void detached(KilnHandle token) {

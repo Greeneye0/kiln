@@ -83,6 +83,13 @@ Frame frame() {
     };
 }
 
+bool providers_present(const Frame& game, uint32_t clock) {
+    if (game.present()) return true;
+    if (recovery.provider_lost(clock))
+        KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection");
+    return false;
+}
+
 bool now(KilnTickInfo& tick) {
     tick.size = sizeof tick;
     return g_api->tick_info(&tick) == KILN_OK && tick.world_kind == KILN_WORLD_SERVER && tick.step != 0;
@@ -95,7 +102,7 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     *result = 0;
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     auto game = frame();
-    if (!game.present() || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
+    if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
     *result = recovery.begin(of(req->child), relation, game);
     return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
@@ -105,7 +112,7 @@ bool KILN_CALL valid(KilnHandle token) { return recovery.worker_valid(token); }
 bool KILN_CALL update(KilnHandle token, const KilnAttachmentRequest* req) {
     if (!edge() || !req || req->size < sizeof *req || !recovery.owns(token, of(req->child))) return false;
     auto game = frame();
-    return game.present() && recovery.valid(token, game) && game.destinations->seat(req);
+    return providers_present(game, last_clock) && recovery.valid(token, game) && game.destinations->seat(req);
 }
 
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
@@ -113,10 +120,11 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     KilnTickInfo tick{};
     const bool forced = reason != KILN_ATTACH_VOLUNTARY;
     auto game = frame();
-    if (!game.present()) return KILN_ERR_UNAVAILABLE;
     const bool clock_ready = now(tick);
-    if (!clock_ready && !forced) return KILN_ERR_UNAVAILABLE;
-    return recovery.prepare(token, forced, clock_ready ? tick.clock : last_clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    const auto clock = clock_ready ? tick.clock : last_clock;
+    const bool present = providers_present(game, clock);
+    if (!forced && (!clock_ready || !present)) return KILN_ERR_UNAVAILABLE;
+    return recovery.prepare(token, forced, clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 void KILN_CALL complete_end(KilnHandle token, uint32_t) {
@@ -128,7 +136,7 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     last_clock = tick->clock;
     if (recovery.empty()) return;
     auto game = frame();
-    if (!game.present()) return;
+    if (!providers_present(game, tick->clock)) return;
     const bool already_faulted = recovery.faulted();
     recovery.tick(tick->clock, game);
     if (!already_faulted && recovery.faulted())

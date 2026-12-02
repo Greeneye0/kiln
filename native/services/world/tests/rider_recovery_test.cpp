@@ -121,6 +121,26 @@ int main() {
     {
         Recovery service;
         Game game;
+        assert(!service.provider_lost(80) && !service.faulted());
+        const auto token = service.begin(rider, 1, game);
+        assert(token && service.worker_valid(token));
+        assert(service.provider_lost(100) && service.faulted());
+        std::thread([&] { assert(!service.worker_valid(token)); }).join();
+        assert(!service.provider_lost(120) && game.releases == 0);
+        game.state = Live::Unknown;
+        assert(service.prepare(token, true, 130, game));
+        service.detached(token);
+        game.state = Live::Same;
+        game.primary = game.alternate = false;
+        service.tick(100 + DeadlineClocks - 1, game);
+        assert(game.terminal_calls == 0 && game.moves == 0 && game.releases == 0);
+        game.terminal_done = true;
+        service.tick(100 + DeadlineClocks, game);
+        assert(game.terminal_calls == 1 && game.releases == 1 && service.empty());
+    }
+    {
+        Recovery service;
+        Game game;
         const auto token = service.begin(rider, 1, game);
         assert(service.prepare(token, true, 100, game));
         game.state = Live::Unknown;
