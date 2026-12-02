@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (a bounded read of stock scene and terrain residency during a placement query)
 #include "internal.h"
 #include "seh.h"
 
@@ -10,10 +11,6 @@
 namespace kq {
 namespace {
 
-constexpr char kExe[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
-constexpr unsigned kServer = KILN_WORLD_SERVER;
-constexpr uintptr_t kStorageWorkers = 0x528, kWorkerCount = 0x530;
-constexpr uintptr_t kWorkerScene = 0xa8;
 
 KilnStr ks(const char* s) { return {s, std::strlen(s)}; }
 
@@ -22,6 +19,31 @@ struct Profile {
     uintptr_t grid_interface = 0;
     uintptr_t grid_ready = 0;
     uintptr_t grid_read = 0;
+    uintptr_t storage_workers = 0;
+    uintptr_t worker_count = 0;
+    uintptr_t worker_scene = 0;
+    uintptr_t resource_blocks = 0;
+    uintptr_t resource_block_count = 0;
+    uintptr_t resource_shift = 0;
+    uintptr_t resource_mask = 0;
+    uintptr_t block_bytes = 0;
+    uintptr_t block_records = 0;
+    uintptr_t block_count = 0;
+    uintptr_t record_bytes = 0;
+    uintptr_t record_lock = 0;
+    uintptr_t record_state = 0;
+    uintptr_t tile_handles = 0;
+    uintptr_t wrapper_world = 0;
+    uintptr_t world_lock = 0;
+    uintptr_t world_initialized = 0;
+    uintptr_t global_task = 0;
+    uintptr_t world_resources = 0;
+    uintptr_t world_store = 0;
+    uintptr_t store_unavailable = 0;
+    uintptr_t world_origin = 0;
+    uintptr_t world_levels = 0;
+    uintptr_t level_stride = 0;
+    uintptr_t voxel_level = 0;
 };
 
 bool offset(const char* name, uintptr_t* out) {
@@ -36,8 +58,33 @@ Profile resolve_profile() {
     build.size = sizeof build;
     Profile p{};
     if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
-        !build.hooks_enabled || std::strcmp(build.exe_sha256, kExe) != 0 ||
+        !build.hooks_enabled || !g_api->feature(ks("qualified/queries.collider_residency")) ||
         !offset("world.storage", &p.storage) || !p.storage ||
+        !offset("queries/residency.storage_workers", &p.storage_workers) ||
+        !offset("queries/residency.worker_count", &p.worker_count) ||
+        !offset("queries/residency.worker_scene", &p.worker_scene) ||
+        !offset("queries/residency.resource_blocks", &p.resource_blocks) ||
+        !offset("queries/residency.resource_block_count", &p.resource_block_count) ||
+        !offset("queries/residency.resource_shift", &p.resource_shift) ||
+        !offset("queries/residency.resource_mask", &p.resource_mask) ||
+        !offset("queries/residency.block_bytes", &p.block_bytes) ||
+        !offset("queries/residency.block_records", &p.block_records) ||
+        !offset("queries/residency.block_count", &p.block_count) ||
+        !offset("queries/residency.record_bytes", &p.record_bytes) ||
+        !offset("queries/residency.record_lock", &p.record_lock) ||
+        !offset("queries/residency.record_state", &p.record_state) ||
+        !offset("queries/residency.tile_handles", &p.tile_handles) ||
+        !offset("build/wrapper.world", &p.wrapper_world) ||
+        !offset("build/world.lock", &p.world_lock) ||
+        !offset("build/world.initialized", &p.world_initialized) ||
+        !offset("build/world.global_task", &p.global_task) ||
+        !offset("build/world.resources", &p.world_resources) ||
+        !offset("build/world.store", &p.world_store) ||
+        !offset("build/store.unavailable", &p.store_unavailable) ||
+        !offset("build/world.origin", &p.world_origin) ||
+        !offset("build/world.levels", &p.world_levels) ||
+        !offset("build/level.stride", &p.level_stride) ||
+        !offset("build/voxel.level", &p.voxel_level) ||
         !offset("build/grid.interface", &p.grid_interface) ||
         g_api->symbol(ks("build/VoxelGridReady"), &p.grid_ready) != KILN_OK || !p.grid_ready ||
         g_api->symbol(ks("build/VoxelGridRead"), &p.grid_read) != KILN_OK || !p.grid_read)
@@ -65,12 +112,12 @@ struct Scene {
     bool operator==(const Scene&) const = default;
 };
 
-bool scene_now(uintptr_t storage, Scene* scene) {
+bool scene_now(const Profile& p, uintptr_t storage, Scene* scene) {
     uintptr_t workers = 0, record_storage = 0;
     uint64_t count = 0;
-    return read(storage, kStorageWorkers, &workers) && read(storage, kWorkerCount, &count) &&
+    return read(storage, p.storage_workers, &workers) && read(storage, p.worker_count, &count) &&
            count && count <= 128 && read(workers, 0, &record_storage) && record_storage == storage &&
-           read(workers, kWorkerScene, scene) && scene->x == residency::kSceneAxis &&
+           read(workers, p.worker_scene, scene) && scene->x == residency::kSceneAxis &&
            scene->z == residency::kSceneAxis && address_ok(scene->bits);
 }
 
@@ -103,48 +150,49 @@ bool release_read(uintptr_t address) {
     }
 }
 
-bool resource_loaded(uintptr_t resources, uint32_t handle) {
+bool resource_loaded(const Profile& p, uintptr_t resources, uint32_t handle) {
     uintptr_t blocks = 0, records = 0;
     uint64_t count = 0, shift = 0, mask = 0, slots = 0;
-    if (!handle || !read(resources, 0x190, &blocks) || !read(resources, 0x198, &count) ||
-        !read(resources, 0x1b8, &shift) || !read(resources, 0x1c8, &mask) ||
+    if (!handle || !read(resources, p.resource_blocks, &blocks) || !read(resources, p.resource_block_count, &count) ||
+        !read(resources, p.resource_shift, &shift) || !read(resources, p.resource_mask, &mask) ||
         !shift || shift >= 24 || count > (1u << 16) || mask != ((1ull << shift) - 1)) return false;
     const uint64_t index = handle & 0xffffff;
     const uint64_t block = index >> shift;
     const uint64_t slot = index & mask;
-    if (block >= count || !read(blocks, block * 64 + 8, &records) ||
-        !read(blocks, block * 64 + 0x10, &slots) || slot >= slots || slots > (1ull << shift) ||
+    if (block >= count || !read(blocks, block * p.block_bytes + p.block_records, &records) ||
+        !read(blocks, block * p.block_bytes + p.block_count, &slots) || slot >= slots || slots > (1ull << shift) ||
         !address_ok(records)) return false;
-    const uintptr_t record = records + slot * 80;
-    const uintptr_t lock = record + 0x4c;
+    const uintptr_t record = records + slot * p.record_bytes;
+    const uintptr_t lock = record + p.record_lock;
     if (!try_read_lock(lock)) return false;
     uint32_t generation = 0, state = 0;
     const bool loaded = read(record, 0, &generation) && (generation & 0x7fffffffu) == (handle >> 24) &&
-                        read(record, 0x48, &state) && state == 2;
+                        read(record, p.record_state, &state) && state == 2;
     return release_read(lock) && loaded;
 }
 
 // Same root resource and level-6 tile table that the first native MovementCollider readiness check uses.
-bool terrain_loaded(uintptr_t owner, const residency::Cells& cells) {
-    const uintptr_t lock = owner + 0x174;
+bool terrain_loaded(const Profile& p, uintptr_t owner, const residency::Cells& cells) {
+    const uintptr_t lock = owner + p.world_lock;
     if (!address_ok(owner) || !try_read_lock(lock)) return false;
     uint32_t initialized = 0, global = 0;
     uintptr_t store = 0, resources = 0, tiles = 0;
     uint8_t unavailable = 0;
     std::array<float, 3> origin{};
     std::array<uint32_t, 4> dimensions{};
+    const auto level = p.world_levels + p.voxel_level * p.level_stride;
     const bool shaped =
-        read(owner, 0x14, &initialized) && initialized != 0 &&
-        read(owner, 0x1a34, &global) && read(owner, 0x160, &resources) && address_ok(resources) &&
-        read(owner, 0x1220, &store) && read(store, 0x2c3, &unavailable) && !unavailable &&
-        read(owner, 0x30, &origin) && origin == std::array<float, 3>{0, 0, 0} &&
-        read(owner, 0x130, &dimensions) &&
+        read(owner, p.world_initialized, &initialized) && initialized != 0 &&
+        read(owner, p.global_task, &global) && read(owner, p.world_resources, &resources) && address_ok(resources) &&
+        read(owner, p.world_store, &store) && read(store, p.store_unavailable, &unavailable) && !unavailable &&
+        read(owner, p.world_origin, &origin) && origin == std::array<float, 3>{0, 0, 0} &&
+        read(owner, level, &dimensions) &&
         dimensions == std::array<uint32_t, 4>{256, 256, residency::kTerrainAxis, residency::kTerrainAxis} &&
-        read(owner, 0x148, &tiles) && address_ok(tiles);
-    const bool loaded = shaped && (!global || resource_loaded(resources, global)) &&
+        read(owner, level + p.tile_handles, &tiles) && address_ok(tiles);
+    const bool loaded = shaped && (!global || resource_loaded(p, resources, global)) &&
         residency::every(cells, [&](uint32_t tile) {
             uint32_t handle = 0;
-            return read(tiles, tile * sizeof handle, &handle) && resource_loaded(resources, handle);
+            return read(tiles, tile * sizeof handle, &handle) && resource_loaded(p, resources, handle);
         });
     return release_read(lock) && loaded;
 }
@@ -155,7 +203,7 @@ uintptr_t terrain_owner(uintptr_t world, const Profile& profile) {
     uintptr_t owner = 0;
     if (!read(voxel_grid, profile.grid_interface, &interface) ||
         interface[1] != profile.grid_read || interface[3] != profile.grid_ready ||
-        !read(interface[0], 8, &owner) || !address_ok(owner))
+        !read(interface[0], profile.wrapper_world, &owner) || !address_ok(owner))
         return 0;
     return owner;
 }
@@ -170,11 +218,11 @@ bool check_collider_residency(const Clock& expected, uint32_t realm, const KilnV
     if (!profile.storage) return false;
     const uintptr_t world = g_api->server_world();
     Scene start{}, finish{};
-    if (!address_ok(world) || !scene_now(world + profile.storage, &start) || !scene_loaded(start, covered.scene))
+    if (!address_ok(world) || !scene_now(profile, world + profile.storage, &start) || !scene_loaded(start, covered.scene))
         return false;
     const uintptr_t terrain = terrain_owner(world, profile);
-    return terrain_loaded(terrain, covered.terrain) && g_api->server_world() == world && clock_matches(expected) &&
-           terrain_owner(world, profile) == terrain && scene_now(world + profile.storage, &finish) &&
+    return terrain_loaded(profile, terrain, covered.terrain) && g_api->server_world() == world && clock_matches(expected) &&
+           terrain_owner(world, profile) == terrain && scene_now(profile, world + profile.storage, &finish) &&
            start == finish && scene_loaded(finish, covered.scene);
 }
 }  // namespace kq

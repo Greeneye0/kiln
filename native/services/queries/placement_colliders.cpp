@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (read-only stock geometry overlap with a caller-owned hit buffer)
 #include "placement_colliders.h"
 #include "internal.h"
 #include "seh.h"
