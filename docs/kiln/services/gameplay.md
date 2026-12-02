@@ -78,6 +78,9 @@ EntityCategories.Creature | EntityCategories.Npc)` (an `IDisposable`, per mod, r
 the union of all requests). While subscribers exist and nobody asked, `EntityCategories.Default` = Player, Creature,
 Npc, Prop, Pickup; `Other` (VFX, attacks, projectiles, loot containers, links, item entities) only on request. The
 category comes from Kiln.Spawn's template kind (by name; creature weakspots `Enemy_Weakspot_*` count as Creature).
+These events are Post notifications. Some engine removal paths bypass the observed destroy function, and
+unreadable records or a full event queue can omit notifications. The events cannot establish an exact sequence
+of births and removals for an entity ID.
 Cost: with nobody subscribed the two hooks (createEntity, destroyEntity) test one atomic; with subscribers each
 creation/destruction reads the entity record, its position and template kind and appends a record (filtered ones are
 dropped at once). `ByKiln` = it happened outside the game's sim step (between kiln.gameplay's last Pre and its Post):

@@ -470,7 +470,7 @@ const char* lifetime_refusal() {
         return "no exact entity incarnation and parent layout is available";
     if (layout->entities.entity_generation == static_cast<size_t>(parent))
         return "the mapped entity generation is the engine parent ID";
-    if (!g_api->feature(ks("qualified/attachments.entity_incarnation")))
+    if (!g_api->feature(ks("qualified/world.entity_incarnation")))
         return "the entity incarnation field has no exact birth and reuse qualification";
     return nullptr;
 }
