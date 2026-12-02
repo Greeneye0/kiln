@@ -15,9 +15,11 @@ public sealed class AttachmentContractTests
         Assert.Equal(96, Marshal.SizeOf<AttachmentNative.Request>());
         Assert.Equal(128, Marshal.SizeOf<AttachmentNative.State>());
         Assert.Equal(64, Marshal.SizeOf<AttachmentNative.Table>());
+        Assert.Equal(72, Marshal.SizeOf<AttachmentNative.ForceTable>());
         Assert.Equal(64, Marshal.OffsetOf<AttachmentNative.Request>(nameof(AttachmentNative.Request.Offset)).ToInt32());
         Assert.Equal(32, Marshal.OffsetOf<AttachmentNative.State>(nameof(AttachmentNative.State.Request)).ToInt32());
         Assert.Equal(56, Marshal.OffsetOf<AttachmentNative.Table>(nameof(AttachmentNative.Table.Unwatch)).ToInt32());
+        Assert.Equal(64, Marshal.OffsetOf<AttachmentNative.ForceTable>(nameof(AttachmentNative.ForceTable.ForceEnd)).ToInt32());
     }
 
     [Fact]
