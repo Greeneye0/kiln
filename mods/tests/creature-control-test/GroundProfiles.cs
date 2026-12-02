@@ -71,13 +71,17 @@ public sealed partial class CreatureControlTestMod
             Check(Content.PackReport().Contains("movement-profile-lower", StringComparison.Ordinal),
                 "profile conflict report identifies the lower writer");
 
+            File.WriteAllText(upper, "{");
+            await Reload();
+            CheckRates("unreadable upper preserves last good layer", fast);
+
             var near = await Teleport.To(parked, at);
             if (Check(near.Ok, $"profile returned the original body to the start after reload ({near.Reason})"))
             {
                 await Steps(35);
-                var postEdit = await Measure("kept stock spawn", parked, parkedLease!);
-                Check(Math.Abs(postEdit - original[0]) < Math.Max(0.6, original[0] * 0.22),
-                    $"profile original body kept its spawned speed {original[0]:F2} → {postEdit:F2} m");
+                var run = SpawnedRun(parked);
+                Check(Math.Abs(run - stock[0]) < 0.001, $"profile original body kept its spawned run speed {run:F2} m/s");
+                await Measure("kept stock spawn", parked, parkedLease!);
             }
             await Retire(parked, parkedLease!);
 
@@ -85,18 +89,19 @@ public sealed partial class CreatureControlTestMod
             WritePack(upper, [-1, fast[1]]);
             await Reload();
             CheckRates("invalid upper field", [slow[0], fast[1]]);
-            var report = Content.PackReport();
-            Check(report.Contains(ids[0], StringComparison.Ordinal) && report.Contains("speed.run", StringComparison.Ordinal),
-                "profile invalid report names the specific creature and gait field");
+            var reportPath = Path.GetFullPath(Path.Combine(modRoot, "..", "state", "registry.json"));
+            using (var report = JsonDocument.Parse(File.ReadAllText(reportPath)))
+                Check(report.RootElement.GetProperty("refused").EnumerateArray().Any(row =>
+                    row.TryGetProperty("mod", out var mod) && mod.GetString() == "movement-profile-upper" &&
+                    row.TryGetProperty("id", out var id) && id.GetString() == ids[0] &&
+                    row.TryGetProperty("field", out var field) && field.GetString() == "speed.run"),
+                    "profile invalid report names the specific creature and gait field");
 
             await Unload("movement-profile-upper");
             CheckRates("upper unloaded", slow);
             await Unload("movement-profile-lower");
             CheckRates("both unloaded", stock);
-            var restored = await Fresh("restored");
-            for (var i = 0; i < restored.Length; i++)
-                Check(Math.Abs(restored[i] - original[i]) < Math.Max(0.6, original[i] * 0.22),
-                    $"profile restored {ProfileBodies[i]} travel {original[i]:F2} → {restored[i]:F2} m");
+            await Fresh("restored");
         }
         finally
         {
@@ -138,13 +143,24 @@ public sealed partial class CreatureControlTestMod
         async Task<double[]> Fresh(string phase)
         {
             var movement = new double[ProfileBodies.Length];
+            var expected = Rates();
             for (var i = 0; i < ProfileBodies.Length; i++)
             {
                 var (body, lease) = await SpawnProfileBody(i);
+                var run = SpawnedRun(body);
+                Check(Math.Abs(run - expected[i]) < 0.001,
+                    $"profile {phase} spawned {ProfileBodies[i]} with {run:F2} m/s, registry {expected[i]:F2} m/s");
                 movement[i] = await Measure(phase, body, lease);
                 await Retire(body, lease);
             }
             return movement;
+        }
+
+        static float SpawnedRun(EntityId body)
+        {
+            // kiln-game-value: the reflected Movement dataStorage[4] is the spawned run speed.
+            var bytes = World.ReadBytes(body, "Movement");
+            return bytes is { Length: 80 } ? BitConverter.ToSingle(bytes, 8 + 4 * sizeof(float)) : float.NaN;
         }
 
         async Task<(EntityId Body, ControlLeaseSnapshot Lease)> SpawnProfileBody(int index)
