@@ -68,6 +68,7 @@
 #include "services/kiln_types.h"
 #include "services/kiln_villager_guard.h"
 #include "services/kiln_world.h"
+#include "../world/rider_fall_internal.h"
 
 using namespace kc;
 namespace kc::speed {  // action_speed.cpp: kiln.combat.speed, published by this plugin too
@@ -151,6 +152,7 @@ bool g_health_ok = false, g_hits_ok = false, g_deaths_ok = false;
 // on_ready (resolve_reflected). ok false: damage() refuses alone.
 DamageLayout DL;
 std::atomic<bool> g_falls_ok{false}, g_regen_ok{false}, g_attr_ok{false};
+std::atomic<const KilnRiderFallApi*> g_rider_fall{nullptr};  // dev.33: kiln.world's scoped rider fall protection
 // High 32 bits = world generation, low 32 bits = pending tl_fall_restore count for that generation.
 std::atomic<uint64_t> g_fall_restore_pending{0};
 uint32_t fall_restore_count() {
@@ -199,6 +201,11 @@ struct CombatTapSubs {
 };
 CombatTapSubs& g_tap_subs = *new CombatTapSubs();
 void sync_mid_hooks(bool force_disarm = false, bool fast_path = false);
+// dev.33: kiln.world protects a mortal rider's fall now, so the lazy fall taps stay armed for it
+bool rider_fall_armed() {
+    const auto* riders = g_rider_fall.load(std::memory_order_acquire);
+    return riders && riders->armed();
+}
 const KilnWorldApi* g_world_api = nullptr;
 const KilnSpawnApi* g_spawn_api = nullptr;
 KilnHandle g_died_program = 0;
@@ -1060,16 +1067,26 @@ thread_local FallRestore tl_fall_restore;
 
 // fall_damage_infliction, per FallDamage entity, before `if (DynamicFallDamage.pct <= 0) skip`.
 void hk_fall_check(const gf::combat::fallDamageInfliction::tap_fallCheck::Event& ev) {
+    const auto* riders = g_rider_fall.load(std::memory_order_acquire);
+    const bool protected_riders = riders && riders->armed();
     const bool want = (g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_FALL)) != 0 &&
                       g_listener.load(std::memory_order_relaxed);
-    if (!want && g_fall_pending.load(std::memory_order_relaxed) == 0) return;
+    if (!protected_riders && !want && g_fall_pending.load(std::memory_order_relaxed) == 0) return;
     float* pct = seh_fall_pct(reinterpret_cast<uintptr_t>(ev.frameBase));
     if (!pct) return;
     const float v = *pct;
     if (v <= 0 && g_fall_pending.load(std::memory_order_relaxed) == 0) return;
     const uint32_t e = current_entity_of(ev.programCtx);
     if (!e) return;
+    const bool protected_fall = v > 0 && protected_riders && riders->suppress(e, world(), pct, g_step.load());
     std::lock_guard lock(g_mu);
+    if (protected_fall) {
+        // Preserve the game's settled fall state and leave unrelated damage paths alone.
+        *pct = -v;
+        const auto erased = g_fall_decided.erase(e) + std::erase_if(g_fall_held, [e](const FallHeld& h) { return h.entity == e; });
+        g_fall_pending.fetch_sub(static_cast<uint32_t>(erased), std::memory_order_relaxed);
+        return;
+    }
     if (auto d = g_fall_decided.find(e); d != g_fall_decided.end()) {
         const FallDecision f = d->second;
         g_fall_decided.erase(d);
@@ -1460,6 +1477,21 @@ void resolve_attributes_if_due(uint64_t step);  // attributes (v2) section below
 void on_pre_impl(const KilnTickInfo* tick) {
     g_step.store(tick->step);
     inline_caps();
+    if (g_falls_ok && !g_rider_fall.load(std::memory_order_acquire)) {
+        constexpr const char name[] = KILN_RIDER_FALL_SERVICE;
+        const auto* t = static_cast<const KilnRiderFallApi*>(g_api->service({name, sizeof name - 1}, KILN_RIDER_FALL_VERSION));
+        if (t && t->header.version == KILN_RIDER_FALL_VERSION && t->header.size >= sizeof(*t) && t->suppress && t->armed)
+            g_rider_fall.store(t, std::memory_order_release);
+    }
+    {
+        // main arms the fall taps lazily (sync_mid_hooks): keep fallCheck armed while kiln.world protects a rider
+        static bool riders_were_armed = false;
+        const bool riders_armed = rider_fall_armed();
+        if (riders_armed != riders_were_armed) {
+            riders_were_armed = riders_armed;
+            sync_mid_hooks(false, true);
+        }
+    }
     g_pre_runs.fetch_add(1);
     const uintptr_t w = g_api->server_world ? g_api->server_world() : 0;
     if (!w) return;
@@ -3348,7 +3380,7 @@ void sync_mid_hooks(bool force_disarm, bool fast_path) {
         // pending decisions before the restore count (fall_taps.h): never disarm fallStore under a worker's restore
         const kc::FallTapWant w = kc::want_fall_taps(
             g_falls_ok.load(std::memory_order_relaxed),
-            has_listener && (interest & KILN_COMBAT_MASK(KILN_COMBAT_FALL)) != 0,
+            (has_listener && (interest & KILN_COMBAT_MASK(KILN_COMBAT_FALL)) != 0) || rider_fall_armed(),
             g_tap_subs.fall_store_armed.load(std::memory_order_acquire),
             [] { return g_fall_pending.load(std::memory_order_acquire) != 0; },
             [] { return fall_restore_count() != 0; });
@@ -3622,6 +3654,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     resolve();
     if (g_hits_ok && !install_hooks()) g_hits_ok = false;
     install_mid_hooks();
+    if (g_falls_ok) {
+        static const KilnRiderFallCombatApi table{{sizeof(KilnRiderFallCombatApi), KILN_RIDER_FALL_VERSION},
+            []() -> bool { return g_rider_fall.load(std::memory_order_acquire) != nullptr; }};
+        constexpr const char name[] = KILN_RIDER_FALL_COMBAT_SERVICE;
+        api->register_service(owner, {name, sizeof name - 1}, &table);
+    }
     if (g_hits_ok) LOGI("hooked impact_hit_conclusion %p and applyHitToEntity %p",
                         reinterpret_cast<void*>(gf::combat::hitConclusion::address()),
                         reinterpret_cast<void*>(gf::combat::applyHit::address()));

@@ -1,7 +1,7 @@
 kiln_service(world world.cpp programs.cpp boot_programs.cpp writes.cpp entities.cpp teleport.cpp selftest.cpp seh.cpp
               game_programs.cpp wraps.cpp layout.cpp program_budget.cpp foreign.cpp ecs_reads.cpp ecs_engine.cpp ecs_lookup.cpp ecs_writes.cpp ecs_write_hold.cpp
               ecs_write_policy.cpp ecs_prod.cpp ecs_check.cpp ecs_write_check.cpp named_services.cpp
-              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp)
+              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp rider_fall.cpp)
 # The engine backend of the ECS reads uses kiln.internal.engine's records (Kiln-internal, same tree).
 target_include_directories(kiln-world PRIVATE "${CMAKE_SOURCE_DIR}/services/engine/include")
 # Windows test of the reads' fault paths under headless Wine (tests/wine.sh), built explicitly into bin/tests/; never a
@@ -25,3 +25,9 @@ target_compile_definitions(world-named-win PRIVATE KILN_WORLD_HOLD_TEST_POINTS)
 target_include_directories(world-named-win PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_ENGINE_DIR}" "${KILN_ENGINE_DIR}/include"
                                                    "${KILN_ENGINE_DIR}/tests" "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(world-named-win PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+
+# Trust the private rider-fall table as a build-stamped service, but emit only on an explicit test target.
+add_library(kiln-rider-fall-lab SHARED EXCLUDE_FROM_ALL tests/rider_fall_lab.cpp "${CMAKE_SOURCE_DIR}/cmake/kiln_build_stamp.cpp")
+target_include_directories(kiln-rider-fall-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
+set_target_properties(kiln-rider-fall-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+add_dependencies(kiln-rider-fall-lab kiln-build-stamp)

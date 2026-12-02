@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "area": "rider_fall",
+  "capabilities": {
+    "world.rider_fall": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.players",
+          "kiln.types",
+          "combat.falls"
+        ],
+        "features": [
+          "world.lifecycle"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Ends a carried player's fall history and clears velocity through the matching world, generation and player session",
+          "layouts": [
+            "keen::ecs::DynamicFallDamage@size",
+            "keen::ecs::DynamicFallDamage.wasFalling",
+            "keen::ecs::DynamicFallDamage.resetFallAltitudeOnApex",
+            "keen::ecs::DynamicFallDamage.fallStartAltitude",
+            "keen::ecs::DynamicFallDamage.detectedFallDistance",
+            "keen::ecs::Velocity@size",
+            "keen::ecs::Velocity.velocity"
+          ],
+          "at": "native/services/world/rider_fall.cpp:121"
+        },
+        {
+          "what": "Settles a positive percentage before native fall damage infliction for the armed rider's current record and step only",
+          "via": [
+            "combat/FallCheck"
+          ],
+          "constants": [
+            "combat/fall.frame",
+            "combat/fall.pct"
+          ],
+          "layouts": [
+            "keen::ecs::DynamicFallDamage.detectedFallDamagePercentage"
+          ],
+          "at": "native/services/combat/combat.cpp:852"
+        }
+      ],
+      "evidence": [
+        "native/services/world/rider_fall_internal.h:1",
+        "native/services/world/tests/rider_fall_test.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "A trusted engine layer, independent of mod ownership. Mortal attachment also requires a bounded recovery provider."
+    },
+    "kiln.internal.rider_fall": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "world.rider_fall"
+        ]
+      },
+      "writes": [
+        {
+          "what": "See world.rider_fall; acquire and release the core-owned guard",
+          "at": "native/services/world/rider_fall.cpp:150"
+        }
+      ],
+      "evidence": [
+        "native/services/world/rider_fall_internal.h:11"
+      ],
+      "confidence": "checked",
+      "note": "Private service table. Only the qualified dedicated server can acquire protection."
+    },
+    "kiln.internal.rider_fall.combat": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.combat",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "combat.falls"
+        ]
+      },
+      "evidence": [
+        "native/services/world/rider_fall_internal.h:25"
+      ],
+      "confidence": "checked",
+      "note": "Private, read-only readiness answer for the installed infliction guard."
+    }
+  }
+}

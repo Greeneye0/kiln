@@ -1,0 +1,19 @@
+# Dedicated-server rider fall protection
+
+`kiln.internal.rider_fall` gives the recovery service a core-owned handle for an exact server-world session, entity
+generation and player session. The handle spans both attachment and recovery. Recovery releases it after its bounded
+handoff, loss of the old player session or world shutdown. A released or expired handle carries no write authority.
+
+On the target dedicated build, the world service resolves the named fall-state and Velocity fields, requires the
+installed fall-damage interception, and maintains those fields before simulation. The infliction hook also checks
+the exact fall record armed for the current world and step before settling a positive fall percentage. The guard leaves
+Gravity, MovementCollider configuration and ordinary hit processing alone.
+
+The private table is separate from mortal attachment admission. Admission still requires qualified placement and a
+bounded recovery route. A fault in the world, record or session check does not authorize an operation on a replacement
+body. The current implementation requires dedicated server 27054986. Hosted prediction and visible behavior remain
+open.
+
+Build and run `rider_fall_test.cpp` for the session, generation, step and release checks. The explicit
+`kiln-rider-fall-lab` CMake target stages separately from shipping service DLLs. It tests the production table with the
+`Rider Fall Fixture` bot placed in the documented stock lab's 25 m test column.
