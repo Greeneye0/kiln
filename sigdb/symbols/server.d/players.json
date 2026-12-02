@@ -89,7 +89,7 @@
     "players/InputApplied": {
       "comment": "After the copy into PlayerInput; EBX is the entity from the lookup, RSI the selected queue entry (translated clock at +4), R14 the server storage, R15D its clock. Read-only observer.",
       "find": [
-        { "scope": { "symbol": "players/InputApply", "size": 1280 }, "offset": 41, "pattern": "89 5C 24 20 49 8B D6 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B 4C 24 30 48 85 C9 74 ?? 4C 8B 44 24 38 48 8B 56 10 E8 ?? ?? ?? ?? 8B 46 04 C6 46 20 01 89 87 30 0A 00 00" }
+        { "scope": { "symbol": "players/InputApply", "size": 1280 }, "offset": 41, "pattern": "89 5C 24 20 49 8B D6 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B 4C 24 {players/input_applied.stack_destination:d8} 48 85 C9 74 ?? 4C 8B 44 24 38 48 8B 56 10 E8 ?? ?? ?? ?? 8B 46 {players/input_applied.packet_clock:d8} C6 46 20 01 89 87 30 0A 00 00" }
       ]
     },
     "@players/InputApply.clock": {
@@ -99,6 +99,8 @@
     }
   },
   "constants": {
+    "players/input_applied.packet_clock": { "min_votes": 1 },
+    "players/input_applied.stack_destination": { "min_votes": 1 },
     "players/type.qname": { "value": 32 },
     "players/type.inner": { "value": 56 },
     "players/type.size": { "value": 64 },
@@ -151,7 +153,7 @@
     },
     "players.input_capture": {
       "symbols": ["SimStep", "players/InputApply", "@players/SimStep.input", "players/InputApplied", "@players/InputApply.clock"],
-      "constants": ["world.storage", "storage.clock"]
+      "constants": ["world.storage", "storage.clock", "players/input_applied.packet_clock", "players/input_applied.stack_destination"]
     },
     "players.records": {
       "symbols": ["players/RegisterSingleton", "players/MachineLoggedIn", "players/UpdatePlayers", "players/HandleToEntity"],

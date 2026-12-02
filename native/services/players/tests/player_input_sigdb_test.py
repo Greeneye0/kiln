@@ -31,9 +31,12 @@ def check(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     assert not tree.problems, tree.problems
     image = Image(path)
-    symbols, _, features = Resolver(image, tree.doc).run()
+    symbols, constants, features = Resolver(image, tree.doc).run()
     assert symbols[SITE]["ok"] and symbols[SITE]["rva"] == rva, symbols[SITE]
     assert features[FEATURE] and features[CONTROL], features
+    for name, expected in (("packet_clock", 4), ("stack_destination", 0x30)):
+        value = constants[f"players/input_applied.{name}"]
+        assert value["ok"] and value["value"] == expected, value
     assert image.img[rva:rva + 7] == bytes.fromhex("8b 46 04 c6 46 20 01"), "mapped clock load and consumed store"
 
     # One missing observation site must leave established player reflection/cancellation capabilities usable.
@@ -55,7 +58,7 @@ def check(side, path):
     assert base + data["digitalInput"] == 0x3B8
     buttons = {entry["name"]: entry["value"] for entry in types["keen::ecs::PlayerInputType"]["values"]}
     assert {button: buttons[button] for button in ("Jump", "Sprint", "Sneak")} == {"Jump": 32, "Sprint": 54, "Sneak": 56}
-    print(f"{side} {sha[:8]}: accepted copy at {rva:#x}, three reflected buttons; missing copy disables input capture only")
+    print(f"{side} {sha[:8]}: accepted copy at {rva:#x}, verified frame slots and reflected buttons; missing copy disables input capture only")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (observes the accepted player input copy and reads reflected controls)
 // Observes the server's accepted input copy before gameplay and publishes values scoped to a live connection.
 #include <windows.h>
 
@@ -49,6 +50,7 @@ struct Layout {
 // the availability of the already-resolved, immutable input layout and producer tables.
 std::atomic<uint32_t> g_fields{0};
 uint64_t g_storage = 0, g_clock = 0;
+uint64_t g_packet_clock = 0, g_stack_destination = 0;
 uintptr_t g_world = 0;
 uint64_t g_world_session = 0;
 InputHistory g_history;
@@ -170,7 +172,7 @@ bool component_input(KilnEntity entity, uintptr_t destination, InputValues& valu
 }
 
 // The signature pins the post-copy point and the register producers. The game's queued, time-mapped packet step is
-// [RSI+4], and R15D is the engine's current 60 Hz clock. Observe every accepted packet, including unchanged input.
+// relative to RSI, and R15D is the engine's current 60 Hz clock. Observe every accepted packet, including unchanged input.
 void on_applied(KilnRegisters& registers) {
     if (!current_world(registers.r14)) return;
     const auto entity = static_cast<KilnEntity>(registers.rbx);
@@ -180,8 +182,8 @@ void on_applied(KilnRegisters& registers) {
     uintptr_t destination = 0;
     KilnPlayerInputSession session{};
     InputValues values;
-    if (!guarded_read(registers.rsi + 4, packet_clock) || clock - packet_clock > InputHistory::MaxAgeTicks ||
-        !guarded_read(registers.rsp + 0x30, destination) || !destination ||
+    if (!guarded_read(registers.rsi + g_packet_clock, packet_clock) || clock - packet_clock > InputHistory::MaxAgeTicks ||
+        !guarded_read(registers.rsp + g_stack_destination, destination) || !destination ||
         live_session(entity, session) != KILN_OK || !step_now(step) || !component_input(entity, destination, values)) return;
     g_history.observe(session, KILN_PLAYER_INPUT_REPLICATED, step, clock, packet_clock, values);
 }
@@ -242,6 +244,8 @@ void install() {
 
     uintptr_t address = 0;
     if (g_api->feature(str("players.input_capture")) &&
+        read_constant("players/input_applied.packet_clock", g_packet_clock) && g_packet_clock <= 0x7f &&
+        read_constant("players/input_applied.stack_destination", g_stack_destination) && g_stack_destination <= 0x7f &&
         g_api->symbol(str("players/InputApplied"), &address) == KILN_OK && address)
         g_applied.install_checked(g_api, g_owner, address, &on_applied, "players/InputApplied");
 
