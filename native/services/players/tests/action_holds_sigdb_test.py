@@ -37,6 +37,12 @@ def test(side, exe):
                     constant, encoding = token[1:-1].split(":")
                     assert encoding == "d8" and struct.unpack_from("<b", img.img, matches[0] + offset)[0] == const[constant]
     assert const["playerHolds/context.job"] == spec["constants"]["playerHolds/context.job"]["value"] == 0
+    assert const["playerHolds/job.slice_storage"] == spec["constants"]["playerHolds/job.slice_storage"]["value"] == 0
+    build = json.loads((ROOT / f"sigdb/builds/{side}/{digest}.json").read_text())
+    iterator = int(build["symbols"]["world/IterNext"], 16)
+    # The iterator reads [ctx+0] into r8. In its write iterator setup it follows [ctx+0] then [job+0].
+    assert img.img[iterator + 6:iterator + 9] == bytes.fromhex("4c 8b 01")
+    assert bytes.fromhex("49 8b 09 48 8b 11 48 81 c2") in img.img[iterator:iterator + 0x240]
     assert img.img[frame - 5] == 0xe8 and frame + struct.unpack_from("<i", img.img, frame - 4)[0] == frame_writer
     # r15=the ServerConsumedPlayerInput argument; r12 derives each raw bit. The consumer iterates exactly
     # to Count=57. It writes logicalStates before returning to the matched call above.

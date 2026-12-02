@@ -40,24 +40,28 @@
     "playerHolds/context.job": {
       "value": 0,
       "comment": "Matched game action programs' ProgramContext job pointer."
+    },
+    "playerHolds/job.slice_storage": {
+      "value": 0,
+      "comment": "The game job's slice storage; IterNext reads [ctx+0] then [job+0] before accessing its storage member. kiln.world uses the same slot in slice_kind_of."
     }
   },
   "features": {
     "players.action_hold_input": {
-      "symbols": ["playerHolds/Frame", "world/CurrentEntityId", "items/JobStorage"],
-      "constants": ["world.storage", "storage.kind", "playerHolds/frame.raw_slot", "playerHolds/frame.consumed_slot", "playerHolds/context.job"],
+      "symbols": ["playerHolds/Frame", "world/CurrentEntityId", "world/IterNext"],
+      "constants": ["world.storage", "storage.kind", "playerHolds/frame.raw_slot", "playerHolds/frame.consumed_slot", "playerHolds/context.job", "playerHolds/job.slice_storage"],
       "qualification": {
         "level": "static",
         "builds": [
           {
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
             "steam_build": 27054986,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/context.job": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
           },
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/context.job": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
           }
         ]
       }

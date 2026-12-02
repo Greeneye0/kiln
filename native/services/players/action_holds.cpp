@@ -33,9 +33,7 @@ const KilnClientApi* g_client = nullptr;
 const KilnWorldApi* g_world = nullptr;
 const KilnPlayersApi* g_players = nullptr;
 using CurrentEntityFn = uint32_t* (*)(void*, uint32_t*);
-using JobStorageFn = void* (*)(void*);
 CurrentEntityFn g_current_entity = nullptr;
-JobStorageFn g_job_storage = nullptr;
 int64_t g_storage_kind = -1, g_world_storage = -1;
 uint32_t g_installed = 0;
 const char* g_setup_reason = "player hold gates are not initialized";
@@ -59,7 +57,7 @@ std::array<std::array<Keys, kPlayers>, KILN_WORLD_KINDS> g_keys;
 uint32_t g_rearming = 0;
 
 struct FrameLayout {
-    size_t raw_slot = 0, consumed_slot = 0, job = 0;
+    size_t raw_slot = 0, consumed_slot = 0, job = 0, slice_storage = 0;
     size_t digital_input = 0, logical_states = 0;
     uint64_t move = 0, glide = 0, edges = 0;
 };
@@ -138,6 +136,7 @@ bool bind_frame_layout(FrameLayout& layout) {
         !layout_constant("playerHolds/frame.raw_slot", layout.raw_slot) ||
         !layout_constant("playerHolds/frame.consumed_slot", layout.consumed_slot) ||
         !layout_constant("playerHolds/context.job", layout.job) ||
+        !layout_constant("playerHolds/job.slice_storage", layout.slice_storage) ||
         !input_offset(*types, "keen::ecs::PlayerInput", "fromClient", "digitalInput", layout.digital_input) ||
         !input_offset(*types, "keen::ecs::ServerConsumedPlayerInput", "inputConsumer", "logicalStates", layout.logical_states))
         return false;
@@ -185,8 +184,9 @@ struct ProgramPlayer {
 };
 bool program_player(uintptr_t ctx, ProgramPlayer& p) {
     if (!ctx) return false;
-    auto* job = *reinterpret_cast<void**>(ctx + g_layout.job);
-    auto* storage = job ? static_cast<const uint8_t*>(g_job_storage(job)) : nullptr;
+    const auto job = *reinterpret_cast<const uintptr_t*>(ctx + g_layout.job);
+    // Use the slice's storage as kiln.world does. The Item job's secondary storage slot may be empty here.
+    const auto* storage = job ? *reinterpret_cast<const uint8_t* const*>(job + g_layout.slice_storage) : nullptr;
     if (!storage) return false;
     p.kind = storage[g_storage_kind];
     if (p.kind > KILN_WORLD_PREDICTION) return false;
@@ -530,7 +530,7 @@ void install() {
         return;
     }
     if (!g_api->feature(str("world.lifecycle")) ||
-        !resolve("world/CurrentEntityId", g_current_entity) || !resolve("items/JobStorage", g_job_storage) ||
+        !resolve("world/CurrentEntityId", g_current_entity) ||
         g_api->constant(str("storage.kind"), &g_storage_kind) != KILN_OK || g_storage_kind < 0 ||
         g_api->constant(str("world.storage"), &g_world_storage) != KILN_OK || g_world_storage < 0) {
         g_setup_reason = "the game's action input gate or world lifecycle is unavailable";
