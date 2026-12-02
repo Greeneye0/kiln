@@ -141,12 +141,21 @@ def main():
         b.ready()
         try:
             report("bots joined", a=a.info(), b=b.info())
+            input_failure = None
             if args.baseline or args.offers_only:
                 # Baseline mode uses an older bot service with no motion probe.
                 time.sleep(21)
             else:
-                check_input(a, b)
+                try:
+                    check_input(a, b)
+                except (AssertionError, LabBotError) as exc:
+                    report("input check failed", reason=str(exc))
+                    input_failure = exc
+                    a.drive()
+                    b.drive()
             check_offer(lab, a, b, baseline=args.baseline)
+            if input_failure is not None:
+                raise input_failure
         finally:
             a.leave()
             b.leave(drop=True)
