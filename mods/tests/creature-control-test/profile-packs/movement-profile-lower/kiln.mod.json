@@ -1,0 +1,7 @@
+{
+  "id": "movement-profile-lower",
+  "name": "Ground profile lower layer fixture",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "server"
+}

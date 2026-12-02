@@ -31,7 +31,7 @@ using Kiln.Testing;
 
 namespace CreatureControlTest;
 
-public sealed class CreatureControlTestMod : Mod
+public sealed partial class CreatureControlTestMod : Mod
 {
     private const string Me = "creature-control-test";
     private const int AI_WorldMove = 0x198, AI_Speed = 0x1c4;           // ActorInput
@@ -196,6 +196,11 @@ public sealed class CreatureControlTestMod : Mod
         }
         var at = await Anchor();
         Info($"anchor {at}");
+        if (File.Exists(Path.Combine(Context.DataDirectory, "movement-profiles")))
+        {
+            await GroundProfiles(at);
+            return;
+        }
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover-only")))
         {
             await OwnedMoverLife(at);

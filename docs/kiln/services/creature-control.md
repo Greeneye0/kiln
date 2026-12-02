@@ -127,8 +127,11 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
     CreatureControl.DriveGround(authority, command);
 ```
 
-Move and Look are on the world's X/Z plane. Move is clamped to unit length and gait uses the body's configured
-speed. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
+Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
+spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Packs edit these defaults
+through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
+new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
+when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
 next drive update writes neutral movement while the same lease transition still owns input. On preemption, use
 a freshly inspected snapshot only after the broker verifies a new transition. Releasing the final temporary
 lease restores AI. Walking bodies need normal ground locomotion components. Ground drive declines flying,

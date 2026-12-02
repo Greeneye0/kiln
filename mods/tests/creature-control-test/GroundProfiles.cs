@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+using System.Text.Json;
+using Kiln;
+using Kiln.Registry;
+
+namespace CreatureControlTest;
+
+public sealed partial class CreatureControlTestMod
+{
+    private static readonly string[] ProfileBodies = [Ground[0], "Enemy_Wildbeast_Boar"];
+    private const int ProfileSteps = 70;
+
+    private async Task GroundProfiles(WorldPosition at)
+    {
+        if (!Check(Capabilities.Is("creature_control.ground"), "profile ground drive available")) return;
+        var view = RegistryViews.Find("creatures") ?? throw new InvalidOperationException("creatures registry view is missing");
+        var ids = ProfileBodies.Select(name => "game:" + name.ToLowerInvariant()).ToArray();
+        var modRoot = Path.GetDirectoryName(Context.Info.Directory)!;
+        var lower = Path.Combine(modRoot, "movement-profile-lower", "content", "ground.json");
+        var upper = Path.Combine(modRoot, "movement-profile-upper", "content", "ground.json");
+        if (!Check(!File.Exists(lower) && !File.Exists(upper), "profile starts without either test layer")) return;
+
+        ulong ready = 0;
+        Content.OnReady(e => ready = e.Generation);
+        for (var wait = 0; ready == 0 && wait < 180; wait++) await Steps(1);
+        if (!Check(ready != 0, "profile registry started")) return;
+
+        double[] Rates() => ids.Select(id => view[id].Get<double>("speed.run")).ToArray();
+        var stock = Rates();
+        Check(stock.All(rate => double.IsFinite(rate) && rate > 0),
+            $"profile stock speeds for both compatible templates {string.Join(", ", stock)} m/s");
+        var original = new double[ProfileBodies.Length];
+        var parked = default(EntityId);
+        var parkedLease = default(ControlLeaseSnapshot);
+        for (var i = 0; i < ProfileBodies.Length; i++)
+        {
+            var (body, lease) = await SpawnProfileBody(i);
+            original[i] = await Measure("stock", body, lease);
+            if (i == 0)
+            {
+                parked = body;
+                parkedLease = lease;
+                var elsewhere = await Teleport.To(body, at with { Z = at.Z + 20 });
+                if (!Check(elsewhere.Ok, "profile moved the original body clear of the test path")) return;
+            }
+            else await Retire(body, lease);
+        }
+
+        var slow = stock.Select(rate => rate * 0.35).ToArray();
+        var fast = stock.Select(rate => rate * 1.25).ToArray();
+        try
+        {
+            WritePack(lower, slow);
+            await Reload();
+            CheckRates("lower override", slow);
+            var slower = await Fresh("lower");
+            for (var i = 0; i < slower.Length; i++)
+                Check(slower[i] < original[i] * 0.8,
+                    $"profile lower layer reduced {ProfileBodies[i]} travel {original[i]:F2} → {slower[i]:F2} m");
+
+            WritePack(upper, fast);
+            await Reload();
+            CheckRates("upper priority", fast);
+            var faster = await Fresh("upper");
+            for (var i = 0; i < faster.Length; i++)
+                Check(faster[i] > slower[i] * 1.3,
+                    $"profile upper layer increased {ProfileBodies[i]} travel {slower[i]:F2} → {faster[i]:F2} m");
+            Check(Content.PackReport().Contains("movement-profile-lower", StringComparison.Ordinal),
+                "profile conflict report identifies the lower writer");
+
+            var near = await Teleport.To(parked, at);
+            if (Check(near.Ok, "profile returned the original body to the start after reload"))
+            {
+                await Steps(35);
+                var postEdit = await Measure("kept stock spawn", parked, parkedLease!);
+                Check(Math.Abs(postEdit - original[0]) < Math.Max(0.6, original[0] * 0.22),
+                    $"profile original body kept its spawned speed {original[0]:F2} → {postEdit:F2} m");
+            }
+            await Retire(parked, parkedLease!);
+
+            // The rejected upper field leaves the lower valid field in effect and does not affect the other body.
+            WritePack(upper, [-1, fast[1]]);
+            await Reload();
+            CheckRates("invalid upper field", [slow[0], fast[1]]);
+            var report = Content.PackReport();
+            Check(report.Contains(ids[0], StringComparison.Ordinal) && report.Contains("speed.run", StringComparison.Ordinal),
+                "profile invalid report names the specific creature and gait field");
+
+            File.Delete(upper);
+            await Reload();
+            CheckRates("upper removed", slow);
+            File.Delete(lower);
+            await Reload();
+            CheckRates("both removed", stock);
+            var restored = await Fresh("restored");
+            for (var i = 0; i < restored.Length; i++)
+                Check(Math.Abs(restored[i] - original[i]) < Math.Max(0.6, original[i] * 0.22),
+                    $"profile restored {ProfileBodies[i]} travel {original[i]:F2} → {restored[i]:F2} m");
+        }
+        finally
+        {
+            File.Delete(upper);
+            File.Delete(lower);
+        }
+
+        async Task Reload()
+        {
+            var previous = ready;
+            Content.ReloadPacks();
+            for (var wait = 0; ready == previous && wait < 180; wait++) await Steps(1);
+            if (ready == previous) throw new TimeoutException("movement profile pack reload did not complete");
+        }
+
+        void WritePack(string path, double[] rates)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var alter = ids.Select((id, i) => new { registry = "creatures", select = new { id }, field = "speed.run", op = rates[i] });
+            File.WriteAllText(path, JsonSerializer.Serialize(new { format = 1, registry = new { alter } }));
+        }
+
+        void CheckRates(string phase, double[] expected)
+        {
+            var actual = Rates();
+            Check(Enumerable.Range(0, actual.Length).All(i => Math.Abs(actual[i] - expected[i]) < 0.001),
+                $"profile {phase} found {string.Join(", ", actual)} m/s, expected {string.Join(", ", expected)} m/s");
+        }
+
+        async Task<double[]> Fresh(string phase)
+        {
+            var movement = new double[ProfileBodies.Length];
+            for (var i = 0; i < ProfileBodies.Length; i++)
+            {
+                var (body, lease) = await SpawnProfileBody(i);
+                movement[i] = await Measure(phase, body, lease);
+                await Retire(body, lease);
+            }
+            return movement;
+        }
+
+        async Task<(EntityId Body, ControlLeaseSnapshot Lease)> SpawnProfileBody(int index)
+        {
+            var body = await Creature([ProfileBodies[index]], at);
+            if (body.IsNone || !Has(body, Flag_Grounded)) throw new InvalidOperationException("profile fixture did not ground");
+            var request = Acquire(body, ControlRole.PetFollow);
+            if (!request.Ok || !(await CreatureControl.WaitActive(request.Lease, 5)).Ok ||
+                CreatureControl.Inspect(request.Lease) is not { } lease)
+                throw new InvalidOperationException("profile fixture did not gain its drive lease");
+            await Steps(15);
+            return (body, lease);
+        }
+
+        async Task<double> Measure(string phase, EntityId body, ControlLeaseSnapshot lease)
+        {
+            var command = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
+            var start = Pos(body);
+            for (var step = 0; step < ProfileSteps; step++)
+            {
+                var result = CreatureControl.DriveGround(lease, command);
+                if (result != GroundDriveResult.Queued)
+                    throw new InvalidOperationException($"profile ground command {step} refused: {result}");
+                await Steps(1);
+            }
+            var delta = Pos(body).X - start.X;
+            Check(double.IsFinite(delta) && delta > 0.2,
+                $"profile {phase}, {body}: {delta:F2} m east in {ProfileSteps} steps");
+            await Steps(20);
+            return delta;
+        }
+
+        async Task Retire(EntityId body, ControlLeaseSnapshot lease)
+        {
+            _ = await CreatureControl.Release(lease.Lease);
+            Spawn.Destroy(body);
+            _leases.Remove(lease.Lease);
+            _spawned.Remove(body);
+            await Steps(3);
+        }
+    }
+}
