@@ -22,10 +22,21 @@ def test(side, exe):
     assert hashlib.sha256(exe.read_bytes()).hexdigest() == digest, side
     img = Image(exe)
     frame, move, hint = expected
-    symbols = json.loads((ROOT / "sigdb/symbols/server.d/player-holds.json").read_text())["symbols"]
+    spec = json.loads((ROOT / "sigdb/symbols/server.d/player-holds.json").read_text())
+    symbols = spec["symbols"]
+    measured = spec["features"]["players.action_hold_input"]["qualification"]["builds"]
+    const = next(record["constants"] for record in measured if record["exe_sha256"] == digest)
     for name, rva in zip(("Frame", "Movement", "GliderHint"), expected):
         for find in symbols["playerHolds/" + name]["find"]:
-            assert img.find(find["pattern"]) == [rva - find["offset"]], (side, name)
+            tokens = find["pattern"].split()
+            pattern = " ".join("??" if token.startswith("{") else token for token in tokens)
+            matches = img.find(pattern)
+            assert matches == [rva - find["offset"]], (side, name)
+            for offset, token in enumerate(tokens):
+                if token.startswith("{"):
+                    constant, encoding = token[1:-1].split(":")
+                    assert encoding == "d8" and struct.unpack_from("<b", img.img, matches[0] + offset)[0] == const[constant]
+    assert const["playerHolds/context.job"] == spec["constants"]["playerHolds/context.job"]["value"] == 0
     assert img.img[frame - 5] == 0xe8 and frame + struct.unpack_from("<i", img.img, frame - 4)[0] == frame_writer
     # r15=the ServerConsumedPlayerInput argument; r12 derives each raw bit. The consumer iterates exactly
     # to Count=57. It writes logicalStates before returning to the matched call above.

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (scoped action holds in the game's input producer and consumers)
 #include <windows.h>
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/owners_internal.h"
@@ -15,6 +17,7 @@
 #include "services/kiln_client.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_player_action_holds.h"
+#include "services/kiln_types.h"
 #include "services/kiln_world.h"
 
 namespace kiln::actionholds {
@@ -55,15 +58,12 @@ struct Keys {
 std::array<std::array<Keys, kPlayers>, KILN_WORLD_KINDS> g_keys;
 uint32_t g_rearming = 0;
 
-// Static ABI checks for these layouts are in action_holds_sigdb_test.py for each accepted executable.
-constexpr uintptr_t kConsumedSlot = 0x1f;  // begin_frame's iterator: ServerConsumedPlayerInput
-constexpr uintptr_t kRawSlot = 7;         // begin_frame's iterator: PlayerInput
-constexpr size_t kLogicalStates = 8;      // ServerConsumedPlayerInput.inputConsumer.logicalStates
-constexpr size_t kDigitalInput = 0x3b8;   // PlayerInput.fromClient.digitalInput
-constexpr uint64_t bit(unsigned index) { return uint64_t{1} << index; }
-constexpr uint64_t kMovementInputs = bit(32) | bit(35) | bit(36) | bit(54) | bit(55) | bit(56);
-constexpr uint64_t kGliderInput = bit(37);
-constexpr uint64_t kEdgeInputs = bit(32) | kGliderInput;
+struct FrameLayout {
+    size_t raw_slot = 0, consumed_slot = 0, job = 0;
+    size_t digital_input = 0, logical_states = 0;
+    uint64_t move = 0, glide = 0, edges = 0;
+};
+FrameLayout g_layout;
 
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
 
@@ -76,6 +76,92 @@ template <class F> bool resolve(const char* name, F& fn) {
     uintptr_t a = 0;
     if (g_api->symbol(str(name), &a) != KILN_OK || !a) return false;
     fn = reinterpret_cast<F>(a);
+    return true;
+}
+
+bool layout_constant(const char* name, size_t& offset) {
+    int64_t value = -1;
+    if (g_api->constant(str(name), &value) != KILN_OK || value < 0 || value > 4096) return false;
+    offset = static_cast<size_t>(value);
+    return true;
+}
+
+bool type_info(const KilnTypesApi& types, const KilnType* type, KilnTypeInfo& info) {
+    info.size = sizeof info;
+    return type && types.type_info(type, &info) == KILN_OK;
+}
+
+bool field(const KilnTypesApi& types, const KilnType* type, std::string_view name, KilnTypeField& found,
+           KilnTypeInfo& member) {
+    for (unsigned depth = 0; type && depth < 8; ++depth) {
+        KilnTypeInfo info{};
+        if (!type_info(types, type, info)) return false;
+        for (uint32_t i = 0; info.kind == KILN_TYPE_STRUCT && i < info.field_count; ++i) {
+            KilnTypeField candidate{};
+            if (types.type_field(type, i, &candidate) != KILN_OK || !candidate.name.ptr ||
+                std::string_view(candidate.name.ptr, candidate.name.len) != name) continue;
+            if (!type_info(types, candidate.type, member) || candidate.offset > info.type_size ||
+                member.type_size > info.type_size - candidate.offset) return false;
+            found = candidate;
+            return true;
+        }
+        if (info.kind != KILN_TYPE_STRUCT && info.kind != KILN_TYPE_TYPEDEF) break;
+        type = info.inner;
+    }
+    return false;
+}
+
+bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset) {
+    KilnTypeField outer{}, inner{};
+    KilnTypeInfo group_type{}, bits_type{};
+    if (!field(types, types.type_by_name(str(root)), group, outer, group_type) ||
+        !field(types, outer.type, name, inner, bits_type) || bits_type.type_size != sizeof(uint64_t)) return false;
+    offset = static_cast<size_t>(outer.offset + inner.offset);
+    return true;
+}
+
+uint64_t input_bit(const KilnTypesApi& types, const KilnType* type, uint32_t count, std::string_view lookup) {
+    for (uint32_t i = 0; i < count; ++i) {
+        KilnStr name{};
+        int64_t index = -1;
+        if (types.type_enum(type, i, &name, &index) == KILN_OK && name.ptr &&
+            std::string_view(name.ptr, name.len) == lookup)
+            return index >= 0 && index < 64 ? uint64_t{1} << index : 0;
+    }
+    return 0;
+}
+
+bool bind_frame_layout(FrameLayout& layout) {
+    const auto* types = service<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION,
+                                             offsetof(KilnTypesApi, type_enum) + sizeof(void*));
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field || !types->type_enum ||
+        !layout_constant("playerHolds/frame.raw_slot", layout.raw_slot) ||
+        !layout_constant("playerHolds/frame.consumed_slot", layout.consumed_slot) ||
+        !layout_constant("playerHolds/context.job", layout.job) ||
+        !input_offset(*types, "keen::ecs::PlayerInput", "fromClient", "digitalInput", layout.digital_input) ||
+        !input_offset(*types, "keen::ecs::ServerConsumedPlayerInput", "inputConsumer", "logicalStates", layout.logical_states))
+        return false;
+
+    const auto* input = types->type_by_name(str("keen::ecs::PlayerInputType"));
+    KilnTypeInfo info{};
+    if (!type_info(*types, input, info) || info.kind != KILN_TYPE_ENUM) return false;
+    const auto bit = [&](const char* name) { return input_bit(*types, input, info.field_count, name); };
+    const uint64_t jump = bit("Jump");
+    constexpr const char* movement[] = {"Jump", "DiveAscend", "DiveDescend", "Sprint", "Walk", "Sneak"};
+    for (const char* name : movement) {
+        const uint64_t value = bit(name);
+        if (!value || (layout.move & value)) {
+            layout.move = 0;
+            break;
+        }
+        layout.move |= value;
+    }
+    layout.glide = bit("Glider");
+    if (layout.glide & layout.move) {
+        layout.move = 0;
+        layout.glide = 0;
+    }
+    layout.edges = jump | layout.glide;
     return true;
 }
 
@@ -99,7 +185,7 @@ struct ProgramPlayer {
 };
 bool program_player(uintptr_t ctx, ProgramPlayer& p) {
     if (!ctx) return false;
-    auto* job = *reinterpret_cast<void**>(ctx);
+    auto* job = *reinterpret_cast<void**>(ctx + g_layout.job);
     auto* storage = job ? static_cast<const uint8_t*>(g_job_storage(job)) : nullptr;
     if (!storage) return false;
     p.kind = storage[g_storage_kind];
@@ -140,7 +226,7 @@ uint32_t mask(const ProgramPlayer& p) {
 }
 
 uint64_t suppressed_inputs(uint32_t actions) {
-    return ((actions & Move) ? kMovementInputs : 0) | ((actions & Glide) ? kGliderInput : 0);
+    return ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0);
 }
 
 template <class T> T read(uintptr_t p) {
@@ -153,11 +239,11 @@ void on_frame(KilnRegisters& r) {
     if (!g_active.load(std::memory_order_acquire)) return;
     ProgramPlayer p{};
     if (!program_player(r.rbx, p)) return;
-    const auto raw = read<uintptr_t>(r.rbp + kRawSlot);
-    const auto consumed = read<uintptr_t>(r.rbp + kConsumedSlot);
+    const auto raw = read<uintptr_t>(r.rbp + g_layout.raw_slot);
+    const auto consumed = read<uintptr_t>(r.rbp + g_layout.consumed_slot);
     if (!raw || !consumed) return;
-    const auto held = read<uint64_t>(raw + kDigitalInput);
-    const auto logical = read<uint64_t>(consumed + kLogicalStates);
+    const auto held = read<uint64_t>(raw + g_layout.digital_input);
+    const auto logical = read<uint64_t>(consumed + g_layout.logical_states);
 
     uint64_t filtered;
     {
@@ -166,7 +252,7 @@ void on_frame(KilnRegisters& r) {
         const bool was_latched = !keys.input.empty();
         if (keys.player != p.key) keys = {p.key, {}};
         const auto suppressed = suppressed_inputs(mask(p));
-        const auto passed = keys.input.filter(held, suppressed, kEdgeInputs);
+        const auto passed = keys.input.filter(held, suppressed, g_layout.edges);
         const bool latched = !keys.input.empty();
         if (was_latched != latched) {
             if (latched) ++g_rearming;
@@ -175,7 +261,7 @@ void on_frame(KilnRegisters& r) {
         }
         filtered = logical & ~(suppressed | (held & ~passed));
     }
-    if (filtered != logical) std::memcpy(reinterpret_cast<void*>(consumed + kLogicalStates), &filtered, sizeof filtered);
+    if (filtered != logical) std::memcpy(reinterpret_cast<void*>(consumed + g_layout.logical_states), &filtered, sizeof filtered);
 }
 
 void on_movement(KilnRegisters& r) {
@@ -433,21 +519,22 @@ bool hook(MidHook2& h, const char* name, void (*fn)(KilnRegisters&)) {
 }
 
 void install() {
-    // The static input enum and iterator proofs apply to these exact executable hashes only.
     KilnBuildInfo build{};
     build.size = sizeof build;
-    constexpr const char* kServer = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
-    constexpr const char* kClient = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d";
     if (g_api->build_info(&build) != KILN_OK || !build.verified ||
-        std::strcmp(build.exe_sha256, build.side == KILN_SIDE_SERVER ? kServer : kClient) != 0) {
+        !g_api->feature(str("qualified/players.action_hold_input"))) {
         g_setup_reason = "action hold gates require a qualified verified game build";
         return;
     }
-    if (!g_api->feature(str("players.action_hold_input")) || !g_api->feature(str("world.lifecycle")) ||
+    if (!g_api->feature(str("world.lifecycle")) ||
         !resolve("world/CurrentEntityId", g_current_entity) || !resolve("items/JobStorage", g_job_storage) ||
         g_api->constant(str("storage.kind"), &g_storage_kind) != KILN_OK || g_storage_kind < 0 ||
         g_api->constant(str("world.storage"), &g_world_storage) != KILN_OK || g_world_storage < 0) {
         g_setup_reason = "the game's action input gate or world lifecycle is unavailable";
+        return;
+    }
+    if (!bind_frame_layout(g_layout)) {
+        g_setup_reason = "player input and its logical consumer could not be resolved by name";
         return;
     }
     g_owners = service<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, 1, offsetof(KilnOwnersInternalApi, owner_id));
@@ -465,9 +552,9 @@ void install() {
         g_setup_reason = "the action input gate could not be installed";
         return;
     }
-    if (g_api->feature(str("players.action_hold_movement")) && hook(g_movement, "playerHolds/Movement", &on_movement))
+    if (g_layout.move && g_api->feature(str("players.action_hold_movement")) && hook(g_movement, "playerHolds/Movement", &on_movement))
         g_installed |= Move;
-    if (g_api->feature(str("players.action_hold_glider")) && hook(g_glider, "playerHolds/GliderHint", &on_glider))
+    if (g_layout.glide && g_api->feature(str("players.action_hold_glider")) && hook(g_glider, "playerHolds/GliderHint", &on_glider))
         g_installed |= Glide;
     if (!g_installed) g_setup_reason = "the movement and glider gates are unavailable";
 }

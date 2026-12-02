@@ -1142,20 +1142,40 @@
         "client"
       ],
       "producer": "kiln.players",
-      "class": 3,
+      "class": 4,
       "writes": [
         {
           "what": "filter the player's logical actions before game programs consume them",
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp"
+          "at": "native/services/players/action_holds.cpp:233",
+          "constants": [
+            "playerHolds/frame.raw_slot",
+            "playerHolds/frame.consumed_slot",
+            "playerHolds/context.job"
+          ],
+          "layouts": [
+            "keen::ecs::PlayerInput.fromClient",
+            "keen::ecs::ClientPlayerInputData.digitalInput",
+            "keen::ecs::BaseServerConsumedPlayerInput.inputConsumer",
+            "keen::ecs::ServerInputConsumer.logicalStates"
+          ],
+          "enums": [
+            "keen::ecs::PlayerInputType.Jump",
+            "keen::ecs::PlayerInputType.DiveAscend",
+            "keen::ecs::PlayerInputType.DiveDescend",
+            "keen::ecs::PlayerInputType.Sprint",
+            "keen::ecs::PlayerInputType.Walk",
+            "keen::ecs::PlayerInputType.Sneak",
+            "keen::ecs::PlayerInputType.Glider"
+          ]
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
       ],
-      "confidence": "static"
+      "confidence": "checked"
     },
     "players.action_hold_movement": {
       "kind": "sigdb-feature",
@@ -1171,13 +1191,13 @@
           "via": [
             "playerHolds/Movement"
           ],
-          "at": "native/services/players/action_holds.cpp"
+          "at": "native/services/players/action_holds.cpp:262"
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
       ],
-      "confidence": "static"
+      "confidence": "checked"
     },
     "players.action_hold_glider": {
       "kind": "sigdb-feature",
@@ -1193,13 +1213,14 @@
           "via": [
             "playerHolds/GliderHint"
           ],
-          "at": "native/services/players/action_holds.cpp"
+          "at": "native/services/players/action_holds.cpp:272"
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py:20-49"
       ],
-      "confidence": "static"
+      "confidence": "checked",
+      "note": "This row identifies the hint hook. Suppression of actual glider deployment and stamina cost needs its dedicated runtime fixture."
     },
     "kiln.player_action_holds": {
       "kind": "service",
@@ -1217,7 +1238,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp"
+          "at": "native/services/players/action_holds.cpp:412"
         }
       ],
       "api": [
@@ -1225,9 +1246,9 @@
         "Player.GetActionHoldAvailability"
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_test.cpp"
+        "native/services/players/tests/action_holds_test.cpp:8-59"
       ],
-      "confidence": "static"
+      "confidence": "checked"
     }
   }
 }
