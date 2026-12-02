@@ -11,7 +11,9 @@ namespace {
 constexpr KilnStr kProgram{"actor_jump", 10};
 constexpr uint32_t kContract = 0x334e9f22;  // verified server/client descriptor for the named jump consumer
 constexpr GroundJumpLayout kLayout{};
-constexpr uint32_t kJumpAnimation = 201;  // NetworkLocomotion.hasJumpAnimations (reflection guard)
+// Remaining required components of the verified actor_jump descriptor, beyond the ground-drive checks.
+constexpr KilnStr kPhysics[] = {{"CurrentTransform", 16}, {"Gravity", 7}, {"InertialFrame", 13},
+                                {"Movement", 8}, {"Velocity", 8}};
 
 struct Pending {
     KilnOwner owner;
@@ -26,7 +28,8 @@ KilnHandle wrap = 0;
 uint64_t epoch = 0, step = 0;  // Pre and the engine's job barrier establish their lifetime
 int64_t ecs_time = 0;
 int32_t actor_slot = -1, input_slot = -1;
-uint32_t locomotion_hash = 0;
+uint32_t collider_config_hash = 0;
+uint32_t physics_hashes[std::size(kPhysics)]{};
 bool active = false, incompatible_program = false;
 std::atomic<bool> incompatible_slice{false};
 uint32_t reason = KILN_CAP_REASON_SESSION;
@@ -133,8 +136,12 @@ bool ground_jump_init(const KilnWorldApi* w) {
         !w->template_component || !w->game_program_find || !w->game_program_list || !w->game_program_contract ||
         !w->game_program_wrap || !w->game_program_unwrap || !w->game_wrap_info || !w->game_slice_iterate ||
         !w->game_slice_slot || !w->game_slice_mark) return false;
-    locomotion_hash = w->component_hash(KilnStr{"NetworkLocomotion", 17});
-    if (!locomotion_hash) return false;
+    collider_config_hash = w->component_hash(KilnStr{"MovementColliderConfig", 22});
+    if (!collider_config_hash) return false;
+    for (size_t i = 0; i < std::size(kPhysics); ++i) {
+        physics_hashes[i] = w->component_hash(kPhysics[i]);
+        if (!physics_hashes[i]) return false;
+    }
     world = w;
     return true;
 }
@@ -193,9 +200,10 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
 
 bool ground_jump_supported(KilnEntity entity) {
     if (!active) return false;
-    uint32_t size = 0;
-    const auto* data = static_cast<const uint8_t*>(world->template_component(entity, locomotion_hash, &size));
-    return data && size > kJumpAnimation && data[kJumpAnimation] == 1;
+    if (!world->template_component(entity, collider_config_hash, nullptr)) return false;
+    for (uint32_t hash : physics_hashes)
+        if (!world->component(entity, hash, nullptr)) return false;
+    return true;
 }
 
 void ground_jump_queue(KilnOwner owner, const KilnControlBodyKey& key, KilnHandle lease, uint64_t sequence) {

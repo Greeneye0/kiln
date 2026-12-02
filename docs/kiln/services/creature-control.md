@@ -125,7 +125,7 @@ speed. Zero Look preserves facing input. The most recent accepted command is use
 next drive update writes neutral movement while the same lease transition still owns input. On preemption, use
 a freshly inspected snapshot only after the broker verifies a new transition. Releasing the final temporary
 lease restores AI. Walking bodies need normal ground locomotion components. Ground drive declines flying,
-dead or inactive actors. Jump is a one-shot request for a grounded body with jump animation support. The checked
+dead or inactive actors. Jump is a one-shot request for a grounded body whose components match the game's jump program. The checked
 game jump program checks current lease authority again immediately before its own jump input write.
 `JumpUnavailable` reports a jump request with no qualified path. A rejected command
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;

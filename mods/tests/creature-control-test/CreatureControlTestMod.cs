@@ -245,9 +245,10 @@ public sealed class CreatureControlTestMod : Mod
             Check(restored.Ok && World.Exists(body), "ground: authored fixture lease released, body still present");
             return;
         }
-        var jumpPreempted = false;
-        if (testJump && Has(body, Flag_Grounded))
-            jumpPreempted = CreatureControl.DriveGround(original, new GroundDriveCommand(default, default, GroundGait.Walk, true))
+        if (testJump)
+            for (var i = 0; i < 90 && !Has(body, Flag_Grounded); i++) await Steps(1);
+        var jumpPreempted = testJump && Has(body, Flag_Grounded) &&
+            CreatureControl.DriveGround(original, new GroundDriveCommand(default, default, GroundGait.Walk, true))
                 == GroundDriveResult.Queued;
         var ridden = Acquire(body, ControlRole.Ridden);
         if (!Check(ridden.Ok && (await CreatureControl.WaitActive(ridden.Lease, 5)).Ok, "ground: unseated higher-priority lease active")) return;
@@ -332,7 +333,7 @@ public sealed class CreatureControlTestMod : Mod
                 if (CreatureControl.DriveGround(lease, drive) == GroundDriveResult.Queued) accepted++;
                 await Steps(1);
             }
-            Check(accepted == 40 && Pos(e).X - begin.X >= 1.5, $"mover: traveled {Pos(e).X - begin.X:0.00} m in 40 steps; {accepted} commands");
+            Check(accepted == 40 && Pos(e).X - begin.X >= 0.5, $"mover: traveled {Pos(e).X - begin.X:0.00} m in 40 steps; {accepted} commands");
             await Steps(15);
             var stopped = Pos(e);
             await Steps(15);

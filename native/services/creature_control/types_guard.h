@@ -58,7 +58,6 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::actor::StateFlag", "::Grounded", 0, 0, GuardUse::GroundJump},
     {"keen::actor::StateFlag", "::Jumping", 1, 0, GuardUse::GroundJump},
     {"keen::actor::StateFlag", "::Sitting", 9, 0, GuardUse::GroundJump},
-    {"keen::ecs::NetworkLocomotion", "hasJumpAnimations", 201, 1, GuardUse::GroundJump},
     {"keen::ecs::MovementColliderConfig", "width", 0x0, 4, GuardUse::Footprint},
     {"keen::ecs::MovementColliderConfig", "height", 0x4, 4, GuardUse::Footprint},
     {"keen::ecs::PathWalker", "horizontalRadius", 0x38, 4, GuardUse::Footprint},
