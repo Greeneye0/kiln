@@ -249,6 +249,8 @@ public sealed record AnimationBlock : INpcBlock, IPremade
 
     /// <summary>States of your own: what attacks, rules and sequences play by name.</summary>
     public IDictionary<AnimState, Clip> States { get; init; } = new Dictionary<AnimState, Clip>();
+    /// <summary>Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.</summary>
+    public IReadOnlyList<AnimationGaitBlock>? Gaits { get; init; }
     /// <summary>More animations over the states.</summary>
     public IReadOnlyList<LayerBlock>? Layers { get; init; }
 

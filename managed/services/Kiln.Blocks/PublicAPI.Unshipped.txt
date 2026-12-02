@@ -63,3 +63,28 @@ override Kiln.BodyVisualBounds.ToString() -> string!
 static Kiln.BodyFraming.Orbit(Kiln.EntityId target, Kiln.BodyVisualBounds! bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> Kiln.CameraProfile!
 static Kiln.BodyVisualBounds.operator !=(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool
 static Kiln.BodyVisualBounds.operator ==(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool
+Kiln.AnimationBlock.Gaits.get -> System.Collections.Generic.IReadOnlyList<Kiln.AnimationGaitBlock!>?
+Kiln.AnimationBlock.Gaits.init -> void
+Kiln.AnimationGaitBlock
+Kiln.AnimationGaitBlock.<Clone>$() -> Kiln.AnimationGaitBlock!
+Kiln.AnimationGaitBlock.AnimationGaitBlock(string! State, double EnterAt, double LeaveBelow) -> void
+Kiln.AnimationGaitBlock.Deconstruct(out string! State, out double EnterAt, out double LeaveBelow) -> void
+Kiln.AnimationGaitBlock.EnterAt.get -> double
+Kiln.AnimationGaitBlock.EnterAt.init -> void
+Kiln.AnimationGaitBlock.Equals(Kiln.AnimationGaitBlock? other) -> bool
+Kiln.AnimationGaitBlock.LeaveBelow.get -> double
+Kiln.AnimationGaitBlock.LeaveBelow.init -> void
+Kiln.AnimationGaitBlock.State.get -> string!
+Kiln.AnimationGaitBlock.State.init -> void
+override Kiln.AnimationGaitBlock.Equals(object? obj) -> bool
+override Kiln.AnimationGaitBlock.GetHashCode() -> int
+override Kiln.AnimationGaitBlock.ToString() -> string!
+static Kiln.AnimationGaitBlock.operator !=(Kiln.AnimationGaitBlock? left, Kiln.AnimationGaitBlock? right) -> bool
+static Kiln.AnimationGaitBlock.operator ==(Kiln.AnimationGaitBlock? left, Kiln.AnimationGaitBlock? right) -> bool
+Kiln.CreatureGaitDriver
+Kiln.CreatureGaitDriver.MeasuredSpeed.get -> double?
+Kiln.CreatureGaitDriver.Reason.get -> string?
+Kiln.CreatureGaitDriver.RequestedState.get -> uint?
+Kiln.CreatureGaitDriver.Reset() -> void
+Kiln.CreatureGaitDriver.Stop() -> void
+Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId lease, int priority = 0) -> Kiln.CreatureGaitDriver?

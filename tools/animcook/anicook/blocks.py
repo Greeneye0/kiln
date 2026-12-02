@@ -146,6 +146,29 @@ def _in_mod(mod_dir, f):
     return p.is_relative_to(root) and p.is_file()
 
 
+def _speed_gaits(bands, states, where):
+    if bands is None:
+        return set()
+    if not isinstance(bands, list):
+        raise BlocksError(f"{where}.gaits: an array of speed thresholds")
+    names, enter, leave = {"Idle"}, 0, 0
+    for i, row in enumerate(bands):
+        field = f"{where}.gaits[{i}]"
+        if not isinstance(row, dict) or set(row) != {"state", "enterAt", "leaveBelow"}:
+            raise BlocksError(f"{field}: a state and its enterAt and leaveBelow thresholds")
+        name = row["state"]
+        if not isinstance(name, str) or name in names or name not in states:
+            raise BlocksError(f"{field}.state: a distinct moving state on this graph (Idle is implicit)")
+        up, down = row["enterAt"], row["leaveBelow"]
+        if type(up) not in (float, int) or not enter < up < float("inf"):
+            raise BlocksError(f"{field}.enterAt: positive and increasing in metres per second")
+        if type(down) not in (float, int) or not leave < down < up:
+            raise BlocksError(f"{field}.leaveBelow: positive and increasing, below this gait's enterAt")
+        names.add(name)
+        enter, leave = up, down
+    return names if bands else set()
+
+
 def plan(mod_dir):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
@@ -164,7 +187,7 @@ def plan(mod_dir):
         return sk
 
     bodies = []
-    point_slots = {}
+    point_slots, gait_states = {}, {}
     for fname, name, kind, b in blocks:
         if kind != "body":
             continue
@@ -187,9 +210,13 @@ def plan(mod_dir):
         bodies.append((name, sk, {_slot(s): j for s, j in (b.get("slots") or {}).items()}, wanted_slots))
 
     for fname, name, kind, b in blocks:
-        if kind != "animation" or not isinstance(b.get("clips"), str):
+        if kind != "animation":
             continue
         where = f"blocks/{fname}: animation {name}"
+        if not isinstance(b.get("clips"), str):
+            if b.get("gaits") not in (None, []):
+                raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
+            continue
         if not _in_mod(mod_dir, b["clips"]):
             continue
         file = b["clips"]
@@ -272,6 +299,7 @@ def plan(mod_dir):
             states["Stun"] = dict(st, engine="Stun")
         if "Dead" not in states:
             states["Dead"] = dict(idle, engine="Dead", loop=False)
+        wanted_gaits = _speed_gaits(b.get("gaits"), states, where)
         layers = []
         if b.get("hit") is not None:
             st, c = source("hit", b["hit"], False)
@@ -296,6 +324,8 @@ def plan(mod_dir):
         if layers:
             base["layers"] = layers
         graphs.append(base)
+        if wanted_gaits:
+            gait_states[name] = (sk, wanted_gaits)
         for bname, bsk, slots, wanted_slots in bodies:
             if bsk == sk and slots:
                 g = json.loads(json.dumps(base))
@@ -305,11 +335,14 @@ def plan(mod_dir):
                 graphs.append(g)
                 if wanted_slots:
                     point_slots[g["name"]] = (sk, wanted_slots)
-    if point_slots:
+                if wanted_gaits:
+                    gait_states[g["name"]] = (sk, wanted_gaits)
+    if point_slots or gait_states:
         counts = Counter(graph["name"] for graph in graphs)
-        for name in point_slots:
+        for name in dict.fromkeys((*point_slots, *gait_states)):
             if counts[name] != 1:
-                raise BlocksError(f"graph {name}: multiple generated graphs share this name; attachmentPoints require a unique graph")
+                field = "attachmentPoints" if name in point_slots else "gaits"
+                raise BlocksError(f"graph {name}: multiple generated graphs share this name; {field} require a unique graph")
     for where, sk in wanted:
         if sk not in skeletons:
             raise BlocksError(f"{where}: retarget: no body or animation of the mod makes skeleton {sk!r} (has {', '.join(skeletons) or 'none'})")
@@ -319,7 +352,8 @@ def plan(mod_dir):
         for k in entries:
             if seen.setdefault(k, file) != file:
                 raise BlocksError(f"clip {k}: animation {entries[k]['animation']!r} comes from {seen[k]} and {file}, on skeleton {sk}: rename one of them")
-    return {"skeletons": skeletons, "clips": clips, "graphs": graphs, "models": models, "retargets": retargets, "physics": physics, "pointSlots": point_slots}
+    return {"skeletons": skeletons, "clips": clips, "graphs": graphs, "models": models, "retargets": retargets,
+            "physics": physics, "pointSlots": point_slots, "gaitStates": gait_states}
 
 
 def _plan(mod_dir):
@@ -368,19 +402,27 @@ def add_to(doc, recipe_path):
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
     p = _plan(mod)
-    point_graphs = set()
+    overrides = set()
     for st in doc.get("steps", []):
-        if st.get("op") != "graph" or st.get("name") not in p["pointSlots"]:
+        if st.get("op") != "graph":
             continue
-        if st["name"] in point_graphs:
-            raise BlocksError(f"graph {st['name']}: multiple recipe steps share this name; attachmentPoints require a unique graph")
-        point_graphs.add(st["name"])
-        skeleton, slots = p["pointSlots"][st["name"]]
+        name = st.get("name")
+        points = p["pointSlots"].get(name)
+        gaits = p["gaitStates"].get(name)
+        if not points and not gaits:
+            continue
+        field = "attachmentPoints" if points else "gaits"
+        if name in overrides:
+            raise BlocksError(f"graph {name}: multiple recipe steps share this name; {field} require a unique graph")
+        overrides.add(name)
+        skeleton = (points or gaits)[0]
         if st.get("skeleton") != skeleton:
-            raise BlocksError(f"graph {st['name']}: the body's attachmentPoints require skeleton {skeleton!r}")
-        for slot, joint in slots.items():
+            raise BlocksError(f"graph {name}: {field} require skeleton {skeleton!r}")
+        for slot, joint in (points[1].items() if points else ()):
             if (st.get("slots") or {}).get(slot) != joint:
-                raise BlocksError(f"graph {st['name']}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
+                raise BlocksError(f"graph {name}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
+        if gaits and (missing := gaits[1] - (st.get("states") or {}).keys()):
+            raise BlocksError(f"graph {name}: gaits require states {', '.join(sorted(missing))}")
     for st in steps_from_blocks(mod, Path(recipe_path).resolve().parent, p):
         key = ("clips", (st["skeleton"], st["gltf"])) if st["op"] == "clips" else (st["op"], st["name"])
         if key not in have:

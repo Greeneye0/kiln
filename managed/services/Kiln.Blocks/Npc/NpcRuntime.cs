@@ -264,6 +264,16 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
 
+    /// <summary>Starts selecting authored gaits from this body's measured speed on each authoritative server step.
+    /// Returns null when the animation declares no speed gaits. Call after the caller's ground control lease is Active.</summary>
+    [TickThreadOnly]
+    public CreatureGaitDriver? StartGaits(ControlLeaseId lease, int priority = 0)
+    {
+        if (lease.Value == 0) throw new ArgumentException("A control lease is required.", nameof(lease));
+        Game.AssertTickThread();
+        return Info.Gaits is { } gaits ? CreatureGaitDriver.Start(gaits, Info.TemplateGuid, lease, priority) : null;
+    }
+
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
     {
@@ -308,6 +318,7 @@ internal sealed class NpcCreature
     /// <summary>The mod instance that defined it: its brain's callbacks and its sight run as that mod.</summary>
     public ModContext? Context;
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
+    public GaitProfile? Gaits;
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
     public Dictionary<string, (Guid Program, NpcEffectOn On)> Effects = new(StringComparer.Ordinal);
 }

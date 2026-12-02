@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>Selects authored ground animation gaits using motion measured while a mod holds the body.</summary>
+[ServerOnly]
+public sealed class CreatureGaitDriver
+{
+    private readonly Guid _template;
+    private readonly ControlBodyKey _body;
+    private readonly ControlLeaseId _control;
+    private readonly int _priority;
+    private readonly ModContext _owner;
+    private readonly GroundSpeedSample _motion = new();
+    private readonly SpeedGaitSelection _selection;
+    private AnimationLease? _animation;
+
+    private CreatureGaitDriver(GaitProfile gaits, Guid template, ControlLeaseSnapshot control, int priority, ModContext owner)
+    {
+        _template = template;
+        _body = control.Body;
+        _control = control.Lease;
+        _priority = priority;
+        _owner = owner;
+        _selection = new SpeedGaitSelection(gaits);
+        _owner.Tick.Pre += Update;
+    }
+
+    internal static CreatureGaitDriver Start(GaitProfile gaits, Guid template, ControlLeaseId lease, int priority)
+    {
+        if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 } ||
+            ModContext.CurrentMod is not { } owner || !Capabilities.Is(CreatureControl.Caps.Ground) ||
+            CreatureControl.Inspect(lease) is not { } control || !CreatureControl.CanDriveGroundAsCaller(control))
+            throw new InvalidOperationException("Starting gaits requires the calling mod's active ground control lease.");
+        if (template == Guid.Empty || !Spawn.Available || Spawn.Inspect(control.Body.Entity)?.Template != template)
+            throw new InvalidOperationException("The control lease must be on a body of this creature's authored template.");
+        return new CreatureGaitDriver(gaits, template, control, priority, owner);
+    }
+
+    /// <summary>The latest measured horizontal speed in metres per second, when a sample was available.</summary>
+    public double? MeasuredSpeed { get; private set; }
+    /// <summary>The graph input id requested for movement. A higher priority animation layer may take precedence.</summary>
+    public uint? RequestedState { get; private set; }
+    /// <summary>Why the driver is waiting or a request was refused. Null after submitting a gait.</summary>
+    public string? Reason { get; private set; }
+
+    private void Update(in TickInfo tick)
+    {
+        if (!Capabilities.Is(CreatureControl.Caps.Ground) || CreatureControl.Inspect(_control) is not { } control ||
+            control.IsTerminal || control.Body != _body)
+        {
+            _owner.Tick.Pre -= Update;
+            Invalidate("Ground control ended.");
+            return;
+        }
+        if (!CreatureControl.CanDriveGroundAsCaller(control))
+        {
+            Invalidate("Ground control is preempted or unavailable.");
+            return;
+        }
+        var entity = control.Body.Entity;
+        if (!Spawn.Available || Spawn.Inspect(entity) is not { Template: { } actual } info || actual != _template)
+        {
+            Invalidate("The lease body does not have this creature's template and transform.");
+            return;
+        }
+
+        MeasuredSpeed = _motion.Measure(control.Body, control.TransitionSequence, tick.Step, tick.ClockDelta, info.Position);
+        if (MeasuredSpeed is not { } speed)
+        {
+            ReleaseAnimation();
+            _selection.Reset();
+            Reason = "Waiting for adjacent simulation samples on this body.";
+            return;
+        }
+
+        var state = _selection.Observe(speed);
+        if (_animation?.Status is AnimationPlaybackStatus.Unavailable or AnimationPlaybackStatus.Released)
+            ReleaseAnimation();
+        if (_animation is { } lease)
+        {
+            if (RequestedState != state && !ActorAnimations.SetLocomotionStates(lease, state, state))
+            {
+                Invalidate("The gait animation lease ended.");
+                return;
+            }
+        }
+        else
+        {
+            // Both paths use the measured gait. The engine may still call its stock idle branch while the body coasts.
+            var result = ActorAnimations.OverrideLocomotionStates(entity, state, state, _priority);
+            if (!result.Ok)
+            {
+                Reason = result.Reason;
+                return;
+            }
+            _animation = result.Lease;
+        }
+        RequestedState = state;
+        Reason = null;
+    }
+
+    /// <summary>Releases the animation request and forgets the speed history. Call before a teleport.</summary>
+    [TickThreadOnly]
+    public void Reset()
+    {
+        RequireOwner();
+        Invalidate(null);
+    }
+
+    /// <summary>Stops measuring and releases the gait request. The ground control lease belongs to its caller.</summary>
+    [TickThreadOnly]
+    public void Stop()
+    {
+        RequireOwner();
+        _owner.Tick.Pre -= Update;
+        Invalidate(null);
+    }
+
+    private void Invalidate(string? reason)
+    {
+        ReleaseAnimation();
+        _motion.Reset();
+        _selection.Reset();
+        MeasuredSpeed = null;
+        Reason = reason;
+    }
+
+    private void ReleaseAnimation()
+    {
+        if (_animation is { } lease) ActorAnimations.Release(lease);
+        _animation = null;
+        RequestedState = null;
+    }
+
+    private void RequireOwner()
+    {
+        Game.AssertTickThread();
+        if (ModContext.CurrentMod != _owner)
+            throw new InvalidOperationException("Only the owner of a gait driver can update or reset it.");
+    }
+}

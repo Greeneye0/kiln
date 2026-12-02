@@ -89,6 +89,30 @@ Joints of the same name pair by themselves. The rigs may differ in bone lengths 
 (a T-pose for a T-pose); when the pack's rest pose doesn't, `reference` names a frame of it that does. Body joints with no pair keep their rest pose. The hips'
 travel is scaled by the rigs' hip heights (`scale` sets it). What each field does: [animations.md](animations.md#retargeting).
 
+### Measured creature gaits
+
+An authored animation can declare `gaits` on its cooked graph. Put the bands in order from slowest to fastest. `enterAt`
+and `leaveBelow` are horizontal metres per second. Both increase across bands, and `leaveBelow` is positive and below its
+band's `enterAt`. Each state name is case-sensitive. The graph's `Idle` plays below the slowest band.
+
+```json
+"gaits": [
+  { "state": "Walk", "enterAt": 1, "leaveBelow": 0.75 },
+  { "state": "trot", "enterAt": 2.5, "leaveBelow": 2 },
+  { "state": "Run", "enterAt": 4, "leaveBelow": 3.5 },
+  { "state": "Sprint", "enterAt": 6, "leaveBelow": 5.5 }
+]
+```
+
+After the caller's ground control lease is Active, `CreatureHandle.StartGaits` reads the controlled body's speed on
+consecutive server steps. It divides horizontal movement by the simulated time between those steps. A gait starts at its
+entry speed and holds until speed falls below its exit threshold. The selected state goes to `ActorAnimations`, whose
+priority rules still apply. The ground drive continues to choose how fast the body moves.
+
+The driver frees its animation layer when the control lease loses authority and stops tracking when the lease ends. Call
+`Reset` before repositioning the creature or `Stop` to end the driver explicitly. A new gait after a reset or a control
+handoff needs two consecutive samples from the same body and transition.
+
 ### Body
 `Model`, `Skeleton`, `Scale`, `Slots` (the game's attachment slots on your joints: where gear hangs and where hits come from), `Size` (radius and height,
 for paths) and `Colliders` (a capsule or sphere for hits and one for what it bumps into; one shape is both). Its bounds for culling are the model's.

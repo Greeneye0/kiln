@@ -120,6 +120,23 @@ public static unsafe partial class CreatureControl
         return t->CanDrive(known.Owner, lease.Value, known.Key, now.TransitionSequence, &drive) == CreatureControlNative.Ok && drive == 1;
     }
 
+    // Presentation following a ground controller uses the same caller and transition as ground input.
+    internal static bool CanDriveGroundAsCaller(ControlLeaseSnapshot authority)
+    {
+        var t = CreatureControlNative.T;
+        if (t == null || ModContext.CurrentMod is not { Owner: not 0 } owner || !authority.CanDrive ||
+            authority.EffectiveRole is ControlRole.None or ControlRole.PetCombat or ControlRole.EngineGuard)
+            return false;
+        var key = new CreatureControlNative.BodyKey
+        {
+            WorldEpoch = authority.Body.WorldEpoch,
+            BodyGeneration = authority.Body.BodyGeneration,
+            Entity = authority.Body.Entity.Value,
+        };
+        uint drive = 0;
+        return t->CanDrive(owner.Owner, authority.Lease.Value, key, authority.TransitionSequence, &drive) == CreatureControlNative.Ok && drive == 1;
+    }
+
     // Releases a lease this face tracks under its own owner, without a task to wait on (tick thread).
     internal static void ReleaseNow(ControlLeaseId lease)
     {

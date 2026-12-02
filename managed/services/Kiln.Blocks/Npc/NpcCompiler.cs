@@ -165,10 +165,13 @@ internal static class NpcCompiler
 
     private static void CheckAnimation(BlockContext ctx, AnimationBlock a, string path)
     {
+        var gaits = Join(path, "gaits");
+        SpeedGaits.Validate(ctx, a.Gaits, gaits);
         if (a.Template != null && a.Clips != null) throw new BlockError(ctx.Block, Join(path, "clips"), $"an animation is the game's graph of {a.Template} or clips of yours, not both");
         if (a.Template == null && a.Clips == null) throw new BlockError(ctx.Block, Join(path, "clips"), "an animation is a glTF of the mod with its clips, or a game creature's: say clips, or start from a premade (like)");
         if (a.Template != null)
         {
+            if (a.Gaits is { Count: > 0 }) throw new BlockError(ctx.Block, gaits, "speed gaits need an authored graph");
             if (EngineClips(a).Any() || a.States.Count > 0 || a.Hit != null || a.Layers is { Count: > 0 })
                 throw new BlockError(ctx.Block, Join(path, "states"), $"the game's graph of {a.Template} is as it is: states of your own need clips of your own");
             if (a.Stagger != null) ctx.Tolerate(Join(path, "stagger"), $"the game's graph of {a.Template} is as it is: its own stagger plays, and this one is ignored");
@@ -478,6 +481,8 @@ internal static class NpcCompiler
                 throw new BlockError(ctx.Block, "behaviour", $"behaviour {p.Behaviour.Name ?? ((IPremade)bh).Key} keeps the attacks of {bh.Template}, whose sequences play that creature's states; animation {p.Anim.Name} has none of them. Give it attacks of its own (Behaviours.None with attacks)");
         }
         var states = graph.States;
+        var stateInputs = states.ToDictionary(x => x.Key, x => x.Value.Hash, StringComparer.Ordinal);
+        var gaits = SpeedGaits.Resolve(ctx, anim.Gaits, stateInputs);
         string StateList() => string.Join(", ", states.Keys.Order());
         var attacks = (bh.Attacks ?? []).Select((a, i) => (Block: ctx.Part(a, $"behaviour.attacks[{i}]"), Index: i)).ToList();
         foreach (var (a, i) in attacks)
@@ -525,7 +530,7 @@ internal static class NpcCompiler
             Mod = mod, Name = name, Variant = $"{mod}:{name}", Template = template, TemplateGuid = templateGuid, Owner = owner,
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
-            States = states.ToDictionary(x => x.Key, x => x.Value.Hash, StringComparer.Ordinal),
+            States = stateInputs, Gaits = gaits,
         };
 
         // the behaviour: an arsenal of its own when it adds anything

@@ -1845,6 +1845,7 @@
         "template": { "type": "string", "description": "A game creature whose graph this is." },
         "states": { "type": "object", "description": "States of your own, by name.", "additionalProperties": { "$ref": "#/$defs/animClip" }, "propertyNames": {"not": {"anyOf": [{"pattern": "^(?:[iI][dD][lL][eE]|[wW][aA][lL][kK]|[rR][uU][nN]|[sS][pP][rR][iI][nN][tT]|[iI][dD][lL][eE][cC][oO][mM][bB][aA][tT]|[fF][aA][lL][lL]|[iI][dD][lL][eE][sS][nN][eE][aA][kK]|[sS][nN][eE][aA][kK]|[dD][eE][aA][dD]|[sS][tT][uU][nN])$"}, {"pattern": "^(?:0[xX]|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$)"}, {"const": "Stagger"}]}} },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/animLayer" } },
+        "gaits": { "type": "array", "items": { "$ref": "#/$defs/animationGait" }, "description": "On an authored graph, speed-driven states ordered from the slowest gait to the fastest." },
         "idle": { "$ref": "#/$defs/animClip" },
         "walk": { "$ref": "#/$defs/animClip" },
         "run": { "$ref": "#/$defs/animClip" },
@@ -1857,7 +1858,15 @@
         "stun": { "$ref": "#/$defs/animClip" },
         "hit": { "$ref": "#/$defs/animClip" },
         "stagger": { "$ref": "#/$defs/animClip", "description": "What a hit reaction, a stun or a parry plays over the whole body. Default: the hit clip once, else Idle." }
-      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}, "gaits": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
+    "animationGait": {
+      "type": "object", "required": ["state", "enterAt", "leaveBelow"], "additionalProperties": false,
+      "properties": {
+        "state": { "type": "string", "minLength": 1, "description": "Case-sensitive state name on the cooked graph." },
+        "enterAt": { "type": "number", "exclusiveMinimum": 0, "description": "Enter at this speed or above, in metres per second." },
+        "leaveBelow": { "type": "number", "exclusiveMinimum": 0, "description": "Leave below this speed, in metres per second. Each threshold increases with gait speed." }
+      }
+    },
     "collider": {
       "type": "object",
       "additionalProperties": false,

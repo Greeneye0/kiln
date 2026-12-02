@@ -266,6 +266,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
 | `idle` | [animClip](#animclip) |  |  |
 | `idleCombat` | [animClip](#animclip) |  |  |
@@ -282,6 +283,14 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
+
+## animationGait
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `enterAt` | number | yes | Enter at this speed or above, in metres per second. |
+| `leaveBelow` | number | yes | Leave below this speed, in metres per second. Each threshold increases with gait speed. |
+| `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 |
 
 ## applies
 
