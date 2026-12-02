@@ -314,7 +314,7 @@ internal static class NpcCompiler
 
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
-        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null);
+        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -335,8 +335,11 @@ internal static class NpcCompiler
             states[k] = (id, Guid.TryParse(v["guid"]?.GetValue<string>(), out var g) ? g : null, v["engine"]?.GetValue<string>());
         }
         var slots = (j["slots"]?.AsObject() ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<int>());
-        var slotJoints = (j["slotJoints"] as JsonObject)?.ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
-        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()), states, slots, false, slotJoints);
+        var slotJoints = (j["slotJoints"] as JsonObject)?.Where(x => x.Value is JsonValue v && v.TryGetValue<string>(out _))
+            .ToDictionary(x => x.Key, x => x.Value!.GetValue<string>());
+        var jointCount = j["jointCount"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
+        return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()),
+            states, slots, false, slotJoints, jointCount);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>

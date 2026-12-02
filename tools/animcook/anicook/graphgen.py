@@ -309,7 +309,7 @@ class Compiler:
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
-                "slots": {SLOTS[i]: j for i, j in slots.items()},
+                "slots": {SLOTS[i]: j for i, j in slots.items()}, "jointCount": len(self.skeleton.names),
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
         return value, info
 

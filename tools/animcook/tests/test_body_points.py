@@ -45,6 +45,7 @@ class BodyPoints(unittest.TestCase):
         second = json.loads((cooked / "second.second.graph.json").read_text())
         self.assertNotEqual(first["skeleton"], second["skeleton"])
         self.assertEqual(first["slotJoints"], {"Generic00": "head"})
+        self.assertGreater(first["jointCount"], first["slots"]["Generic00"])
         self.assertEqual(second["slotJoints"], {"Generic01": "crest"})
 
     def test_bad_point_data_is_rejected_before_the_cook_writes(self):
@@ -61,6 +62,16 @@ class BodyPoints(unittest.TestCase):
                 with self.assertRaisesRegex((B.BlocksError, R.RecipeError), diagnostic):
                     R.Run(self.recipe, TYPES).run(update_manifest=True)
                 self.assertFalse((self.root / "assets/cooked").exists())
+
+    def test_point_graph_cannot_be_shadowed_by_an_animation_with_the_same_name(self):
+        self.blocks(self.body)
+        path = self.root / "blocks/bodies.json"
+        doc = json.loads(path.read_text())
+        doc["animations"]["first.first"] = doc["animations"]["first"]
+        path.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(B.BlocksError, r"first\.first.*attachmentPoints"):
+            B.plan(self.root)
+        self.assertFalse((self.root / "assets/cooked").exists())
 
     def test_seat_warnings_use_rest_pose_and_authored_movement_collider(self):
         body = copy.deepcopy(self.body)

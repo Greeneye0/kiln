@@ -28,6 +28,7 @@ import json
 import os
 import re
 import warnings
+from collections import Counter
 from pathlib import Path
 
 from . import bodypoints
@@ -303,6 +304,11 @@ def plan(mod_dir):
                 graphs.append(g)
                 if wanted_slots:
                     point_slots[g["name"]] = (sk, wanted_slots)
+    if point_slots:
+        counts = Counter(graph["name"] for graph in graphs)
+        for name in point_slots:
+            if counts[name] != 1:
+                raise BlocksError(f"graph {name}: multiple generated graphs share this name; attachmentPoints require a unique graph")
     for where, sk in wanted:
         if sk not in skeletons:
             raise BlocksError(f"{where}: retarget: no body or animation of the mod makes skeleton {sk!r} (has {', '.join(skeletons) or 'none'})")
@@ -361,9 +367,13 @@ def add_to(doc, recipe_path):
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
     p = _plan(mod)
+    point_graphs = set()
     for st in doc.get("steps", []):
         if st.get("op") != "graph" or st.get("name") not in p["pointSlots"]:
             continue
+        if st["name"] in point_graphs:
+            raise BlocksError(f"graph {st['name']}: multiple recipe steps share this name; attachmentPoints require a unique graph")
+        point_graphs.add(st["name"])
         skeleton, slots = p["pointSlots"][st["name"]]
         if st.get("skeleton") != skeleton:
             raise BlocksError(f"graph {st['name']}: the body's attachmentPoints require skeleton {skeleton!r}")

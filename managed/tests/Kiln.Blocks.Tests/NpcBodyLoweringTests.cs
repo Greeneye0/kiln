@@ -54,6 +54,7 @@ public sealed class NpcBodyLoweringTests
             [{"name":"badge","slot":"handR","offset":[0.25,0.5,-1]}]
             """);
         fixture.Vector["graph"]!["slotJoints"] = JsonNode.Parse("""{"HandR":"hand"}""");
+        fixture.Vector["graph"]!["jointCount"] = 25;
         fixture.Write();
 
         var handle = Assert.IsType<NpcHandle>(fixture.Define());
@@ -66,6 +67,12 @@ public sealed class NpcBodyLoweringTests
         Assert.Equal(new Vector3(.5f, 1, -2), point.OffsetMetres(2));
         Assert.Throws<ArgumentOutOfRangeException>(() => point.OffsetMetres(0));
 
+        var jointIndex = point.JointIndex;
+        fixture.Vector["graph"]!["slots"]!["HandR"] = 25;
+        fixture.Write();
+        Assert.Equal("body.attachmentPoints[0].slot", Assert.Throws<BlockError>(() => fixture.Define()).Field);
+
+        fixture.Vector["graph"]!["slots"]!["HandR"] = jointIndex;
         fixture.Vector["graph"]!["slotJoints"]!["HandR"] = "head";
         fixture.Write();
         Assert.Equal("body.attachmentPoints[0].slot", Assert.Throws<BlockError>(() => fixture.Define()).Field);

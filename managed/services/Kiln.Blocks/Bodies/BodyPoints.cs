@@ -100,8 +100,8 @@ internal static class BodyPoints
             var point = points[i];
             var slot = point.Slot.ToString();
             var joint = body.Slots![point.Slot];
-            if (graph.Guid == Guid.Empty || graph.Skeleton == Guid.Empty ||
-                !graph.Slots.TryGetValue(slot, out var index) || index is < 0 or >= ushort.MaxValue ||
+            if (graph.Game || graph.Guid == Guid.Empty || graph.Skeleton == Guid.Empty || graph.JointCount is < 1 or > 255 ||
+                !graph.Slots.TryGetValue(slot, out var index) || index < 0 || index >= graph.JointCount ||
                 graph.SlotJoints == null || !graph.SlotJoints.TryGetValue(slot, out var cookedJoint) || cookedJoint != joint)
                 throw new BlockError(ctx.Block, $"body.attachmentPoints[{i}].slot",
                     $"graph {graph.Name} does not verify slot {slot} on joint '{joint}': cook again");
