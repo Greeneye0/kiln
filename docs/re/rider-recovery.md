@@ -30,3 +30,17 @@ provider still needs a separate standing or terminal confirmation before it rele
 The same private service resolves the engine-supported alternate's exact spawn pad coordinates from a live
 `PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
 still require a separate realm, grounding and whole-volume check.
+
+## Stock emergency return
+
+On verified dedicated server build 27054986, `player_control_not_predicted` at RVA `0xd1730` calls the stock
+emergency routine at `0xbcbc0` with the current player row. The routine picks the player's spawn entity
+using `ServerPlayers` and the live `SelectedTargets` override, then starts action sequence `0x7bb17afe`.
+The movement classifier and outside-zone countdown are separate callers of that routine.
+
+A disposable server test invoked the routine on an in-bounds lab bot through a Before stage of the stock
+player-control program. It moved the bot to the default spawn after about one second. With a stock table
+intersecting the spawn body volume, the same native routine moved its feet to the obstructed destination. The
+ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
+application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
+available for an independently qualified destination.
