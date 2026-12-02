@@ -36,7 +36,7 @@ public sealed class CreatureGaitDriver
         return new CreatureGaitDriver(gaits, template, control, priority, owner);
     }
 
-    /// <summary>The latest measured horizontal speed in metres per second, when a sample was available.</summary>
+    /// <summary>The measured horizontal speed in metres per second over up to the last 200 ms of game time.</summary>
     public double? MeasuredSpeed { get; private set; }
     /// <summary>The graph input id requested for movement. A higher priority animation layer may take precedence.</summary>
     public uint? RequestedState { get; private set; }

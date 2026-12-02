@@ -60,6 +60,21 @@ public sealed class SpeedGaitTests
         Assert.Null(track.Measure(body with { BodyGeneration = 10 }, 2, 105, 3, new WorldPosition(90, 1, 300)));
         Assert.Null(track.Measure(body with { BodyGeneration = 10 }, 2, 106, 0, new WorldPosition(91, 1, 300)));
     }
+
+    [Fact]
+    public void Speed_weights_motion_by_elapsed_game_time_across_batched_steps()
+    {
+        var sample = new GroundSpeedSample();
+        var body = new ControlBodyKey(4, 9, new EntityId(27));
+        Assert.Null(sample.Measure(body, 1, 1, 1, new WorldPosition(0, 0, 0)));
+        Assert.Equal(6, sample.Measure(body, 1, 2, 1, new WorldPosition(.1, 0, 0))!.Value, 10);
+        Assert.Equal(3, sample.Measure(body, 1, 3, 3, new WorldPosition(.2, 0, 0))!.Value, 10);
+
+        // An old interval is included only as far as it overlaps the last 12 game ticks.
+        Assert.Equal(4.0 / 3, sample.Measure(body, 1, 4, 10, new WorldPosition(.4, 0, 0))!.Value, 10);
+        Assert.Null(sample.Measure(body, 2, 5, 1, new WorldPosition(100, 0, 0)));
+        Assert.Equal(6, sample.Measure(body, 2, 6, 1, new WorldPosition(100.1, 0, 0))!.Value, 10);
+    }
 }
 
 internal static class SpeedGaitTestEnumerable

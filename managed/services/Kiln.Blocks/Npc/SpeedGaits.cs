@@ -66,7 +66,11 @@ internal sealed class SpeedGaitSelection(GaitProfile profile)
 
 internal sealed class GroundSpeedSample
 {
+    private const int WindowTicks = 12; // 200 ms in the game's 60 Hz clock.
     private (ControlBodyKey Body, ulong Transition, ulong Step, WorldPosition Position)? _last;
+    private readonly Queue<(double Distance, uint ClockDelta)> _intervals = new();
+    private long _clockTicks;
+    private double _travel;
 
     internal double? Measure(ControlBodyKey body, ulong transition, ulong step, uint clockDelta, WorldPosition position)
     {
@@ -79,10 +83,45 @@ internal sealed class GroundSpeedSample
         if (previous is { } same && same.Body == body && same.Transition == transition && step <= same.Step) return null;
         _last = (body, transition, step, position);
         if (previous is not { } prior || prior.Body != body || prior.Transition != transition || step - prior.Step != 1 || clockDelta == 0)
+        {
+            ClearWindow();
             return null;
-        var speed = double.Hypot(position.X - prior.Position.X, position.Z - prior.Position.Z) * (60.0 / clockDelta);
+        }
+        var distance = double.Hypot(position.X - prior.Position.X, position.Z - prior.Position.Z);
+        if (!double.IsFinite(_travel + distance))
+        {
+            ClearWindow();
+            return null;
+        }
+
+        _intervals.Enqueue((distance, clockDelta));
+        _clockTicks += clockDelta;
+        _travel += distance;
+        while (_intervals.TryPeek(out var interval) && _clockTicks - interval.ClockDelta >= WindowTicks)
+        {
+            _intervals.Dequeue();
+            _clockTicks -= interval.ClockDelta;
+            _travel -= interval.Distance;
+        }
+
+        // When the oldest interval straddles the time window, include only its in-window share.
+        var excess = Math.Max(0, _clockTicks - WindowTicks);
+        var oldest = _intervals.Peek();
+        var covered = _travel - oldest.Distance * ((double)excess / oldest.ClockDelta);
+        var speed = Math.Max(covered, 0) * (60.0 / (_clockTicks - excess));
         return double.IsFinite(speed) ? speed : null;
     }
 
-    internal void Reset() => _last = null;
+    internal void Reset()
+    {
+        _last = null;
+        ClearWindow();
+    }
+
+    private void ClearWindow()
+    {
+        _intervals.Clear();
+        _clockTicks = 0;
+        _travel = 0;
+    }
 }

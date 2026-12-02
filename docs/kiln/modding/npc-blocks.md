@@ -105,8 +105,8 @@ band's `enterAt`. Each state name is case-sensitive. The graph's `Idle` plays be
 ```
 
 After the caller's ground control lease is Active, `CreatureHandle.StartGaits` reads the controlled body's speed on
-consecutive server steps. It divides horizontal movement by the simulated time between those steps. A gait starts at its
-entry speed and holds until speed falls below its exit threshold. The selected state goes to `ActorAnimations`, whose
+consecutive server steps. It divides horizontal movement by up to 200 ms of simulated time to smooth step batching.
+A gait starts at its entry speed and holds until speed falls below its exit threshold. The selected state goes to `ActorAnimations`, whose
 priority rules still apply. The ground drive continues to choose how fast the body moves.
 
 The driver frees its animation layer when the control lease loses authority and stops tracking when the lease ends. Call
