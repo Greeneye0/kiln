@@ -18,6 +18,7 @@ struct Feed {
     KilnHandle lease;
     uint64_t sequence;
     GroundCommand command;
+    bool jump;
 };
 
 const KilnWorldApi* world = nullptr;
@@ -69,7 +70,9 @@ bool drive(KilnProgramCtx* ctx, uint64_t* iter, const Feed& f) {
     auto* data = static_cast<uint8_t*>(world->write_other(ctx, iter[input_slot], f.body.entity, &size));
     if (!data || size < layout.input.size) return false;
     GroundWrite write{data, size, f};
-    return g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence, &apply, &write);
+    const bool written = g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence, &apply, &write);
+    if (written && f.jump) ground_jump_queue(f.owner, f.body, f.lease, f.sequence);
+    return written;
 }
 
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
@@ -83,6 +86,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     for (auto& [entity, prev] : applied) {
         if (next.contains(entity)) continue;
         prev.command = GroundCommand{};
+        prev.jump = false;
         drive(ctx, iter, prev);
     }
     std::erase_if(next, [&](const auto& pair) { return !drive(ctx, iter, pair.second); });
@@ -179,7 +183,7 @@ bool ground_ready(uint64_t epoch) { return epoch && epoch == active_epoch && !wo
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
     if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
-    Feed f{owner, q->body, q->lease, q->transition_sequence, {}};
+    Feed f{owner, q->body, q->lease, q->transition_sequence, {}, q->jump != 0};
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
     *result = KILN_GROUND_UNAVAILABLE;
@@ -192,7 +196,7 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
     if (!has_ground_actor(actor, size)) return KILN_OK;
     for (size_t i = 1; i < std::size(required_hashes); ++i)
         if (!world->component(q->body.entity, required_hashes[i], nullptr)) return KILN_OK;
-    if (q->jump) {
+    if (f.jump && !ground_jump_supported(f.body.entity)) {
         *result = KILN_GROUND_JUMP_UNAVAILABLE;
         return KILN_OK;
     }

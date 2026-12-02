@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+#include <string_view>
+
+#include "ground_jump.h"
+#include "internal.h"
+#include "services/kiln_caps.h"
+
+namespace kcc {
+namespace {
+
+constexpr KilnStr kProgram{"actor_jump", 10};
+constexpr uint32_t kContract = 0x334e9f22;  // verified server/client descriptor for the named jump consumer
+constexpr GroundJumpLayout kLayout{};
+constexpr uint32_t kJumpAnimation = 201;  // NetworkLocomotion.hasJumpAnimations (reflection guard)
+
+struct Pending {
+    KilnOwner owner;
+    KilnControlBodyKey key;
+    KilnHandle lease;
+    uint64_t sequence;
+    uint64_t written_at;
+};
+
+const KilnWorldApi* world = nullptr;
+KilnHandle wrap = 0;
+uint64_t epoch = 0, step = 0;  // Pre and the engine's job barrier establish their lifetime
+int64_t ecs_time = 0;
+int32_t actor_slot = -1, input_slot = -1;
+uint32_t locomotion_hash = 0;
+bool active = false, incompatible_program = false;
+std::atomic<bool> incompatible_slice{false};
+uint32_t reason = KILN_CAP_REASON_SESSION;
+std::mutex pending_mu;
+std::unordered_map<KilnEntity, Pending> pending;
+std::atomic<bool> has_pending{false};
+
+void status(uint32_t why, const std::string& text) {
+    if (why == reason) return;
+    reason = why;
+    jump_report(why, text);
+}
+
+struct JumpWrite {
+    uint8_t* input;
+    uint32_t size;
+    uint64_t flags;
+};
+
+bool apply(void* arg) {
+    const auto& write = *static_cast<const JumpWrite*>(arg);
+    return !world_stopping(epoch) && write_ground_jump(write.input, write.size, kLayout, write.flags, ecs_time);
+}
+
+uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
+    auto* slice = static_cast<KilnGameSlice*>(user);
+    Pending request{};
+    {
+        std::lock_guard lock(pending_mu);
+        if (auto entry = pending.find(entity); entry != pending.end() && entry->second.written_at + 1 == slice->step) {
+            request = entry->second;
+            pending.erase(entry);
+            has_pending.store(!pending.empty(), std::memory_order_release);
+        }
+    }
+    if (!request.lease || !g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence)) return 0;
+    uint32_t n = 0;
+    const auto* actor = static_cast<const uint8_t*>(world->game_slice_slot(slice, iter, KILN_GAME_LIST_WRITE,
+                                                                          actor_slot, &n, nullptr));
+    if (!actor || n < g_layout.actor_state + sizeof(uint64_t) || n <= g_layout.actor_play_state) {
+        incompatible_slice.store(true, std::memory_order_release);
+        return 0;
+    }
+    if (actor[g_layout.actor_play_state] & (1u << g_layout.bit_active)) return 0;
+    uint64_t flags;
+    std::memcpy(&flags, actor + g_layout.actor_state, sizeof flags);
+    uint8_t writable = 0;
+    auto* input = static_cast<uint8_t*>(world->game_slice_slot(slice, iter, KILN_GAME_LIST_WRITE, input_slot, &n, &writable));
+    if (!input || !writable || n < kLayout.input_size) {
+        incompatible_slice.store(true, std::memory_order_release);
+        return 0;
+    }
+    if (input[kLayout.type] != kLayout.invalid) return 0;
+    if (world->game_slice_mark(slice, iter, KILN_GAME_LIST_WRITE, input_slot) != KILN_OK) {
+        incompatible_slice.store(true, std::memory_order_release);
+        return 0;
+    }
+    JumpWrite write{input, n, flags};
+    g_broker->with_ground_authority(request.owner, request.lease, request.key, request.sequence, &apply, &write);
+    return 0;
+}
+
+void KILN_CALL before(KilnGameSlice* slice, void*) {
+    if (!active || !has_pending.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_SERVER ||
+        !slice->count || !slice->entity_ids || slice->step != step || world_stopping(epoch)) return;
+    // Skip unrelated slices without walking their component iterators.
+    bool relevant = false;
+    {
+        std::lock_guard lock(pending_mu);
+        const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+        for (uint32_t i = 0; i < slice->count; ++i) {
+            KilnEntity id;
+            std::memcpy(&id, ids + static_cast<size_t>(i) * slice->entity_stride, sizeof id);
+            if (const auto it = pending.find(id); it != pending.end() && it->second.written_at + 1 == step) {
+                relevant = true;
+                break;
+            }
+        }
+    }
+    if (relevant && world->game_slice_iterate(slice, &each, slice) != KILN_OK)
+        incompatible_slice.store(true, std::memory_order_release);
+}
+
+bool resolve_program(int32_t program) {
+    uint32_t contract = 0;
+    if (world->game_program_contract(KILN_WORLD_SERVER, program, &contract, nullptr, 0, nullptr) != KILN_OK ||
+        contract != kContract) return false;
+    KilnStr names[8]{};
+    const int32_t count = world->game_program_list(KILN_WORLD_SERVER, program, KILN_GAME_LIST_WRITE, names, std::size(names));
+    if (count < 0 || count > static_cast<int32_t>(std::size(names))) return false;
+    actor_slot = input_slot = -1;
+    for (int32_t i = 0; i < count; ++i) {
+        const std::string_view name(names[i].ptr, names[i].len);
+        if (name == "Actor") actor_slot = i;
+        if (name == "ActorInput") input_slot = i;
+    }
+    return actor_slot >= 0 && input_slot >= 0;
+}
+
+}  // namespace
+
+bool ground_jump_init(const KilnWorldApi* w) {
+    if (w->header.size < offsetof(KilnWorldApi, game_program_contract) + sizeof(w->game_program_contract) ||
+        !w->template_component || !w->game_program_find || !w->game_program_list || !w->game_program_contract ||
+        !w->game_program_wrap || !w->game_program_unwrap || !w->game_wrap_info || !w->game_slice_iterate ||
+        !w->game_slice_slot || !w->game_slice_mark) return false;
+    locomotion_hash = w->component_hash(KilnStr{"NetworkLocomotion", 17});
+    if (!locomotion_hash) return false;
+    world = w;
+    return true;
+}
+
+void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
+    if (!world) return;
+    if (epoch != next_epoch) {
+        if (wrap) world->game_program_unwrap(wrap);
+        wrap = 0;
+        incompatible_program = false;
+        incompatible_slice.store(false, std::memory_order_release);
+        epoch = next_epoch;
+        std::lock_guard lock(pending_mu);
+        pending.clear();
+        has_pending.store(false, std::memory_order_release);
+    }
+    active = false;
+    if (!epoch || !tick) {
+        status(KILN_CAP_REASON_SESSION, "awaiting an active server ground program");
+        return;
+    }
+    step = tick->step;
+    ecs_time = tick->clock && tick->clock_period > 0 && tick->clock_period <= INT64_MAX / tick->clock
+        ? tick->clock_period * tick->clock : 0;
+    if (has_pending.load(std::memory_order_acquire)) {
+        std::lock_guard lock(pending_mu);
+        std::erase_if(pending, [&](const auto& item) { return item.second.written_at + 1 < step; });
+        has_pending.store(!pending.empty(), std::memory_order_release);
+    }
+    if (incompatible_program) return;
+    if (incompatible_slice.load(std::memory_order_acquire)) {
+        status(KILN_CAP_REASON_FAULTED, "the native jump stage could not verify its ActorInput write");
+        return;
+    }
+    if (!wrap) {
+        const int32_t program = world->game_program_find(KILN_WORLD_SERVER, kProgram);
+        if (program < 0) return;
+        if (!resolve_program(program) || world->game_program_wrap(g_owner, KILN_WORLD_SERVER, program, KILN_WRAP_BEFORE,
+                                                                  0, &before, nullptr, &wrap) != KILN_OK) {
+            incompatible_program = true;
+            status(KILN_CAP_REASON_SYMBOL_MISSING, "the native jump consumer or its checked writable slots are unavailable");
+            return;
+        }
+    }
+    KilnGameWrapInfo info{};
+    info.size = sizeof info;
+    if (world->game_wrap_info(wrap, &info) != KILN_OK || info.disabled || info.gone || info.state == KILN_WRAP_REFUSED ||
+        info.state == KILN_WRAP_REMOVED) {
+        status(KILN_CAP_REASON_FAULTED, "the native jump stage is unavailable");
+        return;
+    }
+    active = info.state == KILN_WRAP_ACTIVE && ecs_time > 0;
+    if (active) status(KILN_CAP_REASON_NONE, "");
+    else status(KILN_CAP_REASON_SESSION, "awaiting the checked jump stage and a usable server clock");
+}
+
+bool ground_jump_supported(KilnEntity entity) {
+    if (!active) return false;
+    uint32_t size = 0;
+    const auto* data = static_cast<const uint8_t*>(world->template_component(entity, locomotion_hash, &size));
+    return data && size > kJumpAnimation && data[kJumpAnimation] == 1;
+}
+
+void ground_jump_queue(KilnOwner owner, const KilnControlBodyKey& key, KilnHandle lease, uint64_t sequence) {
+    if (!active || key.world_epoch != epoch) return;
+    std::lock_guard lock(pending_mu);
+    pending.insert_or_assign(key.entity, Pending{owner, key, lease, sequence, step});
+    has_pending.store(true, std::memory_order_release);
+}
+
+}  // namespace kcc

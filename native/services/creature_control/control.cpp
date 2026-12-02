@@ -165,6 +165,7 @@ void go_off(uint32_t reason, const std::string& why) {
     if (g_broker) g_broker->set_operational(false, why);
     report(false, reason, why);
     ground_report(reason, "creature control broker unavailable: " + why);
+    jump_report(reason, "creature control broker unavailable: " + why);
     logf(KILN_LOG_WARN, "creature_control is off: %s", why.c_str());
 }
 
@@ -203,6 +204,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         }
     }
     ground_program_update(epoch, broker_id);
+    ground_jump_pre(ground_ready(epoch) ? epoch : 0, tick);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;
     std::vector<Op> ops;
@@ -399,6 +401,13 @@ void KILN_CALL on_ready(void*) {
         ground_report(KILN_CAP_REASON_FAULTED, why);
     } else {
         ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
+        if (!guard.jump_ok) {
+            jump_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground jump layout guard: " + guard.jump_why);
+        } else if (!ground_jump_init(W)) {
+            jump_report(KILN_CAP_REASON_SERVICE_MISSING, "the native jump stage depends on checked kiln.world program access");
+        } else {
+            jump_report(KILN_CAP_REASON_SESSION, "awaiting an active server jump program");
+        }
     }
     g_ready = true;
     g_off.clear();
@@ -413,6 +422,14 @@ void KILN_CALL on_ready(void*) {
 void ground_report(uint32_t reason, const std::string& why) {
     if (g_caps && g_caps->report)
         g_caps->report(g_owner, KilnStr{kGroundRow, sizeof kGroundRow - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+void jump_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.ground.jump";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
                        reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                        reason, KilnStr{why.data(), why.size()});
 }

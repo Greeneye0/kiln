@@ -219,6 +219,8 @@ public sealed class CreatureControlTestMod : Mod
         var follow = Acquire(body, ControlRole.PetFollow);
         if (!Check(follow.Ok && (await CreatureControl.WaitActive(follow.Lease, 5)).Ok, "ground: acquired script lease")) return;
         var original = CreatureControl.Inspect(follow.Lease)!;
+        var testJump = File.Exists(Path.Combine(Context.DataDirectory, "ground-jump"));
+        if (testJump) await GroundJumpLife(body, original);
         var forward = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
         var begin = Pos(body);
         int firstMotion = 0, accepted = 0;
@@ -243,8 +245,22 @@ public sealed class CreatureControlTestMod : Mod
             Check(restored.Ok && World.Exists(body), "ground: authored fixture lease released, body still present");
             return;
         }
+        var jumpPreempted = false;
+        if (testJump && Has(body, Flag_Grounded))
+            jumpPreempted = CreatureControl.DriveGround(original, new GroundDriveCommand(default, default, GroundGait.Walk, true))
+                == GroundDriveResult.Queued;
         var ridden = Acquire(body, ControlRole.Ridden);
         if (!Check(ridden.Ok && (await CreatureControl.WaitActive(ridden.Lease, 5)).Ok, "ground: unseated higher-priority lease active")) return;
+        if (testJump)
+        {
+            var triggered = false;
+            for (var i = 0; i < 6; i++)
+            {
+                triggered |= Has(body, 1);
+                await Steps(1);
+            }
+            Check(jumpPreempted && !triggered, "ground jump: a pulse from the preempted lease did not fire");
+        }
         var driver = CreatureControl.Inspect(ridden.Lease)!;
         var reverse = new GroundDriveCommand(-Vector2.UnitX, -Vector2.UnitX, GroundGait.Sprint);
         var turn = Pos(body);
@@ -272,6 +288,23 @@ public sealed class CreatureControlTestMod : Mod
             _spawned.Add(prop);
             Check(!Acquire(prop, ControlRole.Ridden).Ok, "ground: static prop refused");
         }
+    }
+
+    private async Task GroundJumpLife(EntityId body, ControlLeaseSnapshot authority)
+    {
+        var start = Pos(body);
+        var queued = CreatureControl.DriveGround(authority, new GroundDriveCommand(default, default, GroundGait.Walk, true));
+        var triggered = false;
+        var highest = start.Y;
+        for (var i = 0; i < 30; i++)
+        {
+            await Steps(1);
+            triggered |= Has(body, 1);
+            highest = Math.Max(highest, Pos(body).Y);
+        }
+        Check(queued == GroundDriveResult.Queued && triggered && highest - start.Y >= 0.15,
+            $"ground jump: {queued}, actor jumped {triggered}, rose {highest - start.Y:0.00} m, row {Capabilities.Why("creature_control.ground.jump")}");
+        for (var i = 0; i < 90 && !Has(body, Flag_Grounded); i++) await Steps(1);
     }
 
     private async Task OwnedMoverLife(WorldPosition at)

@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "ground.h"
+#include "ground_jump.h"
 
 int main() {
     using namespace kcc;
@@ -32,4 +33,16 @@ int main() {
     assert(write_ground(input.data(), input.size(), layout, GroundCommand{}));
     assert(read(0x198) == 0 && read(0x18c) == 0 && input[0x1c4] == 0);
     assert(read(0x1b8) == 1);
+    const GroundJumpLayout jump{};
+    constexpr uint64_t ready = uint64_t{1} << 50;
+    constexpr uint64_t grounded = uint64_t{1};
+    input[jump.type] = 0;
+    assert(!write_ground_jump(input.data(), input.size(), jump, ready, 123456));
+    assert(!write_ground_jump(input.data(), input.size(), jump, ready | grounded, 0));
+    assert(input[jump.type] == 0);
+    assert(write_ground_jump(input.data(), input.size(), jump, ready | grounded, 123456));
+    int64_t time;
+    std::memcpy(&time, input.data() + jump.time, sizeof time);
+    assert(time == 123456 && input[jump.type] == 1);
+    assert(!write_ground_jump(input.data(), input.size(), jump, ready | grounded, 123457));
 }

@@ -34,6 +34,11 @@ void ground_program_update(uint64_t epoch, uint32_t broker_program_id);
 bool ground_shape(KilnEntity entity);
 bool ground_ready(uint64_t epoch);
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* result);
+bool ground_jump_init(const KilnWorldApi* world);
+void ground_jump_pre(uint64_t epoch, const KilnTickInfo* tick);
+bool ground_jump_supported(KilnEntity entity);
+void ground_jump_queue(KilnOwner owner, const KilnControlBodyKey& key, KilnHandle lease, uint64_t sequence);
+void jump_report(uint32_t reason, const std::string& why);
 void ground_report(uint32_t reason, const std::string& why);
 bool world_stopping(uint64_t epoch);
 

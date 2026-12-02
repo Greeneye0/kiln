@@ -125,7 +125,9 @@ speed. Zero Look preserves facing input. The most recent accepted command is use
 next drive update writes neutral movement while the same lease transition still owns input. On preemption, use
 a freshly inspected snapshot only after the broker verifies a new transition. Releasing the final temporary
 lease restores AI. Walking bodies need normal ground locomotion components. Ground drive declines flying,
-dead or inactive actors and `JumpUnavailable` reports a jump request with no qualified path. A rejected command
+dead or inactive actors. Jump is a one-shot request for a grounded body with jump animation support. The checked
+game jump program checks current lease authority again immediately before its own jump input write.
+`JumpUnavailable` reports a jump request with no qualified path. A rejected command
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
 measured displacement can take longer as the body accelerates.
 
@@ -179,6 +181,7 @@ is 56 bytes. Existing `bind_body` cannot claim a mover created through this path
 | Row | Says |
 |---|---|
 | `kiln.creature_control` | the table is here (the core's row): queries, waits and releases work |
+| `creature_control.ground.jump` | the checked ground jump input layout and the native jump program's write contract are available |
 | `creature_control.ground` | the verified build exposes the body identity counter and ground input layout, and the server world registered the ground program after the broker |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
