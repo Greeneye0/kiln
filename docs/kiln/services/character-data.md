@@ -128,8 +128,9 @@ the tick thread for further game calls.
 
 Unavailable definitions keep their data. Readers skip record envelopes written in an unknown format and preserve
 their contents when saving. An earlier Kiln reader preserves the service bundle through the generic sidecar store.
-Back up the world file with its sidecar. If the world file is newer than the available owned records, Kiln keeps
-them readable and refuses edits until a matching backup is restored. Existing pet records stay with
+Back up the world file with its sidecar. When Kiln loads an older sidecar, it keeps its records readable and refuses
+changes until a matching backup is restored. This applies even if the older sidecar predates the first record.
+Existing pet records stay with
 [Pets](pets.md) and use its independent lifecycle. The record API stores desired presence for non-pet entities.
 It accepts no live body, entity ID, ride state or lease.
 

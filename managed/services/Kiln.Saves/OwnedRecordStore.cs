@@ -8,7 +8,6 @@ namespace Kiln;
 internal sealed class OwnedRecordStore(WorldStore world)
 {
     internal const string Service = "kiln.owned-entities";
-    private const string Prefix = ServiceCharacters.Prefix + Service + "/character/";
     private const string StateScope = ServiceCharacters.Prefix + Service + "/state";
     private const string UncertainKey = "unmatchedWorldSave";
     private const string ScopeOwner = "kiln:owned-entities";
@@ -22,9 +21,9 @@ internal sealed class OwnedRecordStore(WorldStore world)
 
     internal void OnLoad(DataMatch match)
     {
-        // An older sidecar may be missing a deletion from the world that was actually loaded. Carry this refusal across
-        // subsequent saves, which would otherwise make the older records appear exact on the next restart.
-        if (match == DataMatch.Older && world.BundlesWithPrefix(Prefix).Any())
+        // An older sidecar may predate a creation or deletion. Carry the refusal across subsequent saves, which
+        // would otherwise make that older fallback appear exact on the next restart.
+        if (match == DataMatch.Older)
             world.GetBundleRaw(StateScope, ScopeOwner).Keys[UncertainKey] = new WorldStore.Slot { Json = "true" };
     }
 

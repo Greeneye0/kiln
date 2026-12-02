@@ -204,12 +204,9 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var t0 = Stopwatch.GetTimestamp();
         var disk = new DiskTime();
         var unix = job.Unix;
-        var ownedUnix = unix;
-        if (unix == 0 && job.WorldFile != null && disk.ReadHeader(job.WorldFile) is { } h && h.Revision == job.Rev)
-        {
+        if (unix == 0 && job.WorldFile != null && disk.ReadHeader(job.WorldFile) is { } h && h.Revision == job.Rev &&
+            (!Guid.TryParse(job.WorldId, out var world) || h.Guid == world))
             unix = h.Unix;
-            if (Guid.TryParse(job.WorldId, out var world) && h.Guid == world) ownedUnix = unix;
-        }
         var pending = WorldStore.PendingPath(job.Root, job.Rev);
         var same = false;
         var retried = false;
@@ -248,6 +245,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 }
                 man = JsonNode.Parse(disk.ReadAll(pending))!.AsObject();
             }
+            if (unix == 0 && job.OwnedRecords != null)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {job.Rev} has no matching world file header; its owned records stay staged");
+                return;
+            }
             var t1 = Stopwatch.GetTimestamp();
             man["state"] = "committed";
             man["worldUnix"] = unix;
@@ -263,7 +265,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             // Windows) precede the pending manifest's delete. The pending manifest's flush is not a volume-wide barrier.
             WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk,
                                    same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
-            if (exactOwnedStage) job.OwnedWorldUnix = ownedUnix;
+            if (exactOwnedStage) job.OwnedWorldUnix = unix;
             disk.Delete(pending);
             _confirmed = (job.Rev, unix, bundles);
             if (!same) _forced = (job.Rev, unix);

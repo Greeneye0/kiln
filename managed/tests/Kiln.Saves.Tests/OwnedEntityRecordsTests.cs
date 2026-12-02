@@ -131,6 +131,23 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void An_older_fallback_can_predate_the_first_owned_record()
+    {
+        _h.Save(1);
+        Create(Hero);
+        _h.StageOnly(2);
+        InstanceHarness.Written();
+
+        Assert.Equal(DataMatch.Older, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.Empty(AsMod(() => OwnedEntityRecords.For(Hero)));
+        Assert.Throws<InvalidOperationException>(() => Create(Hero));
+
+        _h.Save(4);
+        Assert.Equal(DataMatch.Exact, _h.Restart(4, new FakeInstanceWorld(), tick: false));
+        Assert.Throws<InvalidOperationException>(() => Create(Hero));
+    }
+
+    [Fact]
     public void Receipt_requires_the_matching_game_save_and_world()
     {
         var world = Guid.NewGuid();
@@ -148,6 +165,28 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Dispatch(SavesNative.EvSaving, 30, 3, world);
         Dispatch(SavesNative.EvWritten, 31, 3, world, saveSeq: 30, unix: 1003);
         Assert.Equal(3u, Receipt(horse)!.WorldRevision);
+    }
+
+    [Fact]
+    public void A_foreign_header_cannot_confirm_or_discard_the_staged_records()
+    {
+        var world = Guid.NewGuid();
+        InstanceHarness.OpenFolder(_h.Root, world.ToString());
+        var file = Path.Combine(_h.Root, "world0.ksd");
+        FakeSavesTable.Paths[SavesNative.PathWorldFile] = file;
+        var horse = Create(Hero);
+
+        Dispatch(SavesNative.EvSaving, 10, 1, world);
+        FakeSavesTable.WriteWorldHeader(file, Guid.NewGuid(), 1, 1501);
+        Dispatch(SavesNative.EvWritten, 11, 1, world, saveSeq: 10);
+        Assert.False(horse.Receipt.IsCompleted);
+        Assert.False(File.Exists(WorldStore.CommittedPath(_h.Root, 1, 1501)));
+        Assert.True(File.Exists(WorldStore.PendingPath(_h.Root, 1)));
+
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
+        Dispatch(SavesNative.EvWritten, 21, 2, world, saveSeq: 20);
+        Assert.Equal(1002u, Receipt(horse)!.WorldUnix);
     }
 
     private static unsafe void Dispatch(uint kind, ulong seq, uint revision, Guid world, ulong saveSeq = 0, uint unix = 0)

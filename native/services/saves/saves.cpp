@@ -18,6 +18,7 @@
 #include "restore_policy.h"
 #include "new_world.h"
 #include "io_stats.h"
+#include "world_save_identity.h"
 #include <intrin.h>
 #include <shlobj.h>
 
@@ -177,10 +178,7 @@ std::filesystem::path find_save_dir() {
     return dir.lexically_normal();
 }
 
-struct Header {
-    uint8_t guid[16]{};
-    uint32_t revision = 0, unix_s = 0;
-};
+using Header = kiln::saves::WorldFileHeader;
 // "SV2C" world file header: +0x0C GUID, +0x1C revision, +0x20 UTC seconds (docs/re/saves.md).
 bool read_header(const std::filesystem::path& f, Header* h) {
     std::ifstream in(f, std::ios::binary);
@@ -590,7 +588,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
         ev.result = result;
         ev.revision = have ? rev : 0;
         ev.slot = slot;
-        ev.world_unix = hdr && h.revision == rev ? h.unix_s : 0;
+        ev.world_unix = hdr && have && !zero16(guid) ? kiln::saves::exact_world_time(h, guid, rev) : 0;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
