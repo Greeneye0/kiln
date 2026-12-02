@@ -11,6 +11,7 @@
 #include "services/kiln_world.h"
 
 #include "grid.h"
+#include "residency_core.h"
 
 namespace kq {
 
@@ -35,13 +36,10 @@ inline bool in_program() {
 }
 inline constexpr char kInsideProgram[] = "InsideProgram";
 
-struct Clock {
-    uint32_t session = 0;
-    uint64_t step = 0;
-    bool world = false;
-};
 Clock now();
 bool world_ready(const Clock& c);  // tick thread
+// Read-only, exact dedicated server and realm 0. False means residency could not be proven.
+bool check_collider_residency(const Clock& expected, uint32_t realm, const KilnVec3& center, const KilnVec3& half_extent);
 
 // queries.cpp: the asking mod's frame-read budget (kiln.internal.gate); false: over its strict budget
 bool frame_charge(KilnOwner owner, uint32_t reads);
