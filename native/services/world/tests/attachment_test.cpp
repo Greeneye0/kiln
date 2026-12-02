@@ -21,6 +21,7 @@ struct FakeGame final : Game {
     uint64_t session = 10;
     bool on = true, owner = true;
     bool allow_exit = true, guard_valid = true;
+    std::map<KilnEntity, uint64_t> slots;
     unsigned begun = 0, preparing = 0, completed = 0;
     uint32_t final_reason = 0;
     inline static FakeGame* current = nullptr;
@@ -28,6 +29,9 @@ struct FakeGame final : Game {
 
     uint64_t world() override { return session; }
     bool available() override { return on; }
+    bool point_ready(Key key, uint32_t point) override {
+        return key.world == session && (slots[key.entity] & (uint64_t{1} << point));
+    }
     bool owner_alive(KilnOwner mod) override { return owner || mod == 20; }
     const KilnAttachmentSafetyApi* safety() override { return current == this ? &guard : nullptr; }
 
@@ -96,7 +100,13 @@ struct Fixture {
             check(service.can_execute(w), "scheduled work remains qualified");
             if (submit) {
                 auto& body = game.entities[w.child.entity].second;
-                if (w.operation == Operation::Remove) body.root = Component::Absent;
+                if (w.point) {
+                    if (w.operation == Operation::Remove) body.point = Component::Absent;
+                    else {
+                        body.point = Component::Present;
+                        body.slot = {w.after.local, w.after.world, w.after.rotation, 0, w.after_slot, 0, 0, w.after.parent};
+                    }
+                } else if (w.operation == Operation::Remove) body.root = Component::Absent;
                 else {
                     body.root = Component::Present;
                     body.bytes = w.after;
@@ -178,6 +188,7 @@ void validation_and_retirement() {
     check(f.service.attach(12, p).reason == KILN_ATTACH_INVALID, "refuse invalid quaternion");
     p = root(f.a, f.b);
     p.target = KILN_ATTACH_TARGET_POINT;
+    p.flags = 0;
     check(f.service.attach(12, p).reason == KILN_ATTACH_POINT_UNAVAILABLE, "point readiness is independent");
     const auto h = f.attach(f.a, f.b);
     w.to_remove = f.c;
@@ -381,7 +392,59 @@ void exact_receipt_can_expire_after_verified_teardown() {
 }
 }  // namespace
 
+void point_lifecycle() {
+    Fixture f;
+    auto request = root(f.a, f.b);
+    request.target = KILN_ATTACH_TARGET_POINT;
+    request.flags = 0;
+    request.point = 5;
+    check(f.service.attach(12, request).reason == KILN_ATTACH_POINT_UNAVAILABLE, "uninitialized point refuses without root fallback");
+    f.game.slots[f.a.entity] = 1u << request.point;
+    const auto proposed = f.service.attach(12, request);
+    check(proposed.state == KILN_ATTACH_PENDING, "qualified point is admitted and stays pending");
+    KilnAttachmentPointObservation observed{};
+    check(!f.service.observed_point(f.b.entity, observed), "pending write is not observed");
+    f.apply(f.step());
+    f.step();
+    check(f.service.observed_point(f.b.entity, observed) && observed.slot == request.point &&
+          observed.revision == 1 && observed.offset.position[1] == 1, "confirmed point transports first revision");
+    check(f.service.attach(12, root(f.c, f.b)).reason == KILN_ATTACH_ENGINE_CONFLICT,
+          "changing engine component kinds requires an explicit end");
+    check(f.service.update(12, proposed.handle, {{0, 3, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING,
+          "point offset update accepted");
+    check(f.service.observed_point(f.b.entity, observed) && observed.revision == 1,
+          "pending offset does not replace confirmed revision");
+    f.apply(f.step());
+    f.step();
+    check(f.service.observed_point(f.b.entity, observed) && observed.revision == 2 &&
+          observed.offset.position[1] == 3, "offset update increments confirmed revision");
+    auto move = request;
+    move.parent = f.c;
+    f.game.slots[f.c.entity] = f.game.slots[f.a.entity];
+    const auto replacement = f.service.attach(12, move);
+    check(replacement.state == KILN_ATTACH_PENDING, "same-kind replacement accepted");
+    f.apply(f.step());
+    f.step();
+    check(f.service.observed_point(f.b.entity, observed) && observed.handle == replacement.handle &&
+          observed.revision == 1 && observed.parent.entity == f.c.entity, "replacement has its own revision series");
+    check(f.service.end(12, proposed.handle).reason == KILN_ATTACH_STALE,
+          "delayed end cannot detach replacement point");
+    f.game.slots[f.c.entity] = 0;
+    check(!f.service.observed_point(f.b.entity, observed), "lost slot cannot be advertised");
+    f.apply(f.step());
+    f.step();
+    check(f.service.query(12, replacement.handle).reason == KILN_ATTACH_CAPABILITY_LOST,
+          "loss of initialized slot retires relation");
+    const auto player = f.game.spawn(10, true);
+    request.child = player;
+    FakeGame::current = &f.game;
+    check(f.service.attach(12, request).reason == KILN_ATTACH_GUARD_UNAVAILABLE && !f.game.begun,
+          "player point remains closed even if the root guard exists");
+    FakeGame::current = nullptr;
+}
+
 int main() {
+    point_lifecycle();
     graph_and_changes();
     validation_and_retirement();
     stale_work_and_unknown_bytes();

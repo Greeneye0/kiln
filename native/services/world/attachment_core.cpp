@@ -41,8 +41,23 @@ uint32_t problem(const Body& body, bool child) {
     return KILN_ATTACH_NONE;
 }
 
-bool matches(const Body& body, const Root& root) {
+bool animated(const Request& request) {
+    return request.target == KILN_ATTACH_TARGET_POINT;
+}
+
+bool matches(const Body& body, const Root& root, bool point, uint32_t slot) {
+    if (point)
+        return body.point == Component::Present && body.slot.target == 0 &&
+               body.slot.ignore_orientation == 0 && body.slot.slot == slot && body.slot.root() == root;
     return body.root == Component::Present && body.bytes == root;
+}
+
+bool matches(const Body& body, const Root& bytes, const Request& request) {
+    return matches(body, bytes, animated(request), request.point);
+}
+
+bool exclusive(const Body& body, bool point) {
+    return !body.slot_link && body.component(!point) == Component::Absent;
 }
 
 bool gone(const Body& body) {
@@ -78,14 +93,18 @@ uint32_t Lifecycle::check_parent(const Request& request) {
         if (!visited.insert(key.entity).second) continue;
         const Body body = game_.inspect(key);
         if (const auto reason = problem(body, false)) return reason;
-        if (body.slot_link || body.root == Component::Unknown) return KILN_ATTACH_ENGINE_CONFLICT;
+        if (body.slot_link || body.root == Component::Unknown || body.point == Component::Unknown)
+            return KILN_ATTACH_ENGINE_CONFLICT;
         const Row* row = child_row(key.entity);
         if (!row || !same(row->current.state.relation.child, key)) {
-            if (body.root != Component::Absent) return KILN_ATTACH_ENGINE_CONFLICT;
+            if (body.root != Component::Absent || body.point != Component::Absent) return KILN_ATTACH_ENGINE_CONFLICT;
             continue;
         }
-        if (body.root == Component::Present && !matches(body, row->current.bytes) &&
-            (!row->pending.state.handle || !matches(body, row->pending.bytes))) return KILN_ATTACH_ENGINE_CONFLICT;
+        const auto& current = row->current.state.relation;
+        if (!exclusive(body, animated(current)) ||
+            (body.component(animated(current)) == Component::Present && !matches(body, row->current.bytes, current) &&
+             (!row->pending.state.handle || !matches(body, row->pending.bytes, row->pending.state.relation))))
+            return KILN_ATTACH_ENGINE_CONFLICT;
         parents.push_back(row->current.state.relation.parent);
         if (row->pending.state.handle) parents.push_back(row->pending.state.relation.parent);
     }
@@ -95,17 +114,26 @@ uint32_t Lifecycle::check_parent(const Request& request) {
 uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
-    if (request.target == KILN_ATTACH_TARGET_POINT) return KILN_ATTACH_POINT_UNAVAILABLE;
-    if (request.target != KILN_ATTACH_TARGET_ROOT || request.point || request.flags != KILN_ATTACH_INHERIT_SCALE)
+    const bool point = animated(request);
+    if (point ? request.point >= kSlotCount || request.flags != 0 :
+        request.target != KILN_ATTACH_TARGET_ROOT || request.point || request.flags != KILN_ATTACH_INHERIT_SCALE)
         return KILN_ATTACH_INVALID;
     if (request.child.world != request.parent.world || request.child.world != game_.world())
         return KILN_ATTACH_WORLD_MISMATCH;
     if (!game_.available()) return KILN_ATTACH_CAPABILITY_LOST;
     const Body child = game_.inspect(request.child);
     if (const auto reason = problem(child, true)) return reason;
-    if (child.slot_link || (old ? !matches(child, old->current.bytes) : child.root != Component::Absent))
+    // A same-kind replacement is a single checked write. Changing component
+    // kinds requires an explicit End before attaching the other kind.
+    if (!exclusive(child, point) || (old ? !matches(child, old->current.bytes, old->current.state.relation) :
+                                             child.component(point) != Component::Absent))
         return KILN_ATTACH_ENGINE_CONFLICT;
     *player = child.player;
+    if (point) {
+        if (child.player) return KILN_ATTACH_GUARD_UNAVAILABLE;
+        if (child.moving_platform || !game_.point_ready(request.parent, request.point))
+            return KILN_ATTACH_POINT_UNAVAILABLE;
+    }
     return check_parent(request);
 }
 
@@ -169,6 +197,22 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
     row->tries = 0;
     ++row->revision;
     return next.state;
+}
+
+bool Lifecycle::observed_point(KilnEntity child_entity, KilnAttachmentPointObservation& out) {
+    const Row* row = child_row(child_entity);
+    if (!row) return false;
+    const auto& link = row->current;
+    const auto& state = link.state;
+    const auto& request = state.relation;
+    if (state.state != KILN_ATTACH_ACTIVE || !link.confirmed || !animated(request) ||
+        request.child.world != game_.world() || !game_.available() || !game_.owner_alive(state.owner)) return false;
+    const Body child = game_.inspect(request.child);
+    if (problem(child, true) || child.player || child.moving_platform || !exclusive(child, true) ||
+        !matches(child, link.bytes, request) || problem(game_.inspect(request.parent), false) ||
+        !game_.point_ready(request.parent, request.point)) return false;
+    out = {sizeof(out), request.point, request.parent, request.child, request.offset, 0, state.handle, link.confirmed};
+    return true;
 }
 
 State Lifecycle::query(KilnOwner owner, KilnHandle handle) {
@@ -248,6 +292,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         Row& row = it->second;
         Link& current = row.current;
         Link& pending = row.pending;
+        const bool point = animated(current.state.relation);
         const auto result = applied.find(pending.state.handle ? pending.state.handle : current.state.handle);
         if (result != applied.end() && result->second.submitted) row.submitted = true;
 
@@ -265,11 +310,12 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 
         // Confirm the command first, also when the owner has retired since it was issued.
         uint32_t confirmed_phase = 0;
-        if (row.submitted && pending.state.handle && matches(child, pending.bytes)) {
+        if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation)) {
             const bool changed_handle = pending.state.handle != current.state.handle;
             if (changed_handle) terminal(current, KILN_ATTACH_REPLACED, ended);
             current = pending;
             current.state.state = KILN_ATTACH_ACTIVE;
+            ++current.confirmed;
             pending = {};
             row.submitted = false;
             row.tries = 0;
@@ -277,8 +323,9 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             emit_ended();
             confirmed_phase = changed_handle ? KILN_ATTACH_ATTACHED : KILN_ATTACH_UPDATED;
         }
-        if (row.submitted && current.state.state == KILN_ATTACH_PENDING && matches(child, current.bytes)) {
+        if (row.submitted && current.state.state == KILN_ATTACH_PENDING && matches(child, current.bytes, current.state.relation)) {
             current.state.state = KILN_ATTACH_ACTIVE;
+            ++current.confirmed;
             row.installed = true;
             row.submitted = false;
             row.tries = 0;
@@ -290,7 +337,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (child_key.world != world) reason = KILN_ATTACH_WORLD_ENDED;
         else if (!game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
         else reason = problem(child, true);
-        if (!reason && child.root == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
+        if (!reason && child.component(point) == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && child.player && !current.guard) reason = KILN_ATTACH_GUARD_UNAVAILABLE;
         if (!reason && current.guard && !current.safety->valid(current.guard)) reason = KILN_ATTACH_CAPABILITY_LOST;
@@ -298,11 +345,15 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (!reason && current.state.state != KILN_ATTACH_ENDING) {
             const Body parent = game_.inspect(current.state.relation.parent);
             reason = problem(parent, false);
-            if (!reason && current.state.state == KILN_ATTACH_ACTIVE && child.root != Component::Unknown &&
-                !matches(child, current.bytes)) reason = KILN_ATTACH_ENGINE_CONFLICT;
+            if (!reason && point && (child.moving_platform ||
+                !game_.point_ready(current.state.relation.parent, current.state.relation.point)))
+                reason = KILN_ATTACH_CAPABILITY_LOST;
+            if (!reason && current.state.state == KILN_ATTACH_ACTIVE &&
+                (!exclusive(child, point) || !matches(child, current.bytes, current.state.relation)))
+                reason = KILN_ATTACH_ENGINE_CONFLICT;
             if (!reason && (current.state.state == KILN_ATTACH_PENDING || pending.state.handle) && row.tries >= kAttempts) {
                 if (current.state.state == KILN_ATTACH_PENDING) reason = KILN_ATTACH_ENGINE_CONFLICT;
-                else if (child.root != Component::Unknown) {
+                else if (child.component(point) != Component::Unknown) {
                     finish_pending(KILN_ATTACH_ENGINE_CONFLICT);
                     row.submitted = false;
                     ++row.revision;
@@ -314,9 +365,9 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 
         if (current.state.state == KILN_ATTACH_ENDING) {
             const bool same_world = child_key.world == world;
-            const bool own = ((row.installed || row.submitted) && matches(child, current.bytes)) ||
-                             (row.submitted && pending.state.handle && matches(child, pending.bytes));
-            if (!same_world || gone(child) || (child.root != Component::Unknown && !own) ||
+            const bool own = ((row.installed || row.submitted) && matches(child, current.bytes, current.state.relation)) ||
+                             (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation));
+            if (!same_world || gone(child) || (child.component(point) != Component::Unknown && !own) ||
                 (!row.submitted && !row.installed)) {
                 finish_pending(current.state.reason);
                 terminal(current, current.state.reason, ended);
@@ -325,18 +376,19 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 continue;
             }
             if (own)
-                work.push_back({Operation::Remove, current.state.handle, child_key, {}, child.bytes, {}, false, row.revision});
-        } else if (current.state.state == KILN_ATTACH_PENDING && child.root != Component::Unknown) {
+                work.push_back({Operation::Remove, current.state.handle, child_key, {},
+                                point ? child.slot.root() : child.bytes, {}, false, row.revision, point, child.slot.slot});
+        } else if (current.state.state == KILN_ATTACH_PENDING && child.component(point) != Component::Unknown) {
             bool player = false;
             const auto refused = validate(current.state.relation, nullptr, &player);
             if (refused || (player && !current.guard)) {
                 retire(row, refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
             } else {
                 work.push_back({Operation::Add, current.state.handle, child_key, current.state.relation.parent, {}, current.bytes,
-                                current.guard != 0, row.revision});
+                                current.guard != 0, row.revision, point, 0, static_cast<uint8_t>(current.state.relation.point)});
                 ++row.tries;
             }
-        } else if (pending.state.handle && child.root != Component::Unknown) {
+        } else if (pending.state.handle && child.component(point) != Component::Unknown) {
             bool player = false;
             const auto refused = validate(pending.state.relation, &row, &player);
             if (refused || (player && !current.guard)) {
@@ -345,7 +397,8 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 ++row.revision;
             } else {
                 work.push_back({Operation::Write, pending.state.handle, child_key, pending.state.relation.parent,
-                                current.bytes, pending.bytes, current.guard != 0, row.revision});
+                                current.bytes, pending.bytes, current.guard != 0, row.revision, point,
+                                static_cast<uint8_t>(current.state.relation.point), static_cast<uint8_t>(pending.state.relation.point)});
                 ++row.tries;
             }
         }
@@ -377,7 +430,7 @@ bool Lifecycle::can_execute(const Work& work) {
     if (work.operation == Operation::Remove) {
         if (row->current.state.state != KILN_ATTACH_ENDING || row->current.state.handle != work.handle) return false;
         const Body child = game_.inspect(work.child);
-        return child.identity == Identity::Alive && matches(child, work.before);
+        return child.identity == Identity::Alive && matches(child, work.before, work.point, work.before_slot);
     }
     if (!game_.owner_alive(row->current.state.owner)) return false;
     const bool replacing = work.operation == Operation::Write;

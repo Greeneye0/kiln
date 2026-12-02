@@ -33,7 +33,7 @@ public readonly struct AttachmentTarget
     /// <summary>The body's root frame. The child inherits the parent's scale.</summary>
     public static AttachmentTarget Root => new(RootKind, 0);
 
-    /// <summary>A numbered animated point. Reserved until the point capability becomes available.</summary>
+    /// <summary>A numbered server animation slot. Requires an initialized slot and keeps the child at unit scale.</summary>
     public static AttachmentTarget Point(byte slot) => new(PointKind, slot);
 }
 

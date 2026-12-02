@@ -58,7 +58,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:153",
+          "at": "native/services/world/attachments.cpp:221",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -69,7 +69,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:204-215"
+        "native/services/world/attachments.cpp:276-282"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite."
@@ -81,20 +81,56 @@
         "server"
       ],
       "producer": "kiln.world",
-      "class": 1,
+      "class": 4,
       "inputs": {
         "capabilities": [
-          "kiln.attachments"
+          "attachments.root"
         ]
       },
       "api": [
         "Kiln.AttachmentTarget"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:15-19"
+        "docs/re/mounts.md:24-39",
+        "native/services/world/attachments.cpp:438-459"
       ],
       "confidence": "checked",
-      "note": "Reserved for the qualified animated-point path."
+      "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. Hosted or joined client presentation requires separate qualification.",
+      "writes": [
+        {
+          "what": "Adds, updates or removes the owned ServerSlotAttachment on a qualified non-player child.",
+          "layouts": [
+            "keen::ecs::ServerSlotAttachment@size",
+            "keen::ecs::ServerSlotAttachment.offset",
+            "keen::ecs::ServerSlotAttachment.attachedToEntityId",
+            "keen::ecs::ServerSlotAttachment.attachmentTarget",
+            "keen::ecs::ServerSlotAttachment.attachmentSlot",
+            "keen::ecs::ServerSlotAttachment.ignoreOrientation",
+            "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
+          ],
+          "at": "native/services/world/attachments.cpp:219"
+        }
+      ]
+    },
+    "kiln.attachment_points": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.attachments"
+        ]
+      },
+      "api": [],
+      "evidence": [
+        "native/core/abi/services/kiln_attachments.h:126-130"
+      ],
+      "confidence": "checked",
+      "note": "Read-only native observation table for the optional Kiln point transport."
     }
   }
 }

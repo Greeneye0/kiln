@@ -33,6 +33,26 @@ struct Root {
 static_assert(sizeof(Root) == 44 && offsetof(Root, local) == 4 &&
               offsetof(Root, world) == 16 && offsetof(Root, rotation) == 28);
 
+// Only the first 48 bytes are the requested relation. The game's two
+// programs share the remainder as scratch, including its updated flag.
+struct SlotRecipe {
+    std::array<float, 3> local, world;
+    std::array<float, 4> rotation;
+    uint8_t target, slot, ignore_orientation, pad;
+    uint32_t parent;
+    bool operator==(const SlotRecipe&) const = default;
+
+    Root root() const { return {parent, local, world, rotation}; }
+};
+struct SlotComponent {
+    SlotRecipe recipe;
+    std::array<uint8_t, 64> scratch;
+};
+// kiln-game-value: kiln.types verifies the slot component size and named recipe offsets in point_layout before enabling writes.
+static_assert(sizeof(SlotRecipe) == 48 && offsetof(SlotRecipe, parent) == 44 &&
+              sizeof(SlotComponent) == 112);
+inline constexpr uint32_t kSlotCount = 36;
+
 enum class Identity { Alive, Gone, Disconnected, Unknown };
 enum class Component { Absent, Present, Unknown };
 
@@ -45,12 +65,18 @@ struct Body {
     bool slot_link = false;
     Component root = Component::Unknown;
     Root bytes{};
+    Component point = Component::Absent;
+    SlotRecipe slot{};
+    bool moving_platform = false;
+
+    Component component(bool animated) const { return animated ? point : root; }
 };
 
 struct Game {
     virtual ~Game() = default;
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
+    virtual bool point_ready(Key, uint32_t) { return false; }
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
     virtual const KilnAttachmentSafetyApi* safety() = 0;
@@ -67,6 +93,8 @@ struct Work {
     Root before{}, after{};
     bool player = false;
     uint64_t revision = 0;
+    bool point = false;
+    uint8_t before_slot = 0, after_slot = 0;
 };
 struct Result {
     KilnHandle handle;
@@ -83,6 +111,7 @@ public:
     State query(KilnOwner owner, KilnHandle handle);
     State end(KilnOwner owner, KilnHandle handle);
     State force_end(KilnOwner owner, KilnHandle handle);
+    bool observed_point(KilnEntity child, KilnAttachmentPointObservation& out);
 
     KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
     bool unwatch(KilnOwner owner, KilnHandle handle);
@@ -97,6 +126,7 @@ private:
         Root bytes{};
         const KilnAttachmentSafetyApi* safety = nullptr;
         KilnHandle guard = 0;
+        uint64_t confirmed = 0;
     };
     struct Row {
         Link current;

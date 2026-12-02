@@ -21,6 +21,8 @@ constexpr uint32_t kServer = KILN_WORLD_SERVER;
 constexpr std::string_view kRoot = "EntityAttachment";
 constexpr std::string_view kSlot = "SlotAttachment";
 constexpr std::string_view kServerSlot = "ServerSlotAttachment";
+constexpr std::string_view kGraphSlots = "ServerAnimationGraphSlotComponent";
+constexpr std::string_view kMovingPlatform = "MovingPlatform";
 constexpr std::string_view kPlayer = "PlayerInput";
 constexpr std::string_view kActor = "Actor";
 constexpr std::string_view kTransform = "CurrentTransform";
@@ -38,11 +40,13 @@ const KilnCapsApi* caps = nullptr;
 const KilnPlayersApi* players = nullptr;
 uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slot_hash = 0, server_slot_hash = 0;
 uint32_t actor_size = 0, actor_state = 0;
+uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
 KilnHandle program = 0;
-int32_t root_slot = -1;
+int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
 bool contract_present = false;
+bool point_contract_present = false;
 std::mutex work_mutex;
 std::vector<Work> pending_work;
 std::vector<Result> completed_work;
@@ -99,6 +103,19 @@ public:
                g_api->feature(ks("world.programs")) && g_api->feature(ks("world.queue"));
     }
 
+    bool point_ready(Key key, uint32_t index) override {
+        if (!point_contract_present || key.world != world() || index >= kSlotCount) return false;
+        KilnObjectRef ref{};
+        if (open_entity(key.entity, key.world, &ref) != KILN_OK || ref.generation != key.generation) return false;
+        std::array<uint8_t, 4096> slots;
+        uint32_t size = 0;
+        if (read(ref, graph_slots_hash, slots.data(), graph_slots_size, &size) != Component::Present ||
+            size != graph_slots_size) return false;
+        uint64_t initialized = 0;
+        std::memcpy(&initialized, slots.data() + graph_initialized, sizeof initialized);
+        return (initialized & (uint64_t{1} << index)) != 0;
+    }
+
     bool owner_alive(KilnOwner owner) override { return attachments::owner_alive(owner); }
 
     const KilnAttachmentSafetyApi* safety() override { return safety_table(); }
@@ -147,8 +164,19 @@ public:
         const auto transform = read(ref, transform_hash, nullptr, 0, &size);
         body.has_transform = transform == Component::Present && size == 56;
         const auto slot = read(ref, slot_hash);
-        const auto server_slot = read(ref, server_slot_hash);
-        body.slot_link = slot == Component::Present || server_slot == Component::Present;
+        body.slot_link = slot == Component::Present;
+        if (point_slot >= 0) {
+            SlotComponent component{};
+            body.point = read(ref, server_slot_hash, &component, sizeof component, &size);
+            if (body.point == Component::Present && size == sizeof component) body.slot = component.recipe;
+            else if (body.point == Component::Present) body.point = Component::Unknown;
+            // Unreadable exclusion state also disables this child for point admission.
+            body.moving_platform = read(ref, moving_platform_hash) != Component::Absent;
+        } else {
+            const auto status = read(ref, server_slot_hash);
+            body.slot_link |= status == Component::Present;
+            if (status == Component::Unknown) body.point = Component::Unknown;
+        }
         std::array<uint8_t, 4096> actor;
         const auto has_actor = read(ref, actor_hash, actor.data(), actor_size, &size);
         if (has_actor == Component::Present) {
@@ -158,7 +186,7 @@ public:
             body.dead = (flags & dead_bit) != 0;
         }
         body.known = player != Component::Unknown && transform != Component::Unknown &&
-            slot != Component::Unknown && server_slot != Component::Unknown && has_actor != Component::Unknown;
+            slot != Component::Unknown && body.point != Component::Unknown && has_actor != Component::Unknown;
         body.player = player_slot || player == Component::Present;
         return body;
     }
@@ -166,6 +194,10 @@ public:
 
 LiveGame game;
 Lifecycle lifecycle(game);
+
+SlotRecipe make_point(const Root& root, uint8_t slot) {
+    return {root.local, root.world, root.rotation, 0, slot, 0, 0, root.parent};
+}
 
 void KILN_CALL update_program(KilnProgramCtx* context, uint64_t* iter, KilnEntity, void*) {
     std::vector<Work> work;
@@ -179,20 +211,35 @@ void KILN_CALL update_program(KilnProgramCtx* context, uint64_t* iter, KilnEntit
     for (const auto& op : work) {
         bool submitted = false;
         if (lifecycle.can_execute(op)) {
+            const auto hash = op.point ? server_slot_hash : root_hash;
             switch (op.operation) {
-                case Operation::Add:
-                    submitted = queue_add(context, op.child.entity, root_hash, &op.after, sizeof(op.after)) == KILN_OK;
+                case Operation::Add: {
+                    if (op.point) {
+                        const SlotComponent data{make_point(op.after, op.after_slot), {}};
+                        submitted = queue_add(context, op.child.entity, hash, &data, sizeof data) == KILN_OK;
+                    } else {
+                        submitted = queue_add(context, op.child.entity, hash, &op.after, sizeof op.after) == KILN_OK;
+                    }
                     break;
+                }
                 case Operation::Write: {
                     uint32_t size = 0;
-                    auto* bytes = write_other(context, iter[root_slot], op.child.entity, &size);
-                    Root current{};
-                    if (bytes && size == sizeof(current) && seh_copy(&current, bytes, size) && current == op.before)
-                        submitted = seh_copy(bytes, &op.after, size);
+                    auto* bytes = write_other(context, iter[op.point ? point_slot : root_slot], op.child.entity, &size);
+                    if (op.point) {
+                        SlotRecipe current{};
+                        const SlotRecipe after = make_point(op.after, op.after_slot);
+                        if (bytes && size == sizeof(SlotComponent) && seh_copy(&current, bytes, sizeof current) &&
+                            current == make_point(op.before, op.before_slot))
+                            submitted = seh_copy(bytes, &after, sizeof after);
+                    } else {
+                        Root current{};
+                        if (bytes && size == sizeof current && seh_copy(&current, bytes, size) && current == op.before)
+                            submitted = seh_copy(bytes, &op.after, size);
+                    }
                     break;
                 }
                 case Operation::Remove:
-                    submitted = queue_remove(context, op.child.entity, root_hash) == KILN_OK;
+                    submitted = queue_remove(context, op.child.entity, hash) == KILN_OK;
                     break;
             }
         }
@@ -218,17 +265,37 @@ bool has_program_access(int32_t index, int32_t list, std::string_view component)
     });
 }
 
-bool qualified_program() {
-    const int32_t index = game_program_find(kServer, ks("server_entity_attachment"));
-    if (index < 0) return false;
+bool qualified_program(int32_t index, uint32_t flags) {
     KilnGameProgramInfo info{};
     info.size = sizeof info;
-    return game_program_info(kServer, index, &info) == KILN_OK &&
+    return index >= 0 && game_program_info(kServer, index, &info) == KILN_OK &&
            (info.flags & KILN_GAME_PROGRAM_GAME) && !(info.flags & KILN_GAME_PROGRAM_NO_UPDATE) &&
-           info.update_rva && info.desc_flags == KILN_PROGRAM_CHUNKED &&
+           info.update_rva && info.desc_flags == flags;
+}
+
+bool qualified_root_program() {
+    const int32_t index = game_program_find(kServer, ks("server_entity_attachment"));
+    return qualified_program(index, KILN_PROGRAM_CHUNKED) &&
            has_program_access(index, KILN_GAME_LIST_READ, kRoot) &&
            has_program_access(index, KILN_GAME_LIST_WRITE, kTransform) &&
            has_program_access(index, KILN_GAME_LIST_OTHER_READ, kTransform);
+}
+
+bool qualified_point_programs() {
+    const auto compute = game_program_find(kServer, ks("server_slot_attachment"));
+    const auto write = game_program_find(kServer, ks("server_slot_attachment_write"));
+    return qualified_program(compute, 0) && qualified_program(write, 0) &&
+           has_program_access(compute, KILN_GAME_LIST_WRITE, kServerSlot) &&
+           has_program_access(compute, KILN_GAME_LIST_OTHER_READ, kGraphSlots) &&
+           has_program_access(compute, KILN_GAME_LIST_OTHER_READ, kTransform) &&
+           has_program_access(write, KILN_GAME_LIST_WRITE, kServerSlot) &&
+           has_program_access(write, KILN_GAME_LIST_WRITE, kTransform);
+}
+
+bool cap_ready(std::string_view name) {
+    KilnCapRow row{};
+    row.size = sizeof row;
+    return caps && caps->find && caps->find(ks(name), &row) == KILN_OK && row.state == KILN_CAP_AVAILABLE;
 }
 
 void KILN_CALL pre(const KilnTickInfo*, void*) {
@@ -240,19 +307,22 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
             KilnProgramInfo info{};
             info.size = sizeof info;
             contract_present = program_info(program, &info) == KILN_OK && info.state == KILN_PROGRAM_ACTIVE &&
-                               qualified_program();
+                               qualified_root_program();
         }
         if (contract_present) {
             report("attachments.root", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "root attachment is available in this world");
-            KilnCapRow root{};
-            root.size = sizeof root;
-            contract_present = caps && caps->find && caps->find(ks("attachments.root"), &root) == KILN_OK &&
-                               root.state == KILN_CAP_AVAILABLE;
+            contract_present = cap_ready("attachments.root");
         } else {
             report("attachments.root", world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
                    world ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION,
                    world ? "the verified root attachment program is unavailable" : "waiting for the server world");
         }
+        point_contract_present = contract_present && point_slot >= 0 && qualified_point_programs();
+        report("attachments.slot", point_contract_present ? KILN_CAP_AVAILABLE : world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
+               point_contract_present ? KILN_CAP_REASON_NONE : world ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION,
+               point_contract_present ? "server animated slots are available for non-player children" :
+               world ? "the verified animated slot programs or layouts are unavailable" : "waiting for the server world");
+        point_contract_present = point_contract_present && cap_ready("attachments.slot");
     }
     if (lifecycle.idle()) return;
     std::vector<Result> results;
@@ -270,6 +340,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     // The core drains this world's jobs before STOPPING. No later Pre is necessary to close its handles.
     checked_world = 0;
     contract_present = false;
+    point_contract_present = false;
     {
         std::lock_guard lock(work_mutex);
         pending_work.clear();
@@ -277,6 +348,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     }
     lifecycle.world_stopping();
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
+    report("attachments.slot", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
 }
 
 bool type_info(const KilnTypesApi& types, const KilnType* type, KilnTypeInfo* out) {
@@ -348,6 +420,41 @@ bool root_layout(const KilnTypesApi& types) {
         types.type_by_name(ks("keen::ecs::PlayerInput")) &&
         types.type_by_name(ks("keen::ecs::SlotAttachment")) &&
         types.type_by_name(ks("keen::ecs::ServerSlotAttachment")) && actor_layout(types);
+}
+
+bool enum_is(const KilnTypesApi& types, std::string_view type, std::string_view item, int64_t expected) {
+    const auto* handle = types.type_by_name(ks(type));
+    KilnTypeInfo info{};
+    if (!type_info(types, handle, &info) || info.type_size != 1) return false;
+    for (uint32_t i = 0; i < info.field_count; ++i) {
+        KilnStr name{};
+        int64_t value = 0;
+        if (types.type_enum(handle, i, &name, &value) == KILN_OK && name.ptr &&
+            std::string_view(name.ptr, name.len) == item) return value == expected;
+    }
+    return false;
+}
+
+bool point_layout(const KilnTypesApi& types) {
+    constexpr std::string_view point = "keen::ecs::ServerSlotAttachment";
+    constexpr std::string_view graph = "keen::ecs::ServerAnimationGraphSlotComponent";
+    KilnTypeInfo graph_info{};
+    if (!type_info(types, types.type_by_name(ks(graph)), &graph_info) ||
+        graph_info.type_size < sizeof(uint64_t) || graph_info.type_size > 4096 ||
+        !find_field(types, graph, "slotsInitialized", sizeof(uint64_t), &graph_initialized) ||
+        graph_initialized > graph_info.type_size - sizeof(uint64_t)) return false;
+    graph_slots_size = graph_info.type_size;
+    return check_size(types, point, sizeof(SlotComponent)) &&
+        check_field(types, point, "offset", 40, offsetof(SlotRecipe, local)) &&
+        check_field(types, point, "attachmentTarget", 1, offsetof(SlotRecipe, target)) &&
+        check_field(types, point, "attachmentSlot", 1, offsetof(SlotRecipe, slot)) &&
+        check_field(types, point, "ignoreOrientation", 1, offsetof(SlotRecipe, ignore_orientation)) &&
+        check_field(types, point, "attachedToEntityId", 4, offsetof(SlotRecipe, parent)) &&
+        (enum_is(types, "AttachmentTarget", "FirstValid", 0) ||
+         enum_is(types, "keen::ecs::AttachmentTarget", "FirstValid", 0)) &&
+        enum_is(types, "keen::AttachmentSlot", "Root", 0) &&
+        enum_is(types, "keen::AttachmentSlot", "Generic19", kSlotCount - 1) &&
+        types.type_by_name(ks("keen::ecs::MovingPlatform"));
 }
 
 bool tick() { return g_api->on_tick_thread() && !t_in_program; }
@@ -424,8 +531,17 @@ KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservation* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!child || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    return lifecycle.observed_point(child, *out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
 const KilnAttachmentsApi api = {
     {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch, &force_end,
+};
+const KilnAttachmentPointsApi point_api = {
+    {sizeof(KilnAttachmentPointsApi), KILN_ATTACHMENT_POINTS_VERSION}, &observe_point,
 };
 
 }  // namespace
@@ -436,8 +552,9 @@ void attachments_ready() {
     caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
     owners = table<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, KILN_OWNERS_INTERNAL_VERSION);
     players = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION);
-    report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "named attachment points are awaiting qualification");
+    report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "waiting for verified animated slot types");
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
+    g_api->register_service(g_owner, ks(KILN_ATTACHMENT_POINTS_SERVICE), &point_api);
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
@@ -451,19 +568,23 @@ void attachments_ready() {
     player_hash = component_hash(kPlayer);
     slot_hash = component_hash(kSlot);
     server_slot_hash = component_hash(kServerSlot);
+    graph_slots_hash = component_hash(kGraphSlots);
+    moving_platform_hash = component_hash(kMovingPlatform);
 
-    static const KilnStr root_name = ks(kRoot);
+    const bool can_point = point_layout(*types);
+    static const std::array write_names{ks(kRoot), ks(kServerSlot)};
     KilnProgramDesc desc{};
     desc.size = sizeof desc;
     desc.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
     desc.name = ks("kiln_attachments");
-    desc.other_write = {&root_name, 1, 0};
+    desc.other_write = {write_names.data(), can_point ? 2u : 1u, 0};
     desc.each = &update_program;
     KilnHandle subscription = 0, lifecycle_subscription = 0;
     if (register_program(g_owner, &desc, &program, false) == KILN_OK &&
-        (root_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, root_name)) >= 0 &&
+        (root_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, write_names[0])) >= 0 &&
         g_api->subscribe_world(g_owner, &on_world_event, nullptr, &lifecycle_subscription) == KILN_OK &&
         g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &subscription) == KILN_OK) {
+        if (can_point) point_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, write_names[1]);
         report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server attachment program");
     } else {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");

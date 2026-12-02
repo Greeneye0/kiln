@@ -24,4 +24,10 @@ An accepted attach or offset update starts pending. Read `AttachmentHandle.Curre
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
 
-Player children use Kiln's core rider safety and recovery provider for all attachment calls. Without qualified protection and recovery, they return `GuardUnavailable`. A player relation can defer a requested end while recovery prepares a destination. The generic reparent operation currently applies to prop and creature children. `AttachmentTarget.Point` reserves the target used by named-slot authoring. Check `attachments.slot` for availability.
+Player children use Kiln's core rider safety and recovery provider for all attachment calls. Without qualified protection and recovery, they return `GuardUnavailable`. A player relation can defer a requested end while recovery prepares a destination. The generic reparent operation currently applies to prop and creature children.
+
+## Server animation slots
+
+Check `Capabilities.Is("attachments.slot")` before using `AttachmentTarget.Point(slot)`. Pass a numbered slot that is initialized on the live parent and set `InheritScale: false`. The child stays at unit scale. The offset is in metres in the animated joint frame. For a named body point, match its cooked graph and skeleton to the live parent and use the point's `OffsetMetres(parentScale)` conversion once. A numeric slot follows that slot on the parent. An unavailable slot refuses the request, and losing the slot after activation ends the relation.
+
+Point attachments currently accept non-player children. Switching between root and point requires ending the current relation before attaching the new one. A same-kind reparent uses one checked engine write. The server exposes the current confirmed relation and its revision through a read-only native service. Client prediction, render positioning, camera and prompt behavior require separate qualification.

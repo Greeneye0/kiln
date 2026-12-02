@@ -5,6 +5,8 @@ use crate::*;
 pub type KilnAttachmentWatchFn = Option<unsafe extern "C" fn(u32, *const KilnAttachmentState, *mut core::ffi::c_void) -> bool>;
 pub const KILN_ATTACHMENTS_SERVICE: &[u8] = b"kiln.attachments\0";
 pub const KILN_ATTACHMENTS_VERSION: u32 = 1;
+pub const KILN_ATTACHMENT_POINTS_SERVICE: &[u8] = b"kiln.attachment_points\0";
+pub const KILN_ATTACHMENT_POINTS_VERSION: u32 = 1;
 pub const KILN_ATTACH_ACTIVE: i32 = 2;
 pub const KILN_ATTACH_ATTACHED: i32 = 3;
 pub const KILN_ATTACH_BEFORE_ATTACH: i32 = 2;
@@ -83,6 +85,19 @@ pub struct KilnAttachmentState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnAttachmentPointObservation {
+    pub size: u32,
+    pub slot: u32,
+    pub parent: KilnAttachmentKey,
+    pub child: KilnAttachmentKey,
+    pub offset: KilnAttachmentOffset,
+    pub reserved: u32,
+    pub handle: KilnHandle,
+    pub revision: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAttachmentsApi {
     pub header: KilnServiceHeader,
     pub open: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnAttachmentKey) -> KilnResult>,
@@ -93,4 +108,11 @@ pub struct KilnAttachmentsApi {
     pub watch: Option<unsafe extern "C" fn(KilnOwner, KilnAttachmentWatchFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unwatch: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
     pub force_end: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnAttachmentState) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnAttachmentPointsApi {
+    pub header: KilnServiceHeader,
+    pub observe_point: Option<unsafe extern "C" fn(KilnEntity, *mut KilnAttachmentPointObservation) -> KilnResult>,
 }

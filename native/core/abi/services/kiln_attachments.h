@@ -12,10 +12,12 @@ extern "C" {
 
 #define KILN_ATTACHMENTS_SERVICE "kiln.attachments"
 #define KILN_ATTACHMENTS_VERSION 1u
+#define KILN_ATTACHMENT_POINTS_SERVICE "kiln.attachment_points"
+#define KILN_ATTACHMENT_POINTS_VERSION 1u
 
 enum {
     KILN_ATTACH_TARGET_ROOT = 1,
-    KILN_ATTACH_TARGET_POINT = 2, /* reserved numbered point; refused until supported */
+    KILN_ATTACH_TARGET_POINT = 2, /* server animation slot, offset in metres, unit child scale */
     KILN_ATTACH_INHERIT_SCALE = 1u << 0
 };
 
@@ -92,6 +94,18 @@ typedef struct KilnAttachmentState {
     KilnAttachmentRequest relation;
 } KilnAttachmentState;
 
+/* Current verified server point. Revision advances after a confirmed update; a replacement gets a new handle. */
+typedef struct KilnAttachmentPointObservation {
+    uint32_t size;
+    uint32_t slot;
+    KilnAttachmentKey parent;
+    KilnAttachmentKey child;
+    KilnAttachmentOffset offset;
+    uint32_t reserved;
+    KilnHandle handle;
+    uint64_t revision;
+} KilnAttachmentPointObservation;
+
 /* Only BEFORE_END and BEFORE_ATTACH can veto: return false to decline. During callbacks mutating calls from other
  * watches are permitted. The service rechecks the proposal and its endpoints before accepting it.
  * FINAL_END is emitted once, even for mandatory cleanup. A retiring watch never runs again. */
@@ -114,12 +128,20 @@ typedef struct KilnAttachmentsApi {
     KilnResult(KILN_CALL* force_end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
 } KilnAttachmentsApi;
 
+typedef struct KilnAttachmentPointsApi {
+    KilnServiceHeader header;
+    /* Read-only, tick thread. Ends cease to be observable as soon as they start. */
+    KilnResult(KILN_CALL* observe_point)(KilnEntity child, KilnAttachmentPointObservation* out);
+} KilnAttachmentPointsApi;
+
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnAttachmentKey) == 24 && sizeof(KilnAttachmentOffset) == 28 &&
               sizeof(KilnAttachmentRequest) == 96 && sizeof(KilnAttachmentState) == 128);
 static_assert(offsetof(KilnAttachmentRequest, offset) == 64 && offsetof(KilnAttachmentState, relation) == 32);
+static_assert(sizeof(KilnAttachmentPointObservation) == 104);
 static_assert(offsetof(KilnAttachmentsApi, open) == 8 && offsetof(KilnAttachmentsApi, force_end) == 64 &&
               sizeof(KilnAttachmentsApi) == 72);
+static_assert(offsetof(KilnAttachmentPointsApi, observe_point) == 8 && sizeof(KilnAttachmentPointsApi) == 16);
 #endif
 #endif
