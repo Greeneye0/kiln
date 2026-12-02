@@ -311,13 +311,16 @@ public sealed class QueriesTestMod : Mod
         var contention = Queries.CheckBodyPlacement(request);
         Check(contention.Status == BodyPlacementStatus.PendingBudget, "placement.budget", Describe(contention));
 
-        var rise = request.Origin with { Y = request.Origin.Y + 4 };
-        var moving = await Spawn.Entity("Base_LootPickup_Generic_Gravity", rise, options: new SpawnOptions { Flags = SpawnFlags.Transient });
+        var outside = request.Origin with { X = X + 3 };
+        var moving = await Spawn.Entity("Base_NPC_Townfolk", outside, options: new SpawnOptions { Flags = SpawnFlags.Transient });
         try
         {
+            var target = request.Origin with { Y = request.Origin.Y + 0.6 };
+            var moved = await Teleport.To(moving, target);
             var blocked = await Observe(() => Queries.RevalidateBodyPlacement(candidate, request),
                 r => r.Status == BodyPlacementStatus.Blocked && r.Reason == "EntityOriginInBody");
-            Check(blocked.Reason == "EntityOriginInBody", "placement.moving-origin", Describe(blocked));
+            Check(moved.Moved && blocked.Reason == "EntityOriginInBody", "placement.moving-origin",
+                $"{moved}, {Describe(blocked)}");
         }
         finally { if (!moving.IsNone) Spawn.Destroy(moving); }
 
