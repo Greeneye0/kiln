@@ -209,6 +209,29 @@ Availability is reported by `creature_control.flight`. A verified server world, 
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
 `drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136. Check the table size before using them.
 
+### Movement profiles
+
+Ground gaits use the body's current movement attributes. Edits to the creatures registry's `speed.*` apply to
+new spawns. `StartFlight(authority)` uses the body's spawned run speed and its native flight acceleration.
+For a default scripted hover, its new flight transition samples the resolved acceleration multiplier of
+`kiln:hover` in the [declared registry](../modding/registries/declared.md) `kiln:movementProfiles`.
+
+```json
+{
+  "registry": {
+    "alter": [
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" },
+        "field": "accelerationMultiplier", "op": 0.5 }
+    ]
+  }
+}
+```
+
+The multiplier is finite and ranges from 0.1 to 4, with a default of 1. The resulting acceleration is
+bounded from 0.5 to 60 m/s². Horizontal speed is capped at 60 m/s, vertical speed at 4 m/s and ascent clearance
+at 24 m. Normal pack precedence and conflict reporting apply. Removing a pack restores the preceding resolved
+value for future starts. An active flight keeps its profile. A caller's explicit profile takes precedence.
+
 ### Momentum
 
 Use `StartMomentumFlight(authority, profile, momentum)` to pick momentum for a new transition. Both controllers use

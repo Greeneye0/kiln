@@ -60,6 +60,14 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             if (File.Exists(Path.Combine(Context.DataDirectory, "production-flight-only")))
             {
                 var floor = await Ground(player);
+                var profileFile = Path.Combine(Context.DataDirectory, "production-profile");
+                if (File.Exists(profileFile))
+                {
+                    var expected = double.Parse(File.ReadAllText(profileFile),
+                        System.Globalization.CultureInfo.InvariantCulture);
+                    await Check("production movement profiles", () => ProductionProfiles(floor, expected));
+                    return;
+                }
                 await Check("production flight", () => ProductionFlight(floor));
                 if (File.Exists(Path.Combine(Context.DataDirectory, "production-momentum")))
                     await Check("production momentum", () => ProductionMomentum(floor));

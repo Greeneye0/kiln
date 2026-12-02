@@ -1,0 +1,32 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:movementProfiles",
+  "declaredBy": "kiln",
+  "typeName": "KilnMovementProfiles",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "kiln",
+  "doc": "Limits for creatures driven with Kiln's default scripted flight profile. A new lease transition samples the resolved profile. Explicit profiles take precedence.",
+  "ids": {
+    "game": "(none)",
+    "mod": "kiln:hover",
+    "rule": "One entry, kiln:hover, for default scripted hover."
+  },
+  "entry": { "add": false, "remove": false },
+  "raw": "refused",
+  "applies": "now",
+  "entries": { "kiln:hover": { "accelerationMultiplier": 1 } },
+  "fields": {
+    "accelerationMultiplier": {
+      "type": "float",
+      "min": 0.1,
+      "max": 4,
+      "ops": "number",
+      "default": 1,
+      "unit": "multiplier",
+      "doc": "Multiplies the body's flight acceleration. The controller uses the result between 0.5 and 60 metres per second squared.",
+      "joinedClient": "serverOnly"
+    }
+  }
+}

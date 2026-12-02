@@ -30,6 +30,8 @@ public static unsafe partial class CreatureControl
         public const string Operational = "creature_control";
         public const string Ground = "creature_control.ground";
         public const string Flight = "creature_control.flight";
+        public const string Landing = "creature_control.flight.landing";
+        public const string FlightProfiles = "creature_control.flight.profiles";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report);
 
@@ -39,10 +41,18 @@ public static unsafe partial class CreatureControl
             var table = CreatureControlNative.T;
             if (table == null && Capabilities.Get(Operational).Reason == CapabilityReason.Unknown)
                 ServiceCaps.Static(Operational, false, CapabilityReason.ServiceMissing, "kiln.creature_control is not loaded", Service);
-            if ((table == null || table->Header.Size < sizeof(CreatureControlNative.GroundTable) ||
-                 ((CreatureControlNative.GroundTable*)table)->DriveGround == null) &&
-                Capabilities.Get(Ground).Reason == CapabilityReason.Unknown)
-                ServiceCaps.Static(Ground, false, CapabilityReason.ServiceMissing, "kiln.creature_control with ground drive is not loaded", Service);
+            if (table == null || table->Header.Size < sizeof(CreatureControlNative.GroundTable) ||
+                ((CreatureControlNative.GroundTable*)table)->DriveGround == null)
+                ReportMissing(Ground, "kiln.creature_control with ground drive is not loaded");
+            ReportMissing(Flight, "kiln.creature_control with scripted flight is not available");
+            ReportMissing(Landing, "kiln.creature_control with controlled landing is not available");
+            ReportMissing(FlightProfiles, "kiln.creature_control with default flight profiles is not available");
+        }
+
+        private static void ReportMissing(string capability, string why)
+        {
+            if (Capabilities.Get(capability).Reason == CapabilityReason.Unknown)
+                ServiceCaps.Static(capability, false, CapabilityReason.ServiceMissing, why, Service);
         }
     }
 

@@ -1,0 +1,9 @@
+{
+  "id": "flight-profile-conflict",
+  "name": "Scripted flight profile conflict fixture",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "server",
+  "clients": "none",
+  "loadAfter": ["flight-profile-override"]
+}

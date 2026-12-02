@@ -122,3 +122,4 @@ static Kiln.FlightMomentum.operator !=(Kiln.FlightMomentum left, Kiln.FlightMome
 static Kiln.FlightMomentum.operator ==(Kiln.FlightMomentum left, Kiln.FlightMomentum right) -> bool
 ~override Kiln.FlightMomentum.Equals(object obj) -> bool
 ~override Kiln.FlightMomentum.ToString() -> string
+static Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (an exact active control lease feeds kiln.world and the checked native velocity stores)
 #include <bit>
+#include <charconv>
 #include <string_view>
 
 #include "flight_landing.h"
@@ -10,6 +11,8 @@
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_queries.h"
+#include "services/kiln_registry.h"
+#include "services/kiln_registry_declared.h"
 
 namespace kcc {
 namespace {
@@ -55,6 +58,7 @@ struct FlyingEvent {
 
 const KilnWorldApi* world = nullptr;
 const KilnQueriesApi* queries = nullptr;
+const KilnRegistryDeclaredApi* profiles = nullptr;
 CurrentEntityIdFn current_entity = nullptr;
 int64_t storage_offset = -1;
 KilnHandle program = 0;
@@ -62,7 +66,8 @@ int32_t input_slot = -1;
 uint32_t actor_hash = 0, velocity_hash = 0, flying_hash = 0, dynamic_hash = 0;
 GroundLayout input_layout{};
 kiln::MidHook2 active_hook, neutral_hook;
-bool registered = false, landing_available = false;
+bool registered = false, landing_available = false, profiles_available = false;
+uint32_t movement_hash = 0;
 uint32_t collider_config_hash = 0, collider_hash = 0, transform_hash = 0;
 uint32_t reported = KILN_CAP_REASON_SESSION;
 uint64_t epoch = 0, step = 0, now_ns = 0;
@@ -100,6 +105,36 @@ FlightVector velocity_of(KilnEntity entity) {
     FlightVector v{};
     if (data && n == sizeof v) std::memcpy(&v, data, sizeof v);
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) ? v : FlightVector{};
+}
+
+bool acceleration_multiplier(float* out) {
+    char value[48]{};
+    size_t length = 0;
+    if (profiles->read(KILN_REGISTRY_VIEW_RESOLVED, str("kiln:movementProfiles"), str("kiln:hover"),
+                       str("accelerationMultiplier"), value, sizeof value, &length) != KILN_OK ||
+        length == 0 || length >= sizeof value) return false;
+    float scale = 0;
+    const char* end = value + length;
+    const auto parsed = std::from_chars(value, end, scale);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !(scale >= 0.1f && scale <= 4)) return false;
+    *out = scale;
+    return true;
+}
+
+bool body_defaults(KilnEntity entity, const void* flying, FlightTuning* out) {
+    // creatures.speed.run is Movement.dataStorage[4], which is copied to the body's Movement on spawn.
+    uint32_t size = 0;
+    const auto* movement = static_cast<const uint8_t*>(world->component(entity, movement_hash, &size));
+    if (!movement || size != 80) return false;
+    constexpr uint32_t move_run = 8 + 4 * sizeof(float);
+    float run = 0, acceleration = 0;
+    std::memcpy(&run, movement + move_run, sizeof run);
+    std::memcpy(&acceleration, flying, sizeof acceleration);
+    if (!std::isfinite(run) || run < 0.5f || !std::isfinite(acceleration) || acceleration < 0.5f) return false;
+    float multiplier = 0;
+    if (!acceleration_multiplier(&multiplier)) return false;
+    *out = {std::min(run, 60.0f), std::min(run, 4.0f), std::clamp(acceleration * multiplier, 0.5f, 60.0f), 24};
+    return true;
 }
 
 float surface_clearance(KilnOwner owner, KilnEntity entity, double down) {
@@ -313,6 +348,7 @@ void status(uint32_t reason, const std::string& why) {
     reported = reason;
     flight_report(reason, why);
     if (landing_available) landing_report(reason, why);
+    if (profiles_available) flight_profiles_report(reason, why);
 }
 
 void fill(const Flight& f, KilnFlightState* out) {
@@ -329,7 +365,7 @@ void fill(const Flight& f, KilnFlightState* out) {
 
 }  // namespace
 
-bool flight_register(const KilnWorldApi* w, bool landing_layout, std::string* why) {
+bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, std::string* why) {
     static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8);
     world = w;
     if (world->header.size < offsetof(KilnWorldApi, program_emit) + sizeof(world->program_emit) || !world->program_emit || !world->write_other || !world->component || !world->template_component || !world->position) {
@@ -355,6 +391,15 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, std::string* wh
     flying_hash = world->component_hash(str("Flying"));
     dynamic_hash = world->component_hash(str("DynamicFlying"));
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    movement_hash = world->component_hash(str("Movement"));
+    profiles = static_cast<const KilnRegistryDeclaredApi*>(g_api->service(str(KILN_REGISTRY_DECLARED_SERVICE),
+                                                                          KILN_REGISTRY_DECLARED_VERSION));
+    float multiplier = 0;
+    profiles_available = profile_layout && movement_hash && profiles &&
+        profiles->header.size >= offsetof(KilnRegistryDeclaredApi, read) + sizeof(profiles->read) && profiles->read &&
+        acceleration_multiplier(&multiplier) && !kiln_caps_held(caps, str("creature_control.flight.profiles"));
+    if (profiles_available) flight_profiles_report(KILN_CAP_REASON_SESSION, "awaiting the ordered flight program in the server world");
+    else flight_profiles_report(KILN_CAP_REASON_SYMBOL_MISSING, "default flight needs the guarded movement fields and kiln:movementProfiles");
     landing_available = landing_layout &&
         queries->header.size >= offsetof(KilnQueriesApi, placement_volume_by) + sizeof(queries->placement_volume_by) &&
         queries->placement_volume_by && !kiln_caps_held(caps, str("creature_control.flight.landing"));
@@ -477,22 +522,27 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
 }
 
 KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightProfile* p, KilnFlightState* out) {
-    if (!a || !p || !out || out->size < sizeof *out || p->size < offsetof(KilnFlightProfile, deceleration_mps2) ||
-        p->mode > KILN_FLIGHT_MOMENTUM || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
-    FlightTuning tuning{p->horizontal_mps, p->climb_mps, p->acceleration_mps2, p->ceiling_metres};
-    if (!valid_tuning(tuning)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    FlightTuning tuning{};
     MomentumTuning momentum{};
-    if (p->mode == KILN_FLIGHT_MOMENTUM) {
-        if (p->size < sizeof *p) return KILN_ERR_INVALID_ARGUMENT;
-        momentum = {p->deceleration_mps2, p->turn_degrees_per_second};
-        if (!valid_momentum(momentum)) return KILN_ERR_INVALID_ARGUMENT;
+    if (p) {
+        if (p->size < offsetof(KilnFlightProfile, deceleration_mps2) || p->mode > KILN_FLIGHT_MOMENTUM)
+            return KILN_ERR_INVALID_ARGUMENT;
+        tuning = {p->horizontal_mps, p->climb_mps, p->acceleration_mps2, p->ceiling_metres};
+        if (!valid_tuning(tuning)) return KILN_ERR_INVALID_ARGUMENT;
+        if (p->mode == KILN_FLIGHT_MOMENTUM) {
+            if (p->size < sizeof *p) return KILN_ERR_INVALID_ARGUMENT;
+            momentum = {p->deceleration_mps2, p->turn_degrees_per_second};
+            if (!valid_momentum(momentum)) return KILN_ERR_INVALID_ARGUMENT;
+        }
     }
     *out = KilnFlightState{sizeof *out, KILN_FLIGHT_GROUNDED, KILN_FLIGHT_UNAVAILABLE, 0, 0, 0, 0, 0, -1};
-    if (!server_storage.load(std::memory_order_acquire)) return KILN_OK;
+    if (!server_storage.load(std::memory_order_acquire) || (!p && !profiles_available)) return KILN_OK;
     out->result = KILN_FLIGHT_NO_AUTHORITY;
     if (!allowed(owner, *a)) return KILN_OK;
     auto it = flights.find(a->body.entity);
-    if (it != flights.end() && it->second.owner == owner && match(it->second.authority, *a)) {
+    const bool same_transition = it != flights.end() && it->second.owner == owner && match(it->second.authority, *a);
+    if (same_transition) {
         if (it->second.phase != FlightPhase::Grounded) {
             fill(it->second, out);
             return KILN_OK;
@@ -502,9 +552,10 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     }
     out->result = KILN_FLIGHT_UNSUPPORTED_BODY;
     uint32_t n = 0;
-    if (!world->template_component(a->body.entity, flying_hash, &n) || n != 176 ||
-        !world->component(a->body.entity, dynamic_hash, nullptr) ||
+    const auto* config = world->template_component(a->body.entity, flying_hash, &n);
+    if (!config || n != 176 || !world->component(a->body.entity, dynamic_hash, nullptr) ||
         !world->component(a->body.entity, velocity_hash, nullptr)) return KILN_OK;
+    if (!p && !same_transition && !body_defaults(a->body.entity, config, &tuning)) return KILN_OK;
     out->result = KILN_FLIGHT_NOT_READY;
     uint64_t flags = 0;
     bool action = false;

@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Kiln;
+using Kiln.Registry;
 
 namespace CurrentBuildRidingTest;
 
@@ -113,6 +114,69 @@ public sealed partial class CurrentBuildRidingTestMod
             _ = Spawn.Destroy(flyer);
         }
     }
+    private async Task<string> ProductionProfiles(WorldPosition floor, double expected)
+    {
+        const string registry = "kiln:movementProfiles", entry = "kiln:hover", field = "accelerationMultiplier";
+        const string cap = "creature_control.flight.profiles";
+        Require(Capabilities.Is(cap), Capabilities.Why(cap));
+        var values = Registries.Declared(registry) ?? throw new InvalidOperationException("the movement registry is absent");
+        var resolved = values.Get<double>(entry, field);
+        Require(Math.Abs(resolved - expected) < 0.001, $"registry resolved {resolved:F2}, expected {expected:F2}");
+
+        async Task<string> Measure(GameDataEntry template)
+        {
+            var flyer = await Spawn.Entity(template.Guid, floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
+                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
+            Require(!flyer.IsNone, "profile sample did not spawn");
+            ControlLeaseId lease = default;
+            try
+            {
+                await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight body not ready");
+                var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+                Require(request.Ok, $"profile sample lease refused: {request.Reason}");
+                lease = request.Lease;
+                Require((await CreatureControl.WaitActive(lease, 5)).Ok, "profile sample never acquired");
+                var grant = CreatureControl.Inspect(lease)!;
+                var start = CreatureControl.StartFlight(grant);
+                Require(start.Result == FlightResult.Accepted, $"body profile refused: {start}");
+                await Until(() => CreatureControl.InspectFlight(grant) is { Result: FlightResult.Accepted, ClearanceMetres: not null },
+                    160, "profile sample never became steerable");
+                var position = Transform(flyer).Position;
+                for (var i = 0; i < 12; i++)
+                {
+                    Require(CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX) == FlightResult.Accepted,
+                        $"profile sample command refused at {i}");
+                    await Context.Scheduler.NextTick();
+                }
+                var change = Transform(flyer).Position.X - position.X;
+                var speed = Read<Vector3>(flyer, "Velocity", Field<Vector3>("Velocity", "velocity")).X;
+                var controlled = CreatureControl.InspectFlight(grant).CommandedVelocity.X;
+                var acceleration = template.GetNumber("Flying.maxAcceleration");
+                Require(change > 0.1 && Math.Abs(speed - controlled) < 2,
+                    $"profile did not control measured displacement {change:F3} m and velocity {speed:F3}/{controlled:F3} m/s");
+                return $"{template.Name} native acceleration {acceleration:F2}, 12 steps +{change:F3} m, measured {speed:F3} m/s";
+            }
+            finally
+            {
+                if (lease != default) _ = CreatureControl.Release(lease);
+                _ = Spawn.Destroy(flyer);
+            }
+        }
+
+        var vulture = Content.Templates.Get("Enemy_Vulture_Hover_Roaming_Coldheights") ??
+                      throw new InvalidOperationException("stock vulture is absent");
+        var dragon = Content.Templates.Get("Kiln_Qualification_Fog_Dragon") ??
+                     throw new InvalidOperationException("clean Fog Dragon clone is absent");
+        var first = await Measure(vulture);
+        dragon.Set("Flying.flyAfterSpawn", true);
+        try
+        {
+            var second = await Measure(dragon);
+            return $"resolved {resolved:F2}x; {first}; {second}";
+        }
+        finally { _ = dragon.Reset("Flying.flyAfterSpawn"); }
+    }
+
     private async Task<string> ProductionMomentum(WorldPosition floor)
     {
         async Task<(double Coast, Vector3 TurnVelocity)> Fly(bool momentum)
@@ -216,7 +280,10 @@ public sealed partial class CurrentBuildRidingTestMod
                     "keen::ecs::CombatLifetimeCameraOverride" or "keen::ecs::EnemyPhases" or
                     "keen::ecs::KnowledgeTriggerOnKill" or "keen::ecs::MapMarker" or "keen::ecs::SubEntities"),
             "Fog Dragon clone kept encounter components");
-        var dragon = await Spawn.Entity(template.Guid, floor with { X = floor.X - 5, Y = floor.Y + 0.2 }, 0,
+        var spawnColumn = floor with { X = floor.X - 5, Y = floor.Y + 12 };
+        var aboveGround = Queries.GroundBelow(spawnColumn, 16).Hit?.Position ??
+                          throw new InvalidOperationException("clean Fog Dragon ground is unavailable");
+        var dragon = await Spawn.Entity(template.Guid, aboveGround with { Y = aboveGround.Y + 0.05 }, 0,
             new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
         Require(!dragon.IsNone, "clean Fog Dragon clone did not spawn");
         ControlLeaseId lease = default;
@@ -246,7 +313,9 @@ public sealed partial class CurrentBuildRidingTestMod
                 if (dynamic is { Length: 32 } && lastNativeState != dynamic[0])
                 {
                     lastNativeState = dynamic[0];
-                    Log.Info($"{Test}: dragon native flight state {lastNativeState}, phase {state.Phase}, flags 0x{Read<ulong>(dragon, "Actor", actorState):x}");
+                    var colliderSet = Read<byte>(dragon, "MovementCollider", Field<byte>("MovementCollider", "results.m_isSet"));
+                    var distance = Read<float>(dragon, "MovementCollider", Field<float>("MovementCollider", "results.m_value.groundDistance"));
+                    Log.Info($"{Test}: dragon native flight state {lastNativeState}, phase {state.Phase}, collider {colliderSet}/{distance:F3}m, flags 0x{Read<ulong>(dragon, "Actor", actorState):x}");
                 }
                 if (state is { Phase: FlightPhase.Airborne, Result: FlightResult.Accepted }) break;
                 Require(state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne, $"native takeoff ended as {state}");

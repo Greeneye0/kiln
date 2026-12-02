@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" }, "field": "accelerationMultiplier", "op": 0.5 },
+      { "registry": "kiln:movementProfiles", "select": { "id": "kiln:hover" }, "field": "accelerationMultiplier", "op": 5 }
+    ]
+  }
+}

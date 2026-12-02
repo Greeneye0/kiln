@@ -74,6 +74,17 @@ public static unsafe partial class CreatureControl
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
         => StartFlightCore(authority, profile, null);
 
+    /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
+    /// <remarks>Limits are sampled once for the lease transition. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
+    /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.FlightProfiles)]
+    public static FlightState StartFlight(ControlLeaseSnapshot authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        return Capabilities.Is(Caps.FlightProfiles) ? StartFlightCore(authority, null, null) : UnavailableFlight();
+    }
+
     /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
     /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect for
     /// this lease transition. A subsequent controller can choose a different mode on a new lease transition.</remarks>
@@ -87,14 +98,15 @@ public static unsafe partial class CreatureControl
         return StartFlightCore(authority, profile, momentum);
     }
 
-    private static FlightState StartFlightCore(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum? momentum)
+    private static FlightState StartFlightCore(ControlLeaseSnapshot authority, FlightProfile? explicitProfile, FlightMomentum? momentum)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (!(profile.HorizontalMetresPerSecond is >= 0.5f and <= 60 &&
+        var profile = explicitProfile.GetValueOrDefault();
+        if (explicitProfile.HasValue && !(profile.HorizontalMetresPerSecond is >= 0.5f and <= 60 &&
               profile.ClimbMetresPerSecond is >= 0.5f and <= 20 &&
               profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60 &&
               profile.CeilingMetres is >= 2 and <= 200))
-            throw new ArgumentOutOfRangeException(nameof(profile), "flight limits must be finite and within their supported ranges");
+            throw new ArgumentOutOfRangeException("profile", "flight limits must be finite and within their supported ranges");
 
         var table = FlightTable();
         if (table == null || table->Start == null) return UnavailableFlight();
@@ -112,7 +124,7 @@ public static unsafe partial class CreatureControl
         };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Start(OwnerOfCaller(), &key, &request, &state), "CreatureControl.StartFlight");
+        Check(table->Start(OwnerOfCaller(), &key, explicitProfile.HasValue ? &request : null, &state), "CreatureControl.StartFlight");
         return ConvertFlight(in state);
     }
 
@@ -163,7 +175,7 @@ public static unsafe partial class CreatureControl
     /// <remarks>Keep the lease while the approach runs. The controller revalidates support and body space before
     /// stopping native flight and verifies supported contact before reporting Grounded.</remarks>
     [TickThreadOnly]
-    [RequiresCapability("creature_control.flight.landing")]
+    [RequiresCapability(Caps.Landing)]
     public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site)
     {
         ArgumentNullException.ThrowIfNull(authority);
