@@ -6,6 +6,8 @@
 #include "world_internal.h"
 #include "wraps.h"
 
+#include <windows.h>
+
 namespace kw {
 namespace {
 
@@ -15,18 +17,26 @@ constexpr auto kOriginBudget = std::chrono::milliseconds(3);
 struct OriginClock {
     uintptr_t world{};
     uint32_t generation{};
+    uint32_t phase{};
+    uint64_t epoch{};
     bool operator==(const OriginClock&) const = default;
 };
 
-OriginClock clock(const KilnWorldPlacementOriginRequest& request) {
+OriginClock clock(const KilnWorldPlacementOriginRequest& request, KilnWindowStateV1& state) {
     if (!g_api->session || !g_api->server_world) return {};
+    const auto* window = static_cast<const KilnWindowClockApiV1*>(
+        g_api->service(kstr(KILN_WINDOW_CLOCK_SERVICE), KILN_WINDOW_CLOCK_VERSION));
+    if (!window || window->header.size < sizeof(KilnWindowClockApiV1) || !window->get) return {};
+    state.size = sizeof state;
+    if (window->get(&state) != KILN_OK || !state.world_epoch || state.step != request.step ||
+        !kiln_window_world_safe(&state, GetCurrentThreadId())) return {};
     KilnSessionInfo info{};
     info.size = sizeof info;
     if (g_api->session(&info) != KILN_OK || !info.lifecycle || info.state != KILN_SESSION_DEDICATED ||
         info.sessions[KILN_WORLD_SERVER] != request.session || info.steps[KILN_WORLD_SERVER] != request.step) return {};
     const auto world = info.worlds[KILN_WORLD_SERVER];
     if (!world || world != g_api->server_world() || world != g_world.load(std::memory_order_acquire)) return {};
-    return {world, info.generation};
+    return {world, info.generation, state.phase, state.world_epoch};
 }
 
 bool profile_has_origins() {
@@ -81,17 +91,21 @@ bool valid_box(const KilnWorldPlacementOriginRequest& request) {
         h.x >= 0 && h.y >= 0 && h.z >= 0;
 }
 
-}  // namespace
-
 KilnResult KILN_CALL t_placement_origin_overlap(const KilnWorldPlacementOriginRequest* request,
                                                  KilnWorldPlacementOriginResult* out) {
     const auto start = Timer::now();
     if (!request || !out || !request->session || !request->step || !valid_box(*request)) return KILN_ERR_INVALID_ARGUMENT;
     *out = {};
-    if (!g_api->on_tick_thread() || game_in_slice()) return KILN_ERR_WRONG_THREAD;
+    if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
     if (!profile_has_origins()) return KILN_ERR_UNAVAILABLE;
-    const auto before = clock(*request);
+    KilnWindowStateV1 state{};
+    const auto before = clock(*request, state);
     if (!before.world) return KILN_OK;
+    static placement::ScanQuota quota;
+    if (!quota.take(state)) {
+        out->status = KILN_WORLD_ORIGIN_BUDGET;
+        return KILN_OK;
+    }
 
     KilnEcsRegistrationDetail first{}, after{};
     first.size = sizeof first;
@@ -103,11 +117,12 @@ KilnResult KILN_CALL t_placement_origin_overlap(const KilnWorldPlacementOriginRe
     unsigned long fault{};
     if (!seh_call(&scan_guarded, &run, &fault)) return KILN_OK;
     out->visited = run.answer.visited;
-    if (clock(*request) != before) return KILN_OK;
+    if (clock(*request, state) != before) return KILN_OK;
     if (run.answer.status == KILN_WORLD_ORIGIN_CLEAR || run.answer.status == KILN_WORLD_ORIGIN_OCCUPIED) {
         if (t_ecs_registration(KILN_WORLD_SERVER, kCurrentTransformHash, &after) != KILN_OK ||
+            after.status != KILN_ECS_OK || after.component != first.component ||
             first.layout_stamp != after.layout_stamp || first.index != after.index ||
-            first.runtime_size != after.runtime_size || clock(*request) != before) return KILN_OK;
+            first.runtime_size != after.runtime_size || clock(*request, state) != before) return KILN_OK;
         if (Timer::now() >= run.deadline) {
             out->status = KILN_WORLD_ORIGIN_BUDGET;
             return KILN_OK;
@@ -115,6 +130,17 @@ KilnResult KILN_CALL t_placement_origin_overlap(const KilnWorldPlacementOriginRe
     }
     out->status = run.answer.status;
     return KILN_OK;
+}
+
+const KilnWorldPlacementOriginApi table{
+    {sizeof(KilnWorldPlacementOriginApi), kWorldOriginScanVersion}, &t_placement_origin_overlap,
+};
+
+}  // namespace
+
+void placement_origins_register() {
+    if (g_api->register_service(g_owner, kstr(kWorldOriginScan), &table) != KILN_OK)
+        KW_W("the private origin scanner could not be published");
 }
 
 }  // namespace kw

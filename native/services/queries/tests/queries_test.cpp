@@ -562,6 +562,7 @@ static void service_start(uint32_t minimum) {
         if (n == KILN_GATE_INTERNAL_SERVICE) return &fake_gate;
         if (n == KILN_GATE_FUNCTIONS_SERVICE) return g_gf ? g_gf->table() : nullptr;
         if (n == KILN_BUILD_SERVICE) return &service_build;
+        if (n == kWorldOriginScan) return nullptr;
         return n == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
     };
     service_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
@@ -785,20 +786,29 @@ static void test_placement_origin_batch() {
     static uint32_t answer = KILN_WORLD_ORIGIN_CLEAR;
     static KilnResult returned = KILN_OK;
     static bool legacy_called = false;
-    KilnWorldPlacementOriginApi current{{service_world, [](uint32_t, KilnEntity* ids, uint32_t,
-                                                           uint32_t, uint32_t* found) -> KilnResult {
+    KilnWorldBoundedFindApi legacy{service_world, [](uint32_t, KilnEntity* ids, uint32_t,
+                                                        uint32_t, uint32_t* found) -> KilnResult {
         legacy_called = true;
         ids[0] = 1;
         *found = 1;
         return KILN_OK;
-    }}, [](const KilnWorldPlacementOriginRequest* query, KilnWorldPlacementOriginResult* result) -> KilnResult {
-        CHECK(query->session == service_session && query->step == service_step);
-        CHECK(query->center.x == 1 && query->half_extents.x == 0.5);
-        *result = {answer, 12984};
-        return returned;
     }};
-    current.previous.base.header.size = sizeof current;
-    g_world = &current.previous.base;
+    static const KilnWorldPlacementOriginApi typed{{sizeof(KilnWorldPlacementOriginApi), kWorldOriginScanVersion},
+        [](const KilnWorldPlacementOriginRequest* query, KilnWorldPlacementOriginResult* result) -> KilnResult {
+            CHECK(query->session == service_session && query->step == service_step);
+            CHECK(query->center.x == 1 && query->half_extents.x == 0.5);
+            *result = {answer, 12984};
+            return returned;
+        }};
+    legacy.base.header.size = sizeof legacy;
+    g_world = &legacy.base;
+    const auto old_lookup = service_api.service;
+    service_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        const std::string_view n(name.ptr, name.len);
+        if (n == kWorldOriginScan && version == kWorldOriginScanVersion) return &typed;
+        if (n == KILN_GATE_INTERNAL_SERVICE) return &fake_gate;
+        return nullptr;
+    };
     KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
     KilnQueryEntityResult out{};
     out.size = sizeof out;
@@ -817,6 +827,7 @@ static void test_placement_origin_batch() {
     ++service_step;
     returned = KILN_ERR_UNAVAILABLE;
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && legacy_called);
+    service_api.service = old_lookup;
     g_world = &service_world;
 }
 

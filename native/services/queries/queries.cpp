@@ -412,27 +412,26 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     if (scans >= kPlacementScansPerStep) return KQ_REFUSE(out, "BudgetExceeded");
     ++scans;
 
-    if (g_world->header.size >= sizeof(KilnWorldPlacementOriginApi)) {
-        const auto* batch = reinterpret_cast<const KilnWorldPlacementOriginApi*>(g_world);
-        if (batch->origin_overlap) {
-            const KilnWorldPlacementOriginRequest request{current.session, current.step, req->center, req->half_extents};
-            KilnWorldPlacementOriginResult result{};
-            const auto rc = batch->origin_overlap(&request, &result);
-            if (rc == KILN_OK) {
-                if (!charge(owner, result.visited)) return KQ_REFUSE(out, "FrameBudget");
-                switch (result.status) {
-                    case KILN_WORLD_ORIGIN_CLEAR:
-                    case KILN_WORLD_ORIGIN_OCCUPIED:
-                        out->ok = 1;
-                        out->total = result.status == KILN_WORLD_ORIGIN_OCCUPIED ? 1 : 0;
-                        return KILN_OK;
-                    case KILN_WORLD_ORIGIN_BUDGET: return KQ_REFUSE(out, "BudgetExceeded");
-                    case KILN_WORLD_ORIGIN_LIMIT: return KQ_REFUSE(out, "OriginScanLimit");
-                    default: return KQ_REFUSE(out, "OriginUnreadable");
-                }
+    const auto* batch = static_cast<const KilnWorldPlacementOriginApi*>(
+        g_api->service(KQ_STR(kWorldOriginScan), kWorldOriginScanVersion));
+    if (batch && batch->header.size >= sizeof(KilnWorldPlacementOriginApi) && batch->origin_overlap) {
+        const KilnWorldPlacementOriginRequest request{current.session, current.step, req->center, req->half_extents};
+        KilnWorldPlacementOriginResult result{};
+        const auto rc = batch->origin_overlap(&request, &result);
+        if (rc == KILN_OK) {
+            if (!charge(owner, result.visited)) return KQ_REFUSE(out, "FrameBudget");
+            switch (result.status) {
+                case KILN_WORLD_ORIGIN_CLEAR:
+                case KILN_WORLD_ORIGIN_OCCUPIED:
+                    out->ok = 1;
+                    out->total = result.status == KILN_WORLD_ORIGIN_OCCUPIED ? 1 : 0;
+                    return KILN_OK;
+                case KILN_WORLD_ORIGIN_BUDGET: return KQ_REFUSE(out, "BudgetExceeded");
+                case KILN_WORLD_ORIGIN_LIMIT: return KQ_REFUSE(out, "OriginScanLimit");
+                default: return KQ_REFUSE(out, "OriginUnreadable");
             }
-            if (rc != KILN_ERR_UNAVAILABLE) return rc;
         }
+        if (rc != KILN_ERR_UNAVAILABLE) return rc;
     }
 
     KilnEntity ids[kPlacementOrigins];

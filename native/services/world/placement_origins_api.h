@@ -5,8 +5,10 @@
 
 #include "services/kiln_world.h"
 
-// Private, append-only kiln.world v4 tail. A consumer checks the header size and entry point.
-// Current-world reads only, between programs. Placement manages exclusion identity before using this view.
+// Private same-build transport from kiln.world to kiln.queries. The public
+// kiln.world table keeps its existing prefixes.
+inline constexpr char kWorldOriginScan[] = "kiln.internal.world_origin_scan";
+inline constexpr uint32_t kWorldOriginScanVersion = 1;
 enum : uint32_t {
     KILN_WORLD_ORIGIN_UNREADABLE = 0,
     KILN_WORLD_ORIGIN_CLEAR = 1,
@@ -25,12 +27,12 @@ struct KilnWorldPlacementOriginResult {
 };
 
 struct KilnWorldPlacementOriginApi {
-    KilnWorldBoundedFindApi previous;
+    KilnServiceHeader header;
     KilnResult(KILN_CALL* origin_overlap)(const KilnWorldPlacementOriginRequest*, KilnWorldPlacementOriginResult*);
 };
 
 namespace kw {
-KilnResult KILN_CALL t_placement_origin_overlap(const KilnWorldPlacementOriginRequest*, KilnWorldPlacementOriginResult*);
+void placement_origins_register();
 }
 
-static_assert(offsetof(KilnWorldPlacementOriginApi, origin_overlap) == 680 && sizeof(KilnWorldPlacementOriginApi) == 688);
+static_assert(offsetof(KilnWorldPlacementOriginApi, origin_overlap) == 8 && sizeof(KilnWorldPlacementOriginApi) == 16);

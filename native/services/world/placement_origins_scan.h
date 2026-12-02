@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // CurrentTransform columns of the live server entity map. The caller verifies the profile, clock and registration
-// and runs this scan under the world's read guard outside a program.
+// and confirms a world-safe phase outside any ECS or system callback.
 #pragma once
 
 #include "placement_origins_api.h"
+#include "services/kiln_window_clock.h"
 
 #include <array>
 #include <bit>
@@ -13,6 +14,18 @@
 
 namespace kw::placement {
 using Timer = std::chrono::steady_clock;
+
+class ScanQuota {
+public:
+    bool take(const KilnWindowStateV1& state) {
+        if (!state.world_epoch || !state.step || (state.world_epoch == epoch_ && state.step == step_)) return false;
+        epoch_ = state.world_epoch;
+        step_ = state.step;
+        return true;
+    }
+private:
+    uint64_t epoch_ = 0, step_ = 0;
+};
 
 struct Map {
     uint64_t slots{};

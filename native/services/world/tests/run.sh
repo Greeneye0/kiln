@@ -10,6 +10,12 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/placement_origins_test.cpp" -o "$out/placement_origins_test"
 "$out/placement_origins_test"
+# The trusted transport uses the real provider with fake world/clock leaves.
+mkdir -p "$out/origin-stubs"
+printf '%s\n' '#pragma once' 'inline unsigned long GetCurrentThreadId() { return 1; }' > "$out/origin-stubs/windows.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$out/origin-stubs" -I"$here/../../../core/abi" \
+    "$here/placement_origins_boundary_test.cpp" "$here/../placement_origins.cpp" -o "$out/placement_origins_boundary_test"
+"$out/placement_origins_boundary_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"
 "$out/boot_test"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
