@@ -62,10 +62,13 @@ internal static partial class Sidecars
         return null;
     }
 
-    internal static ReplicatedExtension<T> Register<T>(string name, int version) where T : unmanaged
+    internal static ReplicatedExtension<T> Register<T>(string name, int version,
+        Func<byte[], (ulong World, uint Generation)>? incarnation = null) where T : unmanaged
     {
         if (name is null || !NameRule.IsMatch(name))
             throw new ArgumentException($"extension name '{name}' must be 1 to 64 letters, digits or _ . : / -", nameof(name));
+        if (name == AttachmentPointSidecar.Name && incarnation is null)
+            throw new ArgumentException($"extension name '{name}' is reserved by Kiln", nameof(name));
         if (version is < 1 or > ushort.MaxValue) throw new ArgumentException($"extension version {version} must be 1 to 65535", nameof(version));
         var (size, hash) = LayoutHash.Of<T>();
         var mod = ModContext.CurrentMod;
@@ -75,7 +78,7 @@ internal static partial class Sidecars
             if (Array.Find(_live, e => e.Name == name) is { } taken)
                 throw new ArgumentException($"extension name {name} is taken by {taken.Owner?.Info.Id ?? "kiln"}", nameof(name));
             if (_live.Length >= MaxExtensions) throw new ArgumentException($"{MaxExtensions} extensions are registered already", nameof(name));
-            ext = new ReplicatedExtension<T>(name, version, size, hash, mod) { Id = NextId() };
+            ext = new ReplicatedExtension<T>(name, version, size, hash, mod) { Id = NextId(), Incarnation = incarnation };
             _live = [.. _live, ext];
             _version++;
         }

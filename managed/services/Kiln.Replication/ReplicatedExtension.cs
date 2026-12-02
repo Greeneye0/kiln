@@ -53,6 +53,8 @@ public abstract class ReplicatedExtension
 
     /// <summary>The id this process gave it on the wire (kiln:repl DEFS); a new one after a hot reload.</summary>
     internal ushort Id { get; init; }
+    internal Func<byte[], (ulong World, uint Generation)>? Incarnation { get; init; }
+    internal bool StrictOrder => Incarnation is not null;
 
     /// <summary>The mod that registered it (null: Kiln's own code).</summary>
     internal ModContext? Owner { get; init; }
@@ -231,7 +233,7 @@ public delegate bool ExtensionProvider<T>(EntityId entity, ref T value) where T 
 public sealed record ReplExtensionChanged<T>(EntityId Entity, uint CreateTick, T? Value, NetPeer? Peer) where T : struct;
 
 /// <summary>One provider of an extension (server).</summary>
-internal sealed class SidecarProvider(uint componentHash, string componentName, Func<EntityId, byte[], bool> provide, ModContext? mod)
+internal sealed class SidecarProvider(uint componentHash, string componentName, Func<EntityId, byte[]?> provide, ModContext? mod)
 {
     public uint ComponentHash { get; } = componentHash;
     public string ComponentName { get; } = componentName;
@@ -239,8 +241,8 @@ internal sealed class SidecarProvider(uint componentHash, string componentName, 
     public int Faults;
     public volatile bool Removed;
 
-    /// <summary>Runs the provider into <paramref name="into"/> (Size bytes, zeroed first). False: no value.</summary>
-    public bool Provide(EntityId entity, byte[] into) => provide(entity, into);
+    /// <summary>Runs the provider. A null result is no value.</summary>
+    public byte[]? Provide(EntityId entity) => provide(entity);
 }
 
 /// <summary>
@@ -281,13 +283,19 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
         ArgumentNullException.ThrowIfNull(provider);
         ObjectDisposedException.ThrowIf(!IsRegistered, this);
         Sidecars.RequireProviders();
+        return AddProvider(TComponent.Hash, TComponent.Name, provider);
+    }
+
+    internal IDisposable AddProvider(uint componentHash, string componentName, ExtensionProvider<T> provider)
+    {
         var mod = ModContext.CurrentMod ?? Owner;
-        var entry = new SidecarProvider(TComponent.Hash, TComponent.Name, (entity, into) =>
+        var entry = new SidecarProvider(componentHash, componentName, entity =>
         {
             var v = default(T);
-            if (!provider(entity, ref v)) return false;
+            if (!provider(entity, ref v)) return null;
+            var into = new byte[Size];
             MemoryMarshal.Write(into, in v);
-            return true;
+            return into;
         }, mod);
         lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
         Sidecars.ProvidersChanged(this);

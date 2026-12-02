@@ -27,6 +27,9 @@ internal sealed class SidecarClientCore
     private readonly Dictionary<ushort, Dictionary<uint, (uint Ct, byte[] Value)>> _values = new();
     private readonly Dictionary<(uint Entity, ushort Ext), Pending> _pending = new();
     private readonly Dictionary<uint, uint> _live = new();  // entity -> the generation this client has (receive track)
+    private readonly Dictionary<(uint Entity, ushort Ext), (uint Create, uint Frame)> _ordered = new();
+    private readonly Dictionary<uint, uint> _resyncOnCreate = new();
+    private HashSet<uint>? _createdAfterGap;
     private readonly HashSet<ReplicatedExtension> _dirty = [];
     private readonly List<(ReplicatedExtension Ext, uint Entity, uint Ct, byte[]? Value)> _changes = [];
     private double _lastResync = double.NegativeInfinity;
@@ -59,15 +62,17 @@ internal sealed class SidecarClientCore
         HasDefs = true;
     }
 
-    public void OnUpdate(IReadOnlyList<SidecarWire.Value> items, double now)
+    public void OnUpdate(IReadOnlyList<SidecarWire.Value> items, double now, uint frame = 0)
     {
         foreach (var it in items)
         {
             if (!_defs.TryGetValue(it.ExtId, out var def) || def.Local is null || it.Bytes.Length != def.Size) continue;
+            if (def.Local.StrictOrder && !AcceptOrder(it.Entity, it.ExtId, it.CreateTick, frame)) continue;
             var bytes = it.Bytes.ToArray();
             if (Tracking)
             {
-                if (_live.TryGetValue(it.Entity, out var gen))
+                if (_live.TryGetValue(it.Entity, out var gen) &&
+                    (!def.Local.StrictOrder || _createdAfterGap is null || _createdAfterGap.Contains(it.Entity)))
                 {
                     if (it.CreateTick == 0 || it.CreateTick == gen) Store(it.ExtId, def.Local, it.Entity, gen, bytes);
                     else if (it.CreateTick > gen) Wait(it, bytes, now);
@@ -85,6 +90,18 @@ internal sealed class SidecarClientCore
         }
     }
 
+    private bool AcceptOrder(uint entity, ushort ext, uint create, uint frame)
+    {
+        if (!Tracking || create == 0 || frame == 0 ||
+            (_live.TryGetValue(entity, out var current) && create < current)) return false;
+        var key = (entity, ext);
+        if (_ordered.TryGetValue(key, out var last) &&
+            (create < last.Create || (create == last.Create && unchecked((int)(frame - last.Frame)) <= 0)))
+            return false;
+        _ordered[key] = (create, frame);
+        return true;
+    }
+
     private void Wait(SidecarWire.Value it, byte[] bytes, double now)
     {
         var key = (it.Entity, it.ExtId);
@@ -92,10 +109,12 @@ internal sealed class SidecarClientCore
         _pending[key] = new Pending(it.CreateTick, bytes, since);
     }
 
-    public void OnClear(IReadOnlyList<SidecarWire.Key> keys)
+    public void OnClear(IReadOnlyList<SidecarWire.Key> keys, uint frame = 0)
     {
         foreach (var k in keys)
         {
+            if (_defs.TryGetValue(k.ExtId, out var def) && def.Local?.StrictOrder == true &&
+                !AcceptOrder(k.Entity, k.ExtId, k.CreateTick, frame)) continue;
             if (_pending.TryGetValue((k.Entity, k.ExtId), out var p) && (k.CreateTick == 0 || p.CreateTick == k.CreateTick))
                 _pending.Remove((k.Entity, k.ExtId));
             if (Get(k.ExtId, k.Entity) is { } v && (k.CreateTick == 0 || v.Ct == k.CreateTick)) Drop(k.ExtId, k.Entity);
@@ -109,6 +128,8 @@ internal sealed class SidecarClientCore
         {
             case ReplNetNative.TrackCreated:
                 _live[entity] = tick;
+                _createdAfterGap?.Add(entity);
+                if (_resyncOnCreate.ContainsKey(entity)) _resyncOnCreate[entity] = tick;
                 foreach (var ext in _values.Keys.ToList())
                     if (Get(ext, entity) is { } v && v.Ct != tick) Drop(ext, entity);  // an older generation of the id
                 foreach (var (key, p) in _pending.Where(kv => kv.Key.Entity == entity).ToList())
@@ -127,12 +148,37 @@ internal sealed class SidecarClientCore
             case ReplNetNative.TrackDestroyed:
             case ReplNetNative.TrackLeft:
                 _live.Remove(entity);
+                _createdAfterGap?.Remove(entity);
+                _resyncOnCreate.Remove(entity);
                 foreach (var ext in _values.Keys.ToList()) Drop(ext, entity);
                 foreach (var key in _pending.Keys.Where(k => k.Entity == entity).ToList()) _pending.Remove(key);
+                foreach (var key in _ordered.Keys.Where(k => k.Entity == entity).ToList()) _ordered.Remove(key);
                 break;
             case ReplNetNative.TrackPeerGone:
                 _live.Clear();
+                _createdAfterGap = null;
                 DropAll();
+                break;
+            case ReplNetNative.TrackGap:
+                _createdAfterGap ??= [];
+                _createdAfterGap.Clear();
+                foreach (var key in _resyncOnCreate.Keys.ToArray()) _resyncOnCreate[key] = 0;
+                foreach (var (id, def) in _defs)
+                {
+                    if (def.Local?.StrictOrder != true) continue;
+                    if (_values.TryGetValue(id, out var visible))
+                        foreach (var key in visible.Keys.ToArray())
+                        {
+                            _resyncOnCreate[key] = 0;
+                            Drop(id, key);
+                        }
+                    foreach (var key in _pending.Keys.Where(k => k.Ext == id).ToArray())
+                    {
+                        _resyncOnCreate[key.Entity] = 0;
+                        _pending.Remove(key);
+                    }
+                    foreach (var key in _ordered.Keys.Where(k => k.Ext == id).ToArray()) _ordered.Remove(key);
+                }
                 break;
         }
     }
@@ -142,6 +188,7 @@ internal sealed class SidecarClientCore
     {
         DropAll();
         _live.Clear();
+        _createdAfterGap = null;
         _defs = new();
         HasDefs = false;
     }
@@ -164,10 +211,21 @@ internal sealed class SidecarClientCore
     {
         var due = new List<SidecarWire.ResyncItem>();
         if (now - _lastResync < ResyncSeconds) return due;
+        foreach (var (entity, createTick) in _resyncOnCreate.Where(pair => pair.Value != 0).Take(SidecarWire.MaxResync).ToArray())
+        {
+            due.Add(new(entity, createTick));
+            _resyncOnCreate.Remove(entity);
+        }
         foreach (var (key, p) in _pending.ToList())
         {
             if (now - p.Since < PendingSeconds) continue;
             _pending.Remove(key);
+            if (_createdAfterGap is { } confirmed && !confirmed.Contains(key.Entity) &&
+                _defs.TryGetValue(key.Ext, out var def) && def.Local?.StrictOrder == true)
+            {
+                _resyncOnCreate.TryAdd(key.Entity, 0);
+                continue;
+            }
             if (due.Count < SidecarWire.MaxResync && !due.Contains(new SidecarWire.ResyncItem(key.Entity, p.CreateTick)))
                 due.Add(new SidecarWire.ResyncItem(key.Entity, p.CreateTick));
         }
@@ -225,6 +283,8 @@ internal sealed class SidecarClientCore
             d.Clear();
         }
         _pending.Clear();
+        _ordered.Clear();
+        _resyncOnCreate.Clear();
     }
 }
 
@@ -357,10 +417,12 @@ internal static unsafe class SidecarClient
                 break;
             case SidecarWire.Update:
                 if (!Core.HasDefs) return;
-                Core.OnUpdate(SidecarWire.ReadUpdate(ref r, Core.SizeOf).Items, Environment.TickCount64 / 1000.0);
+                var update = SidecarWire.ReadUpdate(ref r, Core.SizeOf);
+                Core.OnUpdate(update.Items, Environment.TickCount64 / 1000.0, update.Tick);
                 break;
             case SidecarWire.Clear:
-                Core.OnClear(SidecarWire.ReadClear(ref r).Keys);
+                var clear = SidecarWire.ReadClear(ref r);
+                Core.OnClear(clear.Keys, clear.Tick);
                 break;
         }
     }

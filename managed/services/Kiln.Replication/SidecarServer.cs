@@ -58,6 +58,10 @@ internal interface ISidecarHost
     /// <summary>The peer's state map with the generations tracking knows (peer_entities); null when unreadable.</summary>
     (uint Entity, uint CreateTick)[]? PeerEntities(uint peer);
 
+    /// <summary>The authoritative incarnation proven to have produced this peer's exact create message.
+    /// The ordinary native tracker provides a wire step only.</summary>
+    (ulong World, uint Generation)? TrackedIncarnation(uint peer, uint entity, uint createTick) => null;
+
     /// <summary>Every entity with the component (World.Find), for the safety net; null when it cannot say.</summary>
     IReadOnlyCollection<uint>? Find(string component);
 
@@ -205,8 +209,11 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         p.SettledGeneration++;
         foreach (var it in items)
         {
-            if (!p.Tracked.ContainsKey(it.Entity)) continue;
-            foreach (var ext in Sidecars.Registered()) p.Sent.Remove((it.Entity, ext.Id));
+            if (!p.Tracked.TryGetValue(it.Entity, out var createTick)) continue;
+            foreach (var ext in Sidecars.Registered())
+                if (!ext.StrictOrder || (createTick == it.CreateTick &&
+                    host.TrackedIncarnation(peer, it.Entity, createTick) is { World: not 0 }))
+                    p.Sent.Remove((it.Entity, ext.Id));
         }
         return true;
     }
@@ -228,7 +235,8 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
             _lastDefs = version;
         }
         _step.Clear();
-        var index = _settled is { } settled && settled.Begin(_peers, _views, version, _order) ? settled : null;
+        var hasIncarnation = Array.Exists(exts, static e => e.Incarnation is not null);
+        var index = !hasIncarnation && _settled is { } settled && settled.Begin(_peers, _views, version, _order) ? settled : null;
         foreach (var p in _peers.Values)
         {
             p.Facts = host.Resolve(p.Id, p.Flags);
@@ -243,7 +251,11 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                     foreach (var (entity, ct) in p.Tracked)
                     {
                         var key = (entity, ext.Id);
-                        if (!Value(ext, entity, out var v)) continue;  // the provider faulted: keep what the peer has
+                        var incarnation = ext.Incarnation;
+                        var proved = incarnation is not null && ct != 0 ? host.TrackedIncarnation(p.Id, entity, ct) : null;
+                        byte[]? v = null;
+                        if ((incarnation is null || proved is { World: not 0 }) && !Value(ext, entity, out v)) continue;  // the provider faulted: keep what the peer has
+                        if (v is not null && incarnation is not null && incarnation(v) != proved) v = null;
                         var had = p.Sent.TryGetValue(key, out var sent);
                         if (v is not null)
                         {
@@ -442,13 +454,12 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         value = null;
         if (pick >= 0 && pick < providers.Count)
         {
-            var buf = new byte[ext.Size];
             var provider = providers[pick];
             var outer = ModContext.CurrentMod;
             try
             {
                 ModContext.CurrentMod = provider.Mod;
-                if (provider.Provide(new EntityId(entity), buf)) value = buf;
+                value = provider.Provide(new EntityId(entity));
             }
             catch (Exception e)
             {
@@ -499,7 +510,6 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         var maxBody = Math.Clamp(host.MaxMessageBytes, 1024, 60 * 1024) - 64;
         var updates = new List<SidecarWire.Value>();
         var clears = new List<SidecarWire.Key>();
-        var sentItems = new List<((uint Entity, ushort Ext) Key, Queued Q)>();
         int updateBytes = SidecarWire.Header, clearBytes = SidecarWire.Header;
         foreach (var (key, q) in p.Queue.OrderBy(kv => kv.Value.Order).ToList())
         {
@@ -518,17 +528,9 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                 updates.Add(new SidecarWire.Value(key.Entity, q.CreateTick, key.Ext, q.Value));
                 updateBytes += cost;
             }
-            sentItems.Add((key, q));
         }
         SendUpdates(p, serverTick, updates);
         SendClears(p, serverTick, clears);
-        foreach (var (key, q) in sentItems)
-        {
-            p.Queue.Remove(key);
-            if (q.Value is null) p.Sent.Remove(key);
-            else p.Sent[key] = q.Value;
-            if (Sidecars.ById(key.Ext) is { } ext) ext.RaiseChanged(new EntityId(key.Entity), q.CreateTick, q.Value ?? [], p.Facts.Peer);
-        }
     }
 
     private void SendUpdates(SidecarPeer p, uint tick, List<SidecarWire.Value> items)
@@ -536,7 +538,11 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (items.Count == 0) return;
         var w = new NetWriter();
         SidecarWire.WriteUpdate(w, tick, items);
-        if (host.Send(p, SidecarWire.Update, w.ToArray())) p.FramesSent++;
+        if (host.Send(p, SidecarWire.Update, w.ToArray()))
+        {
+            p.FramesSent++;
+            foreach (var item in items) Commit(p, item.Entity, item.ExtId);
+        }
         items.Clear();
     }
 
@@ -545,8 +551,22 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (keys.Count == 0) return;
         var w = new NetWriter();
         SidecarWire.WriteClear(w, tick, keys);
-        if (host.Send(p, SidecarWire.Clear, w.ToArray())) p.FramesSent++;
+        if (host.Send(p, SidecarWire.Clear, w.ToArray()))
+        {
+            p.FramesSent++;
+            foreach (var item in keys) Commit(p, item.Entity, item.ExtId);
+        }
         keys.Clear();
+    }
+
+    private static void Commit(SidecarPeer peer, uint entity, ushort extension)
+    {
+        var key = (entity, extension);
+        if (!peer.Queue.Remove(key, out var queued)) return;
+        if (queued.Value is null) peer.Sent.Remove(key);
+        else peer.Sent[key] = queued.Value;
+        if (Sidecars.ById(extension) is { } ext)
+            ext.RaiseChanged(new EntityId(entity), queued.CreateTick, queued.Value ?? [], peer.Facts.Peer);
     }
 
     /// <summary>The values given this step become each extension's view (TryGet on the server and the host's client).</summary>

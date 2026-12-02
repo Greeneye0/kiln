@@ -46,16 +46,20 @@ public sealed class SidecarTests : IDisposable
         public readonly List<(uint Peer, ushort Msg, byte[] Body)> Sent = [];  // attempts, including refused sends
         public readonly HashSet<ushort> Refused = [];
         public readonly Dictionary<uint, NetPeer> Net = new();
+        public readonly Dictionary<(uint Peer, uint Entity, uint CreateTick), (ulong World, uint Generation)> Incarnations = new();
         public readonly List<string> Lines = [];
         public readonly Queue<Action> ClientPosts = [];
         public bool AutoPost = true;
         public int Posted, HasCalls;
+        public ushort? RefuseOnce;
         public bool Has(uint entity, string component)
         {
             HasCalls++;
             return component == FakeFuel.Name && WithFuel.Contains(entity);
         }
         public (uint Entity, uint CreateTick)[]? PeerEntities(uint peer) => Maps.TryGetValue(peer, out var m) ? m : null;
+        public (ulong World, uint Generation)? TrackedIncarnation(uint peer, uint entity, uint createTick) =>
+            Incarnations.TryGetValue((peer, entity, createTick), out var stamp) ? stamp : null;
         public readonly List<string> Finds = [];
         public IReadOnlyCollection<uint>? Find(string component)
         {
@@ -64,6 +68,11 @@ public sealed class SidecarTests : IDisposable
         }
         public bool Send(SidecarPeer peer, ushort message, byte[] body)
         {
+            if (RefuseOnce == message)
+            {
+                RefuseOnce = null;
+                return false;
+            }
             Sent.Add((peer.Id, message, body));
             return !Refused.Contains(message);
         }
@@ -131,6 +140,192 @@ public sealed class SidecarTests : IDisposable
     }
 
     private static uint Units(SidecarWire.Value v) => MemoryMarshal.Read<Water>(v.Bytes.Span).Charges;
+
+    [Fact]
+    public void First_point_cannot_bind_to_an_unproven_peer_create()
+    {
+        const uint child = 5000, peer = 0x10003;
+        var point = new AttachmentPointWire
+        { Child = child, Parent = 5001, World = 4, ChildGeneration = 9, Handle = 17, Revision = 1, Qw = 1 };
+        var hasPoint = false;
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) => { value = point; return hasPoint; }));
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        var server = new SidecarServerCore(host);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        host.Sent.Clear();
+
+        // The peer still has its original non-point child. The provider now sees its replacement.
+        hasPoint = true;
+        server.Step(2, 102);
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        server.Step(3, 103);
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+    }
+
+    [Fact]
+    public void Point_receive_gap_requires_a_fresh_native_create()
+    {
+        const uint child = 5000;
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        var point = new AttachmentPointWire
+        { Child = child, Parent = 5001, World = 4, ChildGeneration = 9, Handle = 17, Revision = 1, Qw = 1 };
+        var bytes = new byte[ext.Size];
+        MemoryMarshal.Write(bytes, in point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        client.OnTrack(ReplNetNative.TrackCreated, child, 100);
+        client.OnUpdate([new SidecarWire.Value(child, 100, ext.Id, bytes)], 1, 101);
+        Assert.NotNull(client.Get(ext.Id, child));
+
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        Assert.Null(client.Get(ext.Id, child));
+        client.OnUpdate([new SidecarWire.Value(child, 100, ext.Id, bytes)], 2, 102);
+        Assert.Null(client.Get(ext.Id, child));
+        Assert.Empty(client.Due(12));
+        client.OnTrack(ReplNetNative.TrackCreated, child, 103);
+        Assert.Equal(new SidecarWire.ResyncItem(child, 103), Assert.Single(client.Due(13)));
+        client.OnUpdate([new SidecarWire.Value(child, 103, ext.Id, bytes)], 3, 104);
+        Assert.NotNull(client.Get(ext.Id, child));
+    }
+
+    [Fact]
+    public void Lost_authority_clears_the_last_point_and_holds_without_proof()
+    {
+        const uint child = 5000, peer = 0x10003;
+        var point = new AttachmentPointWire { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) => { value = point; return true; }));
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        var server = new SidecarServerCore(host);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        Assert.Single(host.Of(peer, SidecarWire.Update));
+        host.Sent.Clear();
+        host.Incarnations.Clear();
+        host.RefuseOnce = SidecarWire.Clear;
+        server.Step(2, 102);
+        Assert.Empty(host.Of(peer, SidecarWire.Clear));
+        Assert.True(server.OnResync(peer, [new(child, 100)], 3));
+        server.Step(3, 103);
+        Assert.Single(host.Of(peer, SidecarWire.Clear));
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+    }
+
+    [Fact]
+    public void Animated_point_revision_late_join_teardown_and_reused_id()
+    {
+        const uint child = 5000, first = 0x10003, late = 0x20004, mismatch = 0x30005;
+        var point = new AttachmentPointWire
+        {
+            Child = child, Parent = 5001, ChildGeneration = 8, ParentGeneration = 12,
+            World = 4, Handle = 17, Revision = 1, Slot = 5, Y = 1.5f, Qw = 1,
+        };
+        bool active = true;
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) => { value = point; return active; }));
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[first] = Peer(first, NetPeerState.Ready, Advert(ext));
+        host.Net[late] = Peer(late, NetPeerState.Ready, Advert(ext));
+        host.Net[mismatch] = Peer(mismatch, NetPeerState.Ready, ExtensionAdvert.Format(ext.Name, 2, ext.Size, ext.LayoutHash));
+        host.Incarnations[(first, child, 100)] = (4, 8);
+        host.Incarnations[(late, child, 120)] = (4, 8);
+        var server = new SidecarServerCore(host);
+        var a = new SidecarClientCore { Tracking = true };
+        var b = new SidecarClientCore { Tracking = true };
+
+        static void Feed(SidecarClientCore client, ushort id, byte[] body)
+        {
+            var r = new NetReader(body);
+            switch (id)
+            {
+                case SidecarWire.Defs: client.OnDefs(SidecarWire.ReadDefs(ref r)); break;
+                case SidecarWire.Update:
+                    var update = SidecarWire.ReadUpdate(ref r, client.SizeOf);
+                    client.OnUpdate(update.Items, 10, update.Tick);
+                    break;
+                case SidecarWire.Clear:
+                    var clear = SidecarWire.ReadClear(ref r);
+                    client.OnClear(clear.Keys, clear.Tick);
+                    break;
+            }
+        }
+
+        void Deliver(uint peer, SidecarClientCore client)
+        {
+            foreach (var message in host.Sent.Where(s => s.Peer == peer))
+                Feed(client, message.Msg, message.Body);
+        }
+
+        AttachmentPointWire Read(SidecarClientCore client) =>
+            MemoryMarshal.Read<AttachmentPointWire>(client.Get(ext.Id, child)!.Value.Value);
+
+        server.OnEvents([Ev(first, ReplNetNative.TrackCreated, child, 100),
+            Ev(mismatch, ReplNetNative.TrackCreated, child, 100, 5)]);
+        a.OnTrack(ReplNetNative.TrackCreated, child, 100);
+        server.Step(1, 105);
+        Deliver(first, a);
+        Assert.Equal((8u, 1ul, 1.5f), (Read(a).ChildGeneration, Read(a).Revision, Read(a).Y));
+        Assert.Empty(host.Sent.Where(s => s.Peer == mismatch));
+        host.Sent.Clear();
+
+        point.Revision = 2;
+        point.Y = 2.5f;
+        server.OnEvents([Ev(late, ReplNetNative.TrackCreated, child, 120, 4)]);
+        b.OnTrack(ReplNetNative.TrackCreated, child, 120);
+        server.Step(2, 121);
+        Deliver(first, a);
+        Deliver(late, b);
+        Assert.Equal((2ul, 2.5f), (Read(a).Revision, Read(a).Y));
+        Assert.Equal((2ul, 2.5f), (Read(b).Revision, Read(b).Y));
+        var delayed = Assert.Single(host.Of(first, SidecarWire.Update));
+        host.Sent.Clear();
+
+        active = false;
+        host.RefuseOnce = SidecarWire.Clear;
+        server.Step(3, 122);
+        Deliver(first, a);
+        Deliver(late, b);
+        Assert.NotNull(a.Get(ext.Id, child));
+        Assert.Null(b.Get(ext.Id, child));
+        host.Sent.Clear();
+        server.Step(3.1, 123);
+        Deliver(first, a);
+        Assert.Null(a.Get(ext.Id, child));
+        Feed(a, delayed.Msg, delayed.Body);
+        Assert.Null(a.Get(ext.Id, child));
+        host.Sent.Clear();
+
+        active = true;
+        point.ChildGeneration = 9;
+        point.Handle = 19;
+        point.Revision = 1;
+        server.Step(4, 124);  // the new server incarnation precedes the peer's new create
+        Assert.Empty(host.Sent);
+        server.OnEvents([Ev(first, ReplNetNative.TrackDestroyed, child, 123),
+            Ev(first, ReplNetNative.TrackCreated, child, 124)]);
+        host.Incarnations[(first, child, 124)] = (4, 9);
+        a.OnTrack(ReplNetNative.TrackDestroyed, child, 123);
+        a.OnTrack(ReplNetNative.TrackCreated, child, 124);
+        server.Step(5, 125);
+        Deliver(first, a);
+        Feed(a, delayed.Msg, delayed.Body);
+        Assert.Equal((9u, 19ul, 1ul), (Read(a).ChildGeneration, Read(a).Handle, Read(a).Revision));
+        a.Reset();
+        Assert.Null(a.Get(ext.Id, child));
+    }
 
     [Fact]
     public void Only_peers_with_the_extension_get_frames_and_values_follow_the_provider()
