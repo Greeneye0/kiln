@@ -131,6 +131,29 @@ game jump program checks current lease authority again immediately before its ow
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
 measured displacement can take longer as the body accelerates.
 
+For a player driver, capture `PlayerStates.InputSessionOf(driver)` when accepting that connection. The adapter below
+uses world-facing look to rotate local input and emits a jump edge once per sample. Keep `lastJumpSample` with the
+driver session. When input is stale, letting the drive command expire supplies the stop.
+
+```csharp
+var input = PlayerStates.InputOf(driverSession);
+if (input.Status != PlayerInputStatus.Fresh ||
+    CreatureControl.Inspect(lease) is not { CanDrive: true } authority)
+    return;
+var facing = (input.Fields & PlayerInputFields.Look) != 0
+    ? new Vector2(input.Look.X, input.Look.Z) : Vector2.Zero;
+if (facing.LengthSquared() > 0.0001f) facing = Vector2.Normalize(facing);
+else facing = Vector2.Zero;
+var local = (input.Fields & PlayerInputFields.Move) != 0 ? input.Move : Vector2.Zero;
+var world = facing * local.Y + new Vector2(facing.Y, -facing.X) * local.X;
+var gait = (input.Held & PlayerInputButtons.Sprint) != 0 ? GroundGait.Sprint : GroundGait.Run;
+var jump = (input.Pressed & PlayerInputButtons.Jump) != 0 && input.SampleStep > lastJumpSample;
+if (jump) lastJumpSample = input.SampleStep;
+var command = new GroundDriveCommand(world, facing, gait, jump);
+if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUnavailable)
+    CreatureControl.DriveGround(authority, command with { Jump = false });
+```
+
 ## Own a no-AI ground mover
 
 `CreatureControl.SpawnGroundMover(template, displayName, position)` creates a transient body from a mod's template
