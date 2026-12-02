@@ -3,7 +3,7 @@
 // input (an NPC brain, a pet's follower) asks the broker for a lease, waits until it is Active, writes only while the
 // lease can drive, and releases it; the broker owns the body's AI-off layer and its SteeringAgent, and restores the body
 // when the last lease ends. The calling mod is the lease's owner. The body is bound implicitly (as a game creature with
-// its AI); bodies without AI and vehicle leases belong to the native mount service, not to this face.
+// its AI). Permanent ground movers have their own spawn and retirement lifecycle.
 // Rows: kiln.creature_control (the table: queries, waits and releases) and creature_control (new acquisitions).
 using System.Runtime.InteropServices;
 
@@ -71,7 +71,7 @@ public static unsafe partial class CreatureControl
     /// <returns>Ok with the Pending lease; or Ok false with the broker's reason (the body is gone or taken, a ceiling, an
     /// expired request id, the body cannot be controlled).</returns>
     /// <exception cref="ArgumentException">No body, a player or reserved id, role None, Quarantine or Vehicle (vehicles
-    /// belong to the native mount service), request id 0, or a request id used for another request.</exception>
+    /// use <see cref="SpawnGroundMover"/>), request id 0, or a request id used for another request.</exception>
     /// <exception cref="KilnUnavailableException"><c>creature_control</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
@@ -83,7 +83,7 @@ public static unsafe partial class CreatureControl
             throw new ArgumentException($"entity {body.Id} is a player or a reserved id, not a body Kiln can control", nameof(body));
         if (role is ControlRole.None or ControlRole.Quarantine or ControlRole.Vehicle || !Enum.IsDefined(role))
             throw new ArgumentException(role == ControlRole.Vehicle
-                ? "Vehicle leases are held by the native mount service, not through Kiln.CreatureControl"
+                ? "create an owned Vehicle lease with CreatureControl.SpawnGroundMover"
                 : $"role {role} cannot be requested", nameof(role));
         if (requestId.Value == 0) throw new ArgumentException("request id 0", nameof(requestId));
         var t = Table("CreatureControl.Acquire");

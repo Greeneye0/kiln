@@ -127,6 +127,19 @@ public:
 
     bool destroy(KilnEntity e) override { return S && S->destroy && S->destroy(e) == KILN_OK; }
 
+    KilnResult spawn_mover(const KilnMoverSpawnCommand& command, KilnEntity* out) override {
+        if (!S || !S->spawn) return KILN_ERR_UNAVAILABLE;
+        KilnSpawnRequest request{};
+        request.size = KILN_SPAWN_REQUEST_V1_SIZE;
+        request.flags = KILN_SPAWN_TRANSIENT | KILN_SPAWN_NO_TRACK;
+        std::memcpy(request.template_guid.b, command.template_id, sizeof command.template_id);
+        request.position = command.position;
+        request.yaw_degrees = command.yaw_degrees;
+        return S->spawn(&request, out);
+    }
+
+    bool mover_compatible(KilnEntity entity) override { return ground_shape(entity); }
+
     bool entity_counter(uint32_t* out) override {
         if (g_world_storage < 0 || g_next_id <= 0 || !g_api->world) return false;
         // the world's storage is embedded at world.storage; its next-id counter at items/storage.next_id (as kiln.items
@@ -295,10 +308,23 @@ KilnResult KILN_CALL t_drive_ground(KilnOwner owner, const KilnGroundDriveComman
     return ground_submit(owner, command, result);
 }
 
+KilnResult KILN_CALL t_spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand* command, KilnControlState* out) {
+    TICK_ONLY();
+    if (!command) return KILN_ERR_INVALID_ARGUMENT;
+    if (!ground_ready(current_epoch())) return KILN_ERR_UNAVAILABLE;
+    return g_broker->spawn_mover(owner, *command, out);
+}
+
+KilnResult KILN_CALL t_retire_mover(KilnOwner owner, KilnControlBodyKey body) {
+    TICK_ONLY();
+    if (body.world_epoch != current_epoch()) return KILN_ERR_NOT_FOUND;
+    return g_broker->retire_mover(owner, body);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
-    &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground,
+    &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground, &t_spawn_mover, &t_retire_mover,
 };
 
 void KILN_CALL on_ready(void*) {

@@ -128,7 +128,7 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
     if (const auto it = by_entity_.find(entity); it != by_entity_.end()) {
         Body& b = bodies_[it->second];
         if (!b.gone) {
-            if (b.kind != baseline_kind) return KILN_ERR_INVALID_ARGUMENT;  // the first binding decided the baseline
+            if (b.mover_owner || b.kind != baseline_kind) return KILN_ERR_INVALID_ARGUMENT;  // the first binding decided the baseline
             if (std::find(b.refs.begin(), b.refs.end(), owner) == b.refs.end()) b.refs.push_back(owner);
             *out = b.key;  // the same key; never a new snapshot of a bound body
             return KILN_OK;
@@ -155,19 +155,27 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
             KILN_CONTROL_MAX_TOMBSTONES);
         return KILN_ERR_BUFFER_TOO_SMALL;
     }
+    const uint32_t slot = allocate_body(owner, entity, baseline_kind);
+    if (slot == kNone) return KILN_ERR_BUFFER_TOO_SMALL;
+    *out = bodies_[slot].key;
+    return KILN_OK;
+}
+
+uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t baseline_kind) {
+    if (bodies() >= KILN_CONTROL_MAX_BODIES || tomb_reserved_ >= KILN_CONTROL_MAX_TOMBSTONES) return kNone;
     uint32_t slot = kNone;
     for (uint32_t i = 0; i < bodies_.size(); ++i)
         if (!bodies_[i].used) {
             slot = i;
             break;
         }
-    if (slot == kNone) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (slot == kNone) return kNone;
     // A gone body of the same id (the counter never gives an id twice in a world, but a reference may still hold it)
     // keeps its slot until its owners release it; the new binding takes the entity's name in the index.
     Body& b = bodies_[slot];
     b = Body{};
     b.used = true;
-    b.key = KilnControlBodyKey{ep, ++generation_, entity, 0};
+    b.key = KilnControlBodyKey{epoch(), ++generation_, entity, 0};
     b.kind = baseline_kind;
     b.refs.push_back(owner);
     b.tomb = true;  // pre-reserved: a later quarantine or retirement cannot fail to deny its root
@@ -181,10 +189,9 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
         bodies_pub_[slot].generation.store(b.key.body_generation, std::memory_order_release);
     }
     body_count_.fetch_add(1, std::memory_order_relaxed);
-    *out = b.key;
     log(KILN_LOG_INFO, "body %u#%llu bound (%s) by owner %llu", entity, static_cast<unsigned long long>(b.key.body_generation),
         baseline_kind == KILN_CONTROL_BASELINE_ENEMY ? "Enemy" : "ExplicitNoAi", static_cast<unsigned long long>(owner));
-    return KILN_OK;
+    return slot;
 }
 
 void Broker::free_body(uint32_t b) {
@@ -226,6 +233,7 @@ KilnResult Broker::release_body(KilnOwner owner, const KilnControlBodyKey& key) 
     Body& body = bodies_[b];
     const auto it = std::find(body.refs.begin(), body.refs.end(), owner);
     if (it == body.refs.end()) return KILN_ERR_NOT_FOUND;
+    if (body.mover_owner) return KILN_ERR_INVALID_ARGUMENT;
     // a quarantined live body is retired, never unbound early
     if (!body.gone && (body.quarantined || bodies_pub_[b].latch.load(std::memory_order_acquire))) return KILN_ERR_INVALID_ARGUMENT;
     for (uint32_t slot : body.leases)

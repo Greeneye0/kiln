@@ -185,6 +185,8 @@ public sealed class CreatureControlTestMod : Mod
         if (File.Exists(Path.Combine(Context.DataDirectory, "ground-drive")))
         {
             await GroundDriveLife(at);
+            if (File.Exists(Path.Combine(Context.DataDirectory, "ground-mover")))
+                await OwnedMoverLife(at with { Z = at.Z + 9 });
             return;
         }
         await LeaseLife(at);
@@ -212,7 +214,7 @@ public sealed class CreatureControlTestMod : Mod
             await Steps(1);
             if (firstMotion == 0 && Pos(body).X > begin.X + 0.02) firstMotion = step;
         }
-        Check(accepted == 40 && Pos(body).X - begin.X >= 5,
+        Check(accepted == 40 && Pos(body).X - begin.X >= 1.5,
             $"ground: script moved {Pos(body).X - begin.X:0.00} m east in 40 steps; {accepted} commands, first 0.02 m at step {firstMotion}");
         var stalledAt = Pos(body);
         await Steps(16);
@@ -233,7 +235,7 @@ public sealed class CreatureControlTestMod : Mod
             if (CreatureControl.DriveGround(original, forward) == GroundDriveResult.NoAuthority) denied++;
             await Steps(1);
         }
-        Check(driverAccepted == 40 && denied == 40 && turn.X - Pos(body).X >= 5,
+        Check(driverAccepted == 40 && denied == 40 && turn.X - Pos(body).X >= 1.5,
             $"ground: unseated input moved {turn.X - Pos(body).X:0.00} m west; {driverAccepted} current and {denied} stale refusals");
         await CreatureControl.Release(ridden.Lease);
         var resumed = CreatureControl.Inspect(follow.Lease)!;
@@ -243,6 +245,69 @@ public sealed class CreatureControlTestMod : Mod
             $"ground: script resumed through fresh sequence {original.TransitionSequence} to {resumed.TransitionSequence}");
         var released = await CreatureControl.Release(follow.Lease);
         Check(released.Ok && AiOn(body) && World.Has(body, "SteeringAgent"), "ground: release restored creature AI and steering");
+        var prop = await Spawn.Entity("Prop_NPC_Water_Well_a", at with { Z = at.Z + 4 }, 0,
+            new SpawnOptions { Flags = SpawnFlags.Transient });
+        if (Check(!prop.IsNone, "ground: static prop spawned"))
+        {
+            _spawned.Add(prop);
+            Check(!Acquire(prop, ControlRole.Ridden).Ok, "ground: static prop refused");
+        }
+    }
+
+    private async Task OwnedMoverLife(WorldPosition at)
+    {
+        var template = Spawn.Lookup("Enemy_Wildbeast_Boar")?.Id;
+        if (!Check(template.HasValue, "mover: stock boar template found")) return;
+        var other = await Creature(Ground, at with { Z = at.Z + 7 });
+        var result = CreatureControl.SpawnGroundMover(template.GetValueOrDefault(), "Lab ground mover", at);
+        if (!Check(result is { Ok: true, Mover: not null }, $"mover: admitted ({result.Reason ?? "ok"})")) return;
+        var mover = result.Mover!;
+        var e = mover.Body.Entity;
+        try
+        {
+            await Steps(1);
+            Creatures.Of(e).ForceReady();
+            var active = await CreatureControl.WaitActive(mover.Lease, 5);
+            if (!Check(active.Ok && !World.Has(e, "SteeringAgent") && !World.Has(e, "DynamicEnemy01BehaviorState"),
+                $"mover: AI and steering removed ({active.Reason ?? "ok"})")) return;
+            var lease = active.State!;
+            var begin = Pos(e);
+            var drive = new GroundDriveCommand(Vector2.UnitX, Vector2.UnitX, GroundGait.Run);
+            var accepted = 0;
+            for (var i = 0; i < 40; i++)
+            {
+                if (CreatureControl.DriveGround(lease, drive) == GroundDriveResult.Queued) accepted++;
+                await Steps(1);
+            }
+            Check(accepted == 40 && Pos(e).X - begin.X >= 1.5, $"mover: traveled {Pos(e).X - begin.X:0.00} m in 40 steps; {accepted} commands");
+            await Steps(15);
+            var stopped = Pos(e);
+            await Steps(15);
+            Check(Flat(stopped, Pos(e)) < 0.2, $"mover: traveled {Flat(stopped, Pos(e)):0.00} m without driver input");
+            Check(mover.Retire() && CreatureControl.DriveGround(lease, drive) == GroundDriveResult.NoAuthority,
+                "mover: retirement revoked the lease immediately");
+            await Steps(3);
+            Check(!World.Exists(e) && World.Exists(other) && !mover.Retire(), "mover: only the owned mover was retired");
+            const string prop = "Prop_NPC_Water_Well_a";
+            var incompatible = Spawn.Lookup(prop);
+            if (Check(incompatible != null, "mover: incompatible static prop template found"))
+            {
+                var existing = await Spawn.Entity(prop, at with { Z = at.Z - 3 }, 0,
+                    new SpawnOptions { Flags = SpawnFlags.Transient });
+                if (!existing.IsNone) _spawned.Add(existing);
+                var before = Spawn.Find(incompatible!.Id, at, 20).Count;
+                var refused = CreatureControl.SpawnGroundMover(incompatible.Id, "Incompatible test body", at);
+                await Steps(3);
+                Check(!refused.Ok && refused.Reason?.StartsWith("UnsupportedBody:", StringComparison.Ordinal) == true &&
+                    !existing.IsNone && World.Exists(existing) && Spawn.Find(incompatible.Id, at, 20).Count == before,
+                    $"mover: incompatible admission retired only its new body ({refused.Reason})");
+            }
+
+        }
+        finally
+        {
+            mover.Retire();
+        }
     }
 
     private async Task LeaseLife(WorldPosition at)

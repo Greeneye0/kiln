@@ -116,6 +116,17 @@ pub struct KilnGroundDriveCommand {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMoverSpawnCommand {
+    pub size: u32,
+    pub reserved: u32,
+    pub template_id: [u8; 16],
+    pub position: KilnVec3,
+    pub yaw_degrees: f32,
+    pub reserved2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureControlApi {
     pub header: KilnServiceHeader,
     pub bind_body: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnControlBodyKey) -> KilnResult>,
@@ -130,4 +141,6 @@ pub struct KilnCreatureControlApi {
     pub next_request: Option<unsafe extern "C" fn(KilnOwner, *mut u64) -> KilnResult>,
     pub release_body: Option<unsafe extern "C" fn(KilnOwner, KilnControlBodyKey) -> KilnResult>,
     pub drive_ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnGroundDriveCommand, *mut u32) -> KilnResult>,
+    pub spawn_mover: Option<unsafe extern "C" fn(KilnOwner, *const KilnMoverSpawnCommand, *mut KilnControlState) -> KilnResult>,
+    pub retire_mover: Option<unsafe extern "C" fn(KilnOwner, KilnControlBodyKey) -> KilnResult>,
 }

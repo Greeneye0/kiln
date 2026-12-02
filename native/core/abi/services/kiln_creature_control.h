@@ -176,6 +176,15 @@ typedef struct KilnGroundDriveCommand {
     uint32_t reserved;   /* 0 */
 } KilnGroundDriveCommand;
 
+typedef struct KilnMoverSpawnCommand {
+    uint32_t size;
+    uint32_t reserved;
+    uint8_t template_id[16]; /* the mod's body template, GUID bytes in Windows order */
+    KilnVec3 position;      /* world metres; pick a loaded, suitable position */
+    float yaw_degrees;
+    uint32_t reserved2;
+} KilnMoverSpawnCommand;
+
 typedef struct KilnCreatureControlApi {
     KilnServiceHeader header; /* { sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION } */
 
@@ -232,6 +241,14 @@ typedef struct KilnCreatureControlApi {
      * update. An unrefreshed command neutralizes movement at the following update while its lease still owns input.
      * The update rechecks authority before writing. A lost or resumed lease cannot replay the old transition. */
     KilnResult(KILN_CALL* drive_ground)(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* out);
+    /* Spawn and bind a transient ground mover as the owner's exclusive body, then request its Vehicle lease.
+     * On KILN_OK, out is a Pending admission or a refusal with the reason. A spawned body that fails admission is
+     * retired by the broker. The handle cannot be bound to an existing entity. Tick thread. */
+    KilnResult(KILN_CALL* spawn_mover)(KilnOwner owner, const KilnMoverSpawnCommand* command, KilnControlState* out);
+
+    /* Revoke authority now, retire the exact owned body at the next safe Pre. A wrong owner or stale key is
+     * KILN_ERR_NOT_FOUND. A repeat while retirement is pending is harmless. Tick thread. */
+    KilnResult(KILN_CALL* retire_mover)(KilnOwner owner, KilnControlBodyKey body);
 } KilnCreatureControlApi;
 
 #ifdef __cplusplus
@@ -244,6 +261,8 @@ static_assert(offsetof(KilnControlState, body) == 24 && offsetof(KilnControlStat
                   offsetof(KilnControlState, notice_sequence) == 80 && offsetof(KilnControlState, reason) == 88,
               "KilnControlState offsets");
 static_assert(sizeof(KilnGroundDriveCommand) == 72 && offsetof(KilnGroundDriveCommand, move_x) == 48);
-static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && sizeof(KilnCreatureControlApi) == 104);
+static_assert(sizeof(KilnMoverSpawnCommand) == 56 && offsetof(KilnMoverSpawnCommand, position) == 24);
+static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(KilnCreatureControlApi, spawn_mover) == 104 &&
+              offsetof(KilnCreatureControlApi, retire_mover) == 112 && sizeof(KilnCreatureControlApi) == 120);
 #endif
 #endif

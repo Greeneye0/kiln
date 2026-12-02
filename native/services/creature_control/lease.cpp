@@ -108,6 +108,10 @@ KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, K
         refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Quarantined: the body is quarantined and will be retired");
         return KILN_OK;
     }
+    if (body.mover_owner && (q.role != KILN_CONTROL_ROLE_VEHICLE || body.mover_lease)) {
+        refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Busy: the owned mover already has its permanent lease");
+        return KILN_OK;
+    }
     // the roles already on the body
     uint32_t replace = kNone;
     for (uint32_t slot : body.leases) {
@@ -185,7 +189,7 @@ KilnResult Broker::release(KilnOwner owner, KilnHandle handle) {
     const uint32_t slot = static_cast<uint32_t>(handle & (kLeaseSlots - 1));
     Body* body = l->body != kNone && bodies_[l->body].used ? &bodies_[l->body] : nullptr;
     // a Vehicle that held the body keeps it for good: its behaviour is gone, so the body is retired, not handed back
-    if (l->role == KILN_CONTROL_ROLE_VEHICLE && l->seq != 0 && body && !body->gone) {
+    if (l->role == KILN_CONTROL_ROLE_VEHICLE && body && !body->gone && (l->seq || body->mover_owner)) {
         log(KILN_LOG_WARN, "lease %llu: RetireRequired: a Vehicle lease ends with its body (destroy it, then body_retired)",
             static_cast<unsigned long long>(handle));
         return KILN_ERR_INVALID_ARGUMENT;
@@ -497,12 +501,22 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         quarantined_step(b, cause);
         return;
     }
+    if (body.mover_owner && body.leases.empty()) {
+        body.fatal = true;
+        latch(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE);
+        quarantined_step(b, KILN_CONTROL_CAUSE_CONTROL_FAILURE);
+        return;
+    }
     if (body.leases.empty() && body.phase == Phase::Idle && !body.have_base && !body.ai_layer) {
         maybe_free_body(b);
         return;
     }
     const BodyRead r = game_->read(body.key.entity);
     if (!r.exists) {
+        if (body.mover_owner) {
+            retire_body(b, "Retired: the owned mover is gone");
+            return;
+        }
         lose_body(b, KILN_CONTROL_RESULT_BODY_GONE, "BodyGone: the body no longer exists");
         return;
     }
@@ -577,6 +591,11 @@ void Broker::pre(uint64_t now_ns, std::vector<Op>* ops) {
     for (uint32_t b = 0; b < bodies_.size(); ++b) {
         Body& body = bodies_[b];
         if (!body.used) continue;
+        if (body.mover_owner && owner_gone(body.mover_owner) && !body.gone) {
+            body.fatal = true;
+            latch(b, KILN_CONTROL_CAUSE_OWNER_LEFT);
+            continue;
+        }
         std::erase_if(body.refs, [&](KilnOwner owner) { return owner_gone(owner); });
         for (uint32_t slot : body.leases) {
             Lease& l = leases_[slot];

@@ -146,7 +146,7 @@ void Broker::quarantined_step(uint32_t b, uint32_t cause) {
         retire_body(b, "Retired: the quarantined body is gone");
         return;
     }
-    if (body.fatal && !identity_fault_) {
+    if (body.fatal && !identity_fault_ && (!body.mover_owner || check_counter())) {
         // the broker's own irrecoverable failure, under the binder's retire_on_fatal consent: retired now, at this safe Pre
         // An epoch identity fault is different: this id may now name someone else's body; retain quarantine until teardown.
         if (game_->destroy(e) && !game_->read(e).exists) retire_body(b, "Retired: the broker could not restore the body");
@@ -180,9 +180,9 @@ void Broker::withdraw(const std::string& why) {
     if (n) log(KILN_LOG_WARN, "withdrawn (%s): %u bound bod%s quarantined, retired at the next Pre", why.c_str(), n, n == 1 ? "y" : "ies");
 }
 
-void Broker::check_counter() {
+bool Broker::check_counter() {
     uint32_t now = 0;
-    if (!game_->entity_counter(&now)) return;
+    if (!game_->entity_counter(&now) || !now) return false;
     if (counter_ != 0 && now < counter_ && !identity_fault_) {
         identity_fault_ = true;
         uint32_t n = 0;
@@ -195,6 +195,7 @@ void Broker::check_counter() {
                             "until this world ends", counter_, now, n, n == 1 ? "y" : "ies");
     }
     counter_ = now;
+    return !identity_fault_;
 }
 
 }  // namespace kcc

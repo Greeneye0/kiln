@@ -2110,7 +2110,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnGroundDriveCommand, look_z) == 60);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnGroundDriveCommand, jump) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnGroundDriveCommand, reserved) == 68);
-    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnMoverSpawnCommand>() == 56);
+    assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnMoverSpawnCommand>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, reserved) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, template_id) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, position) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, yaw_degrees) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnMoverSpawnCommand, reserved2) == 52);
+    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, bind_body) == 8);
@@ -2125,6 +2133,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, next_request) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, release_body) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, drive_ground) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, spawn_mover) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, retire_mover) == 112);
     assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreatureTemplate>() == 304);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreatureTemplate>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreatureTemplate, size) == 0);

@@ -31,6 +31,8 @@ uint32_t program_state(uint32_t* engine_id = nullptr);             // KILN_PROGR
 constexpr char kGroundRow[] = "creature_control.ground";
 bool ground_program_register(const KilnWorldApi* world, std::string* why);
 void ground_program_update(uint64_t epoch, uint32_t broker_program_id);
+bool ground_shape(KilnEntity entity);
+bool ground_ready(uint64_t epoch);
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* result);
 void ground_report(uint32_t reason, const std::string& why);
 bool world_stopping(uint64_t epoch);

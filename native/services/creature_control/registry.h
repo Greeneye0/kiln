@@ -59,6 +59,8 @@ public:
     virtual int ai_enabled(KilnEntity entity) = 0;
     // Destroys the body through kiln.spawn (tick thread, safe Pre); false when it could not.
     virtual bool destroy(KilnEntity entity) = 0;
+    virtual KilnResult spawn_mover(const KilnMoverSpawnCommand&, KilnEntity*) { return KILN_ERR_UNAVAILABLE; }
+    virtual bool mover_compatible(KilnEntity) { return false; }
     // The engine's entity id counter (the next id createEntity hands out); false when it cannot be read.
     virtual bool entity_counter(uint32_t* out) = 0;
     virtual void log(int32_t level, const std::string& text) = 0;
@@ -148,6 +150,9 @@ public:
                                uint64_t transition_sequence, bool (*write)(void*) = nullptr, void* data = nullptr) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
+    KilnResult spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& command, KilnControlState* out);
+    KilnResult retire_mover(KilnOwner owner, const KilnControlBodyKey& key);
+    void stop_ground(KilnOwner owner, KilnHandle lease);
     uint32_t root_policy(uint64_t world_epoch, KilnEntity root) const;  // any thread
     // Two-phase withdrawal (the broker cannot serve its bodies any more: its program stopped): new admissions are
     // refused, every bound body is quarantined at once (its leases lose authority) and retired at the next Pre.
@@ -198,6 +203,8 @@ private:
         bool used = false;
         bool gone = false;
         KilnControlBodyKey key{};
+        KilnOwner mover_owner = 0;     // set only by spawn_mover, whose body is exclusive and transient
+        KilnHandle mover_lease = 0;
         uint32_t kind = KILN_CONTROL_BASELINE_ENEMY;
         std::vector<KilnOwner> refs;   // binding references, one per owner
         std::vector<uint32_t> leases;  // nonterminal lease slots, in admission order
@@ -231,6 +238,7 @@ private:
 
     // registry.cpp
     uint32_t find_body(const KilnControlBodyKey& key) const;  // kNone when not bound (or another generation)
+    uint32_t allocate_body(KilnOwner owner, KilnEntity entity, uint32_t kind);
     void free_body(uint32_t b);
     void maybe_free_body(uint32_t b);
     uint32_t alloc_lease();
@@ -261,7 +269,7 @@ private:
     void retire_body(uint32_t b, const std::string& why);
     void latch(uint32_t b, uint32_t cause);
     void latch_locked(uint32_t b, uint32_t cause);
-    void check_counter();
+    bool check_counter();
     void grant(uint32_t b, uint32_t slot);
     void lose_body(uint32_t b, uint32_t result, const std::string& why);
     void settle_releasing(uint32_t b);

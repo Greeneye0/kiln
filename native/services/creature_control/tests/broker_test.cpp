@@ -91,6 +91,14 @@ public:
         ++destroyed;
         return !refuse_destroy && bodies.erase(e) == 1;
     }
+    KilnResult spawn_mover(const KilnMoverSpawnCommand&, KilnEntity* out) override {
+        auto& body = bodies[counter];
+        body.steering_bytes.resize(80);
+        *out = counter++;
+        return KILN_OK;
+    }
+    bool mover_compatible(KilnEntity) override { return next_mover_compatible; }
+    bool next_mover_compatible = true;
     bool entity_counter(uint32_t* out) override {
         if (!counter) return false;
         *out = counter;
@@ -1144,6 +1152,48 @@ void test_world_switch() {
     CHECK(w.broker.acquire(kOwner, &q, &s) == KILN_OK && s.result == KILN_CONTROL_RESULT_WORLD_ENDED);
 }
 
+void test_owned_mover() {
+    World w;
+    // World entity counter, then the fake native spawn advances it and returns the new ID.
+    w.game.counter = 2010;
+    w.add(2000);
+    KilnMoverSpawnCommand command{};
+    command.size = sizeof command;
+    command.template_id[0] = 1;
+    KilnControlState state{};
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
+    CHECK(state.lease && state.lease_state == KILN_CONTROL_PENDING);
+    const auto key = state.body;
+    CHECK(w.broker.retire_mover(kOther, key) == KILN_ERR_NOT_FOUND);
+    CHECK(w.broker.release(kOwner, state.lease) == KILN_ERR_INVALID_ARGUMENT);
+    w.step(2);
+    const auto active = get(w, state.lease);
+    CHECK(active.lease_state == KILN_CONTROL_ACTIVE && !w.game.bodies[key.entity].enemy_ai);
+    auto stale = key;
+    ++stale.body_generation;
+    CHECK(w.broker.retire_mover(kOwner, stale) == KILN_ERR_NOT_FOUND);
+    CHECK(w.broker.retire_mover(kOwner, key) == KILN_OK);
+    CHECK(!w.broker.with_ground_authority(kOwner, state.lease, key, active.transition_sequence));
+    w.step();
+    CHECK(!w.game.bodies.contains(key.entity) && w.game.bodies.contains(2000));
+    CHECK(get(w, state.lease).result == KILN_CONTROL_RESULT_RETIRED);
+
+    w.game.next_mover_compatible = false;
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
+    CHECK(!state.lease && state.lease_state == KILN_CONTROL_FAILED);
+    w.step();
+    CHECK(!w.game.bodies.contains(key.entity + 1) && w.game.bodies.contains(2000));
+
+    w.game.next_mover_compatible = true;
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK);
+    w.broker.owner_retiring(kOwner);
+    w.step();
+    CHECK(!w.game.bodies.contains(state.body.entity) && w.game.bodies.contains(2000));
+}
+
 void test_ground_write_authority() {
     World w;
     w.add(2000);
@@ -1218,6 +1268,7 @@ int main() {
     test_retention();
     test_snapshot_helpers();
     test_ground_write_authority();
+    test_owned_mover();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();
     test_vehicle();

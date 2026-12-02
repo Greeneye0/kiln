@@ -9,7 +9,7 @@ out=$KILN_OUT/creature-control-tests
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" \
-    "$here/broker_test.cpp" "$here/../registry.cpp" "$here/../lease.cpp" "$here/../quarantine.cpp" -o "$out/broker-test"
+    "$here/broker_test.cpp" "$here/../registry.cpp" "$here/../lease.cpp" "$here/../quarantine.cpp" "$here/../mover.cpp" -o "$out/broker-test"
 # kiln.pets' native safety model (dev.32): rows, death and hit policies, pairs, withdrawal, worker reads
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" \

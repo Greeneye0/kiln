@@ -15,7 +15,7 @@ layer of its own, waits until the body's current action has ended, saves the `St
 barrier, removes it through its own world program, checks that it is gone, and only then grants the lease. When the
 last lease ends it zeroes the body's movement input for 3 steps, puts the saved `SteeringAgent` back with its range
 query id and both velocity vectors zeroed (the game makes a new query within 20 steps), and releases its AI layer.
-Pets, mounts and vehicles are its clients; none of them touches the AI switch or the `SteeringAgent` itself.
+Pets, mounts and vehicles share the broker's AI and steering transitions.
 
 ## A lease's life
 
@@ -128,6 +128,23 @@ lease restores AI. Walking bodies need normal ground locomotion components. Grou
 dead or inactive actors and `JumpUnavailable` reports a jump request with no qualified path. A rejected command
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
 measured displacement can take longer as the body accelerates.
+
+## Own a no-AI ground mover
+
+`CreatureControl.SpawnGroundMover(template, displayName, position)` creates a transient body from a mod's template
+GUID and returns its exclusive `GroundMover` handle. The caller supplies a loaded, suitable position. A compatible
+body has the usual actor, movement input, movement collider and ground locomotion. Wait for
+`CreatureControl.WaitActive(mover.Lease)` before submitting commands. Kiln verifies removal of AI behaviour and
+steering before that lease becomes active. A driver provides a fresh command each step. When commands stop, the body
+receives neutral movement.
+
+Call `mover.Retire()` to revoke the lease and schedule destruction at the next safe step. The world, body generation
+and mod owner all have to match. If admission fails after spawning, or the owner unloads, the broker retires that
+body. The body is transient and the game does not save it. Temporary leases from `Acquire` continue to restore the
+creature's steering and AI when released.
+
+Native callers check the table size before `spawn_mover` (offset 104) and `retire_mover` (112). The spawn command
+is 56 bytes. Existing `bind_body` cannot claim a mover created through this path.
 
 ## Managed face
 ```csharp

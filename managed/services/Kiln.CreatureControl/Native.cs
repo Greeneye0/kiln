@@ -11,7 +11,7 @@ internal static unsafe class CreatureControlNative
     public const uint Version = 1;
 
     // KilnResult
-    public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
+    public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5, Revoked = 6, Internal = 7;
 
     public const uint BaselineEnemy = 0;
 
@@ -72,6 +72,24 @@ internal static unsafe class CreatureControlNative
     {
         public Table Base;
         public delegate* unmanaged[Cdecl]<ulong, GroundCommand*, uint*, int> DriveGround;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MoverSpawnCommand
+    {
+        public uint Size, Reserved;
+        public Guid Template;
+        public double X, Y, Z;
+        public float YawDegrees;
+        public uint Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MoverTable
+    {
+        public GroundTable Ground;
+        public delegate* unmanaged[Cdecl]<ulong, MoverSpawnCommand*, State*, int> SpawnMover;
+        public delegate* unmanaged[Cdecl]<ulong, BodyKey, int> RetireMover;
     }
 
     private static Table* _table;

@@ -22,3 +22,31 @@ Kiln.GroundGait.Run = 1 -> Kiln.GroundGait
 Kiln.GroundGait.Sprint = 2 -> Kiln.GroundGait
 Kiln.GroundGait.Walk = 0 -> Kiln.GroundGait
 static Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot! authority, Kiln.GroundDriveCommand command) -> Kiln.GroundDriveResult
+Kiln.GroundMover
+Kiln.GroundMover.Body.get -> Kiln.ControlBodyKey
+Kiln.GroundMover.DisplayName.get -> string!
+Kiln.GroundMover.Initial.get -> Kiln.ControlLeaseSnapshot!
+Kiln.GroundMover.Lease.get -> Kiln.ControlLeaseId
+Kiln.GroundMover.Retire() -> bool
+Kiln.GroundMoverResult
+Kiln.GroundMoverResult.<Clone>$() -> Kiln.GroundMoverResult!
+Kiln.GroundMoverResult.Deconstruct(out Kiln.GroundMover? Mover, out string? Reason) -> void
+Kiln.GroundMoverResult.Equals(Kiln.GroundMoverResult? other) -> bool
+Kiln.GroundMoverResult.GroundMoverResult(Kiln.GroundMover? Mover, string? Reason) -> void
+Kiln.GroundMoverResult.Mover.get -> Kiln.GroundMover?
+Kiln.GroundMoverResult.Mover.init -> void
+Kiln.GroundMoverResult.Ok.get -> bool
+Kiln.GroundMoverResult.Reason.get -> string?
+Kiln.GroundMoverResult.Reason.init -> void
+override Kiln.GroundMoverResult.Equals(object? obj) -> bool
+override Kiln.GroundMoverResult.GetHashCode() -> int
+override Kiln.GroundMoverResult.ToString() -> string!
+static Kiln.CreatureControl.SpawnGroundMover(System.Guid template, string! displayName, Kiln.WorldPosition position, float yawDegrees = 0) -> Kiln.GroundMoverResult!
+static Kiln.GroundMoverResult.operator !=(Kiln.GroundMoverResult? left, Kiln.GroundMoverResult? right) -> bool
+static Kiln.GroundMoverResult.operator ==(Kiln.GroundMoverResult? left, Kiln.GroundMoverResult? right) -> bool
+Kiln.GroundDriveCommand.Equals(Kiln.GroundDriveCommand other) -> bool
+override Kiln.GroundDriveCommand.GetHashCode() -> int
+static Kiln.GroundDriveCommand.operator !=(Kiln.GroundDriveCommand left, Kiln.GroundDriveCommand right) -> bool
+static Kiln.GroundDriveCommand.operator ==(Kiln.GroundDriveCommand left, Kiln.GroundDriveCommand right) -> bool
+~override Kiln.GroundDriveCommand.Equals(object obj) -> bool
+~override Kiln.GroundDriveCommand.ToString() -> string

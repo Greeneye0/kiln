@@ -141,9 +141,9 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id) {
         if (!usable && active_epoch == epoch) {
             // The feed can no longer neutralize a body in this world. Releasing returns it through broker recovery.
             for (const auto& [_, f] : applied)
-                if (has_authority(f)) g_broker->release(f.owner, f.lease);
+                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
             for (const auto& [_, f] : queued)
-                if (has_authority(f)) g_broker->release(f.owner, f.lease);
+                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
         }
         applied.clear();
         queued.clear();
@@ -165,6 +165,17 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id) {
     }
 }
 
+bool ground_shape(KilnEntity entity) {
+    if (!registered) return false;
+    uint32_t size = 0;
+    if (!world->component(entity, world->component_hash(kInput), &size) || size < layout.input.size) return false;
+    for (const auto hash : required_hashes)
+        if (!world->component(entity, hash, nullptr)) return false;
+    return true;
+}
+
+bool ground_ready(uint64_t epoch) { return epoch && epoch == active_epoch && !world_stopping(epoch); }
+
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
     if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
@@ -172,7 +183,7 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
     *result = KILN_GROUND_UNAVAILABLE;
-    if (!active_epoch || world_stopping(active_epoch)) return KILN_OK;
+    if (!ground_ready(active_epoch)) return KILN_OK;
     *result = KILN_GROUND_NO_AUTHORITY;
     if (!has_authority(f)) return KILN_OK;
     *result = KILN_GROUND_UNSUPPORTED_BODY;
