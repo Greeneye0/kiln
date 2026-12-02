@@ -302,6 +302,15 @@ public sealed class QueriesTestMod : Mod
             $"{Describe(open)}, world entities {World.EntityCount}, last check {milliseconds:F3} ms");
         if (open.Candidate is not { } candidate) return;
 
+        var cell = Build.CellOf(request.Origin);
+        var above = Build.CornerOf(new CellPos(cell.X, cell.Y + 1, cell.Z));
+        var clearFeet = request.Origin with { Y = above.Y + 0.005 };
+        var full = request with { Origin = clearFeet, RequiredCoverage = BodyPlacementCoverage.FullClearance };
+        var clear = await Observe(() => Queries.CheckBodyPlacement(full),
+            r => r.Status == BodyPlacementStatus.Candidate);
+        Check(clear.Candidate is not null && clear.Coverage == BodyPlacementCoverage.FullClearance,
+            "placement.full-resident", $"feet {clearFeet}: {Describe(clear)}");
+
         var far = request with { Origin = new WorldPosition(11000, 1500, 10500) };
         var unloaded = Queries.CheckBodyPlacement(far);
         Check(unloaded.Status == BodyPlacementStatus.Unresolved && unloaded.Reason == "NotLoaded", "placement.unloaded", Describe(unloaded));

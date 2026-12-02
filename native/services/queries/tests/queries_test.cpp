@@ -328,6 +328,7 @@ static KilnCapsApi service_caps{};
 static KilnApi service_api{};
 static KilnBuildApi service_build{};
 static kq::VolumeResult collider_result{};
+static bool collider_resident = false, lose_residency = false;
 
 // what a water write (or InArea) was given (since 0.2.0-dev.32.17)
 static void write_seen(void* resource, const int64_t* position) {
@@ -339,6 +340,11 @@ static void write_seen(void* resource, const int64_t* position) {
 }
 namespace kq {
 void resolve_collider_volume() {}
+bool check_collider_residency(const Clock&, uint32_t, const KilnVec3&, const KilnVec3&) {
+    bool previous = collider_resident;
+    if (lose_residency) collider_resident = false;
+    return previous;
+}
 VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEntity*, uint32_t) {
     return collider_result;
 }
@@ -805,6 +811,14 @@ static void test_placement_voxel_coverage_with_unknown_collider_residency() {
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && out.total == 0);
     CHECK(std::string(out.reason.ptr, out.reason.len) == "ColliderResidencyUnverified");
     CHECK(out.written == 1);  // complete voxel coverage only
+    ++service_step;
+    collider_resident = true;
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && out.ok && !out.total && out.written == 3);
+    ++service_step;
+    lose_residency = true;
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && !out.total && out.written == 1);
+    CHECK(std::string(out.reason.ptr, out.reason.len) == "ColliderResidencyUnverified");
+    lose_residency = false;
 }
 
 // ---- paths -----------------------------------------------------------------------------------------------------------

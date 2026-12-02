@@ -466,10 +466,13 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     };
     const char* collider_uncertainty = nullptr;
     if (checks & 2u) {
+        const bool resident = kq::check_collider_residency(clock, realm, req->center, req->half_extents);
         const auto hit = kq::check_collider_volume(*req, excluded, count);
         if (hit.occupied) return stopped(hit.reason, true);
-        // No contact only describes resident physics bodies until streaming coverage is verified.
-        collider_uncertainty = hit.known ? "ColliderResidencyUnverified" : hit.reason;
+        if (!hit.known) collider_uncertainty = hit.reason;
+        else if (!resident || !kq::check_collider_residency(clock, realm, req->center, req->half_extents))
+            collider_uncertainty = "ColliderResidencyUnverified";
+        else covered |= 2u;
     }
     if (checks & 1u) {
         const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
