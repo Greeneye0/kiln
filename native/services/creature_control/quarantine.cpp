@@ -120,7 +120,8 @@ KilnResult Broker::body_retired(KilnOwner owner, const KilnControlBodyKey& key) 
             }
     if (b == kNone) return KILN_ERR_NOT_FOUND;
     if (std::find(bodies_[b].refs.begin(), bodies_[b].refs.end(), owner) == bodies_[b].refs.end()) return KILN_ERR_NOT_FOUND;
-    if (alive(bodies_[b], game_->read(key.entity))) return KILN_ERR_INVALID_ARGUMENT;  // a live body is never retired by word
+    // a live body is never retired by word, nor one the lifetime ledger cannot name now (busy: it may be alive)
+    if (const BodyRead r = game_->read(key.entity); unanswered(r) || alive(bodies_[b], r)) return KILN_ERR_INVALID_ARGUMENT;
     retire_body(b, "Retired: the owner destroyed the body");
     return KILN_OK;
 }
@@ -142,8 +143,11 @@ void Broker::quarantined_step(uint32_t b, uint32_t cause) {
             static_cast<unsigned long long>(body.key.body_generation), cause,
             bodies_pub_[b].causes.load(std::memory_order_acquire));
     }
-    // gone, or its id names another incarnation now: nothing of it is left to destroy (never the new entity)
-    if (!alive(body, game_->read(e))) {
+    // gone, or its id names another incarnation now: nothing of it is left to destroy (never the new entity). A busy
+    // ledger is no answer: the next Pre asks again.
+    const BodyRead r = game_->read(e);
+    if (unanswered(r)) return;
+    if (!alive(body, r)) {
         retire_body(b, "Retired: the quarantined body is gone");
         return;
     }

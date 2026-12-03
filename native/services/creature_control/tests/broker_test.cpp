@@ -43,6 +43,7 @@ struct FakeBody {
     int behavior_removals = 0;
     uint32_t incarnation = 0;  // kiln.world's lifetime ledger: 0 none
     bool lifetime_busy = false;  // the ledger had no answer (its writers kept it busy): incarnation unknown
+    std::vector<bool> busy_script;  // per read, while not empty: that read's lifetime_busy (a writer met mid-call)
 };
 
 class FakeGame final : public Game {
@@ -55,7 +56,7 @@ public:
         BodyRead r;
         auto it = bodies.find(e);
         if (it == bodies.end()) return r;
-        const FakeBody& b = it->second;
+        FakeBody& b = it->second;
         r.exists = true;
         r.player = b.player;
         r.actor = b.actor;
@@ -67,8 +68,13 @@ public:
         r.dead = b.dead;
         r.action_active = b.action;
         r.trigger_queued = b.trigger;
-        r.incarnation = b.lifetime_busy ? 0 : b.incarnation;
-        r.lifetime_busy = b.lifetime_busy;
+        bool busy = b.lifetime_busy;
+        if (!b.busy_script.empty()) {
+            busy = b.busy_script.front();
+            b.busy_script.erase(b.busy_script.begin());
+        }
+        r.incarnation = busy ? 0 : b.incarnation;
+        r.lifetime_busy = busy;
         return r;
     }
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override {
@@ -1339,6 +1345,67 @@ void test_lifetime() {
     g_lifetime_game = nullptr;
 }
 
+// A busy ledger is no answer, never "another incarnation" (review-lifetime): no decision that ends, retires or rebinds a
+// live body is taken on one. bind decides on one read; body_retired and a quarantined body wait for an answer.
+void test_lifetime_busy_decides_nothing() {
+    {
+        // bind of a bound body: a busy read between the busy check and the bound body's check never makes a second body
+        // for the same live entity
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        w.add(2000).incarnation = 5;
+        const KilnControlBodyKey k = w.bind(2000);
+        w.game.bodies[2000].busy_script = {false, true, false};
+        KilnControlBodyKey again{};
+        const KilnResult rc = w.broker.bind(kOther, 2000, KILN_CONTROL_BASELINE_ENEMY, 1, &again);
+        CHECK((rc == KILN_OK && std::memcmp(&again, &k, sizeof k) == 0) || rc == KILN_ERR_UNAVAILABLE);
+        CHECK(w.broker.bodies() == 1);
+        w.game.bodies[2000].busy_script.clear();
+        // a busy read on the bound body's check alone: still no second body
+        w.game.bodies[2000].busy_script = {true};
+        const KilnResult rc2 = w.broker.bind(kOther, 2000, KILN_CONTROL_BASELINE_ENEMY, 1, &again);
+        CHECK(rc2 == KILN_ERR_UNAVAILABLE && w.broker.bodies() == 1);
+        w.game.bodies[2000].busy_script.clear();
+    }
+    {
+        // body_retired: a live body the ledger cannot name now is not retired by word (it may be alive)
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        w.add(2000).incarnation = 7;
+        const KilnControlBodyKey k = w.bind(2000);
+        w.game.bodies[2000].lifetime_busy = true;
+        CHECK(w.broker.body_retired(kOwner, k) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(w.broker.bodies() == 1);
+        w.game.bodies.erase(2000);  // the owner destroys it: gone is an answer, busy or not
+        CHECK(w.broker.body_retired(kOwner, k) == KILN_OK && w.broker.bodies() == 0);
+    }
+    {
+        // a quarantined live body is not dropped as gone while the ledger is busy: the next answer decides
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        w.add(2000).incarnation = 9;
+        const KilnControlBodyKey k = w.bind(2000);
+        const KilnControlState f = w.acquire(k);
+        w.step(2);
+        CHECK(w.broker.quarantine(k, KILN_CONTROL_CAUSE_DISMISS) == KILN_OK);
+        w.game.bodies[2000].lifetime_busy = true;
+        w.step(3);
+        CHECK(w.broker.bodies() == 1 && get(w, f.lease).lease_state == KILN_CONTROL_PREEMPTED);
+        w.game.bodies[2000].lifetime_busy = false;
+        w.step();
+        CHECK(w.broker.bodies() == 1 && get(w, f.lease).lease_state == KILN_CONTROL_PREEMPTED);  // alive: kept quarantined
+        w.game.bodies.erase(2000);
+        w.step();
+        const KilnControlState rt = get(w, f.lease);
+        CHECK(rt.lease_state == KILN_CONTROL_FAILED && rt.result == KILN_CONTROL_RESULT_RETIRED && w.broker.bodies() == 0);
+        CHECK(w.game.destroyed == 0);
+    }
+    g_lifetime_game = nullptr;
+}
+
 void test_snapshot_helpers() {
     uint8_t input[456];
     std::memset(input, 0x7F, sizeof input);
@@ -1379,6 +1446,7 @@ int main() {
     test_snapshot_helpers();
     test_ground_write_authority();
     test_lifetime();
+    test_lifetime_busy_decides_nothing();
     test_owned_mover();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();

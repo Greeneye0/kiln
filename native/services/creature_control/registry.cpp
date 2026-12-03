@@ -126,7 +126,10 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
         return KILN_ERR_UNAVAILABLE;
     }
     if (entity < kFirstBodyId || entity > kLastBodyId) return KILN_ERR_INVALID_ARGUMENT;  // players, reserved, bit 31
-    if (same_ && game_->read(entity).lifetime_busy) {
+    // One read decides the whole binding: a busy answer met between two reads could otherwise pass the busy check and
+    // then fail the bound body's check, and bind a second body to the same live entity.
+    const BodyRead r = game_->read(entity);
+    if (same_ && r.exists && r.lifetime_busy) {
         log(KILN_LOG_INFO, "bind %u refused for now: kiln.world's lifetime ledger had no answer (busy); try again", entity);
         return KILN_ERR_UNAVAILABLE;
     }
@@ -134,14 +137,13 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
         Body& b = bodies_[it->second];
         // under the lifetime ledger, the bound body only while the id still names its incarnation (else the next Pre
         // finds it gone, and this binding is a new body)
-        if (!b.gone && (!same_ || alive(b, game_->read(entity)))) {
+        if (!b.gone && (!same_ || alive(b, r))) {
             if (b.mover_owner || b.kind != baseline_kind) return KILN_ERR_INVALID_ARGUMENT;  // the first binding decided the baseline
             if (std::find(b.refs.begin(), b.refs.end(), owner) == b.refs.end()) b.refs.push_back(owner);
             *out = b.key;  // the same key; never a new snapshot of a bound body
             return KILN_OK;
         }
     }
-    const BodyRead r = game_->read(entity);
     if (!r.exists) return KILN_ERR_NOT_FOUND;
     if (r.player) return KILN_ERR_INVALID_ARGUMENT;
     if (!r.actor || !r.input) {

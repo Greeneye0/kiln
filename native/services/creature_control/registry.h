@@ -255,6 +255,8 @@ private:
     uint32_t allocate_body(KilnOwner owner, KilnEntity entity, uint32_t kind, uint32_t incarnation);
     // the bound body, as of this read: the entity exists and (under the lifetime ledger) is the incarnation it bound
     bool alive(const Body& body, const BodyRead& r) const { return r.exists && (!same_ || r.incarnation == body.incarnation); }
+    // the ledger had no answer for an entity that exists (busy): neither alive nor gone, so nothing is decided on it now
+    bool unanswered(const BodyRead& r) const { return same_ && r.exists && r.lifetime_busy; }
     void free_body(uint32_t b);
     void maybe_free_body(uint32_t b);
     uint32_t alloc_lease();
