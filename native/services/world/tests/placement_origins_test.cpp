@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../placement_origins_scan.h"
+#include "placement_origins_fixture.h"
 
 #include <array>
 #include <cassert>
@@ -72,6 +73,77 @@ struct World {
 };
 }
 
+// A deadline clock that advances one tick per reading: deadline K expires at the K-th check.
+struct CountingClock {
+    using rep = int64_t;
+    using period = std::nano;
+    using duration = std::chrono::nanoseconds;
+    using time_point = std::chrono::time_point<CountingClock>;
+    static constexpr bool is_steady = true;
+    static inline int64_t ticks = 0;
+    static time_point now() { return time_point(duration(++ticks)); }
+};
+
+const KilnVec3 kCenter{10, 4.35, -10}, kHalf{0.9, 1.35, 1.7};
+
+Answer run_big(origin_fixture::BigWorld& world) {
+    return scan(world.world(), world.layout, kCenter, kHalf, Timer::now() + std::chrono::seconds(30));
+}
+
+// The dedicated 27054986 lab held 22,498 entities right after a bot joined; the old 16,384 bound refused them all.
+void large_worlds() {
+    for (const uint32_t entities : {16385u, 22498u, 40000u, kw::placement::kMaxRecords}) {
+        origin_fixture::BigWorld world(entities);
+        auto clear = run_big(world);
+        assert(clear.status == KILN_WORLD_ORIGIN_CLEAR && clear.visited == entities && clear.hits == 0 &&
+               clear.rows == world.transforms() && clear.columns == 2);
+        uint32_t last = entities - 1;  // the last entity the traversal reads that has a transform
+        while (last % 16 == 15) --last;
+        world.position(last, 10.5, 4, -9);
+        auto hit = run_big(world);
+        assert(hit.status == KILN_WORLD_ORIGIN_OCCUPIED && hit.hits == 1 && hit.visited == entities);
+        world.position(last, 10.5, 6, -9);  // just above the box
+        assert(run_big(world).status == KILN_WORLD_ORIGIN_CLEAR);
+        // a count that disagrees with the occupancy bitmap is unreadable, never clear
+        world.set_count(entities - 1);
+        assert(run_big(world).status == KILN_WORLD_ORIGIN_UNREADABLE);
+        std::printf("typed origin scan at %u entities: clear, occupied, unreadable on a count mismatch\n", entities);
+    }
+    origin_fixture::BigWorld over(kw::placement::kMaxRecords + 1);
+    const auto limit = run_big(over);
+    assert(limit.status == KILN_WORLD_ORIGIN_LIMIT && limit.visited == 0);
+    std::printf("typed origin scan over %u entities: OriginScanLimit before any read\n", kw::placement::kMaxRecords);
+}
+
+// The deadline expiring at any of a full scan's checks, from the first to the one after the traversal, defers; only a
+// deadline after every check answers. Run over a clear world (the answer a late scan must never give) and an occupied one.
+void deadline_sweep() {
+    origin_fixture::BigWorld world(22498);
+    for (const bool occupied : {false, true}) {
+        world.position(5, 10, occupied ? 4 : 40, -10);
+        CountingClock::ticks = 0;
+        const auto full = scan<CountingClock>(world.world(), world.layout, kCenter, kHalf,
+                                              CountingClock::time_point::max());
+        const int64_t checks = CountingClock::ticks;
+        assert(full.status == (occupied ? KILN_WORLD_ORIGIN_OCCUPIED : KILN_WORLD_ORIGIN_CLEAR) && checks > 150);
+        uint32_t partial = 0;
+        for (int64_t k = 1; k <= checks + 1; ++k) {
+            CountingClock::ticks = 0;
+            const auto answer = scan<CountingClock>(world.world(), world.layout, kCenter, kHalf,
+                                                    CountingClock::time_point(std::chrono::nanoseconds(k)));
+            if (k <= checks) {
+                assert(answer.status == KILN_WORLD_ORIGIN_BUDGET);
+                if (answer.visited < 22498) ++partial;
+            } else {
+                assert(answer.status == full.status && answer.visited == 22498);
+            }
+        }
+        assert(partial >= 22498 / 128);  // every in-traversal check cut it short (the empty last blocks' checks do not)
+        std::printf("typed origin scan deadline at each of %lld checks (%s world): deferred, never answered\n",
+                    static_cast<long long>(checks), occupied ? "occupied" : "clear");
+    }
+}
+
 int main() {
     World world;
     auto hit = world.run();
@@ -89,7 +161,9 @@ int main() {
     put<uint16_t>(world.with, world.layout.column_stride + world.layout.index * 2, 56);
     put<uint32_t>(world.map, 32, 4);
     assert(world.run().status == KILN_WORLD_ORIGIN_UNREADABLE);
-    put<uint32_t>(world.map, 32, 16385);
+    put<uint32_t>(world.map, 32, kw::placement::kMaxRecords + 1);
     assert(world.run().status == KILN_WORLD_ORIGIN_LIMIT);
     std::puts("typed placement origin scan passed");
+    large_worlds();
+    deadline_sweep();
 }

@@ -16,6 +16,14 @@
 namespace kw::placement {
 using Timer = std::chrono::steady_clock;
 
+// The scan's bounds. One call visits at most kMaxRecords occupied map entries in a map of at most kMaxSlots slots; a
+// larger map is refused (KILN_WORLD_ORIGIN_LIMIT) before any entry is read. The 3 ms deadline is checked while
+// traversing, so a map inside the bounds that cannot finish in time defers (KILN_WORLD_ORIGIN_BUDGET), never "clear".
+// kMaxRecords was 16,384 until the dedicated 27054986 lab reached 22,498 entities after one bot joined; the measured
+// per-entry cost behind 65,536 is in out/scanner-limit/REPORT.md (dev.33).
+inline constexpr uint64_t kMaxSlots = 4 * 1024 * 1024;
+inline constexpr uint32_t kMaxRecords = 65536;
+
 class ScanQuota {
 public:
     bool take(const KilnWindowStateV1& state) {
@@ -67,14 +75,16 @@ struct Column {
 
 // Occupancy is copied in bounded 1 KiB batches. CurrentTransform column offsets and strides are confirmed once for
 // every layout used by the current map, then each live record's verified column and row identify its position.
-inline Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const KilnVec3& half,
-                   Timer::time_point expires) {
+// Clock is the deadline's clock (host tests drive a counting clock through every deadline check).
+template<class Clock = Timer>
+Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const KilnVec3& half,
+            typename Clock::time_point expires) {
     Answer answer{};
-    const auto timed_out = [&]() { return Timer::now() >= expires; };
+    const auto timed_out = [&]() { return Clock::now() >= expires; };
     const auto pending = [&]() { answer.status = KILN_WORLD_ORIGIN_BUDGET; return answer; };
     if (timed_out()) return pending();
     const Map map = map_of(world, layout);
-    if (map.slots > 4 * 1024 * 1024 || map.count > 16384) {
+    if (map.slots > kMaxSlots || map.count > kMaxRecords) {
         answer.status = KILN_WORLD_ORIGIN_LIMIT;
         return answer;
     }
