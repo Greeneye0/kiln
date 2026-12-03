@@ -1,10 +1,55 @@
 # Mortal rider recovery
 
-The native attachment safety provider owns rider recovery independently of the mod that requested the relation. Boarding requires a trusted destination provider and working fall protection for that exact player generation, server world and player session. No provider in this build supplies the required clearance and terminal outcome. The attachment API reports `GuardUnavailable` for mortal riders, including direct calls from mods.
+The native attachment safety provider owns rider recovery independently of the mod that requested the relation. Boarding requires the trusted destination provider (`kiln.internal.rider_recovery.destinations` v2, registered by kiln.world) and working fall protection for that exact player generation, server world and player session. The production provider refuses every mortal admission while the Beta 1 owner decision is pending: no switch on a player's server opens it, and the attachment API reports `GuardUnavailable` for mortal riders, including direct calls from mods.
 
-A voluntary exit first checks whether a suitable destination is available. A forced exit invalidates carry authority immediately and keeps protection on the captured rider. The recovery operation waits for the attachment service to confirm removal. It then rechecks the proposed near destination or the engine-supported alternate and applies a move only through a provider that carries the identity, realm and clearance proof to the actual write. Confirmed ordinary standing or the end of the exact player life completes the handoff. A failed or delayed notification from an earlier ride has no effect on a replacement.
+A forced exit invalidates carry authority immediately and keeps fall protection on the captured rider (L06: the fall state and velocity reset each Pre; ordinary damage still applies). The recovery waits for the attachment service to confirm removal and then works through a bounded ladder of destinations, at most one guarded stock move per rung:
 
-The deadline is 120 ticks on the game's 60 Hz simulation clock, starting at the first exit request. At the deadline the provider must confirm its qualified terminal transition. This transition must support a delayed detach without displacing a body still attached. Permission to release fall protection requires a confirmed terminal outcome or the end of the exact player session, world or life. A provider that violates its deadline seals new admissions and leaves existing protection in place while that rider is still live. No world save marker is written while the real-client restart outcome is unresolved.
+1. Nearby: five candidates on voxel ground around the rider (its own column and 1.6 m to each side).
+2. Escape: straight above whatever blocked the last destination (or the rider's own position), 1.0 to 2.5 m up; a candidate without voxel support needs a positive collider or voxel contact in a thin slab under its feet.
+3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset.
+4. Escape again, above the last blocker.
+
+The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the first exit request; a repeated exit cannot extend it. A move accepted before the deadline may still settle or fail within a 60-clock grace. A voluntary exit is not offered: no rider is admitted.
+
+## Checks, the move and verification
+
+A candidate check spends at most five voxel rays, one origin scan and one placement volume query, and runs on the server tick in Pre:
+
+- the route invariant (nearby distance, escape column and height, the pad's current stock target);
+- the rider's current body must not overlap the candidate's: the integrated origin check (`placement_origins_by`, the reviewed kiln.world scanner) takes no exclusions on this build, so it cannot tell the rider's own origin from a blocker's;
+- voxel-ray support under the centre and four corners;
+- no entity origin anywhere in the body box;
+- one placement volume: any positive collider contact blocks; a resident negative is accepted as "no known contact" (shape registration is not qualified on this build); voxel cells are checked from the first whole 0.5 m cell above the surface, because the surface cell is always partly filled and the query reports it only as uncertain.
+
+The kiln.queries origin scan and placement volume each allow one call per authoritative step for the whole process, so the provider checks one candidate per step and retries on a budget refusal.
+
+A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A refused move takes the next rung.
+
+### Same-phase evaluation
+
+The brief asked first for the final revalidation and the relocation in the same world-safe phase. The stock teleport applies the transform inside the simulation step (the worker slice of the stock Teleport update), and a player's transform cannot be written in Pre without reimplementing the engine's teleport (TeleportCount, LastTransform and the client's acceptance of the snap). Kiln does not hard-code that engine behaviour. The final revalidation therefore runs in the Pre of the consuming step, and the remaining window (later Pre subscribers, programs that run before the stock Teleport update in the same step) is closed by native verification after the move with bounded retries. The exclusive-parcel design of the earlier study stays the fallback only if that verification cannot detect an overlap.
+
+### Native verification after a move
+
+After the stock receipt, the provider verifies the body every step until it has five consecutive clean steps with the body still (within 1 cm), or a failure:
+
+- the stock movement resolver's own results: result present, ground contact, walkable ground, no spheroid collision, no emergency-ground collision, no ground above the feet;
+- actor Grounded and not Dead;
+- within 0.2 m horizontally and 0.25 m below / 0.15 m above the target (the resolver lifting a body out of a prop fails it);
+- no entity origin in the body above the feet, and no solid voxel cell above the surface cell.
+
+A positive overlap, displacement or a lift fails the move and takes the next rung, rising above the failed destination. Not settling within 120 steps also fails it.
+
+## Terminal outcomes
+
+- **Standing**: native verified standing at a Kiln-checked destination. Protection released.
+- **Ended**: the exact player died, left, was replaced, or the world stopped. Protection released; the next life or session never inherits anything.
+- **LateStanding**: placement was exhausted (or the deadline passed) but the rider later verified standing where it was, without a move. Protection released; reported as a recovery failure.
+- **Stranded**: placement exhausted or the deadline passed while the exact rider lives and is not standing. Kiln never moves it again, keeps only fall protection (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions for the rest of the server session.
+
+## Lab drill
+
+`kiln.internal.rider_recovery.drill` exists only on a lab server (kiln.labbot available: policy `any` and a lab port) when `kiln/data/kiln.world/rider-recovery-drill` is present at start. It starts a core-owned recovery as an admitted ride followed by a forced end would (protection acquired, carry authority revoked, optionally removal confirmed), bypassing only the production admission refusal, and exposes repeated exits, the removal confirmation, outcomes, a seam for fixtures and a probe. `native/services/world/tests/rider_recovery_lab.cpp` drives it; it is never built by default or staged.
 
 ## Examined engine paths
 
@@ -20,12 +65,12 @@ request. The existing public teleport path remains available.
 
 The private component is created with `applied=1`. The engine's stock update queues removal for this value without
 moving the body. On the simulation step that would consume it, server Pre checks the live player session and body
-generation and asks the provider to revalidate support, volume and realm at the exact target. One worker may use that
-proof, only for the exact component bytes and address on a one-row slice. Before enabling the native update, it
-rechecks the generation, world and archetype and calls the provider's lock-free continuity check for the target's
-support, clearance and realm. Missing proof, an unrecognized slice or a retired wrapper leaves the removal branch in
-effect. Ordinary rows run the original update. A confirmed TeleportCount change records displacement. The recovery
-provider still needs a separate standing or terminal confirmation before it releases fall protection.
+generation and asks the landing service to repeat the complete candidate check at the exact target. One worker may
+use that proof, only for the exact component bytes and address on a one-row slice. Before enabling the native update,
+it rechecks the generation, world and archetype and asks the landing service, lock-free, whether that same step's
+revalidation stands and the rider realm is still current. Missing proof, an unrecognized slice or a retired wrapper
+leaves the removal branch in effect. Ordinary rows run the original update. A confirmed TeleportCount change records
+displacement; the recovery provider still verifies standing natively before it releases fall protection.
 
 The same private service resolves the engine-supported alternate's exact spawn pad coordinates from a live
 `PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
@@ -44,22 +89,3 @@ intersecting the spawn body volume, the same native routine moved its feet to th
 ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
 application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
 available for an independently qualified destination.
-
-## Checked landing routes
-
-The internal landing service looks for nearby voxel support at the rider's feet and at four bounded lateral
-offsets. The alternate resolves a caller-supplied, generation-checked stock spawn pad. It reads the rider's
-live movement collider template and transform scale for both routes. A candidate requires support under the
-center and corners, plus full voxel and entity-collider clearance for its body volume. Five positions use at
-most 30 voxel rays and five whole-volume calls under the shared query budgets.
-
-For a move, the same private service requires the exact retained fall lease, the rider's official realm
-proof, and a geometry continuity provider. It runs support and full clearance again on the native consumption
-step. The worker checks the exact continuity proof immediately before stock applies the transform. A later
-standing confirmation checks the stock grounded, movement-ready and walkable-contact flags and the current
-destination envelope. An asynchronous refusal can advance recovery to the other route within the original
-deadline.
-
-Current native clearance, realm proof and fall protection are independent prerequisites. This build needs
-a qualified continuity provider for actual moves and a qualified terminal path for mortal boarding. The
-native emergency command's obstructed landing does not supply that terminal path.

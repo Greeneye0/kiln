@@ -274,7 +274,13 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     RiderLandingProofRequest body{}, self{};
     if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
         return *why = "BodyEnvelope", Verdict::Unresolved;
-    if (overlaps(body, self)) return *why = "SelfOverlap", Verdict::Unresolved;
+    // The integrated queries take no exclusions: the candidate must not overlap the rider's own body (its collider)
+    // and the origin box, which reaches below the feet to catch props standing on the same ground, must not hold
+    // the rider's own origins.
+    RiderLandingProofRequest reach{}, own{};
+    own_origins(at, self.half_extents.x, &own);
+    if (overlaps(body, self) || !reach_box(body, kGroundDepth, &reach) || overlaps(reach, own))
+        return *why = "SelfOverlap", Verdict::Unresolved;
     const char* ray_why = nullptr;
     Verdict rays = Verdict::Clear;
     const auto down = [&](const KilnVec3& from, double bottom, double* hit) {
@@ -291,7 +297,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
         const bool prop = c.route == recover::Destination::Escape && (c.prop_support || !final_check);
         if (!prop) return *why = "NoSupport", Verdict::Blocked;
     }
-    if (const auto v = origins(frame, body, why); v != Verdict::Clear) return v;
+    if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
     if (!voxel_box(body, surface, &volume_box)) return *why = "BodyEnvelope", Verdict::Unresolved;
     bool contact = false;
@@ -524,10 +530,22 @@ Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why
         !envelope(here, width, height, &body) || !upper_box(body, kOwnOriginGap, &upper))
         return *why = "BodyUnavailable", Verdict::Unresolved;
     bool contact = false;
+    // The same boxes 3 m along +x (a prop there, not the rider): the body box, the pre-move collider box (from the
+    // first whole voxel cell above the surface under the feet) and the pre-move origin box reaching below the feet.
+    RiderLandingProofRequest aside = body, cells{}, reach{};
+    aside.center.x += 3.0;
+    if (!voxel_box(aside, here.y - kGroundGap, &cells) || !reach_box(aside, kGroundDepth, &reach))
+        return *why = "BodyUnavailable", Verdict::Unresolved;
     switch (mode) {
     case 1: return volume(frame, 0, body.center, body.half_extents, kColliders, &contact, why);
     case 2: return origins(frame, body, why);
     case 3: return origins(frame, upper, why);
+    case 4: return volume(frame, 0, aside.center, aside.half_extents, kColliders, &contact, why);
+    case 5: return origins(frame, aside, why);
+    case 6: return volume(frame, 0, cells.center, cells.half_extents, kColliders, &contact, why);
+    case 7: return origins(frame, reach, why);
+    case 8: if (!upper_box(body, 0.25, &upper)) return *why = "BodyUnavailable", Verdict::Unresolved;
+            return volume(frame, 0, upper.center, upper.half_extents, kColliders, &contact, why);
     }
     return *why = "Mode", Verdict::Unresolved;
 }

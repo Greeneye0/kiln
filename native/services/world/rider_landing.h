@@ -66,7 +66,10 @@ struct Probe {
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr);
 
 // Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
-// check on the full body; 2: the origin check on the full body; 3: the origin check above the feet.
+// check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the
+// collider and origin checks on the same body box 3 m along +x (a prop placed there, not the rider); 6 and 7 there:
+// the pre-move collider box (from the first whole voxel cell) and the pre-move origin box (reaching below the feet);
+// 8: the collider check on the rider's own body from 0.25 m above its feet.
 Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why);
 
 void ready();

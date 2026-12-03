@@ -17,6 +17,8 @@
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_drill.h"
+#include "../../../core/src/services/rider_realm.h"
+#include "services/kiln_attachments.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_spawn.h"
@@ -223,6 +225,43 @@ void probe(uint32_t request, const Bot& b, uint32_t mode) {
         p.origin_checked, p.origin_hit, p.volume_checked);
 }
 
+// ---- spawn watches ----
+// reg: a prop spawned 3 m from the bot; each step the pre-move collider check on that spot until it reports the prop
+// (the collider registration latency), and the pre-move origin check once on the first step.
+// into: a prop spawned into or beside the bot; each step a native verification of the bot (what the resolver does).
+struct SpawnWatch {
+    bool active = false, into = false;
+    uint32_t request = 0;
+    Bot bot{};
+    uint64_t start = 0, limit = 0;
+    KilnEntity entity = 0;
+} spawned;
+
+void poll_spawn(uint64_t step) {
+    if (!spawned.active || step <= spawned.start) return;
+    kw::landing::Probe p{};
+    const char* why = "";
+    const auto n = static_cast<unsigned long long>(step - spawned.start);
+    if (!spawned.into) {
+        if (n == 1) {
+            const char* owhy = "";
+            const auto o = drill->probe(&spawned.bot.key, 7, &p, &owhy);
+            say("%u origin entity=%u verdict=%u why=%s steps=%llu", spawned.request, spawned.entity, o, owhy, n);
+        }
+        const auto v = drill->probe(&spawned.bot.key, 6, &p, &why);
+        if (v == static_cast<uint32_t>(kw::landing::Verdict::Blocked) || n >= spawned.limit) {
+            say("%u registration entity=%u verdict=%u why=%s steps=%llu", spawned.request, spawned.entity, v, why, n);
+            spawned.active = false;
+        }
+        return;
+    }
+    const auto v = drill->probe(&spawned.bot.key, 0, &p, &why);
+    say("%u trace n=%llu verdict=%u why=%s y=%.3f set=%u contact=%u walk=%u sph=%u psph=%u emer=%u dist=%.3f "
+        "stuck=%.3f attach=%u state=%u", spawned.request, n, v, why, p.here.y, p.result_set, p.contact, p.walkable,
+        p.spheroid, p.player_spheroid, p.emergency, p.ground_distance, p.stuck_timer, p.attachment, p.state);
+    if (n >= spawned.limit) spawned.active = false;
+}
+
 // ---- requests ----
 void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
     std::string name;
@@ -272,6 +311,25 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
         rule_count = 0;
         rules = {};
         say("%u rules cleared", request);
+    } else if (cmd == "realm") {
+        // realm <bot>: the lab's key against the attachment service's, and the rider realm proof for each
+        in >> name;
+        if (!bot_named(name, &b)) return say("%u error no bot %s", request, name.c_str());
+        const auto* att = service<KilnAttachmentsApi>(KILN_ATTACHMENTS_SERVICE, KILN_ATTACHMENTS_VERSION);
+        const auto* realm = service<KilnRiderRealmApi>(KILN_RIDER_REALM_SERVICE, KILN_RIDER_REALM_VERSION);
+        KilnAttachmentKey open{};
+        const auto rc = att && att->open ? att->open(owner, b.key.entity, &open) : -1;
+        uint32_t r1 = 99, r2 = 99;
+        const bool lab_ok = realm && realm->resolve(&b.key, &r1);
+        const bool open_ok = realm && rc == KILN_OK && realm->resolve(&open, &r2);
+        KilnTickInfo t{};
+        t.size = sizeof t;
+        api->tick_info(&t);
+        say("%u realm lab=%u/%u/%llx/%llx open rc=%d %u/%u/%llx/%llx resolve lab=%d(%u) open=%d(%u) step=%llu world=%u",
+            request, b.key.entity, b.key.generation, static_cast<unsigned long long>(b.key.world),
+            static_cast<unsigned long long>(b.key.player_session), rc, open.entity, open.generation,
+            static_cast<unsigned long long>(open.world), static_cast<unsigned long long>(open.player_session),
+            lab_ok, r1, open_ok, r2, static_cast<unsigned long long>(t.step), t.world_kind);
     } else if (cmd == "probe") {
         uint32_t mode = 0;
         in >> name >> mode;
@@ -294,6 +352,29 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
                     h = {hit, request};
                     break;
                 }
+    } else if (cmd == "regwatch" || cmd == "intowatch") {
+        // regwatch <bot> <template> <steps>: spawn 3 m along +x at the bot's feet; intowatch <bot> <template> <dx> <dy>
+        // <dz> <steps>: spawn at the bot's feet + offset and trace the bot's native verification every step
+        std::string tmpl;
+        double d[3]{3.0, 0.0, 0.0};
+        uint64_t limit = 0;
+        in >> name >> tmpl;
+        if (cmd == "intowatch") in >> d[0] >> d[1] >> d[2];
+        in >> limit;
+        KilnVec3 at{};
+        if (!bot_named(name, &b) || world->position(b.key.entity, &at) != KILN_OK)
+            return say("%u error no bot %s", request, name.c_str());
+        KilnSpawnRequest q{};
+        q.size = sizeof q;
+        q.flags = KILN_SPAWN_TRANSIENT;
+        q.template_name = {tmpl.data(), tmpl.size()};
+        q.position = {at.x + d[0], at.y - kw::landing::kGroundGap + d[1], at.z + d[2]};
+        q.tag = {"rider-recovery-lab", 18};
+        KilnEntity e = 0;
+        const auto rc = spawner->spawn_by(owner, &q, &e);
+        spawned = {rc == KILN_OK, cmd == "intowatch", request, b, step_now(), limit, e};
+        say("%u %s spawn rc=%d entity=%u step=%llu", request, cmd.c_str(), rc, e,
+            static_cast<unsigned long long>(step_now()));
     } else if (cmd == "health") {
         in >> name;
         if (!bot_named(name, &b)) return say("%u error no bot %s", request, name.c_str());
@@ -326,7 +407,7 @@ void read_requests() {
 
 bool ready = false;
 
-void KILN_CALL post(const KilnTickInfo* tick, void*) {
+void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
     if (!ready) {
         world = service<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
@@ -340,6 +421,7 @@ void KILN_CALL post(const KilnTickInfo* tick, void*) {
         say("ready: drill v%u, request file %s", kRiderRecoveryDrillVersion, request_path.string().c_str());
     }
     poll_watches();
+    poll_spawn(tick->step);
     if (tick->step % 4 == 0) read_requests();
 }
 
@@ -356,6 +438,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* host
     size_t n = 0;
     if (api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return KILN_ERR_UNAVAILABLE;
     request_path = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), n)) / "rider-recovery-lab.request";
-    KilnHandle sub = 0;
-    return api->subscribe_tick(owner, KILN_TICK_POST, &post, nullptr, &sub);
+    // Subscribe at ready, after every service's init: kiln.world's Pre (it opens the rider realm proofs for the step)
+    // must run before this Pre, because tick subscribers run in subscription order.
+    if (info->size < offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready)) return KILN_ERR_UNAVAILABLE;
+    info->on_ready = [](void*) {
+        KilnHandle sub = 0;
+        if (api->subscribe_tick(owner, KILN_TICK_PRE, &pre, nullptr, &sub) != KILN_OK) say("no tick subscription");
+    };
+    return KILN_OK;
 }

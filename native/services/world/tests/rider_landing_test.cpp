@@ -66,6 +66,27 @@ int main() {
     assert(upper_box(proof, kOwnOriginGap, &upper));
     assert(near(upper.center.y - upper.half_extents.y, feet.y + kOwnOriginGap));
     assert(near(upper.center.y + upper.half_extents.y, proof.center.y + proof.half_extents.y));
+    // Before a move the origin box reaches below the candidate's feet: a prop standing on the same ground has its
+    // origin at the surface, under the feet. The rider's own origins (at its feet) must stay outside it.
+    RiderLandingProofRequest reach{};
+    assert(reach_box(proof, kGroundDepth, &reach));
+    assert(near(reach.center.y - reach.half_extents.y, feet.y - kGroundDepth));
+    assert(near(reach.center.y + reach.half_extents.y, proof.center.y + proof.half_extents.y));
+    assert(near(reach.half_extents.x, proof.half_extents.x) && near(reach.half_extents.z, proof.half_extents.z));
+    assert(!reach_box(proof, 0.0, &reach) && !reach_box(proof, -0.1, &reach));
+    RiderLandingProofRequest own{};
+    // An escape 2 m above the rider: its origins are well below the reach.
+    own_origins({feet.x, feet.y - 2.0, feet.z}, proof.half_extents.x, &own);
+    assert(near(own.center.y - own.half_extents.y, feet.y - 2.0 - kOwnOriginGap));
+    assert(near(own.center.y + own.half_extents.y, feet.y - 2.0 + kOwnOriginGap));
+    assert(!overlaps(reach, own));
+    // 0.2 m above the rider, or the rider standing inside the candidate's height: unproven.
+    own_origins({feet.x, feet.y - 0.2, feet.z}, proof.half_extents.x, &own);
+    assert(overlaps(reach, own));
+    own_origins({feet.x, feet.y + 1.5, feet.z}, proof.half_extents.x, &own);
+    assert(overlaps(reach, own));
+    own_origins({feet.x + 1.6, feet.y - 0.1, feet.z}, proof.half_extents.x, &own);
+    assert(!overlaps(reach, own));
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
-    std::puts("PASS voxel floor above the surface cell, self overlap and own-origin box");
+    std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }

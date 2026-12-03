@@ -71,6 +71,23 @@ inline bool upper_box(const RiderLandingProofRequest& body, double gap, RiderLan
     return true;
 }
 
+// Before a move: the body box reaching `depth` below the feet, so a prop standing on the same ground (its origin at
+// the surface, under the candidate's feet) is inside the origin check.
+inline bool reach_box(const RiderLandingProofRequest& body, double depth, RiderLandingProofRequest* out) {
+    if (!(depth > 0)) return false;
+    *out = body;
+    out->half_extents.y = body.half_extents.y + depth * 0.5;
+    out->center.y = body.center.y - depth * 0.5;
+    return true;
+}
+
+// Where the rider's own entity origins can be: within kOwnOriginGap of its feet (lab-measured on 27054986). The
+// integrated origin check takes no exclusions, so a pre-move origin box that overlaps this is unproven.
+inline void own_origins(const KilnVec3& feet, double radius, RiderLandingProofRequest* out) {
+    out->center = feet;
+    out->half_extents = {radius, kOwnOriginGap, radius};
+}
+
 template<class Ray>
 bool support(const KilnVec3& feet, double radius, Ray&& down, double* top = nullptr) {
     // Surface support under the center and four corners. A body-sized volume is checked separately.
