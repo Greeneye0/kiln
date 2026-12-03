@@ -26,8 +26,12 @@ internal sealed class TaskTestHost : IHostServices, IKilnBackend
         Native?.RetireOwner(owner);
     }
 
+    /// <summary>Test seam: called with each line on the logging thread, before the line is added (outside the lock).</summary>
+    public Action<string>? BeforeLine;
+
     public void Log(LogLevel level, string text)
     {
+        BeforeLine?.Invoke(text);
         lock (Lines) Lines.Add($"{level}: {text}");
     }
 

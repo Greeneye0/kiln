@@ -73,6 +73,14 @@ public sealed class TaskFaultTests : HostTaskTest
         using var mods = LoadSampleTasks(out var mod);
         var context = mod.ModContext;
         var applied = 0;
+        // The worker that ends 'bad apply' publishes its end, then writes its fault line (TaskRun.EndSegment). Hold that
+        // line until the asserts on the end have run: the interleaving a loaded machine can give this test. Bounded, so a
+        // fault line written before the end only costs the bound.
+        var asserted = new ManualResetEventSlim();
+        Host.BeforeLine = text =>
+        {
+            if (text.Contains("task 'bad apply' faulted", StringComparison.Ordinal)) asserted.Wait(TimeSpan.FromSeconds(5));
+        };
         var faulty = context.Tasks.Run("bad apply", ctx => ctx.PostToTick(() => throw new InvalidOperationException("apply blew up")));
         var fine = context.Tasks.Run("good apply", ctx => ctx.PostToTick(() => applied++));
         var ticks = 0;
@@ -88,6 +96,10 @@ public sealed class TaskFaultTests : HostTaskTest
         Assert.Equal(3, ticks);
         Assert.Equal(0, mod.Faults);
         Assert.False(mod.Disabled);
+        asserted.Set();
+        // The fault line is written by the segment that ended the task, after its end: once the pool is idle, that segment
+        // has returned (an end only says the task is over, not that the worker is done with it).
+        Native.WaitIdle();
         Assert.Equal(1, Host.Count("task 'bad apply' faulted"));
         Native.OnTick(() => Assert.True(mods.Unload("sample-tasks", out _)));
         QuiesceAfterUnload();
