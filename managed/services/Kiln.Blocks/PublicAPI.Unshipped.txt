@@ -118,3 +118,16 @@ Kiln.CreatureGaitDriver.Reset() -> void
 Kiln.CreatureGaitDriver.Stop() -> void
 Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId lease, int priority = 0) -> Kiln.CreatureGaitDriver?
 Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId ride, int priority = 0) -> Kiln.CreatureGaitDriver?
+Kiln.CreatureFlightStates.CreatureFlightStates() -> void
+Kiln.CreatureFlightStates.Equals(Kiln.CreatureFlightStates other) -> bool
+Kiln.FlightRolesBlock.Equals(Kiln.FlightRolesBlock? other) -> bool
+override Kiln.CreatureFlightStates.GetHashCode() -> int
+override Kiln.FlightRolesBlock.Equals(object? obj) -> bool
+override Kiln.FlightRolesBlock.GetHashCode() -> int
+override Kiln.FlightRolesBlock.ToString() -> string!
+static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
+static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
+static Kiln.FlightRolesBlock.operator !=(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
+static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
+~override Kiln.CreatureFlightStates.Equals(object obj) -> bool
+~override Kiln.CreatureFlightStates.ToString() -> string
