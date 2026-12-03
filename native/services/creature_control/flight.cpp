@@ -374,7 +374,7 @@ void fill(const Flight& f, KilnFlightState* out) {
 }  // namespace
 
 bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, std::string* why) {
-    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: event sizes and target offsets verified by types_guard.h
+    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: kiln.types keen::ecs::StartFlyingEvent/StopFlyingEvent size and targetId offset (types_guard.h rows checked before registration)
     world = w;
     if (world->header.size < offsetof(KilnWorldApi, program_emit) + sizeof(world->program_emit) || !world->program_emit || !world->write_other || !world->component || !world->template_component || !world->position) {
         *why = "flight needs checked world input, position and native events";
