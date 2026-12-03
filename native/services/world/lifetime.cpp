@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the entity lifetime ledger's two observing detours, record retirement and the entity map's emplace, and their record reads, on the exact qualified server)
 // kiln.world's entity lifetime ledger in the game (world.entity_incarnation, dev.33; lifetime_ledger.h has the rules,
 // docs/re/entity-lifetime.md the reverse engineering): two observing detours, installed at load and only on an exact
 // build sigdb qualifies (qualified/world.entity_incarnation, the dedicated server 27054986 today):

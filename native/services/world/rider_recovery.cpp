@@ -230,7 +230,7 @@ bool drill_switch() {
     size_t n = 0;
     if (g_api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return false;
     std::error_code ec;
-    const auto dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), n)) / "kiln.world";
+    const auto dir = std::filesystem::path(std::u8string(buf, buf + n)) / "kiln.world";
     return std::filesystem::is_regular_file(dir / "rider-recovery-drill", ec);
 }
 
