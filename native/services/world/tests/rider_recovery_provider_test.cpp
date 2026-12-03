@@ -120,6 +120,8 @@ const char* refusal = "";                 // last_refusal()
 bool refuse_next = false;                 // the next final revalidation refuses with `refusal`
 kw::landing::Verdict verify_answer = kw::landing::Verdict::Clear;
 const char* verify_why = "NotGrounded";   // why a Pending verification waits
+std::deque<kw::landing::Verdict> grounds; // ground ray answers in order (then Clear)
+uint32_t ground_rays = 0;                 // ground rays cast
 
 // One server step: a move in flight is revalidated and either moves the rider or is refused, then reported.
 void advance() {
@@ -163,9 +165,13 @@ bool rider_position(const KilnAttachmentKey&, KilnVec3* at) {
     *at = {100.0, 50.0, 100.0};
     return true;
 }
-Verdict ground(const KilnAttachmentKey&, const KilnVec3& from, double, double* hit, const char**) {
-    *hit = from.y - 0.5 - kGroundGap;
-    return Verdict::Clear;
+Verdict ground(const KilnAttachmentKey&, const KilnVec3& from, double, double* hit, const char** why) {
+    ++ground_rays;
+    auto v = Verdict::Clear;
+    if (!grounds.empty()) v = grounds.front(), grounds.pop_front();
+    *why = v == Verdict::Pending ? "RayBudget" : v == Verdict::Clear ? "" : "NoGround";
+    if (v == Verdict::Clear) *hit = from.y - 0.5 - kGroundGap;
+    return v;
 }
 Verdict check(Candidate& c, const char** why) {
     *why = check_answer == Verdict::Clear ? "" : "Blocked";
@@ -227,6 +233,8 @@ static void reset() {
     refuse_next = false;
     verify_answer = Verdict::Clear;
     verify_why = "NotGrounded";
+    grounds.clear();
+    ground_rays = 0;
 }
 
 // <kiln data>/kiln.world/rider-mortal-admission-lab, the lab-only admission marker.
@@ -312,6 +320,35 @@ static void lab_admission_gating() {
     std::puts("PASS lab-only mortal admission: marker at start and kiln.labbot available, guard installed at the first Pre");
 }
 
+// A voluntary exit's look ahead (core prepare(forced=false)): it may start only when ground is found beside the rider
+// now, by the same rays the Nearby search starts from; the full placement check still runs before any move. Nothing
+// is submitted and nothing is kept: a later exit looks again. No engine destination is offered to a voluntary exit
+// (the rider asked to step off here, not to be taken to a spawn point).
+static void voluntary_look_ahead() {
+    reset();
+    // Ground beside the rider: the exit may start. The look ahead submits no move.
+    assert(provider->can_place(&rider, Destination::Nearby, 0));
+    assert(ground_rays >= 1 && !flight.ticket && moves == 0);
+    // No ground under any nearby offset (a bridge over a gorge, deep water): the rider keeps its seat.
+    grounds.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    // Ground only under the last offset is enough.
+    grounds.assign(kw::landing::nearby_offsets.size() - 1, Verdict::Blocked);
+    assert(provider->can_place(&rider, Destination::Nearby, 0));
+    // A ray the budget holds back is not a destination: refused now, the rider asks again.
+    grounds = {Verdict::Pending};
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    assert(provider->can_place(&rider, Destination::Nearby, 0));
+    // Never the engine destination or an escape for a voluntary exit; never for no rider.
+    assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
+    assert(!provider->can_place(&rider, Destination::Escape, 0));
+    assert(!provider->can_place(nullptr, Destination::Nearby, 0));
+    assert(!flight.ticket && moves == 0);
+    // The look ahead leaves no search behind: the forced placement that follows starts its own.
+    assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+    std::puts("PASS voluntary exit look ahead: ground beside the rider now, no move submitted, no engine destination");
+}
+
 int main() {
     data_dir = std::filesystem::temp_directory_path() / ("kiln-rider-recovery-provider-" + std::to_string(::getpid()));
     std::filesystem::create_directories(data_dir);
@@ -319,6 +356,7 @@ int main() {
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
            provider->standing_here && provider->forget);
     lab_admission_gating();
+    voluntary_look_ahead();
 
     // An escape onto a prop needs its slab contact on the step after the complete check. When the slab answer comes
     // later (the one-per-step placement volume was spent elsewhere), that check is too old for the move: the search

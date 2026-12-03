@@ -160,8 +160,23 @@ bool KILN_CALL qualified(const KilnAttachmentKey* r) {
     return r && phase_ok() && fall && fall->valid && stock && stock->ready && stock->ready();
 }
 
-bool KILN_CALL can_place(const KilnAttachmentKey*, Destination, uint32_t) {
-    // No admitted rider exists while admission is refused; a voluntary look ahead is not offered by this provider.
+// A voluntary exit's look ahead: ground beside the rider now, found by the rays the Nearby search starts from. It
+// submits nothing and keeps nothing; the forced placement that follows checks its candidates in full (voxels, entity
+// origins, colliders) and climbs the core's ladder when they are taken in the meantime. A ray the budget holds back is
+// no destination: the rider stays seated and may ask again. A voluntary exit is never taken to an engine destination
+// or an escape (the rider asked to step off here).
+bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t) {
+    if (!r || route != Destination::Nearby || !phase_ok()) return false;
+    KilnVec3 at{};
+    if (!landing::rider_position(*r, &at)) return false;
+    for (const auto& d : landing::nearby_offsets) {
+        const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
+        double hit = 0;
+        const char* why = "";
+        const auto v = landing::ground(*r, from, 4.0, &hit, &why);
+        if (v == Verdict::Clear) return true;
+        if (v == Verdict::Pending) return false;
+    }
     return false;
 }
 
