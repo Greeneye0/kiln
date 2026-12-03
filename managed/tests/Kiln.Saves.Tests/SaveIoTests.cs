@@ -399,6 +399,79 @@ public sealed class SaveIoTests : IDisposable
         Assert.StartsWith("1 file written: ", disk.Text(1));
     }
 
+    // dev.33 integration review (the 0.2.0-dev.32.12 merge): owned entity receipts through saves-io's writer, where a save's
+    // earlier stagings wait and are replaced by its last one and the confirmation is written through. A receipt names only
+    // the revision the confirmed generation holds, only after its confirmation is on disk, and a failed confirmation
+    // acknowledges nothing until a later save confirms it.
+    [Fact]
+    public void Owned_record_receipts_follow_the_saves_last_staging_and_its_written_through_confirmation()
+    {
+        using var native = new FakeSavesTable();
+        var storage = Store.Storage.Native;
+        Store.Storage.Native = new CapturesDoneStorage();
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        try
+        {
+            void SaveWith(uint gen, ulong seq, Action? afterRequest = null, Action? beforeWrite = null)
+            {
+                OwnedDispatch(SavesNative.EvSaving, seq, gen, world);
+                afterRequest?.Invoke();
+                OwnedDispatch(SavesNative.EvSnapshot, seq + 1, gen, world, saveSeq: seq);
+                Store.Stage(gen, SaveReason.Unknown, late: false, snapshot: true, capturesDone: true);
+                FakeSavesTable.WaitLikeTheWorldWrite(Long);
+                beforeWrite?.Invoke();
+                OwnedDispatch(SavesNative.EvWritten, seq + 2, gen, world, saveSeq: seq, unix: 1000 + gen);
+                Written();
+            }
+
+            FiveBundles(1);
+            SaveWith(1, 100);  // the session learns its three stagings: the request's and the snapshot's now wait for the last
+            var horse = TestMods.As(_h.Mod, () => OwnedEntityRecords.Create(Hero, "sword-mod:horse", "Ash", 1, "{}", desiredPresence: true));
+            OwnedEntityChange? renamed = null;
+            var ops = new Ops();
+            SaveWith(2, 200,
+                afterRequest: () => renamed = TestMods.As(_h.Mod, () =>
+                    OwnedEntityRecords.Update(horse.Record, "Bramble", 1, "{}", desiredPresence: true)),
+                beforeWrite: () =>
+                {
+                    Assert.False(renamed!.Receipt.IsCompleted);  // staged and on disk, but no world write yet
+                    ops.Then = op =>
+                    {
+                        if (op == "rename") throw new IOException("test: the confirmation's rename fails");
+                    };
+                    WorldStore.IoHook = ops.Hook;
+                });
+            WorldStore.IoHook = _hook;
+            Assert.True(horse.Receipt.IsCompleted);
+            Assert.Null(horse.Receipt.Result);           // replaced before any staging of it was confirmed
+            Assert.False(renamed!.Receipt.IsCompleted);  // its confirmation failed: nothing acknowledged
+            Assert.Equal(1, ops["rename"]);
+
+            SaveWith(3, 300);
+            Assert.True(renamed.Receipt.IsCompleted);
+            var receipt = renamed.Receipt.Result!;
+            Assert.Equal((world.ToString(), 2ul, 3u, 1003u, false),
+                (receipt.WorldId, receipt.RecordRevision, receipt.WorldRevision, receipt.WorldUnix, receipt.Deleted));
+            Assert.True(File.Exists(WorldStore.CommittedPath(_h.Root, 3, 1003)));
+        }
+        finally
+        {
+            Store.Storage.Native = storage;
+        }
+    }
+
+    private static unsafe void OwnedDispatch(uint kind, ulong seq, uint revision, Guid world, ulong saveSeq = 0, uint unix = 0)
+    {
+        var ev = new SavesNative.Event
+        {
+            Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix,
+            Reason = (uint)SaveReason.Autosave, Flags = SavesNative.FlagHasGuid,
+        };
+        Assert.True(world.TryWriteBytes(new Span<byte>(ev.Guid, 16)));
+        typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
+    }
+
     private sealed class CapturesDoneStorage : IPlayerStoragePersistence
     {
         public bool StagesAtCapturesDone => true;
