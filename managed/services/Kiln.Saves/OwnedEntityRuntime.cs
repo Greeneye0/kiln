@@ -204,8 +204,7 @@ internal static class OwnedEntityRuntime
         {
             if (Placement is not { } attempt) return false;
             var answer = Queries.CheckBodyPlacement(attempt.Request);
-            var admission = OwnedPlacementPolicy.Admission(answer.Status, answer.Candidate?.Coverage ?? answer.Coverage,
-                answer.Reason, answer.Candidate is not null);
+            var admission = OwnedPlacementPolicy.Admission(answer);
             if (admission == OwnedPlacementAdmission.Refused)
             {
                 attempt.Refusal = answer.Reason ?? "OwnedPlacementUnqualified";
@@ -268,7 +267,8 @@ internal enum OwnedPlacementAdmission
 {
     Refused,
     FullClearance,
-    /// <summary>Every check of full clearance passed except shape registration (dev.33 proposal, owner decision).</summary>
+    /// <summary>Every check of full clearance passed except shape registration (owner-approved 2026-12-03, for
+    /// nonplayer owned restore only).</summary>
     RegisteredColliders,
 }
 
@@ -277,10 +277,17 @@ internal enum OwnedPlacementAdmission
 /// found no registered shape in the body box while the touched scene chunks and terrain tiles stayed resident in the
 /// same step. The native leg withholds only the registration proof then (ColliderRegistrationUnverified). It does not
 /// cover a shape whose entity originates in a scene part that is not loaded, nor one not yet registered in this step
-/// (docs/re/collider-registration.md). A positive contact still blocks. Owned restore only: never mortal placement.</summary>
+/// (docs/re/collider-registration.md). A positive contact still blocks. The owner approved this on 2026-12-03 for
+/// nonplayer owned restore only (<see cref="OwnedEntityRuntime"/>'s placement): never rider, mortal or forced-recovery
+/// placement, and never Pets. Kiln.Pets can see this type (InternalsVisibleTo) but must not call it.</summary>
 internal static class OwnedPlacementPolicy
 {
     private const BodyPlacementCoverage Registered = BodyPlacementCoverage.Sampled | BodyPlacementCoverage.VoxelVolume;
+
+    /// <summary>The admission for one answer of <see cref="Queries.CheckBodyPlacement"/>: its candidate's coverage when
+    /// it has one, its partial coverage otherwise.</summary>
+    internal static OwnedPlacementAdmission Admission(in BodyPlacementResult answer) =>
+        Admission(answer.Status, answer.Candidate?.Coverage ?? answer.Coverage, answer.Reason, answer.Candidate is not null);
 
     internal static OwnedPlacementAdmission Admission(BodyPlacementStatus status, BodyPlacementCoverage coverage,
         string? reason, bool candidate)
