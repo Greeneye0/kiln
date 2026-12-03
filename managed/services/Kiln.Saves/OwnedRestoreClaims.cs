@@ -41,7 +41,8 @@ internal interface IOwnedRestoreWorld
     /// <summary>The selected body definition uses a transient-only creation path verified on this game build.</summary>
     bool CanSpawnTransient(OwnedRestoreClaim claim);
 
-    /// <summary>A current placement result with full clearance from the qualified placement source.</summary>
+    /// <summary>A current placement result from the qualified placement source that <see cref="OwnedPlacementPolicy"/>
+    /// admits: full clearance, or registered-collider clearance (owner-approved for nonplayer owned restore only).</summary>
     bool HasFullPlacement(OwnedRestoreClaim claim);
 
     /// <summary>Resolve this exact body and the originating attempt. An unreadable or foreign body is unknown.

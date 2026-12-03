@@ -100,3 +100,14 @@ part whose content reaches it is registered), or all of: a verified scale codec 
 for authored content, a bound for runtime-created bodies, residency of every part within R, a per-entity handle check
 within R of the box, and the witness of R4. Each piece then needs a dedicated fixture with a cross-part shape whose
 source part is unloaded, a just-streamed body, and a body registered or destroyed between check and use.
+
+## Owned restore's registered-collider clearance (owner decision, 2026-12-03)
+
+Until this is qualified, one consumer accepts the withheld answer: nonplayer owned-body restore
+(`OwnedEntityRecords.Restore`, `Kiln.Saves` `OwnedPlacementPolicy`). It admits exactly one answer besides a full
+candidate: `Unresolved`, reason `ColliderRegistrationUnverified`, coverage exactly `Sampled | VoxelVolume`. The service
+gives that answer only after the overlap found no contact, R3 held before and after it, and the whole voxel volume was
+clear in the same step: R3 holds for it, and G1 and G2 stay open. Every other answer still refuses, including
+`ColliderInBody`, `ColliderResidencyUnverified`, budget and lifetime refusals. The server log labels each admission
+"registered-collider clearance, not full clearance". Rider placement, forced recovery, Pets and public `Queries`
+callers are unchanged: for them `EntityColliders` stays withheld.

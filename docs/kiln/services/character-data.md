@@ -318,9 +318,17 @@ Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the 
 payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
 The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The call returns the existing live generation if that record already has one.
-Otherwise it requires full placement clearance plus transient spawning and entity lifetime checks qualified on the
-current dedicated build. On server build 27054986, `Restore` reports `OwnedLifetimeUnverified` before it creates
-a body. The saved record remains available for restoration on a qualified build.
+Otherwise it requires placement clearance plus transient spawning and entity lifetime checks qualified on the
+current dedicated build. Placement accepts full clearance. Where the build's collider registration is unqualified
+(`ColliderRegistrationUnverified`), it also accepts *registered-collider clearance*: the voxel samples, the whole voxel
+volume and the entity-origin check passed, and the engine's overlap found no registered collider in the body's box
+while the touched cells stayed loaded. That is less than full clearance: a shape from a neighbouring scene part that is
+not loaded, or one the engine has not registered yet in this step, can be missed
+([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
+unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
+applies only to owned body restore, never to rider placement or recovery.
+On server build 27054986, `Restore` reports `OwnedLifetimeUnverified` before it creates a body. The saved record
+remains available for restoration on a qualified build.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
 

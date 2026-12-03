@@ -37,7 +37,10 @@ public static partial class OwnedEntityRecords
     }
 
     /// <summary>Restores the current record at the supplied feet position in the overworld, or returns its existing
-    /// qualified body. Call after the character joins. The requested site must pass full placement clearance.</summary>
+    /// qualified body. Call after the character joins. The requested site must pass full placement clearance, or
+    /// registered-collider clearance on a build whose collider registration is unqualified: every voxel and origin check
+    /// passed and no registered collider touches the body, but a shape the engine has not registered can be missed. Any
+    /// collider contact declines the site.</summary>
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityRestoreResult Restore(OwnedEntityRecord expected, WorldPosition feet)
     {
