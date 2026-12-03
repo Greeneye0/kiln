@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:221",
+          "at": "native/services/world/attachments.cpp:222",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:438-459"
+        "native/services/world/attachments.cpp:439-460"
       ],
       "confidence": "checked",
       "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. Hosted or joined client presentation requires separate qualification.",
@@ -111,7 +111,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:219"
+          "at": "native/services/world/attachments.cpp:220"
         }
       ]
     },

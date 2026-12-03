@@ -55,7 +55,7 @@
         "native/services/world/ai_target_layout.h:81-131",
         "native/services/world/gate_ai_target.h:235-247",
         "native/services/world/gate_ai_target.h:735-738",
-        "native/services/world/gate_frame.cpp:190"
+        "native/services/world/gate_frame.cpp:194"
       ],
       "confidence": "checked",
       "note": "Since 4c25571a (game update 27054986: AggroTarget 0x1b0 -> 0x1a8, DynamicAggro 0xb20 -> 0xaf0) the layout is read from kiln.types by name at kiln.world's on_ready; an unknown or broken layout refuses every operation from ready() with the reason (no more silent 'available while off'). The element types (AggroTarget, AggroTargetPathQuery, TargetInfo) are reached through the StaticArray fields, not by name. kiln.combat (shelter) and kiln.creatures (PreferTarget) write through it."
@@ -477,8 +477,8 @@
         "WorldConcurrent"
       ],
       "evidence": [
-        "native/services/world/ecs_prod.cpp:162-200",
-        "native/services/world/ecs_prod.cpp:226-239",
+        "native/services/world/ecs_prod.cpp:163-201",
+        "native/services/world/ecs_prod.cpp:227-240",
         "native/services/engine/resolve.cpp:125-140",
         "managed/services/Kiln.World/WorldConcurrent.cs:302"
       ],
@@ -523,7 +523,7 @@
         "KilnWorldApi.ecs_compare_exchange"
       ],
       "evidence": [
-        "native/services/world/ecs_prod.cpp:206-230",
+        "native/services/world/ecs_prod.cpp:207-231",
         "native/services/world/ecs_writes.cpp:152-163",
         "native/services/world/ecs_write_policy.cpp:41-100",
         "native/services/world/ecs_write_policy.cpp:136-138",

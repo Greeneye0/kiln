@@ -30,7 +30,7 @@
             "keen::ecs::ActorInput.locomotionSpeed",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/creature_control/control.cpp:305"
+          "at": "native/services/creature_control/control.cpp:317"
         }
       ],
       "evidence": [
@@ -76,7 +76,7 @@
             "keen::actor::StateFlag.IsReadyForGameplay",
             "keen::actor::StateFlag.Dead"
           ],
-          "at": "native/services/creature_control/control.cpp:305"
+          "at": "native/services/creature_control/control.cpp:317"
         }
       ],
       "api": [
@@ -85,7 +85,7 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_control.h:1-12",
         "native/services/creature_control/types_guard.h:30-60",
-        "native/services/creature_control/control.cpp:300-330"
+        "native/services/creature_control/control.cpp:312-342"
       ],
       "confidence": "checked",
       "note": "every offset is checked against the build's reflection by name (types_guard.cpp); the guard compares with the compiled expected values (types_guard.h:31-51), so a build that moved one keeps the broker off until the table is updated"
