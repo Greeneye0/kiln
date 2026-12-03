@@ -1,0 +1,69 @@
+# Entity lifetime: where entities are born and retired (dev.33, world.entity_incarnation)
+
+Dedicated server Steam build 27054986, executable SHA-256
+`d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605`. Client 27063612
+(`20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d`) matches the same patterns statically only: it is
+a live-test candidate, never qualified by this note. Definitions: `sigdb/symbols/server.d/entity-lifetime.json`.
+Census and mutation tests: `native/services/world/tests/entity_lifetime_sigdb_test.py`. Runtime:
+`native/services/world/lifetime.cpp` (hooks) and `lifetime_ledger.h/.cpp` (the ledger).
+
+## Why
+
+The field Kiln called the entity generation (record +0x14, `entity_generation` in the ECS read layout) is the parent
+ID, not an incarnation. The numeric ID can be reused, and `CreateEntity` with an explicit ID bypasses the storage's
+`next_id`. SpawnTime is shared by entities created in one step. No game value tells two entities under one ID apart,
+so Kiln keeps its own incarnation per numeric ID, from the two routines below.
+
+## The two points
+
+| | Server 27054986 | Client 27063612 | Signature |
+|---|---|---|---|
+| Lower retirement routine `world/EntityRetire(storage, record, reason)` | RVA 0x65aca0 | RVA 0x9c18b0 | `(rcx storage, rdx record, r8b reason)`; prologue checks `storage.kind` (+8) |
+| Entity map emplace `world/EntityMapEmplace(map, result, &id)` | RVA 0x66ef30 | RVA 0x9d5a20 | `rcx` = storage + `spawn/storage.entity_map` (0x148); `rdx` result `{record* +0, bool inserted +8}`; `r8` = &id; returns `rdx` |
+
+### Retirement: five direct calls, no other reference
+
+| Call site (server) | Caller | Reason |
+|---|---|---|
+| 0x617bb3 | grid deserializer (deserializeEntityGrid) | 4 |
+| 0x642709 | `spawn/DestroyEntity` | caller's |
+| 0x6435ae | world teardown | 1 |
+| 0x6c8400, 0x6c86f2 | state/delta applier | 1 |
+
+No tail jump and no address-taken reference reaches the routine. The public create/destroy wrappers see only one of the
+five. The routine reads the record's ID at `spawn/record.id` (+0x10) before it tears the record down, so the detour
+reads the same ID first.
+
+### Birth: the only insertion into the entity map
+
+The emplace is called twice: `spawn/CreateEntity` at 0x628a19, and the create-or-update of the grid/delta state applier
+(0x632fa0) at 0x63300f (the "alternate xref"). The emplace claims a slot only through the map probe 0x678430, whose three
+callers are the emplace, an unreferenced twin 0x66e520 (only a `.pdata` entry points at it) and the rehash copy 0x684bc0
+(called from 0x6b8180, which the probe itself calls when the map grows). A rehash moves `id -> record` pairs unchanged:
+it changes no identity. The emplace's result: a fresh insertion stores the pool record and `inserted = 1`; an ID already
+present returns its record and `inserted = 0` (an in-place update); a null pool allocation stores a null record with
+`inserted = 1`; a full pool erases the slot and returns `{null, 0}`. The record's ID field is set by the caller after the
+emplace, so the ledger keys on the emplace's ID argument, not on the record.
+
+## The ledger's rules (lifetime_ledger.h)
+
+- Before every emplace, the ID's incarnation ends. After it, the record the map holds under the ID gets a new
+  incarnation (a fresh birth or an in-place rebirth: the cost of a rebirth is only that old handles refuse). A null
+  record gets none.
+- Before every retirement, the ID's incarnation ends (the record pointer is compared and counted).
+- A record or result that cannot be read, more storages than the ledger tracks, or a world stop forgets every
+  incarnation at once (the invalidation epoch advances). The serials end at 0xFFFFFFF0: the ledger then stops answering.
+- Entities that existed before the hooks were installed have no incarnation (late enrollment): they refuse every
+  identity-bound write. kiln.world installs the hooks in `kiln_plugin_main`, before the server world exists.
+- Readers take no lock and never wait (a sequence counter; bounded retries, then "busy"): the lookup is safe inside the
+  engine's write gate hold (`tests/lint_hold.py`).
+
+## Residual risks, stated
+
+- A missed retirement (the create-or-update's failure path erases the slot through 0x689620 without retiring) leaves a
+  stale entry. It is harmless: any later insertion under that ID passes the emplace, which ends the stale incarnation first.
+- The entity reads also compare the record pointer the ledger saw with the mapped record. An insertion the ledger did not
+  observe is caught unless the pool hands the same record address back to the same ID (LIFO reuse); the census above is
+  the argument that no such insertion exists on this build.
+- Only the server world's storage is covered by the consumers (`storage_of(server world)`); other storages are tracked
+  but never asked.

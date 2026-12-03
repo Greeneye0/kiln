@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MIT
+"""Read-only exact-build checks of kiln.world's entity lifetime points (world.entity_incarnation, dev.33).
+
+The ledger (native/services/world/lifetime.cpp) is complete only while the two hooked routines are the only ways in and
+out of the storage's entity map. This pins, on each listed build:
+  - both points and the captured result offset (sigdb/symbols/server.d/entity-lifetime.json);
+  - the call census: every direct call to the retirement routine (5) and to the emplace (2), and the slot claimer the
+    emplace uses (3 callers: the emplace, its unreferenced twin, the rehash copy);
+  - that damaging either point, or the result capture, turns the feature off (no partial ledger).
+It never runs a binary: it reads the files. KILN_LIFETIME_SERVER_EXE / KILN_LIFETIME_CLIENT_EXE name them; without one
+the check of that side is skipped. The client build is a static match only (a live-test candidate, never qualified).
+    python3 -I native/services/world/tests/entity_lifetime_sigdb_test.py
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/sigport"))
+from peimg import Image  # noqa: E402
+from sides import merged  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+
+FRAGMENT = ROOT / "sigdb/symbols/server.d/entity-lifetime.json"
+FEATURE = "world.entity_incarnation"
+RETIRE, EMPLACE = "world/EntityRetire", "world/EntityMapEmplace"
+
+# side: (sha256, retire, emplace, slot claimer, retire callers, emplace callers, claimer callers, qualified)
+BUILDS = {
+    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0x65ACA0, 0x66EF30, 0x678430,
+               (0x617BB3, 0x642709, 0x6435AE, 0x6C8400, 0x6C86F2), (0x628A19, 0x63300F), 3, True),
+    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", 0x9C18B0, 0x9D5A20, None,
+               None, None, None, False),
+}
+
+
+def calls_to(image, target):
+    """RVAs of every E8 rel32 call in .text that lands on `target` (the call instruction's address)."""
+    text, va = image.text, image.text_va
+    out = []
+    at = text.find(b"\xe8")
+    while at >= 0:
+        if at + 5 <= len(text) and va + at + 5 + struct.unpack_from("<i", text, at + 1)[0] == target:
+            out.append(va + at)
+        at = text.find(b"\xe8", at + 1)
+    return out
+
+
+def jumps_to(image, target):
+    text, va = image.text, image.text_va
+    out = []
+    at = text.find(b"\xe9")
+    while at >= 0:
+        if at + 5 <= len(text) and va + at + 5 + struct.unpack_from("<i", text, at + 1)[0] == target:
+            out.append(va + at)
+        at = text.find(b"\xe9", at + 1)
+    return out
+
+
+def resolve(image, side):
+    doc = merged(str(ROOT / f"sigdb/symbols/{side}.json"))
+    for name in [n for n, d in doc.get("symbols", {}).items() if isinstance(d, dict) and "sig" in d and "find" not in d]:
+        doc.setdefault("sigs", {})[name] = doc["symbols"].pop(name)["sig"]
+    return doc, Resolver(image, doc).run()
+
+
+class Definitions(unittest.TestCase):
+    def test_fragment_declares_one_feature_on_both_points(self):
+        data = json.loads(FRAGMENT.read_text())
+        self.assertEqual({FEATURE}, data["features"].keys())
+        feature = data["features"][FEATURE]
+        self.assertTrue({RETIRE, EMPLACE} <= set(feature["symbols"]))
+        self.assertIn("world/lifetime.emplace_inserted", feature["constants"])
+        q = feature["qualification"]
+        builds = [b for b in q["builds"] if b.get("steam_build") == 27054986]
+        self.assertEqual(1, len(builds))
+        self.assertEqual(BUILDS["server"][0], builds[0]["exe_sha256"])
+        self.assertFalse(any(b.get("steam_build") == 27063612 for b in q["builds"]), "the client is never qualified")
+
+
+class Builds(unittest.TestCase):
+    def check(self, side):
+        path = os.environ.get(f"KILN_LIFETIME_{side.upper()}_EXE")
+        if not path:
+            self.skipTest(f"KILN_LIFETIME_{side.upper()}_EXE names the {side} binary")
+        sha, retire, emplace, claimer, retire_calls, emplace_calls, claimer_calls, _ = BUILDS[side]
+        self.assertEqual(sha, hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        image = Image(path)
+        doc, (symbols, constants, features) = resolve(image, side)
+        self.assertTrue(features[FEATURE], f"{FEATURE} is off on the {side} build")
+        self.assertEqual(retire, symbols[RETIRE]["rva"])
+        self.assertEqual(emplace, symbols[EMPLACE]["rva"])
+        self.assertEqual(8, constants["world/lifetime.emplace_inserted"]["value"])
+        self.assertEqual(0x148, constants["spawn/storage.entity_map"]["value"])
+        self.assertEqual(0x10, constants["spawn/record.id"]["value"])
+        # the census: every direct call (and no tail jump) to each point
+        found_retire, found_emplace = calls_to(image, retire), calls_to(image, emplace)
+        if retire_calls is not None:
+            self.assertEqual(sorted(retire_calls), found_retire)
+            self.assertEqual(sorted(emplace_calls), found_emplace)
+            self.assertEqual(claimer_calls, len(calls_to(image, claimer)))
+        else:
+            self.assertEqual(5, len(found_retire), [hex(a) for a in found_retire])
+            self.assertEqual(2, len(found_emplace), [hex(a) for a in found_emplace])
+        self.assertEqual([], jumps_to(image, retire))
+        self.assertEqual([], jumps_to(image, emplace))
+        # no partial ledger: damage one point or the result capture (in memory only) and the feature is off
+        original = image.img
+        result = image.compile("48 8B 06 48 89 03 40 88 6B 08 E9").search(original, emplace, emplace + 352)
+        self.assertIsNotNone(result, "the emplace's inserted-byte store")
+        for at in (retire, emplace, result.start() + 6):
+            image.img = original[:at] + b"\xcc\xcc" + original[at + 2:]
+            va, vsz = image.sections[".text"]
+            image.text = image.img[va:va + vsz]
+            _, _, availability = Resolver(image, doc).run()
+            self.assertFalse(availability[FEATURE], hex(at))
+        image.img = original
+        image.text = original[image.text_va:image.text_va + len(image.text)]
+
+    def test_server_build(self):
+        self.check("server")
+
+    def test_client_build(self):
+        self.check("client")
+
+
+if __name__ == "__main__":
+    unittest.main()

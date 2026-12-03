@@ -1,0 +1,110 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.world's entity lifetime ledger (world.entity_incarnation, dev.33): the engine's lower entity retirement routine (component teardown of one record; DestroyEntity, the grid deserializer, the delta loader and world shutdown call it: five direct calls, no other reference) and the entity map's emplace (the only insertion into the storage's entity map: CreateEntity's birth and the grid/delta state applier's create-or-update, two direct calls). The ledger keeps a per-numeric-ID incarnation from these two only; the public create/destroy wrappers miss four of the five retirement calls. native/services/world/lifetime.cpp; docs/re/entity-lifetime.md; native/services/world/tests/entity_lifetime_sigdb_test.py pins every call site and reference on each build listed here.",
+  "symbols": {
+    "world/EntityRetire": {
+      "find": [
+        {
+          "pattern": "44 88 44 24 18 48 89 54 24 10 55 53 56 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 4C 8B 11 45 33 FF 45 0F B6 E8 4C 8B F2 48 8B F1 4C 89 55 ?? 44 38 79 {storage.kind:d8} 75"
+        }
+      ]
+    },
+    "@world/EntityRetire.calls": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "spawn/DestroyEntity",
+            "size": 512
+          },
+          "pattern": "45 0F B6 C5 49 8B D6 48 8B CE E8 {world/EntityRetire:rel32} 48 8D 55 ?? 48 8B CF E8"
+        },
+        {
+          "scope": {
+            "symbol": "world/EntityRetire",
+            "size": 1792
+          },
+          "pattern": "41 8B 46 {spawn/record.id:d8} 48 8D 55 ?? 48 8B BE ?? ?? ?? ?? 89 45"
+        }
+      ]
+    },
+    "@world/EntityMapEmplace.calls": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "spawn/CreateEntity",
+            "size": 4608
+          },
+          "pattern": "49 8D 8C 24 {spawn/storage.entity_map:d32} 4C 8D 85 ?? ?? ?? ?? 48 8D 54 24 ?? E8 {world/EntityMapEmplace:rel32} 4C 8B 6C 24"
+        },
+        {
+          "pattern": "48 8B 72 18 4C 8D B9 {spawn/storage.entity_map:d32} 8B 02 4C 8D 85 ?? ?? ?? ?? 8B 5A 04 4C 8B E9 8B 7A 08 48 83 C6 08 4C 8B 31 48 8D 54 24 ?? 49 8B CF 48 89 74 24 ?? 89 85 ?? ?? ?? ?? 89 5C 24 ?? 89 7C 24 ?? E8 {world/EntityMapEmplace:rel32} 4C 8B 64 24"
+        }
+      ]
+    },
+    "@world/EntityMapEmplace.result": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/EntityMapEmplace",
+            "size": 352
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8B DA 4D 8B F0 49 8B D0 48 8B F9 E8"
+        },
+        {
+          "scope": {
+            "symbol": "world/EntityMapEmplace",
+            "size": 352
+          },
+          "pattern": "C6 43 {world/lifetime.emplace_inserted:d8} 00 48 C7 03 00 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "world/EntityMapEmplace",
+            "size": 352
+          },
+          "pattern": "48 8B 06 48 89 03 40 88 6B {world/lifetime.emplace_inserted:d8} E9"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "world/lifetime.emplace_inserted": {
+      "min_votes": 2
+    }
+  },
+  "features": {
+    "world.entity_incarnation": {
+      "symbols": [
+        "spawn/CreateEntity",
+        "spawn/DestroyEntity",
+        "world/EntityRetire",
+        "world/EntityMapEmplace",
+        "@world/EntityRetire.calls",
+        "@world/EntityMapEmplace.calls",
+        "@world/EntityMapEmplace.result"
+      ],
+      "constants": [
+        "storage.kind",
+        "spawn/storage.entity_map",
+        "spawn/record.id",
+        "world/lifetime.emplace_inserted"
+      ],
+      "qualification": {
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16,
+              "world/lifetime.emplace_inserted": 8
+            }
+          }
+        ]
+      }
+    }
+  }
+}
