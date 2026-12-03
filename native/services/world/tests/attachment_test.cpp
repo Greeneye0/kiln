@@ -390,6 +390,86 @@ void exact_receipt_can_expire_after_verified_teardown() {
           f.service.force_end(12, first).reason == KILN_ATTACH_STALE, "evicted exact receipt is stale");
     check(f.service.query(12, replacement).state == KILN_ATTACH_ACTIVE, "an expired handle cannot end the replacement");
 }
+
+// L10a: the root relation reaches clients through the game's own EntityAttachment transfer, so the server component is
+// what a peer's create or update encodes. These checks pin that state: the latest offset after repeated changes, what a
+// late joiner would receive, teardown, and delayed commands from an older revision, handle or child generation.
+void root_relation_replication_state() {
+    Fixture f;
+    const auto h = f.attach(f.a, f.b);
+    auto& body = f.game.entities[f.b.entity].second;
+    check(body.root == Component::Present && body.bytes.parent == f.a.entity && body.bytes.local[1] == 1,
+          "the installed root component names the parent and the requested offset");
+
+    // Changing offsets: one staged change at a time; older work is never executable after a newer revision.
+    check(f.service.update(12, h, {{0, 2, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "first offset change staged");
+    check(f.service.update(12, h, {{0, 9, 0}, {0, 0, 0, 1}}).reason == KILN_ATTACH_BUSY,
+          "a second change waits for the first confirmation");
+    const auto first_write = f.step();
+    check(first_write.size() == 1 && first_write.front().operation == Operation::Write &&
+          first_write.front().after.local[1] == 2 && first_write.front().before.local[1] == 1,
+          "the write replaces the confirmed bytes with the staged offset");
+    f.apply(first_write);
+    f.step();
+    check(f.service.query(12, h).relation.offset.position[1] == 2 && body.bytes.local[1] == 2,
+          "the confirmed relation and the replicated component agree");
+    check(!f.service.can_execute(first_write.front()), "a confirmed write cannot be replayed");
+    for (float y : {3.f, 4.f, 5.f}) {
+        check(f.service.update(12, h, {{0.5f, y, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "next offset staged");
+        f.apply(f.step());
+        f.step();
+    }
+    check(!f.service.can_execute(first_write.front()), "an older revision's write stays stale after later changes");
+
+    // Late join: a peer made relevant now encodes the server component, which holds only the latest relation.
+    check(body.bytes.parent == f.a.entity && body.bytes.local[0] == 0.5f && body.bytes.local[1] == 5 &&
+          body.bytes.rotation[3] == 1, "a late joiner receives the latest offset and parent");
+    check(f.service.query(12, h).state == KILN_ATTACH_ACTIVE && f.service.query(12, h).relation.offset.position[1] == 5,
+          "the query reports the same latest relation");
+
+    // A write delayed in the engine: staged, submitted, not yet visible, then teardown is requested.
+    check(f.service.update(12, h, {{0, 6, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "late offset staged");
+    const auto delayed = f.step();
+    check(delayed.size() == 1 && delayed.front().operation == Operation::Write, "late write scheduled");
+    f.results.push_back({delayed.front().handle, delayed.front().operation, true}); // accepted, not yet visible
+    check(f.service.end(12, h).reason == KILN_ATTACH_BUSY, "voluntary end waits for the staged change");
+    check(f.service.force_end(12, h).state == KILN_ATTACH_ENDING, "forced teardown preempts the staged change");
+    check(!f.service.can_execute(delayed.front()), "the delayed write cannot run after teardown starts");
+    auto removal = f.step();
+    check(removal.size() == 1 && removal.front().operation == Operation::Remove && removal.front().before.local[1] == 5,
+          "teardown removes the confirmed component");
+    // The engine applies the delayed write after removal was planned: the removal no longer matches and is replanned.
+    body.bytes = delayed.front().after;
+    check(!f.service.can_execute(removal.front()), "a removal never deletes bytes it did not observe");
+    removal = f.step();
+    check(removal.size() == 1 && removal.front().operation == Operation::Remove && removal.front().before.local[1] == 6,
+          "teardown replans against the late-applied bytes");
+    f.apply(removal);
+    f.step();
+    check(body.root == Component::Absent && f.service.query(12, h).state == KILN_ATTACH_ENDED,
+          "teardown leaves no relation for a later peer to receive");
+    check(!f.service.can_execute(delayed.front()) && !f.service.can_execute(removal.front()),
+          "no command of the ended relation can run again");
+    check(f.service.update(12, h, {{0, 7, 0}, {0, 0, 0, 1}}).reason == KILN_ATTACH_STALE, "an ended handle cannot update");
+
+    // Generation-aware: commands for an old child incarnation never apply to a new body with the same numeric ID.
+    const auto next = f.attach(f.a, f.b);
+    check(f.service.update(12, next, {{0, 8, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "new relation staged");
+    const auto old_generation = f.step();
+    check(old_generation.size() == 1, "write for the first incarnation scheduled");
+    f.game.entities[f.b.entity].first.generation = 2;
+    check(!f.service.can_execute(old_generation.front()), "a write for an old child generation cannot run");
+    const Key reborn{f.b.entity, 2, f.game.session, 0};
+    f.game.entities[f.b.entity].second.root = Component::Absent;
+    f.apply(f.step());
+    f.step();
+    check(f.service.query(12, next).state == KILN_ATTACH_ENDED && f.service.query(12, next).reason == KILN_ATTACH_CHILD_GONE,
+          "the old incarnation's relation ends without touching the new body");
+    check(f.game.entities[f.b.entity].second.root == Component::Absent, "the reborn body never received the old relation");
+    const auto fresh = f.attach(f.a, reborn);
+    check(f.service.query(12, fresh).state == KILN_ATTACH_ACTIVE && f.service.query(12, next).state == KILN_ATTACH_ENDED,
+          "a fresh relation for the new incarnation is independent of the old receipt");
+}
 }  // namespace
 
 void point_lifecycle() {
@@ -457,5 +537,6 @@ int main() {
     unload_and_loss();
     forced_end_is_owner_bound_and_non_vetoable();
     exact_receipt_can_expire_after_verified_teardown();
+    root_relation_replication_state();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

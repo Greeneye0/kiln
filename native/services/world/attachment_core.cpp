@@ -308,9 +308,11 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             ended.clear();
         };
 
-        // Confirm the command first, also when the owner has retired since it was issued.
+        // Confirm the command first, also when the owner has retired since it was issued. Teardown keeps precedence:
+        // a change the engine accepted earlier but shows only after an end began is removed below, never published.
         uint32_t confirmed_phase = 0;
-        if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation)) {
+        if (row.submitted && pending.state.handle && current.state.state != KILN_ATTACH_ENDING &&
+            matches(child, pending.bytes, pending.state.relation)) {
             const bool changed_handle = pending.state.handle != current.state.handle;
             if (changed_handle) terminal(current, KILN_ATTACH_REPLACED, ended);
             current = pending;
