@@ -54,6 +54,18 @@ public sealed class OwnedRestoreClaimsTests
     }
 
     [Fact]
+    public void The_lifetime_ledger_row_adds_the_incarnation_only_on_the_transient_profile()
+    {
+        Assert.Equal(OwnedSpawnQualification.Transient | OwnedSpawnQualification.Incarnation,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-server-27054986-other\0"u8, incarnations: true));
+        Assert.Equal(OwnedSpawnQualification.None,
+            OwnedEntityEngine.QualificationForProfile("enshrouded-client-27063612\0"u8, incarnations: true));
+        Assert.Equal("world.entity_incarnation", OwnedEntityEngine.EntityIncarnation);
+    }
+
+    [Fact]
     public void New_body_requires_a_current_definition_full_placement_and_verified_transient_spawning()
     {
         var world = new World();

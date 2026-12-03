@@ -287,11 +287,19 @@ internal static unsafe class OwnedEntityEngine
             return OwnedSpawnQualification.None;
         var identity = new Identity { Size = (uint)sizeof(Identity) };
         return table->Read(&identity) == 0 && identity.Status == 1
-            ? QualificationForProfile(new ReadOnlySpan<byte>(identity.Profile, 63)) : OwnedSpawnQualification.None;
+            ? QualificationForProfile(new ReadOnlySpan<byte>(identity.Profile, 63), Capabilities.Is(EntityIncarnation))
+            : OwnedSpawnQualification.None;
     }
 
-    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile) =>
-        // This profile has transient-spawn evidence. Its ECS field is unqualified as a lifetime stamp, and
-        // untracked SpawnTime can be shared by creations in one step.
-        profile.StartsWith("enshrouded-server-27054986\0"u8) ? OwnedSpawnQualification.Transient : OwnedSpawnQualification.None;
+    /// <summary>kiln.world's entity lifetime ledger (dev.33): an incarnation per entity from the engine's own birth and
+    /// retirement, which kiln.world's entity handles carry as their generation.</summary>
+    internal const string EntityIncarnation = "world.entity_incarnation";
+
+    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>
+        // This profile has transient-spawn evidence. Its ECS generation field is the parent ID, not a lifetime stamp,
+        // and untracked SpawnTime can be shared by creations in one step: the incarnation comes only from kiln.world's
+        // lifetime ledger, available only where its points are qualified on this exact build.
+        profile.StartsWith("enshrouded-server-27054986\0"u8)
+            ? OwnedSpawnQualification.Transient | (incarnations ? OwnedSpawnQualification.Incarnation : OwnedSpawnQualification.None)
+            : OwnedSpawnQualification.None;
 }
