@@ -100,7 +100,8 @@ int main() {
         service.tick(105, game);
         assert(game.moves.size() == 1 && game.releases == 1);
     }
-    // The ladder: nearby, escape above the blocker, the engine destination, escape again. A refused route is
+    // The ladder: nearby, escape above the blocker, the engine destination, then a fresh nearby search around where
+    // the rider is now. A refused route is
     // skipped in the same tick; a failed native verification takes the next rung.
     {
         Recovery service;
@@ -115,8 +116,9 @@ int main() {
         service.tick(103, game);
         assert(game.moves.size() == 2 && game.moves[1] == Destination::EngineDestination);
         game.refused = true;
+        game.nearby = Place::Accepted;  // the fresh search around the rider's new position finds a candidate
         service.tick(104, game);
-        assert(game.moves.size() == 3 && game.moves[2] == Destination::Escape);
+        assert(game.moves.size() == 3 && game.moves[2] == Destination::Nearby);
         game.refused = true;
         service.tick(105, game);
         // Ladder exhausted: no further displacement, protection kept, new mortal admission sealed.
@@ -142,7 +144,7 @@ int main() {
         }
         assert(game.moves.size() == MaxMoves);
         assert(game.moves[0] == Destination::Nearby && game.moves[1] == Destination::Escape &&
-               game.moves[2] == Destination::EngineDestination && game.moves[3] == Destination::Escape);
+               game.moves[2] == Destination::EngineDestination && game.moves[3] == Destination::Nearby);
         assert(service.outcome(token) == Outcome::Stranded && game.releases == 0);
     }
     // A pending search keeps its rung and the deadline still ends placement attempts.

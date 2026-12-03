@@ -33,7 +33,6 @@ constexpr uint64_t kSettleSteps = 120;
 // the stock resolver lifts a shallow penetration a few centimetres a step, which must not pass as standing.
 constexpr uint32_t kClears = 5;
 constexpr double kStill = 0.01;
-constexpr std::array<double, 4> kEscapeHeights{1.0, 1.5, 2.0, 2.5};
 
 kiln::entitystamp::Source players;
 
@@ -43,7 +42,7 @@ struct Agent {
     Destination route = Destination::Nearby;
     uint32_t count = 0, index = 0;
     bool slab = false;  // the current escape candidate still needs its support contact
-    std::array<Candidate, 5> list{};
+    std::array<Candidate, 19> list{};  // the larger of the nearby offsets and the escape heights
     enum class Move { Idle, Moving, Settling, Done, Failed } move = Move::Idle;
     Candidate target{};
     uint64_t ticket = 0, moved_step = 0, verified_step = 0, here_step = 0;
@@ -174,6 +173,7 @@ Place start(Agent& a, Destination route) {
     a.route = route;
     a.count = a.index = 0;
     a.slab = false;
+    a.reason = "";
     KilnVec3 at{};
     if (!landing::rider_position(a.key, &at)) return a.reason = "RiderUnavailable", Place::Refused;
     const int64_t here[3]{m_to_fixed(at.x), m_to_fixed(at.y), m_to_fixed(at.z)};
@@ -196,7 +196,7 @@ Place start(Agent& a, Destination route) {
         }
     } else if (route == Destination::Escape) {
         const int64_t* base = a.have_blocker ? a.blocker : here;
-        for (const double h : kEscapeHeights) {
+        for (const double h : landing::escape_heights()) {
             Candidate c{};
             c.rider = a.key;
             c.route = route;
@@ -211,7 +211,11 @@ Place start(Agent& a, Destination route) {
         if (landing::pad_near(a.key, &c, &why)) a.list[a.count++] = c;
         else a.reason = why;
     }
-    if (!a.count) return Place::Refused;
+    if (!a.count) {
+        KW_I("rider recovery: rider %u route %u has no candidate (%s)", a.key.entity, static_cast<unsigned>(route),
+             a.reason && *a.reason ? a.reason : "none");
+        return Place::Refused;
+    }
     a.searching = true;
     return Place::Pending;
 }

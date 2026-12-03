@@ -5,9 +5,9 @@ The native attachment safety provider owns rider recovery independently of the m
 A forced exit invalidates carry authority immediately and keeps fall protection on the captured rider (L06: the fall state and velocity reset each Pre; ordinary damage still applies). The recovery waits for the attachment service to confirm removal and then works through a bounded ladder of destinations, at most one guarded stock move per rung:
 
 1. Nearby: five candidates on voxel ground around the rider (its own column and 1.6 m to each side).
-2. Escape: straight above whatever blocked the last destination (or the rider's own position), 1.0 to 2.5 m up; a candidate without voxel support needs a positive collider or voxel contact in a thin slab under its feet.
-3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset.
-4. Escape again, above the last blocker.
+2. Escape: straight above whatever blocked the last destination (or the rider's own position), on a 0.125 m grid from 0.25 to 2.5 m. A candidate without voxel support needs a positive collider or voxel contact in the support slab under its feet (0.005 to 0.18 m below them); the slab is deeper than one grid step, so the first heights above a table or crate find its top.
+3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km.
+4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).
 
 The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the first exit request; a repeated exit cannot extend it. A move accepted before the deadline may still settle or fail within a 60-clock grace. A voluntary exit is not offered: no rider is admitted.
 
@@ -16,12 +16,14 @@ The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the f
 A candidate check spends at most five voxel rays, one origin scan and one placement volume query, and runs on the server tick in Pre:
 
 - the route invariant (nearby distance, escape column and height, the pad's current stock target);
-- the rider's current body must not overlap the candidate's: the integrated origin check (`placement_origins_by`, the reviewed kiln.world scanner) takes no exclusions on this build, so it cannot tell the rider's own origin from a blocker's;
+- the rider's current body must not overlap the candidate's, and the candidate's origin box must not hold the rider's own origins (within 0.0625 m of its feet, lab-measured): the integrated origin check (`placement_origins_by`, the reviewed kiln.world scanner) and the placement volume take no exclusions on this build, so they cannot tell the rider from a blocker;
 - voxel-ray support under the centre and four corners;
-- no entity origin anywhere in the body box;
-- one placement volume: any positive collider contact blocks; a resident negative is accepted as "no known contact" (shape registration is not qualified on this build); voxel cells are checked from the first whole 0.5 m cell above the surface, because the surface cell is always partly filled and the query reports it only as uncertain.
+- no entity origin in the body box extended 0.25 m below the feet: a prop standing on the same ground has its origin at the surface, under the candidate's feet (lab: the body box alone missed a table there);
+- one placement volume from the first whole 0.5 m voxel cell above the surface: any positive collider contact blocks; a resident negative is accepted as "no known contact" (shape registration is not qualified on this build); the surface cell itself is always partly filled (the query reports it only as uncertain) and a collider box that starts at the feet reports the terrain (lab), so the lowest part of the body is covered by the origin check and the native verification instead.
 
 The kiln.queries origin scan and placement volume each allow one call per authoritative step for the whole process, so the provider checks one candidate per step and retries on a budget refusal.
+
+Lab facts on 27054986 (`out/recovery-terminal/run*-probe.jsonl`): a table spawned next to a standing body is reported by both the origin check and the collider check on the very next step (registration within one step); a body a table is spawned into is lifted onto it by the stock resolver over about 47 steps (0.83 m), and the resolver reports ground above the feet (-0.83 m) from the first step.
 
 A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A refused move takes the next rung.
 
@@ -46,6 +48,14 @@ A positive overlap, displacement or a lift fails the move and takes the next run
 - **Ended**: the exact player died, left, was replaced, or the world stopped. Protection released; the next life or session never inherits anything.
 - **LateStanding**: placement was exhausted (or the deadline passed) but the rider later verified standing where it was, without a move. Protection released; reported as a recovery failure.
 - **Stranded**: placement exhausted or the deadline passed while the exact rider lives and is not standing. Kiln never moves it again, keeps only fall protection (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions for the rest of the server session.
+
+## Order of the step
+
+kiln.world's server Pre opens the rider realm proofs for the step before the teleport guard runs, so the final revalidation in the consuming step can use them (the dedicated fixture found the opposite order refusing every guarded move with `RealmUnavailable`). The stock teleport guard installs its program wrap on first use and is ready one step later; the first admission after a server start would therefore be refused once (safe). When mortal admission opens, install the guard at server start.
+
+## Identity on this build
+
+The realm proof takes the rider's identity from `kiln.attachments.open`. While the entity lifetime hold keeps kiln.attachments closed (open answers UNAVAILABLE on 27054986), no proof can be published and every guarded move is refused: on a player's server the recovery would end Stranded without moving anyone. That cannot happen today, because mortal admission is refused. The lab drill installs a direct player-record check that stands in only for that refusal.
 
 ## Lab drill
 

@@ -87,6 +87,26 @@ int main() {
     assert(overlaps(reach, own));
     own_origins({feet.x + 1.6, feet.y - 0.1, feet.z}, proof.half_extents.x, &own);
     assert(!overlaps(reach, own));
+    // Escape heights: a fine grid. The support slab under the feet is deeper than one grid step, so a blocker top
+    // anywhere in the range is in the slab of a grid height at most one step (plus the slab's top gap) above it.
+    const auto heights = escape_heights();
+    assert(heights.size() == 19 && near(heights.front(), 0.25) && near(heights.back(), 2.5));
+    for (size_t i = 1; i < heights.size(); ++i) assert(near(heights[i] - heights[i - 1], kEscapeStep));
+    assert(kSlabDepth - kSlabTop > kEscapeStep);
+    for (double top = 0.30; top < 2.3; top += 0.01) {
+        bool found = false;
+        for (const double h : heights) {
+            RiderLandingProofRequest slab{};
+            support_slab({0, h, 0}, 0.5, &slab);
+            assert(near(slab.half_extents.x, 0.5) && near(slab.half_extents.z, 0.5));
+            if (slab.center.y - slab.half_extents.y <= top && top <= slab.center.y + slab.half_extents.y) {
+                assert(h > top && h - top <= kEscapeStep + kSlabTop + 1e-9);
+                found = true;
+                break;
+            }
+        }
+        assert(found);
+    }
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
     std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }

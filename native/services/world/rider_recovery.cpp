@@ -153,9 +153,17 @@ void KILN_CALL complete_end(KilnHandle token, uint32_t) {
     if (edge()) recovery.detached(token);
 }
 
+bool drill_registered = false, drill_primed = false;
+
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
     last_clock = tick->clock;
+    // Lab drill only: the stock teleport guard installs its wrap on first use and is ready a step later, so the
+    // first start after a server start would be refused once. Ask until it is ready.
+    if (drill_registered && !drill_primed) {
+        const auto game = frame();
+        drill_primed = game.present() && game.qualified(Key{});
+    }
     if (recovery.empty()) return;
     auto game = frame();
     if (!providers_present(game, tick->clock)) return;
@@ -229,7 +237,17 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     if (!lab_available() || !now(tick) || !providers_present(game, tick.clock)) return KILN_ERR_UNAVAILABLE;
     // A relation handle no attachment can produce: the drill's high bit.
     const auto handle = recovery.begin(of(*rider), (1ull << 63) | ++drill_relation, game);
-    if (!handle) return KILN_ERR_UNAVAILABLE;
+    if (!handle) {
+        // Say why, so a refused drill start is never ambiguous in the fixture logs.
+        const auto key = of(*rider);
+        KilnHandle probe = 0;
+        const auto fall = game.fall->begin(key.world, key.child, key.generation, key.player_session, &probe);
+        if (fall == KILN_OK) game.fall->release(probe);
+        KW_I("rider recovery drill: start refused for rider %u (sealed %d, live %u, qualified %d, fall protection rc %d)",
+             rider->entity, recovery.faulted() ? 1 : 0, static_cast<unsigned>(game.live(key)), game.qualified(key) ? 1 : 0,
+             static_cast<int>(fall));
+        return KILN_ERR_UNAVAILABLE;
+    }
     if (!recovery.prepare(handle, true, tick.clock, game)) return KILN_ERR_UNAVAILABLE;
     if (!still_attached) recovery.detached(handle);
     KW_I("rider recovery drill: forced recovery %llu started for rider %u (%s)", static_cast<unsigned long long>(handle),
@@ -305,6 +323,7 @@ void rider_recovery_ready() {
     if (drill_switch()) {
         if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK) {
             rider_realm::set_lab_player(&lab_player);
+            drill_registered = true;
             KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's server; "
                  "rider realm proofs check the drill rider's player record while kiln.attachments is held");
         }

@@ -290,7 +290,8 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
         say("%u %s token=%llu reason=%u rc=%d step=%llu", request, cmd.c_str(), token, cmd == "exit" ? reason : 0, rc,
             static_cast<unsigned long long>(step_now()));
     } else if (cmd == "reset") {
-        say("%u reset rc=%d faulted=%d", request, drill->reset(), drill->faulted());
+        const auto rc = drill->reset();  // before reading the seal (argument order is unspecified)
+        say("%u reset rc=%d faulted=%d", request, rc, drill->faulted());
     } else if (cmd == "faulted") {
         say("%u faulted=%d", request, drill->faulted());
     } else if (cmd == "rule") {

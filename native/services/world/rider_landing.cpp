@@ -25,7 +25,9 @@ constexpr uint32_t kActor = 0x009e8b34u;
 constexpr uint32_t kPlayerSpawnPoint = 0x08060e71u;
 constexpr uint32_t kVoxels = 1, kColliders = 2;
 constexpr uint32_t kPadSlots = 4 * 1024 * 1024;
-constexpr uint32_t kPadMax = 4096;
+// find() refuses unless its output could hold every live entity (the world map's count), not only the matches: a
+// world holds about 13k entities (dedicated lab, 27054986), so the buffer is sized well above that.
+constexpr uint32_t kPadMax = 128 * 1024;
 // Settled standing tolerances around a target, metres. A body raised further was pushed out of something.
 constexpr double kHorizontal = 0.2, kBelow = 0.25, kLift = 0.15;
 // The stock resolver reports ground slightly above the feet while it is resolving a penetration.
@@ -246,8 +248,8 @@ bool route_matches(const Frame& frame, const Candidate& c) {
     }
     case recover::Destination::Escape: {
         const auto base = position_of(c.base);
-        return target.x == base.x && target.z == base.z && target.y - base.y >= 0.4 && target.y - base.y <= 3.0 &&
-               !c.pad.entity;
+        return target.x == base.x && target.z == base.z && target.y - base.y >= kEscapeLow - 1e-6 &&
+               target.y - base.y <= kEscapeHigh + 1e-6 && !c.pad.entity;
     }
     case recover::Destination::EngineDestination: {
         int64_t current[3]{};
@@ -387,10 +389,10 @@ Verdict slab_support(Candidate& c, const char** why) {
     double width = 0, height = 0;
     if (!frame.ready() || !body_for(c.rider, &width, &height)) return *why = "BodyUnavailable", Verdict::Unresolved;
     const auto feet = position_of(c.feet);
-    const double half = std::max(0.1, width * 0.4);
+    RiderLandingProofRequest slab{};
+    support_slab(feet, std::max(0.1, width * 0.4), &slab);
     bool contact = false;
-    const auto v = volume(frame, c.realm, {feet.x, feet.y - 0.09, feet.z}, {half, 0.06, half}, kVoxels | kColliders,
-                          &contact, why);
+    const auto v = volume(frame, c.realm, slab.center, slab.half_extents, kVoxels | kColliders, &contact, why);
     if (v == Verdict::Pending) return v;
     if (contact) {
         c.prop_support = true;
@@ -407,7 +409,9 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
     if (!frame.ready() || !rider_position(rider, &at)) return *why = "RiderUnavailable", false;
     static KilnEntity pads[kPadMax];
     uint32_t found = 0;
-    if (find(kPlayerSpawnPoint, pads, kPadMax, &found, kPadSlots) != KILN_OK || !found) return *why = "NoSpawnPad", false;
+    const auto rc = find(kPlayerSpawnPoint, pads, kPadMax, &found, kPadSlots);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL) return *why = "SpawnPadSearchTooLarge", false;
+    if (rc != KILN_OK || !found) return *why = "NoSpawnPad", false;
     double best = 2000.0 * 2000.0;
     KilnAttachmentKey chosen{};
     for (uint32_t i = 0; i < found && i < kPadMax; ++i) {
@@ -546,6 +550,10 @@ Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why
     case 7: return origins(frame, reach, why);
     case 8: if (!upper_box(body, 0.25, &upper)) return *why = "BodyUnavailable", Verdict::Unresolved;
             return volume(frame, 0, upper.center, upper.half_extents, kColliders, &contact, why);
+    case 9: {
+        Candidate pad{};
+        return pad_near(rider, &pad, why) ? Verdict::Clear : Verdict::Blocked;
+    }
     }
     return *why = "Mode", Verdict::Unresolved;
 }

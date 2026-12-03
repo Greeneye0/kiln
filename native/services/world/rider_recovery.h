@@ -28,9 +28,10 @@ enum class Live : uint32_t { Unknown, Same, Replaced, Dead, WorldEnded };
 // Nearby: a fresh same-world candidate around the rider. Escape: straight above whatever blocked the last
 // destination (or the rider's own position before any move). EngineDestination: the stock spawn pad.
 enum class Destination : uint32_t { Nearby, Escape, EngineDestination };
-// The candidate order for one exit. Each rung accepts at most one displacement.
+// The candidate order for one exit: nearby, escape above the blocker, the engine destination, then a fresh nearby
+// search around wherever the rider is now. Each rung accepts at most one displacement.
 inline constexpr std::array<Destination, 4> Ladder{Destination::Nearby, Destination::Escape,
-                                                   Destination::EngineDestination, Destination::Escape};
+                                                   Destination::EngineDestination, Destination::Nearby};
 inline constexpr uint32_t MaxMoves = static_cast<uint32_t>(Ladder.size());
 
 // A provider's answer to one placement request. Refused: no usable candidate on this route now, take the next

@@ -71,6 +71,23 @@ inline bool upper_box(const RiderLandingProofRequest& body, double gap, RiderLan
     return true;
 }
 
+// Escape candidates: feet heights above the blocker's base on a fine grid, and the support slab under the feet that
+// an escape without voxel support must touch. The slab is deeper than one grid step, so a blocker top anywhere in
+// the range lies in the slab of a grid height at most one step above it.
+inline constexpr double kEscapeLow = 0.25, kEscapeHigh = 2.5, kEscapeStep = 0.125;
+inline constexpr double kSlabTop = 0.005, kSlabDepth = 0.18;
+
+inline std::array<double, 19> escape_heights() {
+    std::array<double, 19> out{};
+    for (size_t i = 0; i < out.size(); ++i) out[i] = kEscapeLow + kEscapeStep * static_cast<double>(i);
+    return out;
+}
+
+inline void support_slab(const KilnVec3& feet, double half, RiderLandingProofRequest* out) {
+    out->center = {feet.x, feet.y - (kSlabTop + kSlabDepth) * 0.5, feet.z};
+    out->half_extents = {half, (kSlabDepth - kSlabTop) * 0.5, half};
+}
+
 // Before a move: the body box reaching `depth` below the feet, so a prop standing on the same ground (its origin at
 // the surface, under the candidate's feet) is inside the origin check.
 inline bool reach_box(const RiderLandingProofRequest& body, double depth, RiderLandingProofRequest* out) {

@@ -69,7 +69,7 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
 // check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the
 // collider and origin checks on the same body box 3 m along +x (a prop placed there, not the rider); 6 and 7 there:
 // the pre-move collider box (from the first whole voxel cell) and the pre-move origin box (reaching below the feet);
-// 8: the collider check on the rider's own body from 0.25 m above its feet.
+// 8: the collider check on the rider's own body from 0.25 m above its feet; 9: whether a stock spawn pad resolves.
 Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why);
 
 void ready();

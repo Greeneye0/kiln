@@ -204,10 +204,11 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
     if (live) programs_after_first_step(g_world.load());
     programs_reap_owners();
+    // The rider realm proofs open for this step before the teleport guard's final revalidation needs them.
+    rider_realm::pre(tick);
     teleport_pre(tick);
     writes_pre(tick);
     gate_frame_pre(runs);
-    rider_realm::pre(tick);
     rider_fall::pre(tick);
     selftest_pre(tick);
     ecs_check_pre(tick);
