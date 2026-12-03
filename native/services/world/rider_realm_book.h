@@ -71,4 +71,15 @@ private:
     std::array<Proof, MaxPlayer + 1> proofs_;
     std::atomic<uint64_t> world_{}, step_{};
 };
+
+// The rider's identity for a proof: the exact key kiln.attachments opens. Only while kiln.attachments is held (the
+// entity lifetime hold answers KILN_ERR_UNAVAILABLE) may the lab drill's direct player check stand in; any other
+// refusal, or a different key, never falls back. `lab_player` runs only in that case.
+template <class LabPlayer>
+bool identity(KilnResult opened, const KilnAttachmentKey& observed, const KilnAttachmentKey& rider, LabPlayer&& lab_player) {
+    if (opened == KILN_OK)
+        return observed.entity == rider.entity && observed.generation == rider.generation &&
+               observed.world == rider.world && observed.player_session == rider.player_session;
+    return opened == KILN_ERR_UNAVAILABLE && lab_player();
+}
 }

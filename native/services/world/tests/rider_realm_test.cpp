@@ -59,4 +59,21 @@ int main() {
     nobody.entity = 1024;
     assert(!book.publish(nobody, 0, 919, KILN_WINDOW_PRE));
     std::puts("PASS rider provenance: exact player, generation, world, realm and native step");
+
+    // Identity: the exact key kiln.attachments opens. Only while kiln.attachments is held (the entity lifetime hold
+    // answers KILN_ERR_UNAVAILABLE) may the lab drill's direct player check stand in; a refusal of any other kind,
+    // or a different key, never falls back.
+    int asked = 0;
+    const auto lab_yes = [&] { ++asked; return true; };
+    const auto lab_no = [&] { ++asked; return false; };
+    using kw::rider_realm::identity;
+    assert(identity(KILN_OK, rider, rider, lab_no) && asked == 0);
+    for (auto changed : {relog, next_world, other}) assert(!identity(KILN_OK, changed, rider, lab_yes));
+    assert(asked == 0);
+    assert(identity(KILN_ERR_UNAVAILABLE, KilnAttachmentKey{}, rider, lab_yes) && asked == 1);
+    assert(!identity(KILN_ERR_UNAVAILABLE, KilnAttachmentKey{}, rider, lab_no) && asked == 2);
+    for (auto refused : {KILN_ERR_NOT_FOUND, KILN_ERR_WRONG_THREAD, KILN_ERR_REVOKED, KILN_ERR_INVALID_ARGUMENT})
+        assert(!identity(refused, KilnAttachmentKey{}, rider, lab_yes));
+    assert(asked == 2);
+    std::puts("PASS rider identity: exact attachment key; lab player check only while attachments are held");
 }

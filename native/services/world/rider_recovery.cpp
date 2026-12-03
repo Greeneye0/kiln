@@ -3,7 +3,9 @@
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_drill.h"
+#include "../../core/src/entity_stamp.h"
 #include "services/kiln_labbot.h"
+#include "services/kiln_players.h"
 #include "world_internal.h"
 #include "wraps.h"
 
@@ -12,6 +14,10 @@
 #include <string_view>
 
 namespace kw {
+namespace rider_realm {
+void set_lab_player(bool (*check)(const KilnAttachmentKey&));
+}
+
 namespace {
 
 using recover::Destination;
@@ -179,6 +185,32 @@ bool lab_available() {
     return bots && bots->status && bots->status(&status) == KILN_OK && status.available;
 }
 
+// Lab drill only. While the entity lifetime hold keeps kiln.attachments closed, the rider realm proof checks the
+// drill rider's player identity directly: the exact live player record in the server world (its session stamp)
+// and the entity's current generation. Installed only with the drill switch, and answers only while kiln.labbot is
+// available (policy any and a lab port), so it never stands in on a player's server.
+bool lab_player(const KilnAttachmentKey& key) {
+    if (!lab_available()) return false;
+    const auto* players = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION);
+    const uint64_t world = game_world_session(KILN_WORLD_SERVER);
+    if (!players || !players->status || !players->get || !world || key.world != world ||
+        !key.entity || key.entity > kiln::entitystamp::kMaxPlayerId) return false;
+    KilnPlayersStatus status{};
+    status.size = sizeof status;
+    if (players->status(&status) != KILN_OK || status.source != KILN_PLAYERS_SOURCE_RECORDS || !status.layout_ok ||
+        status.world != g_api->world(KILN_WORLD_SERVER)) return false;
+    KilnPlayer player{};
+    player.size = sizeof player;
+    if (players->get(key.entity, &player) != KILN_OK || !(player.flags & KILN_PLAYER_FROM_RECORDS) ||
+        player.entity != key.entity || !player.handle || player.slot + 1 != key.entity ||
+        player.state != KILN_PLAYER_IN_GAME ||
+        kiln::entitystamp::player(player.handle, player.joined_step) != key.player_session) return false;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    return t_entity_open(g_owner, g_owner, KILN_WORLD_SERVER, world, key.entity, &ref) == KILN_OK &&
+           ref.generation == key.generation;
+}
+
 bool drill_switch() {
     char buf[1024];
     size_t n = 0;
@@ -271,8 +303,11 @@ void rider_recovery_ready() {
     else
         KW_I("rider recovery: mortal carry admission is refused by default (the Beta 1 owner decision is pending)");
     if (drill_switch()) {
-        if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK)
-            KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's server");
+        if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK) {
+            rider_realm::set_lab_player(&lab_player);
+            KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's server; "
+                 "rider realm proofs check the drill rider's player record while kiln.attachments is held");
+        }
     }
 }
 

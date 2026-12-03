@@ -13,6 +13,7 @@ const KilnWindowClockApiV1* window_clock{};
 int64_t grid_realms{}, grid_count{}, realm_stride{}, collider_physics{}, world_thread_grid{};
 int64_t actor_contract{}, movement_contract{};
 bool enabled{};
+bool (*lab_player)(const KilnAttachmentKey&){};  // set only by the lab drill (rider_recovery.cpp)
 uint64_t programs_world{};
 uint32_t collider{}, movement{};
 
@@ -54,10 +55,9 @@ bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
     const auto* attachments = static_cast<const KilnAttachmentsApi*>(
         g_api->service(kstr(KILN_ATTACHMENTS_SERVICE), KILN_ATTACHMENTS_VERSION));
     KilnAttachmentKey observed{};
-    if (!attachments || attachments->header.size < sizeof(*attachments) || !attachments->open ||
-        attachments->open(g_owner, rider->entity, &observed) != KILN_OK || observed.entity != rider->entity ||
-        observed.generation != rider->generation || observed.world != rider->world ||
-        observed.player_session != rider->player_session) return false;
+    const KilnResult opened = attachments && attachments->header.size >= sizeof(*attachments) && attachments->open
+                                  ? attachments->open(g_owner, rider->entity, &observed) : KILN_ERR_UNAVAILABLE;
+    if (!identity(opened, observed, *rider, [&] { return lab_player && lab_player(*rider); })) return false;
     book.invalidate(rider->entity);
     uint32_t bytes{};
     if (!component(rider->entity, collider, &bytes) || !bytes ||
@@ -125,5 +125,8 @@ void pre(const KilnTickInfo* tick) {
 }
 
 void stopping() { book.stop(); }
+
+// Lab drill only: the rider's player identity while kiln.attachments is held by the entity lifetime hold.
+void set_lab_player(bool (*check)(const KilnAttachmentKey&)) { lab_player = check; }
 
 }
