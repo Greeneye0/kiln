@@ -9,7 +9,7 @@
 #include "blob.h"
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/services/animation_sequences.h"
-#include "../engine/include/kiln_engine_native.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
@@ -47,17 +47,24 @@ struct Layout {
 
 KilnStr str(std::string_view s) { return {s.data(), s.size()}; }
 
+// Nonplayer actors: kiln.world's entity lifetime ledger (kiln.internal.world.lifetime, dev.33) gives each entity an
+// incarnation, which kiln.world's entity_open then reports as the generation. Every write recaptures and compares it.
+const KilnWorldLifetimeInternalApi* lifetime_table() {
+    const auto* t = static_cast<const KilnWorldLifetimeInternalApi*>(
+        api ? api->service(str(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr);
+    return t && t->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+                   t->header.size >= offsetof(KilnWorldLifetimeInternalApi, ready) + sizeof(t->ready) && t->ready
+               ? t
+               : nullptr;
+}
+
 const char* actor_lifetime_refusal() {
-    const auto* engine = kiln_engine_native(api, owner, offsetof(KilnEngineNativeApi, ecs_view), nullptr, 0);
-    const auto* layout = engine && engine->layout ? engine->layout() : nullptr;
-    int64_t parent = -1;
-    if (!layout || !layout->ecs || api->constant(str("spawn/record.parent"), &parent) != KILN_OK || parent < 0)
-        return "no exact entity incarnation and parent layout is available";
-    if (layout->entities.entity_generation == static_cast<size_t>(parent))
-        return "the mapped entity generation is the engine parent ID";
-    if (!api->feature(str("qualified/world.entity_incarnation")))
-        return "the entity incarnation field has no exact birth and reuse qualification";
-    return nullptr;
+    static thread_local char why[192];
+    const auto* t = lifetime_table();
+    if (!t) return "kiln.world publishes no entity lifetime ledger (kiln.internal.world.lifetime)";
+    why[0] = 0;
+    if (t->ready(why, sizeof why) == KILN_OK) return nullptr;
+    return why[0] ? why : "kiln.world's entity lifetime ledger does not cover the server world";
 }
 
 void report_actor_lifetime() {
@@ -262,12 +269,16 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
 KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     if (!target || !entity) return KILN_ERR_INVALID_ARGUMENT;
     if (auto rc = phase(); rc != KILN_OK) return rc;
-    // Every write and its cleanup recaptures. A parent ID cannot distinguish an incarnation
-    // even if the replacement has the same layout and animation state.
-    if (entity > kiln::entitystamp::kMaxPlayerId && !actor_lifetime_qualified) return KILN_ERR_UNAVAILABLE;
+    // Every write and its cleanup recaptures. Only the lifetime ledger's incarnation distinguishes two actors under one
+    // id, even with the same layout and animation state.
+    const bool actor = entity > kiln::entitystamp::kMaxPlayerId;
+    if (actor && (!actor_lifetime_qualified || actor_lifetime_refusal())) return KILN_ERR_UNAVAILABLE;
     KilnObjectRef result{};
     if (auto rc = world->entity_open(owner, owner, KILN_WORLD_SERVER, 0, entity, &result); rc != KILN_OK) return rc;
     if (!result.session || !result.layout_stamp) return KILN_ERR_UNAVAILABLE;
+    // No incarnation (an actor from before the ledger covered the world, or forgotten): nothing can tell it from a later
+    // actor under the id.
+    if (actor && result.generation == 0) return KILN_ERR_UNAVAILABLE;
     uint64_t player_session = 0;
     if (entity <= kiln::entitystamp::kMaxPlayerId) {
         KilnPlayer player{};
