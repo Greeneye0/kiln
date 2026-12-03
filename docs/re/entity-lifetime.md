@@ -55,8 +55,20 @@ emplace, so the ledger keys on the emplace's ID argument, not on the record.
   incarnation at once (the invalidation epoch advances). The serials end at 0xFFFFFFF0: the ledger then stops answering.
 - Entities that existed before the hooks were installed have no incarnation (late enrollment): they refuse every
   identity-bound write. kiln.world installs the hooks in `kiln_plugin_main`, before the server world exists.
-- Readers take no lock and never wait (a sequence counter; bounded retries, then "busy"): the lookup is safe inside the
-  engine's write gate hold (`tests/lint_hold.py`).
+- Readers take no lock and never wait (a sequence counter; up to 1,024 retries, each odd count followed by a pause
+  instruction, then "busy"): the lookup is safe inside the engine's write gate hold (`tests/lint_hold.py`). "Busy" is no
+  answer, never "another entity". The entity reads answer unreadable (try again), not stale; `current()` of
+  `kiln.internal.world.lifetime` answers `KILN_ECS_ERR_BUSY`; kiln.creature_control keeps the body for that Pre and drives
+  nothing. Seen live on 27054986: a worker thread's validate met a busy ledger under the server's own births.
+
+## Forcing a numeric ID reuse (the lab fixture)
+
+The engine's next entity ID is pre-incremented (`id = ++counter`; the counter is the world storage's `next_id`). An ID
+still in the map is refused (`[ecss] Entity id N already exists`). To reuse A's ID after A is retired, the fixture
+(`native/services/world/tests/lifetime_lab.cpp`, lab only, never staged) sets the counter to A - 1, spawns, and puts the
+counter back at once. Compare-exchange writes are taken off the tick: on the server tick they answer busy (in frame), and a
+raw thread's first attempt in a step usually meets the frame and latches the owner busy for that step. The fixture runs
+them in kiln.tasks `AFTER_STEP` bodies, as the API documents.
 
 ## Residual risks, stated
 

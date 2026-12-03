@@ -91,7 +91,7 @@
         "world/lifetime.emplace_inserted"
       ],
       "qualification": {
-        "level": "static",
+        "level": "lab",
         "builds": [
           {
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
