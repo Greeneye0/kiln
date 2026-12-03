@@ -12,7 +12,13 @@
 #include <string_view>
 #include <thread>
 
+#ifndef KILN_WORLD_ORIGIN_BUDGET_MS
+#error "compile with the provider's test deadline, -DKILN_WORLD_ORIGIN_BUDGET_MS=250 (tests/run.sh)"
+#endif
+
 namespace {
+// past the provider's deadline (KILN_WORLD_ORIGIN_BUDGET_MS, lengthened for host tests)
+constexpr auto kPastDeadline = std::chrono::milliseconds(KILN_WORLD_ORIGIN_BUDGET_MS + 50);
 uintptr_t world_at = 0x1000;
 const KilnWorldPlacementOriginApi* scan = nullptr;
 uint64_t step = 40, epoch = 3;
@@ -28,7 +34,7 @@ uint32_t phase_change = 0;
 bool registered = false;
 uint32_t stamp_change_at = 0;
 // seh_call: how long the guarded scan "takes" before and after it runs
-std::chrono::microseconds stall_before{}, stall_after{};
+std::chrono::milliseconds stall_before{}, stall_after{};
 int64_t chunk_constant = 32;
 const KilnWindowClockApiV1 window{{sizeof(KilnWindowClockApiV1), KILN_WINDOW_CLOCK_VERSION},
     [](KilnWindowStateV1* out) -> KilnResult {
@@ -185,20 +191,20 @@ int main() {
     }
     std::puts("private origin scan: an epoch, phase or registration change across the scan leaves no answer");
 
-    // The 3 ms deadline: a scan that starts late, or whose answer comes back late, defers, clear or occupied.
+    // The deadline (3 ms in the product): a scan that starts late, or whose answer comes back late, defers, clear or occupied.
     for (const bool occupied : {false, true}) {
         world.position(7, 10, occupied ? 4 : 40, -10);
         request = {epoch, ++step, {10, 4.35, -10}, {0.9, 1.35, 1.7}};
         reads = window_reads = change_at_read = stamp_change_at = 0;
-        stall_before = std::chrono::microseconds(4000), stall_after = {};
+        stall_before = kPastDeadline, stall_after = {};
         assert(scan->origin_overlap(&request, &result) == KILN_OK && result.status == KILN_WORLD_ORIGIN_BUDGET &&
                result.visited == 0);
         request = {epoch, ++step, {10, 4.35, -10}, {0.9, 1.35, 1.7}};
-        stall_before = {}, stall_after = std::chrono::microseconds(4000);
+        stall_before = {}, stall_after = kPastDeadline;
         assert(scan->origin_overlap(&request, &result) == KILN_OK && result.status == KILN_WORLD_ORIGIN_BUDGET &&
                result.visited == 22498);
     }
-    std::puts("private origin scan: past the 3 ms deadline it defers");
+    std::puts("private origin scan: past the deadline it defers");
 
     // An unknown layout or an oversized world refuses before the map is read.
     world.position(7, 10, 4, -10);

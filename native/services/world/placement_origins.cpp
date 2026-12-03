@@ -13,7 +13,12 @@ namespace kw {
 namespace {
 
 using placement::Timer;
-constexpr auto kOriginBudget = std::chrono::milliseconds(3);
+// The soft scan deadline. Host tests compile this file with a longer one, so a loaded runner never turns an answer they
+// expect into a deferral; they stall past it to test the deferral itself. Product builds never define the macro.
+#ifndef KILN_WORLD_ORIGIN_BUDGET_MS
+#define KILN_WORLD_ORIGIN_BUDGET_MS 3
+#endif
+constexpr auto kOriginBudget = std::chrono::milliseconds(KILN_WORLD_ORIGIN_BUDGET_MS);
 
 struct OriginClock {
     uintptr_t world{};
