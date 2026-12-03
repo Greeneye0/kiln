@@ -163,6 +163,17 @@ int main() {
     assert(world.run().status == KILN_WORLD_ORIGIN_UNREADABLE);
     put<uint32_t>(world.map, 32, kw::placement::kMaxRecords + 1);
     assert(world.run().status == KILN_WORLD_ORIGIN_LIMIT);
+    // The slot bound, like the record bound, refuses before the bitmap, any entry or even the table pointers are checked:
+    // this map's bitmap has two words (a scan of 2 x kMaxSlots slots reads past it), and without tables it is a limit.
+    put<uint32_t>(world.map, 32, 3);
+    put<uint64_t>(world.map, 0, kw::placement::kMaxSlots * 2);
+    const auto slots = world.run();
+    assert(slots.status == KILN_WORLD_ORIGIN_LIMIT && slots.visited == 0);
+    for (const size_t table : {8, 16, 24}) put<uintptr_t>(world.map, table, 0);
+    assert(world.run().status == KILN_WORLD_ORIGIN_LIMIT);
+    put<uint64_t>(world.map, 0, 128);
+    put<uint32_t>(world.map, 32, kw::placement::kMaxRecords + 1);
+    assert(world.run().status == KILN_WORLD_ORIGIN_LIMIT);
     std::puts("typed placement origin scan passed");
     large_worlds();
     deadline_sweep();
