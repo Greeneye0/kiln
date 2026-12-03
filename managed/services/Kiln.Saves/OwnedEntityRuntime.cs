@@ -204,9 +204,17 @@ internal static class OwnedEntityRuntime
         {
             if (Placement is not { } attempt) return false;
             var answer = Queries.CheckBodyPlacement(attempt.Request);
-            attempt.Refusal = answer.Reason ?? "OwnedPlacementUnqualified";
-            return answer.Status == BodyPlacementStatus.Candidate && answer.Candidate is { } candidate &&
-                (candidate.Coverage & BodyPlacementCoverage.FullClearance) == BodyPlacementCoverage.FullClearance;
+            var admission = OwnedPlacementPolicy.Admission(answer.Status, answer.Candidate?.Coverage ?? answer.Coverage,
+                answer.Reason, answer.Candidate is not null);
+            if (admission == OwnedPlacementAdmission.Refused)
+            {
+                attempt.Refusal = answer.Reason ?? "OwnedPlacementUnqualified";
+                return false;
+            }
+            if (admission == OwnedPlacementAdmission.RegisteredColliders)
+                SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: owned body {claim.Key.Id} at {attempt.Request.Origin}: " +
+                    "registered-collider clearance, not full clearance (shape registration is unqualified on this build)");
+            return true;
         }
 
         public OwnedRestoreBodyEvidence Observe(OwnedRestoreClaim claim, EntityRef body)
@@ -253,6 +261,36 @@ internal static class OwnedEntityRuntime
             }
             return Observe(claim, body) == OwnedRestoreBodyEvidence.Gone;
         }
+    }
+}
+
+internal enum OwnedPlacementAdmission
+{
+    Refused,
+    FullClearance,
+    /// <summary>Every check of full clearance passed except shape registration (dev.33 proposal, owner decision).</summary>
+    RegisteredColliders,
+}
+
+/// <summary>Which placement answers an owned restore accepts. Full clearance, or "registered-collider clearance": the
+/// support and headroom rays, the entity-origin check and every touched voxel cell passed, and the engine's overlap
+/// found no registered shape in the body box while the touched scene chunks and terrain tiles stayed resident in the
+/// same step. The native leg withholds only the registration proof then (ColliderRegistrationUnverified). It does not
+/// cover a shape whose entity originates in a scene part that is not loaded, nor one not yet registered in this step
+/// (docs/re/collider-registration.md). A positive contact still blocks. Owned restore only: never mortal placement.</summary>
+internal static class OwnedPlacementPolicy
+{
+    private const BodyPlacementCoverage Registered = BodyPlacementCoverage.Sampled | BodyPlacementCoverage.VoxelVolume;
+
+    internal static OwnedPlacementAdmission Admission(BodyPlacementStatus status, BodyPlacementCoverage coverage,
+        string? reason, bool candidate)
+    {
+        if (status == BodyPlacementStatus.Candidate)
+            return candidate && (coverage & BodyPlacementCoverage.FullClearance) == BodyPlacementCoverage.FullClearance
+                ? OwnedPlacementAdmission.FullClearance : OwnedPlacementAdmission.Refused;
+        return status == BodyPlacementStatus.Unresolved && !candidate && reason == "ColliderRegistrationUnverified" &&
+            coverage == Registered
+            ? OwnedPlacementAdmission.RegisteredColliders : OwnedPlacementAdmission.Refused;
     }
 }
 
