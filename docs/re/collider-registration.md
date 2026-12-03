@@ -26,7 +26,7 @@ The program table (sigdb/programs/server/d6037fd6….json) names every writer of
 |---|---|---|
 | `static_collider` | 0x8 (INIT) | Entities with a `ColliderResourceComponent` template and a `StaticCollider`: once, when the entity first matches. Writes the handle to `StaticCollider+8`. A template whose collider resource lists no shapes (`[resource+4] == 0`) gets none. |
 | `collider` | 0x200 (CHUNKED, every step) | Entities with the template and a `Collider`: creates a missing handle (`Collider+8 == 0`), and destroys and clears it on the branch that reads the optional toggle and despawn state. |
-| `move_colliders`, `collider_physics_*`, `move_collider_with_ray` | per step | Move registered dynamic bodies to the current transform. |
+| `move_colliders`, `collider_physics_*`, `move_collider_with_ray` | per step | Update registered dynamic bodies (pose, velocity, forces) or cast against them. |
 | `sequence_event_collider` | 0x200 | Short-lived action colliders. |
 | `collider_system`, `collider_grid_join` | 0x404, 0x4 | Physics update and per-worker list merge. |
 | `process_query_commands` | 0x4 | Creates through 0x62dcb0 (above) while declaring only `ecs::QuerySystem`. |
@@ -52,8 +52,8 @@ state through 0x6a1e30 (entity births through the create-or-update at 0x632fa0, 
 
 So, at the two points where a placement query may run:
 
-- **Pre:** entities streamed in during this frame exist (their origins are visible) but have not passed step 1 or
-  step 2, so neither their static nor their dynamic shapes are registered yet.
+- **Pre:** if 0x6c0400 drives the server world, entities streamed in during this frame exist (their origins are
+  visible) but have not passed step 1 or step 2, so neither their static nor their dynamic shapes are registered yet.
 - **Post:** static shapes of entities born in step 3 are registered only if step 4 ran. Dynamic shapes of entities
   born in step 3 wait for the next step's `collider` run.
 
@@ -68,7 +68,7 @@ For an empty overlap to mean "no collider overlaps the box", all four must hold 
 | | Requirement | Status on 27054986 |
 |---|---|---|
 | R1 | **Completeness of sources.** Every entity whose shape could reach the box exists in the server world, so its source scene part and terrain are resident. Needs a bound R on how far any shape reaches from its entity's origin, and residency of every source part within R of the box. | **Not established (gap G1).** |
-| R2 | **No pending registration.** Every existing entity with a collider template has its handle (`StaticCollider+8` / `Collider+8`) registered, and dynamic bodies are at their current pose. | **Not established (gap G2).** No engine count of pending registrations was found; the step order above leaves unregistered births at both Pre and Post. |
+| R2 | **No pending registration.** Every existing entity with a collider template has its handle (`StaticCollider+8` / `Collider+8`) registered, and dynamic bodies are at their current pose. | **Not established (gap G2).** No engine count of pending registrations was found; the step order above can leave unregistered births at both Pre and Post. |
 | R3 | **Residency of the touched cells.** Every touched 256 m scene chunk and level-6 terrain tile is loaded, before and after the query, in the same step. | Established for the touched cells (`queries.collider_residency`, lab qualification). |
 | R4 | **Invalidation.** A registration change after the answer must void it. | Established by the step binding for additions reached directly: each direct creator is a program run inside `SimStep`, and the answer is valid only in the step it was made (`WorldChanged`, `RevalidateBodyPlacement`). Destruction also happens in retirements outside the step; it can only make a clear answer more true. The unreferenced thunk 0x67a1e0 is the open end. The body map count (`+0x58`) and next handle (`+0xa0`) are a cheap witness for a change during the query itself; Kiln does not read them yet. |
 
