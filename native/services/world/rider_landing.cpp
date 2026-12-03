@@ -200,11 +200,10 @@ Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const c
     result.size = sizeof result;
     const auto rc = frame.query->placement_origins_by(g_owner, &request, nullptr, 0, &result);
     const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
-    if (reason == "BudgetExceeded" || reason == "FrameBudget") return *why = "OriginBudget", Verdict::Pending;
     if (rc != KILN_OK || !result.ok) {
-        *why = reason == "OriginScanLimit" ? "OriginScanLimit" : reason == "WorldNotReady" ? "OriginWorldNotReady"
-                                                                                           : "OriginUnresolved";
-        return Verdict::Unresolved;
+        const auto refusal = origin_refusal(reason);
+        *why = refusal.why;
+        return refusal.wait ? Verdict::Pending : Verdict::Unresolved;
     }
     if (result.total) return *why = "EntityOriginInBody", Verdict::Blocked;
     return Verdict::Clear;

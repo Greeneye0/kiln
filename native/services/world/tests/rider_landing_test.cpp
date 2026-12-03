@@ -117,7 +117,25 @@ int main() {
     assert(kPropFloorGap < kGroundGap && kPropFloorGap > kSlabTop);
     // A final revalidation refused for lack of budget (a per-step query quota or the scan's time budget) did not find
     // the destination blocked: the same destination may be retried, a bounded number of times.
-    for (const char* why : {"OriginBudget", "VolumeBudget", "RayBudget"}) assert(transient_refusal(why));
+    for (const char* why : {"OriginBudget", "VolumeBudget", "RayBudget", "OriginScanLimit"}) assert(transient_refusal(why));
+    // The origin scan refuses above its world entity limit while streaming briefly loads more of the world (22k right
+    // after a bot teleport on the lab, 13k once it settles): that says nothing about the destination, so it waits.
+    for (const char* reason : {"BudgetExceeded", "FrameBudget"}) {
+        const auto r = origin_refusal(reason);
+        assert(r.wait && std::string_view(r.why) == "OriginBudget");
+    }
+    {
+        const auto r = origin_refusal("OriginScanLimit");
+        assert(r.wait && std::string_view(r.why) == "OriginScanLimit");
+    }
+    {
+        const auto r = origin_refusal("WorldNotReady");
+        assert(!r.wait && std::string_view(r.why) == "OriginWorldNotReady");
+    }
+    for (const char* reason : {"OriginUnreadable", "", "Anything"}) {
+        const auto r = origin_refusal(reason);
+        assert(!r.wait && std::string_view(r.why) == "OriginUnresolved");
+    }
     for (const char* why : {"EntityOriginInBody", "ColliderInBody", "VoxelInBody", "SelfOverlap", "RealmUnavailable",
                             "RouteChanged", "NoSupport", "", static_cast<const char*>(nullptr)})
         assert(!transient_refusal(why));

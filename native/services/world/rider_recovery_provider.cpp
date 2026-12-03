@@ -161,7 +161,8 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
 }
 
 bool budget_wait(const char* why) {
-    return why && (!std::strcmp(why, "VolumeBudget") || !std::strcmp(why, "OriginBudget"));
+    return why && (!std::strcmp(why, "VolumeBudget") || !std::strcmp(why, "OriginBudget") ||
+                   !std::strcmp(why, "OriginScanLimit"));
 }
 
 // One more verified step; restarts the count when the body moved since the previous one.

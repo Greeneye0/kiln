@@ -104,7 +104,21 @@ inline constexpr uint32_t kSameDestinationRetries = 3;
 inline bool transient_refusal(const char* why) {
     if (!why) return false;
     const std::string_view w(why);
-    return w == "OriginBudget" || w == "VolumeBudget" || w == "RayBudget";
+    return w == "OriginBudget" || w == "VolumeBudget" || w == "RayBudget" || w == "OriginScanLimit";
+}
+
+// A refused placement-origin query. Budget refusals and the scan's world entity limit say nothing about the box: the
+// limit is passed while streaming briefly loads more of the world (22k entities right after a teleport on the lab
+// world, 13k once it settles), so both wait (bounded by the recovery deadline) instead of rejecting the candidate.
+struct OriginRefusal {
+    const char* why;
+    bool wait;
+};
+inline OriginRefusal origin_refusal(std::string_view reason) {
+    if (reason == "BudgetExceeded" || reason == "FrameBudget") return {"OriginBudget", true};
+    if (reason == "OriginScanLimit") return {"OriginScanLimit", true};
+    if (reason == "WorldNotReady") return {"OriginWorldNotReady", false};
+    return {"OriginUnresolved", false};
 }
 
 // Before a move: the body box reaching `depth` below the feet, so a prop standing on the same ground (its origin at

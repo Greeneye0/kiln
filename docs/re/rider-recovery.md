@@ -6,7 +6,7 @@ A forced exit invalidates carry authority immediately and keeps fall protection 
 
 1. Nearby: five candidates on voxel ground around the rider (its own column and 1.6 m to each side).
 2. Escape: straight above whatever blocked the last destination (or the rider's own position), on a 0.125 m grid from 0.25 to 2.5 m. A candidate without voxel support needs a positive collider or voxel contact in the support slab under its feet (0.005 to 0.18 m below them); the slab is deeper than one grid step, so the first heights above a table or crate find its top.
-3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km.
+3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km, with the same checks. A pad stands on a platform, so like an escape it may rest on prop support. On the lab world the pad resolves but its stock target has no support within 0.18 m under it (the stock respawn drops the player onto the platform), so this rung refuses there.
 4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).
 
 The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the first exit request; a repeated exit cannot extend it. A move accepted before the deadline may still settle or fail within a 60-clock grace. A voluntary exit is not offered: no rider is admitted.
@@ -21,11 +21,13 @@ A candidate check spends at most five voxel rays, one origin scan and one placem
 - no entity origin in the body box extended 0.25 m below the feet: a prop standing on the same ground has its origin at the surface, under the candidate's feet (lab: the body box alone missed a table there);
 - one placement volume from the first whole 0.5 m voxel cell above the surface: any positive collider contact blocks; a resident negative is accepted as "no known contact" (shape registration is not qualified on this build); the surface cell itself is always partly filled (the query reports it only as uncertain) and a collider box that starts at the feet reports the terrain (lab), so the lowest part of the body is covered by the origin check and the native verification instead.
 
-The kiln.queries origin scan and placement volume each allow one call per authoritative step for the whole process, so the provider checks one candidate per step and retries on a budget refusal.
+The kiln.queries origin scan and placement volume each allow one call per authoritative step for the whole process, so the provider checks one candidate per step and retries on a budget refusal. The origin scan also refuses while the server world holds more than 16384 entities (`placement_origins_scan.h`). Streaming passes that briefly after a teleport (22k entities right after a lab bot spawns, 13k once it settles), so the provider waits on that refusal too instead of rejecting the candidate; the deadline bounds the wait, and a rider still unplaced then is Stranded with fall protection until it stands (LateStanding). A world that stays above the limit (a busy real server) leaves every forced recovery Stranded: that limit belongs to the scanner.
 
 Lab facts on 27054986 (`out/recovery-terminal/run*-probe.jsonl`): a table spawned next to a standing body is reported by both the origin check and the collider check on the very next step (registration within one step); a body a table is spawned into is lifted onto it by the stock resolver over about 47 steps (0.83 m), and the resolver reports ground above the feet (-0.83 m) from the first step.
 
-A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A refused move takes the next rung.
+A candidate resting on a prop (an escape onto a table, a pad) checks colliders from 0.05 m above its feet, so the supporting top itself is not a contact; the support slab proves the contact below and the native verification reports any ground more than 0.05 m above the feet.
+
+A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A move refused because a query had no budget in that step (the origin scan's time budget or entity limit, a per-step quota) did not find the destination blocked: the same destination is checked and resubmitted, up to three times, without spending a rung. Any other refusal takes the next rung.
 
 ### Same-phase evaluation
 

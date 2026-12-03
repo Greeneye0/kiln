@@ -217,21 +217,30 @@ void poll_watches() {
     }
 }
 
+// The server world's entity count (the origin scanner refuses above its own limit).
+uint32_t entities() {
+    return world && world->header.size >= offsetof(KilnWorldApi, entity_count) + sizeof(world->entity_count) &&
+                   world->entity_count
+               ? world->entity_count()
+               : 0;
+}
+
 void probe(uint32_t request, const Bot& b, uint32_t mode) {
     kw::landing::Probe p{};
     const char* why = "";
     const auto v = drill->probe(&b.key, mode, &p, &why);
     static constexpr const char* verdicts[] = {"Clear", "Blocked", "Pending", "Unresolved"};
     if (mode) {
-        say("%u probe mode=%u verdict=%s why=%s", request, mode, v < 4 ? verdicts[v] : "?", why);
+        say("%u probe mode=%u verdict=%s why=%s entities=%u", request, mode, v < 4 ? verdicts[v] : "?", why, entities());
         return;
     }
     say("%u probe mode=0 verdict=%s why=%s here=%.3f,%.3f,%.3f set=%u contact=%u walkable=%u spheroid=%u pspheroid=%u "
-        "emergency=%u prevent=%u distance=%.3f stuck=%.3f attach=%u grounded=%d falling=%d dead=%d origin=%u/%u volume=%u",
+        "emergency=%u prevent=%u distance=%.3f stuck=%.3f attach=%u grounded=%d falling=%d dead=%d origin=%u/%u volume=%u "
+        "entities=%u",
         request, v < 4 ? verdicts[v] : "?", why, p.here.x, p.here.y, p.here.z, p.result_set, p.contact, p.walkable,
         p.spheroid, p.player_spheroid, p.emergency, p.prevent_fall, p.ground_distance, p.stuck_timer, p.attachment,
         static_cast<int>(p.state & 1), static_cast<int>((p.state >> 32) & 1), static_cast<int>((p.state >> 7) & 1),
-        p.origin_checked, p.origin_hit, p.volume_checked);
+        p.origin_checked, p.origin_hit, p.volume_checked, entities());
 }
 
 // ---- spawn watches ----
@@ -281,9 +290,9 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
         if (!bot_named(name, &b)) return say("%u error no bot %s", request, name.c_str());
         KilnHandle token = 0;
         const auto rc = drill->start(&b.key, attached, &token);
-        say("%u start rc=%d token=%llu rider=%u gen=%u session=%llu step=%llu", request, rc,
+        say("%u start rc=%d token=%llu rider=%u gen=%u session=%llu step=%llu entities=%u", request, rc,
             static_cast<unsigned long long>(token), b.key.entity, b.key.generation,
-            static_cast<unsigned long long>(b.key.player_session), static_cast<unsigned long long>(step_now()));
+            static_cast<unsigned long long>(b.key.player_session), static_cast<unsigned long long>(step_now()), entities());
         if (rc == KILN_OK) watch(token);
     } else if (cmd == "exit" || cmd == "detached" || cmd == "outcome") {
         unsigned long long token = 0;
