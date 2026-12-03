@@ -16,6 +16,17 @@ printf '%s\n' '#pragma once' 'inline unsigned long GetCurrentThreadId() { return
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$out/origin-stubs" -I"$here/../../../core/abi" \
     -DKILN_WORLD_ORIGIN_BUDGET_MS=250 "$here/placement_origins_boundary_test.cpp" "$here/../placement_origins.cpp" -o "$out/placement_origins_boundary_test"
 "$out/placement_origins_boundary_test"
+# Every product build targets Windows (clang-cl defines _WIN32) and keeps the provider's 3 ms deadline: there the host
+# tests' longer deadline is a compile error, whatever CXXFLAGS a build inherits. Preprocessed only, as for Windows.
+origin_pp=(g++ -std=c++20 -E -D_WIN32 -I"$out/origin-stubs" -I"$here/../../../core/abi" "$here/../placement_origins.cpp")
+"${origin_pp[@]}" -o "$out/origin-win.ii"
+grep -qF 'constexpr auto kOriginBudget = std::chrono::milliseconds(3);' "$out/origin-win.ii" ||
+    { echo "placement_origins.cpp: a Windows build's origin scan deadline is not 3 ms" >&2; exit 1; }
+if "${origin_pp[@]}" -DKILN_WORLD_ORIGIN_BUDGET_MS=250 -o /dev/null 2>"$out/origin-win-budget.log" ||
+    ! grep -qF 'KILN_WORLD_ORIGIN_BUDGET_MS is for host tests only' "$out/origin-win-budget.log"; then
+    echo "placement_origins.cpp: a Windows build accepted the host tests' origin scan deadline" >&2; exit 1
+fi
+echo "private origin scan: Windows builds keep the 3 ms deadline and refuse the test deadline"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"
 "$out/boot_test"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \

@@ -14,7 +14,11 @@ namespace {
 
 using placement::Timer;
 // The soft scan deadline. Host tests compile this file with a longer one, so a loaded runner never turns an answer they
-// expect into a deferral; they stall past it to test the deferral itself. Product builds never define the macro.
+// expect into a deferral; they stall past it to test the deferral itself. Every product build targets Windows, where the
+// macro is refused, so no flag a build inherits (CXXFLAGS reach native/build.sh's first configure) can lengthen it.
+#if defined(KILN_WORLD_ORIGIN_BUDGET_MS) && defined(_WIN32)
+#error "KILN_WORLD_ORIGIN_BUDGET_MS is for host tests only: a Windows build keeps the 3 ms product deadline"
+#endif
 #ifndef KILN_WORLD_ORIGIN_BUDGET_MS
 #define KILN_WORLD_ORIGIN_BUDGET_MS 3
 #endif
