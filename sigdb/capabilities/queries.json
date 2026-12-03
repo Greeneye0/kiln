@@ -668,9 +668,9 @@
         "Queries.RevalidateBodyPlacement"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:386",
-        "native/services/queries/queries.cpp:446",
-        "native/services/queries/queries.cpp:526",
+        "native/services/queries/queries.cpp:387",
+        "native/services/queries/queries.cpp:466",
+        "native/services/queries/queries.cpp:546",
         "managed/services/Kiln.Queries/BodyPlacement.cs:165"
       ],
       "confidence": "checked",
