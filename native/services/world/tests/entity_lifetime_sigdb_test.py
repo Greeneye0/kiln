@@ -83,6 +83,41 @@ class Definitions(unittest.TestCase):
         self.assertFalse(any(b.get("steam_build") == 27063612 for b in q["builds"]), "the client is never qualified")
 
 
+class Dependents(unittest.TestCase):
+    """Every capability row whose producer refuses without kiln.world's lifetime ledger names world.entity_incarnation
+    (directly or through a row that does), so the manifest says which rows the ledger lifts (review-lifetime)."""
+
+    # row -> the code that holds it without the ledger
+    GATED = {
+        "kiln.internal.world.lifetime": "native/services/world/lifetime.cpp t_ready",
+        "attachments.root": "native/services/world/attachments.cpp attachments_ready (lifetime_refusal)",
+        "attachments.slot": "native/services/world/attachments.cpp attachments_ready (lifetime_refusal)",
+        "creature_control.ground": "native/services/creature_control/control.cpp on_ready (g_lifetime)",
+        "creature_control.ground.jump": "native/services/creature_control/control.cpp on_ready (g_lifetime)",
+        "creature_control.flight": "native/services/creature_control/control.cpp on_ready (kFlightUnderLedger)",
+        "creature_control.flight.landing": "native/services/creature_control/control.cpp on_ready (kFlightUnderLedger)",
+        "creature_control.flight.profiles": "native/services/creature_control/control.cpp on_ready (kFlightUnderLedger)",
+        "anim.nonplayer_identity": "native/services/playeranim/playback.cpp report_actor_lifetime",
+        "queries.placement_exclusions": "native/services/queries/queries.cpp on_ready (exclusions)",
+    }
+
+    def test_gated_rows_depend_on_the_ledger(self):
+        caps = {}
+        for f in sorted((ROOT / "sigdb/capabilities").glob("*.json")):
+            caps.update(json.loads(f.read_text()).get("capabilities", {}))
+
+        def reaches(name, seen=()):
+            entry = caps.get(name)
+            if entry is None or name in seen:
+                return False
+            deps = entry.get("inputs", {}).get("capabilities", [])
+            return FEATURE in deps or any(reaches(d, seen + (name,)) for d in deps)
+
+        for row, why in self.GATED.items():
+            self.assertTrue(row in caps, f"{row}: no manifest entry ({why})")
+            self.assertTrue(reaches(row), f"{row} is held without the lifetime ledger ({why}) but does not depend on {FEATURE}")
+
+
 class Builds(unittest.TestCase):
     def check(self, side):
         path = os.environ.get(f"KILN_LIFETIME_{side.upper()}_EXE")

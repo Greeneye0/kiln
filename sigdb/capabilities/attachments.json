@@ -37,7 +37,8 @@
           "kiln.attachments",
           "world.ecs_read",
           "world.programs",
-          "world.queue"
+          "world.queue",
+          "world.entity_incarnation"
         ],
         "features": [
           "world.lifecycle",
@@ -69,10 +70,12 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:276-282"
+        "native/services/world/attachments.cpp:276-282",
+        "native/services/world/attachments.cpp:471-477",
+        "native/services/world/attachments.cpp:564-569"
       ],
       "confidence": "checked",
-      "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite."
+      "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
     },
     "attachments.slot": {
       "kind": "service-row",

@@ -1549,6 +1549,33 @@
       ],
       "confidence": "checked",
       "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two observing detours (the entity map emplace and the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build and only in a dedicated server (27054986). The client 27063612 matches statically and stays off (a live-test candidate). Entities from before coverage have no incarnation and refuse identity-bound writes; an unreadable point, a fifth storage or the world's stop forgets every incarnation. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
+    },
+    "kiln.internal.world.lifetime": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "world.entity_incarnation"
+        ]
+      },
+      "api": [
+        "KilnWorldLifetimeInternalApi.ready",
+        "KilnWorldLifetimeInternalApi.current",
+        "KilnWorldLifetimeInternalApi.same",
+        "KilnWorldLifetimeInternalApi.epoch"
+      ],
+      "evidence": [
+        "native/services/world/kiln_world_lifetime_internal.h:1",
+        "native/services/world/lifetime.cpp:84-111",
+        "native/services/world/lifetime.cpp:166-169"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (every client, any build sigdb does not qualify), and its consumers then keep their nonplayer identity rows held."
     }
   }
 }
