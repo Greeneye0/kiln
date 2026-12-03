@@ -19,6 +19,8 @@ namespace kw {
 
 void attachments_ready();
 void rider_recovery_ready();
+void rider_recovery_provider_ready();
+void rider_recovery_provider_stop();
 namespace rider_realm {
 void init();
 void pre(const KilnTickInfo*);
@@ -435,7 +437,8 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
         lifetime_world_stopping();
         rider_fall::stopping();
         rider_teleport_stop();
-        rider_landing_stop();
+        landing::stop();
+        rider_recovery_provider_stop();
         ecs_writes_drain();
     }
 }
@@ -464,7 +467,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                        &g_teleport_source, &why)) KW_W("teleport transform: %s", why.c_str());
             ecs_prod_ready();
             rider_teleport_ready();
-            rider_landing_ready();
+            landing::ready();
+            rider_recovery_provider_ready();
             rider_recovery_ready();
             attachments_ready();
             named_services_ready();

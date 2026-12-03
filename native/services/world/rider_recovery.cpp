@@ -2,9 +2,13 @@
 #include "attachment_safety.h"
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
+#include "rider_recovery_drill.h"
+#include "services/kiln_labbot.h"
 #include "world_internal.h"
 #include "wraps.h"
 
+#include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace kw {
@@ -13,6 +17,8 @@ namespace {
 using recover::Destination;
 using recover::Key;
 using recover::Live;
+using recover::Outcome;
+using recover::Place;
 
 recover::Recovery recovery;
 uint32_t last_clock = 0;
@@ -40,7 +46,8 @@ struct Frame {
     bool present() const {
         return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
             destinations->live && destinations->qualified && destinations->can_place && destinations->place &&
-            destinations->settled && destinations->placement_refused && destinations->terminal;
+            destinations->settled && destinations->placement_refused && destinations->standing_here &&
+            destinations->forget;
     }
     bool qualified(const Key& key) const {
         const auto rider = of(key);
@@ -62,7 +69,7 @@ struct Frame {
         const auto rider = of(key);
         return destinations->can_place(&rider, route, clock);
     }
-    bool place(const Key& key, Destination route, uint32_t clock, KilnHandle protection) const {
+    Place place(const Key& key, Destination route, uint32_t clock, KilnHandle protection) const {
         const auto rider = of(key);
         return destinations->place(&rider, route, clock, protection);
     }
@@ -74,9 +81,14 @@ struct Frame {
         const auto rider = of(key);
         return destinations->placement_refused(&rider);
     }
-    bool terminal(const Key& key, bool detached) const {
+    bool standing_here(const Key& key) const {
         const auto rider = of(key);
-        return destinations->terminal(&rider, detached);
+        return destinations->standing_here(&rider);
+    }
+    void forget(const Key& key) const {
+        const auto rider = of(key);
+        destinations->forget(&rider);
+        KW_I("rider recovery: rider %u recovery finished", key.child);
     }
 };
 
@@ -144,16 +156,100 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     const bool already_faulted = recovery.faulted();
     recovery.tick(tick->clock, game);
     if (!already_faulted && recovery.faulted())
-        KW_E("rider recovery: terminal contract failed; retaining current protection and holding new mortal carry");
+        KW_E("rider recovery: a forced exit could not be placed safely in time; the rider keeps fall protection "
+             "until it stands, dies or leaves, and new mortal carry is held");
 }
 
 void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
-    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING)
-        recovery.world_stopped();
+    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) recovery.world_stopped();
 }
 
 constexpr KilnAttachmentSafetyApi safety{
     {sizeof(KilnAttachmentSafetyApi), KILN_ATTACHMENT_SAFETY_VERSION}, &begin, &valid, &update, &prepare_end, &complete_end,
+};
+
+// ---- the lab-only drill ---------------------------------------------------------------------------------------------
+
+KilnHandle drill_relation = 0;
+
+bool lab_available() {
+    const auto* bots = table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION);
+    KilnLabBotStatus status{};
+    status.size = sizeof status;
+    return bots && bots->status && bots->status(&status) == KILN_OK && status.available;
+}
+
+bool drill_switch() {
+    char buf[1024];
+    size_t n = 0;
+    if (g_api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return false;
+    std::error_code ec;
+    const auto dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), n)) / "kiln.world";
+    return std::filesystem::is_regular_file(dir / "rider-recovery-drill", ec);
+}
+
+KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_attached, KilnHandle* token) {
+    if (!rider || !token) return KILN_ERR_INVALID_ARGUMENT;
+    *token = 0;
+    if (!edge()) return KILN_ERR_WRONG_THREAD;
+    KilnTickInfo tick{};
+    auto game = frame();
+    if (!lab_available() || !now(tick) || !providers_present(game, tick.clock)) return KILN_ERR_UNAVAILABLE;
+    // A relation handle no attachment can produce: the drill's high bit.
+    const auto handle = recovery.begin(of(*rider), (1ull << 63) | ++drill_relation, game);
+    if (!handle) return KILN_ERR_UNAVAILABLE;
+    if (!recovery.prepare(handle, true, tick.clock, game)) return KILN_ERR_UNAVAILABLE;
+    if (!still_attached) recovery.detached(handle);
+    KW_I("rider recovery drill: forced recovery %llu started for rider %u (%s)", static_cast<unsigned long long>(handle),
+         rider->entity, still_attached ? "removal unconfirmed" : "removed");
+    *token = handle;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL drill_exit(KilnHandle token, uint32_t reason) {
+    if (!edge()) return KILN_ERR_WRONG_THREAD;
+    if (!lab_available()) return KILN_ERR_UNAVAILABLE;
+    return prepare_end(token, reason ? reason : KILN_ATTACH_FORCED);
+}
+
+KilnResult KILN_CALL drill_detached(KilnHandle token) {
+    if (!edge()) return KILN_ERR_WRONG_THREAD;
+    if (!lab_available()) return KILN_ERR_UNAVAILABLE;
+    complete_end(token, KILN_ATTACH_OWNER_UNLOADED);
+    return KILN_OK;
+}
+
+uint32_t KILN_CALL drill_outcome(KilnHandle token, uint32_t* moves) {
+    if (moves) *moves = recovery.moves(token);
+    return static_cast<uint32_t>(recovery.outcome(token));
+}
+
+bool KILN_CALL drill_faulted() { return recovery.faulted(); }
+
+KilnResult KILN_CALL drill_reset() {
+    if (!edge()) return KILN_ERR_WRONG_THREAD;
+    if (!lab_available()) return KILN_ERR_UNAVAILABLE;
+    return recovery.reset_fault_for_lab() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
+void KILN_CALL drill_seam(landing::SeamFn fn, void* user) {
+    if (edge() && lab_available()) landing::set_lab_seam(fn, user);
+}
+
+uint32_t KILN_CALL drill_probe(const KilnAttachmentKey* rider, uint32_t mode, landing::Probe* out, const char** why) {
+    static const char* none = "";
+    const char* reason = none;
+    landing::Verdict v = landing::Verdict::Unresolved;
+    if (!rider || !edge() || !lab_available()) reason = "Refused";
+    else if (mode == 0) v = landing::verify(*rider, nullptr, &reason, out);
+    else v = landing::lab_self(*rider, mode, &reason);
+    if (why) *why = reason ? reason : none;
+    return static_cast<uint32_t>(v);
+}
+
+constexpr RiderRecoveryDrillApi drill{
+    {sizeof(RiderRecoveryDrillApi), kRiderRecoveryDrillVersion},
+    &drill_start, &drill_exit, &drill_detached, &drill_outcome, &drill_faulted, &drill_reset, &drill_seam, &drill_probe,
 };
 
 } // namespace
@@ -170,7 +266,14 @@ void rider_recovery_ready() {
         g_api->unsubscribe(world);
         return;
     }
-    if (!frame().present()) KW_I("rider recovery: mortal carry is held until fall protection and same-realm terminal placement are qualified");
+    if (!frame().present())
+        KW_I("rider recovery: mortal carry is held until fall protection and the recovery provider are available");
+    else
+        KW_I("rider recovery: mortal carry admission is refused by default (the Beta 1 owner decision is pending)");
+    if (drill_switch()) {
+        if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK)
+            KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's server");
+    }
 }
 
 } // namespace kw

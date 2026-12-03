@@ -9,8 +9,11 @@
 
 namespace kw::recover {
 
-// Two seconds on the game's 60 Hz simulation clock. A repeated request cannot extend the deadline.
-inline constexpr uint32_t DeadlineClocks = 120;
+// Placement attempts run for five seconds of the game's 60 Hz simulation clock from the first exit request.
+// A repeated request cannot extend the deadline.
+inline constexpr uint32_t DeadlineClocks = 300;
+// A displacement accepted before the deadline may still settle or fail within this extra second.
+inline constexpr uint32_t SettleGraceClocks = 60;
 
 struct Key {
     KilnEntity child;
@@ -22,14 +25,33 @@ struct Key {
 };
 
 enum class Live : uint32_t { Unknown, Same, Replaced, Dead, WorldEnded };
-enum class Destination : uint32_t { Nearby, EngineDestination };
+// Nearby: a fresh same-world candidate around the rider. Escape: straight above whatever blocked the last
+// destination (or the rider's own position before any move). EngineDestination: the stock spawn pad.
+enum class Destination : uint32_t { Nearby, Escape, EngineDestination };
+// The candidate order for one exit. Each rung accepts at most one displacement.
+inline constexpr std::array<Destination, 4> Ladder{Destination::Nearby, Destination::Escape,
+                                                   Destination::EngineDestination, Destination::Escape};
+inline constexpr uint32_t MaxMoves = static_cast<uint32_t>(Ladder.size());
 
-// Owns the protection token from successful attachment admission through a terminal result. A placement
-// backend must revalidate inside place() and carry the exact key, realm and verified proof to the actual
-// displacement. can_place() is only the voluntary exit's look ahead. terminal() may return true only
-// after a qualified terminal handoff happened. No mod callback owns or services these slots.
+// A provider's answer to one placement request. Refused: no usable candidate on this route now, take the next
+// rung. Pending: a bounded search or budget wait, ask again on a later tick. Accepted: exactly one guarded
+// displacement was submitted.
+enum class Place : uint32_t { Refused, Pending, Accepted };
+
+// Every way a recovery ends. Standing: native verified standing at a Kiln-checked destination; protection is
+// released. Ended: the exact player died, left, was replaced or the world stopped; protection is released and the
+// next life or session never inherits anything. LateStanding: placement was exhausted but the rider later verified
+// standing where it was; released, reported as a recovery failure. Stranded: placement is exhausted or the deadline
+// passed while the exact rider lives and is not standing; Kiln never moves it again, keeps only fall protection
+// (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions.
+enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded };
+
+// Owns the protection token from successful attachment admission through a terminal outcome. A placement backend
+// revalidates inside place() and carries the exact key, realm and proof to the actual displacement, then verifies
+// natively that the body stands without overlap (settled) or reports the failure (placement_refused). can_place()
+// is only the voluntary exit's look ahead. No mod callback owns or services these slots.
 class Recovery {
-    enum class Phase { Riding, Detaching, Seeking, Settling, Terminal };
+    enum class Phase { Riding, Detaching, Seeking, Settling, Stranded };
 
     struct Slot {
         Key rider{};
@@ -38,19 +60,31 @@ class Recovery {
         KilnHandle protection = 0;
         Phase phase = Phase::Riding;
         uint32_t since = 0;
+        uint32_t rung = 0;
+        uint32_t moves = 0;
         bool detached = false;
-        bool nearby_accepted = false;
-        bool alternate_accepted = false;
+    };
+
+    struct Finished {
+        KilnHandle token = 0;
+        Outcome outcome = Outcome::None;
+        uint32_t moves = 0;
     };
 
     std::array<Slot, 16> slots_{};
     static_assert(std::atomic<KilnHandle>::is_always_lock_free);
     std::array<std::atomic<KilnHandle>, 16> writable_{};
+    std::array<Finished, 32> finished_{};
+    uint32_t next_finished_ = 0;
     KilnHandle next_ = 0;
     bool faulted_ = false;
 
     Slot* find(KilnHandle token) {
         if (token) for (auto& slot : slots_) if (slot.token == token) return &slot;
+        return nullptr;
+    }
+    const Slot* find(KilnHandle token) const {
+        if (token) for (const auto& slot : slots_) if (slot.token == token) return &slot;
         return nullptr;
     }
 
@@ -64,10 +98,17 @@ class Recovery {
         slot.since = clock;
     }
 
+    void strand(Slot& slot) {
+        slot.phase = Phase::Stranded;
+        faulted_ = true;  // a forced exit could not be placed safely: hold new mortal carry
+    }
+
     template <typename Game>
-    void finish(Slot& slot, Game& game) {
+    void finish(Slot& slot, Game& game, Outcome outcome) {
         const auto protection = slot.protection;
+        finished_[next_finished_++ % finished_.size()] = {slot.token, outcome, slot.moves};
         revoke(slot);
+        game.forget(slot.rider);
         slot = {};
         game.release(protection);
     }
@@ -80,6 +121,27 @@ public:
 
     bool faulted() const { return faulted_; }
 
+    // Lab drill only (never reachable on a player's server): clear the admission seal a deliberate stranded
+    // fixture left, and only while no recovery is active.
+    bool reset_fault_for_lab() {
+        if (!empty()) return false;
+        faulted_ = false;
+        return true;
+    }
+
+    // The current or final outcome of a recovery token. None while placement is still running.
+    Outcome outcome(KilnHandle token) const {
+        if (const auto* slot = find(token)) return slot->phase == Phase::Stranded ? Outcome::Stranded : Outcome::None;
+        for (const auto& done : finished_) if (token && done.token == token) return done.outcome;
+        return Outcome::None;
+    }
+
+    uint32_t moves(KilnHandle token) const {
+        if (const auto* slot = find(token)) return slot->moves;
+        for (const auto& done : finished_) if (token && done.token == token) return done.moves;
+        return 0;
+    }
+
     // Work inside the stock scheduling edge must not call the placement or protection services.
     // Full entity-generation and session checks still run in the native attachment write path.
     bool worker_valid(KilnHandle token) const {
@@ -91,6 +153,8 @@ public:
     // Keep the serial so an old completion cannot address the next world's rider.
     void world_stopped() {
         for (auto& slot : writable_) slot.store(0, std::memory_order_release);
+        for (auto& slot : slots_)
+            if (slot.token) finished_[next_finished_++ % finished_.size()] = {slot.token, Outcome::Ended, slot.moves};
         slots_ = {};
     }
 
@@ -166,39 +230,53 @@ public:
             const auto live = game.live(slot.rider);
             if (live == Live::Replaced || live == Live::WorldEnded ||
                 (live == Live::Dead && slot.phase != Phase::Riding && slot.phase != Phase::Detaching)) {
-                finish(slot, game);
+                finish(slot, game, Outcome::Ended);
                 continue;
             }
             if (slot.phase == Phase::Riding) {
                 if (live != Live::Same || !game.qualified(slot.rider) || !game.protected_now(slot.protection)) revoke(slot);
                 continue;
             }
+            const uint32_t elapsed = clock - slot.since;
             if (live != Live::Same) {
-                if (clock - slot.since >= DeadlineClocks) faulted_ = true;
+                // An unknown identity is never displaced. Its deadline seals admissions; protection stays.
+                if (elapsed >= DeadlineClocks && slot.phase != Phase::Stranded) strand(slot);
                 continue;
             }
-            if (slot.detached && game.settled(slot.rider)) {
-                finish(slot, game);
+            if (!game.protected_now(slot.protection)) {
+                // Nothing can be moved safely without the rider's fall protection.
+                if (slot.phase != Phase::Stranded) strand(slot);
+                if (slot.detached && game.standing_here(slot.rider)) finish(slot, game, Outcome::LateStanding);
                 continue;
             }
-            if (slot.phase == Phase::Terminal || clock - slot.since >= DeadlineClocks ||
-                !game.protected_now(slot.protection)) {
-                slot.phase = Phase::Terminal;
-                if (game.terminal(slot.rider, slot.detached)) finish(slot, game);
-                else faulted_ = true; // retain protection; a violated backend guarantee seals new admissions
+            if (slot.phase == Phase::Stranded) {
+                if (slot.detached && game.standing_here(slot.rider)) finish(slot, game, Outcome::LateStanding);
                 continue;
             }
-            if (slot.phase == Phase::Settling && game.placement_refused(slot.rider))
-                slot.phase = Phase::Seeking;
-            if (slot.phase != Phase::Seeking) continue;
-            if (!slot.nearby_accepted && game.place(slot.rider, Destination::Nearby, clock, slot.protection)) {
-                slot.nearby_accepted = true;
-                slot.phase = Phase::Settling;
-            } else if (!slot.alternate_accepted &&
-                       game.place(slot.rider, Destination::EngineDestination, clock, slot.protection)) {
-                slot.alternate_accepted = true;
-                slot.phase = Phase::Settling;
+            if (slot.phase == Phase::Settling) {
+                if (game.settled(slot.rider)) {
+                    finish(slot, game, Outcome::Standing);
+                    continue;
+                }
+                if (game.placement_refused(slot.rider)) slot.phase = Phase::Seeking;
+                else if (elapsed >= DeadlineClocks + SettleGraceClocks) strand(slot);
+                if (slot.phase != Phase::Seeking) continue;
             }
+            if (slot.phase == Phase::Detaching || elapsed >= DeadlineClocks) {
+                if (elapsed >= DeadlineClocks) strand(slot);
+                continue;
+            }
+            while (slot.rung < MaxMoves) {
+                const auto result = game.place(slot.rider, Ladder[slot.rung], clock, slot.protection);
+                if (result == Place::Pending) break;
+                ++slot.rung;
+                if (result == Place::Accepted) {
+                    ++slot.moves;
+                    slot.phase = Phase::Settling;
+                    break;
+                }
+            }
+            if (slot.phase == Phase::Seeking && slot.rung >= MaxMoves) strand(slot);
         }
     }
 };

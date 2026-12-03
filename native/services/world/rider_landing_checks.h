@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "rider_landing.h"
+#include "kiln_api.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+
+// The upright body box a rider occupies when standing with its feet at a point.
+struct RiderLandingProofRequest {
+    KilnVec3 center;
+    KilnVec3 half_extents;
+};
 
 namespace kw::landing {
 
@@ -25,8 +31,48 @@ inline bool envelope(const KilnVec3& feet, double width, double height, RiderLan
     return true;
 }
 
+// The volume query reads whole 0.5 m voxel cells and reports a partly filled cell as uncertain, so a box that
+// reaches into the surface cell never proves clear. Its voxel part starts on the next cell boundary above the
+// surface; the layer below is covered by the support rays, the collider and origin checks and the native
+// standing check after the move.
+inline constexpr double kVoxelCell = 0.5;
+inline constexpr double kVoxelFloorGap = 0.001953125;  // exact in binary
+inline constexpr double kVoxelMinimum = 0.25;
+// The rider's own origin is at its feet; after a move the origin box starts this far above them.
+inline constexpr double kOwnOriginGap = 0.0625;
+
+inline double voxel_floor(double surface) {
+    return std::ceil(surface / kVoxelCell) * kVoxelCell + kVoxelFloorGap;
+}
+
+inline bool voxel_box(const RiderLandingProofRequest& body, double surface, RiderLandingProofRequest* out) {
+    const double low = body.center.y - body.half_extents.y, high = body.center.y + body.half_extents.y;
+    const double floor = std::max(low, voxel_floor(surface));
+    if (!(high - floor >= kVoxelMinimum)) return false;
+    *out = body;
+    if (floor == low) return true;
+    out->half_extents.y = (high - floor) * 0.5;
+    out->center.y = high - out->half_extents.y;
+    return true;
+}
+
+inline bool overlaps(const RiderLandingProofRequest& a, const RiderLandingProofRequest& b) {
+    return std::abs(a.center.x - b.center.x) <= a.half_extents.x + b.half_extents.x &&
+           std::abs(a.center.y - b.center.y) <= a.half_extents.y + b.half_extents.y &&
+           std::abs(a.center.z - b.center.z) <= a.half_extents.z + b.half_extents.z;
+}
+
+inline bool upper_box(const RiderLandingProofRequest& body, double gap, RiderLandingProofRequest* out) {
+    const double low = body.center.y - body.half_extents.y + gap, high = body.center.y + body.half_extents.y;
+    if (!(gap > 0 && high - low >= kVoxelMinimum)) return false;
+    *out = body;
+    out->half_extents.y = (high - low) * 0.5;
+    out->center.y = high - out->half_extents.y;
+    return true;
+}
+
 template<class Ray>
-bool support(const KilnVec3& feet, double radius, Ray&& down) {
+bool support(const KilnVec3& feet, double radius, Ray&& down, double* top = nullptr) {
     // Surface support under the center and four corners. A body-sized volume is checked separately.
     const std::array<std::array<double, 2>, 5> offsets{{
         {0, 0}, {-radius, -radius}, {-radius, radius}, {radius, -radius}, {radius, radius},
@@ -40,6 +86,7 @@ bool support(const KilnVec3& feet, double radius, Ray&& down) {
         lowest = std::min(lowest, hit_y);
         highest = std::max(highest, hit_y);
     }
+    if (top) *top = highest;
     return highest - lowest <= kSupportHeightSpread;
 }
 

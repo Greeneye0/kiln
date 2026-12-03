@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+// Lab-only drill for the core-owned rider recovery. Registered only on a lab server: kiln.labbot must be available
+// (policy "any" and a lab port) and <kiln data>/kiln.world/rider-recovery-drill must exist when kiln.world starts.
+// Every call is refused on the server tick thread inside a program and whenever labbot is unavailable.
+#pragma once
+
+#include "rider_landing.h"
+#include "services/kiln_attachments.h"
+
+inline constexpr char kRiderRecoveryDrillService[] = "kiln.internal.rider_recovery.drill";
+inline constexpr uint32_t kRiderRecoveryDrillVersion = 1u;
+
+struct RiderRecoveryDrillApi {
+    KilnServiceHeader header;
+    // Starts a core-owned recovery as an admitted ride followed by a forced attachment end would: the rider's fall
+    // protection is acquired, carry authority revoked and, unless still_attached, the removal confirmed. The
+    // production admission check (which refuses every mortal rider) is the only step this bypasses.
+    KilnResult(KILN_CALL* start)(const KilnAttachmentKey* rider, uint32_t still_attached, KilnHandle* token);
+    // Another forced end of the same recovery (repeated exit). It cannot extend the deadline.
+    KilnResult(KILN_CALL* exit)(KilnHandle token, uint32_t reason);
+    // The attachment service's removal confirmation, as after an owner unload.
+    KilnResult(KILN_CALL* detached)(KilnHandle token);
+    // kw::recover::Outcome so far, and accepted moves.
+    uint32_t(KILN_CALL* outcome)(KilnHandle token, uint32_t* moves);
+    bool(KILN_CALL* faulted)();
+    // Clears the admission seal a deliberate stranded fixture left; only with no recovery active.
+    KilnResult(KILN_CALL* reset)();
+    void(KILN_CALL* seam)(kw::landing::SeamFn fn, void* user);
+    // One native verification where the rider stands (mode 0), or a raw self check (landing::lab_self modes 1-3).
+    // Returns the landing::Verdict; why is a static string.
+    uint32_t(KILN_CALL* probe)(const KilnAttachmentKey* rider, uint32_t mode, kw::landing::Probe* out, const char** why);
+};

@@ -2,7 +2,7 @@ kiln_service(world world.cpp programs.cpp boot_programs.cpp writes.cpp entities.
               game_programs.cpp wraps.cpp layout.cpp program_budget.cpp foreign.cpp ecs_reads.cpp ecs_engine.cpp ecs_lookup.cpp ecs_writes.cpp ecs_write_hold.cpp
               ecs_write_policy.cpp ecs_prod.cpp ecs_check.cpp ecs_write_check.cpp named_services.cpp
               named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp rider_fall.cpp rider_recovery.cpp rider_realm.cpp rider_landing.cpp
-              lifetime_ledger.cpp lifetime.cpp)
+              rider_recovery_provider.cpp lifetime_ledger.cpp lifetime.cpp)
 # The engine backend of the ECS reads uses kiln.internal.engine's records (Kiln-internal, same tree).
 target_include_directories(kiln-world PRIVATE "${CMAKE_SOURCE_DIR}/services/engine/include")
 # Windows test of the reads' fault paths under headless Wine (tests/wine.sh), built explicitly into bin/tests/; never a

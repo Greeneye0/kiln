@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: MIT
+// gate: binder frame (the production rider recovery destinations: guarded stock moves and native standing checks)
+// The production provider of kiln.internal.rider_recovery.destinations. It refuses every mortal admission while the
+// Beta 1 owner decision is pending, and implements bounded forced recovery for riders that hold core protection:
+// the candidate ladder's searches, one guarded stock move at a time, and native verification after each move.
+#include "../../core/src/entity_stamp.h"
+#include "rider_fall_internal.h"
+#include "rider_landing.h"
+#include "rider_landing_checks.h"
+#include "rider_recovery_destinations.h"
+#include "rider_recovery_teleport.h"
+#include "world_internal.h"
+#include "wraps.h"
+
+#include <array>
+#include <cmath>
+#include <cstring>
+
+namespace kw {
+namespace {
+
+using landing::Candidate;
+using landing::Verdict;
+using recover::Destination;
+using recover::Live;
+using recover::Place;
+
+constexpr uint32_t kServer = KILN_WORLD_SERVER;
+constexpr uint32_t kActor = 0x009e8b34u;
+// Steps after a confirmed stock move within which verified standing must be reached (about 2.5 s at 47 steps/s).
+constexpr uint64_t kSettleSteps = 120;
+// Consecutive verified steps for standing, at a destination or in place, without the body moving between them:
+// the stock resolver lifts a shallow penetration a few centimetres a step, which must not pass as standing.
+constexpr uint32_t kClears = 5;
+constexpr double kStill = 0.01;
+constexpr std::array<double, 4> kEscapeHeights{1.0, 1.5, 2.0, 2.5};
+
+kiln::entitystamp::Source players;
+
+struct Agent {
+    KilnAttachmentKey key{};
+    bool searching = false;
+    Destination route = Destination::Nearby;
+    uint32_t count = 0, index = 0;
+    bool slab = false;  // the current escape candidate still needs its support contact
+    std::array<Candidate, 5> list{};
+    enum class Move { Idle, Moving, Settling, Done, Failed } move = Move::Idle;
+    Candidate target{};
+    uint64_t ticket = 0, moved_step = 0, verified_step = 0, here_step = 0;
+    uint32_t clears = 0, here_clears = 0;
+    KilnVec3 last{}, here_last{};
+    bool have_blocker = false;
+    int64_t blocker[3]{};
+    const char* reason = "";
+};
+
+std::array<Agent, 16> agents;
+
+template<class T>
+const T* service(std::string_view name, uint32_t version) {
+    const auto* table = static_cast<const T*>(g_api->service(kstr(name), version));
+    return table && table->header.size >= sizeof(T) ? table : nullptr;
+}
+
+bool same(const KilnAttachmentKey& a, const KilnAttachmentKey& b) {
+    return a.entity == b.entity && a.generation == b.generation && a.world == b.world &&
+           a.player_session == b.player_session;
+}
+
+Agent* agent_for(const KilnAttachmentKey& key, bool create) {
+    Agent* free = nullptr;
+    for (auto& a : agents) {
+        if (a.key.entity && same(a.key, key)) return &a;
+        if (!a.key.entity && !free) free = &a;
+    }
+    if (!create || !free) return nullptr;
+    *free = {};
+    free->key = key;
+    return free;
+}
+
+uint64_t step_now() {
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    return g_api->tick_info(&tick) == KILN_OK && tick.world_kind == kServer ? tick.step : 0;
+}
+
+bool phase_ok() { return g_api->on_tick_thread() && !in_program(); }
+
+void log_move(const char* what, const Agent& a, const char* why) {
+    const auto& f = a.target.feet;
+    KW_I("rider recovery: rider %u %s at (%.2f, %.2f, %.2f) route %u%s%s", a.key.entity, what, fixed_to_m(f[0]),
+         fixed_to_m(f[1]), fixed_to_m(f[2]), static_cast<unsigned>(a.target.route), why && *why ? ": " : "",
+         why ? why : "");
+}
+
+bool KILN_CALL seat(const KilnAttachmentRequest*) {
+    // Mortal carry admission stays refused by default: Beta 1 is pending by owner decision (D8).
+    return false;
+}
+
+Live KILN_CALL live(const KilnAttachmentKey* r) {
+    if (!r || !phase_ok()) return Live::Unknown;
+    if (game_world_session(kServer) != r->world) return Live::WorldEnded;
+    KilnObjectRef ref{};
+    const auto rc = core_entity_open(r->world, r->entity, &ref);
+    if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE || (rc == KILN_OK && ref.generation != r->generation))
+        return Live::Replaced;
+    if (rc != KILN_OK) return Live::Unknown;
+    uint64_t session = 0;
+    if (!players.now(r->entity, kiln::entitystamp::kPlayers, &session) || session != r->player_session)
+        return Live::Replaced;
+    if (!F.dead || L.actor_state < 0) return Live::Unknown;
+    uint32_t size = 0;
+    const auto* actor = static_cast<const uint8_t*>(component(r->entity, kActor, &size));
+    uint64_t flags = 0;
+    if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&flags, actor + L.actor_state, sizeof flags))
+        return Live::Unknown;
+    return (flags >> 7) & 1 ? Live::Dead : Live::Same;
+}
+
+bool KILN_CALL qualified(const KilnAttachmentKey* r) {
+    const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
+    const auto* stock = service<RiderRecoveryTeleportApi>(kRiderRecoveryTeleportService, kRiderRecoveryTeleportVersion);
+    return r && phase_ok() && fall && fall->valid && stock && stock->ready && stock->ready();
+}
+
+bool KILN_CALL can_place(const KilnAttachmentKey*, Destination, uint32_t) {
+    // No admitted rider exists while admission is refused; a voluntary look ahead is not offered by this provider.
+    return false;
+}
+
+void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
+    auto* a = static_cast<Agent*>(user);
+    if (!a || !a->key.entity || result->request != a->ticket || a->move != Agent::Move::Moving) return;
+    a->ticket = 0;
+    if (result->status == KILN_TELEPORT_MOVED) {
+        a->move = Agent::Move::Settling;
+        a->moved_step = step_now();
+        a->clears = 0;
+        log_move("moved", *a, "");
+        return;
+    }
+    // The final revalidation or the worker proof refused the destination: rise above it next.
+    a->move = Agent::Move::Failed;
+    a->reason = "StockMoveRefused";
+    a->have_blocker = true;
+    std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
+    log_move("move refused", *a, a->reason);
+}
+
+bool budget_wait(const char* why) {
+    return why && (!std::strcmp(why, "VolumeBudget") || !std::strcmp(why, "OriginBudget"));
+}
+
+// One more verified step; restarts the count when the body moved since the previous one.
+uint32_t still(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
+    const bool moved = clears && (std::abs(here.x - last.x) > kStill || std::abs(here.y - last.y) > kStill ||
+                                  std::abs(here.z - last.z) > kStill);
+    last = here;
+    return moved ? 1 : clears + 1;
+}
+
+bool positive_contact(const char* why) {
+    return why && (!std::strcmp(why, "ColliderInBody") || !std::strcmp(why, "VoxelInBody") ||
+                   !std::strcmp(why, "EntityOriginInBody"));
+}
+
+// Builds the route's candidate list. Rays only; no volume query.
+Place start(Agent& a, Destination route) {
+    a.searching = false;
+    a.route = route;
+    a.count = a.index = 0;
+    a.slab = false;
+    KilnVec3 at{};
+    if (!landing::rider_position(a.key, &at)) return a.reason = "RiderUnavailable", Place::Refused;
+    const int64_t here[3]{m_to_fixed(at.x), m_to_fixed(at.y), m_to_fixed(at.z)};
+    if (route == Destination::Nearby) {
+        for (const auto& d : landing::nearby_offsets) {
+            const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
+            double hit = 0;
+            const char* why = "";
+            const auto v = landing::ground(a.key, from, 4.0, &hit, &why);
+            if (v == Verdict::Pending) return a.reason = why, Place::Pending;
+            if (v != Verdict::Clear) continue;
+            Candidate c{};
+            c.rider = a.key;
+            c.route = route;
+            c.feet[0] = m_to_fixed(from.x);
+            c.feet[1] = m_to_fixed(hit + landing::kGroundGap);
+            c.feet[2] = m_to_fixed(from.z);
+            std::copy(std::begin(here), std::end(here), c.base);
+            a.list[a.count++] = c;
+        }
+    } else if (route == Destination::Escape) {
+        const int64_t* base = a.have_blocker ? a.blocker : here;
+        for (const double h : kEscapeHeights) {
+            Candidate c{};
+            c.rider = a.key;
+            c.route = route;
+            std::copy(base, base + 3, c.base);
+            std::copy(base, base + 3, c.feet);
+            c.feet[1] += m_to_fixed(h);
+            a.list[a.count++] = c;
+        }
+    } else {
+        const char* why = "";
+        Candidate c{};
+        if (landing::pad_near(a.key, &c, &why)) a.list[a.count++] = c;
+        else a.reason = why;
+    }
+    if (!a.count) return Place::Refused;
+    a.searching = true;
+    return Place::Pending;
+}
+
+Place submit(Agent& a, Candidate& c, KilnHandle protection) {
+    uint64_t ticket = 0;
+    const auto rc = landing::move(c, protection, &moved, &a, &ticket);
+    if (rc == KILN_OK) {
+        a.searching = false;
+        a.slab = false;
+        a.ticket = ticket;
+        a.target = c;
+        a.move = Agent::Move::Moving;
+        log_move("move submitted", a, "");
+        return Place::Accepted;
+    }
+    if (rc == KILN_ERR_UNAVAILABLE) return a.reason = "MoveUnavailable", Place::Pending;
+    a.reason = "MoveRefused";
+    a.slab = false;
+    ++a.index;
+    return a.index < a.count ? Place::Pending : (a.searching = false, Place::Refused);
+}
+
+Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, KilnHandle protection) {
+    if (!r || !phase_ok()) return Place::Pending;
+    auto* a = agent_for(*r, true);
+    if (!a) return Place::Pending;
+    if (a->move == Agent::Move::Moving || a->move == Agent::Move::Settling || landing::moving()) return Place::Pending;
+    a->move = Agent::Move::Idle;
+    if (!a->searching || a->route != route) {
+        const auto started = start(*a, route);
+        if (started != Place::Pending || !a->searching) return started;
+    }
+    // One candidate per step: each complete check spends the shared one-per-step placement volume query.
+    auto& c = a->list[a->index];
+    const char* why = "";
+    if (a->slab) {
+        const auto v = landing::slab_support(c, &why);
+        if (v == Verdict::Pending) return a->reason = why, Place::Pending;
+        if (v == Verdict::Clear) return submit(*a, c, protection);
+    } else {
+        const auto v = landing::check(c, &why);
+        if (v == Verdict::Pending) return a->reason = why, Place::Pending;
+        if (v == Verdict::Clear) {
+            if (c.route == Destination::Escape && !c.voxel_support) {
+                a->slab = true;
+                return Place::Pending;
+            }
+            return submit(*a, c, protection);
+        }
+        if (route == Destination::Nearby && !a->have_blocker && positive_contact(why)) {
+            a->have_blocker = true;
+            std::copy(std::begin(c.feet), std::end(c.feet), a->blocker);
+        }
+    }
+    a->reason = why;
+    a->slab = false;
+    KW_I("rider recovery: rider %u route %u candidate %u of %u rejected (%s)", r->entity, static_cast<unsigned>(route),
+         a->index + 1, a->count, why ? why : "?");
+    if (++a->index < a->count) return Place::Pending;
+    a->searching = false;
+    return Place::Refused;
+}
+
+bool KILN_CALL settled(const KilnAttachmentKey* r) {
+    auto* a = r ? agent_for(*r, false) : nullptr;
+    if (!a) return false;
+    if (a->move == Agent::Move::Done) return true;
+    if (a->move != Agent::Move::Settling || !phase_ok()) return false;
+    const auto now = step_now();
+    if (!now || a->verified_step == now) return false;
+    a->verified_step = now;
+    const char* why = "";
+    landing::Probe probe{};
+    const auto v = landing::verify(*r, &a->target, &why, &probe);
+    if (v == Verdict::Clear) {
+        a->clears = still(a->clears, a->last, probe.here);
+        if (a->clears < kClears) return false;
+        a->move = Agent::Move::Done;
+        log_move("verified standing", *a, "");
+        return true;
+    }
+    if (v == Verdict::Blocked) {
+        a->move = Agent::Move::Failed;
+        a->reason = why;
+        a->have_blocker = true;
+        std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
+        log_move("failed native verification", *a, why);
+        return false;
+    }
+    if (!budget_wait(why)) a->clears = 0;
+    if (now - a->moved_step > kSettleSteps) {
+        a->move = Agent::Move::Failed;
+        a->reason = "NotSettled";
+        a->have_blocker = true;
+        std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
+        log_move("did not settle", *a, why);
+    }
+    return false;
+}
+
+bool KILN_CALL placement_refused(const KilnAttachmentKey* r) {
+    auto* a = r ? agent_for(*r, false) : nullptr;
+    if (!a || a->move != Agent::Move::Failed) return false;
+    a->move = Agent::Move::Idle;
+    return true;
+}
+
+bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
+    auto* a = r ? agent_for(*r, true) : nullptr;
+    if (!a || !phase_ok() || a->move == Agent::Move::Moving) return false;
+    const auto now = step_now();
+    if (!now || a->here_step == now) return false;
+    a->here_step = now;
+    const char* why = "";
+    landing::Probe probe{};
+    const auto v = landing::verify(*r, nullptr, &why, &probe);
+    if (v == Verdict::Clear) return (a->here_clears = still(a->here_clears, a->here_last, probe.here)) >= kClears;
+    if (!budget_wait(why)) a->here_clears = 0;
+    return false;
+}
+
+void KILN_CALL forget(const KilnAttachmentKey* r) {
+    if (auto* a = r ? agent_for(*r, false) : nullptr) *a = {};
+}
+
+constexpr RiderRecoveryDestinationsApi api{
+    {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
+    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget,
+};
+
+}  // namespace
+
+void rider_recovery_provider_ready() {
+    players.init(g_api);
+    if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
+        KW_W("rider recovery: the destinations provider could not register");
+}
+
+void rider_recovery_provider_stop() { agents = {}; }
+
+}  // namespace kw

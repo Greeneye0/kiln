@@ -1,48 +1,75 @@
 // SPDX-License-Identifier: MIT
+// kiln.world-internal landing checks, guarded moves and native standing verification for mortal rider recovery.
+// Every function runs on the server tick thread in a world-safe phase (Pre), outside any program, unless noted.
 #pragma once
 
+#include "rider_recovery.h"
 #include "services/kiln_attachments.h"
 #include "services/kiln_world.h"
 
-inline constexpr char kRiderLandingService[] = "kiln.internal.rider_recovery.landing";
-inline constexpr char kRiderLandingContinuityService[] = "kiln.internal.rider_recovery.landing_continuity";
-inline constexpr uint32_t kRiderLandingVersion = 1;
+namespace kw::landing {
 
-struct RiderLandingCandidate {
-    KilnAttachmentKey rider;
-    KilnAttachmentKey pad;  // zero entity selects the nearby ground route
-    int64_t feet[3];        // exact native coordinates, signed 32.32 metres
-    uint64_t step;
-    uint32_t realm;
+enum class Verdict : uint32_t { Clear, Blocked, Pending, Unresolved };
+
+struct Candidate {
+    KilnAttachmentKey rider{};
+    KilnAttachmentKey pad{};  // the engine destination's stock spawn pad; zero for the other routes
+    int64_t feet[3]{};        // exact native target, signed 32.32 metres
+    int64_t base[3]{};        // Escape: the blocked feet it rises from; Nearby: the rider position at search
+    uint64_t step = 0;        // server step of the last complete check
+    uint32_t realm = 0;
+    recover::Destination route = recover::Destination::Nearby;
+    bool voxel_support = false;  // support under the centre and corners came from voxel rays
+    bool prop_support = false;   // Escape: support came from a positive contact under the feet instead
 };
 
-struct RiderLandingProofRequest {
-    RiderLandingCandidate candidate;
-    KilnVec3 center;
-    KilnVec3 half_extents;
+// Seam events for the lab drill only (never set on a player's server).
+enum class Seam : uint32_t { Submitted = 1, Revalidated = 2, Moved = 3 };
+using SeamFn = void (*)(Seam event, const Candidate& candidate, void* user);
+void set_lab_seam(SeamFn fn, void* user);
+
+// The rider's live feet position. Server tick thread.
+bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at);
+// The first voxel surface below `from` within `down` metres (one voxel ray).
+Verdict ground(const KilnAttachmentKey& rider, const KilnVec3& from, double down, double* hit_y, const char** why);
+// The complete check of one candidate: route invariant, the rider's current body outside the candidate's (the
+// integrated origin check cannot exclude the rider), voxel-ray support, any entity origin in the body (kiln.queries
+// placement_origins_by), and one placement volume (any positive collider contact, live collider residency, and every
+// voxel cell above the surface cell). Spends at most one origin scan, one volume query and five rays. Fills step and
+// realm. Blocked and Unresolved reject the candidate; Pending asks again on a later step. An Escape candidate may be
+// Clear without voxel_support: it then needs slab_support before a move.
+Verdict check(Candidate& c, const char** why);
+// A positive collider or voxel contact in a thin slab under the feet (support by a prop). One volume query.
+Verdict slab_support(Candidate& c, const char** why);
+// The nearest stock spawn pad and its native landing target for this rider.
+bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why);
+// Submits one guarded stock teleport. The Pre of the consuming step repeats check() in full against the exact body,
+// realm and destination; the worker then verifies the step-scoped proof immediately before the stock write.
+// The callback reports the stock displacement only. One move at a time across all riders.
+KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket);
+bool moving();
+// What one verification read, for the provider's stability rule and the lab drill's evidence.
+struct Probe {
+    KilnVec3 here{};
+    float ground_distance = 0, stuck_timer = 0;
+    uint64_t state = 0;           // keen::actor::StateFlag bits
+    uint32_t attachment = 0;      // the entity the ground contact belongs to, 0 for terrain
+    uint8_t result_set = 0, contact = 0, walkable = 0, spheroid = 0, player_spheroid = 0, emergency = 0;
+    uint8_t prevent_fall = 0, origin_checked = 0, origin_hit = 0, volume_checked = 0;
 };
 
-struct RiderLandingContinuityApi {
-    KilnServiceHeader header;
-    // Capture the before-read identity of the exact support and body volume. A proof must
-    // additionally cover this rider's retained fall protection and live body dimensions.
-    bool(KILN_CALL* capture)(const RiderLandingProofRequest*, uint64_t protection, uint64_t* proof);
-    // A lock-free check must accept a proof that is still current after the Pre queries and
-    // immediately before the worker's stock transform write. An old step or unknown proof fails.
-    bool(KILN_CALL* current)(const RiderLandingProofRequest*, uint64_t protection, uint64_t proof);
-};
+// Native verification of the body where it stands: the stock movement resolver's own results (ground contact,
+// walkable ground, no spheroid or emergency-ground collision, no penetration below the surface), Grounded and
+// alive, no other entity origin above the feet and no solid voxel cell above the surface cell. With `at`, also
+// within tolerance of that target (a lift onto a blocker fails). Blocked names a positive overlap or displacement;
+// Pending means not yet grounded or no budget this step. Spends one origin scan and one volume query.
+Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr);
 
-struct RiderLandingApi {
-    KilnServiceHeader header;
-    // Server Pre only. A non-null, live pad selects the exact engine-supported alternate.
-    bool(KILN_CALL* candidate)(const KilnAttachmentKey* rider, const KilnAttachmentKey* pad, RiderLandingCandidate*);
-    // Rechecks support and volume on the exact step the stock program consumes this move.
-    // The callback reports stock displacement. The core must still confirm ordinary standing.
-    KilnResult(KILN_CALL* move)(const RiderLandingCandidate*, uint64_t protection, KilnTeleportFn, void*, uint64_t*);
-    bool(KILN_CALL* standing)(const RiderLandingCandidate*);
-};
+// Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
+// check on the full body; 2: the origin check on the full body; 3: the origin check above the feet.
+Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why);
 
-namespace kw {
-void rider_landing_ready();
-void rider_landing_stop();
-}
+void ready();
+void stop();
+
+}  // namespace kw::landing

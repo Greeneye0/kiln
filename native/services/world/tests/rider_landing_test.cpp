@@ -2,9 +2,12 @@
 #include "../rider_landing_checks.h"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 
 using namespace kw::landing;
+
+static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
 int main() {
     const KilnVec3 feet{3704.2, 905.07, 1171};
@@ -25,5 +28,44 @@ int main() {
         *y = feet.y - (++row == 4 ? 0.23 : 0.07);
         return true;
     }));
+    double top = 0;
+    assert(support(feet, 0.4, standing, &top) && top == feet.y - 0.07);
+
+    // The voxel volume starts on the first whole 0.5 m cell above the surface: the surface cell itself is always
+    // partly filled, which the volume query can only report as uncertain.
+    assert(voxel_floor(905.0) == 905.0 + kVoxelFloorGap);
+    assert(voxel_floor(905.01) == 905.5 + kVoxelFloorGap);
+    assert(voxel_floor(904.99) == 905.0 + kVoxelFloorGap);
+    RiderLandingProofRequest voxels{}, mid{};
+    // A surface on a cell boundary leaves the whole body above it.
+    assert(voxel_box(proof, feet.y - 0.07, &voxels) && voxels.center.y == proof.center.y &&
+           voxels.half_extents.y == proof.half_extents.y);
+    // A surface inside a cell: the voxel box starts on the cell above.
+    assert(envelope({feet.x, 905.27, feet.z}, 0.55, 1.82, &mid));
+    assert(voxel_box(mid, 905.2, &voxels));
+    assert(near(voxels.center.y + voxels.half_extents.y, mid.center.y + mid.half_extents.y));
+    assert(near(voxels.center.y - voxels.half_extents.y, 905.5 + kVoxelFloorGap));
+    assert(voxels.half_extents.x == mid.half_extents.x && voxels.half_extents.z == mid.half_extents.z);
+    // In the air the whole body is checked.
+    assert(voxel_box(proof, feet.y - 3.0, &voxels) && voxels.center.y == proof.center.y &&
+           voxels.half_extents.y == proof.half_extents.y);
+    // A floor too close to the top leaves no meaningful volume.
+    assert(!voxel_box(proof, proof.center.y + proof.half_extents.y - 0.1, &voxels));
+
+    // The integrated origin check cannot exclude the rider: a candidate that overlaps its current body is unproven.
+    RiderLandingProofRequest here{}, aside{};
+    assert(envelope({feet.x + 1.6, feet.y, feet.z}, 0.55, 1.82, &aside));
+    assert(envelope({feet.x, feet.y + 1.2, feet.z}, 0.55, 1.82, &here));
+    assert(overlaps(proof, here) && overlaps(here, proof));
+    assert(!overlaps(proof, aside));
+    RiderLandingProofRequest above{};
+    assert(envelope({feet.x, feet.y + 1.9, feet.z}, 0.55, 1.82, &above) && !overlaps(proof, above));
+
+    // After a move the rider's own origin sits at its feet: the origin box starts just above them.
+    RiderLandingProofRequest upper{};
+    assert(upper_box(proof, kOwnOriginGap, &upper));
+    assert(near(upper.center.y - upper.half_extents.y, feet.y + kOwnOriginGap));
+    assert(near(upper.center.y + upper.half_extents.y, proof.center.y + proof.half_extents.y));
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
+    std::puts("PASS voxel floor above the surface cell, self overlap and own-origin box");
 }

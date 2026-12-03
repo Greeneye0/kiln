@@ -3,6 +3,7 @@
 #include "../../core/src/services/rider_realm.h"
 #include "kiln_game_enum.hpp"
 #include "rider_fall_internal.h"
+#include "rider_landing.h"
 #include "rider_landing_checks.h"
 #include "rider_recovery_teleport.h"
 #include "services/kiln_queries.h"
@@ -13,7 +14,7 @@
 #include <array>
 #include <cmath>
 
-namespace kw {
+namespace kw::landing {
 namespace {
 
 constexpr uint32_t kServer = KILN_WORLD_SERVER;
@@ -21,7 +22,14 @@ constexpr uint32_t kCurrentTransform = 0x027ac564u;
 constexpr uint32_t kMovementCollider = 0x0499889eu;
 constexpr uint32_t kMovementConfig = 0x82255e68u;
 constexpr uint32_t kActor = 0x009e8b34u;
-constexpr uint32_t kWholeBody = 3;  // both placement_volume_by checks
+constexpr uint32_t kPlayerSpawnPoint = 0x08060e71u;
+constexpr uint32_t kVoxels = 1, kColliders = 2;
+constexpr uint32_t kPadSlots = 4 * 1024 * 1024;
+constexpr uint32_t kPadMax = 4096;
+// Settled standing tolerances around a target, metres. A body raised further was pushed out of something.
+constexpr double kHorizontal = 0.2, kBelow = 0.25, kLift = 0.15;
+// The stock resolver reports ground slightly above the feet while it is resolving a penetration.
+constexpr float kPenetration = -0.05f;
 
 template<class T>
 const T* service(std::string_view name, uint32_t version) {
@@ -37,24 +45,30 @@ struct Frame {
 
     bool ready() const {
         return realm && realm->resolve && realm->current && query && query->ray_voxels_by &&
-               query->placement_volume_by && stock && stock->pad_target && stock->ready && stock->submit;
+               query->placement_origins_by && query->placement_volume_by && stock && stock->pad_target &&
+               stock->ready && stock->submit;
     }
 };
 
 struct Flight {
-    RiderLandingProofRequest request{};
-    const RiderLandingContinuityApi* continuity = nullptr;
+    Candidate candidate{};
     const KilnRiderRealmApi* realm = nullptr;
     const KilnRiderFallApi* fall = nullptr;
     KilnTeleportFn result = nullptr;
     void* user = nullptr;
-    uint64_t proof = 0;
     uint64_t protection = 0;
     uint64_t ticket = 0;
+    std::atomic<uint64_t> proof_step{0};  // the Pre that revalidated the move; the worker compares it lock-free
 };
 
 // The stock permit publishes the copy from Pre. The world drains jobs before the next Pre or STOPPING.
 Flight flight;
+SeamFn lab_seam = nullptr;
+void* lab_seam_user = nullptr;
+
+void seam(Seam event, const Candidate& c) {
+    if (lab_seam) lab_seam(event, c, lab_seam_user);
+}
 
 bool now(KilnTickInfo* tick) {
     tick->size = sizeof *tick;
@@ -63,7 +77,8 @@ bool now(KilnTickInfo* tick) {
 }
 
 struct MovementLayout {
-    uint64_t width, height, scale, ready, enabled, contact, walkable, result_set;
+    uint64_t width, height, scale, ready, enabled, contact, walkable, result_set, spheroid, emergency, distance;
+    uint64_t player_spheroid, prevent_fall, attachment, stuck_timer;
     uint64_t grounded, dead;
     bool ok = false;
 };
@@ -91,10 +106,18 @@ MovementLayout resolve_body() {
         own(move, "isWorldColliderReady", 84, 1, &l.ready) && own(move, "isEnabled", 84, 1, &l.enabled) &&
         own(move, "results", 84, 68, &collider_results) && own(optional, "m_value", 68, 64, &value) &&
         own(optional, "m_isSet", 68, 1, &l.result_set) && own(results, "hasGroundCollision", 64, 1, &l.contact) &&
-        own(results, "isGroundWalkable", 64, 1, &l.walkable);
+        own(results, "isGroundWalkable", 64, 1, &l.walkable) &&
+        own(results, "hasSpheroidCollision", 64, 1, &l.spheroid) &&
+        own(results, "hasEmergencyGroundCollision", 64, 1, &l.emergency) &&
+        own(results, "groundDistance", 64, sizeof(float), &l.distance) &&
+        own(results, "hasPlayerSpheroidCollision", 64, 1, &l.player_spheroid) &&
+        own(results, "preventFallDamage", 64, 1, &l.prevent_fall) &&
+        own(results, "attachmentEntityId", 64, sizeof(uint32_t), &l.attachment) &&
+        own(move, "stuckTimer", 84, sizeof(float), &l.stuck_timer);
     l.result_set += collider_results;
-    l.contact += collider_results + value;
-    l.walkable += collider_results + value;
+    for (auto* at : {&l.contact, &l.walkable, &l.spheroid, &l.emergency, &l.distance, &l.player_spheroid,
+                     &l.prevent_fall, &l.attachment})
+        *at += collider_results + value;
     l.grounded = bit(t, state, "Grounded", 64);
     l.dead = bit(t, state, "Dead", 64);
     l.ok = l.ok && l.grounded && l.dead;
@@ -140,174 +163,373 @@ bool body_for(const KilnAttachmentKey& key, double* width, double* height) {
     return core_entity_live(ref);
 }
 
-bool ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bottom, double* hit) {
+Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bottom, double* hit, const char** why) {
     KilnQueryRayRequest request{sizeof request, realm, from, {from.x, bottom, from.z}};
     KilnQueryRayResult result{};
     result.size = sizeof result;
-    if (frame.query->ray_voxels_by(g_owner, &request, &result) != KILN_OK || !result.ok || !result.hit ||
-        !(result.position.y <= from.y && result.position.y >= bottom))
-        return false;
+    if (frame.query->ray_voxels_by(g_owner, &request, &result) != KILN_OK) return *why = "RayRefused", Verdict::Unresolved;
+    if (!result.ok) {
+        const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+        *why = reason == "BudgetExceeded" || reason == "FrameBudget" ? "RayBudget" : "RayUnresolved";
+        return reason == "BudgetExceeded" || reason == "FrameBudget" ? Verdict::Pending : Verdict::Unresolved;
+    }
+    if (!result.hit || !(result.position.y <= from.y && result.position.y >= bottom)) return *why = "NoGround", Verdict::Blocked;
     *hit = result.position.y;
-    return true;
+    return Verdict::Clear;
 }
 
-bool clear(const Frame& frame, const RiderLandingProofRequest& proof) {
-    const auto& c = proof.candidate;
-    const auto feet = position_of(c.feet);
-    const auto down = [&](const auto& from, double bottom, double* hit) { return ray(frame, c.realm, from, bottom, hit); };
-    if (!landing::support(feet, proof.half_extents.x, down)) return false;
-    KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, proof.center, proof.half_extents};
+// Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for
+// everyone). It takes no exclusions on this build (they need a qualified entity lifetime stamp), so callers keep the
+// rider's own origin out of the box.
+Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const char** why) {
+    KilnQueryEntityRequest request{sizeof request, KILN_QUERY_SHAPE_BOX, box.center, box.half_extents};
     KilnQueryEntityResult result{};
     result.size = sizeof result;
-    return frame.query->placement_volume_by(g_owner, c.realm, &box, &c.rider.entity, 1, kWholeBody, &result) == KILN_OK &&
-           result.ok && result.total == 0 && (result.written & kWholeBody) == kWholeBody;
+    const auto rc = frame.query->placement_origins_by(g_owner, &request, nullptr, 0, &result);
+    const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+    if (reason == "BudgetExceeded" || reason == "FrameBudget") return *why = "OriginBudget", Verdict::Pending;
+    if (rc != KILN_OK || !result.ok) {
+        *why = reason == "OriginScanLimit" ? "OriginScanLimit" : reason == "WorldNotReady" ? "OriginWorldNotReady"
+                                                                                           : "OriginUnresolved";
+        return Verdict::Unresolved;
+    }
+    if (result.total) return *why = "EntityOriginInBody", Verdict::Blocked;
+    return Verdict::Clear;
 }
 
-bool route_matches(const Frame& frame, const RiderLandingCandidate& c) {
-    if (!c.pad.entity) {
+// One placement volume query, without exclusions. A positive contact always blocks. A negative collider answer is
+// accepted only with verified residency; shape registration is not yet qualified on this build, so a resident
+// negative is accepted as "no known contact", never as proof: the post-move native verification is the authority.
+Verdict volume(const Frame& frame, uint32_t realm, const KilnVec3& center, const KilnVec3& half, uint32_t checks,
+               bool* contact, const char** why) {
+    KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, center, half};
+    KilnQueryEntityResult result{};
+    result.size = sizeof result;
+    *contact = false;
+    const auto rc = frame.query->placement_volume_by(g_owner, realm, &box, nullptr, 0, checks, &result);
+    const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+    if (reason == "BudgetExceeded" || reason == "FrameBudget" || reason == "WorldChanged") return *why = "VolumeBudget", Verdict::Pending;
+    if (rc != KILN_OK) return *why = "VolumeRefused", Verdict::Unresolved;
+    if (result.ok && result.total) {
+        *contact = true;
+        *why = reason == "ColliderInBody" ? "ColliderInBody" : "VoxelInBody";
+        return Verdict::Blocked;
+    }
+    if (reason == "VoxelVolumeBudget") return *why = "VolumeBudget", Verdict::Pending;
+    if ((checks & kVoxels) && !(result.written & kVoxels)) return *why = "VoxelVolumeUnverified", Verdict::Unresolved;
+    if (checks & kColliders) {
+        if (result.ok && (result.written & kColliders)) return Verdict::Clear;
+        if (reason == "ColliderRegistrationUnverified") return Verdict::Clear;
+        return *why = reason == "ColliderResidencyUnverified" ? "ColliderResidencyUnverified" : "ColliderUnverified",
+               Verdict::Unresolved;
+    }
+    return result.ok ? Verdict::Clear : (*why = "VolumeUnresolved", Verdict::Unresolved);
+}
+
+bool route_matches(const Frame& frame, const Candidate& c) {
+    const auto target = position_of(c.feet);
+    switch (c.route) {
+    case recover::Destination::Nearby: {
         KilnVec3 at{};
         if (position(c.rider.entity, &at) != KILN_OK) return false;
-        const auto target = position_of(c.feet);
         return std::abs(target.x - at.x) <= 1.85 && std::abs(target.z - at.z) <= 1.85 &&
-               target.y >= at.y - 3.20 && target.y <= at.y + 0.75;
+               target.y >= at.y - 3.70 && target.y <= at.y + 0.75 && !c.pad.entity;
     }
-    int64_t current[3]{};
-    return frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
-           std::equal(std::begin(current), std::end(current), c.feet);
-}
-
-bool KILN_CALL candidate(const KilnAttachmentKey* rider, const KilnAttachmentKey* pad, RiderLandingCandidate* out) {
-    if (!rider || !out) return false;
-    *out = {};
-    KilnTickInfo tick{};
-    if (!now(&tick)) return false;
-    const Frame frame;
-    RiderLandingProofRequest proof{};
-    auto& c = proof.candidate;
-    c.rider = *rider;
-    c.step = tick.step;
-    double width = 0, height = 0;
-    if (!frame.ready() || !frame.realm->resolve(rider, &c.realm) || c.realm != 0 ||
-        !body_for(*rider, &width, &height)) return false;
-    if (pad) {
-        c.pad = *pad;
-        if (!pad->entity || frame.stock->pad_target(rider, pad, c.feet) != KILN_OK ||
-            !landing::envelope(position_of(c.feet), width, height, &proof) || !clear(frame, proof)) return false;
-        *out = c;
-        return true;
+    case recover::Destination::Escape: {
+        const auto base = position_of(c.base);
+        return target.x == base.x && target.z == base.z && target.y - base.y >= 0.4 && target.y - base.y <= 3.0 &&
+               !c.pad.entity;
     }
-    KilnVec3 from{};
-    if (position(rider->entity, &from) != KILN_OK) return false;
-    for (const auto& d : landing::nearby_offsets) {
-        const KilnVec3 raised{from.x + d[0], from.y + 0.5, from.z + d[1]};
-        double hit_y = 0;
-        if (!ray(frame, c.realm, raised, from.y - 3.0, &hit_y)) continue;
-        c.feet[0] = m_to_fixed(raised.x);
-        c.feet[1] = m_to_fixed(hit_y + landing::kGroundGap);
-        c.feet[2] = m_to_fixed(raised.z);
-        if (!landing::envelope(position_of(c.feet), width, height, &proof) || !clear(frame, proof)) continue;
-        *out = c;
-        return true;
+    case recover::Destination::EngineDestination: {
+        int64_t current[3]{};
+        return c.pad.entity && frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
+               std::equal(std::begin(current), std::end(current), c.feet);
+    }
     }
     return false;
 }
 
-bool exact_request(const RiderRecoveryTeleportRequest& q, const RiderLandingCandidate& c) {
+// The route, the rider's own body, support rays, entity origins, then one volume query for collider contact and
+// residency and the voxel cells above the surface cell.
+Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_check, const char** why) {
+    double width = 0, height = 0;
+    uint32_t realm = 0;
+    KilnVec3 at{};
+    if (!frame.ready()) return *why = "ServicesUnavailable", Verdict::Unresolved;
+    if (!frame.realm->resolve(&c.rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
+    if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
+        return *why = "BodyUnavailable", Verdict::Unresolved;
+    if (!route_matches(frame, c)) return *why = "RouteChanged", Verdict::Blocked;
+    const auto feet = position_of(c.feet);
+    RiderLandingProofRequest body{}, self{};
+    if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
+        return *why = "BodyEnvelope", Verdict::Unresolved;
+    if (overlaps(body, self)) return *why = "SelfOverlap", Verdict::Unresolved;
+    const char* ray_why = nullptr;
+    Verdict rays = Verdict::Clear;
+    const auto down = [&](const KilnVec3& from, double bottom, double* hit) {
+        rays = ray(frame, realm, from, bottom, hit, &ray_why);
+        return rays == Verdict::Clear;
+    };
+    double surface = feet.y - 1000.0;
+    const bool supported = landing::support(feet, body.half_extents.x, down, &surface);
+    if (rays == Verdict::Pending) return *why = ray_why, Verdict::Pending;
+    c.voxel_support = supported;
+    if (!supported) {
+        surface = feet.y - 1000.0;
+        // A prop-supported escape keeps its contact proof; its native grounding is verified after the move.
+        const bool prop = c.route == recover::Destination::Escape && (c.prop_support || !final_check);
+        if (!prop) return *why = "NoSupport", Verdict::Blocked;
+    }
+    if (const auto v = origins(frame, body, why); v != Verdict::Clear) return v;
+    RiderLandingProofRequest volume_box{};
+    if (!voxel_box(body, surface, &volume_box)) return *why = "BodyEnvelope", Verdict::Unresolved;
+    bool contact = false;
+    if (const auto v = volume(frame, realm, volume_box.center, volume_box.half_extents, kVoxels | kColliders, &contact, why);
+        v != Verdict::Clear) return v;
+    c.step = step;
+    c.realm = realm;
+    return Verdict::Clear;
+}
+
+bool exact_request(const RiderRecoveryTeleportRequest& q, const Candidate& c) {
     return q.realm == c.realm && q.rider.world == c.rider.world && q.rider.entity == c.rider.entity &&
            q.rider.generation == c.rider.generation && q.rider.player_session == c.rider.player_session &&
            std::equal(std::begin(q.target), std::end(q.target), c.feet);
 }
 
+// Server Pre of the consuming step: the final revalidation of the destination against the exact body, realm and
+// protection. The stock program consumes the move later in this same step.
 bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t step) {
     const Frame frame;
-    auto& proof = flight.request;
-    auto& c = proof.candidate;
-    c.step = step;
-    uint32_t realm = 0;
-    double width = 0, height = 0;
-    flight.proof = 0;
-    return flight.ticket && exact_request(*request, c) && frame.ready() && frame.realm == flight.realm &&
-           flight.fall->valid(flight.protection) && frame.realm->resolve(&c.rider, &realm) && realm == c.realm &&
-           body_for(c.rider, &width, &height) && route_matches(frame, c) &&
-           landing::envelope(position_of(c.feet), width, height, &proof) &&
-           flight.continuity->capture(&proof, flight.protection, &flight.proof) && flight.proof &&
-           clear(frame, proof) && flight.continuity->current(&proof, flight.protection, flight.proof);
+    flight.proof_step.store(0, std::memory_order_release);
+    if (!flight.ticket || !exact_request(*request, flight.candidate) || frame.realm != flight.realm ||
+        !flight.fall->valid(flight.protection)) return false;
+    const char* why = nullptr;
+    auto checked = flight.candidate;
+    if (full_check(frame, checked, step, true, &why) != Verdict::Clear || checked.realm != flight.candidate.realm) {
+        KW_I("rider landing: final revalidation refused the destination (%s)", why ? why : "?");
+        return false;
+    }
+    flight.candidate.step = step;
+    flight.proof_step.store(step, std::memory_order_release);
+    seam(Seam::Revalidated, flight.candidate);
+    return true;
 }
 
+// The worker, immediately before the one-row stock write: the realm proof and the same step's revalidation only.
 bool KILN_CALL current(const RiderRecoveryTeleportRequest* request, uint64_t step) {
-    const auto& c = flight.request.candidate;
-    return flight.proof && c.step == step && exact_request(*request, c) &&
-           flight.realm->current(&c.rider, c.realm, step) &&
-           flight.continuity->current(&flight.request, flight.protection, flight.proof);
+    const auto& c = flight.candidate;
+    return step && flight.proof_step.load(std::memory_order_acquire) == step && exact_request(*request, c) &&
+           flight.realm->current(&c.rider, c.realm, step);
 }
 
 void KILN_CALL receipt(const KilnTeleportResult* result, void*) {
     if (result->request != flight.ticket || !flight.result) return;
     const auto callback = flight.result;
     void* user = flight.user;
-    flight = {};
+    if (result->status == KILN_TELEPORT_MOVED) seam(Seam::Moved, flight.candidate);
+    flight.ticket = 0;
+    flight.result = nullptr;
+    flight.user = nullptr;
+    flight.proof_step.store(0, std::memory_order_release);
     callback(result, user);
-}
-
-KilnResult KILN_CALL move(const RiderLandingCandidate* c, uint64_t protection, KilnTeleportFn callback,
-                         void* user, uint64_t* ticket) {
-    if (ticket) *ticket = 0;
-    if (!c || !ticket || !protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
-    KilnTickInfo tick{};
-    if (!now(&tick)) return KILN_ERR_WRONG_THREAD;
-    if (flight.ticket || !c->step || tick.step < c->step || tick.step - c->step > 1) return KILN_ERR_UNAVAILABLE;
-    const Frame frame;
-    const auto* continuity = service<RiderLandingContinuityApi>(kRiderLandingContinuityService, kRiderLandingVersion);
-    const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
-    uint32_t realm = 0;
-    if (!frame.ready() || !continuity || !continuity->capture || !continuity->current ||
-        !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c->rider, &realm) ||
-        realm != c->realm || realm != 0 || !frame.stock->ready() || !route_matches(frame, *c)) return KILN_ERR_UNAVAILABLE;
-    flight = {{*c}, continuity, frame.realm, fall, callback, user, 0, protection, 0};
-    RiderRecoveryTeleportRequest request{sizeof request, c->realm, c->rider, {}, &revalidate, &current, &receipt, nullptr};
-    std::copy(std::begin(c->feet), std::end(c->feet), request.target);
-    const auto rc = frame.stock->submit(&request, &flight.ticket);
-    if (rc != KILN_OK) flight = {};
-    *ticket = flight.ticket;
-    return rc;
-}
-
-bool KILN_CALL standing(const RiderLandingCandidate* c) {
-    KilnTickInfo tick{};
-    if (!c || !now(&tick) || !F.dead || L.actor_state < 0) return false;
-    const Frame frame;
-    const auto& l = movement_layout();
-    uint32_t realm = 0, size = 0;
-    double width = 0, height = 0;
-    KilnVec3 at{};
-    std::array<uint8_t, 84> movement{};
-    if (!frame.ready() || !frame.realm->resolve(&c->rider, &realm) || realm != c->realm ||
-        !body_for(c->rider, &width, &height) || position(c->rider.entity, &at) != KILN_OK ||
-        !copy_component(c->rider.entity, kMovementCollider, movement) ||
-        !movement[l.ready] || !movement[l.enabled] || !movement[l.result_set] ||
-        !movement[l.contact] || !movement[l.walkable]) return false;
-    const auto* actor = static_cast<const uint8_t*>(component(c->rider.entity, kActor, &size));
-    uint64_t flags = 0;
-    if (!actor || L.actor_state + 8 > size || !seh_copy(&flags, actor + L.actor_state, sizeof flags) ||
-        (flags & (l.grounded | l.dead)) != l.grounded) return false;
-    const auto target = position_of(c->feet);
-    if (std::abs(at.x - target.x) > 0.2 || std::abs(at.y - target.y) > 0.25 ||
-        std::abs(at.z - target.z) > 0.2) return false;
-    RiderLandingProofRequest proof{*c};
-    proof.candidate.feet[0] = m_to_fixed(at.x);
-    proof.candidate.feet[1] = m_to_fixed(at.y + 0.03);
-    proof.candidate.feet[2] = m_to_fixed(at.z);
-    proof.candidate.step = tick.step;
-    return landing::envelope(position_of(proof.candidate.feet), width, height, &proof) && clear(frame, proof);
 }
 
 }  // namespace
 
-void rider_landing_ready() {
-    static const RiderLandingApi api{{sizeof api, kRiderLandingVersion}, &candidate, &move, &standing};
-    g_api->register_service(g_owner, kstr(kRiderLandingService), &api);
+void set_lab_seam(SeamFn fn, void* user) {
+    lab_seam = fn;
+    lab_seam_user = user;
 }
 
-void rider_landing_stop() { flight = {}; }
+bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at) {
+    KilnObjectRef ref{};
+    return game_world_session(kServer) == rider.world && core_entity_open(rider.world, rider.entity, &ref) == KILN_OK &&
+           ref.generation == rider.generation && position(rider.entity, at) == KILN_OK;
+}
 
-}  // namespace kw
+Verdict ground(const KilnAttachmentKey& rider, const KilnVec3& from, double down, double* hit_y, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    const Frame frame;
+    uint32_t realm = 0;
+    if (!frame.ready() || !frame.realm->resolve(&rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
+    return ray(frame, realm, from, from.y - down, hit_y, why);
+}
+
+Verdict check(Candidate& c, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    return full_check(Frame{}, c, tick.step, false, why);
+}
+
+Verdict slab_support(Candidate& c, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    const Frame frame;
+    double width = 0, height = 0;
+    if (!frame.ready() || !body_for(c.rider, &width, &height)) return *why = "BodyUnavailable", Verdict::Unresolved;
+    const auto feet = position_of(c.feet);
+    const double half = std::max(0.1, width * 0.4);
+    bool contact = false;
+    const auto v = volume(frame, c.realm, {feet.x, feet.y - 0.09, feet.z}, {half, 0.06, half}, kVoxels | kColliders,
+                          &contact, why);
+    if (v == Verdict::Pending) return v;
+    if (contact) {
+        c.prop_support = true;
+        return Verdict::Clear;
+    }
+    return *why = "NoPropSupport", Verdict::Blocked;
+}
+
+bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", false;
+    const Frame frame;
+    KilnVec3 at{};
+    if (!frame.ready() || !rider_position(rider, &at)) return *why = "RiderUnavailable", false;
+    static KilnEntity pads[kPadMax];
+    uint32_t found = 0;
+    if (find(kPlayerSpawnPoint, pads, kPadMax, &found, kPadSlots) != KILN_OK || !found) return *why = "NoSpawnPad", false;
+    double best = 2000.0 * 2000.0;
+    KilnAttachmentKey chosen{};
+    for (uint32_t i = 0; i < found && i < kPadMax; ++i) {
+        KilnVec3 p{};
+        KilnObjectRef ref{};
+        if (position(pads[i], &p) != KILN_OK || core_entity_open(rider.world, pads[i], &ref) != KILN_OK) continue;
+        const double d = (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) + (p.z - at.z) * (p.z - at.z);
+        if (d < best) best = d, chosen = {pads[i], ref.generation, rider.world, 0};
+    }
+    if (!chosen.entity) return *why = "NoSpawnPadInRange", false;
+    *out = {};
+    out->rider = rider;
+    out->pad = chosen;
+    out->route = recover::Destination::EngineDestination;
+    if (frame.stock->pad_target(&rider, &chosen, out->feet) != KILN_OK) return *why = "PadTargetUnavailable", false;
+    std::copy(std::begin(out->feet), std::end(out->feet), out->base);
+    return true;
+}
+
+bool moving() { return flight.ticket != 0; }
+
+KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket) {
+    if (ticket) *ticket = 0;
+    if (!ticket || !protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
+    KilnTickInfo tick{};
+    if (!now(&tick)) return KILN_ERR_WRONG_THREAD;
+    if (flight.ticket || !c.step || tick.step < c.step || tick.step - c.step > 1) return KILN_ERR_UNAVAILABLE;
+    const Frame frame;
+    const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
+    uint32_t realm = 0;
+    if (!frame.ready() || !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c.rider, &realm) ||
+        realm != c.realm || realm != 0 || !frame.stock->ready() || !route_matches(frame, c)) return KILN_ERR_UNAVAILABLE;
+    flight.candidate = c;
+    flight.realm = frame.realm;
+    flight.fall = fall;
+    flight.result = callback;
+    flight.user = user;
+    flight.protection = protection;
+    flight.proof_step.store(0, std::memory_order_release);
+    RiderRecoveryTeleportRequest request{sizeof request, c.realm, c.rider, {}, &revalidate, &current, &receipt, nullptr};
+    std::copy(std::begin(c.feet), std::end(c.feet), request.target);
+    const auto rc = frame.stock->submit(&request, &flight.ticket);
+    if (rc != KILN_OK) {
+        flight.ticket = 0;
+        flight.result = nullptr;
+        return rc;
+    }
+    *ticket = flight.ticket;
+    seam(Seam::Submitted, c);
+    return KILN_OK;
+}
+
+Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe) {
+    Probe local{};
+    Probe& p = probe ? *probe : local;
+    p = {};
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    if (!F.dead || L.actor_state < 0) return *why = "ActorLayout", Verdict::Unresolved;
+    const Frame frame;
+    const auto& l = movement_layout();
+    uint32_t realm = 0, size = 0;
+    double width = 0, height = 0;
+    std::array<uint8_t, 84> movement{};
+    if (!frame.ready() || !frame.realm->resolve(&rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
+    if (!body_for(rider, &width, &height) || position(rider.entity, &p.here) != KILN_OK ||
+        !copy_component(rider.entity, kMovementCollider, movement)) return *why = "BodyUnavailable", Verdict::Unresolved;
+    const auto* actor = static_cast<const uint8_t*>(component(rider.entity, kActor, &size));
+    if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&p.state, actor + L.actor_state, sizeof p.state))
+        return *why = "ActorUnavailable", Verdict::Unresolved;
+    p.result_set = movement[l.result_set];
+    p.contact = movement[l.contact];
+    p.walkable = movement[l.walkable];
+    p.spheroid = movement[l.spheroid];
+    p.player_spheroid = movement[l.player_spheroid];
+    p.emergency = movement[l.emergency];
+    p.prevent_fall = movement[l.prevent_fall];
+    std::memcpy(&p.ground_distance, movement.data() + l.distance, sizeof p.ground_distance);
+    std::memcpy(&p.attachment, movement.data() + l.attachment, sizeof p.attachment);
+    std::memcpy(&p.stuck_timer, movement.data() + l.stuck_timer, sizeof p.stuck_timer);
+    const auto& here = p.here;
+    if (at) {
+        const auto target = position_of(at->feet);
+        if (std::abs(here.x - target.x) > kHorizontal || std::abs(here.z - target.z) > kHorizontal ||
+            here.y < target.y - kBelow) return *why = "Displaced", Verdict::Blocked;
+        if (here.y > target.y + kLift) return *why = "Lifted", Verdict::Blocked;
+    }
+    if (p.state & l.dead) return *why = "Dead", Verdict::Blocked;
+    if (!movement[l.ready] || !movement[l.enabled] || !p.result_set) return *why = "NoCollisionResults", Verdict::Pending;
+    if (p.spheroid) return *why = "SpheroidCollision", Verdict::Blocked;
+    if (p.emergency) return *why = "EmergencyGround", Verdict::Blocked;
+    if (std::isfinite(p.ground_distance) && p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
+    if (!p.contact) return *why = "NoGroundContact", Verdict::Pending;
+    if (!p.walkable) return *why = "GroundNotWalkable", Verdict::Pending;
+    if (!(p.state & l.grounded)) return *why = "NotGrounded", Verdict::Pending;
+    RiderLandingProofRequest body{}, upper{}, cells{};
+    if (!envelope(here, width, height, &body) || !upper_box(body, kOwnOriginGap, &upper) ||
+        !voxel_box(body, here.y, &cells)) return *why = "BodyEnvelope", Verdict::Unresolved;
+    // The rider's own origin is at its feet, below the origin box.
+    const auto o = origins(frame, upper, why);
+    p.origin_checked = o == Verdict::Clear || o == Verdict::Blocked;
+    p.origin_hit = o == Verdict::Blocked;
+    if (o != Verdict::Clear) return o;
+    bool contact = false;
+    // Voxel cells only: the rider's own collider would be a contact, and the stock resolver's results above are the
+    // native collider overlap check.
+    const auto v = volume(frame, realm, cells.center, cells.half_extents, kVoxels, &contact, why);
+    p.volume_checked = v == Verdict::Clear || v == Verdict::Blocked;
+    return v;
+}
+
+Verdict lab_self(const KilnAttachmentKey& rider, uint32_t mode, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    const Frame frame;
+    double width = 0, height = 0;
+    KilnVec3 here{};
+    RiderLandingProofRequest body{}, upper{};
+    if (!frame.ready() || !body_for(rider, &width, &height) || position(rider.entity, &here) != KILN_OK ||
+        !envelope(here, width, height, &body) || !upper_box(body, kOwnOriginGap, &upper))
+        return *why = "BodyUnavailable", Verdict::Unresolved;
+    bool contact = false;
+    switch (mode) {
+    case 1: return volume(frame, 0, body.center, body.half_extents, kColliders, &contact, why);
+    case 2: return origins(frame, body, why);
+    case 3: return origins(frame, upper, why);
+    }
+    return *why = "Mode", Verdict::Unresolved;
+}
+
+void ready() {}
+
+void stop() {
+    flight.candidate = {};
+    flight.ticket = 0;
+    flight.result = nullptr;
+    flight.user = nullptr;
+    flight.proof_step.store(0, std::memory_order_release);
+}
+
+}  // namespace kw::landing
