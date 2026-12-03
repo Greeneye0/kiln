@@ -470,6 +470,39 @@ void root_relation_replication_state() {
     check(f.service.query(12, fresh).state == KILN_ATTACH_ACTIVE && f.service.query(12, next).state == KILN_ATTACH_ENDED,
           "a fresh relation for the new incarnation is independent of the old receipt");
 }
+
+// The live program writes synchronously, so a staged change is already visible when a forced end arrives between the
+// program and the next Pre (the ride seat's forced detach). Teardown keeps the rider guard's forced exit, publishes no
+// update and removes the bytes the write left.
+void forced_end_after_a_visible_write_keeps_the_guard_exit() {
+    Fixture f;
+    Watch w(f);
+    FakeGame::current = &f.game;
+    const auto player = f.game.spawn(16, true);
+    const auto h = f.attach(f.a, player);
+    check(f.service.update(12, h, {{0, 2, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING, "guarded offset change staged");
+    const auto write = f.step();
+    check(write.size() == 1 && write.front().operation == Operation::Write, "guarded write scheduled");
+    f.apply(write);
+    check(f.service.force_end(12, h).state == KILN_ATTACH_ENDING, "a forced end arrives before the next Pre");
+    check(f.game.preparing == 1 && f.game.final_reason == KILN_ATTACH_FORCED, "the guard prepares a forced exit");
+    const auto seen = w.notices.size();
+    const auto removal = f.step();
+    for (size_t i = seen; i < w.notices.size(); ++i)
+        check(w.notices[i].first != KILN_ATTACH_UPDATED, "a forced end never publishes the written change");
+    check(f.service.query(12, h).state == KILN_ATTACH_ENDING, "the relation stays in teardown");
+    check(removal.size() == 1 && removal.front().operation == Operation::Remove && removal.front().before.local[1] == 2,
+          "teardown removes the bytes the write left");
+    f.apply(removal);
+    f.step();
+    const auto ended = f.service.query(12, h);
+    check(f.game.entities[player.entity].second.root == Component::Absent && ended.state == KILN_ATTACH_ENDED &&
+          ended.reason == KILN_ATTACH_FORCED, "the rider is detached and the relation ends as forced");
+    check(f.game.preparing == 1 && f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_FORCED,
+          "the guard completes the forced exit once");
+    check(w.notices.back() == std::pair<uint32_t, KilnHandle>{KILN_ATTACH_FINAL_END, h}, "one final end closes the relation");
+    FakeGame::current = nullptr;
+}
 }  // namespace
 
 void point_lifecycle() {
@@ -538,5 +571,6 @@ int main() {
     forced_end_is_owner_bound_and_non_vetoable();
     exact_receipt_can_expire_after_verified_teardown();
     root_relation_replication_state();
+    forced_end_after_a_visible_write_keeps_the_guard_exit();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }
