@@ -114,10 +114,12 @@ enum: Server, Prediction
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
+- `GetActionHoldAvailability(PlayerActions actions) -> PlayerActionHoldAvailability` `upcoming` — Checks the requested actions for this connection in server Pre or Post.
 - `Handle { get; init; } -> uint` — The game's connection handle (slot | generation \<\< 6); 0 when unknown.
 - `Health { get; } -> int?` — The player's health; null when it cannot be read (`Player.Snapshot`).
 - `HealthMax { get; } -> int?` — The player's maximum health; null when it cannot be read.
 - `HeldItem { get; } -> PlayerItem` — The item in hand.
+- `HoldActions(PlayerActions actions) -> PlayerActionHold` `upcoming` — Holds all requested actions before the game consumes them.
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
@@ -196,6 +198,20 @@ enum: Server, Prediction
 - `SequenceName { get; } -> string` — The game's name of what plays: "UseItem_Food_Buff", "Movement_Tool_HangGlider_Start".
 - `Step { get; } -> ulong` — The world step the action was seen starting in.
 - `Trigger { get; } -> PlayerStateId` — What started it: `PlayerStateId.ActionPrimary`, `PlayerStateId.ActionEvade`, `PlayerStateId.ActionGlider`, ...
+
+## PlayerActionHold `upcoming` — A hold owned by the mod that acquired it.
+- `Dispose() -> void` — Releases this hold once.
+- `IsInstalled { get; } -> bool` — Whether this live hold is installed on the local game or confirmed by its current joined client.
+
+## PlayerActionHoldAvailability `upcoming` — The action gates available to a player and the actions held by any mod.
+- `PlayerActionHoldAvailability()`
+- `PlayerActionHoldAvailability(PlayerActions Available, PlayerActions Held, string Reason)`
+- `Available { get; init; } -> PlayerActions` — The requested actions with a qualified hold gate for this connection.
+- `Held { get; init; } -> PlayerActions` — The aggregate of actions currently held for this connection by any mod.
+- `Reason { get; init; } -> string` — Why a requested gate is unavailable, or an empty string when every requested gate is available.
+
+## PlayerActions `upcoming` — Player actions that Kiln can hold independently when their game gates are qualified.
+enum: None, Movement, Glider, Dodge, Building
 
 ## PlayerAim `0.2.2` — Where a player's camera is and where it looks, as the player's client last sent it.
 - `PlayerAim(WorldPosition Origin, Vector3 Direction, Quaternion Rotation, float Distance, float FieldOfView, PlayerStateOrigin Source)`
@@ -444,6 +460,39 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Now { get; } -> int` — The selected action bar slot now; -1 when unknown.
 - `Player { get; } -> Player` — The player whose action bar or held item changed.
 
+## PlayerInputButtons `upcoming` — Typed action bits.
+enum: None, Jump, Sprint, Sneak
+
+## PlayerInputFields `upcoming` — Fields supported by the build or present on one server input sample.
+enum: None, Move, Look, Jump, Sprint, Sneak
+
+## PlayerInputSample `upcoming` — An immutable server input snapshot.
+- `PlayerInputSample()`
+- `PlayerInputSample(PlayerInputStatus Status, PlayerInputSource Source, PlayerInputFields Fields, ulong SampleStep, ulong ReadStep, Vector2 Move, Vector3 Look, PlayerInputButtons Held, PlayerInputButtons Pressed, PlayerInputButtons Released)`
+- `AgeSteps { get; } -> ulong?` — Server steps elapsed since the sample was observed, or null if it has not been observed.
+- `Fields { get; init; } -> PlayerInputFields` — Which values in the current sample are known.
+- `Held { get; init; } -> PlayerInputButtons` — Current held actions.
+- `Look { get; init; } -> Vector3` — The camera's unit forward vector in world space.
+- `Move { get; init; } -> Vector2` — Local right (X) and forward (Y), clamped to unit length.
+- `Pressed { get; init; } -> PlayerInputButtons` — Up-to-down edges for the current sample.
+- `ReadStep { get; init; } -> ulong` — The server step of the read, or zero without a usable server input reader.
+- `Released { get; init; } -> PlayerInputButtons` — Down-to-up edges for the current sample.
+- `SampleStep { get; init; } -> ulong` — The step at which the server observed the last sample, or zero if it has seen none.
+- `Source { get; init; } -> PlayerInputSource` — The origin of the most recent sample of this session, when known.
+- `Status { get; init; } -> PlayerInputStatus` — Whether the input is fresh, stale, or unavailable.
+
+## PlayerInputSession `upcoming` — Identifies one player connection in one server world.
+- `Entity { get; } -> EntityId` — The reusable entity ID.
+- `Equals(PlayerInputSession other) -> bool`
+- `static operator !=(PlayerInputSession left, PlayerInputSession right) -> bool`
+- `static operator ==(PlayerInputSession left, PlayerInputSession right) -> bool`
+
+## PlayerInputSource `upcoming` — Where the server obtained the input.
+enum: None, Replicated, Synthetic
+
+## PlayerInputStatus `upcoming` — Usability of the sample at the time of the read.
+enum: Unavailable, Stale, Fresh
+
 ## PlayerItem — An item a player has or uses.
 - `PlayerItem()` — Wraps a game item id.
 - `PlayerItem(uint id)` — Wraps a game item id.
@@ -683,6 +732,9 @@ enum: Server, ClientPrediction, Replicated
 - `static EquipmentOf(EntityId player) -> PlayerEquipment?` — What the player has equipped and holds.
 - `static Find(string gameName, PlayerStateSource source = PlayerStateSource.None) -> PlayerStateId?` — Finds a state by the game's name, in one source or in all (the first match).
 - `static InfoOf(PlayerStateId state) -> PlayerStateInfo?` — The state's row in `PlayerStates.All`; null when the running game does not have it.
+- `static InputFields { get; } -> PlayerInputFields` `upcoming` — The fields the server input reader can obtain on this build.
+- `static InputOf(PlayerInputSession session) -> PlayerInputSample` `upcoming` — Reads the latest server input for this connection.
+- `static InputSessionOf(EntityId player) -> PlayerInputSession?` `upcoming` — Captures the current server connection for an entity.
 - `static Is(EntityId player, PlayerStateId state) -> bool` — True when the player is in the state; false when not, or when unknown.
 - `static NameOf(PlayerStateId state) -> string` — The game's name of a state, also for one this Kiln has no constant for.
 - `static Raw(PlayerStateSource source, int raw) -> PlayerStateId` — The id of a raw bit or value of a source, with or without a constant in this Kiln.

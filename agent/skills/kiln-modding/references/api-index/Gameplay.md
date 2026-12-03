@@ -292,7 +292,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 
 ## Offers — Interaction offers on any entity: the prompt a player accepts with E, and your handler when they do.
 - `static Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null) -> void` — Puts an offer on `entity`: players near it see a prompt; `handler` runs (tick thread, as your mod) each time one...
-- `static Available { get; } -> bool` — True when offers work on this server (kiln.gameplay's component_change and kiln.world).
+- `static Available { get; } -> bool` — True when the server can change offer components, intercept interactions, and read positions.
 - `static CustomVerbId(string text) -> uint` — The prompt-word id `Offers.Add` uses for a custom text (EMF's: FNV-1a-32 of "emf.verb:" + text, UTF-8).
 - `static IsActive(EntityId entity) -> bool` — The calling mod has an offer on `entity` (pending or active; EMF's offer_active).
 - `static List() -> IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)>` — The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).
@@ -349,6 +349,43 @@ enum: None, Pending, Active, Removing
 - `Overlap { get; init; } -> ZoneOverlap` `0.2.44` — How the zone combines with the zones it overlaps (default `ZoneOverlap.Combine`, as before).
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
+
+## RideReason `upcoming` — Why a seat operation was refused or a ride ended.
+enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable, AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut, Voluntary, Forced, Disconnected, OwnerUnloaded
+
+## RideSeat `upcoming` — A seat for one driver with an offset in the selected frame.
+- `RideSeat()`
+- `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
+- `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
+- `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
+- `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
+- `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
+- `Target { get; init; } -> AttachmentTarget` — The seat frame, defaulting to the body root.
+
+## RideSeats `upcoming` — Boards, drives and exits a server-world seat while holding the winning creature lease.
+- `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
+- `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
+- `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
+
+## RideSessionId `upcoming` — Identifies one ride of one body generation in a server world.
+- `RideSessionId()`
+- `RideSessionId(ulong World, EntityId Body, uint BodyGeneration, ulong Sequence)`
+- `Body { get; init; } -> EntityId` — The reusable entity ID of the body carrying the rider.
+- `BodyGeneration { get; init; } -> uint` — The body generation recorded in the attachment capture.
+- `Sequence { get; init; } -> ulong` — The sequence assigned to this ride.
+- `World { get; init; } -> ulong` — The server world session in which boarding began.
+
+## RideSnapshot `upcoming` — The current state of a seat session.
+- `RideSnapshot()`
+- `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
+- `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
+- `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
+- `Reason { get; init; } -> RideReason` — The reason for a refusal or exit, or `RideReason.None`.
+- `Rider { get; init; } -> EntityId` — The player's entity ID, when known.
+- `Status { get; init; } -> RideStatus` — The current session phase or request outcome.
+
+## RideStatus `upcoming` — The phase of one seat session.
+enum: Refused, Boarding, Active, Exiting, Ended
 
 ## TeleportedEvent — A watched entity was teleported this step (its TeleportCount changed).
 - `Count { get; } -> int` — The entity's teleport count after this teleport.
