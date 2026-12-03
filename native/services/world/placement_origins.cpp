@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: kiln.queries' private placement-origin read of the live server entity map, read-only, in a world-safe phase)
 #include "placement_origins_scan.h"
 
 #include "services/kiln_engine.h"

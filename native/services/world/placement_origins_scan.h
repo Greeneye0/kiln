@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: bounded read-only CurrentTransform column scan behind kiln.internal.world_origin_scan)
 // CurrentTransform columns of the live server entity map. The caller verifies the profile, clock and registration
 // and confirms a world-safe phase outside any ECS or system callback.
 #pragma once
