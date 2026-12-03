@@ -41,6 +41,7 @@ struct FakeBody {
     std::vector<int> zero_steps;  // the steps they were applied in
     bool refuse_remove = false, refuse_add = false, refuse_ai = false, refuse_snapshot = false;
     int behavior_removals = 0;
+    uint32_t incarnation = 0;  // kiln.world's lifetime ledger: 0 none
 };
 
 class FakeGame final : public Game {
@@ -65,6 +66,7 @@ public:
         r.dead = b.dead;
         r.action_active = b.action;
         r.trigger_queued = b.trigger;
+        r.incarnation = b.incarnation;
         return r;
     }
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override {
@@ -1235,6 +1237,82 @@ void test_ground_write_authority() {
     CHECK(writes == 3);
 }
 
+// kiln.world's entity lifetime ledger (dev.33): a body binds with an incarnation, every drive and op is for that
+// incarnation, and the id reborn as another entity is a gone body (never driven, never destroyed).
+FakeGame* g_lifetime_game = nullptr;
+int32_t fake_same(KilnEntity e, uint32_t incarnation) {
+    const auto it = g_lifetime_game->bodies.find(e);
+    return it != g_lifetime_game->bodies.end() && it->second.incarnation && it->second.incarnation == incarnation ? 1 : 0;
+}
+
+void test_lifetime() {
+    {
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        CHECK(w.broker.lifetime());
+        w.add(2000);  // incarnation 0: from before the ledger covered the world
+        KilnControlBodyKey k{};
+        CHECK(w.broker.bind(kOwner, 2000, KILN_CONTROL_BASELINE_ENEMY, 1, &k) == KILN_ERR_UNAVAILABLE);
+        CHECK(w.broker.bodies() == 0);
+        CHECK(!w.game.lines.empty() && w.game.lines.back().find("EntityLifetimeUnverified") != std::string::npos);
+    }
+    {
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        FakeBody& body = w.add(2000);
+        body.incarnation = 5;
+        const KilnControlBodyKey k = w.bind(2000);
+        const KilnControlState p = w.acquire(k);
+        w.step();
+        bool ops_named = !w.last_ops.empty();
+        for (const Op& op : w.last_ops) ops_named = ops_named && op.incarnation == 5;
+        CHECK(ops_named);  // the program checks each op against it right before it writes
+        w.step();
+        CHECK(w.broker.can_drive(kOwner, p.lease, k, 1) == 1);
+        unsigned writes = 0;
+        auto write = [](void* arg) { ++*static_cast<unsigned*>(arg); return true; };
+        CHECK(w.broker.with_ground_authority(kOwner, p.lease, k, 1, write, &writes) && writes == 1);
+        CHECK(w.broker.still(2000, 5) && !w.broker.still(2000, 6) && !w.broker.still(2000, 0));
+        // the id reborn between two Pres (ABA: same id, a new entity with its own components, a new incarnation)
+        w.game.bodies.erase(2000);
+        w.add(2000).incarnation = 6;
+        CHECK(w.broker.can_drive(kOwner, p.lease, k, 1) == 0);
+        CHECK(!w.broker.with_ground_authority(kOwner, p.lease, k, 1, write, &writes) && writes == 1);
+        CHECK(!w.broker.still(2000, 5));
+        // binding the id now is a new body, not the old key
+        const KilnControlBodyKey fresh = w.bind(2000, kOther);
+        CHECK(fresh.body_generation != k.body_generation);
+        w.step();
+        const KilnControlState g = w.query(p.lease);
+        CHECK(g.lease_state == KILN_CONTROL_FAILED && g.result == KILN_CONTROL_RESULT_BODY_GONE);
+        CHECK(std::string(g.reason).find("another entity") != std::string::npos);
+        CHECK(w.game.bodies.count(2000) == 1 && w.game.destroyed == 0);  // the new entity is untouched
+        // the new body drives under its own incarnation
+        const KilnControlState q = w.acquire(fresh, KILN_CONTROL_ROLE_PET_FOLLOW, kOther);
+        w.step(2);
+        const KilnControlState qa = w.query(q.lease);
+        CHECK(qa.lease_state == KILN_CONTROL_ACTIVE && w.broker.can_drive(kOther, q.lease, fresh, qa.transition_sequence) == 1);
+    }
+    {
+        // a failed restore retires the body through kiln.spawn, but never the id's next incarnation
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        FakeBody& body = w.add(2000);
+        body.incarnation = 7;
+        const KilnControlState p = w.acquire(w.bind(2000));
+        w.step(2);
+        body.refuse_add = true;
+        CHECK(w.broker.release(kOwner, p.lease) == KILN_OK);
+        w.game.bodies[2000].incarnation = 8;
+        w.step(3 + 13);
+        CHECK(w.game.destroyed == 0 && w.game.bodies.count(2000) == 1);
+    }
+    g_lifetime_game = nullptr;
+}
+
 void test_snapshot_helpers() {
     uint8_t input[456];
     std::memset(input, 0x7F, sizeof input);
@@ -1274,6 +1352,7 @@ int main() {
     test_retention();
     test_snapshot_helpers();
     test_ground_write_authority();
+    test_lifetime();
     test_owned_mover();
     test_ridden_preempts_and_resumes();
     test_last_release_only_own_layer();

@@ -29,7 +29,12 @@ KilnResult Broker::spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& com
             entity, before, counter_);
         return KILN_ERR_UNAVAILABLE;
     }
-    const uint32_t b = allocate_body(owner, entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI);
+    const uint32_t incarnation = game_->read(entity).incarnation;
+    if (same_ && !incarnation) {
+        log(KILN_LOG_ERROR, "mover admission: kiln.world's lifetime ledger names no incarnation for body %u", entity);
+        return KILN_ERR_UNAVAILABLE;
+    }
+    const uint32_t b = allocate_body(owner, entity, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, incarnation);
     if (b == kNone) return KILN_ERR_BUFFER_TOO_SMALL;
     Body& body = bodies_[b];
     body.mover_owner = owner;

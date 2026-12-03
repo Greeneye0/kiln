@@ -128,7 +128,9 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
     if (entity < kFirstBodyId || entity > kLastBodyId) return KILN_ERR_INVALID_ARGUMENT;  // players, reserved, bit 31
     if (const auto it = by_entity_.find(entity); it != by_entity_.end()) {
         Body& b = bodies_[it->second];
-        if (!b.gone) {
+        // under the lifetime ledger, the bound body only while the id still names its incarnation (else the next Pre
+        // finds it gone, and this binding is a new body)
+        if (!b.gone && (!same_ || alive(b, game_->read(entity)))) {
             if (b.mover_owner || b.kind != baseline_kind) return KILN_ERR_INVALID_ARGUMENT;  // the first binding decided the baseline
             if (std::find(b.refs.begin(), b.refs.end(), owner) == b.refs.end()) b.refs.push_back(owner);
             *out = b.key;  // the same key; never a new snapshot of a bound body
@@ -140,6 +142,11 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
     if (r.player) return KILN_ERR_INVALID_ARGUMENT;
     if (!r.actor || !r.input) {
         log(KILN_LOG_INFO, "bind %u refused: it has no %s (not a creature body)", entity, !r.actor ? "Actor" : "ActorInput");
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (same_ && !r.incarnation) {
+        log(KILN_LOG_INFO, "bind %u refused: EntityLifetimeUnverified: kiln.world's lifetime ledger names no incarnation for "
+                           "it (an entity from before the ledger covered the world, or forgotten)", entity);
         return KILN_ERR_UNAVAILABLE;
     }
     if (baseline_kind == KILN_CONTROL_BASELINE_ENEMY && !r.steering) {
@@ -156,13 +163,13 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
             KILN_CONTROL_MAX_TOMBSTONES);
         return KILN_ERR_BUFFER_TOO_SMALL;
     }
-    const uint32_t slot = allocate_body(owner, entity, baseline_kind);
+    const uint32_t slot = allocate_body(owner, entity, baseline_kind, r.incarnation);
     if (slot == kNone) return KILN_ERR_BUFFER_TOO_SMALL;
     *out = bodies_[slot].key;
     return KILN_OK;
 }
 
-uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t baseline_kind) {
+uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t baseline_kind, uint32_t incarnation) {
     if (bodies() >= KILN_CONTROL_MAX_BODIES || tomb_reserved_ >= KILN_CONTROL_MAX_TOMBSTONES) return kNone;
     uint32_t slot = kNone;
     for (uint32_t i = 0; i < bodies_.size(); ++i)
@@ -178,6 +185,7 @@ uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t base
     b.used = true;
     b.key = KilnControlBodyKey{epoch(), ++generation_, entity, 0};
     b.kind = baseline_kind;
+    b.incarnation = same_ ? incarnation : 0;
     b.refs.push_back(owner);
     b.tomb = true;  // pre-reserved: a later quarantine or retirement cannot fail to deny its root
     ++tomb_reserved_;
@@ -188,6 +196,7 @@ uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t base
         bodies_pub_[slot].latch.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].causes.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].entity.store(entity, std::memory_order_relaxed);
+        bodies_pub_[slot].incarnation.store(b.incarnation, std::memory_order_relaxed);
         bodies_pub_[slot].generation.store(b.key.body_generation, std::memory_order_release);
     }
     body_count_.fetch_add(1, std::memory_order_relaxed);
@@ -460,7 +469,8 @@ uint32_t Broker::can_drive(KilnOwner owner, KilnHandle handle, const KilnControl
     std::lock_guard lock(bp.mu);
     // the fatal latch (quarantine) beats every cached Active state
     if (bp.latch.load(std::memory_order_acquire) != 0) return 0;
-    return bp.generation.load(std::memory_order_acquire) == generation ? 1u : 0u;
+    if (bp.generation.load(std::memory_order_acquire) != generation) return 0;
+    return still(key.entity, bp.incarnation.load(std::memory_order_acquire)) ? 1u : 0u;
 }
 
 bool Broker::with_ground_authority(KilnOwner owner, KilnHandle handle, const KilnControlBodyKey& key, uint64_t seq,
@@ -478,6 +488,8 @@ bool Broker::with_ground_authority(KilnOwner owner, KilnHandle handle, const Kil
     std::scoped_lock revoke_lock(owner_mu_, bp.mu);
     if (retired_owners_.contains(owner) || key.world_epoch != epoch() || bp.latch.load(std::memory_order_acquire) ||
         bp.generation.load(std::memory_order_acquire) != p.generation) return false;
+    // right before the write (on the program's worker): the id still names the incarnation the body bound
+    if (!still(key.entity, bp.incarnation.load(std::memory_order_acquire))) return false;
     if (!write) return true;
     if (!write(data)) return false;
     bp.ground_written = true;

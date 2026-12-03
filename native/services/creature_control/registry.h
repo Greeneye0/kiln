@@ -44,6 +44,7 @@ struct BodyRead {
     bool dead = false;           // Actor Dead
     bool action_active = false;  // Actor currentAction.playbackContext.state IsActive
     bool trigger_queued = false; // ActorInput triggerContext.sequenceRuntimeId.sequenceId != 0
+    uint32_t incarnation = 0;    // kiln.world's entity lifetime ledger: the entity's incarnation now (0: none, or no ledger)
 };
 
 // The game as the broker needs it. Every call is on the tick thread with no world job running.
@@ -77,6 +78,7 @@ struct Op {
     KilnEntity entity = 0;
     OpKind kind = OpKind::ZeroInput;
     std::vector<uint8_t> data;
+    uint32_t incarnation = 0;  // the body's incarnation when the Pre made it: the program applies it to that one only
 };
 
 // One lease slot as any thread reads it (query_control, can_drive). Written by the tick thread under `mu`, which is
@@ -95,6 +97,7 @@ struct BodyPublished {
     mutable std::mutex mu;
     std::atomic<uint64_t> generation{0};  // 0: free
     std::atomic<uint32_t> entity{0};
+    std::atomic<uint32_t> incarnation{0};  // the bound entity's incarnation (0: bound without the lifetime ledger)
     std::atomic<uint32_t> latch{0};       // the quarantine cause that holds the body, 0 = none
     bool ground_written = false;       // protected by mu; ground input may need clearing on handoff
     std::atomic<uint32_t> causes{0};      // every cause reported (bit n = cause n)
@@ -127,6 +130,13 @@ public:
     // The server world's epoch; 0 = none. A change ends every lease with WorldEnded and drops every body (no restore
     // into another world).
     void set_world(uint64_t epoch, const char* why);
+    // kiln.world's entity lifetime ledger (kiln.internal.world.lifetime same()): once set, a body binds only with an
+    // incarnation, a body whose id has another incarnation is gone, and every drive and program op checks it right
+    // before it writes. Any thread calls `same`; set before the first binding.
+    void set_lifetime(int32_t (*same)(KilnEntity, uint32_t)) { same_ = same; }
+    bool lifetime() const { return same_ != nullptr; }
+    // a program op or a drive of `entity`: still the incarnation `incarnation` (always, without the ledger)
+    bool still(KilnEntity entity, uint32_t incarnation) const { return !same_ || (incarnation && same_(entity, incarnation) == 1); }
     uint64_t epoch() const { return epoch_.load(std::memory_order_acquire); }
     // creature_control (operational): off refuses new binds and admissions (CapabilityOff).
     void set_operational(bool on, const std::string& why);
@@ -227,6 +237,7 @@ private:
         bool quarantined = false;      // the Pre has seen the latch: no transition, no restore, retirement only
         bool fatal = false;            // the broker's own irrecoverable failure: it retires the body through kiln.spawn
         bool retired = false;
+        uint32_t incarnation = 0;      // the lifetime ledger's incarnation at binding (0: no ledger)
     };
 
     struct OwnerRec {
@@ -240,7 +251,9 @@ private:
 
     // registry.cpp
     uint32_t find_body(const KilnControlBodyKey& key) const;  // kNone when not bound (or another generation)
-    uint32_t allocate_body(KilnOwner owner, KilnEntity entity, uint32_t kind);
+    uint32_t allocate_body(KilnOwner owner, KilnEntity entity, uint32_t kind, uint32_t incarnation);
+    // the bound body, as of this read: the entity exists and (under the lifetime ledger) is the incarnation it bound
+    bool alive(const Body& body, const BodyRead& r) const { return r.exists && (!same_ || r.incarnation == body.incarnation); }
     void free_body(uint32_t b);
     void maybe_free_body(uint32_t b);
     uint32_t alloc_lease();
@@ -306,6 +319,7 @@ private:
     uint32_t queued_ = 0;  // admissions since the last Pre
     uint64_t order_ = 0;
     DenyTable deny_;
+    int32_t (*same_)(KilnEntity, uint32_t) = nullptr;  // set_lifetime
     bool identity_fault_ = false;  // the entity counter went down in this epoch: no new binding until it ends
     uint32_t counter_ = 0;
     uint64_t transition_ns_ = kTransitionNs;

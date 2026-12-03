@@ -41,6 +41,13 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         ops.swap(g_ops);
     }
     for (const Op& op : ops) {
+        // right before the write: the id still names the incarnation the Pre made the op for (kiln.world's lifetime
+        // ledger; without it, always)
+        if (!g_broker->still(op.entity, op.incarnation)) {
+            g_failed.fetch_add(1, std::memory_order_relaxed);
+            warn_once("an op to another incarnation of the id (skipped)", op.entity, 0);
+            continue;
+        }
         switch (op.kind) {
             case OpKind::ZeroInput: {
                 uint32_t n = 0;

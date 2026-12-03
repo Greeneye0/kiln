@@ -328,7 +328,7 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
                 body.target = kNone;
                 terminate(want, KILN_CONTROL_FAILED, KILN_CONTROL_RESULT_TIMED_OUT, why);
             } else if (ours) {
-                ops->push_back(Op{e, OpKind::ZeroInput, {}});
+                ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
             }
             return;
         }
@@ -350,18 +350,18 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
         const bool remove_behavior = vehicle && r.enemy_ai;
         if (!r.steering && !remove_behavior) {  // nothing to remove: a body without them, or the broker removed them already
             // Clear a previous ground feed before a new winner's ground program runs.
-            if (take_ground_written(b) || body.mover_owner) ops->push_back(Op{e, OpKind::ZeroInput, {}});
+            if (take_ground_written(b) || body.mover_owner) ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
             grant(b, want);
             return;
         }
         body.phase = Phase::Removing;
         body.op_start = now_;
-        if (r.steering) ops->push_back(Op{e, OpKind::RemoveSteering, {}});
+        if (r.steering) ops->push_back(Op{e, OpKind::RemoveSteering, {}, body.incarnation});
         if (remove_behavior) {
-            ops->push_back(Op{e, OpKind::RemoveBehavior, {}});
+            ops->push_back(Op{e, OpKind::RemoveBehavior, {}, body.incarnation});
             body.asked_behavior = true;
         }
-        ops->push_back(Op{e, OpKind::ZeroInput, {}});
+        ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
         return;
     }
     // Removing: the program queued the removals; the engine applied them at the end of that step
@@ -379,9 +379,9 @@ void Broker::enter(uint32_t b, const BodyRead& r, uint32_t want, std::vector<Op>
                                                        : "Transition: the SteeringAgent was not removed within 0.5 s");
         return;
     }
-    if (r.steering) ops->push_back(Op{e, OpKind::RemoveSteering, {}});
-    if (vehicle && r.enemy_ai) ops->push_back(Op{e, OpKind::RemoveBehavior, {}});
-    ops->push_back(Op{e, OpKind::ZeroInput, {}});
+    if (r.steering) ops->push_back(Op{e, OpKind::RemoveSteering, {}, body.incarnation});
+    if (vehicle && r.enemy_ai) ops->push_back(Op{e, OpKind::RemoveBehavior, {}, body.incarnation});
+    ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
 }
 
 // The SteeringAgent the broker removed goes back: the input zeroed for 3 steps, the saved bytes (transient fields
@@ -397,11 +397,11 @@ Broker::Back Broker::steering_back(uint32_t b, const BodyRead& r, std::vector<Op
     }
     if (body.phase == Phase::Zeroing) {
         if (body.zero_left > 0) {
-            ops->push_back(Op{e, OpKind::ZeroInput, {}});
+            ops->push_back(Op{e, OpKind::ZeroInput, {}, body.incarnation});
             if (--body.zero_left > 0) return Back::Waiting;
             body.phase = Phase::Restoring;
             body.op_start = now_;
-            if (out && !fail_restore_) ops->push_back(Op{e, OpKind::AddSteering, restore_bytes(body)});
+            if (out && !fail_restore_) ops->push_back(Op{e, OpKind::AddSteering, restore_bytes(body), body.incarnation});
             return Back::Waiting;
         }
         body.phase = Phase::Restoring;
@@ -409,7 +409,7 @@ Broker::Back Broker::steering_back(uint32_t b, const BodyRead& r, std::vector<Op
     }
     if (out) {
         if (now_ - body.op_start >= transition_ns_) return Back::Failed;
-        if (!fail_restore_) ops->push_back(Op{e, OpKind::AddSteering, restore_bytes(body)});  // kept if already there
+        if (!fail_restore_) ops->push_back(Op{e, OpKind::AddSteering, restore_bytes(body), body.incarnation});  // kept if already there
         return Back::Waiting;
     }
     if (body.steering_out) {
@@ -513,12 +513,13 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         return;
     }
     const BodyRead r = game_->read(body.key.entity);
-    if (!r.exists) {
+    if (!alive(body, r)) {
         if (body.mover_owner) {
-            retire_body(b, "Retired: the owned mover is gone");
+            retire_body(b, r.exists ? "Retired: the owned mover's id names another entity now" : "Retired: the owned mover is gone");
             return;
         }
-        lose_body(b, KILN_CONTROL_RESULT_BODY_GONE, "BodyGone: the body no longer exists");
+        lose_body(b, KILN_CONTROL_RESULT_BODY_GONE,
+                  r.exists ? "BodyGone: the id names another entity now (a new incarnation)" : "BodyGone: the body no longer exists");
         return;
     }
     // Commands settle between Pres, including when their Pending lease was canceled or preempted meanwhile.

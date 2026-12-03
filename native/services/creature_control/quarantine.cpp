@@ -120,7 +120,7 @@ KilnResult Broker::body_retired(KilnOwner owner, const KilnControlBodyKey& key) 
             }
     if (b == kNone) return KILN_ERR_NOT_FOUND;
     if (std::find(bodies_[b].refs.begin(), bodies_[b].refs.end(), owner) == bodies_[b].refs.end()) return KILN_ERR_NOT_FOUND;
-    if (game_->read(key.entity).exists) return KILN_ERR_INVALID_ARGUMENT;  // a live body is never retired by word
+    if (alive(bodies_[b], game_->read(key.entity))) return KILN_ERR_INVALID_ARGUMENT;  // a live body is never retired by word
     retire_body(b, "Retired: the owner destroyed the body");
     return KILN_OK;
 }
@@ -142,7 +142,8 @@ void Broker::quarantined_step(uint32_t b, uint32_t cause) {
             static_cast<unsigned long long>(body.key.body_generation), cause,
             bodies_pub_[b].causes.load(std::memory_order_acquire));
     }
-    if (!game_->read(e).exists) {
+    // gone, or its id names another incarnation now: nothing of it is left to destroy (never the new entity)
+    if (!alive(body, game_->read(e))) {
         retire_body(b, "Retired: the quarantined body is gone");
         return;
     }

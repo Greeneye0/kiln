@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "../combat/gate_note.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -46,10 +47,11 @@ bool on_tick() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(
 namespace {
 
 constexpr char kRow[] = "creature_control";
-// The reflected entity-generation member is the parent ID and explicit CreateEntity can bypass next_id.
-// Keep the new drivers off until an authoritative incarnation can be held through both writes and restoration.
-constexpr bool kVerifiedBodyLifetime = false;
-constexpr char kLifetimeHold[] = "the current build has no verified body lifetime through control writes and restoration";
+// The reflected entity-generation member is the parent ID and explicit CreateEntity can bypass next_id: the ground
+// drivers run only under kiln.world's entity lifetime ledger (kiln.internal.world.lifetime, dev.33), whose incarnation
+// the broker binds, checks at every Pre and right before every write and op (Broker::set_lifetime).
+const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;  // set at on_ready while the ledger covers the world
+std::string g_lifetime_why = "kiln.world's entity lifetime ledger was not asked";
 
 const KilnWorldApi* W = nullptr;
 const KilnCreaturesApi* C = nullptr;
@@ -92,6 +94,10 @@ public:
         r.steering = W->component(e, h_steering, &ns) != nullptr;
         r.enemy_ai = W->component(e, h_dyn, &nd) != nullptr;
         const Layout& L = g_layout;
+        if (g_lifetime) {
+            uint32_t incarnation = 0;
+            if (g_lifetime->current(e, &incarnation) == KILN_OK) r.incarnation = incarnation;
+        }
         if (a && in && na >= L.actor_state + 8 && na > L.actor_play_state && ni >= L.input_trigger_sequence + 4) {
             uint64_t state = 0;
             uint8_t play = 0;
@@ -421,9 +427,29 @@ void KILN_CALL on_ready(void*) {
     if (!program_register(W, &why)) return go_off(KILN_CAP_REASON_FAULTED, why);
     KilnBuildInfo build{};
     build.size = sizeof build;
-    if (!kVerifiedBodyLifetime) {
-        ground_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
-        jump_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+    {
+        const auto* t = static_cast<const KilnWorldLifetimeInternalApi*>(g_api->service(
+            KilnStr{KILN_WORLD_LIFETIME_INTERNAL_SERVICE, sizeof(KILN_WORLD_LIFETIME_INTERNAL_SERVICE) - 1},
+            KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+        char why[192] = "";
+        if (!t || t->header.version != KILN_WORLD_LIFETIME_INTERNAL_VERSION || t->header.size < sizeof(KilnWorldLifetimeInternalApi) ||
+            !t->ready || !t->current || !t->same) {
+            g_lifetime_why = "kiln.world publishes no entity lifetime ledger (kiln.internal.world.lifetime)";
+        } else if (t->ready(why, sizeof why) != KILN_OK) {
+            g_lifetime_why = why[0] ? why : "kiln.world's entity lifetime ledger does not cover the server world";
+        } else {
+            g_lifetime = t;
+            g_lifetime_why.clear();
+            g_broker->set_lifetime(t->same);
+        }
+        logf(KILN_LOG_INFO, g_lifetime ? "bodies bind under kiln.world's entity lifetime ledger (incarnation checked before every write)"
+                                       : "no entity lifetime ledger: %s; bodies bind as before and the ground drivers stay off",
+             g_lifetime_why.c_str());
+    }
+    if (!g_lifetime) {
+        const std::string hold = "EntityLifetimeUnverified: " + g_lifetime_why;
+        ground_report(KILN_CAP_REASON_POLICY, hold);
+        jump_report(KILN_CAP_REASON_POLICY, hold);
     } else if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
         ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
     } else if (!g_lifecycle_watched) {
