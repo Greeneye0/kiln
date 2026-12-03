@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (an exact active control lease feeds kiln.world and the checked native velocity stores)
 #include <bit>
+#include <mutex>
 #include <string_view>
 
 #include "flight_landing.h"
@@ -75,7 +76,10 @@ uint32_t reported = KILN_CAP_REASON_SESSION;
 uint64_t epoch = 0, step = 0, now_ns = 0;
 std::atomic<uintptr_t> server_storage{0};
 std::atomic<bool> frame_ready{false};
-// Only the server Pre changes the tick map or publishes the worker frame, at its world-job barrier.
+// The tick thread owns the map; only the server Pre publishes the worker frame, at its world-job barrier. A tick-thread
+// call can run mid-step (a game program on that thread) while the ground programs read ownership on workers, so every
+// change to the map's members or a flight's phase holds flights_mu, and so does flight_owns_body.
+std::mutex flights_mu;
 std::unordered_map<KilnEntity, Flight> flights;
 std::vector<Frame> frames;
 
@@ -449,13 +453,16 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
 void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tick, uint64_t sim_ns) {
     if (!registered) return;
     frame_ready.store(false, std::memory_order_release);
-    if (next_epoch != epoch) flights.clear();
-    for (const auto& frame : frames) {
-        auto i = flights.find(frame.authority.body.entity);
-        if (i == flights.end() || !match(i->second.authority, frame.authority)) continue;
-        i->second.stores.record(step, std::atomic_ref(frame.stores_observed).load(std::memory_order_relaxed));
-        if (frame.start_enqueued) i->second.start_sent = true;
-        if (frame.stop_enqueued) i->second.landing.stop_sent = sim_ns;
+    {
+        std::lock_guard lock(flights_mu);
+        if (next_epoch != epoch) flights.clear();
+        for (const auto& frame : frames) {
+            auto i = flights.find(frame.authority.body.entity);
+            if (i == flights.end() || !match(i->second.authority, frame.authority)) continue;
+            i->second.stores.record(step, std::atomic_ref(frame.stores_observed).load(std::memory_order_relaxed));
+            if (frame.start_enqueued) i->second.start_sent = true;
+            if (frame.stop_enqueued) i->second.landing.stop_sent = sim_ns;
+        }
     }
     frames.clear();
     epoch = next_epoch;
@@ -476,6 +483,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         logf(KILN_LOG_INFO, "flight input program #%u follows creature control broker #%u", info.engine_id, broker_id);
     status(KILN_CAP_REASON_NONE, "");
     const float dt = static_cast<float>(std::min<uint32_t>(tick->clock_delta, 12)) / 60;
+    std::lock_guard lock(flights_mu);  // the loop calls kiln.queries, kiln.world reads and the broker: none calls back here
     for (auto it = flights.begin(); it != flights.end();) {
         auto& f = it->second;
         if (!allowed(f.owner, f.authority)) {
@@ -598,7 +606,10 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         f.reached_air = true;
         f.phase = FlightPhase::Airborne;
     }
-    flights.insert_or_assign(a->body.entity, f);
+    {
+        std::lock_guard lock(flights_mu);
+        flights.insert_or_assign(a->body.entity, f);
+    }
     fill(f, out);
     out->result = KILN_FLIGHT_ACCEPTED;
     return KILN_OK;
@@ -668,18 +679,30 @@ KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority* a, const Kiln
         out->result = KILN_FLIGHT_LANDING_ABORTED;
         return KILN_OK;
     }
-    f.landing = Landing{*site, now_ns, now_ns, 0, true, false};
-    f.move = {};
-    f.command_step = 0;
-    f.phase = FlightPhase::Landing;
+    {
+        std::lock_guard lock(flights_mu);
+        f.landing = Landing{*site, now_ns, now_ns, 0, true, false};
+        f.move = {};
+        f.command_step = 0;
+        f.phase = FlightPhase::Landing;
+    }
     fill(f, out);
     return KILN_OK;
 }
 
+// Any thread: the ground drive and jump programs ask on workers mid-step.
 bool flight_owns_body(KilnEntity entity) {
-    const auto it = flights.find(entity);
-    return it != flights.end() && it->second.phase != FlightPhase::Grounded && it->second.phase != FlightPhase::TimedOut &&
-           it->second.phase != FlightPhase::LostAuthority && allowed(it->second.owner, it->second.authority);
+    KilnOwner owner = 0;
+    KilnFlightAuthority authority{};
+    {
+        std::lock_guard lock(flights_mu);
+        const auto it = flights.find(entity);
+        if (it == flights.end() || it->second.phase == FlightPhase::Grounded || it->second.phase == FlightPhase::TimedOut ||
+            it->second.phase == FlightPhase::LostAuthority) return false;
+        owner = it->second.owner;
+        authority = it->second.authority;
+    }
+    return allowed(owner, authority);
 }
 
 }  // namespace kcc
