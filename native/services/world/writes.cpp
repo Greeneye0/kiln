@@ -77,6 +77,20 @@ void broken(const char* what, unsigned long code) {
     g_types.set_program(false, true);
 }
 
+// kiln.world's lifetime ledger about an entity now (lifetime.cpp): its incarnation, none, or no answer (busy)
+Incarnation incarnation_now(uint32_t entity, uint32_t* out) {
+    const KilnResult rc = lifetime_current(entity, out);
+    return rc == KILN_OK ? Incarnation::Named : rc == KILN_ECS_ERR_BUSY ? Incarnation::Busy : Incarnation::None;
+}
+
+// A request the ledger had no answer for at submit: it cannot be bound to the entity it was asked for, so it fails now
+// (nothing written) rather than wait unbound while the id could come to name another entity.
+KilnResult unanswered(WriteQueue& queue, WriteJob&& job, uint64_t step, uint64_t* ticket) {
+    job.status = KILN_WORLD_WRITE_FAULTED;
+    job.reason = write_unanswered(job.entity);
+    return queue.reject(std::move(job), step, ticket);
+}
+
 struct EngineStore final : WriteStore {
     ProgramCtx* ctx = nullptr;
     const uint64_t* iter = nullptr;
@@ -169,7 +183,7 @@ struct EngineStore final : WriteStore {
         }
         return s.ptr && s.size == 8 && seh_copy(out, s.ptr, 8);
     }
-    bool incarnation(uint32_t entity, uint32_t* out) override { return lifetime_current(entity, out); }
+    Incarnation incarnation(uint32_t entity, uint32_t* out) override { return incarnation_now(entity, out); }
 };
 
 // A tracked write that changed a watched component: kiln.component_changes gets the whole component before (from the
@@ -738,7 +752,9 @@ KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_
         const void* p = component(job.entity, spawn_time_hash(), &size);
         job.has_generation = p && size == 8 && seh_copy(&job.generation, p, 8);
     }
-    if (uint32_t incarnation = 0; lifetime_current(job.entity, &incarnation)) job.incarnation = incarnation;
+    uint32_t incarnation = 0;
+    const Incarnation answer = incarnation_now(job.entity, &incarnation);
+    if (answer == Incarnation::Named) job.incarnation = incarnation;
     for (uint32_t hash : {component_a, component_b}) {
         WriteType type;
         uint32_t state = 0;
@@ -752,6 +768,7 @@ KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_
             return g_gate_queue.reject(std::move(job), step, ticket);
         }
     }
+    if (answer == Incarnation::Busy) return unanswered(g_gate_queue, std::move(job), step, ticket);
     return g_gate_queue.submit(std::move(job), step, ticket);
 }
 
@@ -789,7 +806,9 @@ KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteR
         const void* p = component(job.entity, spawn_time_hash(), &size);
         job.has_generation = p && size == 8 && seh_copy(&job.generation, p, 8);
     }
-    if (uint32_t incarnation = 0; lifetime_current(job.entity, &incarnation)) job.incarnation = incarnation;
+    uint32_t incarnation = 0;
+    const Incarnation answer = incarnation_now(job.entity, &incarnation);
+    if (answer == Incarnation::Named) job.incarnation = incarnation;
     WriteType type;
     uint32_t state = 0;
     const bool known = g_types.lookup(job.mod, job.component, &type, &state);
@@ -803,6 +822,7 @@ KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteR
         if (state == KILN_WORLD_WRITES_LIST_REFUSED) job.reason += ": " + g_types.list_refusal(job.mod);
         return queue.reject(std::move(job), step, out);
     }
+    if (answer == Incarnation::Busy) return unanswered(queue, std::move(job), step, out);
     return queue.submit(std::move(job), step, out);
 }
 }  // namespace

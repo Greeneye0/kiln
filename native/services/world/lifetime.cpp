@@ -121,7 +121,7 @@ const char* lifetime_refusal() {
     return nullptr;
 }
 
-bool lifetime_current(KilnEntity entity, uint32_t* incarnation) { return t_current(entity, incarnation) == KILN_OK; }
+KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation) { return t_current(entity, incarnation); }
 
 void lifetime_init() {
     if (g_api->side() != KILN_SIDE_SERVER) {

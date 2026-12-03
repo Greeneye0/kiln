@@ -152,8 +152,10 @@ void lifetime_ready();           // on_ready: the capability row world.entity_in
 void lifetime_world_stopping();  // the server world's KILN_WORLD_STOPPING: every incarnation is forgotten
 // nullptr when the ledger covers the server world's entities now; else why not (a static string)
 const char* lifetime_refusal();
-// Any thread, no lock, bounded: the entity's incarnation in the server world now (false: none, or no answer).
-bool lifetime_current(KilnEntity entity, uint32_t* incarnation);
+// Any thread, no lock, bounded: the entity's incarnation in the server world now. KILN_OK: *incarnation is it;
+// KILN_ECS_ERR_BUSY: no answer now (a ledger writer mid-section on another thread; neither it nor another entity); any
+// other: none.
+KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation);
 
 // ---- programs.cpp ----
 bool programs_init();                      // install the RegisterAllPrograms hook

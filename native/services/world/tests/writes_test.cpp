@@ -113,13 +113,15 @@ struct FakeStore final : WriteStore {
         *out = at == gens.end() ? entity : at->second;
         return true;
     }
-    // Incarnations of kiln.world's lifetime ledger: only those set here (none: no answer).
+    // Incarnations of kiln.world's lifetime ledger: only those set here (none: none); `busy`: no answer now.
     std::map<uint32_t, uint32_t> incs;
-    bool incarnation(uint32_t entity, uint32_t* out) override {
+    std::set<uint32_t> busy;
+    Incarnation incarnation(uint32_t entity, uint32_t* out) override {
+        if (busy.count(entity)) return Incarnation::Busy;
         const auto at = incs.find(entity);
-        if (at == incs.end()) return false;
+        if (at == incs.end()) return Incarnation::None;
         *out = at->second;
-        return true;
+        return Incarnation::Named;
     }
 };
 
@@ -411,7 +413,7 @@ void incarnation_writes() {
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_NO_COMPONENT &&
               job.reason == write_reborn(7) && store.blocks[{7, plain.hash}][0] == 9 && !job.read,
           "incarnation: another incarnation under the same SpawnTime refuses, nothing read or written");
-    store.incs.erase(7);  // forgotten (the invalidation epoch), or no answer
+    store.incs.erase(7);  // forgotten (the invalidation epoch)
     job = job_of(7, plain.hash, 0, {8});
     job.incarnation = 41;
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_NO_COMPONENT &&
@@ -433,6 +435,53 @@ void incarnation_writes() {
     write_run_pair(pair, &plain, plain.state, &b, b.state, store);
     check(pair.status == KILN_WORLD_WRITE_NO_COMPONENT && pair.reason == write_reborn(7) && store.blocks[{7, plain.hash}][0] == 8,
           "incarnation: a pair write to another incarnation refuses");
+}
+
+// A busy ledger (a writer mid-section on another thread) is no answer: the request fails without a write, and its reason
+// never says the id was given to another entity (a holder drops a stale entity for good).
+void incarnation_busy_writes() {
+    WriteType plain;
+    plain.name = "ScaleComponent";
+    plain.hash = write_hash(plain.name);
+    plain.state = KILN_WORLD_WRITES_READY;
+    FakeStore store;
+    store.blocks[{7, plain.hash}] = {1, 2, 3, 4, 5, 6, 7, 8};
+    store.incs[7] = 41;
+    store.busy.insert(7);
+    auto job = job_of(7, plain.hash, 0, {9});
+    job.incarnation = 41;
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_FAULTED &&
+              job.reason == write_unanswered(7) && store.blocks[{7, plain.hash}][0] == 1 && !job.read,
+          "incarnation busy: no answer fails as a fault, nothing read or written, never another entity");
+    store.busy.clear();
+    job = job_of(7, plain.hash, 0, {9});
+    job.incarnation = 41;
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_DONE && store.blocks[{7, plain.hash}][0] == 9,
+          "incarnation busy: the same request once the ledger answers writes");
+    WriteType b;
+    b.name = "DynamicAggro";
+    b.hash = write_hash(b.name);
+    b.state = KILN_WORLD_WRITES_READY;
+    store.blocks[{7, b.hash}] = {5, 6};
+    store.busy.insert(7);
+    WritePairJob pair;
+    pair.entity = 7, pair.component_a = plain.hash, pair.component_b = b.hash, pair.has_generation = true, pair.generation = 7;
+    pair.incarnation = 41;
+    pair.change = [](uint8_t* a, uint32_t, uint8_t*, uint32_t, void*) -> bool { a[0] = 1; return true; };
+    write_run_pair(pair, &plain, plain.state, &b, b.state, store);
+    check(pair.status == KILN_WORLD_WRITE_FAULTED && pair.reason == write_unanswered(7) && store.blocks[{7, plain.hash}][0] == 9,
+          "incarnation busy: a pair write fails as a fault, never another entity");
+    // the check one step later: a busy ledger cannot say the bytes were kept
+    job = job_of(7, plain.hash, 0, {9});
+    job.incarnation = 41;
+    job.after = {9};
+    write_check(job, &plain, store);
+    check((job.out_flags & KILN_WORLD_WROTE_CHECKED) && !(job.out_flags & KILN_WORLD_WROTE_KEPT),
+          "incarnation busy: the check is not answered kept");
+    store.busy.clear();
+    job.out_flags = 0;
+    write_check(job, &plain, store);
+    check((job.out_flags & KILN_WORLD_WROTE_KEPT) != 0, "incarnation busy: answered again, the same incarnation's bytes are kept");
 }
 
 void pair_writes() {
@@ -1710,6 +1759,7 @@ int main(int argc, char** argv) {
     declarations();
     one_write();
     incarnation_writes();
+    incarnation_busy_writes();
     pair_writes();
     queued_pairs();
     queue();
