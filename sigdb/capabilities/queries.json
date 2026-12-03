@@ -660,7 +660,8 @@
       "class": 1,
       "inputs": {
         "capabilities": [
-          "kiln.queries"
+          "kiln.queries",
+          "world.entity_incarnation"
         ]
       },
       "api": [
@@ -668,13 +669,14 @@
         "Queries.RevalidateBodyPlacement"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:387",
-        "native/services/queries/queries.cpp:466",
-        "native/services/queries/queries.cpp:546",
-        "managed/services/Kiln.Queries/BodyPlacement.cs:165"
+        "native/services/queries/queries.cpp:367-384",
+        "native/services/queries/queries.cpp:402",
+        "native/services/queries/queries.cpp:482",
+        "native/services/queries/queries.cpp:562-575",
+        "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",
-      "note": "Both native placement entry points refuse entity exclusions before charging their query budget. The managed entry points also refuse an existing body or explicit exclusions when the row is unavailable. The current build has no qualified entity lifetime for this operation."
+      "note": "Available only while kiln.internal.world.lifetime covers the server world. Both native placement entry points take an exclusion only for an ID with an incarnation now (EntityLifetimeUnverified otherwise), before charging their budget; the managed entry points validate each handle's (ID, incarnation) in the same step. The batch origin scanner takes no exclusions: a query with exclusions uses the checked scan. creature_control.flight.landing depends on this row."
     }
   }
 }

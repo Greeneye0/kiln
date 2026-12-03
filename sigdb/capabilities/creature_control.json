@@ -362,7 +362,8 @@
       "inputs": {
         "capabilities": [
           "creature_control",
-          "kiln.world"
+          "kiln.world",
+          "world.entity_incarnation"
         ],
         "constants": [
           "world.storage",
@@ -386,10 +387,13 @@
       ],
       "evidence": [
         "native/services/creature_control/ground.cpp:101-170",
-        "native/services/creature_control/tests/ground_test.cpp:12-37"
+        "native/services/creature_control/tests/ground_test.cpp:12-37",
+        "native/services/creature_control/control.cpp:434-462",
+        "native/services/creature_control/registry.cpp:473",
+        "native/services/creature_control/registry.cpp:492"
       ],
       "confidence": "checked",
-      "note": "Server authority on verified builds with matching layouts and the ground program registered after the broker. The client side is a host running a server world."
+      "note": "Server authority on verified builds with matching layouts and the ground program registered after the broker. The client side is a host running a server world. dev.33: held (EntityLifetimeUnverified) unless kiln.internal.world.lifetime covers the server world; bodies then bind by incarnation, and every Pre, drive and program op compares it before writing."
     },
     "creature_control.ground.jump": {
       "kind": "service-row",
@@ -402,7 +406,8 @@
       "inputs": {
         "capabilities": [
           "creature_control.ground",
-          "systems.wraps"
+          "systems.wraps",
+          "world.entity_incarnation"
         ],
         "constants": [
           "storage.clock_period"
@@ -423,10 +428,13 @@
       ],
       "evidence": [
         "native/services/creature_control/ground_jump.cpp:131-194",
-        "native/services/creature_control/tests/ground_test.cpp:40-49"
+        "native/services/creature_control/tests/ground_test.cpp:40-49",
+        "native/services/creature_control/control.cpp:434-462",
+        "native/services/creature_control/registry.cpp:473",
+        "native/services/creature_control/registry.cpp:492"
       ],
       "confidence": "checked",
-      "note": "An appended ground drive command reserves a lease-qualified one-step intent. Only the checked native consumption stage writes the jump request."
+      "note": "An appended ground drive command reserves a lease-qualified one-step intent. Only the checked native consumption stage writes the jump request. dev.33: held (EntityLifetimeUnverified) unless kiln.internal.world.lifetime covers the server world; bodies then bind by incarnation, and every Pre, drive and program op compares it before writing."
     }
   }
 }

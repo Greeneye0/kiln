@@ -4,17 +4,24 @@
   "capabilities": {
     "anim.nonplayer_identity": {
       "kind": "service-row",
-      "sides": ["client", "server"],
+      "sides": [
+        "client",
+        "server"
+      ],
       "producer": "kiln.playeranim",
       "class": 1,
       "inputs": {
-        "capabilities": ["engine.profile", "world.ecs_read"],
-        "constants": ["spawn/record.parent"],
-        "engineProfile": ["ecsReadLayout"]
+        "capabilities": [
+          "world.entity_incarnation",
+          "world.ecs_read"
+        ]
       },
-      "evidence": ["native/services/playeranim/playback.cpp:50-70", "native/services/playeranim/playback.cpp:262-267"],
+      "evidence": [
+        "native/services/playeranim/playback.cpp:50-80",
+        "native/services/playeranim/playback.cpp:268-284"
+      ],
       "confidence": "checked",
-      "note": "Reports the native build-level identity gate. Non-player animation capture and recapture require qualified/world.entity_incarnation. No supported build establishes that proof yet."
+      "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."
     },
     "anim.player_states": {
       "kind": "service-row",

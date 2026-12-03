@@ -1501,6 +1501,54 @@
       ],
       "confidence": "checked",
       "note": "Reads each lease's player send state in place (a state is over a megabyte); a slot seen with a player and then without ends the lease (PlayerLeft). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
+    },
+    "world.entity_incarnation": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "spawn/storage.entity_map",
+          "spawn/record.id",
+          "world/lifetime.emplace_inserted",
+          "storage.kind",
+          "world.storage"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/EntityRetire",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp:52"
+        },
+        {
+          "symbol": "world/EntityMapEmplace",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp:62"
+        }
+      ],
+      "api": [
+        "KilnWorldLifetimeInternalApi.ready",
+        "KilnWorldLifetimeInternalApi.current",
+        "KilnWorldLifetimeInternalApi.same",
+        "KilnWorldLifetimeInternalApi.epoch",
+        "KilnObjectRef.generation",
+        "OwnedEntityEngine.EntityIncarnation"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/entity-lifetime.json:1",
+        "native/services/world/lifetime.cpp:125-163",
+        "native/services/world/lifetime.cpp:170-177",
+        "native/services/world/lifetime_ledger.h:1",
+        "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
+        "docs/re/entity-lifetime.md:1"
+      ],
+      "confidence": "checked",
+      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two observing detours (the entity map emplace and the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build and only in a dedicated server (27054986). The client 27063612 matches statically and stays off (a live-test candidate). Entities from before coverage have no incarnation and refuse identity-bound writes; an unreadable point, a fifth storage or the world's stop forgets every incarnation. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
     }
   }
 }

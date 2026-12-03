@@ -21,7 +21,13 @@
       "producer": "kiln.creature_control",
       "class": 4,
       "inputs": {
-        "capabilities": ["creature_control", "kiln.world", "queries.voxel_ray", "creature_flight.velocity_stores"],
+        "capabilities": [
+          "creature_control",
+          "kiln.world",
+          "queries.voxel_ray",
+          "creature_flight.velocity_stores",
+          "world.entity_incarnation"
+        ],
         "symbols": ["world/CurrentEntityId"],
         "constants": ["world.storage", "items/storage.next_id"]
       },
@@ -29,21 +35,29 @@
         {
           "what": "native takeoff event, leased creature input, and both world velocity stores",
           "layouts": [
-            "keen::ecs::StartFlyingEvent.targetId", "keen::ecs::Velocity.velocity",
-            "keen::ecs::ActorInput.desiredLocalMoveInput", "keen::ecs::ActorInput.desiredWorldMoveInput",
-            "keen::ecs::ActorInput.desiredWorldLookDirection", "keen::ecs::ActorInput.locomotionSpeed"
+            "keen::ecs::StartFlyingEvent.targetId",
+            "keen::ecs::Velocity.velocity",
+            "keen::ecs::ActorInput.desiredLocalMoveInput",
+            "keen::ecs::ActorInput.desiredWorldMoveInput",
+            "keen::ecs::ActorInput.desiredWorldLookDirection",
+            "keen::ecs::ActorInput.locomotionSpeed"
           ],
           "at": "native/services/creature_control/flight.cpp:1"
         }
       ],
-      "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight", "CreatureControl.DriveFlight", "CreatureControl.InspectFlight"],
+      "api": [
+        "CreatureControl.StartFlight",
+        "CreatureControl.StartMomentumFlight",
+        "CreatureControl.DriveFlight",
+        "CreatureControl.InspectFlight"
+      ],
       "evidence": [
         "native/services/creature_control/flight.cpp:1",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Requires a verified server world and an ordered flight input program. The controller accepts a scripted PetFollow transition."
+      "note": "Requires a verified server world and an ordered flight input program. The controller accepts a scripted PetFollow transition. dev.33: held with EntityLifetimeUnverified until flight is requalified under kiln.world's entity lifetime ledger (native/services/creature_control/control.cpp:478)."
     },
     "creature_control.flight.landing": {
       "kind": "service-row",
@@ -51,7 +65,13 @@
       "producer": "kiln.creature_control",
       "class": 4,
       "inputs": {
-        "capabilities": ["creature_control.flight", "queries.voxel_ray", "kiln.queries"]
+        "capabilities": [
+          "creature_control.flight",
+          "queries.voxel_ray",
+          "kiln.queries",
+          "world.entity_incarnation",
+          "queries.placement_exclusions"
+        ]
       },
       "writes": [
         {
@@ -67,7 +87,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Requires complete voxel and collider volume coverage for every accepted landing site."
+      "note": "Requires complete voxel and collider volume coverage for every accepted landing site. Landing passes the leased body as a placement exclusion (queries.placement_volume_by), so it also needs queries.placement_exclusions. dev.33: held with EntityLifetimeUnverified until flight is requalified under kiln.world's entity lifetime ledger (native/services/creature_control/control.cpp:478)."
     },
     "creature_control.flight.profiles": {
       "kind": "service-row",
@@ -75,7 +95,7 @@
       "producer": "kiln.creature_control",
       "class": 4,
       "inputs": {
-        "capabilities": ["creature_control.flight", "kiln.registry.declared"]
+        "capabilities": ["creature_control.flight", "kiln.registry.declared", "world.entity_incarnation"]
       },
       "writes": [
         {
@@ -91,7 +111,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Default scripted hover samples the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition."
+      "note": "Default scripted hover samples the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition. dev.33: held with EntityLifetimeUnverified until flight is requalified under kiln.world's entity lifetime ledger (native/services/creature_control/control.cpp:478)."
     }
   }
 }
