@@ -29,4 +29,6 @@ struct RiderRecoveryDrillApi {
     // One native verification where the rider stands (mode 0), or a raw self check (landing::lab_self modes 1-3).
     // Returns the landing::Verdict; why is a static string.
     uint32_t(KILN_CALL* probe)(const KilnAttachmentKey* rider, uint32_t mode, kw::landing::Probe* out, const char** why);
+    // The next `count` final revalidations refuse as if the origin scan had no budget (a transient refusal).
+    void(KILN_CALL* starve)(uint32_t count);
 };

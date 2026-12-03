@@ -43,7 +43,9 @@ struct Agent {
     uint32_t count = 0, index = 0;
     bool slab = false;  // the current escape candidate still needs its support contact
     std::array<Candidate, 19> list{};  // the larger of the nearby offsets and the escape heights
-    enum class Move { Idle, Moving, Settling, Done, Failed } move = Move::Idle;
+    enum class Move { Idle, Moving, Retry, Settling, Done, Failed } move = Move::Idle;
+    uint32_t retries = 0;      // same-destination resubmissions after a transient final-revalidation refusal
+    uint64_t protection = 0;   // the rider's fall protection, for a resubmission
     Candidate target{};
     uint64_t ticket = 0, moved_step = 0, verified_step = 0, here_step = 0;
     uint32_t clears = 0, here_clears = 0;
@@ -142,6 +144,14 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
         log_move("moved", *a, "");
         return;
     }
+    // A refusal for lack of budget did not find the destination blocked: check and submit it again (bounded).
+    if (landing::transient_refusal(landing::last_refusal()) && a->retries < landing::kSameDestinationRetries) {
+        ++a->retries;
+        a->move = Agent::Move::Retry;
+        a->reason = landing::last_refusal();
+        log_move("move retried", *a, a->reason);
+        return;
+    }
     // The final revalidation or the worker proof refused the destination: rise above it next.
     a->move = Agent::Move::Failed;
     a->reason = "StockMoveRefused";
@@ -228,6 +238,8 @@ Place submit(Agent& a, Candidate& c, KilnHandle protection) {
         a.slab = false;
         a.ticket = ticket;
         a.target = c;
+        a.retries = 0;
+        a.protection = protection;
         a.move = Agent::Move::Moving;
         log_move("move submitted", a, "");
         return Place::Accepted;
@@ -243,7 +255,8 @@ Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, K
     if (!r || !phase_ok()) return Place::Pending;
     auto* a = agent_for(*r, true);
     if (!a) return Place::Pending;
-    if (a->move == Agent::Move::Moving || a->move == Agent::Move::Settling || landing::moving()) return Place::Pending;
+    if (a->move == Agent::Move::Moving || a->move == Agent::Move::Retry || a->move == Agent::Move::Settling ||
+        landing::moving()) return Place::Pending;
     a->move = Agent::Move::Idle;
     if (!a->searching || a->route != route) {
         const auto started = start(*a, route);
@@ -260,7 +273,7 @@ Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, K
         const auto v = landing::check(c, &why);
         if (v == Verdict::Pending) return a->reason = why, Place::Pending;
         if (v == Verdict::Clear) {
-            if (c.route == Destination::Escape && !c.voxel_support) {
+            if ((c.route == Destination::Escape || c.route == Destination::EngineDestination) && !c.voxel_support) {
                 a->slab = true;
                 return Place::Pending;
             }
@@ -280,10 +293,39 @@ Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, K
     return Place::Refused;
 }
 
+// A transient refusal: the same destination, checked in full again and resubmitted (one check per step).
+void retry(Agent& a) {
+    if (landing::moving() || !phase_ok()) return;
+    const char* why = "";
+    const auto v = landing::check(a.target, &why);
+    if (v == Verdict::Pending) return;
+    if (v == Verdict::Clear) {
+        uint64_t ticket = 0;
+        const auto rc = landing::move(a.target, a.protection, &moved, &a, &ticket);
+        if (rc == KILN_ERR_UNAVAILABLE) return;
+        if (rc == KILN_OK) {
+            a.ticket = ticket;
+            a.move = Agent::Move::Moving;
+            log_move("move resubmitted", a, "");
+            return;
+        }
+        why = "MoveRefused";
+    }
+    a.move = Agent::Move::Failed;
+    a.reason = why;
+    a.have_blocker = true;
+    std::copy(std::begin(a.target.feet), std::end(a.target.feet), a.blocker);
+    log_move("retry refused", a, why);
+}
+
 bool KILN_CALL settled(const KilnAttachmentKey* r) {
     auto* a = r ? agent_for(*r, false) : nullptr;
     if (!a) return false;
     if (a->move == Agent::Move::Done) return true;
+    if (a->move == Agent::Move::Retry) {
+        retry(*a);
+        return false;
+    }
     if (a->move != Agent::Move::Settling || !phase_ok()) return false;
     const auto now = step_now();
     if (!now || a->verified_step == now) return false;
@@ -330,7 +372,7 @@ bool KILN_CALL placement_refused(const KilnAttachmentKey* r) {
 
 bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     auto* a = r ? agent_for(*r, true) : nullptr;
-    if (!a || !phase_ok() || a->move == Agent::Move::Moving) return false;
+    if (!a || !phase_ok() || a->move == Agent::Move::Moving || a->move == Agent::Move::Retry) return false;
     const auto now = step_now();
     if (!now || a->here_step == now) return false;
     a->here_step = now;

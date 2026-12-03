@@ -107,6 +107,21 @@ int main() {
         }
         assert(found);
     }
+    // A candidate standing on a prop (an escape onto a table, a stock pad on its platform): the collider check starts
+    // just above the feet, so the supporting top itself is not a contact; the slab under the feet proves support and
+    // the native verification (ground above the feet) covers the gap.
+    RiderLandingProofRequest prop{};
+    assert(prop_floor_box(proof, &prop));
+    assert(near(prop.center.y - prop.half_extents.y, feet.y + kPropFloorGap));
+    assert(near(prop.center.y + prop.half_extents.y, proof.center.y + proof.half_extents.y));
+    assert(kPropFloorGap < kGroundGap && kPropFloorGap > kSlabTop);
+    // A final revalidation refused for lack of budget (a per-step query quota or the scan's time budget) did not find
+    // the destination blocked: the same destination may be retried, a bounded number of times.
+    for (const char* why : {"OriginBudget", "VolumeBudget", "RayBudget"}) assert(transient_refusal(why));
+    for (const char* why : {"EntityOriginInBody", "ColliderInBody", "VoxelInBody", "SelfOverlap", "RealmUnavailable",
+                            "RouteChanged", "NoSupport", "", static_cast<const char*>(nullptr)})
+        assert(!transient_refusal(why));
+    assert(kSameDestinationRetries == 3);
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
     std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }

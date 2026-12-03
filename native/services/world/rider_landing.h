@@ -27,6 +27,8 @@ struct Candidate {
 enum class Seam : uint32_t { Submitted = 1, Revalidated = 2, Moved = 3 };
 using SeamFn = void (*)(Seam event, const Candidate& candidate, void* user);
 void set_lab_seam(SeamFn fn, void* user);
+// Lab drill only: the next `count` final revalidations refuse with OriginBudget, as a starved origin scan would.
+void set_lab_starve(uint32_t count);
 
 // The rider's live feet position. Server tick thread.
 bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at);
@@ -48,6 +50,8 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why);
 // The callback reports the stock displacement only. One move at a time across all riders.
 KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket);
 bool moving();
+// Why the last final revalidation refused its destination ("" if it did not); a static string.
+const char* last_refusal();
 // What one verification read, for the provider's stability rule and the lab drill's evidence.
 struct Probe {
     KilnVec3 here{};

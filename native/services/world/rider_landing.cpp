@@ -61,12 +61,14 @@ struct Flight {
     uint64_t protection = 0;
     uint64_t ticket = 0;
     std::atomic<uint64_t> proof_step{0};  // the Pre that revalidated the move; the worker compares it lock-free
+    const char* refusal = "";             // why the last final revalidation refused (a static string)
 };
 
 // The stock permit publishes the copy from Pre. The world drains jobs before the next Pre or STOPPING.
 Flight flight;
 SeamFn lab_seam = nullptr;
 void* lab_seam_user = nullptr;
+uint32_t lab_starve = 0;
 
 void seam(Seam event, const Candidate& c) {
     if (lab_seam) lab_seam(event, c, lab_seam_user);
@@ -295,13 +297,16 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     c.voxel_support = supported;
     if (!supported) {
         surface = feet.y - 1000.0;
-        // A prop-supported escape keeps its contact proof; its native grounding is verified after the move.
-        const bool prop = c.route == recover::Destination::Escape && (c.prop_support || !final_check);
+        // A prop-supported escape or pad (the stock pad stands on a platform) keeps its contact proof; its native
+        // grounding is verified after the move.
+        const bool prop = (c.route == recover::Destination::Escape || c.route == recover::Destination::EngineDestination) &&
+                          (c.prop_support || !final_check);
         if (!prop) return *why = "NoSupport", Verdict::Blocked;
     }
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
-    if (!voxel_box(body, surface, &volume_box)) return *why = "BodyEnvelope", Verdict::Unresolved;
+    if (!(supported ? voxel_box(body, surface, &volume_box) : prop_floor_box(body, &volume_box)))
+        return *why = "BodyEnvelope", Verdict::Unresolved;
     bool contact = false;
     if (const auto v = volume(frame, realm, volume_box.center, volume_box.half_extents, kVoxels | kColliders, &contact, why);
         v != Verdict::Clear) return v;
@@ -325,7 +330,14 @@ bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t 
         !flight.fall->valid(flight.protection)) return false;
     const char* why = nullptr;
     auto checked = flight.candidate;
+    if (lab_starve) {
+        --lab_starve;
+        flight.refusal = "OriginBudget";
+        KW_I("rider landing: final revalidation refused the destination (OriginBudget, lab starve)");
+        return false;
+    }
     if (full_check(frame, checked, step, true, &why) != Verdict::Clear || checked.realm != flight.candidate.realm) {
+        flight.refusal = why ? why : "";
         KW_I("rider landing: final revalidation refused the destination (%s)", why ? why : "?");
         return false;
     }
@@ -360,6 +372,8 @@ void set_lab_seam(SeamFn fn, void* user) {
     lab_seam = fn;
     lab_seam_user = user;
 }
+
+void set_lab_starve(uint32_t count) { lab_starve = count; }
 
 bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at) {
     KilnObjectRef ref{};
@@ -433,6 +447,8 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
 
 bool moving() { return flight.ticket != 0; }
 
+const char* last_refusal() { return flight.refusal; }
+
 KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket) {
     if (ticket) *ticket = 0;
     if (!ticket || !protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
@@ -445,6 +461,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     if (!frame.ready() || !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c.rider, &realm) ||
         realm != c.realm || realm != 0 || !frame.stock->ready() || !route_matches(frame, c)) return KILN_ERR_UNAVAILABLE;
     flight.candidate = c;
+    flight.refusal = "";
     flight.realm = frame.realm;
     flight.fall = fall;
     flight.result = callback;
@@ -566,6 +583,7 @@ void stop() {
     flight.result = nullptr;
     flight.user = nullptr;
     flight.proof_step.store(0, std::memory_order_release);
+    lab_starve = 0;
 }
 
 }  // namespace kw::landing

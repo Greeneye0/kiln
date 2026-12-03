@@ -3,6 +3,7 @@
 // with the data switch file) from request lines a lab script writes to <kiln data>/rider-recovery-lab.request.
 // Never built by default, never staged by a release.
 #include <array>
+#include <cstddef>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -87,7 +88,7 @@ bool bot_named(const std::string& name, Bot* out) {
 }
 
 // ---- seam rules: what the fixture does to the world at an exact point of a guarded move ----
-enum class Act { Spawn, Destroy, Drop, Kill };
+enum class Act { Spawn, Destroy, Drop, Kill, Starve };
 struct Rule {
     Seam event{};
     uint32_t nth = 0;  // 0: every time
@@ -129,6 +130,14 @@ void apply(Rule& r, const Candidate& c) {
         Bot b{};
         const auto rc = bot_named(r.text, &b) ? bots->leave(b.id, KILN_LABBOT_LEAVE_DROP) : KILN_ERR_NOT_FOUND;
         say("seam action drop bot=%s rc=%d step=%llu", r.text.c_str(), rc, static_cast<unsigned long long>(step_now()));
+        break;
+    }
+    case Act::Starve: {
+        // The next r.target final revalidations refuse with OriginBudget (a transient refusal).
+        const bool ok = drill->header.size >= offsetof(RiderRecoveryDrillApi, starve) + sizeof(drill->starve) && drill->starve;
+        if (ok) drill->starve(static_cast<uint32_t>(r.target));
+        say("seam action starve count=%u ok=%d step=%llu", static_cast<uint32_t>(r.target), ok ? 1 : 0,
+            static_cast<unsigned long long>(step_now()));
         break;
     }
     case Act::Kill: {
@@ -304,6 +313,7 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
         else if (act == "destroy") r.act = Act::Destroy, in >> r.target;
         else if (act == "drop") r.act = Act::Drop, in >> r.text;
         else if (act == "kill") r.act = Act::Kill, in >> r.text;
+        else if (act == "starve") r.act = Act::Starve, in >> r.target;
         else return say("%u error rule action %s", request, act.c_str());
         if (rule_count == rules.size()) return say("%u error too many rules", request);
         rules[rule_count++] = r;

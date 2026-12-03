@@ -297,9 +297,14 @@ uint32_t KILN_CALL drill_probe(const KilnAttachmentKey* rider, uint32_t mode, la
     return static_cast<uint32_t>(v);
 }
 
+void KILN_CALL drill_starve(uint32_t count) {
+    if (edge() && lab_available()) landing::set_lab_starve(count);
+}
+
 constexpr RiderRecoveryDrillApi drill{
     {sizeof(RiderRecoveryDrillApi), kRiderRecoveryDrillVersion},
     &drill_start, &drill_exit, &drill_detached, &drill_outcome, &drill_faulted, &drill_reset, &drill_seam, &drill_probe,
+    &drill_starve,
 };
 
 } // namespace

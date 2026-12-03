@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <string_view>
 #include <cmath>
 
 // The upright body box a rider occupies when standing with its feet at a point.
@@ -86,6 +88,23 @@ inline std::array<double, 19> escape_heights() {
 inline void support_slab(const KilnVec3& feet, double half, RiderLandingProofRequest* out) {
     out->center = {feet.x, feet.y - (kSlabTop + kSlabDepth) * 0.5, feet.z};
     out->half_extents = {half, (kSlabDepth - kSlabTop) * 0.5, half};
+}
+
+// A candidate standing on a prop (an escape onto a table, a stock pad on its platform): the collider check starts
+// kPropFloorGap above the feet, so the supporting top is not a contact. The support slab proves the contact below and
+// the native verification after the move reports any ground more than 0.05 m above the feet.
+inline constexpr double kPropFloorGap = 0.05;
+inline bool prop_floor_box(const RiderLandingProofRequest& body, RiderLandingProofRequest* out) {
+    return upper_box(body, kPropFloorGap, out);
+}
+
+// A final revalidation refused for lack of budget (a per-step query quota or the origin scan's time budget) did not
+// find the destination blocked: the same destination may be checked and submitted again, a bounded number of times.
+inline constexpr uint32_t kSameDestinationRetries = 3;
+inline bool transient_refusal(const char* why) {
+    if (!why) return false;
+    const std::string_view w(why);
+    return w == "OriginBudget" || w == "VolumeBudget" || w == "RayBudget";
 }
 
 // Before a move: the body box reaching `depth` below the feet, so a prop standing on the same ground (its origin at
