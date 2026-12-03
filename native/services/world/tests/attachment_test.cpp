@@ -460,12 +460,16 @@ void root_relation_replication_state() {
     f.game.entities[f.b.entity].first.generation = 2;
     check(!f.service.can_execute(old_generation.front()), "a write for an old child generation cannot run");
     const Key reborn{f.b.entity, 2, f.game.session, 0};
-    f.game.entities[f.b.entity].second.root = Component::Absent;
-    f.apply(f.step());
+    // The reborn body still holds byte-identical root bytes: only the generation tells the two bodies apart.
+    const Root reborn_bytes = f.game.entities[f.b.entity].second.bytes;
+    check(f.game.entities[f.b.entity].second.root == Component::Present, "the reborn body starts with matching bytes");
+    check(f.step().empty(), "the old incarnation plans no write or removal on the reborn body");
     f.step();
     check(f.service.query(12, next).state == KILN_ATTACH_ENDED && f.service.query(12, next).reason == KILN_ATTACH_CHILD_GONE,
           "the old incarnation's relation ends without touching the new body");
-    check(f.game.entities[f.b.entity].second.root == Component::Absent, "the reborn body never received the old relation");
+    check(f.game.entities[f.b.entity].second.root == Component::Present &&
+          f.game.entities[f.b.entity].second.bytes == reborn_bytes, "the reborn body's component is left as it was");
+    f.game.entities[f.b.entity].second.root = Component::Absent;
     const auto fresh = f.attach(f.a, reborn);
     check(f.service.query(12, fresh).state == KILN_ATTACH_ACTIVE && f.service.query(12, next).state == KILN_ATTACH_ENDED,
           "a fresh relation for the new incarnation is independent of the old receipt");
