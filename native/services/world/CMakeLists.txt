@@ -42,3 +42,11 @@ add_library(kiln-lifetime-lab SHARED EXCLUDE_FROM_ALL tests/lifetime_lab.cpp "${
 target_include_directories(kiln-lifetime-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
 set_target_properties(kiln-lifetime-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(kiln-lifetime-lab kiln-build-stamp)
+
+# Lab fixture for the rider recovery drill (tests/rider_recovery_lab.cpp): disposable lab servers only. Never built by
+# default, never deployed or staged; its output stays out of bin/services.
+add_library(kiln-rider-recovery-lab SHARED EXCLUDE_FROM_ALL tests/rider_recovery_lab.cpp "${CMAKE_SOURCE_DIR}/cmake/kiln_build_stamp.cpp")
+target_include_directories(kiln-rider-recovery-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party"
+                                                           "${KILN_GENERATED_DIR}")
+set_target_properties(kiln-rider-recovery-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+add_dependencies(kiln-rider-recovery-lab kiln-build-stamp)

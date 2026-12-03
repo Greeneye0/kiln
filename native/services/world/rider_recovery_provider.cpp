@@ -52,6 +52,7 @@ struct Agent {
     bool have_blocker = false;
     int64_t blocker[3]{};
     const char* reason = "";
+    const char* waiting = "";  // the last Pending reason logged while settling
 };
 
 std::array<Agent, 16> agents;
@@ -138,6 +139,7 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
         a->move = Agent::Move::Settling;
         a->moved_step = step_now();
         a->clears = 0;
+        a->waiting = "";
         log_move("moved", *a, "");
         return;
     }
@@ -301,6 +303,10 @@ bool KILN_CALL settled(const KilnAttachmentKey* r) {
         return false;
     }
     if (!budget_wait(why)) a->clears = 0;
+    if (why && std::strcmp(why, a->waiting) != 0) {
+        a->waiting = why;
+        log_move("settling", *a, why);
+    }
     if (now - a->moved_step > kSettleSteps) {
         a->move = Agent::Move::Failed;
         a->reason = "NotSettled";

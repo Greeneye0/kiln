@@ -163,6 +163,15 @@ bool body_for(const KilnAttachmentKey& key, double* width, double* height) {
     return core_entity_live(ref);
 }
 
+// A dead or unreadable actor is never moved.
+bool dead(KilnEntity entity) {
+    uint32_t size = 0;
+    uint64_t state = 0;
+    const auto* actor = static_cast<const uint8_t*>(component(entity, kActor, &size));
+    return !F.dead || L.actor_state < 0 || !actor || static_cast<uint32_t>(L.actor_state) + 8 > size ||
+           !seh_copy(&state, actor + L.actor_state, sizeof state) || (state & movement_layout().dead);
+}
+
 Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bottom, double* hit, const char** why) {
     KilnQueryRayRequest request{sizeof request, realm, from, {from.x, bottom, from.z}};
     KilnQueryRayResult result{};
@@ -259,6 +268,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     if (!frame.realm->resolve(&c.rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
     if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
         return *why = "BodyUnavailable", Verdict::Unresolved;
+    if (dead(c.rider.entity)) return *why = "Dead", Verdict::Unresolved;
     if (!route_matches(frame, c)) return *why = "RouteChanged", Verdict::Blocked;
     const auto feet = position_of(c.feet);
     RiderLandingProofRequest body{}, self{};
