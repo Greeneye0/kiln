@@ -9,7 +9,7 @@ A forced exit invalidates carry authority immediately and keeps fall protection 
 3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km, with the same checks. A pad stands on a platform, so like an escape it may rest on prop support. On the lab world the pad resolves but its stock target has no support within 0.18 m under it (the stock respawn drops the player onto the platform), so this rung refuses there.
 4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).
 
-The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the first exit request; a repeated exit cannot extend it. A move accepted before the deadline may still settle or fail within a 60-clock grace. A voluntary exit is not offered: no rider is admitted.
+The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the first exit request; a repeated exit cannot extend it. A move accepted before the deadline may still settle or fail within a 60-clock grace. A voluntary exit is not offered: no rider is admitted. The recovery's move count is the number of accepted rungs, at most four: each submitted one guarded move, and a move refused at its final revalidation still counts but displaced nothing, so displacements never exceed it. Same-destination resubmissions after a budget refusal stay inside their rung (at most three each).
 
 ## Checks, the move and verification
 
@@ -27,7 +27,7 @@ Lab facts on 27054986 (`out/recovery-terminal/run*-probe.jsonl`): a table spawne
 
 A candidate resting on a prop (an escape onto a table, a pad) checks colliders from 0.05 m above its feet, so the supporting top itself is not a contact; the support slab proves the contact below and the native verification reports any ground more than 0.05 m above the feet.
 
-A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A move refused because a query had no budget in that step (the origin scan's time budget or entity limit, a per-step quota) did not find the destination blocked: the same destination is checked and resubmitted, up to three times, without spending a rung. Any other refusal takes the next rung.
+A passing candidate is submitted to the guarded stock teleport (`kiln.internal.rider_recovery.teleport`). In the Pre of the step that consumes it, the same complete check runs again against the exact body, realm, protection and destination; the worker then accepts only that step's proof immediately before the stock write. A move refused because a query had no budget in that step (the origin scan's time budget or entity limit, a per-step quota) did not find the destination blocked: the same destination is checked and resubmitted, up to three times, without spending a rung. Any other refusal takes the next rung. A move is submitted only with a complete check of that step or the step before; a candidate whose prop-support slab answer came later (the placement volume is one call per step for the whole process) is checked again in full instead of being resubmitted with the stale check.
 
 ### Same-phase evaluation
 
@@ -47,13 +47,13 @@ A positive overlap, displacement or a lift fails the move and takes the next run
 ## Terminal outcomes
 
 - **Standing**: native verified standing at a Kiln-checked destination. Protection released.
-- **Ended**: the exact player died, left, was replaced, or the world stopped. Protection released; the next life or session never inherits anything.
+- **Ended**: the exact player died, left, was replaced, or the world stopped. Protection released; the next life or session never inherits anything. A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity, generation and session, so a recovery kept open would carry its protection and moves into the next life.
 - **LateStanding**: placement was exhausted (or the deadline passed) but the rider later verified standing where it was, without a move. Protection released; reported as a recovery failure.
-- **Stranded**: placement exhausted or the deadline passed while the exact rider lives and is not standing. Kiln never moves it again, keeps only fall protection (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions for the rest of the server session.
+- **Stranded**: placement exhausted or the deadline passed while the exact rider lives and is not standing. The provider is told at once: it drops its search and any same-destination resubmission, and a move still in flight is refused at its final revalidation (or, in that step, by the worker). Kiln never moves it again, keeps only fall protection (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions for the rest of the server session.
 
 ## Order of the step
 
-kiln.world's server Pre opens the rider realm proofs for the step before the teleport guard runs, so the final revalidation in the consuming step can use them (the dedicated fixture found the opposite order refusing every guarded move with `RealmUnavailable`). The stock teleport guard installs its program wrap on first use and is ready one step later; the first admission after a server start would therefore be refused once (safe). When mortal admission opens, install the guard at server start.
+kiln.world's server Pre opens the rider realm proofs for the step before the teleport guard runs, so the final revalidation in the consuming step can use them (the dedicated fixture found the opposite order refusing every guarded move with `RealmUnavailable`). The stock teleport guard installs its program wrap on first use and is ready one step later; the first admission after a server start would therefore be refused once (safe). It is not installed when the service starts: the wrap needs the stock program's index in the world's program directory, which exists only once a server world runs, and it activates at the next Pre. Installing it at world start today would take the one REPLACE slot of the stock teleport program on every server and route every stock teleport through the guard while no rider can be admitted. When mortal admission opens, install it in the first server Pre.
 
 ## Identity on this build
 

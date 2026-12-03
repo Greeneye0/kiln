@@ -98,6 +98,9 @@ inline bool prop_floor_box(const RiderLandingProofRequest& body, RiderLandingPro
     return upper_box(body, kPropFloorGap, out);
 }
 
+// A guarded move is submitted only with the proof of a complete check made on that step or the step before it.
+inline bool check_fresh(uint64_t now, uint64_t checked) { return checked && now >= checked && now - checked <= 1; }
+
 // A final revalidation refused for lack of budget (a per-step query quota or the origin scan's time budget) did not
 // find the destination blocked: the same destination may be checked and submitted again, a bounded number of times.
 inline constexpr uint32_t kSameDestinationRetries = 3;

@@ -96,6 +96,12 @@ struct Frame {
         destinations->forget(&rider);
         KW_I("rider recovery: rider %u recovery finished", key.child);
     }
+    // Stranded: the provider drops the rider's placement state and refuses any move still in flight.
+    void abandon(const Key& key) const {
+        const auto rider = of(key);
+        destinations->forget(&rider);
+        KW_I("rider recovery: rider %u placement stopped; no further move", key.child);
+    }
 };
 
 Frame frame() {

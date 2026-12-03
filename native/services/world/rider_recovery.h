@@ -99,9 +99,13 @@ class Recovery {
         slot.since = clock;
     }
 
-    void strand(Slot& slot) {
+    // Placement is over for good: the provider drops its search and any same-destination resubmission and refuses a
+    // move still in flight, so nothing displaces the rider after this and standing_here() judges it where it is.
+    template <typename Game>
+    void strand(Slot& slot, Game& game) {
         slot.phase = Phase::Stranded;
         faulted_ = true;  // a forced exit could not be placed safely: hold new mortal carry
+        game.abandon(slot.rider);
     }
 
     template <typename Game>
@@ -229,8 +233,9 @@ public:
         for (auto& slot : slots_) {
             if (!slot.token) continue;
             const auto live = game.live(slot.rider);
-            if (live == Live::Replaced || live == Live::WorldEnded ||
-                (live == Live::Dead && slot.phase != Phase::Riding && slot.phase != Phase::Detaching)) {
+            // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
+            // generation and session, so a slot kept open would hand the next life its protection and its moves.
+            if (live == Live::Replaced || live == Live::WorldEnded || (live == Live::Dead && slot.phase != Phase::Riding)) {
                 finish(slot, game, Outcome::Ended);
                 continue;
             }
@@ -241,12 +246,12 @@ public:
             const uint32_t elapsed = clock - slot.since;
             if (live != Live::Same) {
                 // An unknown identity is never displaced. Its deadline seals admissions; protection stays.
-                if (elapsed >= DeadlineClocks && slot.phase != Phase::Stranded) strand(slot);
+                if (elapsed >= DeadlineClocks && slot.phase != Phase::Stranded) strand(slot, game);
                 continue;
             }
             if (!game.protected_now(slot.protection)) {
                 // Nothing can be moved safely without the rider's fall protection.
-                if (slot.phase != Phase::Stranded) strand(slot);
+                if (slot.phase != Phase::Stranded) strand(slot, game);
                 if (slot.detached && game.standing_here(slot.rider)) finish(slot, game, Outcome::LateStanding);
                 continue;
             }
@@ -260,11 +265,11 @@ public:
                     continue;
                 }
                 if (game.placement_refused(slot.rider)) slot.phase = Phase::Seeking;
-                else if (elapsed >= DeadlineClocks + SettleGraceClocks) strand(slot);
+                else if (elapsed >= DeadlineClocks + SettleGraceClocks) strand(slot, game);
                 if (slot.phase != Phase::Seeking) continue;
             }
             if (slot.phase == Phase::Detaching || elapsed >= DeadlineClocks) {
-                if (elapsed >= DeadlineClocks) strand(slot);
+                if (elapsed >= DeadlineClocks) strand(slot, game);
                 continue;
             }
             while (slot.rung < MaxMoves) {
@@ -277,7 +282,7 @@ public:
                     break;
                 }
             }
-            if (slot.phase == Phase::Seeking && slot.rung >= MaxMoves) strand(slot);
+            if (slot.phase == Phase::Seeking && slot.rung >= MaxMoves) strand(slot, game);
         }
     }
 };

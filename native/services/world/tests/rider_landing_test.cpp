@@ -140,6 +140,9 @@ int main() {
                             "RouteChanged", "NoSupport", "", static_cast<const char*>(nullptr)})
         assert(!transient_refusal(why));
     assert(kSameDestinationRetries == 3);
+    // A guarded move carries a complete check of its own step or the step before; never an older one or none.
+    assert(check_fresh(10, 10) && check_fresh(11, 10));
+    assert(!check_fresh(12, 10) && !check_fresh(9, 10) && !check_fresh(10, 0));
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
     std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }

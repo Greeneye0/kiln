@@ -18,7 +18,10 @@ struct Game {
     bool landed = false;   // settled(): verified standing at the last accepted destination
     bool refused = false;  // placement_refused(): the last accepted move failed its native verification
     bool here = false;     // standing_here(): verified standing where the rider is now
-    int releases = 0, here_calls = 0;
+    // The provider holds a same-destination resubmission (a transient final-revalidation refusal) or a move still in
+    // flight: its standing_here() answers false until it drops them, and a move in flight could still land.
+    bool placing = false;
+    int releases = 0, here_calls = 0, abandoned = 0;
     std::vector<Destination> moves;
 
     bool qualified(const Key&) const { return qualification && qualified_alternate; }
@@ -40,7 +43,10 @@ struct Game {
     }
     bool settled(const Key&) const { return landed; }
     bool placement_refused(const Key&) const { return refused; }
-    bool standing_here(const Key&) { ++here_calls; return here; }
+    bool standing_here(const Key&) { ++here_calls; return here && !placing; }
+    // The core stopped placing this rider (Stranded): the provider drops its search and resubmission and refuses any
+    // move still in flight.
+    void abandon(const Key& key) { assert(key == rider_key); ++abandoned; placing = false; }
     // Every finish drops the provider's per-rider state before the protection goes.
     void release(KilnHandle token) { assert(token == 9); ++releases; assert(forgotten == releases); }
     void forget(const Key& key) { assert(key == rider_key); ++forgotten; }
@@ -283,6 +289,57 @@ int main() {
         assert(newer && newer != token && service.worker_valid(newer));
         service.detached(token);
         assert(service.worker_valid(newer));
+    }
+    // Stranded ends placement for good: the provider is told at once, so a resubmission it still holds (a transient
+    // refusal that kept waiting on budget past the grace) or a move in flight can neither land after the deadline nor
+    // keep standing_here() false forever. The rider then reaches LateStanding.
+    {
+        Recovery service;
+        Game game;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        assert(game.moves.size() == 1);
+        game.placing = true;
+        for (uint32_t clock = 102; clock < 100 + DeadlineClocks + SettleGraceClocks; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 0);
+        service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
+        assert(service.outcome(token) == Outcome::Stranded && game.abandoned == 1 && !game.placing);
+        game.here = true;
+        service.tick(100 + DeadlineClocks + SettleGraceClocks + 1, game);
+        assert(service.outcome(token) == Outcome::LateStanding && game.releases == 1 && game.moves.size() == 1);
+    }
+    // Every way into Stranded tells the provider: an exhausted ladder, a deadline, lost protection.
+    {
+        Recovery service;
+        Game game;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        forced(service, game, 100);
+        service.tick(101, game);
+        assert(service.faulted() && game.abandoned == 1);
+    }
+    {
+        Recovery service;
+        Game game;
+        game.nearby = Place::Pending;
+        forced(service, game, 100);
+        game.protection_ok = false;
+        service.tick(101, game);
+        assert(service.faulted() && game.abandoned == 1);
+    }
+    // A rider that dies while its removal is still unconfirmed ends there: the next life (the same entity, generation
+    // and session after a respawn) inherits no protection, no seal and no move.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, true, 100, game));
+        game.state = Live::Dead;
+        service.tick(101, game);
+        assert(service.outcome(token) == Outcome::Ended && game.releases == 1 && !service.faulted());
+        game.state = Live::Same;
+        service.detached(token);
+        for (uint32_t clock = 102; clock <= 100 + DeadlineClocks + SettleGraceClocks + 10; ++clock) service.tick(clock, game);
+        assert(game.moves.empty() && game.releases == 1 && !service.faulted() && service.empty());
     }
     std::cout << "rider recovery: PASS\n";
 }

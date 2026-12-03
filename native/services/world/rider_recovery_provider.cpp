@@ -245,7 +245,13 @@ Place submit(Agent& a, Candidate& c, KilnHandle protection) {
         log_move("move submitted", a, "");
         return Place::Accepted;
     }
-    if (rc == KILN_ERR_UNAVAILABLE) return a.reason = "MoveUnavailable", Place::Pending;
+    if (rc == KILN_ERR_UNAVAILABLE) {
+        // Not now (a stale check, another move in flight, protection or realm not current): the next step checks the
+        // candidate in full again. A slab answer that came more than a step after its check would otherwise resubmit
+        // the same stale proof until the deadline.
+        a.slab = false;
+        return a.reason = "MoveUnavailable", Place::Pending;
+    }
     a.reason = "MoveRefused";
     a.slab = false;
     ++a.index;
@@ -385,8 +391,13 @@ bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     return false;
 }
 
+// The core finished the recovery or stranded the rider: drop the search and any same-destination resubmission, and
+// abandon a move still in flight so its final revalidation refuses it.
 void KILN_CALL forget(const KilnAttachmentKey* r) {
-    if (auto* a = r ? agent_for(*r, false) : nullptr) *a = {};
+    auto* a = r ? agent_for(*r, false) : nullptr;
+    if (!a) return;
+    if (a->move == Agent::Move::Moving) landing::abandon(a->ticket);
+    *a = {};
 }
 
 constexpr RiderRecoveryDestinationsApi api{

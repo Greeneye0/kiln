@@ -62,6 +62,7 @@ struct Flight {
     uint64_t ticket = 0;
     std::atomic<uint64_t> proof_step{0};  // the Pre that revalidated the move; the worker compares it lock-free
     const char* refusal = "";             // why the last final revalidation refused (a static string)
+    bool abandoned = false;               // the recovery ended or stranded: never move this flight
 };
 
 // The stock permit publishes the copy from Pre. The world drains jobs before the next Pre or STOPPING.
@@ -327,6 +328,11 @@ bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t 
     flight.proof_step.store(0, std::memory_order_release);
     if (!flight.ticket || !exact_request(*request, flight.candidate) || frame.realm != flight.realm ||
         !flight.fall->valid(flight.protection)) return false;
+    if (flight.abandoned) {
+        flight.refusal = "Abandoned";
+        KW_I("rider landing: final revalidation refused the destination (the recovery stopped placing this rider)");
+        return false;
+    }
     const char* why = nullptr;
     auto checked = flight.candidate;
     if (lab_starve) {
@@ -361,6 +367,7 @@ void KILN_CALL receipt(const KilnTeleportResult* result, void*) {
     flight.ticket = 0;
     flight.result = nullptr;
     flight.user = nullptr;
+    flight.abandoned = false;
     flight.proof_step.store(0, std::memory_order_release);
     callback(result, user);
 }
@@ -446,6 +453,12 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
 
 bool moving() { return flight.ticket != 0; }
 
+void abandon(uint64_t ticket) {
+    if (!ticket || flight.ticket != ticket) return;
+    flight.abandoned = true;
+    flight.proof_step.store(0, std::memory_order_release);
+}
+
 const char* last_refusal() { return flight.refusal; }
 
 KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket) {
@@ -453,7 +466,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     if (!ticket || !protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
     KilnTickInfo tick{};
     if (!now(&tick)) return KILN_ERR_WRONG_THREAD;
-    if (flight.ticket || !c.step || tick.step < c.step || tick.step - c.step > 1) return KILN_ERR_UNAVAILABLE;
+    if (flight.ticket || !check_fresh(tick.step, c.step)) return KILN_ERR_UNAVAILABLE;
     const Frame frame;
     const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
     uint32_t realm = 0;
@@ -461,6 +474,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
         realm != c.realm || realm != 0 || !frame.stock->ready() || !route_matches(frame, c)) return KILN_ERR_UNAVAILABLE;
     flight.candidate = c;
     flight.refusal = "";
+    flight.abandoned = false;
     flight.realm = frame.realm;
     flight.fall = fall;
     flight.result = callback;
@@ -581,6 +595,7 @@ void stop() {
     flight.ticket = 0;
     flight.result = nullptr;
     flight.user = nullptr;
+    flight.abandoned = false;
     flight.proof_step.store(0, std::memory_order_release);
     lab_starve = 0;
 }
