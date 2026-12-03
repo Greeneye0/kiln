@@ -6,7 +6,7 @@
 //   3. destroy A; force the engine's next entity ID back to A's ID (the lab-only write of the counter this fixture
 //      exists for) and spawn B: B gets A's ID; the counter is put back at once;
 //   4. the ledger names a new incarnation; A's ref and incarnation refuse (validate STALE, same() 0, the task's write
-//      STALE with nothing written); B's ref writes;
+//      STALE with nothing written); B's ref writes (a changed byte, then restored);
 //   5. destroy B. Every line starts with "lifetime-lab "; the last is DONE or FAIL.
 #include "../kiln_world_lifetime_internal.h"
 #include "services/kiln_labbot.h"
@@ -166,10 +166,12 @@ void KILN_CALL write_fresh(void*) {
     task_state.store(2, std::memory_order_release);
 }
 
-// task thread: after the reuse, A's ref refuses and B's writes (unchanged bytes)
+// task thread: after the reuse, A's ref refuses; B's writes (flip byte 0, then flip it back)
 void KILN_CALL write_after(void*) {
     task.first = cas(ref_a, b, true, &task.first_status, &task.first_flags, nullptr);
-    task.second = cas(ref_b, b, false, &task.second_status, &task.second_flags, nullptr);
+    task.second = cas(ref_b, b, true, &task.second_status, &task.second_flags, nullptr);
+    uint32_t f = 0;
+    task.third = cas(ref_b, b, true, &task.third_status, &f, nullptr);
     task_state.store(2, std::memory_order_release);
 }
 
@@ -268,11 +270,13 @@ void KILN_CALL tick(const KilnTickInfo*, void*) {
                 if (++waits > 250) check(false, "the write task finished in time"), finish();
                 return;
             }
-            logf("lifetime-lab after reuse: A's ref rc %d status %u flags 0x%x; B's ref rc %d status %u flags 0x%x", task.first,
-                 task.first_status, task.first_flags, task.second, task.second_status, task.second_flags);
+            logf("lifetime-lab after reuse: A's ref rc %d status %u flags 0x%x; B's ref rc %d status %u flags 0x%x; restore rc %d "
+                 "status %u", task.first, task.first_status, task.first_flags, task.second, task.second_status, task.second_flags,
+                 task.third, task.third_status);
             check(task.first_status == KILN_ECS_STALE && !(task.first_flags & KILN_MUTATION_WRITTEN),
                   "the stale handle's write refuses (STALE), nothing written");
-            check(task.second == KILN_OK, "the fresh handle writes");
+            check(task.second == KILN_OK && (task.second_flags & KILN_MUTATION_WRITTEN), "the fresh handle writes");
+            check(task.third == KILN_OK, "and writes the byte back");
             check(life->epoch() == epoch_start, "no invalidation during the fixture");
             return finish();
         default: return;
