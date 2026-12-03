@@ -458,6 +458,9 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     if (!charge(owner, found)) return KQ_REFUSE(out, "FrameBudget");
 
     for (uint32_t i = 0; i < found; ++i) {
+        bool skip = false;
+        for (uint32_t j = 0; j < count; ++j) if (ids[i] == excluded[j]) { skip = true; break; }
+        if (skip) continue;
         KilnVec3 p{};
         if (g_world->position(ids[i], &p) != KILN_OK ||
             !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))

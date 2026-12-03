@@ -803,6 +803,66 @@ static void test_placement_origins() {
     g_world = &service_world;
 }
 
+// dev.33: exclusions under kiln.world's entity lifetime ledger: taken for ids with an incarnation now, refused otherwise
+static void test_placement_exclusions_lifetime() {
+    lifetime_published = lifetime_covering = true;
+    lifetime_enrolled = {{1, 77}};
+    service_start(kRayMinLengthBits);
+    CHECK(placement_exclusions_reported && placement_exclusions_state == KILN_CAP_AVAILABLE);
+    ++service_step;
+    KilnQueryEntityRequest r{};
+    r.size = sizeof r;
+    r.shape = KILN_QUERY_SHAPE_BOX;
+    r.center = {1, 10, 1};
+    r.half_extents = {0.5, 1, 0.5};
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    KilnWorldBoundedFindApi bounded{service_world, [](uint32_t, KilnEntity* ids, uint32_t, uint32_t, uint32_t* count) -> KilnResult {
+        ids[0] = 1;
+        *count = 1;
+        return KILN_OK;
+    }};
+    bounded.base.header.size = sizeof bounded;
+    bounded.base.in_program = [] { return world_in_program; };
+    g_world = &bounded.base;
+    world_in_program = 0;
+    auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
+    const KilnEntity enrolled = 1, unenrolled = 2;
+    // the only origin is the excluded, enrolled entity: nothing blocks. The batch origin scanner (which takes no
+    // exclusions and answers occupied here) is not used for a query with exclusions.
+    static const KilnWorldPlacementOriginApi occupied{{sizeof(KilnWorldPlacementOriginApi), kWorldOriginScanVersion},
+        [](const KilnWorldPlacementOriginRequest*, KilnWorldPlacementOriginResult* result) -> KilnResult {
+            *result = {KILN_WORLD_ORIGIN_OCCUPIED, 1};
+            return KILN_OK;
+        }};
+    static decltype(service_api.service) old_lookup;
+    old_lookup = service_api.service;
+    service_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        if (std::string_view(name.ptr, name.len) == kWorldOriginScan) return &occupied;
+        return old_lookup(name, version);
+    };
+    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && out.ok && out.total == 0);
+    ++service_step;
+    CHECK(t_placement_origins_by(0, &r, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1);  // no exclusions: the scanner
+    service_api.service = old_lookup;
+    ++service_step;
+    CHECK(t_placement_origins_by(0, &r, &unenrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    const KilnEntity both[2] = {1, 2};
+    CHECK(t_placement_origins_by(0, &r, both, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    lifetime_covering = false;  // the ledger stopped (suspended): every exclusion refuses
+    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    lifetime_covering = true;
+    service_world.in_program = [] { return world_in_program; };
+    g_world = &service_world;
+    const KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
+    ++service_step;
+    CHECK(t_placement_volume_by(7, 0, &box, &unenrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    gate_answer = KILN_OK;
+    CHECK(t_placement_volume_by(7, 0, &box, &enrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
+    lifetime_published = lifetime_covering = false;
+    lifetime_enrolled.clear();
+}
+
 static void test_placement_origin_batch() {
     service_start(kRayMinLengthBits);
     service_step += 500;
@@ -853,51 +913,6 @@ static void test_placement_origin_batch() {
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && legacy_called);
     service_api.service = old_lookup;
     g_world = &service_world;
-}
-
-// dev.33: exclusions under kiln.world's entity lifetime ledger: taken for ids with an incarnation now, refused otherwise
-static void test_placement_exclusions_lifetime() {
-    lifetime_published = lifetime_covering = true;
-    lifetime_enrolled = {{1, 77}};
-    service_start(kRayMinLengthBits);
-    CHECK(placement_exclusions_reported && placement_exclusions_state == KILN_CAP_AVAILABLE);
-    ++service_step;
-    KilnQueryEntityRequest r{};
-    r.size = sizeof r;
-    r.shape = KILN_QUERY_SHAPE_BOX;
-    r.center = {1, 10, 1};
-    r.half_extents = {0.5, 1, 0.5};
-    KilnQueryEntityResult out{};
-    out.size = sizeof out;
-    KilnWorldBoundedFindApi bounded{service_world, [](uint32_t, KilnEntity* ids, uint32_t, uint32_t, uint32_t* count) -> KilnResult {
-        ids[0] = 1;
-        *count = 1;
-        return KILN_OK;
-    }};
-    bounded.base.header.size = sizeof bounded;
-    bounded.base.in_program = [] { return world_in_program; };
-    g_world = &bounded.base;
-    world_in_program = 0;
-    auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
-    const KilnEntity enrolled = 1, unenrolled = 2;
-    // the only origin is the excluded, enrolled entity: nothing blocks
-    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && out.ok && out.total == 0);
-    ++service_step;
-    CHECK(t_placement_origins_by(0, &r, &unenrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
-    const KilnEntity both[2] = {1, 2};
-    CHECK(t_placement_origins_by(0, &r, both, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
-    lifetime_covering = false;  // the ledger stopped (suspended): every exclusion refuses
-    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
-    lifetime_covering = true;
-    service_world.in_program = [] { return world_in_program; };
-    g_world = &service_world;
-    const KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
-    ++service_step;
-    CHECK(t_placement_volume_by(7, 0, &box, &unenrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
-    gate_answer = KILN_OK;
-    CHECK(t_placement_volume_by(7, 0, &box, &enrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
-    lifetime_published = lifetime_covering = false;
-    lifetime_enrolled.clear();
 }
 
 static void test_placement_volume_budget() {
