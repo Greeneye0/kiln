@@ -90,6 +90,7 @@ ecs::engine::Source base_source() {
     s.epoch = &epoch_of;
     s.open_epoch = &open_epoch;
     s.steps = &steps_of;
+    s.ledger = &lifetime::ledger();  // generations are its incarnations once it has started (lifetime.cpp)
     return s;
 }
 

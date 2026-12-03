@@ -12,6 +12,7 @@
 #include "ai_target_layout.h"
 #include "gate_ai_target.h"
 #include "kiln_world_aitarget_internal.h"
+#include "lifetime_ledger.h"
 #include "services/kiln_gate.h"
 #include "services/kiln_types.h"
 #include "transform_layout.h"
@@ -28,13 +29,16 @@ const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
 }
 // The frame generation (raw game generation + 1, 0 reserved for absent); without verified reads, 1 for an entity now.
+// Under kiln.world's lifetime ledger the raw generation is the entity's incarnation, and an entity without one (from
+// before coverage, or forgotten) answers 0: no key that names a generation can name it.
 uint32_t f_generation(void*, uint32_t entity) {
     if (!entity) return 0;
     if (ecs_prod_available()) {
         KilnObjectRef ref{};
         ref.size = sizeof ref;
-        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK) return gateframe::entity_generation(ref.generation);
-        return 0;
+        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) != KILN_OK) return 0;
+        if (ref.generation == lifetime::kNone && lifetime::ledger().started()) return 0;
+        return gateframe::entity_generation(ref.generation);
     }
     return exists(entity) ? 1 : 0;
 }

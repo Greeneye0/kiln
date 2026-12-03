@@ -278,6 +278,10 @@ KilnResult Writer::compare_exchange(KilnOwner owner, const KilnObjectRef* ref, u
     if (ref->world_kind != KILN_WORLD_SERVER) return finish(KILN_ECS_UNAVAILABLE, KILN_ECS_WRITE_WHY_NOT_SERVER_WORLD);
     if (!available()) return finish(KILN_ECS_UNAVAILABLE, KILN_ECS_WRITE_WHY_NO_PROFILE);
     engine::Reader& reader = *src_.reader(src_.user);
+    // Under kiln.world's lifetime ledger a ref's generation is the entity's incarnation; 0 names none (an entity from
+    // before coverage, or forgotten): such a ref cannot say which entity it meant, so it never writes. The hold compares
+    // the incarnation again right before the write (ecs_write_hold.cpp, through the same lookup).
+    if (reader.incarnations() && ref->generation == lifetime::kNone) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
     // The world and the component's policy.
     ContextFact ctx{};
     const uint32_t cs = reader.context(owner, KILN_WORLD_SERVER, &ctx);

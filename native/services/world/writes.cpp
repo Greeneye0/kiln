@@ -169,6 +169,7 @@ struct EngineStore final : WriteStore {
         }
         return s.ptr && s.size == 8 && seh_copy(out, s.ptr, 8);
     }
+    bool incarnation(uint32_t entity, uint32_t* out) override { return lifetime_current(entity, out); }
 };
 
 // A tracked write that changed a watched component: kiln.component_changes gets the whole component before (from the
@@ -737,6 +738,7 @@ KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_
         const void* p = component(job.entity, spawn_time_hash(), &size);
         job.has_generation = p && size == 8 && seh_copy(&job.generation, p, 8);
     }
+    if (uint32_t incarnation = 0; lifetime_current(job.entity, &incarnation)) job.incarnation = incarnation;
     for (uint32_t hash : {component_a, component_b}) {
         WriteType type;
         uint32_t state = 0;
@@ -787,6 +789,7 @@ KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteR
         const void* p = component(job.entity, spawn_time_hash(), &size);
         job.has_generation = p && size == 8 && seh_copy(&job.generation, p, 8);
     }
+    if (uint32_t incarnation = 0; lifetime_current(job.entity, &incarnation)) job.incarnation = incarnation;
     WriteType type;
     uint32_t state = 0;
     const bool known = g_types.lookup(job.mod, job.component, &type, &state);

@@ -432,6 +432,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     area_world_event(event);  // a stopping server world ends every kept area
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (stopping) {
+        lifetime_world_stopping();
         rider_fall::stopping();
         rider_teleport_stop();
         rider_landing_stop();
@@ -451,6 +452,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready))
         info->on_ready = [](void*) {
             if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
+            lifetime_ready();
             const KilnTypesApi* types = program_types();
             std::string why;
             // Not tied to world.entities: kiln.engine's ECS position reads (ecs_engine.cpp) and the frame binder use it too.
@@ -476,6 +478,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
     resolve();
+    lifetime_init();  // before anything can create entities through Kiln: births from here on are observed
     area_resolve();
     ecs_prod_init();
     named_services_init();
@@ -525,6 +528,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK && world_events) rider_realm::init();
     if (rc == KILN_OK) rider_fall::init();
     if (rc == KILN_OK) placement_origins_register();
+    if (rc == KILN_OK) lifetime_publish();
     // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
     if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)
         KW_W("kiln.internal.world.aitarget was not published: the shelter's aggro clears are off");

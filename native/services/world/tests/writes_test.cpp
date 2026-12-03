@@ -113,6 +113,14 @@ struct FakeStore final : WriteStore {
         *out = at == gens.end() ? entity : at->second;
         return true;
     }
+    // Incarnations of kiln.world's lifetime ledger: only those set here (none: no answer).
+    std::map<uint32_t, uint32_t> incs;
+    bool incarnation(uint32_t entity, uint32_t* out) override {
+        const auto at = incs.find(entity);
+        if (at == incs.end()) return false;
+        *out = at->second;
+        return true;
+    }
 };
 
 // A request as write_submit makes it for an entity with a generation (FakeStore's default: the id).
@@ -383,6 +391,50 @@ void one_write() {
 }
 
 // A pair prepares both copies and marks both components before either block can change.
+// kiln.world's lifetime ledger (dev.33): a request that named the entity's incarnation at submit writes only to that
+// incarnation, right before the write; the SpawnTime alone cannot tell two entities of one step apart.
+void incarnation_writes() {
+    WriteType plain;
+    plain.name = "ScaleComponent";
+    plain.hash = write_hash(plain.name);
+    plain.state = KILN_WORLD_WRITES_READY;
+    FakeStore store;
+    store.blocks[{7, plain.hash}] = {1, 2, 3, 4, 5, 6, 7, 8};
+    store.incs[7] = 41;
+    auto job = job_of(7, plain.hash, 0, {9});
+    job.incarnation = 41;
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_DONE && store.blocks[{7, plain.hash}][0] == 9,
+          "incarnation: the same incarnation writes");
+    store.incs[7] = 42;  // the id reborn, SpawnTime the same (the store's default generation)
+    job = job_of(7, plain.hash, 0, {8});
+    job.incarnation = 41;
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_NO_COMPONENT &&
+              job.reason == write_reborn(7) && store.blocks[{7, plain.hash}][0] == 9 && !job.read,
+          "incarnation: another incarnation under the same SpawnTime refuses, nothing read or written");
+    store.incs.erase(7);  // forgotten (the invalidation epoch), or no answer
+    job = job_of(7, plain.hash, 0, {8});
+    job.incarnation = 41;
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_NO_COMPONENT &&
+              store.blocks[{7, plain.hash}][0] == 9,
+          "incarnation: none now refuses");
+    job = job_of(7, plain.hash, 0, {8});  // a request without one (no ledger, or an entity from before coverage): as before
+    check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_DONE && store.blocks[{7, plain.hash}][0] == 8,
+          "incarnation: a request without one is checked by its SpawnTime only, as before");
+    WriteType b;
+    b.name = "DynamicAggro";
+    b.hash = write_hash(b.name);
+    b.state = KILN_WORLD_WRITES_READY;
+    store.blocks[{7, b.hash}] = {5, 6};
+    store.incs[7] = 43;
+    WritePairJob pair;
+    pair.entity = 7, pair.component_a = plain.hash, pair.component_b = b.hash, pair.has_generation = true, pair.generation = 7;
+    pair.incarnation = 42;
+    pair.change = [](uint8_t* a, uint32_t, uint8_t*, uint32_t, void*) -> bool { a[0] = 1; return true; };
+    write_run_pair(pair, &plain, plain.state, &b, b.state, store);
+    check(pair.status == KILN_WORLD_WRITE_NO_COMPONENT && pair.reason == write_reborn(7) && store.blocks[{7, plain.hash}][0] == 8,
+          "incarnation: a pair write to another incarnation refuses");
+}
+
 void pair_writes() {
     WriteType a, b;
     a.name = "SelectedTargets";
@@ -1657,6 +1709,7 @@ int main(int argc, char** argv) {
     test_ai_target_early_declaration();
     declarations();
     one_write();
+    incarnation_writes();
     pair_writes();
     queued_pairs();
     queue();

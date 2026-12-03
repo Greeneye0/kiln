@@ -1,7 +1,8 @@
 kiln_service(world world.cpp programs.cpp boot_programs.cpp writes.cpp entities.cpp placement_origins.cpp teleport.cpp selftest.cpp seh.cpp
               game_programs.cpp wraps.cpp layout.cpp program_budget.cpp foreign.cpp ecs_reads.cpp ecs_engine.cpp ecs_lookup.cpp ecs_writes.cpp ecs_write_hold.cpp
               ecs_write_policy.cpp ecs_prod.cpp ecs_check.cpp ecs_write_check.cpp named_services.cpp
-              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp rider_fall.cpp rider_recovery.cpp rider_realm.cpp rider_landing.cpp)
+              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp rider_fall.cpp rider_recovery.cpp rider_realm.cpp rider_landing.cpp
+              lifetime_ledger.cpp lifetime.cpp)
 # The engine backend of the ECS reads uses kiln.internal.engine's records (Kiln-internal, same tree).
 target_include_directories(kiln-world PRIVATE "${CMAKE_SOURCE_DIR}/services/engine/include")
 # Windows test of the reads' fault paths under headless Wine (tests/wine.sh), built explicitly into bin/tests/; never a
@@ -36,3 +37,8 @@ add_library(kiln-rider-teleport-lab SHARED EXCLUDE_FROM_ALL tests/rider_teleport
 target_include_directories(kiln-rider-teleport-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
 set_target_properties(kiln-rider-teleport-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(kiln-rider-teleport-lab kiln-build-stamp)
+# Explicit lab fixture for the entity lifetime ledger's live forced ID reuse (dev.33). Never staged in the bundle.
+add_library(kiln-lifetime-lab SHARED EXCLUDE_FROM_ALL tests/lifetime_lab.cpp "${CMAKE_SOURCE_DIR}/cmake/kiln_build_stamp.cpp")
+target_include_directories(kiln-lifetime-lab PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${KILN_GENERATED_DIR}")
+set_target_properties(kiln-lifetime-lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+add_dependencies(kiln-lifetime-lab kiln-build-stamp)

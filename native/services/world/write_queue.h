@@ -269,6 +269,7 @@ struct WriteJob {
     bool lost = false;       // its entity lacked the component at an update while the request waited: it never runs
     bool has_generation = false;  // the entity's generation (its SpawnTime) was read at submit
     uint64_t generation = 0;      // compared right before the write: another value means another entity under the id
+    uint32_t incarnation = 0;     // kiln.world's lifetime ledger's incarnation of it at submit (0: none); compared likewise
     // the outcome
     uint32_t status = KILN_WORLD_WRITE_DROPPED, out_flags = 0, component_size = 0, writers = 0, steps = 0;
     bool read = false;  // before/after hold bytes
@@ -302,6 +303,7 @@ struct WritePairJob {
     bool lost = false;
     bool has_generation = false;
     uint64_t generation = 0;
+    uint32_t incarnation = 0;
     uint32_t status = KILN_WORLD_WRITE_DROPPED;
     std::string reason;
     bool read = false;
@@ -321,6 +323,9 @@ struct WriteStore {
     virtual bool change(KilnWorldChangeFn fn, uint32_t entity, uint8_t* data, uint32_t size, void* user, bool* accepted) = 0;
     // The entity's generation now (its SpawnTime, 8 bytes). False: it has none, or it cannot be read.
     virtual bool generation(uint32_t entity, uint64_t* out) = 0;
+    // The entity's incarnation in kiln.world's lifetime ledger now (lifetime.cpp; any thread, no lock). False: none, or
+    // no answer. Asked only of a request that had one at submit.
+    virtual bool incarnation(uint32_t, uint32_t*) { return false; }
     virtual ~WriteStore() = default;
 };
 
@@ -376,6 +381,11 @@ inline std::string write_replaced(uint32_t entity) {
                       "while the write waited): nothing was written", entity);
 }
 
+inline std::string write_reborn(uint32_t entity) {
+    return write_text("entity %u is not the entity the write was asked for: its incarnation changed (the id was given to a new "
+                      "entity while the write waited): nothing was written", entity);
+}
+
 inline std::string write_no_generation(uint32_t entity) {
     return write_text("entity %u has no SpawnTime, so Kiln cannot tell it from a later entity under the same id, and the write program's "
                       "%u writes of the next step are taken: a write to it is not kept waiting behind them (ask again in the next "
@@ -404,6 +414,11 @@ inline bool write_run(WriteJob& job, const WriteType* type, uint32_t state, Writ
         uint64_t now = 0;
         if (!store.generation(job.entity, &now) || now != job.generation)
             return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_replaced(job.entity));
+    }
+    if (job.incarnation) {  // the same with the lifetime ledger's incarnation, where it named one at submit
+        uint32_t now = 0;
+        if (!store.incarnation(job.entity, &now) || now != job.incarnation)
+            return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_reborn(job.entity));
     }
     const uint8_t* now = nullptr;
     uint32_t size = 0;
@@ -490,6 +505,11 @@ inline void write_run_pair(WritePairJob& job, const WriteType* a, uint32_t state
         if (!store.generation(job.entity, &now) || now != job.generation)
             return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_replaced(job.entity));
     }
+    if (job.incarnation) {
+        uint32_t now = 0;
+        if (!store.incarnation(job.entity, &now) || now != job.incarnation)
+            return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_reborn(job.entity));
+    }
     const uint8_t* now_a = nullptr;
     const uint8_t* now_b = nullptr;
     uint32_t size_a = 0, size_b = 0;
@@ -551,6 +571,7 @@ inline void write_run_pair(WriteJob& job, const WriteType* a, uint32_t state_a, 
     pair.lost = job.lost;
     pair.has_generation = job.has_generation;
     pair.generation = job.generation;
+    pair.incarnation = job.incarnation;
     write_run_pair(pair, a, state_a, b, state_b, store);
     job.status = pair.status;
     job.reason = std::move(pair.reason);
@@ -574,6 +595,8 @@ inline void write_check(WriteJob& job, const WriteType* type, WriteStore& store)
     job.out_flags |= KILN_WORLD_WROTE_CHECKED;
     uint64_t generation = 0;
     if (job.has_generation && (!store.generation(job.entity, &generation) || generation != job.generation)) return;  // another entity: not kept
+    uint32_t incarnation = 0;
+    if (job.incarnation && (!store.incarnation(job.entity, &incarnation) || incarnation != job.incarnation)) return;
     const uint8_t* now = nullptr;
     uint32_t size = 0;
     if (!type || !store.read(job.entity, *type, &now, &size) || !now || job.offset > size || job.length > size - job.offset) return;

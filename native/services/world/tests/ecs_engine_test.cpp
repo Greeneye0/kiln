@@ -732,6 +732,113 @@ void availability() {
     check(entity_open(b, kOwner, 0, KILN_WORLD_SERVER, 0, 1, &r) == KILN_ERR_UNAVAILABLE, "no engine table: entity reads unavailable");
 }
 
+// kiln.world's entity lifetime ledger as the entity reads' generation (dev.33 world.entity_incarnation): the record's
+// own engine field is the parent ID on the measured builds, so an id destroyed and created again under the same parent
+// and archetype looks like the same entity to it. The ledger is driven here as its hooks drive it in the game
+// (lifetime.cpp): the emplace before and after, the lower retirement routine before its teardown.
+void lifetime(const Profile& p) {
+    g_case = std::string(p.id) + " lifetime";
+    KilnApi api = make_api();
+    const KilnEngineNativeApi* native = boot_engine(p, api);
+    if (!native) return check(false, "the real kiln.internal.engine table for the exact profile");
+    fake::Engine e(p.layout);
+    kiln::engine::mem::test_image = e.image.at();
+    Worlds worlds;
+    worlds.world[KILN_WORLD_SERVER] = e.exec.at();
+    worlds.session[KILN_WORLD_SERVER] = 51;
+    World w(p.layout, e.image, e.registry_owner(), e.manager());
+    populate(w);
+    const auto& E = p.layout.entities;
+    kw::lifetime::Ledger ledger;
+    Source src = source_of(native, worlds);
+    src.ledger = &ledger;
+    Reader reader(src);
+    Backend b = reader.backend();
+    KilnObjectInfo info{}; info.size = sizeof info;
+    const uintptr_t storage = e.manager();
+    const uintptr_t prop = get<uint64_t>(w.rec_of[4098] + E.entity_layout);
+    const auto born = [&](uint32_t id, uint32_t parent, uint32_t row) {
+        ledger.before_insert(storage, id);
+        const uintptr_t rec = w.add(id, parent, prop, row);
+        ledger.inserted(storage, id, rec, true);
+        return rec;
+    };
+    const auto retired = [&](uint32_t id) {
+        ledger.retiring(storage, id, w.rec_of[id]);
+        w.remove(id);
+    };
+
+    // Not started (an unqualified build, or before the hooks are in): the engine field as before, unchanged.
+    KilnObjectRef chest{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 4097, &chest) == KILN_OK && chest.generation == 3,
+          "a ledger that has not started: the record's own field, as before");
+
+    // Late enrollment: entities present before coverage began have no incarnation (0), and their refs from before name
+    // no identity either: the refs of that time do not validate.
+    ledger.start();
+    KilnObjectRef late{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 4097, &late) == KILN_OK && late.generation == 0,
+          "late enrollment: an entity from before coverage opens without an incarnation (generation 0)");
+    check(entity_validate(b, kOwner, &chest, &info) == KILN_ECS_ERR_STALE && info.generation == 0,
+          "late enrollment: a ref taken before coverage (the parent field) is stale");
+
+    // A birth under coverage: an incarnation, never 0, never the parent ID.
+    born(7001, 3, 7);
+    KilnObjectRef first{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7001, &first) == KILN_OK && first.generation != 0,
+          "a birth under coverage opens with its incarnation");
+    check(entity_validate(b, kOwner, &first, &info) == KILN_OK && (info.flags & KILN_OBJECT_ALIVE), "its ref validates");
+
+    // ABA: the id destroyed and created again under the same parent, archetype and row. The parent field is the same, the
+    // incarnation is not: the old ref is stale, a fresh one validates.
+    retired(7001);
+    check(entity_validate(b, kOwner, &first, &info) == KILN_ERR_NOT_FOUND, "retired and erased: absent");
+    born(7001, 3, 7);
+    check(entity_validate(b, kOwner, &first, &info) == KILN_ECS_ERR_STALE && info.generation != first.generation &&
+              info.generation != 0,
+          "ABA reuse (same id, parent, archetype, row): the old ref is stale, the info names the new incarnation");
+    KilnObjectRef second{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7001, &second) == KILN_OK && second.generation == info.generation &&
+              entity_validate(b, kOwner, &second, &info) == KILN_OK,
+          "ABA reuse: a fresh ref validates");
+
+    // Retired but not yet erased (the routine's teardown runs before the map erase): no incarnation in that window.
+    ledger.retiring(storage, 7001, w.rec_of[7001]);
+    check(entity_validate(b, kOwner, &second, &info) == KILN_ECS_ERR_STALE && info.generation == 0,
+          "between retirement and erase: the record is still mapped and has no incarnation");
+    w.remove(7001);
+
+    // An insertion the ledger did not see (another record under the id than the one it minted for): no incarnation.
+    born(7002, 9, 8);
+    KilnObjectRef third{};
+    entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7002, &third);
+    w.remove(7002);
+    w.add(7002, 9, prop, 8);
+    check(entity_validate(b, kOwner, &third, &info) == KILN_ECS_ERR_STALE && info.generation == 0,
+          "an unseen insertion (the mapped record is not the one minted for): no incarnation");
+
+    // The invalidation epoch: something the ledger could not account for forgets every incarnation at once.
+    born(7003, 9, 9);
+    KilnObjectRef fourth{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7003, &fourth) == KILN_OK && fourth.generation != 0, "a fourth birth");
+    const uint32_t epoch = ledger.epoch();
+    ledger.invalidate("test: a retired record could not be read");
+    check(ledger.epoch() == epoch + 1 && entity_validate(b, kOwner, &fourth, &info) == KILN_ECS_ERR_STALE && info.generation == 0,
+          "invalidation: the epoch moves and every ref of before is stale");
+    // A birth after the invalidation never gets an incarnation a ref of before named.
+    retired(7003);
+    born(7003, 9, 9);
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7003, &third) == KILN_OK && third.generation > fourth.generation,
+          "after the invalidation: a new incarnation, past every earlier one");
+
+    // Suspended (the serials ran out): no incarnations, and never the parent field again.
+    ledger.suspend("test: suspended");
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7003, &third) == KILN_OK && third.generation == 0 &&
+              entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 4097, &late) == KILN_OK && late.generation == 0,
+          "suspended: every generation is 0, the parent field is never used again");
+    kiln::engine::mem::test_image = 0;
+}
+
 void epochs_bound() {
     g_case = "epochs";
     OwnerEpochs e;
@@ -752,6 +859,7 @@ int main() {
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = &cap_report;
     for (const auto& p : generated::kProfiles) exact(p);
+    for (const auto& p : generated::kProfiles) lifetime(p);
     availability();
     epochs_bound();
     std::printf("ecs_engine: %d checks, %d failures\n", checks, failures);

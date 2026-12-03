@@ -25,6 +25,7 @@
 
 #include "ecs_reads.h"
 #include "kiln_engine_native.h"
+#include "lifetime_ledger.h"
 
 namespace kw::ecs::engine {
 
@@ -47,6 +48,10 @@ struct Source {
     // The server step counter (KilnSessionInfo.steps): bumped once per server sim step, inside the GameServer frame.
     // false when unknown (frame-quiet reads are then unavailable).
     bool (*steps)(void* user, uint32_t kind, uint64_t* out) = nullptr;
+    // kiln.world's entity lifetime ledger (lifetime_ledger.h; NULL: none). Once it has started, an entity's generation
+    // is its incarnation there (0: none, refused by every write that needs the entity's identity), never the record's
+    // own engine field (the parent ID on the measured builds, docs/re/entity-lifetime.md).
+    const lifetime::Ledger* ledger = nullptr;
 };
 
 // Why `layout` cannot serve entity reads, or nullptr when it can: the profile's read section with its entity id index
@@ -94,6 +99,8 @@ public:
     uint32_t quiet_begin(const ContextFact& ctx, uint64_t* token);
     uint32_t quiet_end(const ContextFact& ctx, uint64_t token);
     const Source& source() const { return src_; }
+    // Generations are incarnations of kiln.world's lifetime ledger (it has started): 0 names no identity.
+    bool incarnations() const noexcept { return src_.ledger && src_.ledger->started(); }
 
     // ---- for kiln.world's compare-exchange writes (ecs_writes.cpp) ----
     // The registration row of `hash` in the catalog of ctx's registry: KILN_ECS_OK with *present false when no

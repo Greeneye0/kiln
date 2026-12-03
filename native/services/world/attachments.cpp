@@ -9,6 +9,7 @@
 #include "../../core/src/owners_internal.h"
 #include "../engine/include/kiln_engine_native.h"
 #include "attachment_core.h"
+#include "lifetime_ledger.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
 #include "world_internal.h"
@@ -461,20 +462,6 @@ bool point_layout(const KilnTypesApi& types) {
 
 bool tick() { return g_api->on_tick_thread() && !t_in_program; }
 
-const char* lifetime_refusal() {
-    const auto* engine = kiln_engine_native(g_api, g_owner, offsetof(KilnEngineNativeApi, ecs_view), nullptr, 0);
-    const auto* layout = engine && engine->layout ? engine->layout() : nullptr;
-    int64_t parent = -1;
-    if (!layout || !layout->ecs ||
-        g_api->constant(ks("spawn/record.parent"), &parent) != KILN_OK || parent < 0)
-        return "no exact entity incarnation and parent layout is available";
-    if (layout->entities.entity_generation == static_cast<size_t>(parent))
-        return "the mapped entity generation is the engine parent ID";
-    if (!g_api->feature(ks("qualified/world.entity_incarnation")))
-        return "the entity incarnation field has no exact birth and reuse qualification";
-    return nullptr;
-}
-
 KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
     if (!owner_alive(owner)) return KILN_ERR_REVOKED;
@@ -485,6 +472,9 @@ KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
     KilnObjectRef ref{};
     const auto rc = open_entity(entity, world, &ref);
     if (rc != KILN_OK) return rc;
+    // kiln.world's lifetime ledger names no incarnation for it (an entity from before coverage, or forgotten): a key
+    // could not tell it from a later entity under the id.
+    if (ref.generation == lifetime::kNone) return KILN_ERR_UNAVAILABLE;
     uint64_t player = 0;
     if (entity <= kiln::entitystamp::kMaxPlayerId) {
         const Identity result = player_session(entity, player);
@@ -571,7 +561,7 @@ void attachments_ready() {
     report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "waiting for verified animated slot types");
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
     g_api->register_service(g_owner, ks(KILN_ATTACHMENT_POINTS_SERVICE), &point_api);
-    if (const char* reason = lifetime_refusal()) {
+    if (const char* reason = ::kw::lifetime_refusal()) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         return;

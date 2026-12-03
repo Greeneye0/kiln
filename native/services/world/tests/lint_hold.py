@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FILES = ['ecs_write_hold.cpp', 'ecs_lookup.cpp', 'ecs_lookup.h', 'named_service_hold.cpp']
+FILES = ['ecs_write_hold.cpp', 'ecs_lookup.cpp', 'ecs_lookup.h', 'named_service_hold.cpp', 'lifetime_ledger.h']
 FORBIDDEN = {
     r'\bSleep(Ex)?\b|\bSwitchToThread\b|\bYieldProcessor\b|\bWaitFor\w*\b|\bWaitOnAddress\b|\bthis_thread\b': 'a wait',
     r'\bEnterCriticalSection\b|\bAcquireSRWLock\w*\b|\bstd::(recursive_|timed_|shared_)?mutex\b|\block_guard\b|'

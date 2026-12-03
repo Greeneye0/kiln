@@ -145,6 +145,16 @@ bool seh_call(void (*fn)(void*), void* ctx, unsigned long* code);  // fn(ctx) un
 bool seh_read_u64(uintptr_t address, uint64_t* out);
 extern std::atomic<bool> g_queue_broken;  // QueuePush faulted once: no more pushes (a half-written record may exist)
 
+// ---- lifetime.cpp: the entity lifetime ledger (world.entity_incarnation; lifetime_ledger.h) ----
+void lifetime_init();            // kiln_plugin_main, after resolve(): the two observers, on a qualified server build only
+void lifetime_publish();         // kiln_plugin_main, after the table: kiln.internal.world.lifetime
+void lifetime_ready();           // on_ready: the capability row world.entity_incarnation
+void lifetime_world_stopping();  // the server world's KILN_WORLD_STOPPING: every incarnation is forgotten
+// nullptr when the ledger covers the server world's entities now; else why not (a static string)
+const char* lifetime_refusal();
+// Any thread, no lock, bounded: the entity's incarnation in the server world now (false: none, or no answer).
+bool lifetime_current(KilnEntity entity, uint32_t* incarnation);
+
 // ---- programs.cpp ----
 bool programs_init();                      // install the RegisterAllPrograms hook
 void programs_after_first_step(uintptr_t world);

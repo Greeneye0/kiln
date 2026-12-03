@@ -642,6 +642,81 @@ void stale_cases(Env& v) {
     put<uint64_t>(at, 0);
 }
 
+// kiln.world's lifetime ledger under the writes (dev.33 world.entity_incarnation): once it has started, a ref names the
+// entity's incarnation, the hold compares it again right before the write, and a ref without one (generation 0: an
+// entity from before coverage, or forgotten) never writes.
+void lifetime_cases(Env& v, kw::lifetime::Ledger& ledger) {
+    const std::string k = std::string(v.p.id) + ": lifetime: ";
+    const uint32_t counter = H(v.w, "Counter");
+    const auto& E = v.p.layout.entities;
+    const uintptr_t storage = v.e.manager();
+    const uintptr_t lay = get<uint64_t>(v.w.rec_of.at(7000) + E.entity_layout);
+    next_step(v);
+    // before start: the legacy generation, writes as before
+    KilnObjectRef legacy = open(v, kOwner, 7000);
+    put<uint64_t>(component_address(v.w, 7000, "Counter"), 30);
+    Call before = cx(v.wr, kOwner, legacy, counter, le64(30), le64(31));
+    check(before.rc == KILN_OK && legacy.generation == 2, k + "a ledger that has not started changes nothing");
+    ledger.start();
+    // late enrollment: the entity from before coverage has no incarnation: its ref (old or new) never writes
+    KilnObjectRef late = open(v, kOwner, 7000);
+    uintptr_t at = component_address(v.w, 7000, "Counter");
+    const uint64_t writes = kiln::engine::mem::test_writes.load();
+    Call l = cx(v.wr, kOwner, late, counter, le64(31), le64(32));
+    check(late.generation == 0 && l.rc == KILN_ECS_ERR_STALE && l.reply.why_code == KILN_ECS_WRITE_WHY_REF && u64_at(at) == 31 &&
+              kiln::engine::mem::test_writes.load() == writes,
+          k + "late enrollment: a ref without an incarnation never writes");
+    Call o = cx(v.wr, kOwner, legacy, counter, le64(31), le64(32));
+    check(o.rc == KILN_ECS_ERR_STALE && u64_at(at) == 31, k + "late enrollment: the ref of before coverage is stale");
+    // born under coverage: writes
+    const auto born = [&]() {
+        v.w.remove(7000);
+        ledger.before_insert(storage, 7000);
+        const uintptr_t rec = v.w.add(7000, 2, lay, 0, nullptr);
+        ledger.inserted(storage, 7000, rec, true);
+        return rec;
+    };
+    uintptr_t rec = born();
+    at = component_address(v.w, 7000, "Counter");
+    put<uint64_t>(at, 40);
+    next_step(v);
+    KilnObjectRef first = open(v, kOwner, 7000);
+    Call w1 = cx(v.wr, kOwner, first, counter, le64(40), le64(41));
+    check(first.generation != 0 && w1.rc == KILN_OK && u64_at(at) == 41, k + "born under coverage: its ref writes");
+    // ABA: retired and born again under the same id, parent, archetype and row: the old ref refuses, a fresh one writes
+    ledger.retiring(storage, 7000, rec);
+    rec = born();
+    next_step(v);
+    Call aba = cx(v.wr, kOwner, first, counter, le64(41), le64(42));
+    check(aba.rc == KILN_ECS_ERR_STALE && u64_at(at) == 41, k + "ABA reuse: the stale ref refuses, nothing written");
+    KilnObjectRef second = open(v, kOwner, 7000);
+    Call w2 = cx(v.wr, kOwner, second, counter, le64(41), le64(42));
+    check(second.generation > first.generation && w2.rc == KILN_OK && u64_at(at) == 42, k + "ABA reuse: a fresh ref writes");
+    // the retirement inside the hold, between the compare and the write: nothing written
+    next_step(v);
+    g_point = [&](HoldPoint p) {
+        if (p == HoldPoint::AfterCompare) ledger.retiring(storage, 7000, rec);
+    };
+    const uint64_t w_before = kiln::engine::mem::test_writes.load();
+    Call h = cx(v.wr, kOwner, second, counter, le64(42), le64(43));
+    g_point = nullptr;
+    check(h.rc == KILN_ECS_ERR_STALE && u64_at(at) == 42 && kiln::engine::mem::test_writes.load() == w_before,
+          k + "retired inside the hold: nothing written");
+    // the invalidation epoch, before the hold's first lookup: nothing written
+    rec = born();
+    next_step(v);
+    KilnObjectRef third = open(v, kOwner, 7000);
+    g_point = [&](HoldPoint p) {
+        if (p == HoldPoint::Begin) ledger.invalidate("test: lost a record");
+    };
+    Call inv = cx(v.wr, kOwner, third, counter, le64(42), le64(43));
+    g_point = nullptr;
+    check(third.generation != 0 && inv.rc == KILN_ECS_ERR_STALE && u64_at(at) == 42 &&
+              kiln::engine::mem::test_writes.load() == w_before,
+          k + "invalidated before the hold's first lookup: nothing written");
+    put<uint64_t>(at, 0);
+}
+
 void not_writable_cases(Env& v) {
     const std::string k = std::string(v.p.id) + ": not writable: ";
     const uint32_t counter = H(v.w, "Counter");
@@ -1437,7 +1512,9 @@ void exact(const Profile& p) {
     g_real = native;
     KilnEngineNativeApi hooked = *native;
     hooked.copy = &failing_copy;
+    kw::lifetime::Ledger ledger;  // started only by lifetime_cases, last: every other case runs as before
     auto reader_source = source_of(&hooked, worlds);
+    reader_source.ledger = &ledger;
     // dialect_cases deliberately destroys/reboots the engine while keeping this reader. Its immutable layout
     // snapshot must outlive both boots now that the engine's catalog is runtime-owned, not a static header.
     const auto reader_layout = *reader_source.layout;
@@ -1488,6 +1565,7 @@ void exact(const Profile& p) {
     check(a.copies == b.copies && a.bytes - largest * 2 == b.bytes - 65535u * 2,
           std::string(p.id) + ": the hold's copies do not depend on the component's size");
     dialect_cases(v, api);
+    lifetime_cases(v, ledger);
     kiln::engine::mem::test_image = 0;
     kiln::engine::gate_reset_for_tests();
 }

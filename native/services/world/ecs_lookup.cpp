@@ -103,6 +103,13 @@ uint32_t Reader::find(const ContextFact& ctx, KilnEntity id, uint64_t probe_boun
         !copy(t.slots + slot * sizeof again, &again, sizeof again) || again != record || table(ctx.manager, t2) != KILN_ECS_OK ||
         !(t2 == t))
         return KILN_ECS_UNREADABLE;
+    // Once kiln.world's lifetime ledger has started, the generation is the record's incarnation there (0: none, no
+    // identity), never the engine field: that field is the parent ID on the measured builds (lifetime_ledger.h).
+    if (src_.ledger && src_.ledger->started()) {
+        uint32_t serial = lifetime::kNone;
+        generation = src_.ledger->lookup(ctx.manager, id, record, &serial) == lifetime::Answer::Enrolled ? serial
+                                                                                                          : lifetime::kNone;
+    }
     out->generation = generation;
     out->layout_stamp = layout;
     out->alive = true;
