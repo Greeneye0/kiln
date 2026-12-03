@@ -49,6 +49,7 @@ struct Agent {
     Candidate target{};
     uint64_t ticket = 0, moved_step = 0, verified_step = 0, here_step = 0;
     uint32_t clears = 0, here_clears = 0;
+    uint64_t held = 0;  // settle steps a query budget held the verification back (they do not count against the move)
     KilnVec3 last{}, here_last{};
     bool have_blocker = false;
     int64_t blocker[3]{};
@@ -140,6 +141,7 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
         a->move = Agent::Move::Settling;
         a->moved_step = step_now();
         a->clears = 0;
+        a->held = 0;
         a->waiting = "";
         log_move("moved", *a, "");
         return;
@@ -355,12 +357,17 @@ bool KILN_CALL settled(const KilnAttachmentKey* r) {
         log_move("failed native verification", *a, why);
         return false;
     }
-    if (!budget_wait(why)) a->clears = 0;
+    // A budget wait (a spent per-step budget, the strict Gate frame-read budget's FrameBudget, the scanner's entity
+    // limit) says nothing about the landing: it neither resets the still count nor uses up the settle window. The
+    // core's settle grace bounds it.
+    if (budget_wait(why)) ++a->held;
+    else a->clears = 0;
     if (why && std::strcmp(why, a->waiting) != 0) {
         a->waiting = why;
         log_move("settling", *a, why);
     }
-    if (now - a->moved_step > kSettleSteps) {
+    const uint64_t since = now - a->moved_step;
+    if (since > a->held && since - a->held > kSettleSteps) {
         a->move = Agent::Move::Failed;
         a->reason = "NotSettled";
         a->have_blocker = true;
