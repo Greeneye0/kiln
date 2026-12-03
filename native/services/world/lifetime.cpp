@@ -96,6 +96,7 @@ KilnResult KILN_CALL t_current(KilnEntity entity, uint32_t* incarnation) {
     switch (lifetime::ledger().lookup(storage, entity, 0, incarnation)) {
         case lifetime::Answer::Enrolled: return KILN_OK;
         case lifetime::Answer::Unenrolled: return KILN_ERR_NOT_FOUND;
+        case lifetime::Answer::Busy: return KILN_ECS_ERR_BUSY;  // no answer now, not "another entity": ask again
         default: return KILN_ERR_UNAVAILABLE;
     }
 }

@@ -29,12 +29,14 @@ typedef struct KilnWorldLifetimeInternalApi {
     KilnResult(KILN_CALL* ready)(char* why, size_t cap);
     /* Any thread; no lock, no allocation, bounded (safe in an ECS program and in the engine's write gate): the
      * incarnation of `entity` in the server world now. KILN_OK with *incarnation != 0; KILN_ERR_NOT_FOUND: the id has
-     * none (born before coverage, forgotten, or no entity); KILN_ERR_UNAVAILABLE: the ledger does not answer now (it
-     * does not cover, no server world, or writers kept it busy). The ledger alone answers: complete coverage stands for
-     * the engine's record here (entity_open's generation also compares the mapped record). */
+     * none (born before coverage, forgotten, or no entity); KILN_ECS_ERR_BUSY (kiln_world.h): its writers kept it busy
+     * through every retry, so there is no answer now (never "another entity": decide nothing, ask again later);
+     * KILN_ERR_UNAVAILABLE: the ledger does not answer (it does not cover, or no server world). The ledger alone
+     * answers: complete coverage stands for the engine's record here (entity_open's generation also compares the mapped
+     * record; it answers unreadable, not stale, when the ledger is busy). */
     KilnResult(KILN_CALL* current)(KilnEntity entity, uint32_t* incarnation);
-    /* Any thread, as current(): 1 when `entity` still has exactly `incarnation` (!= 0) now; 0 otherwise. The check a
-     * consumer makes right before it writes to the entity. */
+    /* Any thread, as current(): 1 when `entity` still has exactly `incarnation` (!= 0) now; 0 otherwise (a busy ledger
+     * included: the write is refused this time). The check a consumer makes right before it writes to the entity. */
     int32_t(KILN_CALL* same)(KilnEntity entity, uint32_t incarnation);
     /* Any thread: the invalidation epoch (+ 1 whenever every incarnation was forgotten at once), 0 when not running. */
     uint32_t(KILN_CALL* epoch)(void);

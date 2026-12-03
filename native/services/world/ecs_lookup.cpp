@@ -105,10 +105,13 @@ uint32_t Reader::find(const ContextFact& ctx, KilnEntity id, uint64_t probe_boun
         return KILN_ECS_UNREADABLE;
     // Once kiln.world's lifetime ledger has started, the generation is the record's incarnation there (0: none, no
     // identity), never the engine field: that field is the parent ID on the measured builds (lifetime_ledger.h).
+    // A ledger writer mid-section on another thread (Busy) is no answer: the world changed during the read
+    // (unreadable, try again), never "another entity" (a stale ref is dropped for good by its holder).
     if (src_.ledger && src_.ledger->started()) {
         uint32_t serial = lifetime::kNone;
-        generation = src_.ledger->lookup(ctx.manager, id, record, &serial) == lifetime::Answer::Enrolled ? serial
-                                                                                                          : lifetime::kNone;
+        const lifetime::Answer answer = src_.ledger->lookup(ctx.manager, id, record, &serial);
+        if (answer == lifetime::Answer::Busy) return KILN_ECS_UNREADABLE;
+        generation = answer == lifetime::Answer::Enrolled ? serial : lifetime::kNone;
     }
     out->generation = generation;
     out->layout_stamp = layout;

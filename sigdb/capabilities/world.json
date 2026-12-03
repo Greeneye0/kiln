@@ -1541,8 +1541,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:125-163",
-        "native/services/world/lifetime.cpp:170-177",
+        "native/services/world/lifetime.cpp:126-164",
+        "native/services/world/lifetime.cpp:171-178",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"

@@ -808,6 +808,22 @@ void lifetime(const Profile& p) {
           "between retirement and erase: the record is still mapped and has no incarnation");
     w.remove(7001);
 
+    // A writer mid-section (another thread inserting or retiring): the ledger has no answer now. That is not "another
+    // entity": a ref of the id must not go stale for it. Unreadable (the world changed during the read, the ABI's word
+    // for it; busy is a frame-quiet read's only), for the caller to try again; nothing is decided.
+    born(7004, 9, 10);
+    KilnObjectRef busy{};
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7004, &busy) == KILN_OK && busy.generation != 0, "a birth for the busy case");
+    ledger.test_hold_writer(true);
+    KilnObjectRef during{};
+    check(entity_validate(b, kOwner, &busy, &info) == KILN_ECS_ERR_UNREADABLE,
+          "a writer mid-section: the ref validates neither stale nor alive (unreadable, retry)");
+    check(entity_open(b, kOwner, 1, KILN_WORLD_SERVER, 0, 7004, &during) == KILN_ECS_ERR_UNREADABLE,
+          "a writer mid-section: no ref opens without an answer (unreadable, retry)");
+    ledger.test_hold_writer(false);
+    check(entity_validate(b, kOwner, &busy, &info) == KILN_OK, "the writer done: the same ref validates again");
+    retired(7004);
+
     // An insertion the ledger did not see (another record under the id than the one it minted for): no incarnation.
     born(7002, 9, 8);
     KilnObjectRef third{};

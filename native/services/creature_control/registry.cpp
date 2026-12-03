@@ -126,6 +126,10 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
         return KILN_ERR_UNAVAILABLE;
     }
     if (entity < kFirstBodyId || entity > kLastBodyId) return KILN_ERR_INVALID_ARGUMENT;  // players, reserved, bit 31
+    if (same_ && game_->read(entity).lifetime_busy) {
+        log(KILN_LOG_INFO, "bind %u refused for now: kiln.world's lifetime ledger had no answer (busy); try again", entity);
+        return KILN_ERR_UNAVAILABLE;
+    }
     if (const auto it = by_entity_.find(entity); it != by_entity_.end()) {
         Body& b = bodies_[it->second];
         // under the lifetime ledger, the bound body only while the id still names its incarnation (else the next Pre

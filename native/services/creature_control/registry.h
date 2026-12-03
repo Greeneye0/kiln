@@ -45,6 +45,7 @@ struct BodyRead {
     bool action_active = false;  // Actor currentAction.playbackContext.state IsActive
     bool trigger_queued = false; // ActorInput triggerContext.sequenceRuntimeId.sequenceId != 0
     uint32_t incarnation = 0;    // kiln.world's entity lifetime ledger: the entity's incarnation now (0: none, or no ledger)
+    bool lifetime_busy = false;  // the ledger gave no answer now (its writers kept it busy): incarnation unknown, retry
 };
 
 // The game as the broker needs it. Every call is on the tick thread with no world job running.

@@ -19,7 +19,7 @@
 // Threads: the writers (the hooks, on whatever game thread runs them) serialize on a spin lock and publish through a
 // sequence counter. lookup() takes no lock, allocates nothing, never waits and is bounded: it is safe inside the
 // engine's write gate hold (tests/lint_hold.py checks this header). A lookup that keeps meeting writers gives up
-// (Busy): the caller refuses, it never guesses.
+// (Busy): the caller refuses this time, it never guesses; the entity reads answer unreadable (try again), not stale.
 #pragma once
 #include <atomic>
 #include <cstddef>
@@ -30,7 +30,7 @@ namespace kw::lifetime {
 constexpr uint32_t kNone = 0;                  // no incarnation
 constexpr uint32_t kLastSerial = 0xFFFFFFF0u;  // the last serial minted; past it the ledger suspends
 constexpr size_t kStorages = 4;                // storages tracked at once (a dedicated server has one)
-constexpr int kReadTries = 64;                 // lookup's bound on retries against writers
+constexpr int kReadTries = 1024;               // lookup's bound on retries against writers (each odd one pauses)
 
 enum class Answer : uint32_t {
     Inactive = 0,    // the ledger does not run (never started, or suspended): it makes no claim
@@ -90,6 +90,9 @@ public:
     const char* reason() const noexcept { return reason_.load(std::memory_order_acquire); }
     Stats stats() const;
 
+    // Host tests only: a writer's section held open (readers then answer Busy), and closed again.
+    void test_hold_writer(bool hold) noexcept { hold ? write_begin() : write_end(); }
+
     // ---- the table (public for the host tests' white-box checks only) ----
     struct Slot {
         std::atomic<uint32_t> id{0};
@@ -139,6 +142,13 @@ private:
     void* arrays_ = nullptr;     // every array ever published (freed with the ledger: a reader may hold an old one)
 };
 
+// A spin-wait hint for the reader's retries (x86 PAUSE): bounded, never a lock or a sleep (hold-safe).
+inline void relax() noexcept {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    __builtin_ia32_pause();
+#endif
+}
+
 // kiln.world's one ledger (lifetime.cpp drives it, the entity reads ask it). Never destroyed.
 Ledger& ledger();
 
@@ -149,7 +159,10 @@ inline Ledger::Answer Ledger::lookup(uintptr_t storage, uint32_t id, uintptr_t r
     if (!storage || !id) return Answer::Unenrolled;
     for (int attempt = 0; attempt < kReadTries; ++attempt) {
         const uint64_t s1 = seq_.load(std::memory_order_acquire);
-        if (s1 & 1) continue;
+        if (s1 & 1) {
+            relax();  // a writer's section is a few hundred instructions: let it finish (no lock, no sleep)
+            continue;
+        }
         uint32_t found = kNone;
         uint64_t at = 0;
         for (const Table& t : tables_) {

@@ -42,6 +42,7 @@ struct FakeBody {
     bool refuse_remove = false, refuse_add = false, refuse_ai = false, refuse_snapshot = false;
     int behavior_removals = 0;
     uint32_t incarnation = 0;  // kiln.world's lifetime ledger: 0 none
+    bool lifetime_busy = false;  // the ledger had no answer (its writers kept it busy): incarnation unknown
 };
 
 class FakeGame final : public Game {
@@ -66,7 +67,8 @@ public:
         r.dead = b.dead;
         r.action_active = b.action;
         r.trigger_queued = b.trigger;
-        r.incarnation = b.incarnation;
+        r.incarnation = b.lifetime_busy ? 0 : b.incarnation;
+        r.lifetime_busy = b.lifetime_busy;
         return r;
     }
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override {
@@ -1294,6 +1296,30 @@ void test_lifetime() {
         w.step(2);
         const KilnControlState qa = w.query(q.lease);
         CHECK(qa.lease_state == KILN_CONTROL_ACTIVE && w.broker.can_drive(kOther, q.lease, fresh, qa.transition_sequence) == 1);
+    }
+    {
+        // the ledger without an answer on a Pre (its writers kept it busy): no answer is not another entity. The body
+        // is kept (no BodyGone, no retirement), nothing is driven that step, and the next answer decides.
+        World w;
+        g_lifetime_game = &w.game;
+        w.broker.set_lifetime(&fake_same);
+        FakeBody& body = w.add(2000);
+        body.incarnation = 9;
+        const KilnControlBodyKey k = w.bind(2000);
+        const KilnControlState p = w.acquire(k);
+        w.step(2);
+        CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+        w.game.bodies[2000].lifetime_busy = true;
+        w.step();
+        const KilnControlState busy = w.query(p.lease);
+        CHECK(busy.lease_state == KILN_CONTROL_ACTIVE && busy.result != KILN_CONTROL_RESULT_BODY_GONE);
+        CHECK(w.last_ops.empty());  // nothing driven for a body the ledger could not name this step
+        KilnControlBodyKey again{};
+        CHECK(w.broker.bind(kOther, 2000, KILN_CONTROL_BASELINE_ENEMY, 1, &again) == KILN_ERR_UNAVAILABLE);  // retry later
+        w.game.bodies[2000].lifetime_busy = false;
+        w.step();
+        CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE && w.broker.can_drive(kOwner, p.lease, k, 1) == 1);
+        CHECK(w.game.destroyed == 0);
     }
     {
         // a failed restore retires the body through kiln.spawn, but never the id's next incarnation

@@ -96,7 +96,9 @@ public:
         const Layout& L = g_layout;
         if (g_lifetime) {
             uint32_t incarnation = 0;
-            if (g_lifetime->current(e, &incarnation) == KILN_OK) r.incarnation = incarnation;
+            const KilnResult rc = g_lifetime->current(e, &incarnation);
+            if (rc == KILN_OK) r.incarnation = incarnation;
+            r.lifetime_busy = rc == KILN_ECS_ERR_BUSY;  // no answer now, not "another entity"
         }
         if (a && in && na >= L.actor_state + 8 && na > L.actor_play_state && ni >= L.input_trigger_sequence + 4) {
             uint64_t state = 0;
