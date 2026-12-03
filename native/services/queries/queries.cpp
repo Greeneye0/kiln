@@ -30,6 +30,7 @@
 #include "services/kiln_world.h"
 #include "../world/placement_origins_api.h"
 #include "../../core/src/gate_internal.h"
+#include "../world/kiln_world_lifetime_internal.h"
 
 #include "budget.h"
 #include "config.h"
@@ -58,6 +59,7 @@ using kq::g_caps;
 using kq::g_layout;
 using kq::g_owner;
 using kq::g_world;
+const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;  // kiln.world's entity lifetime ledger (on_ready)
 
 constexpr char kRayFeature[] = "queries.voxel_ray";
 
@@ -372,10 +374,23 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
     return KILN_OK;
 }
 
-// The loaded entity layouts have no verified lifetime stamp for exclusions. Both placement entry points enforce
-// the same policy reported to managed callers, before either query spends its budget.
+// Exclusions name entities by id. They are taken only under kiln.world's entity lifetime ledger, and only for ids that
+// have an incarnation now: the managed caller validated each handle's (id, incarnation) in this step on this thread,
+// and an id without one (from before the ledger covered the world, or forgotten) could name a later entity. Both
+// placement entry points enforce the same policy reported to managed callers, before either query spends its budget.
 constexpr char kPlacementExclusions[] = "queries.placement_exclusions";
 constexpr char kEntityLifetimeUnverified[] = "EntityLifetimeUnverified";
+
+bool exclusions_enrolled(const KilnEntity* excluded, uint32_t count) {
+    if (!count) return true;
+    const auto* t = g_lifetime;
+    if (!t || t->ready(nullptr, 0) != KILN_OK) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t incarnation = 0;
+        if (t->current(excluded[i], &incarnation) != KILN_OK || !incarnation) return false;
+    }
+    return true;
+}
 constexpr uint32_t kPlacementOrigins = 4096;
 // The engine keeps a sparse world map even in an empty save. find_bounded visits its occupancy bitmap
 // (one word per 64 slots), then reads at most kPlacementOrigins transforms.
@@ -394,7 +409,7 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     const kq::Shape box{true, {req->center.x, req->center.y, req->center.z},
                         {req->half_extents.x, req->half_extents.y, req->half_extents.z}};
     if (!kq::valid_shape(box)) return KILN_ERR_INVALID_ARGUMENT;
-    if (count) return KQ_REFUSE(out, kEntityLifetimeUnverified);
+    if (!exclusions_enrolled(excluded, count)) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     if (!g_world || g_world->header.size < sizeof(KilnWorldBoundedFindApi) || !g_transform_hash ||
         !g_world->position || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find")))
         return KILN_ERR_UNAVAILABLE;
@@ -473,7 +488,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!kq::valid_shape(shape) || shape.half[0] <= 0 || shape.half[1] <= 0 || shape.half[2] <= 0)
         return KILN_ERR_INVALID_ARGUMENT;
     if (realm) return KQ_REFUSE(out, "VolumeRealmUnavailable");
-    if (count) return KQ_REFUSE(out, kEntityLifetimeUnverified);
+    if (!exclusions_enrolled(excluded, count)) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     const auto clock = now();
     if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
     static Clock last{};
@@ -567,9 +582,20 @@ void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(KQ_STR(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(KQ_STR(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+    {
+        const auto* t = static_cast<const KilnWorldLifetimeInternalApi*>(
+            g_api->service(KQ_STR(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+        g_lifetime = t && t->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+                             t->header.size >= sizeof(KilnWorldLifetimeInternalApi) && t->ready && t->current
+                         ? t
+                         : nullptr;
+    }
+    const bool exclusions = g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK;
     if (g_caps && g_caps->report)
-        g_caps->report(g_owner, KQ_STR(kPlacementExclusions), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
-                       KQ_STR(kEntityLifetimeUnverified));
+        g_caps->report(g_owner, KQ_STR(kPlacementExclusions), exclusions ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       exclusions ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_POLICY,
+                       exclusions ? KQ_STR("exclusions by entity incarnation (kiln.world's lifetime ledger)")
+                                  : KQ_STR(kEntityLifetimeUnverified));
     // sigdb can resolve every symbol while the mandatory live byte/layout check fails. The table still serves origins,
     // but every capability reader must see that its ray is unusable, including callers that never try a ray themselves.
     if (!g_ray_on.load(std::memory_order_acquire) && !g_ray_start_failure.empty() && g_api->feature(KQ_STR(kRayFeature)))

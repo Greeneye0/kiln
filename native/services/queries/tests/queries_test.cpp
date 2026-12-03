@@ -294,6 +294,11 @@ static int game_calls = 0, ray_reports = 0;
 static std::string ray_report_text;
 static std::map<std::string, uint32_t> reported_rows;
 static bool placement_exclusions_reported = false;
+static uint32_t placement_exclusions_state = 0;
+// kiln.internal.world.lifetime as kiln.queries sees it: published or not, covering or not, the enrolled ids
+static KilnWorldLifetimeInternalApi fake_lifetime{};
+static bool lifetime_published = false, lifetime_covering = false;
+static std::map<KilnEntity, uint32_t> lifetime_enrolled;
 static uint32_t ray_report_state = KILN_CAP_AVAILABLE;
 static std::string service_feature_off;
 static std::string start_feature_off;  // the feature off from kiln_plugin_main on (service_start)
@@ -458,6 +463,21 @@ static void service_start(uint32_t minimum) {
     ray_report_text.clear();
     reported_rows.clear();
     placement_exclusions_reported = false;
+    placement_exclusions_state = 0;
+    g_lifetime = nullptr;
+    fake_lifetime = {};
+    fake_lifetime.header = {sizeof fake_lifetime, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    fake_lifetime.ready = [](char*, size_t) -> KilnResult { return lifetime_covering ? KILN_OK : KILN_ERR_UNAVAILABLE; };
+    fake_lifetime.current = [](KilnEntity e, uint32_t* out) -> KilnResult {
+        *out = 0;
+        if (!lifetime_covering) return KILN_ERR_UNAVAILABLE;
+        const auto it = lifetime_enrolled.find(e);
+        if (it == lifetime_enrolled.end()) return KILN_ERR_NOT_FOUND;
+        *out = it->second;
+        return KILN_OK;
+    };
+    fake_lifetime.same = [](KilnEntity, uint32_t) -> int32_t { return 0; };
+    fake_lifetime.epoch = []() -> uint32_t { return 1; };
     service_feature_off = start_feature_off;
     find_result = position_result = KILN_OK;
     service_session = 1;
@@ -477,9 +497,12 @@ static void service_start(uint32_t minimum) {
     service_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
         const std::string row(name.ptr, name.len);
         if (row == "queries.placement_exclusions") {
-            CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_POLICY &&
-                  std::string(text.ptr, text.len) == "EntityLifetimeUnverified");
+            const bool covered = lifetime_published && lifetime_covering;
+            CHECK(covered ? state == KILN_CAP_AVAILABLE && reason == KILN_CAP_REASON_NONE
+                          : state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_POLICY &&
+                                std::string(text.ptr, text.len) == "EntityLifetimeUnverified");
             placement_exclusions_reported = true;
+            placement_exclusions_state = state;
             return KILN_OK;
         }
         if (row == "queries.door_control" || row == "queries.door_persistence") {
@@ -563,6 +586,7 @@ static void service_start(uint32_t minimum) {
         if (n == KILN_GATE_FUNCTIONS_SERVICE) return g_gf ? g_gf->table() : nullptr;
         if (n == KILN_BUILD_SERVICE) return &service_build;
         if (n == kWorldOriginScan) return nullptr;
+        if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return lifetime_published ? &fake_lifetime : nullptr;
         return n == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
     };
     service_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
@@ -829,6 +853,51 @@ static void test_placement_origin_batch() {
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && legacy_called);
     service_api.service = old_lookup;
     g_world = &service_world;
+}
+
+// dev.33: exclusions under kiln.world's entity lifetime ledger: taken for ids with an incarnation now, refused otherwise
+static void test_placement_exclusions_lifetime() {
+    lifetime_published = lifetime_covering = true;
+    lifetime_enrolled = {{1, 77}};
+    service_start(kRayMinLengthBits);
+    CHECK(placement_exclusions_reported && placement_exclusions_state == KILN_CAP_AVAILABLE);
+    ++service_step;
+    KilnQueryEntityRequest r{};
+    r.size = sizeof r;
+    r.shape = KILN_QUERY_SHAPE_BOX;
+    r.center = {1, 10, 1};
+    r.half_extents = {0.5, 1, 0.5};
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    KilnWorldBoundedFindApi bounded{service_world, [](uint32_t, KilnEntity* ids, uint32_t, uint32_t, uint32_t* count) -> KilnResult {
+        ids[0] = 1;
+        *count = 1;
+        return KILN_OK;
+    }};
+    bounded.base.header.size = sizeof bounded;
+    bounded.base.in_program = [] { return world_in_program; };
+    g_world = &bounded.base;
+    world_in_program = 0;
+    auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
+    const KilnEntity enrolled = 1, unenrolled = 2;
+    // the only origin is the excluded, enrolled entity: nothing blocks
+    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && out.ok && out.total == 0);
+    ++service_step;
+    CHECK(t_placement_origins_by(0, &r, &unenrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    const KilnEntity both[2] = {1, 2};
+    CHECK(t_placement_origins_by(0, &r, both, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    lifetime_covering = false;  // the ledger stopped (suspended): every exclusion refuses
+    CHECK(t_placement_origins_by(0, &r, &enrolled, 1, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    lifetime_covering = true;
+    service_world.in_program = [] { return world_in_program; };
+    g_world = &service_world;
+    const KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, {1, 10, 1}, {0.5, 1, 0.5}, 0, 0, 0};
+    ++service_step;
+    CHECK(t_placement_volume_by(7, 0, &box, &unenrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "EntityLifetimeUnverified");
+    gate_answer = KILN_OK;
+    CHECK(t_placement_volume_by(7, 0, &box, &enrolled, 1, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
+    lifetime_published = lifetime_covering = false;
+    lifetime_enrolled.clear();
 }
 
 static void test_placement_volume_budget() {
@@ -1704,6 +1773,7 @@ int main() {
     test_placement_origins();
     test_placement_origin_batch();
     test_placement_volume_budget();
+    test_placement_exclusions_lifetime();
     test_placement_voxel_coverage_with_unknown_collider_residency();
     test_path_classify();
     test_path_params();
