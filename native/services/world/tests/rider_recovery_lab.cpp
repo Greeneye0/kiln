@@ -176,7 +176,7 @@ struct Watch {
     uint32_t outcome = 99, moves = 99;
     bool faulted = false;
 };
-std::array<Watch, 16> watches;
+std::array<Watch, 64> watches;
 struct Hit {
     uint64_t id = 0;
     uint32_t request = 0;
@@ -214,6 +214,26 @@ void poll_watches() {
         say("%u hit state=%u before=%d after=%d killing=%d steps=%u", h.request, s.state, s.health_before, s.health_after,
             s.killing_blow, s.steps);
         h = {};
+    }
+}
+
+// ---- riders of real (admitted) rides: their recovery tokens are watched as soon as admission creates them ----
+std::array<std::string, 4> riders;
+
+void poll_riders() {
+    const bool has = drill->header.size >= offsetof(RiderRecoveryDrillApi, rider_token) + sizeof(drill->rider_token) &&
+                     drill->rider_token;
+    for (const auto& name : riders) {
+        Bot b{};
+        if (name.empty() || !has || !bot_named(name, &b)) continue;
+        const KilnHandle token = drill->rider_token(&b.key);
+        if (!token) continue;
+        bool known = false;
+        for (const auto& w : watches) known |= w.token == token;
+        if (known) continue;
+        watch(token);
+        say("rider name=%s entity=%u token=%llu step=%llu", name.c_str(), b.key.entity,
+            static_cast<unsigned long long>(token), static_cast<unsigned long long>(step_now()));
     }
 }
 
@@ -395,6 +415,16 @@ void run(uint32_t request, std::istringstream& in, const std::string& cmd) {
         spawned = {rc == KILN_OK, cmd == "intowatch", request, b, step_now(), limit, e};
         say("%u %s spawn rc=%d entity=%u step=%llu", request, cmd.c_str(), rc, e,
             static_cast<unsigned long long>(step_now()));
+    } else if (cmd == "watchrider") {
+        // watchrider <bot>: follow the recovery token of the bot's admitted rides (logged as "rider name=..."), and
+        // their outcomes as "outcome token=..."
+        in >> name;
+        for (auto& r : riders)
+            if (r.empty() || r == name) {
+                r = name;
+                return say("%u watchrider %s", request, name.c_str());
+            }
+        say("%u error too many riders", request);
     } else if (cmd == "health") {
         in >> name;
         if (!bot_named(name, &b)) return say("%u error no bot %s", request, name.c_str());
@@ -440,6 +470,7 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
         ready = true;
         say("ready: drill v%u, request file %s", kRiderRecoveryDrillVersion, request_path.string().c_str());
     }
+    poll_riders();
     poll_watches();
     poll_spawn(tick->step);
     if (tick->step % 4 == 0) read_requests();

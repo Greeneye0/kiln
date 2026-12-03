@@ -31,4 +31,7 @@ struct RiderRecoveryDrillApi {
     uint32_t(KILN_CALL* probe)(const KilnAttachmentKey* rider, uint32_t mode, kw::landing::Probe* out, const char** why);
     // The next `count` final revalidations refuse as if the origin scan had no budget (a transient refusal).
     void(KILN_CALL* starve)(uint32_t count);
+    // The recovery token an admitted ride's rider holds now (from admission to its terminal outcome), 0 when none:
+    // a fixture follows a real ride's exit with outcome().
+    KilnHandle(KILN_CALL* rider_token)(const KilnAttachmentKey* rider);
 };

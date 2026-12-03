@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (the production rider recovery destinations: guarded stock moves and native standing checks)
 // The production provider of kiln.internal.rider_recovery.destinations. It refuses every mortal admission while the
-// Beta 1 owner decision is pending, and implements bounded forced recovery for riders that hold core protection:
-// the candidate ladder's searches, one guarded stock move at a time, and native verification after each move.
+// Beta 1 owner decision is pending (only a disposable lab server with the lab-only marker opens it, below), and
+// implements bounded forced recovery for riders that hold core protection: the candidate ladder's searches, one guarded
+// stock move at a time, and native verification after each move.
 #include "../../core/src/entity_stamp.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "rider_landing_checks.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_teleport.h"
+#include "services/kiln_labbot.h"
 #include "world_internal.h"
 #include "wraps.h"
 
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <string>
 
 namespace kw {
 namespace {
@@ -97,9 +101,37 @@ void log_move(const char* what, const Agent& a, const char* why) {
          why ? why : "");
 }
 
-bool KILN_CALL seat(const KilnAttachmentRequest*) {
-    // Mortal carry admission stays refused by default: Beta 1 is pending by owner decision (D8).
-    return false;
+// ---- lab-only mortal admission (the M1 bot-ride qualification) ----
+// Mortal carry admission stays refused by default: Beta 1 is pending by owner decision (D8). As kiln.world's rider
+// recovery drill, it opens only on a disposable lab server: <kiln data>/kiln.world/rider-mortal-admission-lab must exist
+// when kiln.world starts, and kiln.labbot must be available at every admission (kiln.json policy "any" and kiln.net's lab
+// port; deploy-server.sh installs kiln-labbot only on such a lab). A player's server has neither, so nothing opens it
+// there. Admission then uses the production identity path: the request's keys come from kiln.attachments.open under
+// the qualified lifetime ledger, and the realm proofs take the rider's identity from the same service.
+constexpr char kLabAdmissionMarker[] = "rider-mortal-admission-lab";
+bool lab_marker = false;     // read once, when kiln.world starts
+bool guard_primed = false;   // this server world's stock teleport guard is installed
+
+bool lab_available() {
+    const auto* bots = service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION);
+    KilnLabBotStatus status{};
+    status.size = sizeof status;
+    return bots && bots->status && bots->status(&status) == KILN_OK && status.available;
+}
+
+bool marker_present() {
+    char buf[1024];
+    size_t n = 0;
+    if (!g_api->path || g_api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return false;
+    std::error_code ec;
+    const auto dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), n)) / "kiln.world";
+    return std::filesystem::is_regular_file(dir / kLabAdmissionMarker, ec);
+}
+
+bool lab_admission_open() { return lab_marker && lab_available(); }
+
+bool KILN_CALL seat(const KilnAttachmentRequest* r) {
+    return r && r->size >= sizeof *r && lab_admission_open();
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {
@@ -416,10 +448,31 @@ constexpr RiderRecoveryDestinationsApi api{
 
 void rider_recovery_provider_ready() {
     players.init(g_api);
+    lab_marker = marker_present();
+    guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
         KW_W("rider recovery: the destinations provider could not register");
 }
 
-void rider_recovery_provider_stop() { agents = {}; }
+// The server world stopped: its stock teleport guard ended with it.
+void rider_recovery_provider_stop() {
+    agents = {};
+    guard_primed = false;
+}
+
+// Every server Pre. With lab admission open, install the stock teleport guard now (its wrap is active a step after the
+// first request) instead of on the first rider's readiness check, which would refuse the first admission after a
+// start. Without it nothing here touches the stock teleport program, so a player's server keeps its one REPLACE slot.
+void rider_recovery_provider_pre() {
+    if (guard_primed || !phase_ok() || !lab_admission_open()) return;
+    const auto* stock = service<RiderRecoveryTeleportApi>(kRiderRecoveryTeleportService, kRiderRecoveryTeleportVersion);
+    if (!stock || !stock->ready || !stock->ready()) return;
+    guard_primed = true;
+    KW_I("rider recovery: LAB mortal admission: the stock teleport guard is installed (step %llu)",
+         static_cast<unsigned long long>(step_now()));
+}
+
+// The lab-only admission marker was present when kiln.world started (kiln.labbot is still checked per admission).
+bool rider_recovery_lab_admission() { return lab_marker; }
 
 }  // namespace kw

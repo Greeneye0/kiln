@@ -59,9 +59,21 @@ kiln.world's server Pre opens the rider realm proofs for the step before the tel
 
 The realm proof takes the rider's identity from `kiln.attachments.open`. While the entity lifetime hold keeps kiln.attachments closed (open answers UNAVAILABLE on 27054986), no proof can be published and every guarded move is refused: on a player's server the recovery would end Stranded without moving anyone. That cannot happen today, because mortal admission is refused. The lab drill installs a direct player-record check that stands in only for that refusal.
 
+## Lab-only mortal admission
+
+The M1 bot-ride qualification needs admitted mortal riders on a dedicated lab. The production provider opens admission
+only when `kiln/data/kiln.world/rider-mortal-admission-lab` existed when kiln.world started **and** kiln.labbot is
+available at the admission (kiln.json policy `any` and kiln.net's lab port; `deploy-server.sh` installs kiln-labbot only
+on such a lab). The marker is read once; kiln.labbot is checked on every request, so a lab that loses its lab port
+refuses again. A player's server has no kiln.labbot and refuses every mortal rider, as before. With the marker present
+the stock teleport guard is installed in the first server Pre, so the first admission after a start is not refused;
+without it nothing touches the stock teleport program. Admission uses the production identity path: the request's
+keys come from `kiln.attachments.open` under the qualified lifetime ledger, and when the marker is present the lab
+drill does not install its player-record stand-in, so every realm proof takes its identity from the same service.
+
 ## Lab drill
 
-`kiln.internal.rider_recovery.drill` exists only on a lab server (kiln.labbot available: policy `any` and a lab port) when `kiln/data/kiln.world/rider-recovery-drill` is present at start. It starts a core-owned recovery as an admitted ride followed by a forced end would (protection acquired, carry authority revoked, optionally removal confirmed), bypassing only the production admission refusal, and exposes repeated exits, the removal confirmation, outcomes, a seam for fixtures and a probe. `native/services/world/tests/rider_recovery_lab.cpp` drives it; it is never built by default or staged.
+`kiln.internal.rider_recovery.drill` exists only on a lab server (kiln.labbot available: policy `any` and a lab port) when `kiln/data/kiln.world/rider-recovery-drill` is present at start. It starts a core-owned recovery as an admitted ride followed by a forced end would (protection acquired, carry authority revoked, optionally removal confirmed), bypassing only the production admission refusal, and exposes repeated exits, the removal confirmation, outcomes, a seam for fixtures, a probe and (at its tail) the recovery token a real ride's rider holds, so a fixture can follow a real exit's outcome. `native/services/world/tests/rider_recovery_lab.cpp` drives it; it is never built by default or staged.
 
 ## Examined engine paths
 

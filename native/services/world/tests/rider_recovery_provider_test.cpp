@@ -6,19 +6,28 @@
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
+#include "../rider_recovery_teleport.h"
 #include "../world_internal.h"
 #include "../wraps.h"
+#include "services/kiln_labbot.h"
 
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <string_view>
 
 namespace kw {
 void rider_recovery_provider_ready();
 void rider_recovery_provider_stop();
+void rider_recovery_provider_pre();
+bool rider_recovery_lab_admission();
 }
 
 namespace {
@@ -33,10 +42,51 @@ KilnResult KILN_CALL tick_info(KilnTickInfo* out) {
     out->clock = static_cast<uint32_t>(step * 2);
     return KILN_OK;
 }
-const void* KILN_CALL service(KilnStr, uint32_t) { return nullptr; }
+// ---- the fake lab server: kiln.labbot, the stock teleport guard and the kiln data folder ----
+bool labbot_present = false;      // kiln.labbot registered (deploy-server.sh installs it on policy "any" labs only)
+uint32_t labbot_available = 0;    // policy "any", a lab port and a running world
+KilnResult KILN_CALL labbot_status(KilnLabBotStatus* out) {
+    out->available = labbot_available;
+    return KILN_OK;
+}
+KilnLabBotApi make_labbot() {
+    KilnLabBotApi t{};
+    t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
+    t.status = &labbot_status;
+    return t;
+}
+const KilnLabBotApi labbot = make_labbot();
+uint32_t guard_asked = 0;         // stock teleport guard readiness requests (the first one installs its wrap)
+bool guard_installed = false;     // the wrap is active (a step after the first request on a real server)
+bool KILN_CALL guard_ready() {
+    ++guard_asked;
+    return guard_installed;
+}
+RiderRecoveryTeleportApi make_teleport() {
+    RiderRecoveryTeleportApi t{};
+    t.header = {sizeof(RiderRecoveryTeleportApi), kRiderRecoveryTeleportVersion};
+    t.ready = &guard_ready;
+    return t;
+}
+const RiderRecoveryTeleportApi teleport = make_teleport();
+std::filesystem::path data_dir;   // <kiln data>
+
+const void* KILN_CALL service(KilnStr name, uint32_t) {
+    const std::string_view id(name.ptr, name.len);
+    if (id == KILN_LABBOT_SERVICE) return labbot_present ? &labbot : nullptr;
+    if (id == kRiderRecoveryTeleportService) return &teleport;
+    return nullptr;
+}
 KilnResult KILN_CALL register_service(KilnOwner, KilnStr name, const void* table) {
     if (std::string_view(name.ptr, name.len) == kRiderRecoveryDestinationsService)
         provider = static_cast<const RiderRecoveryDestinationsApi*>(table);
+    return KILN_OK;
+}
+KilnResult KILN_CALL path(int32_t kind, char* buffer, size_t capacity, size_t* out_len) {
+    const std::string text = data_dir.string();
+    if (kind != KILN_PATH_DATA || text.size() > capacity) return KILN_ERR_UNAVAILABLE;
+    std::memcpy(buffer, text.data(), text.size());
+    *out_len = text.size();
     return KILN_OK;
 }
 
@@ -47,6 +97,7 @@ KilnApi make_api() {
     api.tick_info = &tick_info;
     api.service = &service;
     api.register_service = &register_service;
+    api.path = &path;
     return api;
 }
 const KilnApi api = make_api();
@@ -178,10 +229,96 @@ static void reset() {
     verify_why = "NotGrounded";
 }
 
+// <kiln data>/kiln.world/rider-mortal-admission-lab, the lab-only admission marker.
+static void marker(bool present) {
+    std::error_code ec;
+    std::filesystem::create_directories(data_dir / "kiln.world", ec);
+    const auto file = data_dir / "kiln.world" / "rider-mortal-admission-lab";
+    if (present) std::ofstream(file).put('\n');
+    else std::filesystem::remove(file, ec);
+}
+
+// kiln.world starting with the marker as it is now (the marker is read once, at start).
+static void start_world_service(bool with_marker) {
+    marker(with_marker);
+    kw::rider_recovery_provider_stop();
+    kw::rider_recovery_provider_ready();
+}
+
+// Server Pres; returns the stock teleport guard readiness requests they made.
+static uint32_t pres(int n) {
+    const uint32_t before = guard_asked;
+    for (int i = 0; i < n; ++i) {
+        kw::rider_recovery_provider_pre();
+        ++step;
+    }
+    return guard_asked - before;
+}
+
+// Mortal admission is refused on every server but a disposable lab: kiln.labbot available (policy "any" and a lab
+// port) and the lab-only marker present when kiln.world started. Without both, Pre never touches the stock teleport
+// program (no wrap on a player's server); with both, the first server Pre installs the guard, so the first admission
+// after a start is not refused.
+static void lab_admission_gating() {
+    KilnAttachmentRequest request{};
+    request.size = sizeof request;
+    request.child = rider;
+
+    // A player's server: no kiln.labbot at all.
+    labbot_present = false, labbot_available = 0, guard_installed = false;
+    start_world_service(false);
+    assert(!kw::rider_recovery_lab_admission() && !provider->seat(&request) && pres(3) == 0);
+    // The marker alone does not open it without a lab.
+    start_world_service(true);
+    assert(kw::rider_recovery_lab_admission());
+    assert(!provider->seat(&request) && pres(3) == 0);
+    // kiln.labbot installed but unavailable (no lab port, policy not "any", or no world): still refused.
+    labbot_present = true;
+    assert(!provider->seat(&request) && pres(3) == 0);
+    // A lab without the marker: refused, and the stock teleport program is never wrapped.
+    labbot_available = 1;
+    start_world_service(false);
+    assert(!kw::rider_recovery_lab_admission() && !provider->seat(&request) && pres(3) == 0);
+    // A marker created after kiln.world started does not count.
+    marker(true);
+    assert(!provider->seat(&request) && pres(3) == 0);
+    // A lab with the marker at start: the first server Pre asks for the guard and keeps asking until it is
+    // installed, then stops; admission is open.
+    start_world_service(true);
+    assert(pres(1) == 1);
+    assert(pres(1) == 1);
+    guard_installed = true;
+    assert(pres(1) == 1);
+    assert(pres(5) == 0);
+    assert(provider->seat(&request));
+    assert(!provider->seat(nullptr));
+    KilnAttachmentRequest short_request = request;
+    short_request.size = 4;
+    assert(!provider->seat(&short_request));
+    // kiln.labbot becoming unavailable closes it again at once.
+    labbot_available = 0;
+    assert(!provider->seat(&request));
+    labbot_available = 1;
+    assert(provider->seat(&request));
+    // The next server world installs its own guard (the wrap ends with the world).
+    guard_installed = false;
+    kw::rider_recovery_provider_stop();
+    assert(pres(1) == 1);
+    guard_installed = true;
+    assert(pres(1) == 1 && pres(3) == 0);
+    // Back to a player's server for the placement cases.
+    labbot_present = false, labbot_available = 0;
+    start_world_service(false);
+    std::puts("PASS lab-only mortal admission: marker at start and kiln.labbot available, guard installed at the first Pre");
+}
+
 int main() {
+    data_dir = std::filesystem::temp_directory_path() / ("kiln-rider-recovery-provider-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(data_dir);
     kw::rider_recovery_provider_ready();
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
            provider->standing_here && provider->forget);
+    lab_admission_gating();
 
     // An escape onto a prop needs its slab contact on the step after the complete check. When the slab answer comes
     // later (the one-per-step placement volume was spent elsewhere), that check is too old for the move: the search
@@ -289,4 +426,6 @@ int main() {
         assert(refused);
     }
     std::puts("PASS rider recovery provider: late slab answers recheck; forget abandons a move in flight");
+    std::error_code ec;
+    std::filesystem::remove_all(data_dir, ec);
 }

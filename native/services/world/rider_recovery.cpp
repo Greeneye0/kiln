@@ -17,6 +17,8 @@ namespace kw {
 namespace rider_realm {
 void set_lab_player(bool (*check)(const KilnAttachmentKey&));
 }
+void rider_recovery_provider_pre();
+bool rider_recovery_lab_admission();
 
 namespace {
 
@@ -164,6 +166,8 @@ bool drill_registered = false, drill_primed = false;
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
     last_clock = tick->clock;
+    // Lab-only mortal admission installs the stock teleport guard in the first server Pre (a no-op elsewhere).
+    rider_recovery_provider_pre();
     // Lab drill only: the stock teleport guard installs its wrap on first use and is ready a step later, so the
     // first start after a server start would be refused once. Ask until it is ready.
     if (drill_registered && !drill_primed) {
@@ -307,10 +311,14 @@ void KILN_CALL drill_starve(uint32_t count) {
     if (edge() && lab_available()) landing::set_lab_starve(count);
 }
 
+KilnHandle KILN_CALL drill_rider_token(const KilnAttachmentKey* rider) {
+    return rider && edge() && lab_available() ? recovery.token_of(rider->entity, rider->world) : 0;
+}
+
 constexpr RiderRecoveryDrillApi drill{
     {sizeof(RiderRecoveryDrillApi), kRiderRecoveryDrillVersion},
     &drill_start, &drill_exit, &drill_detached, &drill_outcome, &drill_faulted, &drill_reset, &drill_seam, &drill_probe,
-    &drill_starve,
+    &drill_starve, &drill_rider_token,
 };
 
 } // namespace
@@ -327,16 +335,27 @@ void rider_recovery_ready() {
         g_api->unsubscribe(world);
         return;
     }
+    const bool lab_admission = rider_recovery_lab_admission();
     if (!frame().present())
         KW_I("rider recovery: mortal carry is held until fall protection and the recovery provider are available");
+    else if (lab_admission)
+        KW_W("rider recovery: LAB mortal admission marker present (kiln/data/kiln.world/rider-mortal-admission-lab): mortal "
+             "riders are admitted only while kiln.labbot is available (a lab server); never on a player's server; the stock "
+             "teleport guard installs in the first server Pre");
     else
         KW_I("rider recovery: mortal carry admission is refused by default (the Beta 1 owner decision is pending)");
     if (drill_switch()) {
         if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK) {
-            rider_realm::set_lab_player(&lab_player);
             drill_registered = true;
-            KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's server; "
-                 "rider realm proofs check the drill rider's player record while kiln.attachments is held");
+            if (lab_admission) {
+                // Admission runs on the production identity path: no player-record stand-in for the realm proofs.
+                KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's "
+                     "server; rider realm proofs take identity from kiln.attachments.open only (no player-record stand-in)");
+            } else {
+                rider_realm::set_lab_player(&lab_player);
+                KW_W("rider recovery: LAB drill registered (kiln/data/kiln.world/rider-recovery-drill); never on a player's "
+                     "server; rider realm proofs check the drill rider's player record while kiln.attachments is held");
+            }
         }
     }
 }
