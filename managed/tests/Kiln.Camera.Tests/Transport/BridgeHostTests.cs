@@ -485,4 +485,22 @@ public sealed class BridgeHostTests
             CameraBridgeStartup.Reset();
         }
     }
+
+    [Fact]
+    public void Lab_stand_in_peer_supersedes_bots_vanilla_peer_without_dropping_camera_binding()
+    {
+        var pair = new Pair();
+        pair.Server = NewHost(pair.ServerNet, pair.ServerLocal);
+        pair.Client = NewHost(pair.ClientNet, pair.ClientLocal);
+        pair.Connect();
+        // A lab bot's own connection is Vanilla beside the Ready lab peer standing in for the same player entity.
+        pair.ServerNet.Peers.Clear();
+        pair.ServerNet.Peers.Add(new CameraPeerView(new object(), 0x2a90, NetPeerState.Vanilla, Guest, HasChannel: false, IsLocalMachine: false));
+        pair.ServerNet.Peers.Add(new CameraPeerView(pair.PeerKey, 0x80000004, NetPeerState.Ready, Guest, HasChannel: true, IsLocalMachine: false, StandsIn: true));
+
+        pair.Pump(4);
+
+        Assert.True(pair.Server.Caps(Guest, out var caps));
+        Assert.Equal(CameraWireAbi.RemoteParts, caps);
+    }
 }

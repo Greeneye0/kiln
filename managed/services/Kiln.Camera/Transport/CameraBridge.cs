@@ -69,7 +69,7 @@ internal static partial class CameraBridge
 /// <summary>A connection as the camera bridge sees it (Kiln.Network's NetPeer in a game; a fake in tests): the connection
 /// object (its identity is the connection's), its id and state, the player it carries (0: none yet), whether it has the
 /// channel kiln.camera, and whether it is the hosting client's own connection to its server (not a guest).</summary>
-internal readonly record struct CameraPeerView(object Key, uint Id, NetPeerState State, uint Player, bool HasChannel, bool IsLocalMachine);
+internal readonly record struct CameraPeerView(object Key, uint Id, NetPeerState State, uint Player, bool HasChannel, bool IsLocalMachine, bool StandsIn = false);
 
 internal delegate void CameraRawHandler(object peer, bool toServer, ushort message, ReadOnlySpan<byte> body);
 
@@ -349,10 +349,17 @@ internal sealed class CameraBridgeHost
             }
             _hostPlayer = local;
         }
+        var peers = _net.ServerPeers();
+        HashSet<uint>? stoodIn = null;
+        foreach (var v in peers)
+            if (v.StandsIn && v.Player != 0 && v.State is not (NetPeerState.Closed or NetPeerState.Rejected))
+                (stoodIn ??= []).Add(v.Player);
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach (var v in _net.ServerPeers())
+        foreach (var v in peers)
         {
             if (v.State is NetPeerState.Closed or NetPeerState.Rejected || v.Player == 0) continue;
+            // a lab peer standing in for a bot's game (Network.LabStandIn) supersedes the bot's own vanilla peer
+            if (stoodIn is not null && !v.StandsIn && stoodIn.Contains(v.Player)) continue;
             // the hosting client's own connection to its server is the host's route, not a guest
             if (hosting && (v.IsLocalMachine || v.Player == local)) continue;
             if (_peers.TryGetValue(v.Key, out var p) && p.Player != v.Player)

@@ -413,7 +413,7 @@ namespace Kiln.CameraTransport
         {
             var player = p.Player.Value;
             if (player == 0 && p.IsLab && CameraBridgeStartup.LabPlayerOf is { } lab) player = lab(p);
-            return new(p, p.Id, p.State, player, p.HasChannel(CameraBridgeStartup.ChannelName), !p.IsServer && !p.IsLab && (p.Id & 0x7F) == 0);
+            return new(p, p.Id, p.State, player, p.HasChannel(CameraBridgeStartup.ChannelName), !p.IsServer && !p.IsLab && (p.Id & 0x7F) == 0, p.IsLab && player != 0);
         }
 
         public IReadOnlyList<CameraPeerView> ServerPeers()
