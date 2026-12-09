@@ -4,6 +4,8 @@ using Xunit;
 using Kiln;
 using Kiln.TestKit;
 
+[assembly: CollectionBehavior(DisableTestParallelization = true)]  // KilnHarness, Events, Lifecycle and the backends are static
+
 namespace Kiln.CreaturesTests;
 
 public sealed class CreatureSpawnCommandTests
