@@ -407,10 +407,13 @@ Verdict slab_support(Candidate& c, const char** why) {
     if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
     const Frame frame;
     double width = 0, height = 0;
-    if (!frame.ready() || !body_for(c.rider, &width, &height)) return *why = "BodyUnavailable", Verdict::Unresolved;
+    KilnVec3 at{};
+    if (!frame.ready() || !body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
+        return *why = "BodyUnavailable", Verdict::Unresolved;
     const auto feet = position_of(c.feet);
-    RiderLandingProofRequest slab{};
-    support_slab(feet, std::max(0.1, width * 0.4), &slab);
+    RiderLandingProofRequest self{}, slab{};
+    if (!envelope(at, width, height, &self)) return *why = "BodyEnvelope", Verdict::Unresolved;
+    if (!prop_support_slab(feet, width, self, &slab)) return *why = "SelfOverlap", Verdict::Unresolved;
     bool contact = false;
     const auto v = volume(frame, c.realm, slab.center, slab.half_extents, kVoxels | kColliders, &contact, why);
     if (v == Verdict::Pending) return v;
@@ -539,7 +542,7 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
     if (!(p.state & l.grounded)) return *why = "NotGrounded", Verdict::Pending;
     RiderLandingProofRequest body{}, upper{}, cells{};
     if (!envelope(here, width, height, &body) || !upper_box(body, kOwnOriginGap, &upper) ||
-        !voxel_box(body, here.y, &cells)) return *why = "BodyEnvelope", Verdict::Unresolved;
+        !settled_voxel_box(body, here.y, &cells)) return *why = "BodyEnvelope", Verdict::Unresolved;
     // The rider's own origin is at its feet, below the origin box.
     const auto o = origins(frame, upper, why);
     p.origin_checked = o == Verdict::Clear || o == Verdict::Blocked;

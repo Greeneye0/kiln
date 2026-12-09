@@ -58,6 +58,15 @@ inline bool voxel_box(const RiderLandingProofRequest& body, double surface, Ride
     return true;
 }
 
+// Native verification after a move has only the settled feet height (no 5-ray footprint scan). Walkable terrain across
+// the footprint may rise up to kSupportHeightSpread above the center feet, and a settled capsule can sit a few
+// millimetres below a 0.5 m voxel-cell boundary while the surface cell above it is still partly filled (uncertain).
+// Starting the settled voxel box above here_y + kSupportHeightSpread skips that surface cell while keeping the torso
+// and head voxel check intact alongside MovementCollider's lower-body contact checks.
+inline bool settled_voxel_box(const RiderLandingProofRequest& body, double here_y, RiderLandingProofRequest* out) {
+    return voxel_box(body, here_y + kSupportHeightSpread, out);
+}
+
 inline bool overlaps(const RiderLandingProofRequest& a, const RiderLandingProofRequest& b) {
     return std::abs(a.center.x - b.center.x) <= a.half_extents.x + b.half_extents.x &&
            std::abs(a.center.y - b.center.y) <= a.half_extents.y + b.half_extents.y &&
@@ -88,6 +97,14 @@ inline std::array<double, 19> escape_heights() {
 inline void support_slab(const KilnVec3& feet, double half, RiderLandingProofRequest* out) {
     out->center = {feet.x, feet.y - (kSlabTop + kSlabDepth) * 0.5, feet.z};
     out->half_extents = {half, (kSlabDepth - kSlabTop) * 0.5, half};
+}
+
+// A prop-support slab query takes no exclusions: reject a slab that overlaps the rider's own body, or an escape
+// directly above where the rider stands reads the rider's own head collider as prop support.
+inline bool prop_support_slab(const KilnVec3& feet, double width, const RiderLandingProofRequest& self,
+                              RiderLandingProofRequest* out) {
+    support_slab(feet, std::max(0.1, width * 0.4), out);
+    return !overlaps(*out, self);
 }
 
 // A candidate standing on a prop (an escape onto a table, a stock pad on its platform): the collider check starts

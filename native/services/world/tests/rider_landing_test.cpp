@@ -1,11 +1,382 @@
 // SPDX-License-Identifier: MIT
+#include "../../../core/src/services/rider_realm.h"
+#include "../rider_landing.h"
 #include "../rider_landing_checks.h"
+#include "../rider_recovery_teleport.h"
+#include "../world_internal.h"
+#include "../wraps.h"
+#include "services/kiln_queries.h"
+#include "services/kiln_types.h"
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string_view>
 
 using namespace kw::landing;
+
+namespace {
+
+// ---- minimal fake server runtime for testing rider_landing.cpp directly ----
+struct FakeField {
+    const char* name;
+    uint64_t offset;
+    uint32_t size;
+};
+struct FakeType {
+    const char* name;
+    uint8_t kind;
+    uint32_t size;
+    const FakeField* fields;
+    uint32_t field_count;
+};
+struct FakeEnum {
+    const char* name;
+    int64_t value;
+};
+
+constexpr FakeType kF32{"f32", KILN_TYPE_F32, 4, nullptr, 0};
+constexpr FakeType kU8{"u8", KILN_TYPE_U8, 1, nullptr, 0};
+constexpr FakeType kU32{"u32", KILN_TYPE_U32, 4, nullptr, 0};
+constexpr FakeType kVec3f{"vec3f", KILN_TYPE_STRUCT, 12, nullptr, 0};
+constexpr FakeType kWorldXform{"keen::WorldTransform", KILN_TYPE_STRUCT, 56, nullptr, 0};
+constexpr FakeType kResVal{"keen::ecs::MovementCollisionResults", KILN_TYPE_STRUCT, 64, nullptr, 0};
+constexpr FakeType kOptRes{"keen::ecs::OptionalMovementCollisionResults", KILN_TYPE_STRUCT, 68, nullptr, 0};
+
+constexpr FakeField kCfgFields[] = {{"width", 0, 4}, {"height", 4, 4}};
+constexpr FakeField kXformFields[] = {{"transform", 0, 56}};
+constexpr FakeField kWorldXformFields[] = {{"scale", 0, 12}};
+constexpr FakeField kOptFields[] = {{"m_value", 0, 64}, {"m_isSet", 64, 1}};
+constexpr FakeField kResFields[] = {
+    {"hasGroundCollision", 0, 1},      {"isGroundWalkable", 1, 1},
+    {"hasSpheroidCollision", 2, 1},    {"hasEmergencyGroundCollision", 3, 1},
+    {"groundDistance", 4, 4},          {"hasPlayerSpheroidCollision", 8, 1},
+    {"preventFallDamage", 9, 1},       {"attachmentEntityId", 12, 4},
+};
+constexpr FakeField kMoveFields[] = {
+    {"isWorldColliderReady", 0, 1}, {"isEnabled", 1, 1}, {"results", 4, 68}, {"stuckTimer", 72, 4},
+};
+constexpr FakeEnum kStateEnums[] = {{"Grounded", 0}, {"Dead", 7}};
+
+constexpr FakeType kTypes[] = {
+    {"keen::ecs::MovementColliderConfig", KILN_TYPE_STRUCT, 32, kCfgFields, 2},
+    {"keen::ecs::CurrentTransform", KILN_TYPE_STRUCT, 56, kXformFields, 1},
+    {"keen::WorldTransform", KILN_TYPE_STRUCT, 56, kWorldXformFields, 1},
+    {"keen::ecs::MovementCollider", KILN_TYPE_STRUCT, 84, kMoveFields, 4},
+    {"keen::ecs::OptionalMovementCollisionResults", KILN_TYPE_STRUCT, 68, kOptFields, 2},
+    {"keen::ecs::MovementCollisionResults", KILN_TYPE_STRUCT, 64, kResFields, 8},
+    {"keen::actor::StateFlag", KILN_TYPE_BITMASK64, 8, nullptr, 2},
+};
+
+const KilnType* type_for_size(uint32_t sz) {
+    if (sz == 1) return reinterpret_cast<const KilnType*>(&kU8);
+    if (sz == 4) return reinterpret_cast<const KilnType*>(&kF32);
+    if (sz == 12) return reinterpret_cast<const KilnType*>(&kVec3f);
+    if (sz == 56) return reinterpret_cast<const KilnType*>(&kWorldXform);
+    if (sz == 64) return reinterpret_cast<const KilnType*>(&kResVal);
+    if (sz == 68) return reinterpret_cast<const KilnType*>(&kOptRes);
+    return reinterpret_cast<const KilnType*>(&kU32);
+}
+
+const KilnType* KILN_CALL fake_type_by_name(KilnStr name) {
+    const std::string_view sv(name.ptr, name.len);
+    for (const auto& t : kTypes)
+        if (sv == t.name) return reinterpret_cast<const KilnType*>(&t);
+    return nullptr;
+}
+KilnResult KILN_CALL fake_type_info(const KilnType* ty, KilnTypeInfo* out) {
+    const auto* t = reinterpret_cast<const FakeType*>(ty);
+    out->kind = t->kind;
+    out->type_size = t->size;
+    out->field_count = t->field_count;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_type_field(const KilnType* ty, uint32_t idx, KilnTypeField* out) {
+    const auto* t = reinterpret_cast<const FakeType*>(ty);
+    if (idx >= t->field_count) return KILN_ERR_NOT_FOUND;
+    const auto& f = t->fields[idx];
+    out->name = {f.name, std::strlen(f.name)};
+    out->offset = static_cast<uint32_t>(f.offset);
+    out->type = type_for_size(f.size);
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_type_enum(const KilnType*, uint32_t idx, KilnStr* name, int64_t* value) {
+    if (idx >= 2) return KILN_ERR_NOT_FOUND;
+    *name = {kStateEnums[idx].name, std::strlen(kStateEnums[idx].name)};
+    *value = kStateEnums[idx].value;
+    return KILN_OK;
+}
+
+KilnTypesApi make_types_api() {
+    KilnTypesApi a{};
+    a.header = {sizeof(KilnTypesApi), KILN_TYPES_VERSION};
+    a.type_by_name = &fake_type_by_name;
+    a.type_info = &fake_type_info;
+    a.type_field = &fake_type_field;
+    a.type_enum = &fake_type_enum;
+    return a;
+}
+const KilnTypesApi fake_types = make_types_api();
+
+bool KILN_CALL fake_realm_resolve(const KilnAttachmentKey*, uint32_t* realm) {
+    *realm = 0;
+    return true;
+}
+bool KILN_CALL fake_realm_current(const KilnAttachmentKey*, uint32_t, uint64_t) { return true; }
+const KilnRiderRealmApi fake_realm{{sizeof(KilnRiderRealmApi), KILN_RIDER_REALM_VERSION}, &fake_realm_resolve,
+                                   &fake_realm_current};
+
+KilnResult KILN_CALL fake_pad_target(const KilnAttachmentKey*, const KilnAttachmentKey*, int64_t[3]) {
+    return KILN_ERR_UNAVAILABLE;
+}
+bool KILN_CALL fake_stock_ready() { return true; }
+KilnResult KILN_CALL fake_stock_submit(const RiderRecoveryTeleportRequest*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+const RiderRecoveryTeleportApi fake_stock{{sizeof(RiderRecoveryTeleportApi), kRiderRecoveryTeleportVersion},
+                                          &fake_stock_ready, &fake_stock_submit, &fake_pad_target};
+
+// Fake runtime state for rider_landing.cpp tests.
+KilnVec3 fake_rider_pos{3037.362, 902.494, 1569.300};
+float fake_rider_width = 0.55f;
+float fake_rider_height = 1.95f;
+uint32_t fake_volume_calls = 0;
+double fake_last_vol_low_y = 0.0;
+double fake_last_vol_high_y = 0.0;
+double fake_uncertain_below_y = 903.0;  // cell [902.5, 903.0) is partly filled surface; >= 903.0 is air
+bool fake_solid_torso = false;
+bool fake_collider_hit = true;
+
+KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest*, KilnQueryRayResult* out) {
+    out->ok = 0;
+    out->reason = {"NoGround", 8};
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_placement_origins_by(KilnOwner, const KilnQueryEntityRequest*, const KilnEntity*, uint32_t,
+                                               KilnQueryEntityResult* out) {
+    out->ok = 1;
+    out->total = 0;
+    out->reason = {"", 0};
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_placement_volume_by(KilnOwner, uint32_t, const KilnQueryEntityRequest* box, const KilnEntity*,
+                                              uint32_t, uint32_t checks, KilnQueryEntityResult* out) {
+    ++fake_volume_calls;
+    fake_last_vol_low_y = box->center.y - box->half_extents.y;
+    fake_last_vol_high_y = box->center.y + box->half_extents.y;
+    out->total = 0;
+    out->written = 0;
+    if ((checks & 2u) && fake_collider_hit) {
+        out->ok = 1;
+        out->total = 1;
+        out->reason = {"ColliderInBody", 14};
+        return KILN_OK;
+    }
+    if (checks & 1u) {
+        if (fake_solid_torso && fake_last_vol_high_y > 903.1) {
+            out->ok = 1;
+            out->total = 1;
+            out->reason = {"VoxelVolumeOccupied", 19};
+            return KILN_OK;
+        }
+        if (fake_last_vol_low_y < fake_uncertain_below_y) {
+            out->ok = 0;
+            out->written = 0;
+            out->reason = {"VoxelVolumeUncertain", 20};
+            return KILN_OK;
+        }
+        out->written |= 1u;
+    }
+    if (checks & 2u) out->written |= 2u;
+    out->ok = 1;
+    out->reason = {"", 0};
+    return KILN_OK;
+}
+
+KilnQueriesApi make_queries_api() {
+    KilnQueriesApi q{};
+    q.header = {sizeof(KilnQueriesApi), KILN_QUERIES_VERSION};
+    q.ray_voxels_by = &fake_ray_voxels_by;
+    q.placement_origins_by = &fake_placement_origins_by;
+    q.placement_volume_by = &fake_placement_volume_by;
+    return q;
+}
+const KilnQueriesApi fake_queries = make_queries_api();
+
+bool KILN_CALL fake_on_tick() { return true; }
+KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
+    out->world_kind = KILN_WORLD_SERVER;
+    out->step = 2085;
+    out->clock = 4170;
+    return KILN_OK;
+}
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    const std::string_view id(name.ptr, name.len);
+    if (id == KILN_TYPES_SERVICE) return &fake_types;
+    if (id == KILN_RIDER_REALM_SERVICE) return &fake_realm;
+    if (id == KILN_QUERIES_SERVICE) return &fake_queries;
+    if (id == kRiderRecoveryTeleportService) return &fake_stock;
+    return nullptr;
+}
+KilnApi make_api() {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.on_tick_thread = &fake_on_tick;
+    a.tick_info = &fake_tick_info;
+    a.service = &fake_service;
+    return a;
+}
+const KilnApi fake_api = make_api();
+
+std::array<uint8_t, 32> fake_cfg{};
+std::array<uint8_t, 56> fake_xform{};
+std::array<uint8_t, 84> fake_move{};
+uint64_t fake_actor_state = 1u;  // Grounded
+
+void setup_rider_components() {
+    fake_cfg = {};
+    std::memcpy(fake_cfg.data() + 0, &fake_rider_width, sizeof(float));
+    std::memcpy(fake_cfg.data() + 4, &fake_rider_height, sizeof(float));
+    fake_xform = {};
+    const float one[3]{1.f, 1.f, 1.f};
+    std::memcpy(fake_xform.data() + 0, one, sizeof one);
+    fake_move = {};
+    fake_move[0] = 1;           // isWorldColliderReady
+    fake_move[1] = 1;           // isEnabled
+    fake_move[4 + 64] = 1;      // results.m_isSet
+    fake_move[4 + 0] = 1;       // hasGroundCollision
+    fake_move[4 + 1] = 1;       // isGroundWalkable
+    const float dist = 0.0f;
+    std::memcpy(fake_move.data() + 4 + 4, &dist, sizeof(float));
+    fake_actor_state = 1u;      // Grounded, not Dead
+}
+
+int64_t m_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }
+
+}  // namespace
+
+namespace kw {
+const KilnApi* g_api = &fake_api;
+KilnOwner g_owner = 7;
+Layout L{};
+Features F{};
+void logf(int, const char*, ...) {}
+bool seh_copy(void* out, const void* source, size_t size) {
+    std::memcpy(out, source, size);
+    return true;
+}
+uint32_t KILN_CALL in_program() { return 0; }
+uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
+KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef* out) {
+    out->generation = 3;
+    return KILN_OK;
+}
+bool core_entity_live(const KilnObjectRef&) { return true; }
+const void* template_component(KilnEntity, uint32_t kind, uint32_t* out_size) {
+    if (kind == 0x82255e68u) {
+        if (out_size) *out_size = static_cast<uint32_t>(fake_cfg.size());
+        return fake_cfg.data();
+    }
+    return nullptr;
+}
+const void* component(KilnEntity, uint32_t kind, uint32_t* out_size) {
+    if (kind == 0x027ac564u) {
+        if (out_size) *out_size = static_cast<uint32_t>(fake_xform.size());
+        return fake_xform.data();
+    }
+    if (kind == 0x0499889eu) {
+        if (out_size) *out_size = static_cast<uint32_t>(fake_move.size());
+        return fake_move.data();
+    }
+    if (kind == 0x009e8b34u) {
+        if (out_size) *out_size = sizeof(fake_actor_state);
+        return &fake_actor_state;
+    }
+    return nullptr;
+}
+KilnResult position(KilnEntity, KilnVec3* out) {
+    *out = fake_rider_pos;
+    return KILN_OK;
+}
+KilnResult find(uint32_t, KilnEntity*, uint32_t, uint32_t* out_count, uint32_t) {
+    if (out_count) *out_count = 0;
+    return KILN_OK;
+}
+}  // namespace kw
+
+static void control3_landing_regressions() {
+    kw::F.dead = true;
+    kw::L.actor_state = 0;
+    setup_rider_components();
+    const KilnAttachmentKey rider{16, 3, 11, 12};
+
+    // Regression 1 (control3 Move 2): Escape directly above the rider's current column.
+    // Rider stands at y=902.494 with height=1.95 (self top = 904.494). Escape candidate 15 at feet=904.571
+    // clears overlaps(body, self), yet its 0.18 m support slab [904.391, 904.566] reaches down into the rider's own
+    // head. slab_support() must refuse it as SelfOverlap instead of querying the unexcluded collider volume and
+    // mistaking the rider's own head for prop support.
+    {
+        fake_rider_pos = {3037.362, 902.494, 1569.300};
+        fake_collider_hit = true;
+        fake_volume_calls = 0;
+        Candidate c{};
+        c.rider = rider;
+        c.route = kw::recover::Destination::Escape;
+        c.feet[0] = m_fixed(3037.362);
+        c.feet[1] = m_fixed(904.571);
+        c.feet[2] = m_fixed(1569.300);
+        const char* why = "";
+        const auto v = slab_support(c, &why);
+        assert(v == Verdict::Unresolved && std::string_view(why) == "SelfOverlap");
+        assert(!c.prop_support && fake_volume_calls == 0);
+
+        // Once the slab clears the rider's head (or is laterally offset 1.6 m away), genuine prop support works.
+        c.feet[1] = m_fixed(904.696);  // slab bottom 904.516 > self top 904.494
+        assert(slab_support(c, &why) == Verdict::Clear && c.prop_support && fake_volume_calls == 1);
+
+        c.prop_support = false;
+        c.feet[0] = m_fixed(3037.362 + 1.6);
+        c.feet[1] = m_fixed(904.571);
+        assert(slab_support(c, &why) == Verdict::Clear && c.prop_support && fake_volume_calls == 2);
+    }
+
+    // Regression 2 (control3 Move 1): Native verification on ground straddling a 0.5 m voxel-cell boundary.
+    // Terrain surface sits at y=902.501 (partly filling cell 1805 [902.5, 903.0)); the settled capsule rests at
+    // here.y=902.494 (6 mm below 902.500). verify() must start its voxel check above here.y + kSupportHeightSpread
+    // (cell 1806, >= 903.002) instead of cell 1805, while still blocking when a solid voxel sits at torso height.
+    {
+        fake_rider_pos = {3037.362, 902.494, 1569.300};
+        fake_collider_hit = false;
+        fake_uncertain_below_y = 903.0;
+        fake_solid_torso = false;
+        Candidate target{};
+        target.rider = rider;
+        target.route = kw::recover::Destination::Nearby;
+        target.feet[0] = m_fixed(3037.362);
+        target.feet[1] = m_fixed(902.571);
+        target.feet[2] = m_fixed(1569.300);
+        const char* why = "";
+        Probe p{};
+        const auto v = verify(rider, &target, &why, &p);
+        assert(v == Verdict::Clear && p.volume_checked && fake_last_vol_low_y > 903.0);
+
+        // A solid voxel at torso height still blocks native verification.
+        fake_solid_torso = true;
+        assert(verify(rider, &target, &why, &p) == Verdict::Blocked && std::string_view(why) == "VoxelInBody");
+        fake_solid_torso = false;
+
+        // Mid-cell ground keeps the same cell boundary; exact boundary and boundary-minus-slope skip the surface cell.
+        RiderLandingProofRequest b{}, c{};
+        assert(envelope({0, 902.25, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 902.25, &c));
+        assert(std::abs((c.center.y - c.half_extents.y) - (902.5 + kVoxelFloorGap)) < 1e-9);
+        assert(envelope({0, 902.40, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 902.40, &c));
+        assert(std::abs((c.center.y - c.half_extents.y) - (903.0 + kVoxelFloorGap)) < 1e-9);
+        assert(envelope({0, 905.0, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 905.0, &c));
+        assert(std::abs((c.center.y - c.half_extents.y) - (905.5 + kVoxelFloorGap)) < 1e-9);
+    }
+
+    std::puts("PASS control3 landing regressions: slab_support rejects self-head overlap; verify clears 0.5 m surface boundary");
+}
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
@@ -143,6 +514,7 @@ int main() {
     // A guarded move carries a complete check of its own step or the step before; never an older one or none.
     assert(check_fresh(10, 10) && check_fresh(11, 10));
     assert(!check_fresh(12, 10) && !check_fresh(9, 10) && !check_fresh(10, 0));
+    control3_landing_regressions();
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
     std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }
