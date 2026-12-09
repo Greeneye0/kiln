@@ -11,6 +11,17 @@ internal static unsafe class PlayerHoldProjection
     private const string Channel = "kiln:player-holds";
     private const string Property = "playerHolds";
     private const uint Known = (uint)(PlayerActions.Movement | PlayerActions.Glider | PlayerActions.Dodge | PlayerActions.Building);
+    internal const int SnapshotBytes = 40;
+    internal const int AcknowledgementBytes = 57;
+    // kiln.net pads every game-transport frame with zeros to a 4-byte multiple (native/services/net/session_io.cpp).
+    // Data frames have an 8-byte header, so a 57-byte Acknowledgement arrives as 60 bytes (3 trailing zero bytes).
+    internal const int ChannelMaxMessageBytes = 60;
+
+    internal static bool IsTransportPadding(int consumed, ReadOnlySpan<byte> rest)
+    {
+        if (rest.IsEmpty) return true;
+        return (consumed + rest.Length) % 4 == 0 && rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Link
@@ -48,7 +59,7 @@ internal static unsafe class PlayerHoldProjection
         internal static Snapshot Decode(ref NetReader r)
         {
             var s = Read(ref r);
-            if (!r.Rest().IsEmpty) throw new NetFormatException("trailing player action hold snapshot data");
+            if (!IsTransportPadding(SnapshotBytes, r.Rest())) throw new NetFormatException("trailing player action hold snapshot data");
             return s;
         }
     }
@@ -67,7 +78,8 @@ internal static unsafe class PlayerHoldProjection
             var session = r.UInt64();
             var sequence = r.UInt64();
             var installed = r.Byte();
-            if (s.Actions == 0 || session == 0 || sequence == 0 || installed > 1 || !r.Rest().IsEmpty)
+            if (s.Actions == 0 || session == 0 || sequence == 0 || installed > 1 ||
+                !IsTransportPadding(AcknowledgementBytes, r.Rest()))
                 throw new NetFormatException("invalid player action hold acknowledgement");
             return new(s, session, sequence, installed == 1);
         }
@@ -134,7 +146,7 @@ internal static unsafe class PlayerHoldProjection
             _owner = Backend.Current.OwnerCreate("kiln.player-holds.transport");
             if (_owner == 0 || link->Attach(_owner, &PeerMask) != 0) return;
             _link = link;
-            _channel = Network.Channel(Channel, "2", required: false, maxMessageBytes: 57)
+            _channel = Network.Channel(Channel, "2", required: false, maxMessageBytes: ChannelMaxMessageBytes)
                 .Register<Snapshot>(0, static (s, w) => s.Encode(w), Snapshot.Decode, Receive, NetDirection.ToClient)
                 .Register<Acknowledgement>(1, static (a, w) => a.Encode(w), Acknowledgement.Decode, ReceiveAck, NetDirection.ToServer);
             Network.SetHandshakeProperty(Property, () => _installed.ToString(CultureInfo.InvariantCulture));

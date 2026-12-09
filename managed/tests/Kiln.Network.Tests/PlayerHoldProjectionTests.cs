@@ -66,6 +66,29 @@ public sealed class PlayerHoldProjectionTests
         Assert.Throws<NetFormatException>(() => DecodeAck(writer.ToArray()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Acknowledgement_accepts_game_transport_four_byte_zero_padding(bool installed)
+    {
+        var ack = new Projection.Acknowledgement(Initial, 13, 4, installed);
+        var writer = new NetWriter();
+        ack.Encode(writer);
+        writer.Byte(0).Byte(0).Byte(0); // kiln.net pads 8 + 57 = 65 bytes to 68 (60-byte body)
+
+        Assert.Equal(60, writer.Length);
+        Assert.True(writer.Length <= Projection.ChannelMaxMessageBytes);
+        Assert.Equal(ack, DecodeAck(writer.ToArray()));
+
+        var badNonZero = writer.ToArray();
+        badNonZero[^1] = 1;
+        Assert.Throws<NetFormatException>(() => DecodeAck(badNonZero));
+
+        var badTooLong = new byte[64];
+        writer.ToArray().CopyTo(badTooLong, 0);
+        Assert.Throws<NetFormatException>(() => DecodeAck(badTooLong));
+    }
+
     [Fact]
     public void Stale_or_mismatched_installations_cannot_confirm_a_current_snapshot()
     {
