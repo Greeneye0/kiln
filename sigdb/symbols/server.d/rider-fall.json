@@ -26,6 +26,15 @@
               "combat/fall.pct": 12,
               "combat/fall.pct2": 12
             }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "combat/fall.frame": 176,
+              "combat/fall.pct": 12,
+              "combat/fall.pct2": 12
+            }
           }
         ]
       }

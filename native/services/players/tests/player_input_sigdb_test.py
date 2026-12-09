@@ -19,15 +19,22 @@ FEATURE = "players.input_capture"
 SITE = "players/InputApplied"
 CONTROL = "players.reflection"
 PINNED = {
-    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0x6050AF),
-    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", 0x96BF3F),
+    "server": {
+        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 0x6050AF,
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": 0x604F8F,
+    },
+    "client": {
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": 0x96BF3F,
+        "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": 0x96C39F,
+    },
 }
 
 
 def check(side, path):
-    sha, rva = PINNED[side]
     with path.open("rb") as stream:
-        assert hashlib.file_digest(stream, "sha256").hexdigest() == sha, path
+        sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    assert sha in PINNED[side], (path, sha)
+    rva = PINNED[side][sha]
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     assert not tree.problems, tree.problems
     image = Image(path)

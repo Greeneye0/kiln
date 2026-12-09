@@ -29,6 +29,11 @@
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
             "steam_build": 27054986,
             "constants": {"world/teleport.applied": 72, "world/teleport.target_entity": 56, "world/teleport.find_ground": 73}
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {"world/teleport.applied": 72, "world/teleport.target_entity": 56, "world/teleport.find_ground": 73}
           }
         ],
         "runtime_requirement": "kiln.world also checks that the qualified routine is the live teleport program's original and that Teleport is a writable slot. The signed Teleport layout leaves four padding bytes after targetEntityId and six after searchBestSpawnPosition. The packet nonce uses four bytes of each range. The remove-only stock branch and the bypass for unrelated stock requests were checked live on the dedicated server."

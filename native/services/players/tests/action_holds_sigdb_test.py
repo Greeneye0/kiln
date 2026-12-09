@@ -11,25 +11,39 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image
 
 BS = {
-    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-               (0xd983d, 0xcf253, 0xc93a5, 0xcdbe7, 0xcdf6b), (0x2156a0, 0x215690)),
-    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
-               (0x2eecbd, 0x2e46d3, 0x2de825, 0x2e3067, 0x2e33eb), (0x47f8a0, 0x47f890)),
+    "server": {
+        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (
+            (0xd983d, 0xcf253, 0xc93a5, 0xcdbe7, 0xcdf6b), (0x2156a0, 0x215690),
+            ((0xc5f60, 0xc68dd), (0xc7e31, 0xc8842), (0xc6a80, 0xc7cc2), (0xc8970, 0xc906b)),
+            ((0xc67ba,), (0xc87a5,), (0xc73c2, 0xc7942, 0xc7b5a), (0xc8f47,)),
+            0x22c1a0,
+        ),
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": (
+            (0xd982d, 0xcf243, 0xc9395, 0xcdbd7, 0xcdf5b), (0x215690, 0x215680),
+            ((0xc5f50, 0xc68cd), (0xc7e21, 0xc8832), (0xc6a70, 0xc7cb2), (0xc8960, 0xc905b)),
+            ((0xc67aa,), (0xc8795,), (0xc73b2, 0xc7932, 0xc7b4a), (0xc8f37,)),
+            0x22c190,
+        ),
+    },
+    "client": {
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": (
+            (0x2eecbd, 0x2e46d3, 0x2de825, 0x2e3067, 0x2e33eb), (0x47f8a0, 0x47f890),
+            ((0x2db3e0, 0x2dbd5d), (0x2dd2b1, 0x2ddcc2), (0x2dbf00, 0x2dd142), (0x2dddf0, 0x2de4eb)),
+            ((0x2dbc3a,), (0x2ddc25,), (0x2dc842, 0x2dcdc2, 0x2dcfda), (0x2de3c7,)),
+            0x496ce0,
+        ),
+        "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (
+            (0x2eeedd, 0x2e48f3, 0x2dea45, 0x2e3287, 0x2e360b), (0x480080, 0x480070),
+            ((0x2db600, 0x2dbf7d), (0x2dd4d1, 0x2ddee2), (0x2dc120, 0x2dd362), (0x2de010, 0x2de70b)),
+            ((0x2dbe5a,), (0x2dde45,), (0x2dca62, 0x2dcfe2, 0x2dd1fa), (0x2de5e7,)),
+            0x4974c0,
+        ),
+    },
 }
 
-BUILDING = {
-    "server": ((0xc5f60, 0xc68dd), (0xc7e31, 0xc8842), (0xc6a80, 0xc7cc2), (0xc8970, 0xc906b)),
-    "client": ((0x2db3e0, 0x2dbd5d), (0x2dd2b1, 0x2ddcc2), (0x2dbf00, 0x2dd142), (0x2dddf0, 0x2de4eb)),
-}
-
-BUILD_EFFECT_CALLS = {
-    "server": ((0xc67ba,), (0xc87a5,), (0xc73c2, 0xc7942, 0xc7b5a), (0xc8f47,)),
-    "client": ((0x2dbc3a,), (0x2ddc25,), (0x2dc842, 0x2dcdc2, 0x2dcfda), (0x2de3c7,)),
-}
 BUILD_EFFECTS = (
     ("PlaceBlueprint",), ("PlaceProp",), ("DismantleBlock", "DismantleBlock2", "PickUpProp"), ("Undo",),
 )
-UNDO = {"server": 0x22c1a0, "client": 0x496ce0}
 BUILD_ITERATE = (
     "41 b8 28 01 00 00 48 8d 55 90 49 8b cf",
     "41 b8 88 01 00 00 48 8d 55 90 49 8b cf",
@@ -59,8 +73,9 @@ def match(img, find, rva, constants, captures):
             assert encoding == "d8" and struct.unpack_from("<b", img.img, at)[0] == constants[name]
 
 def test(side, exe):
-    digest, expected, (frame_writer, action_query) = BS[side]
-    assert hashlib.sha256(exe.read_bytes()).hexdigest() == digest, side
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    assert digest in BS[side], (side, digest)
+    expected, (frame_writer, action_query), building, build_effect_calls, undo_rva = BS[side][digest]
     img = Image(exe)
     frame, move, hint, glider, dodge = expected
     spec = json.loads((ROOT / "sigdb/symbols/server.d/player-holds.json").read_text())
@@ -70,7 +85,7 @@ def test(side, exe):
     for name, rva in zip(("Frame", "Movement", "GliderHint", "GliderDeployQuery", "DodgeQuery"), expected):
         for find in symbols["playerHolds/" + name]["find"]:
             match(img, find, rva, const, {})
-    for kind, (entry, advance) in zip(("Blueprint", "Prop", "Dismantle", "Undo"), BUILDING[side]):
+    for kind, (entry, advance) in zip(("Blueprint", "Prop", "Dismantle", "Undo"), building):
         before = "playerHolds/Build" + kind
         after = before + "Next"
         anchor, address = (before, entry) if before in symbols else (after, advance)
@@ -78,14 +93,14 @@ def test(side, exe):
     assert const["playerHolds/context.job"] == spec["constants"]["playerHolds/context.job"]["value"] == 0
     assert const["playerHolds/job.slice_storage"] == spec["constants"]["playerHolds/job.slice_storage"]["value"] == 0
     build = json.loads((ROOT / f"sigdb/builds/{side}/{digest}.json").read_text())
-    for (entry, advance), call_sites, effects in zip(BUILDING[side], BUILD_EFFECT_CALLS[side], BUILD_EFFECTS):
+    for (entry, advance), call_sites, effects in zip(building, build_effect_calls, BUILD_EFFECTS):
         for call, effect in zip(call_sites, effects):
             assert entry < call < advance and img.img[call] == 0xe8
             dst = call + 5 + struct.unpack_from("<i", img.img, call + 1)[0]
-            target = UNDO[side] if effect == "Undo" else int(build["symbols"]["gameplay/" + effect], 16)
+            target = undo_rva if effect == "Undo" else int(build["symbols"]["gameplay/" + effect], 16)
             assert dst == target, (side, effect, hex(call), hex(dst), hex(target))
     iterator = int(build["symbols"]["world/IterNext"], 16)
-    for (entry, advance), setup in zip(BUILDING[side], BUILD_ITERATE):
+    for (entry, advance), setup in zip(building, BUILD_ITERATE):
         # Stock row advances initialize R8 (slice size), RDX (slice), and RCX (context) before the call.
         prefix = bytes.fromhex(setup)
         call = advance + len(prefix)

@@ -25,6 +25,13 @@
             "size": 1792
           },
           "pattern": "41 8B 46 {spawn/record.id:d8} 48 8D 55 ?? 48 8B BE ?? ?? ?? ?? 89 45"
+        },
+        {
+          "scope": {
+            "symbol": "world/EntityRetire",
+            "size": 64
+          },
+          "pattern": "44 88 44 24 18 48 89 54 24 10 55 53 56 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 4C 8B 11 45 33 FF 45 0F B6 E8 4C 8B F2 48 8B F1 4C 89 55 ?? 44 38 79 {storage.kind:d8} 75"
         }
       ]
     },
@@ -96,6 +103,16 @@
           {
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
             "steam_build": 27054986,
+            "constants": {
+              "storage.kind": 8,
+              "spawn/storage.entity_map": 328,
+              "spawn/record.id": 16,
+              "world/lifetime.emplace_inserted": 8
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
             "constants": {
               "storage.kind": 8,
               "spawn/storage.entity_map": 328,

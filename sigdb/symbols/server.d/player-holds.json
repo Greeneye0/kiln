@@ -96,6 +96,16 @@
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
             "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
           }
         ]
       }

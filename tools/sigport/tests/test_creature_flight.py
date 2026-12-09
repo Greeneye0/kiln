@@ -22,10 +22,14 @@ NEUTRAL = "creature-flight/NeutralVelocityStore"
 WRITE = "creature-flight/WriteVelocityRecord"
 
 EXES = {
-    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-               (0x1D4870, 0x1D53FC, 0x1D52FA, 0xE4990)),
-    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
-               (0x436F40, 0x437ACC, 0x4379CA, 0x327BD0)),
+    "server": {
+        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (0x1D4870, 0x1D53FC, 0x1D52FA, 0xE4990),
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": (0x1D4860, 0x1D53EC, 0x1D52EA, 0xE4980),
+    },
+    "client": {
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": (0x436F40, 0x437ACC, 0x4379CA, 0x327BD0),
+        "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (0x4371D0, 0x437D5C, 0x437C5A, 0x327DF0),
+    },
 }
 
 
@@ -42,8 +46,9 @@ class CreatureFlightDefinitions(unittest.TestCase):
         if not path:
             self.skipTest(f"KILN_FLIGHT_{side.upper()}_EXE is required for this check")
         image = Image(path)
-        sha, addresses = EXES[side]
-        self.assertEqual(sha, hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        self.assertIn(sha, EXES[side], f"unexpected {side} sha256 {sha}")
+        addresses = EXES[side][sha]
         data = json.loads(FRAGMENT.read_text())
         symbols, constants, features = Resolver(image, data).run()
         self.assertTrue(features[FEATURE])

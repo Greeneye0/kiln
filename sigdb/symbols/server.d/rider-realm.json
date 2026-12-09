@@ -22,6 +22,13 @@
             "constants": { "queries/grid.realms": 7160, "queries/grid.realm_count": 7168, "queries/realm.stride": 14448,
                            "riderRealm/collider.physics": 416, "riderRealm/queries.world_thread_realm": 0,
                            "riderRealm/actor.contract": 511951327, "riderRealm/movement.contract": 2442982213 }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": { "queries/grid.realms": 7160, "queries/grid.realm_count": 7168, "queries/realm.stride": 14448,
+                           "riderRealm/collider.physics": 416, "riderRealm/queries.world_thread_realm": 0,
+                           "riderRealm/actor.contract": 511951327, "riderRealm/movement.contract": 2442982213 }
           }
         ]
       }

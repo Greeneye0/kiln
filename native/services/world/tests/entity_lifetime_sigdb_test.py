@@ -30,12 +30,27 @@ FRAGMENT = ROOT / "sigdb/symbols/server.d/entity-lifetime.json"
 FEATURE = "world.entity_incarnation"
 RETIRE, EMPLACE = "world/EntityRetire", "world/EntityMapEmplace"
 
-# side: (sha256, retire, emplace, slot claimer, retire callers, emplace callers, claimer callers, qualified)
+# side -> {sha256: (retire, emplace, slot claimer, retire callers, emplace callers, claimer callers, qualified)}
 BUILDS = {
-    "server": ("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0x65ACA0, 0x66EF30, 0x678430,
-               (0x617BB3, 0x642709, 0x6435AE, 0x6C8400, 0x6C86F2), (0x628A19, 0x63300F), 3, True),
-    "client": ("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", 0x9C18B0, 0x9D5A20, None,
-               None, None, None, False),
+    "server": {
+        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (
+            0x65ACA0, 0x66EF30, 0x678430,
+            (0x617BB3, 0x642709, 0x6435AE, 0x6C8400, 0x6C86F2), (0x628A19, 0x63300F), 3, True,
+        ),
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": (
+            0x65ADC0, 0x66EF60, 0x678460,
+            (0x617AE3, 0x642639, 0x6434DE, 0x6C8640, 0x6C8932), (0x628949, 0x632F3F), 3, True,
+        ),
+    },
+    "client": {
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": (
+            0x9C18B0, 0x9D5A20, None, None, None, None, False,
+        ),
+        "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": (
+            0x9C1F50, 0x9D5FD0, 0x9DF590,
+            (0x97EC73, 0x9A97C9, 0x9AA66E, 0xA2EDB0, 0xA2F0A2), (0x98FAD9, 0x99A0CF), 3, False,
+        ),
+    },
 }
 
 
@@ -77,10 +92,14 @@ class Definitions(unittest.TestCase):
         self.assertTrue({RETIRE, EMPLACE} <= set(feature["symbols"]))
         self.assertIn("world/lifetime.emplace_inserted", feature["constants"])
         q = feature["qualification"]
-        builds = [b for b in q["builds"] if b.get("steam_build") == 27054986]
-        self.assertEqual(1, len(builds))
-        self.assertEqual(BUILDS["server"][0], builds[0]["exe_sha256"])
-        self.assertFalse(any(b.get("steam_build") == 27063612 for b in q["builds"]), "the client is never qualified")
+        for steam_build, sha in (
+            (27054986, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"),
+            (27235125, "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"),
+        ):
+            builds = [b for b in q["builds"] if b.get("steam_build") == steam_build]
+            self.assertEqual(1, len(builds))
+            self.assertEqual(sha, builds[0]["exe_sha256"])
+        self.assertFalse(any(b.get("steam_build") in (27063612, 27234833) for b in q["builds"]), "the client is never qualified")
 
 
 class Dependents(unittest.TestCase):
@@ -123,8 +142,9 @@ class Builds(unittest.TestCase):
         path = os.environ.get(f"KILN_LIFETIME_{side.upper()}_EXE")
         if not path:
             self.skipTest(f"KILN_LIFETIME_{side.upper()}_EXE names the {side} binary")
-        sha, retire, emplace, claimer, retire_calls, emplace_calls, claimer_calls, _ = BUILDS[side]
-        self.assertEqual(sha, hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        self.assertIn(digest, BUILDS[side], f"unexpected {side} sha256 {digest}")
+        retire, emplace, claimer, retire_calls, emplace_calls, claimer_calls, _ = BUILDS[side][digest]
         image = Image(path)
         doc, (symbols, constants, features) = resolve(image, side)
         self.assertTrue(features[FEATURE], f"{FEATURE} is off on the {side} build")
