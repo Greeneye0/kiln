@@ -27,6 +27,7 @@ if "${origin_pp[@]}" -DKILN_WORLD_ORIGIN_BUDGET_MS=250 -o /dev/null 2>"$out/orig
     echo "placement_origins.cpp: a Windows build accepted the host tests' origin scan deadline" >&2; exit 1
 fi
 echo "private origin scan: Windows builds keep the 3 ms deadline and refuse the test deadline"
+"$here/rider_landing_budget_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"
 "$out/boot_test"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \

@@ -254,12 +254,17 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
   programs of the step, and writes a field the game moved back there and then. Where that program runs off the world's
   thread (a hosting client's worker), the holds are checked from Pre instead, one step behind a game that writes the field
   every step (kiln.log says so once).
-- **Query reads count too.** kiln.queries' `ray_voxels_by` / `entities_by` (Kiln.Queries uses them) charge what a query read
-  to the asking mod's frame-read budget through kiln.internal.gate `frame_charge`: a ray as one read, an entity query as
-  one read per entity origin it read. A ray is charged once it is cast. A ray refused before that (bad arguments, no world,
-  out of the grid, the shared ray budget spent) charges nothing. Over a strict budget the query answers `ok = 0`, reason
-  `FrameBudget`. A ray refused that way spends none of the shared ray budget, and the refused charge holds no slot (see
-  "How the frame-read budget counts").
+- **Query reads count too.** kiln.queries' `ray_voxels_by`, `entities_by`, `placement_origins_by` and
+  `placement_volume_by` (Kiln.Queries uses them) charge what a query read to the asking mod's frame-read budget through
+  kiln.internal.gate `frame_charge`: a ray or placement volume as one read, an entity or placement-origin query as one
+  read per entity origin it visited. A ray is charged once it is cast. A ray refused before that (bad arguments, no
+  world, out of the grid, the shared ray budget spent) charges nothing. Over a strict budget the query answers `ok = 0`,
+  reason `FrameBudget`. A ray refused that way spends none of the shared ray budget, and the refused charge holds no
+  slot (see "How the frame-read budget counts"). Kiln's own mortal rider-recovery safety queries (`kiln.world`'s
+  `rider_landing.cpp`) pass owner 0 to `kiln.queries` so they are exempt from the per-owner frame-read budget (including
+  strict mode on worlds above 20,000 entities) while keeping every other safety bound (the 65,536 entity cap, 3 ms scan
+  deadline, one-per-step placement quotas, shared ray budget and phase/world-safe checks). Mod-initiated calls pass the
+  mod's owner and keep their normal frame-read budget.
 - **A declared ECS program is its mod's write slot** (owner answer Q6): its writes inside its update (declared write slots,
   `write_other`, the command buffer) apply in the step as they always did, never queued again; kiln.world counts them per
   program, read through `frame[world].programSlots`.

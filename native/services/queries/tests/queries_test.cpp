@@ -868,6 +868,7 @@ static void test_placement_origin_batch() {
     service_step += 500;
     service_world.in_program = [] { return world_in_program; };
     static uint32_t answer = KILN_WORLD_ORIGIN_CLEAR;
+    static uint32_t visited_count = 12984;
     static KilnResult returned = KILN_OK;
     static bool legacy_called = false;
     KilnWorldBoundedFindApi legacy{service_world, [](uint32_t, KilnEntity* ids, uint32_t,
@@ -881,7 +882,7 @@ static void test_placement_origin_batch() {
         [](const KilnWorldPlacementOriginRequest* query, KilnWorldPlacementOriginResult* result) -> KilnResult {
             CHECK(query->session == service_session && query->step == service_step);
             CHECK(query->center.x == 1 && query->half_extents.x == 0.5);
-            *result = {answer, 12984};
+            *result = {answer, visited_count};
             return returned;
         }};
     legacy.base.header.size = sizeof legacy;
@@ -905,9 +906,41 @@ static void test_placement_origin_batch() {
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
           std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded" && !legacy_called);
     ++service_step;
+    answer = KILN_WORLD_ORIGIN_LIMIT;
+    visited_count = 0;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "OriginScanLimit" && !legacy_called);
+    ++service_step;
     answer = KILN_WORLD_ORIGIN_UNREADABLE;
+    visited_count = 12984;
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
           std::string(out.reason.ptr, out.reason.len) == "OriginUnreadable" && !legacy_called);
+    // Strict Gate frame budget at >20k visited entries: named mod owner is charged and refused FrameBudget,
+    // while owner 0 (Kiln's own rider-recovery safety queries) is uncharged and succeeds.
+    static uint32_t last_reads = 0;
+    static KilnOwner last_owner = 0;
+    const auto old_charge = fake_gate.frame_charge;
+    fake_gate.frame_charge = [](KilnOwner owner, uint32_t world_kind, uint32_t reads) -> KilnResult {
+        CHECK(world_kind == KILN_WORLD_SERVER);
+        last_owner = owner;
+        last_reads = reads;
+        ++gate_charges;
+        return gate_answer;
+    };
+    const int charges_before = gate_charges;
+    answer = KILN_WORLD_ORIGIN_CLEAR;
+    visited_count = 22498;
+    gate_answer = KILN_ERR_UNAVAILABLE;
+    ++service_step;
+    CHECK(t_placement_origins_by(7, &box, nullptr, 0, &out) == KILN_OK && !out.ok &&
+          std::string(out.reason.ptr, out.reason.len) == "FrameBudget" &&
+          gate_charges == charges_before + 1 && last_owner == 7 && last_reads == 22498);
+    ++service_step;
+    CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && !out.total &&
+          gate_charges == charges_before + 1);
+    gate_answer = KILN_OK;
+    visited_count = 12984;
+    fake_gate.frame_charge = old_charge;
     ++service_step;
     returned = KILN_ERR_UNAVAILABLE;
     CHECK(t_placement_origins_by(0, &box, nullptr, 0, &out) == KILN_OK && out.ok && out.total == 1 && legacy_called);
@@ -927,7 +960,15 @@ static void test_placement_volume_budget() {
     const KilnEntity excluded = 1;
     CHECK(t_placement_volume_by(7, 0, &box, &excluded, 1, 2, &out) == KILN_OK && !out.ok &&
           reason() == "EntityLifetimeUnverified");
-    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "FrameBudget");
+    const int charges_before = gate_charges;
+    CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "FrameBudget" &&
+          gate_charges == charges_before + 1);
+    // Owner 0 (Kiln's own rider-recovery safety queries) skips Gate frame_charge even while strict budget refuses,
+    // and still consumes the shared 1/step placement volume quota.
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok &&
+          reason() == "ColliderQueryUnavailable" && gate_charges == charges_before + 1);
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");
+    ++service_step;
     gate_answer = KILN_OK;
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "ColliderQueryUnavailable");
     CHECK(t_placement_volume_by(7, 0, &box, nullptr, 0, 2, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded");

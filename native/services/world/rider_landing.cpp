@@ -32,6 +32,11 @@ constexpr uint32_t kPadMax = 128 * 1024;
 constexpr double kHorizontal = 0.2, kBelow = 0.25, kLift = 0.15;
 // The stock resolver reports ground slightly above the feet while it is resolving a penetration.
 constexpr float kPenetration = -0.05f;
+// Kiln's own rider-recovery safety queries pass owner 0 to kiln.queries so they are exempt from the Gate's per-owner
+// frame-read budget (including strict mode on worlds above 20,000 entities). Mod-initiated calls pass the calling
+// mod's owner and stay charged; every other bound (65,536 entity cap, 3 ms scan deadline, 1/step placement quotas,
+// shared ray budget, phase/world-safe checks) still applies.
+constexpr KilnOwner kSafetyQueryOwner = 0;
 
 template<class T>
 const T* service(std::string_view name, uint32_t version) {
@@ -181,7 +186,7 @@ Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bot
     KilnQueryRayRequest request{sizeof request, realm, from, {from.x, bottom, from.z}};
     KilnQueryRayResult result{};
     result.size = sizeof result;
-    if (frame.query->ray_voxels_by(g_owner, &request, &result) != KILN_OK) return *why = "RayRefused", Verdict::Unresolved;
+    if (frame.query->ray_voxels_by(kSafetyQueryOwner, &request, &result) != KILN_OK) return *why = "RayRefused", Verdict::Unresolved;
     if (!result.ok) {
         const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
         *why = reason == "BudgetExceeded" || reason == "FrameBudget" ? "RayBudget" : "RayUnresolved";
@@ -199,7 +204,7 @@ Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const c
     KilnQueryEntityRequest request{sizeof request, KILN_QUERY_SHAPE_BOX, box.center, box.half_extents};
     KilnQueryEntityResult result{};
     result.size = sizeof result;
-    const auto rc = frame.query->placement_origins_by(g_owner, &request, nullptr, 0, &result);
+    const auto rc = frame.query->placement_origins_by(kSafetyQueryOwner, &request, nullptr, 0, &result);
     const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
     if (rc != KILN_OK || !result.ok) {
         const auto refusal = origin_refusal(reason);
@@ -219,7 +224,7 @@ Verdict volume(const Frame& frame, uint32_t realm, const KilnVec3& center, const
     KilnQueryEntityResult result{};
     result.size = sizeof result;
     *contact = false;
-    const auto rc = frame.query->placement_volume_by(g_owner, realm, &box, nullptr, 0, checks, &result);
+    const auto rc = frame.query->placement_volume_by(kSafetyQueryOwner, realm, &box, nullptr, 0, checks, &result);
     const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
     if (reason == "BudgetExceeded" || reason == "FrameBudget" || reason == "WorldChanged") return *why = "VolumeBudget", Verdict::Pending;
     if (rc != KILN_OK) return *why = "VolumeRefused", Verdict::Unresolved;
