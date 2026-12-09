@@ -38,9 +38,9 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static Available { get; } -> bool` — True when the kiln.client service is there (any Kiln with hooks enabled).
 - `static ClientWorldSession { get; } -> uint` — Client worlds since the game started (one per hosted or joined game).
 - `static ClientWorldSteps { get; } -> ulong` — Client-world steps since the game started.
-- `static ClipboardAvailable { get; } -> bool` `upcoming` — `Client.CopyToClipboard` can copy here: a game client on a system with a clipboard Kiln writes (Windows, and Proton...
-- `const ClipboardMaxBytes = 4096 -> int` `upcoming` — The most UTF-8 bytes `Client.CopyToClipboard` takes (the limit of a chat line's Copy action).
-- `static CopyToClipboard(string text) -> ClipboardResult` `upcoming` — Puts `text` on the player's system clipboard, as Kiln's own Copy buttons do.
+- `static ClipboardAvailable { get; } -> bool` `0.2.40` — `Client.CopyToClipboard` can copy here: a game client on a system with a clipboard Kiln writes (Windows, and Proton...
+- `const ClipboardMaxBytes = 4096 -> int` `0.2.40` — The most UTF-8 bytes `Client.CopyToClipboard` takes (the limit of a chat line's Copy action).
+- `static CopyToClipboard(string text) -> ClipboardResult` `0.2.40` — Puts `text` on the player's system clipboard, as Kiln's own Copy buttons do.
 - `static HasLocalPlayer { get; } -> bool` — Whether `Client.LocalPlayer` can be known on this game build.
 - `static InGame { get; } -> bool` — In game (hosting or joined).
 - `static IsClient { get; } -> bool` — True in the game client (enshrouded.exe), false on a dedicated server.
@@ -68,7 +68,7 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 ## ClientState — What runs in this process.
 enum: Menu, DedicatedServer, Hosting, Remote
 
-## ClipboardResult `upcoming` — What `Client.CopyToClipboard` did.
+## ClipboardResult `0.2.40` — What `Client.CopyToClipboard` did.
 enum: Copied, Refused, Busy, Unavailable
 
 ## Crosshair `0.2.22` — The game client's own crosshair hit, read-only: hit or miss, world position, surface normal, distance, the hit entity and the voxel material, with the client session...

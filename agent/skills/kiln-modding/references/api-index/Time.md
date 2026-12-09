@@ -1,6 +1,6 @@
 # Time (Kiln.Time)
 
-## ClientDayTime `upcoming` — The game client's day/night clock as of the end of its last client step (`ClientTime.State`).
+## ClientDayTime `0.2.40` — The game client's day/night clock as of the end of its last client step (`ClientTime.State`).
 - `ClientDayTime()`
 - `ClientDayTime(double Hours, bool IsDay, double DayStart, double NightStart, TimeSpan DayLength, TimeSpan NightLength, float TimeScale, uint ChangeCounter, ulong Step)`
 - `ChangeCounter { get; init; } -> uint` — The client copy's change counter.
@@ -14,7 +14,7 @@
 - `Step { get; init; } -> ulong` — The client-world step at whose end it was read.
 - `TimeScale { get; init; } -> float` — 1 normally; faster while the server's players sleep (it follows the server).
 
-## ClientTime `upcoming` — The game client's own day/night clock (service `kiln.time`, capability `ClientTime.Capability`): the time of day the player sees on a client that joined a server, a...
+## ClientTime `0.2.40` — The game client's own day/night clock (service `kiln.time`, capability `ClientTime.Capability`): the time of day the player sees on a client that joined a server, a...
 - `static Available { get; } -> bool` — The client's clock is readable now (capability `time.client`), not merely supported by this Kiln.
 - `const Capability = "time.client" -> string` — The capability row: the client's clock can be read here (pending without a client world; off on a dedicated server...
 - `static State { get; } -> ClientDayTime` — The client's clock now.

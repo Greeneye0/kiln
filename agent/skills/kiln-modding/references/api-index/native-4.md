@@ -407,7 +407,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.resource_budget` @112 `0.2.4` — the resource budget: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
-- kiln_vfx.h `KilnVfxApi.move` @136 `upcoming` — moving an effect: appended since 0.2.0-dev.32.12 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.move` @136 `0.2.40` — moving an effect: appended since 0.2.0-dev.32.12 (version stays 1).
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes

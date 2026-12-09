@@ -373,13 +373,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_jump.h `KilnJumpApi.status` @24 `0.2.35`
 
 ## services/kiln_labbot.h — service `kiln.labbot`
-### KilnLabBotApi — 56 bytes
+### KilnLabBotApi — 72 bytes
 - kiln_labbot.h `KilnLabBotApi.status` @8 `0.2.33` — Any thread.
 - kiln_labbot.h `KilnLabBotApi.join` @16 `0.2.33` — Starts a bot's join; *out_id names it.
 - kiln_labbot.h `KilnLabBotApi.leave` @24 `0.2.33` — Ends the bot's game (KILN_LABBOT_LEAVE_*): a logout unless DROP.
 - kiln_labbot.h `KilnLabBotApi.info` @32 `0.2.33` — Any thread.
 - kiln_labbot.h `KilnLabBotApi.list` @40 `0.2.33` — Every remembered bot (live ones and the last LEFT/FAILED of each slot), newest first; *count = how many...
 - kiln_labbot.h `KilnLabBotApi.input` @48 `0.2.33` — since dev.32 labbot-2: check header.size ---- Sets parts of the bot's client input (KILN_LABBOT_INPUT_*)...
+- kiln_labbot.h `KilnLabBotApi.drive` @56 `upcoming` — dev.33.
+- kiln_labbot.h `KilnLabBotApi.drive_sample` @64 `upcoming` — dev.33.
 
 ## services/kiln_launch.h — service `kiln.launch`
 ### KilnLaunchApi — 24 bytes
