@@ -74,7 +74,7 @@ public static unsafe partial class ActorAnimations
         var target = layers.Target;
         PlayerAnimNative.Frame frame;
         var rc = table->SequenceFrame(&target, &frame);
-        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target))
+        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
             rc = table->SequenceFrame(&target, &frame);
         if (Retry(rc)) return;
         if (rc != 0 || frame.Dead != 0)
@@ -103,7 +103,7 @@ public static unsafe partial class ActorAnimations
                 var owned = active.Ticket;
                 PlayerAnimNative.Ticket ignored;
                 rc = table->SequenceChange(&target, 0, &owned, &ignored);
-                if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target))
+                if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
                     rc = table->SequenceChange(&target, 0, &owned, &ignored);
                 if (rc != 0) return; // a native trigger has priority, check again after its step
                 Yield(active.Request, AnimationPlaybackStatus.Interrupted);
@@ -123,7 +123,7 @@ public static unsafe partial class ActorAnimations
         if (next is null || frame.Playing != 0 || frame.Pending.Id != 0) return;
         PlayerAnimNative.Ticket idle = default, queued;
         rc = table->SequenceChange(&target, next.Sequence, &idle, &queued);
-        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target))
+        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
             rc = table->SequenceChange(&target, next.Sequence, &idle, &queued);
         if (rc == 0) layers.Sequence = new(next, queued, clock);
         else if (rc != 105 && !Retry(rc)) End(next, AnimationPlaybackStatus.Unavailable);

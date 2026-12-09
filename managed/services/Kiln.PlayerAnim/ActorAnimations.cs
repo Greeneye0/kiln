@@ -188,7 +188,7 @@ public static unsafe partial class ActorAnimations
         var target = layers.Target;
         uint idle, moving;
         var rc = table->Locomotion(&target, &idle, &moving, null, null);
-        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target))
+        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
             rc = table->Locomotion(&target, &idle, &moving, null, null);
         if (rc == 0)
         {
@@ -240,11 +240,19 @@ public static unsafe partial class ActorAnimations
 
     // Ground/attachment transitions can add or remove components on the same entity without replacing it.
     // Refresh only the ECS layout while keeping entity, generation, world session and player session pinned.
-    private static bool TryRefreshTarget(PlayerAnimNative.Table* table, ActorLayers layers, ref PlayerAnimNative.Target target)
+    // Propagate transient Capture failures (such as Busy/Unreadable) into rc so callers retry next tick;
+    // a SameSpawn mismatch keeps rc at StaleTarget.
+    private static bool TryRefreshTarget(PlayerAnimNative.Table* table, ActorLayers layers,
+        ref PlayerAnimNative.Target target, ref int rc)
     {
         PlayerAnimNative.Target current;
-        var rc = table->Capture(target.Entity, &current);
-        if (rc != 0 || SameSpawn(current) != SameSpawn(target)) return false;
+        var captureRc = table->Capture(target.Entity, &current);
+        if (captureRc != 0)
+        {
+            rc = captureRc;
+            return false;
+        }
+        if (SameSpawn(current) != SameSpawn(target)) return false;
         layers.Target = target = current;
         return true;
     }
