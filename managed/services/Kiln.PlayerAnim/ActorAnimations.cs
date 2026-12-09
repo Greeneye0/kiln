@@ -131,6 +131,8 @@ public static unsafe partial class ActorAnimations
         if (Requests.Count >= MaximumRequests) return new(null, "animation request limit reached");
         if (!Layers.TryGetValue(request.LayerKey, out var layers))
             Layers.Add(request.LayerKey, layers = new(request.Target));
+        else
+            layers.Target = request.Target;
         Requests.Add(request.Lease, request);
         layers.Requests.Add(request);
         _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
@@ -166,8 +168,8 @@ public static unsafe partial class ActorAnimations
                 Layers.Remove(target);
                 continue;
             }
-            if (target.Layout == 0) TickLocomotion(table, layers);
-            else TickSequence(table, target, layers, tick.Clock);
+            TickLocomotion(table, layers);
+            TickSequence(table, layers, tick.Clock);
             if (layers.Requests.Count == 0 && !layers.HasLocomotion && layers.Sequence is null) Layers.Remove(target);
         }
     }
@@ -186,19 +188,8 @@ public static unsafe partial class ActorAnimations
         var target = layers.Target;
         uint idle, moving;
         var rc = table->Locomotion(&target, &idle, &moving, null, null);
-        if (rc == StaleTarget)
-        {
-            // Ground transitions can add or remove components on the same entity. Capture its current layout
-            // before retrying, and leave the layer's captured fields attached to the exact spawn generation.
-            PlayerAnimNative.Target current;
-            rc = table->Capture(target.Entity, &current);
-            if (rc == 0 && SameSpawn(current) != SameSpawn(target)) rc = StaleTarget;
-            if (rc == 0)
-            {
-                layers.Target = target = current;
-                rc = table->Locomotion(&target, &idle, &moving, null, null);
-            }
-        }
+        if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target))
+            rc = table->Locomotion(&target, &idle, &moving, null, null);
         if (rc == 0)
         {
             var desired = layers.Locomotion.Apply(new(idle, moving), winner?.States ?? default);
@@ -247,7 +238,18 @@ public static unsafe partial class ActorAnimations
         _ => $"animation operation refused ({rc})",
     };
 
-    // Native capture always supplies a layout. Zero identifies the managed locomotion layer for a spawn.
+    // Ground/attachment transitions can add or remove components on the same entity without replacing it.
+    // Refresh only the ECS layout while keeping entity, generation, world session and player session pinned.
+    private static bool TryRefreshTarget(PlayerAnimNative.Table* table, ActorLayers layers, ref PlayerAnimNative.Target target)
+    {
+        PlayerAnimNative.Target current;
+        var rc = table->Capture(target.Entity, &current);
+        if (rc != 0 || SameSpawn(current) != SameSpawn(target)) return false;
+        layers.Target = target = current;
+        return true;
+    }
+
+    // Native capture always supplies a layout. Zero identifies the managed layer entry for one live spawn.
     private static PlayerAnimNative.Target SameSpawn(PlayerAnimNative.Target target) => target with { Layout = 0 };
 
     private sealed class ActorLayers(PlayerAnimNative.Target target)
@@ -268,7 +270,7 @@ public static unsafe partial class ActorAnimations
         public LocomotionStates States;
         public Func<bool>? IsCurrent;
         public uint Sequence;
-        public PlayerAnimNative.Target LayerKey => Sequence == 0 ? SameSpawn(Target) : Target;
+        public PlayerAnimNative.Target LayerKey => SameSpawn(Target);
         public uint Duration;
         public bool Resume;
     }
