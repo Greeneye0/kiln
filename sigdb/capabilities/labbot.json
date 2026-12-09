@@ -164,9 +164,9 @@
             "net/MachineLogin"
           ],
           "literals": [
-            "native/services/labbot/bot.h:54 kSystemsReady = 1, kGameplayReady = 2"
+            "native/services/labbot/bot.h:55 kSystemsReady = 1, kGameplayReady = 2"
           ],
-          "at": "native/services/labbot/bot.cpp:472"
+          "at": "native/services/labbot/bot.cpp:513"
         }
       ],
       "api": [

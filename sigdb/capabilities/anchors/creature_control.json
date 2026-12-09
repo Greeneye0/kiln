@@ -10,6 +10,6 @@
     "native/services/creature_control/control.cpp:300-330": "logf(guard.broker_ok",
     "native/services/creature_control/control.cpp:305": "sl.size = g_layout.steering_size",
     "native/services/creature_control/pets_safety.cpp:1": "// SPDX-License-Identifier",
-    "native/services/creature_control/types_guard.h:30-60": "// guard-table-begin"
+    "native/services/creature_control/types_guard.h:35-65": "// guard-table-begin"
   }
 }

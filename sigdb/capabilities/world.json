@@ -104,7 +104,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
-            "native/services/world/teleport.cpp:26 Teleport size 80"
+            "native/services/world/teleport.cpp:36 Teleport size 80"
           ],
           "at": "native/services/world/world.cpp:489",
           "layouts": [
@@ -406,7 +406,7 @@
           "world.teleport"
         ],
         "literals": [
-          "native/services/world/teleport.cpp:140 actor state bit 7 = dead"
+          "native/services/world/teleport.cpp:269 actor state bit 7 = dead"
         ]
       },
       "writes": [
@@ -419,9 +419,9 @@
             "world/actor.state"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:140 actor state bit 7 = dead"
+            "native/services/world/teleport.cpp:269 actor state bit 7 = dead"
           ],
-          "at": "native/services/world/teleport.cpp:136-143"
+          "at": "native/services/world/teleport.cpp:265-272"
         }
       ],
       "evidence": [
@@ -1028,12 +1028,12 @@
             "world/record.data"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:21 keen::ecs::Teleport hash 0x23384d40",
-            "native/services/world/teleport.cpp:26 Teleport size 80",
-            "native/services/world/teleport.cpp:397 checkpoint record kind 0x10, size 0x10, entity at +0xC",
-            "native/services/world/teleport.cpp:131 CurrentTransform at least 52 bytes"
+            "native/services/world/teleport.cpp:30 keen::ecs::Teleport hash 0x23384d40",
+            "native/services/world/teleport.cpp:36 Teleport size 80",
+            "native/services/world/teleport.cpp:658 checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp:260 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:383-399",
+          "at": "native/services/world/teleport.cpp:643-659",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",

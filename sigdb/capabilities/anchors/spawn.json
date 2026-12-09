@@ -3,7 +3,7 @@
   "area": "spawn",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/spawn.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Spawn/Spawn.cs:920": "public static bool WorldRunning",
+    "managed/services/Kiln.Spawn/Spawn.cs:941": "public static bool WorldRunning",
     "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49": "ServiceCaps.Static(Caps",
     "managed/services/Kiln.Spawn/SpawnCapabilities.cs:50": "ServiceCaps.Session(",
     "native/services/spawn/catalog_data.inc:3": "{\"1a2d46a7-cdc5-4592",

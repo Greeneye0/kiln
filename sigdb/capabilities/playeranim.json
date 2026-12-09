@@ -34,12 +34,12 @@
       "writes": [
         {
           "what": "a player's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:396"
+          "at": "native/services/playeranim/playeranim.cpp:405"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:353",
-        "native/services/playeranim/playeranim.cpp:396"
+        "native/services/playeranim/playeranim.cpp:362",
+        "native/services/playeranim/playeranim.cpp:405"
       ],
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
@@ -54,11 +54,11 @@
       "writes": [
         {
           "what": "a villager's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:98"
+          "at": "native/services/playeranim/playeranim.cpp:107"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:98"
+        "native/services/playeranim/playeranim.cpp:107"
       ],
       "confidence": "guess",
       "note": "villagers' animation states played by Kiln"
@@ -79,7 +79,7 @@
       "writes": [
         {
           "what": "see anim.player_states",
-          "at": "native/services/playeranim/playeranim.cpp:396"
+          "at": "native/services/playeranim/playeranim.cpp:405"
         }
       ],
       "evidence": [
