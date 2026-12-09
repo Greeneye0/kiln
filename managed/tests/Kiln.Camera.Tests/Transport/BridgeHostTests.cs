@@ -486,21 +486,44 @@ public sealed class BridgeHostTests
         }
     }
 
-    [Fact]
-    public void Lab_stand_in_peer_supersedes_bots_vanilla_peer_without_dropping_camera_binding()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Lab_stand_in_peer_supersedes_bots_vanilla_peer_in_either_order_and_falls_back_on_removal(bool standInFirst)
     {
         var pair = new Pair();
         pair.Server = NewHost(pair.ServerNet, pair.ServerLocal);
         pair.Client = NewHost(pair.ClientNet, pair.ClientLocal);
         pair.Connect();
         // A lab bot's own connection is Vanilla beside the Ready lab peer standing in for the same player entity.
+        var botPeer = new CameraPeerView(new object(), 0x2a90, NetPeerState.Vanilla, Guest, HasChannel: false, IsLocalMachine: false);
+        var standInPeer = new CameraPeerView(pair.PeerKey, 0x80000004, NetPeerState.Ready, Guest, HasChannel: true, IsLocalMachine: false, StandsIn: true);
         pair.ServerNet.Peers.Clear();
-        pair.ServerNet.Peers.Add(new CameraPeerView(new object(), 0x2a90, NetPeerState.Vanilla, Guest, HasChannel: false, IsLocalMachine: false));
-        pair.ServerNet.Peers.Add(new CameraPeerView(pair.PeerKey, 0x80000004, NetPeerState.Ready, Guest, HasChannel: true, IsLocalMachine: false, StandsIn: true));
+        if (standInFirst)
+        {
+            pair.ServerNet.Peers.Add(standInPeer);
+            pair.ServerNet.Peers.Add(botPeer);
+        }
+        else
+        {
+            pair.ServerNet.Peers.Add(botPeer);
+            pair.ServerNet.Peers.Add(standInPeer);
+        }
 
         pair.Pump(4);
 
         Assert.True(pair.Server.Caps(Guest, out var caps));
         Assert.Equal(CameraWireAbi.RemoteParts, caps);
+
+        // Removing the stand-in drops its camera binding and restores the bot's Vanilla peer cleanly.
+        pair.ServerNet.Peers.Remove(standInPeer);
+        pair.Pump(2);
+
+        Assert.False(pair.Server.Caps(Guest, out _));
+        pair.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        pair.Pump();
+        var r = Assert.Single(_results);
+        Assert.Equal((false, CameraReasons.RequiresKilnClient), (r.Ok, r.Reason));
+        Assert.Contains("does not run Kiln", r.Diagnostic);
     }
 }

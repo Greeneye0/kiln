@@ -68,7 +68,8 @@ internal static partial class CameraBridge
 
 /// <summary>A connection as the camera bridge sees it (Kiln.Network's NetPeer in a game; a fake in tests): the connection
 /// object (its identity is the connection's), its id and state, the player it carries (0: none yet), whether it has the
-/// channel kiln.camera, and whether it is the hosting client's own connection to its server (not a guest).</summary>
+/// channel kiln.camera, whether it is the hosting client's own connection to its server (not a guest), and whether it is
+/// a lab peer standing in for a player entity via <see cref="Network.LabStandIn"/>.</summary>
 internal readonly record struct CameraPeerView(object Key, uint Id, NetPeerState State, uint Player, bool HasChannel, bool IsLocalMachine, bool StandsIn = false);
 
 internal delegate void CameraRawHandler(object peer, bool toServer, ushort message, ReadOnlySpan<byte> body);
