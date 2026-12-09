@@ -197,7 +197,7 @@ public sealed class AttachmentReplicationTestMod : Mod
         ReplicationLab.ForceRelevant(machine, _child);
     }
 
-    private async Task<uint> Observe(string phase, int machine, uint after = 0, double? afterY = null, WorldPosition? near = null,
+    private async Task<uint> Observe(string phase, int machine, uint after = 0, double? afterY = null,
         bool nearLive = false, WorldPosition? awayFrom = null)
     {
         ReplLabDecoded? control = null;
@@ -207,8 +207,11 @@ public sealed class AttachmentReplicationTestMod : Mod
             if (control is not { } value || value.Tick <= after) return false;
             if (afterY is not null && DecodeY(value) <= afterY.Value) return false;
             var decoded = DecodePosition(value);
-            var target = nearLive ? World.Transform(_child)?.Position : near;
-            if (target is not null && decoded.DistanceTo(target.Value) >= 0.5) return false;
+            if (nearLive)
+            {
+                if (World.Transform(_child) is not { } live) return false;
+                if (decoded.DistanceTo(live.Position) >= 0.5) return false;
+            }
             if (awayFrom is not null && decoded.DistanceTo(awayFrom.Value) <= 1.0) return false;
             return true;
         }, 180, $"{phase}: encoded child transform did not advance beyond {after} with the expected position");
