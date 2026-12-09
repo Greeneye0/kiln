@@ -123,15 +123,16 @@ public sealed class AttachmentReplicationTestMod : Mod
             var pointPeer = ReplicationLab.AddFakePeers(1).Single().Machine;
             _fakes = true;
             Relevant(pointPeer);
-            var pointCreate = await Observe("scaled point fresh create", pointPeer, near: pointFinal.Position);
+            var pointCreate = await Observe("scaled point fresh create", pointPeer, nearLive: true, awayFrom: pointInitial.Position);
             var parentMoved = World.Transform(_parent) ?? throw new InvalidOperationException("scaled parent disappeared");
+            var beforeResnapshot = World.Transform(_child)?.Position ?? throw new InvalidOperationException("point child disappeared");
             var movedAgain = await Teleport.To(_parent, parentMoved.Position with { X = parentMoved.Position.X + 3 });
             Require(movedAgain.Ok, $"could not test point resnapshot: {movedAgain.Reason}");
-            await Until(() => World.Transform(_child) is { } body && body.Position.DistanceTo(pointFinal.Position) > 1,
+            await Until(() => World.Transform(_child) is { } body && body.Position.DistanceTo(beforeResnapshot) > 1,
                 120, "point child did not follow the resnapshot movement");
-            var updatedPoint = World.Transform(_child)?.Position ?? throw new InvalidOperationException("point child disappeared");
-            var movedPointTick = await Observe("scaled point update", pointPeer, pointCreate, near: updatedPoint);
+            var movedPointTick = await Observe("scaled point update", pointPeer, pointCreate, nearLive: true, awayFrom: beforeResnapshot);
 
+            var beforeOffset = World.Transform(_child)?.Position ?? throw new InvalidOperationException("point child disappeared");
             offset = offset with { Position = offset.Position + new Vector3(0, 3, 0) };
             Require(point.Update(offset).Status == AttachmentStatus.Pending, "point offset update refused");
             await Until(() => point.Current.Relation.Offset == offset, 120, "point offset update did not confirm");
@@ -141,10 +142,9 @@ public sealed class AttachmentReplicationTestMod : Mod
                 "point's engine recipe did not preserve the requested metre offset");
             // Animated joint axes can tilt during a turn. Do not assume a
             // local Y offset moves the child along world Y.
-            await Until(() => World.Transform(_child) is { } body && body.Position.DistanceTo(updatedPoint) > 1,
+            await Until(() => World.Transform(_child) is { } body && body.Position.DistanceTo(beforeOffset) > 1,
                 180, "point offset did not move the child");
-            var offsetPosition = World.Transform(_child)?.Position ?? throw new InvalidOperationException("point child disappeared");
-            await Observe("scaled point offset delta", pointPeer, movedPointTick, near: offsetPosition);
+            await Observe("scaled point offset delta", pointPeer, movedPointTick, nearLive: true, awayFrom: beforeOffset);
             Require(point.End().Status == AttachmentStatus.Ending, "point end was refused");
             await Until(() => point.Current.Status == AttachmentStatus.Ended, 120, "point removal did not confirm");
             await RequireServer(ServerSlot, false);
@@ -197,14 +197,20 @@ public sealed class AttachmentReplicationTestMod : Mod
         ReplicationLab.ForceRelevant(machine, _child);
     }
 
-    private async Task<uint> Observe(string phase, int machine, uint after = 0, double? afterY = null, WorldPosition? near = null)
+    private async Task<uint> Observe(string phase, int machine, uint after = 0, double? afterY = null, WorldPosition? near = null,
+        bool nearLive = false, WorldPosition? awayFrom = null)
     {
         ReplLabDecoded? control = null;
         await Until(() =>
         {
             control = ReplicationLab.Decoded(machine, _child, Transform);
-            return control is { } value && value.Tick > after && (afterY is null || DecodeY(value) > afterY.Value) &&
-                (near is null || DecodePosition(value).DistanceTo(near.Value) < 0.5);
+            if (control is not { } value || value.Tick <= after) return false;
+            if (afterY is not null && DecodeY(value) <= afterY.Value) return false;
+            var decoded = DecodePosition(value);
+            var target = nearLive ? World.Transform(_child)?.Position : near;
+            if (target is not null && decoded.DistanceTo(target.Value) >= 0.5) return false;
+            if (awayFrom is not null && decoded.DistanceTo(awayFrom.Value) <= 1.0) return false;
+            return true;
         }, 180, $"{phase}: encoded child transform did not advance beyond {after} with the expected position");
         var sample = control ?? throw new InvalidOperationException("missing decoded transform");
         var parentTransform = Decoded(machine, _parent, Transform);
