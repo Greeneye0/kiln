@@ -19,6 +19,14 @@ public:
         step_.store(step);
     }
 
+    // Opens the current Pre frame on first use so earlier Pre subscribers can resolve realm proofs in the same step,
+    // without disturbing proofs already published for that exact (world, step).
+    bool ensure(uint64_t world, uint64_t step, uint32_t phase) {
+        if (phase != KILN_WINDOW_PRE || !world || !step) return false;
+        if (!frame(world, step)) begin(world, step);
+        return true;
+    }
+
     void stop() { step_.store(0); }
 
     bool frame(uint64_t world, uint64_t step) const {

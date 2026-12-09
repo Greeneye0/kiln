@@ -45,12 +45,21 @@ bool shared_geometry(uintptr_t world) {
     return true;
 }
 
+// The core clears live world pointers immediately when its tick hook faults, even if Post/STOPPING cannot run.
+bool server_live(uint64_t world, uint64_t step) {
+    KilnSessionInfo live{};
+    live.size = sizeof live;
+    return g_api->session(&live) == KILN_OK && live.worlds[KILN_WORLD_SERVER] &&
+           live.steps[KILN_WORLD_SERVER] == step && game_world_session(KILN_WORLD_SERVER) == world;
+}
+
 bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
     if (!enabled || !rider || !realm || !book.player(*rider) || !g_api->on_tick_thread() ||
         t_in_program || game_in_slice()) return false;
     KilnWindowStateV1 window{};
     if (window_clock->get(&window) != KILN_OK || window.phase != KILN_WINDOW_PRE ||
-        !book.frame(rider->world, window.step)) return false;
+        (!book.frame(rider->world, window.step) && !server_live(rider->world, window.step)))
+        return false;
 
     const auto* attachments = static_cast<const KilnAttachmentsApi*>(
         g_api->service(kstr(KILN_ATTACHMENTS_SERVICE), KILN_ATTACHMENTS_VERSION));
@@ -70,17 +79,10 @@ bool KILN_CALL resolve(const KilnAttachmentKey* rider, uint32_t* realm) {
         programs_world = rider->world;
     }
     const auto index = static_cast<uint32_t>(world_thread_grid);
-    if (!book.publish(*rider, index, window.step, window.phase)) return false;
+    if (!book.ensure(rider->world, window.step, window.phase) ||
+        !book.publish(*rider, index, window.step, window.phase)) return false;
     *realm = index;
     return true;
-}
-
-// The core clears live world pointers immediately when its tick hook faults, even if Post/STOPPING cannot run.
-bool server_live(uint64_t world, uint64_t step) {
-    KilnSessionInfo live{};
-    live.size = sizeof live;
-    return g_api->session(&live) == KILN_OK && live.worlds[KILN_WORLD_SERVER] &&
-           live.steps[KILN_WORLD_SERVER] == step && game_world_session(KILN_WORLD_SERVER) == world;
 }
 
 bool KILN_CALL current(const KilnAttachmentKey* rider, uint32_t realm, uint64_t native_step) {
@@ -120,7 +122,7 @@ void init() {
 void pre(const KilnTickInfo* tick) {
     if (!enabled) return;
     const uint64_t world = game_world_session(KILN_WORLD_SERVER);
-    if (world && tick) book.begin(world, tick->step);
+    if (world && tick && tick->step) book.ensure(world, tick->step, KILN_WINDOW_PRE);
     else book.stop();
 }
 
