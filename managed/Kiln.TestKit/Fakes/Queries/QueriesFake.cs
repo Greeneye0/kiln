@@ -94,6 +94,10 @@ internal static unsafe class QueriesAbi
         public delegate* unmanaged[Cdecl]<ulong, PathUpdate*, PathPoint*, uint, uint*, int> PathPoll;
         public delegate* unmanaged[Cdecl]<ulong, int> PathRetire;
         public nint RayVoxelsBy, EntitiesBy;
+        public nint Water, WaterAdd, WaterRemove, WaterClearBox;
+        public nint PathSubmitEx, PathPollEx;
+        public nint DoorBind, DoorState, DoorSet, DoorLock, DoorReleaseOwner;
+        public nint PlayableBounds, ShroudSample;
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
     }
 }

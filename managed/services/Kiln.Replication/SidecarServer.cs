@@ -538,11 +538,11 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (items.Count == 0) return;
         var w = new NetWriter();
         SidecarWire.WriteUpdate(w, tick, items);
-        if (host.Send(p, SidecarWire.Update, w.ToArray()))
-        {
-            p.FramesSent++;
-            foreach (var item in items) Commit(p, item.Entity, item.ExtId);
-        }
+        var sent = host.Send(p, SidecarWire.Update, w.ToArray());
+        if (sent) p.FramesSent++;
+        foreach (var item in items)
+            if (sent || Sidecars.ById(item.ExtId) is not { StrictOrder: true })
+                Commit(p, item.Entity, item.ExtId);
         items.Clear();
     }
 
@@ -551,11 +551,11 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         if (keys.Count == 0) return;
         var w = new NetWriter();
         SidecarWire.WriteClear(w, tick, keys);
-        if (host.Send(p, SidecarWire.Clear, w.ToArray()))
-        {
-            p.FramesSent++;
-            foreach (var item in keys) Commit(p, item.Entity, item.ExtId);
-        }
+        var sent = host.Send(p, SidecarWire.Clear, w.ToArray());
+        if (sent) p.FramesSent++;
+        foreach (var item in keys)
+            if (sent || Sidecars.ById(item.ExtId) is not { StrictOrder: true })
+                Commit(p, item.Entity, item.ExtId);
         keys.Clear();
     }
 
