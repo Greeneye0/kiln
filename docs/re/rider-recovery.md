@@ -4,7 +4,7 @@ The native attachment safety provider owns rider recovery independently of the m
 
 A forced exit invalidates carry authority immediately and keeps fall protection on the captured rider (L06: the fall state and velocity reset each Pre; ordinary damage still applies). The recovery waits for the attachment service to confirm removal and then works through a bounded ladder of destinations, at most one guarded stock move per rung:
 
-1. Nearby: five candidates on voxel ground around the rider (its own column and 1.6 m to each side).
+1. Nearby: thirteen candidates on voxel ground around the rider in concentric rings (its own column, then 1.6 m, 2.8 m, and 4.0 m to each side, stepping clear of large mounts' conservative collider reach).
 2. Escape: straight above whatever blocked the last destination (or the rider's own position), on a 0.125 m grid from 0.25 to 2.5 m. A candidate without voxel support needs a positive collider or voxel contact in the support slab under its feet (0.005 to 0.18 m below them); the slab is deeper than one grid step, so the first heights above a table or crate find its top.
 3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km, with the same checks. A pad stands on a platform, so like an escape it may rest on prop support. On the lab world the pad resolves but its stock target has no support within 0.18 m under it (the stock respawn drops the player onto the platform), so this rung refuses there.
 4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).

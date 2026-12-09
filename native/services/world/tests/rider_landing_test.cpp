@@ -146,8 +146,17 @@ double fake_last_vol_high_y = 0.0;
 double fake_uncertain_below_y = 903.0;  // cell [902.5, 903.0) is partly filled surface; >= 903.0 is air
 bool fake_solid_torso = false;
 bool fake_collider_hit = true;
+bool fake_ground_hit = false;
+double fake_ground_y = 902.6;
 
-KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest*, KilnQueryRayResult* out) {
+KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
+    if (fake_ground_hit && req && fake_ground_y <= req->from.y && fake_ground_y >= req->to.y) {
+        out->ok = 1;
+        out->hit = 1;
+        out->position = {req->from.x, fake_ground_y, req->from.z};
+        out->reason = {"", 0};
+        return KILN_OK;
+    }
     out->ok = 0;
     out->reason = {"NoGround", 8};
     return KILN_OK;
@@ -373,6 +382,37 @@ static void control3_landing_regressions() {
         assert(std::abs((c.center.y - c.half_extents.y) - (903.0 + kVoxelFloorGap)) < 1e-9);
         assert(envelope({0, 905.0, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 905.0, &c));
         assert(std::abs((c.center.y - c.half_extents.y) - (905.5 + kVoxelFloorGap)) < 1e-9);
+    }
+
+    // Regression 3 (27235125 M1 dismount): a large mount (SnowSabertooth_Tamed) has a conservative collider reach of
+    // ~3.0 m (Wolf ~2.0 m), so +/-1.6 m nearby candidates all hit ColliderInBody. Nearby must search an outer ring
+    // beyond 3.0 m (4.0 m) and route_matches must accept it while still refusing candidates further away (RouteChanged).
+    {
+        bool has_outer = false;
+        for (const auto& d : nearby_offsets)
+            if (std::hypot(d[0], d[1]) >= 3.5) has_outer = true;
+        assert(has_outer);
+
+        fake_rider_pos = {3030.0, 904.6, 1553.0};
+        fake_collider_hit = false;
+        fake_ground_hit = true;
+        fake_ground_y = 902.6;
+        fake_uncertain_below_y = 903.0;
+        fake_solid_torso = false;
+
+        Candidate outer{};
+        outer.rider = rider;
+        outer.route = kw::recover::Destination::Nearby;
+        outer.feet[0] = m_fixed(3034.0);
+        outer.feet[1] = m_fixed(902.67);
+        outer.feet[2] = m_fixed(1553.0);
+        const char* why = "";
+        assert(check(outer, &why) == Verdict::Clear);
+
+        Candidate too_far = outer;
+        too_far.feet[0] = m_fixed(3034.5);
+        assert(check(too_far, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+        fake_ground_hit = false;
     }
 
     std::puts("PASS control3 landing regressions: slab_support rejects self-head overlap; verify clears 0.5 m surface boundary");

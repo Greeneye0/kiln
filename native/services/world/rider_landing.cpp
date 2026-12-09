@@ -250,7 +250,7 @@ bool route_matches(const Frame& frame, const Candidate& c) {
     case recover::Destination::Nearby: {
         KilnVec3 at{};
         if (position(c.rider.entity, &at) != KILN_OK) return false;
-        return std::abs(target.x - at.x) <= 1.85 && std::abs(target.z - at.z) <= 1.85 &&
+        return std::abs(target.x - at.x) <= kNearbyReach && std::abs(target.z - at.z) <= kNearbyReach &&
                target.y >= at.y - 3.70 && target.y <= at.y + 0.75 && !c.pad.entity;
     }
     case recover::Destination::Escape: {

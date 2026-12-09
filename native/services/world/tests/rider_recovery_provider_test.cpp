@@ -117,6 +117,7 @@ uint64_t next_ticket = 1;
 uint32_t moves = 0;                       // stock displacements that happened
 std::deque<kw::landing::Verdict> slab;    // slab_support answers in order (then Clear)
 kw::landing::Verdict check_answer = kw::landing::Verdict::Clear;
+double mount_collider_radius = 0.0;       // horizontal distance from rider (100,100) blocked by mount's own collider
 bool voxel_support = true;
 const char* refusal = "";                 // last_refusal()
 bool refuse_next = false;                 // the next final revalidation refuses with `refusal`
@@ -176,6 +177,14 @@ Verdict ground(const KilnAttachmentKey&, const KilnVec3& from, double, double* h
     return v;
 }
 Verdict check(Candidate& c, const char** why) {
+    if (mount_collider_radius > 0.0) {
+        const double fx = static_cast<double>(c.feet[0]) / 4294967296.0;
+        const double fz = static_cast<double>(c.feet[2]) / 4294967296.0;
+        if (std::hypot(fx - 100.0, fz - 100.0) < mount_collider_radius) {
+            *why = "ColliderInBody";
+            return Verdict::Blocked;
+        }
+    }
     *why = check_answer == Verdict::Clear ? "" : "Blocked";
     if (check_answer != Verdict::Clear) return check_answer;
     c.step = step;
@@ -230,6 +239,7 @@ static void reset() {
     moves = 0;
     slab.clear();
     check_answer = Verdict::Clear;
+    mount_collider_radius = 0.0;
     voxel_support = true;
     refusal = "";
     refuse_next = false;
@@ -479,6 +489,24 @@ int main() {
         }
         assert(refused);
     }
+    // Dismounting a large mount (SnowSabertooth_Tamed ~3.0 m collider reach): inner +/-1.6 m and +/-2.8 m rings hit
+    // ColliderInBody, so Nearby must step out to its 4.0 m outer ring and accept a clear spot on route 0 instead of
+    // refusing route 0 and falling through to Escape.
+    {
+        reset();
+        mount_collider_radius = 3.1;
+        Place p = Place::Pending;
+        int steps = 0;
+        for (; steps < 25 && p == Place::Pending; ++steps) {
+            p = provider->place(&rider, Destination::Nearby, 0, 9);
+            advance();
+        }
+        std::fprintf(stderr, "mount 3.1 m collider nearby search: %s after %d steps\n",
+                     p == Place::Accepted ? "Accepted" : p == Place::Refused ? "Refused" : "Pending", steps);
+        assert(p == Place::Accepted && flight.ticket != 0);
+        std::puts("PASS nearby search clears a 3.1 m mount collider via the outer ring on route 0");
+    }
+
     std::puts("PASS rider recovery provider: late slab answers recheck; forget abandons a move in flight");
     std::error_code ec;
     std::filesystem::remove_all(data_dir, ec);

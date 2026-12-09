@@ -17,9 +17,16 @@ struct RiderLandingProofRequest {
 
 namespace kw::landing {
 
-inline constexpr auto nearby_offsets = std::array<std::array<double, 2>, 5>{{
-    {0, 0}, {1.6, 0}, {-1.6, 0}, {0, 1.6}, {0, -1.6},
+// Concentric cardinal search rings around the rider: own column, 1.6 m (foot/tight spaces), 2.8 m (medium mounts such
+// as wolves ~2.0 m collider reach), and 4.0 m (large mounts such as Snow Sabertooth ~3.0 m collider reach under the
+// conservative collider mask).
+inline constexpr auto nearby_offsets = std::array<std::array<double, 2>, 13>{{
+    {0, 0},
+    {1.6, 0}, {-1.6, 0}, {0, 1.6}, {0, -1.6},
+    {2.8, 0}, {-2.8, 0}, {0, 2.8}, {0, -2.8},
+    {4.0, 0}, {-4.0, 0}, {0, 4.0}, {0, -4.0},
 }};
+inline constexpr double kNearbyReach = 4.25;  // outer nearby ring (4.0 m) plus 0.25 m horizontal drift margin
 inline constexpr double kGroundGap = 0.07;
 inline constexpr double kGroundDepth = 0.25;
 inline constexpr double kSupportHeightSpread = 0.12;

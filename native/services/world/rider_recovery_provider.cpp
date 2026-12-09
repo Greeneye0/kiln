@@ -47,6 +47,7 @@ struct Agent {
     uint32_t count = 0, index = 0;
     bool slab = false;  // the current escape candidate still needs its support contact
     std::array<Candidate, 19> list{};  // the larger of the nearby offsets and the escape heights
+    static_assert(landing::nearby_offsets.size() <= 19, "Agent::list must hold every nearby offset");
     enum class Move { Idle, Moving, Retry, Settling, Done, Failed } move = Move::Idle;
     uint32_t retries = 0;      // same-destination resubmissions after a transient final-revalidation refusal
     uint64_t protection = 0;   // the rider's fall protection, for a resubmission
