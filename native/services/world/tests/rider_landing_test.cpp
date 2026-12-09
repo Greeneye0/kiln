@@ -148,9 +148,41 @@ bool fake_solid_torso = false;
 bool fake_collider_hit = true;
 bool fake_ground_hit = false;
 double fake_ground_y = 902.6;
+bool fake_los_wall = false;
+const char* fake_los_fail_reason = nullptr;
+uint32_t fake_los_rays = 0;
+KilnVec3 fake_last_los_from{};
+KilnVec3 fake_last_los_to{};
 
 KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
-    if (fake_ground_hit && req && fake_ground_y <= req->from.y && fake_ground_y >= req->to.y) {
+    if (!req) {
+        out->ok = 0;
+        out->reason = {"Invalid", 7};
+        return KILN_OK;
+    }
+    const double hdist2 = (req->to.x - req->from.x) * (req->to.x - req->from.x) +
+                          (req->to.z - req->from.z) * (req->to.z - req->from.z);
+    if (hdist2 > 1e-6) {
+        // Horizontal / sloped LOS ray.
+        ++fake_los_rays;
+        fake_last_los_from = req->from;
+        fake_last_los_to = req->to;
+        if (fake_los_fail_reason) {
+            out->ok = 0;
+            out->hit = 0;
+            out->reason = {fake_los_fail_reason, std::strlen(fake_los_fail_reason)};
+            return KILN_OK;
+        }
+        out->ok = 1;
+        out->hit = fake_los_wall ? 1u : 0u;
+        if (fake_los_wall) {
+            out->position = {(req->from.x + req->to.x) * 0.5, (req->from.y + req->to.y) * 0.5,
+                             (req->from.z + req->to.z) * 0.5};
+        }
+        out->reason = {"", 0};
+        return KILN_OK;
+    }
+    if (fake_ground_hit && fake_ground_y <= req->from.y && fake_ground_y >= req->to.y) {
         out->ok = 1;
         out->hit = 1;
         out->position = {req->from.x, fake_ground_y, req->from.z};
@@ -384,9 +416,11 @@ static void control3_landing_regressions() {
         assert(std::abs((c.center.y - c.half_extents.y) - (905.5 + kVoxelFloorGap)) < 1e-9);
     }
 
-    // Regression 3 (27235125 M1 dismount): a large mount (SnowSabertooth_Tamed) has a conservative collider reach of
-    // ~3.0 m (Wolf ~2.0 m), so +/-1.6 m nearby candidates all hit ColliderInBody. Nearby must search an outer ring
-    // beyond 3.0 m (4.0 m) and route_matches must accept it while still refusing candidates further away (RouteChanged).
+    // Regression 3 (27235125 M1 dismount + review F1/F2/F4): a large mount (SnowSabertooth_Tamed) has a conservative
+    // collider reach of ~3.0 m (Wolf ~2.0 m), so +/-1.6 m nearby candidates all hit ColliderInBody. Nearby searches
+    // concentric rings up to 4.0 m; route_matches enforces a Euclidean horizontal radius kNearbyReach (4.25 m), not an
+    // L-infinity box; and Nearby requires a clear horizontal voxel LOS ray from (at.x, at.y + 0.5, at.z) to
+    // (feet.x, feet.y + 1.0, feet.z) so riders cannot teleport through solid walls.
     {
         bool has_outer = false;
         for (const auto& d : nearby_offsets)
@@ -399,23 +433,85 @@ static void control3_landing_regressions() {
         fake_ground_y = 902.6;
         fake_uncertain_below_y = 903.0;
         fake_solid_torso = false;
+        fake_los_wall = false;
+        fake_los_fail_reason = nullptr;
+        fake_los_rays = 0;
 
-        Candidate outer{};
-        outer.rider = rider;
-        outer.route = kw::recover::Destination::Nearby;
-        outer.feet[0] = m_fixed(3034.0);
-        outer.feet[1] = m_fixed(902.67);
-        outer.feet[2] = m_fixed(1553.0);
+        auto nearby_at = [&](double dx, double dz) {
+            Candidate c{};
+            c.rider = rider;
+            c.route = kw::recover::Destination::Nearby;
+            c.feet[0] = m_fixed(3030.0 + dx);
+            c.feet[1] = m_fixed(902.67);
+            c.feet[2] = m_fixed(1553.0 + dz);
+            return c;
+        };
+
         const char* why = "";
+        // Outer ring 4.0 m and exact Euclidean boundary 4.25 m on +X, +Z, -Z are accepted; 4.26 m is rejected.
+        Candidate outer = nearby_at(4.0, 0.0);
         assert(check(outer, &why) == Verdict::Clear);
+        assert(fake_los_rays == 1);
+        assert(std::abs(fake_last_los_from.x - 3030.0) < 1e-6 &&
+               std::abs(fake_last_los_from.y - (904.6 + 0.5)) < 1e-6 &&
+               std::abs(fake_last_los_from.z - 1553.0) < 1e-6);
+        assert(std::abs(fake_last_los_to.x - 3034.0) < 1e-6 &&
+               std::abs(fake_last_los_to.y - (902.67 + 1.0)) < 1e-6 &&
+               std::abs(fake_last_los_to.z - 1553.0) < 1e-6);
 
-        Candidate too_far = outer;
-        too_far.feet[0] = m_fixed(3034.5);
-        assert(check(too_far, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+        Candidate exact_x = nearby_at(4.25, 0.0);
+        assert(check(exact_x, &why) == Verdict::Clear);
+        Candidate over_x = nearby_at(4.26, 0.0);
+        assert(check(over_x, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+
+        Candidate exact_z_pos = nearby_at(0.0, 4.25);
+        assert(check(exact_z_pos, &why) == Verdict::Clear);
+        Candidate exact_z_neg = nearby_at(0.0, -4.25);
+        assert(check(exact_z_neg, &why) == Verdict::Clear);
+        Candidate over_z = nearby_at(0.0, 4.26);
+        assert(check(over_z, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+
+        // F2: Euclidean horizontal radius rejects diagonal (3.1, 3.1) (hypot = 4.384 > 4.25) that L-infinity accepted.
+        Candidate diag_over = nearby_at(3.1, 3.1);
+        assert(check(diag_over, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+        Candidate diag_ok = nearby_at(3.0, 3.0);  // hypot = 4.2426 <= 4.25
+        assert(check(diag_ok, &why) == Verdict::Clear);
+
+        // F1: solid voxel wall between rider and Nearby destination refuses with PathBlocked.
+        fake_los_wall = true;
+        Candidate behind_wall = nearby_at(4.0, 0.0);
+        assert(check(behind_wall, &why) == Verdict::Blocked && std::string_view(why) == "PathBlocked");
+        fake_los_wall = false;
+
+        // F1: LOS ray budget refusal returns Pending (RayBudget); other error returns Unresolved.
+        fake_los_fail_reason = "BudgetExceeded";
+        Candidate los_budget = nearby_at(4.0, 0.0);
+        assert(check(los_budget, &why) == Verdict::Pending && std::string_view(why) == "RayBudget");
+        fake_los_fail_reason = "FrameBudget";
+        assert(check(los_budget, &why) == Verdict::Pending && std::string_view(why) == "RayBudget");
+        fake_los_fail_reason = "OutOfGrid";
+        assert(check(los_budget, &why) == Verdict::Unresolved && std::string_view(why) == "RayUnresolved");
+        fake_los_fail_reason = nullptr;
+
+        // F1: direct line_of_sight() helper (used by voluntary exit can_place() for consistency with full_check()).
+        fake_los_rays = 0;
+        assert(line_of_sight(rider, fake_rider_pos, {3030.0, 902.67, 1553.0}, &why) == Verdict::Clear);
+        assert(fake_los_rays == 0);  // own-column (<= 0.01 m) skips horizontal ray
+        assert(line_of_sight(rider, fake_rider_pos, {3034.0, 902.67, 1553.0}, &why) == Verdict::Clear);
+        assert(fake_los_rays == 1);
+        fake_los_wall = true;
+        assert(line_of_sight(rider, fake_rider_pos, {3034.0, 902.67, 1553.0}, &why) == Verdict::Blocked &&
+               std::string_view(why) == "PathBlocked");
+        fake_los_wall = false;
+        fake_los_fail_reason = "FrameBudget";
+        assert(line_of_sight(rider, fake_rider_pos, {3034.0, 902.67, 1553.0}, &why) == Verdict::Pending &&
+               std::string_view(why) == "RayBudget");
+        fake_los_fail_reason = nullptr;
+
         fake_ground_hit = false;
     }
 
-    std::puts("PASS control3 landing regressions: slab_support rejects self-head overlap; verify clears 0.5 m surface boundary");
+    std::puts("PASS landing regressions: self-head slab, 0.5 m surface boundary, mount rings, Euclidean reach, and Nearby voxel LOS");
 }
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }

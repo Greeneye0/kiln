@@ -45,9 +45,12 @@ struct Agent {
     bool searching = false;
     Destination route = Destination::Nearby;
     uint32_t count = 0, index = 0;
+    bool probing = false;      // incremental Nearby start() in progress; resumes on RayBudget without recasting
+    uint32_t probe_index = 0;  // next nearby_offsets index to probe when resuming start()
     bool slab = false;  // the current escape candidate still needs its support contact
     std::array<Candidate, 19> list{};  // the larger of the nearby offsets and the escape heights
-    static_assert(landing::nearby_offsets.size() <= 19, "Agent::list must hold every nearby offset");
+    static_assert(landing::nearby_offsets.size() <= std::tuple_size_v<decltype(list)>,
+                  "Agent::list must hold every nearby offset");
     enum class Move { Idle, Moving, Retry, Settling, Done, Failed } move = Move::Idle;
     uint32_t retries = 0;      // same-destination resubmissions after a transient final-revalidation refusal
     uint64_t protection = 0;   // the rider's fall protection, for a resubmission
@@ -175,8 +178,12 @@ bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t
         double hit = 0;
         const char* why = "";
         const auto v = landing::ground(*r, from, 4.0, &hit, &why);
-        if (v == Verdict::Clear) return true;
         if (v == Verdict::Pending) return false;
+        if (v != Verdict::Clear) continue;
+        const KilnVec3 feet{from.x, hit + landing::kGroundGap, from.z};
+        const auto los = landing::line_of_sight(*r, at, feet, &why);
+        if (los == Verdict::Clear) return true;
+        if (los == Verdict::Pending) return false;
     }
     return false;
 }
@@ -228,18 +235,31 @@ bool positive_contact(const char* why) {
                    !std::strcmp(why, "EntityOriginInBody"));
 }
 
-// Builds the route's candidate list. Rays only; no volume query.
+// Builds the route's candidate list. Rays only; no volume query. For Nearby, resumes across RayBudget (Pending) from
+// `probe_index` so a tight per-step ray budget never discards earlier offsets or livelocks start().
 Place start(Agent& a, Destination route) {
+    const bool resuming = a.probing && a.route == route && route == Destination::Nearby;
     a.searching = false;
     a.route = route;
-    a.count = a.index = 0;
     a.slab = false;
     a.reason = "";
+    if (!resuming) {
+        a.count = a.index = 0;
+        a.probing = false;
+        a.probe_index = 0;
+    }
     KilnVec3 at{};
-    if (!landing::rider_position(a.key, &at)) return a.reason = "RiderUnavailable", Place::Refused;
+    if (!landing::rider_position(a.key, &at)) {
+        a.probing = false;
+        a.probe_index = 0;
+        a.count = 0;
+        return a.reason = "RiderUnavailable", Place::Refused;
+    }
     const int64_t here[3]{m_to_fixed(at.x), m_to_fixed(at.y), m_to_fixed(at.z)};
     if (route == Destination::Nearby) {
-        for (const auto& d : landing::nearby_offsets) {
+        a.probing = true;
+        for (; a.probe_index < landing::nearby_offsets.size(); ++a.probe_index) {
+            const auto& d = landing::nearby_offsets[a.probe_index];
             const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
             double hit = 0;
             const char* why = "";
@@ -255,6 +275,8 @@ Place start(Agent& a, Destination route) {
             std::copy(std::begin(here), std::end(here), c.base);
             a.list[a.count++] = c;
         }
+        a.probing = false;
+        a.probe_index = 0;
     } else if (route == Destination::Escape) {
         const int64_t* base = a.have_blocker ? a.blocker : here;
         for (const double h : landing::escape_heights()) {
@@ -286,6 +308,8 @@ Place submit(Agent& a, Candidate& c, KilnHandle protection) {
     const auto rc = landing::move(c, protection, &moved, &a, &ticket);
     if (rc == KILN_OK) {
         a.searching = false;
+        a.probing = false;
+        a.probe_index = 0;
         a.slab = false;
         a.ticket = ticket;
         a.target = c;

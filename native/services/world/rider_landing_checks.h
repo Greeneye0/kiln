@@ -27,6 +27,12 @@ inline constexpr auto nearby_offsets = std::array<std::array<double, 2>, 13>{{
     {4.0, 0}, {-4.0, 0}, {0, 4.0}, {0, -4.0},
 }};
 inline constexpr double kNearbyReach = 4.25;  // outer nearby ring (4.0 m) plus 0.25 m horizontal drift margin
+static_assert([] {
+    for (const auto& d : nearby_offsets) {
+        if (d[0] * d[0] + d[1] * d[1] > kNearbyReach * kNearbyReach) return false;
+    }
+    return true;
+}(), "every nearby_offsets entry must lie within kNearbyReach");
 inline constexpr double kGroundGap = 0.07;
 inline constexpr double kGroundDepth = 0.25;
 inline constexpr double kSupportHeightSpread = 0.12;

@@ -124,7 +124,11 @@ bool refuse_next = false;                 // the next final revalidation refuses
 kw::landing::Verdict verify_answer = kw::landing::Verdict::Clear;
 const char* verify_why = "NotGrounded";   // why a Pending verification waits
 std::deque<kw::landing::Verdict> grounds; // ground ray answers in order (then Clear)
+std::deque<kw::landing::Verdict> los_answers; // line_of_sight answers in order (then Clear)
 uint32_t ground_rays = 0;                 // ground rays cast
+uint32_t los_rays = 0;                    // horizontal LOS rays cast
+const char* check_blocked_why = "Blocked"; // reason returned when check_answer != Clear
+kw::landing::Candidate last_submitted{};  // last candidate passed to landing::move()
 
 // One server step: a move in flight is revalidated and either moves the rider or is refused, then reported.
 void advance() {
@@ -176,6 +180,13 @@ Verdict ground(const KilnAttachmentKey&, const KilnVec3& from, double, double* h
     if (v == Verdict::Clear) *hit = from.y - 0.5 - kGroundGap;
     return v;
 }
+Verdict line_of_sight(const KilnAttachmentKey&, const KilnVec3&, const KilnVec3&, const char** why) {
+    ++los_rays;
+    auto v = Verdict::Clear;
+    if (!los_answers.empty()) v = los_answers.front(), los_answers.pop_front();
+    *why = v == Verdict::Pending ? "RayBudget" : v == Verdict::Clear ? "" : "PathBlocked";
+    return v;
+}
 Verdict check(Candidate& c, const char** why) {
     if (mount_collider_radius > 0.0) {
         const double fx = static_cast<double>(c.feet[0]) / 4294967296.0;
@@ -185,7 +196,7 @@ Verdict check(Candidate& c, const char** why) {
             return Verdict::Blocked;
         }
     }
-    *why = check_answer == Verdict::Clear ? "" : "Blocked";
+    *why = check_answer == Verdict::Clear ? "" : check_blocked_why;
     if (check_answer != Verdict::Clear) return check_answer;
     c.step = step;
     c.realm = 0;
@@ -209,6 +220,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     if (!protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
     if (flight.ticket || !check_fresh(step, c.step)) return KILN_ERR_UNAVAILABLE;
     flight = {next_ticket++, step, callback, user, false};
+    last_submitted = c;
     refusal = "";
     *ticket = flight.ticket;
     return KILN_OK;
@@ -246,7 +258,11 @@ static void reset() {
     verify_answer = Verdict::Clear;
     verify_why = "NotGrounded";
     grounds.clear();
+    los_answers.clear();
     ground_rays = 0;
+    los_rays = 0;
+    check_blocked_why = "Blocked";
+    last_submitted = {};
 }
 
 // <kiln data>/kiln.world/rider-mortal-admission-lab, the lab-only admission marker.
@@ -359,6 +375,14 @@ static void voluntary_look_ahead() {
     grounds = {Verdict::Pending};
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(provider->can_place(&rider, Destination::Nearby, 0));
+    // F1: ground behind a solid wall (PathBlocked) is not a voluntary dismount destination; LOS RayBudget also refuses.
+    los_answers.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    los_answers = {Verdict::Blocked, Verdict::Clear};
+    assert(provider->can_place(&rider, Destination::Nearby, 0));
+    los_answers = {Verdict::Pending};
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    los_answers.clear();
     // Never the engine destination or an escape for a voluntary exit; never for no rider or off-phase.
     assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
     assert(!provider->can_place(&rider, Destination::Escape, 0));
@@ -489,22 +513,89 @@ int main() {
         }
         assert(refused);
     }
-    // Dismounting a large mount (SnowSabertooth_Tamed ~3.0 m collider reach): inner +/-1.6 m and +/-2.8 m rings hit
-    // ColliderInBody, so Nearby must step out to its 4.0 m outer ring and accept a clear spot on route 0 instead of
-    // refusing route 0 and falling through to Escape.
-    {
+    // Dismounting mounts of varying collider reach: verify exact ring submitted (1.6 m, 2.8 m, and 4.0 m).
+    auto run_ring = [](double blocker_radius, double expect_dx) {
         reset();
-        mount_collider_radius = 3.1;
+        mount_collider_radius = blocker_radius;
         Place p = Place::Pending;
         int steps = 0;
         for (; steps < 25 && p == Place::Pending; ++steps) {
             p = provider->place(&rider, Destination::Nearby, 0, 9);
             advance();
         }
-        std::fprintf(stderr, "mount 3.1 m collider nearby search: %s after %d steps\n",
-                     p == Place::Accepted ? "Accepted" : p == Place::Refused ? "Refused" : "Pending", steps);
+        const double sx = static_cast<double>(last_submitted.feet[0]) / 4294967296.0;
+        const double sz = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
+        std::fprintf(stderr, "mount %.1f m collider nearby search: %s after %d steps at (%.2f, %.2f)\n",
+                     blocker_radius, p == Place::Accepted ? "Accepted" : p == Place::Refused ? "Refused" : "Pending",
+                     steps, sx, sz);
         assert(p == Place::Accepted && flight.ticket != 0);
-        std::puts("PASS nearby search clears a 3.1 m mount collider via the outer ring on route 0");
+        assert(std::abs((sx - 100.0) - expect_dx) < 1e-4 && std::abs(sz - 100.0) < 1e-4);
+    };
+    run_ring(0.5, 1.6);  // foot / own-column blocked -> inner 1.6 m ring
+    run_ring(2.1, 2.8);  // Wolf (~2.0 m collider) -> mid 2.8 m ring
+    run_ring(3.1, 4.0);  // SnowSabertooth (~3.0 m collider) -> outer 4.0 m ring
+    std::puts("PASS nearby search selects exact 1.6 m, 2.8 m, and 4.0 m rings by mount collider reach");
+
+    // F3: mid-start() RayBudget (Pending) must resume from the pending offset without recasting earlier offsets or
+    // livelocking under a tight per-step ray budget (including 1 ray/step).
+    {
+        reset();
+        // Inject Pending at ray #4 (offset 4) and ray #10 (offset 9) during start().
+        grounds = {Verdict::Clear, Verdict::Clear, Verdict::Clear, Verdict::Clear, Verdict::Pending,
+                   Verdict::Clear, Verdict::Clear, Verdict::Clear, Verdict::Clear, Verdict::Clear, Verdict::Pending};
+        Place p = Place::Pending;
+        int steps = 0;
+        for (; steps < 10 && p == Place::Pending; ++steps) {
+            p = provider->place(&rider, Destination::Nearby, 0, 9);
+            advance();
+        }
+        std::fprintf(stderr, "mid-start RayBudget resume: %s after %d steps, %u ground rays\n",
+                     p == Place::Accepted ? "Accepted" : p == Place::Refused ? "Refused" : "Pending", steps, ground_rays);
+        assert(p == Place::Accepted && flight.ticket != 0);
+        assert(ground_rays == kw::landing::nearby_offsets.size() + 2);
+
+        // Extreme 1-ray-per-step budget: every second ray returns Pending -> completes without livelock or recasts.
+        reset();
+        for (size_t i = 0; i < kw::landing::nearby_offsets.size(); ++i) {
+            grounds.push_back(Verdict::Clear);
+            if (i + 1 < kw::landing::nearby_offsets.size()) grounds.push_back(Verdict::Pending);
+        }
+        p = Place::Pending;
+        steps = 0;
+        for (; steps < 30 && p == Place::Pending; ++steps) {
+            p = provider->place(&rider, Destination::Nearby, 0, 9);
+            advance();
+        }
+        std::fprintf(stderr, "1-ray/step start resume: %s after %d steps, %u ground rays\n",
+                     p == Place::Accepted ? "Accepted" : p == Place::Refused ? "Refused" : "Pending", steps, ground_rays);
+        assert(p == Place::Accepted && flight.ticket != 0);
+        assert(ground_rays == kw::landing::nearby_offsets.size() * 2 - 1);
+        std::puts("PASS start() resumes incrementally across RayBudget without recasting prior offsets");
+    }
+
+    // F1: PathBlocked on Nearby must NOT seed Escape's blocker behind a wall (Escape rises from rider's own column).
+    {
+        reset();
+        check_answer = Verdict::Blocked;
+        check_blocked_why = "PathBlocked";
+        Place p = Place::Pending;
+        for (int i = 0; i < 20 && p == Place::Pending; ++i) {
+            p = provider->place(&rider, Destination::Nearby, 0, 9);
+            advance();
+        }
+        assert(p == Place::Refused);
+        check_answer = Verdict::Clear;
+        voxel_support = false;
+        p = Place::Pending;
+        for (int i = 0; i < 10 && p == Place::Pending; ++i) {
+            p = provider->place(&rider, Destination::Escape, 0, 9);
+            advance();
+        }
+        assert(p == Place::Accepted);
+        const double ex = static_cast<double>(last_submitted.feet[0]) / 4294967296.0;
+        const double ez = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
+        assert(std::abs(ex - 100.0) < 1e-4 && std::abs(ez - 100.0) < 1e-4);
+        std::puts("PASS PathBlocked does not seed Escape blocker behind a wall");
     }
 
     std::puts("PASS rider recovery provider: late slab answers recheck; forget abandons a move in flight");

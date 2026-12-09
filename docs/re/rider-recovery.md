@@ -4,7 +4,7 @@ The native attachment safety provider owns rider recovery independently of the m
 
 A forced exit invalidates carry authority immediately and keeps fall protection on the captured rider (L06: the fall state and velocity reset each Pre; ordinary damage still applies). The recovery waits for the attachment service to confirm removal and then works through a bounded ladder of destinations, at most one guarded stock move per rung:
 
-1. Nearby: thirteen candidates on voxel ground around the rider in concentric rings (its own column, then 1.6 m, 2.8 m, and 4.0 m to each side, stepping clear of large mounts' conservative collider reach).
+1. Nearby: thirteen candidates on voxel ground around the rider in concentric rings (its own column, then 1.6 m, 2.8 m, and 4.0 m to each side, stepping clear of large mounts' conservative collider reach). Each off-column Nearby candidate also requires a clear horizontal voxel line-of-sight ray from inside the rider's current body to the centre of the destination body so multi-metre rings cannot hop through solid walls (`PathBlocked`, which does not seed `Escape`'s blocker). If `start()`'s ground rays hit the per-step ray budget, probing resumes incrementally from the pending offset on the next step instead of recasting earlier offsets.
 2. Escape: straight above whatever blocked the last destination (or the rider's own position), on a 0.125 m grid from 0.25 to 2.5 m. A candidate without voxel support needs a positive collider or voxel contact in the support slab under its feet (0.005 to 0.18 m below them); the slab is deeper than one grid step, so the first heights above a table or crate find its top.
 3. Engine destination: the nearest stock spawn pad (`PlayerSpawnPoint`) at the stock landing offset, within 2 km, with the same checks. A pad stands on a platform, so like an escape it may rest on prop support. On the lab world the pad resolves but its stock target has no support within 0.18 m under it (the stock respawn drops the player onto the platform), so this rung refuses there.
 4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).
@@ -13,11 +13,12 @@ The deadline is 300 clocks of the game's 60 Hz simulation clock (5 s) from the f
 
 ## Checks, the move and verification
 
-A candidate check spends at most five voxel rays, one origin scan and one placement volume query, and runs on the server tick in Pre:
+A candidate check spends at most six voxel rays (five support rays plus one horizontal voxel line-of-sight ray for Nearby), one origin scan and one placement volume query, and runs on the server tick in Pre:
 
-- the route invariant (nearby distance, escape column and height, the pad's current stock target);
+- the route invariant (Euclidean nearby horizontal radius `4.25 m`, escape column and height, the pad's current stock target);
 - the rider's current body must not overlap the candidate's, and the candidate's origin box must not hold the rider's own origins (within 0.0625 m of its feet, lab-measured): the integrated origin check (`placement_origins_by`, the reviewed kiln.world scanner) and the placement volume take no exclusions on this build, so they cannot tell the rider from a blocker;
 - voxel-ray support under the centre and four corners;
+- for Nearby (both `can_place` and `full_check`), a horizontal voxel line-of-sight ray from `(at.x, at.y + 0.5, at.z)` to `(feet.x, feet.y + 1.0, feet.z)` whenever horizontal distance exceeds `0.01 m` (refusing solid walls with `PathBlocked` while remaining transparent to dynamic creature/mount colliders);
 - no entity origin in the body box extended 0.25 m below the feet: a prop standing on the same ground has its origin at the surface, under the candidate's feet (lab: the body box alone missed a table there);
 - one placement volume from the first whole 0.5 m voxel cell above the surface: any positive collider contact blocks; a resident negative is accepted as "no known contact" (shape registration is not qualified on this build); the surface cell itself is always partly filled (the query reports it only as uncertain) and a collider box that starts at the feet reports the terrain (lab), so the lowest part of the body is covered by the origin check and the native verification instead.
 

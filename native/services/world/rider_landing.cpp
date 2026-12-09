@@ -197,6 +197,26 @@ Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bot
     return Verdict::Clear;
 }
 
+// One voxel line-of-sight ray from inside the rider's current body to the centre of a Nearby destination body.
+// Prevents multi-metre Nearby rings from teleporting riders through solid terrain or building walls while staying
+// transparent to dynamic creature/mount colliders (ray_voxels_by queries terrain and building voxels only).
+Verdict los_clear(const Frame& frame, uint32_t realm, const KilnVec3& at, const KilnVec3& feet, const char** why) {
+    const double dx = feet.x - at.x, dz = feet.z - at.z;
+    if (dx * dx + dz * dz <= 0.01 * 0.01) return Verdict::Clear;
+    KilnQueryRayRequest request{sizeof request, realm, {at.x, at.y + 0.5, at.z}, {feet.x, feet.y + 1.0, feet.z}};
+    KilnQueryRayResult result{};
+    result.size = sizeof result;
+    if (frame.query->ray_voxels_by(kSafetyQueryOwner, &request, &result) != KILN_OK)
+        return *why = "RayRefused", Verdict::Unresolved;
+    if (!result.ok) {
+        const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+        *why = reason == "BudgetExceeded" || reason == "FrameBudget" ? "RayBudget" : "RayUnresolved";
+        return reason == "BudgetExceeded" || reason == "FrameBudget" ? Verdict::Pending : Verdict::Unresolved;
+    }
+    if (result.hit) return *why = "PathBlocked", Verdict::Blocked;
+    return Verdict::Clear;
+}
+
 // Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for
 // everyone). It takes no exclusions on this build (they need a qualified entity lifetime stamp), so callers keep the
 // rider's own origin out of the box.
@@ -250,7 +270,8 @@ bool route_matches(const Frame& frame, const Candidate& c) {
     case recover::Destination::Nearby: {
         KilnVec3 at{};
         if (position(c.rider.entity, &at) != KILN_OK) return false;
-        return std::abs(target.x - at.x) <= kNearbyReach && std::abs(target.z - at.z) <= kNearbyReach &&
+        const double dx = target.x - at.x, dz = target.z - at.z;
+        return dx * dx + dz * dz <= kNearbyReach * kNearbyReach &&
                target.y >= at.y - 3.70 && target.y <= at.y + 0.75 && !c.pad.entity;
     }
     case recover::Destination::Escape: {
@@ -307,6 +328,9 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
         const bool prop = (c.route == recover::Destination::Escape || c.route == recover::Destination::EngineDestination) &&
                           (c.prop_support || !final_check);
         if (!prop) return *why = "NoSupport", Verdict::Blocked;
+    }
+    if (c.route == recover::Destination::Nearby) {
+        if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
     }
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
@@ -399,6 +423,15 @@ Verdict ground(const KilnAttachmentKey& rider, const KilnVec3& from, double down
     uint32_t realm = 0;
     if (!frame.ready() || !frame.realm->resolve(&rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
     return ray(frame, realm, from, from.y - down, hit_y, why);
+}
+
+Verdict line_of_sight(const KilnAttachmentKey& rider, const KilnVec3& at, const KilnVec3& feet, const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
+    const Frame frame;
+    uint32_t realm = 0;
+    if (!frame.ready() || !frame.realm->resolve(&rider, &realm) || realm != 0) return *why = "RealmUnavailable", Verdict::Unresolved;
+    return los_clear(frame, realm, at, feet, why);
 }
 
 Verdict check(Candidate& c, const char** why) {

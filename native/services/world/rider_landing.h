@@ -34,12 +34,17 @@ void set_lab_starve(uint32_t count);
 bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at);
 // The first voxel surface below `from` within `down` metres (one voxel ray).
 Verdict ground(const KilnAttachmentKey& rider, const KilnVec3& from, double down, double* hit_y, const char** why);
+// Horizontal voxel line of sight between the rider's current position and a Nearby destination (one voxel ray from
+// (at.x, at.y + 0.5, at.z) to (feet.x, feet.y + 1.0, feet.z) when horizontal distance > 0.01 m). Refuses solid walls
+// with Verdict::Blocked ("PathBlocked"); passes dynamic creature/mount colliders because ray_voxels_by reads voxels only.
+Verdict line_of_sight(const KilnAttachmentKey& rider, const KilnVec3& at, const KilnVec3& feet, const char** why);
 // The complete check of one candidate: route invariant, the rider's current body outside the candidate's (the
-// integrated origin check cannot exclude the rider), voxel-ray support, any entity origin in the body (kiln.queries
-// placement_origins_by), and one placement volume (any positive collider contact, live collider residency, and every
-// voxel cell above the surface cell). Spends at most one origin scan, one volume query and five rays. Fills step and
-// realm. Blocked and Unresolved reject the candidate; Pending asks again on a later step. An Escape candidate may be
-// Clear without voxel_support: it then needs slab_support before a move.
+// integrated origin check cannot exclude the rider), voxel-ray support, horizontal voxel line of sight (for Nearby),
+// any entity origin in the body (kiln.queries placement_origins_by), and one placement volume (any positive collider
+// contact, live collider residency, and every voxel cell above the surface cell). Spends at most one origin scan, one
+// volume query and six rays (five support rays plus one LOS ray for Nearby). Fills step and realm. Blocked and
+// Unresolved reject the candidate; Pending asks again on a later step. An Escape candidate may be Clear without
+// voxel_support: it then needs slab_support before a move.
 Verdict check(Candidate& c, const char** why);
 // A positive collider or voxel contact in a thin slab under the feet (support by a prop). One volume query.
 Verdict slab_support(Candidate& c, const char** why);

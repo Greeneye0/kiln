@@ -91,6 +91,7 @@ std::chrono::milliseconds g_stall_after{};
 
 KilnVec3 g_rider_pos{10.0, 5.0, 10.0};
 float g_ground_hit_y = 4.93f;
+bool g_los_wall = false;
 bool g_collider_occupied = false;
 
 const KilnWorldPlacementOriginApi* g_origin_scan = nullptr;
@@ -585,19 +586,28 @@ bool seh_copy(uintptr_t address, void* out, size_t n) {
     return false;
 }
 
-bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const float*, const uint8_t*, unsigned long*) {
+bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const float* to, const uint8_t*, unsigned long*) {
     assert(fn == kVoxelRayFn && grid == kGridAddr);
     auto* h = static_cast<uint8_t*>(out);
     std::memset(h, 0, kHitBytes);
-    const float pos[3]{from[0], g_ground_hit_y, from[2]};
-    std::memcpy(h, pos, sizeof pos);
-    const uint32_t mat = 1;
-    const uint16_t vox = 0x01ff;
-    std::memcpy(h + 0x0c, &mat, 4);
-    std::memcpy(h + 0x10, &vox, 2);
-    h[0x12] = 1;  // available
-    h[0x13] = 1;  // hit
-    h[0x14] = 0;  // not outside
+    const float dx = to[0] - from[0], dz = to[2] - from[2];
+    const bool horiz = dx * dx + dz * dz > 1e-4f;
+    const bool crosses_ground = (from[1] >= g_ground_hit_y && to[1] <= g_ground_hit_y) ||
+                                (to[1] >= g_ground_hit_y && from[1] <= g_ground_hit_y);
+    const bool hit = horiz ? (g_los_wall || crosses_ground) : crosses_ground;
+    if (hit) {
+        const float pos[3]{horiz ? (from[0] + to[0]) * 0.5f : from[0],
+                           horiz ? (from[1] + to[1]) * 0.5f : g_ground_hit_y,
+                           horiz ? (from[2] + to[2]) * 0.5f : from[2]};
+        std::memcpy(h, pos, sizeof pos);
+        const uint32_t mat = 1;
+        const uint16_t vox = 0x01ff;
+        std::memcpy(h + 0x0c, &mat, 4);
+        std::memcpy(h + 0x10, &vox, 2);
+    }
+    h[0x12] = 1;           // available
+    h[0x13] = hit ? 1 : 0; // hit
+    h[0x14] = 0;           // not outside
     return true;
 }
 
@@ -800,11 +810,23 @@ int main() {
                    std::string(why ? why : "") + ")")
                       .c_str());
         }
-        // Full candidate check (5 rays + 22,498-entity origin scan + placement volume) succeeds in the same step.
+        // Full candidate check (5 support rays + 1 LOS ray + 22,498-entity origin scan + placement volume) succeeds.
         auto cand = nearby_candidate(rider, target_feet);
         const char* why = "";
         CHECK(kw::landing::check(cand, &why) == kw::landing::Verdict::Clear,
               ("strict 2-read Gate: rider landing check succeeds (why=" + std::string(why ? why : "") + ")").c_str());
+
+        // Horizontal voxel wall blocks Nearby check() and line_of_sight() with PathBlocked under the same strict Gate.
+        next_step();
+        g_los_wall = true;
+        CHECK(kw::landing::line_of_sight(rider, g_rider_pos, target_feet, &why) == kw::landing::Verdict::Blocked &&
+                  std::string_view(why) == "PathBlocked",
+              "strict 2-read Gate: wall blocks line_of_sight with PathBlocked");
+        auto wall_cand = nearby_candidate(rider, target_feet);
+        CHECK(kw::landing::check(wall_cand, &why) == kw::landing::Verdict::Blocked &&
+                  std::string_view(why) == "PathBlocked",
+              "strict 2-read Gate: wall blocks Nearby check with PathBlocked");
+        g_los_wall = false;
 
         // Prop-support slab volume query succeeds on next step under strict 2-read Gate, even after 2 rays in the same
         // step (which exhaust a 2-read budget for any charged owner).
