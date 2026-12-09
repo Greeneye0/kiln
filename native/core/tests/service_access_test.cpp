@@ -180,6 +180,34 @@ void managed_host_view() {
           "nobody publishes that name, not even a Kiln service owner");
     check(api_service_managed_host(mv, 1) == &mod_values::backend && api_service_services(mv, 1) == nullptr,
           "and the views still say the same after the attempts");
+    // kiln.internal.player_action_holds_link_v2: kiln-players publishes it as a Kiln service of this build;
+    // Kiln.Network's PlayerHoldProjection resolves it through the managed host view, while plugins never see it.
+    const KilnStr holds_link{"kiln.internal.player_action_holds_link_v2", 41};
+    const KilnServiceHeader holds_tbl{sizeof(KilnServiceHeader), 2};
+    check(api_service_managed_host(holds_link, 2) == nullptr,
+          "before publish, the host view does not resolve kiln.internal.player_action_holds_link_v2");
+    alive.insert(1);
+    alive.insert(2);
+    service_owner_add(1);
+    check(api_register_service(1, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "only a Kiln service owner through the services view may publish kiln.internal.player_action_holds_link_v2");
+    check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
+          "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
+    check(api_service_managed_host(holds_link, 2) == &holds_tbl,
+          "the host view resolves kiln.internal.player_action_holds_link_v2");
+    check(api_service_managed_host(holds_link, 3) == nullptr, "...not for a later version");
+    check(api_service_services(holds_link, 2) == &holds_tbl,
+          "the services' view also resolves kiln.internal.player_action_holds_link_v2");
+    check(api_service(holds_link, 2) == nullptr,
+          "the plugins' view never resolves kiln.internal.player_action_holds_link_v2");
+    alive.erase(1);
+    check(api_service_managed_host(holds_link, 2) == nullptr && api_service_services(holds_link, 2) == nullptr,
+          "after the owner unloads, kiln.internal.player_action_holds_link_v2 resolves nowhere");
+    alive.insert(1);
+    g_published.clear();
+    g_service_owners.clear();
     const KilnStr old{"kiln.mod-values.backend", 23};
     check(api_service_managed_host(old, 1) == nullptr && api_service(old, 1) == nullptr, "the old public name resolves nowhere");
     mod_values::running = false;

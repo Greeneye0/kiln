@@ -384,14 +384,18 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // The managed host's KilnApi (api_for_managed_host, tasks_host.h): the plugins' lookup, plus exactly the core's own
 // kiln.internal.tasks.host, kiln.internal.mod-values.backend, kiln.internal.tickstats.host, kiln.internal.owners and
 // kiln.internal.gate tables (never published ones: nobody may publish those names) and the published
-// kiln.internal.registry of kiln-content.dll and kiln.internal.ui.hudpanels of kiln-ui.dll. The latter lets
-// Kiln.Ui attach its shared panel registry. The host has no internal publication rights.
+// kiln.internal.registry of kiln-content.dll, kiln.internal.ui.hudpanels of kiln-ui.dll and
+// kiln.internal.player_action_holds_link_v2 of kiln-players.dll. The hudpanels table lets Kiln.Ui attach its shared panel
+// registry. Every other internal name stays unresolved; the host has no internal publication rights.
 // kiln.internal.registry (native/services/content/include/kiln_registry_host.h): kiln-content.dll publishes it as a Kiln
 // service of this build; Kiln.Host hands the registry stage its load order through it. The managed host is its one consumer.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
+// kiln.internal.player_action_holds_link_v2 (native/services/players/action_holds_link.h): kiln-players.dll publishes
+// it as a Kiln service of this build; Kiln.Network's PlayerHoldProjection bridges remote client action holds over it.
+constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
-    if (sv(name) == kRegistryHostService || sv(name) == kHudPanelsHostService)
+    if (sv(name) == kRegistryHostService || sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;
