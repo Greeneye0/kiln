@@ -15,8 +15,9 @@ int main() {
         std::puts("FAIL: door slots were not appended after extended paths"); ++failed;
     }
     if (offsetof(KilnQueriesApi, playable_bounds) != 160 || offsetof(KilnQueriesApi, shroud_sample) != 168 ||
-        sizeof(KilnQueriesApi) != 176) {
-        std::puts("FAIL: the G2 slots (playable_bounds, shroud_sample) were not appended after the doors"); ++failed;
+        offsetof(KilnQueriesApi, placement_origins_by) != 176 || offsetof(KilnQueriesApi, placement_volume_by) != 184 ||
+        sizeof(KilnQueriesApi) != 192) {
+        std::puts("FAIL: the G2/dev.33 slots (playable_bounds, shroud_sample, placement_origins_by, placement_volume_by) were not appended after the doors"); ++failed;
     }
     std::printf("extended_abi_test: 4 checks, %d failures\n", failed);
     return failed ? 1 : 0;
