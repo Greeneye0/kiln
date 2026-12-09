@@ -167,7 +167,7 @@ public sealed unsafe class OfferLayoutMappingTests : ManagedReflectionTest
         public ServiceHeader Header;
         public fixed ulong Prefix[13];
         public delegate* unmanaged[Cdecl]<uint, uint, uint*, void*> Component;
-        public nint Exists;
+        public nint Exists, Transform, Position;
     }
     public OfferLayoutMappingTests()
     {

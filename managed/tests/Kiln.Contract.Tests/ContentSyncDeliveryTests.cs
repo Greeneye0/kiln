@@ -1377,8 +1377,10 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
             ["format"] = 1, ["@fields"] = 1, ["@kilnItems"] = index,
             ["items"] = new JsonObject { ["0x00000111"] = new JsonObject { ["maxStackSize"] = 90 } }
         };
+        var receiptType = typeof(ContentSync).GetNestedType("ReceivedContent", BindingFlags.NonPublic)!;
+        var receipt = Activator.CreateInstance(receiptType, null, 0u, 0x1234u, document.ToJsonString(), 1u, 100)!;
         typeof(ContentSync).GetMethod("Apply", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [0x1234u, document.ToJsonString(), 1u, 100, 1UL]);
+            .Invoke(null, [receipt, 1UL]);
         var applied = Assert.Single(AppliedDocuments);
         Assert.DoesNotContain("@kilnItems", applied, StringComparison.Ordinal);
         Assert.Contains("maxStackSize", applied, StringComparison.Ordinal);
@@ -1397,8 +1399,10 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
             ["format"] = 1, ["@fields"] = 1, ["@kilnItems"] = new JsonObject { ["format"] = 1, ["mods"] = new JsonArray(), ["items"] = new JsonArray() },
             ["items"] = new JsonObject { ["0x00000111"] = new JsonObject { ["maxStackSize"] = 90 } }
         };
+        var receiptType = typeof(ContentSync).GetNestedType("ReceivedContent", BindingFlags.NonPublic)!;
+        var receipt = Activator.CreateInstance(receiptType, null, 0u, 0x1235u, document.ToJsonString(), 1u, 100)!;
         typeof(ContentSync).GetMethod("Apply", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [0x1235u, document.ToJsonString(), 1u, 100, 1UL]);
+            .Invoke(null, [receipt, 1UL]);
         Assert.DoesNotContain("@kilnItems", Assert.Single(AppliedDocuments), StringComparison.Ordinal);
         Assert.Empty(MissingIndexes);
     }
