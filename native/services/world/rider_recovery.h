@@ -141,11 +141,10 @@ public:
         return Outcome::None;
     }
 
-    // The recovery token held for a rider entity in a server world now, 0 when none (a lab fixture follows a real
-    // ride's exit with it).
-    KilnHandle token_of(KilnEntity child, uint64_t world) const {
+    // The recovery token held for an exact rider key now, 0 when none (a lab fixture follows a real ride's exit with it).
+    KilnHandle token_of(const Key& rider) const {
         for (const auto& slot : slots_)
-            if (slot.token && slot.rider.child == child && slot.rider.world == world) return slot.token;
+            if (slot.token && slot.rider == rider) return slot.token;
         return 0;
     }
 

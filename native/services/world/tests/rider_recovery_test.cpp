@@ -1,10 +1,251 @@
 // SPDX-License-Identifier: MIT
+#include "../attachment_safety.h"
+#include "../rider_fall_internal.h"
+#include "../rider_landing.h"
 #include "../rider_recovery.h"
+#include "../rider_recovery_destinations.h"
+#include "../rider_recovery_drill.h"
+#include "../world_internal.h"
+#include "../wraps.h"
+#include "services/kiln_labbot.h"
 
 #include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <unistd.h>
 #include <vector>
+
+namespace kw {
+void rider_recovery_ready();
+namespace rider_realm {
+void set_lab_player(bool (*)(const KilnAttachmentKey&)) {}
+}
+void rider_recovery_provider_pre() {}
+bool rider_recovery_lab_admission() { return false; }
+}  // namespace kw
+
+namespace {
+
+const KilnAttachmentSafetyApi* svc_safety = nullptr;
+const RiderRecoveryDrillApi* svc_drill = nullptr;
+KilnTickFn svc_pre = nullptr;
+void* svc_pre_user = nullptr;
+KilnWorldEventFn svc_world_event = nullptr;
+void* svc_world_event_user = nullptr;
+
+std::filesystem::path svc_data_dir;
+bool svc_labbot_present = false;
+uint32_t svc_labbot_available = 0;
+uint32_t svc_qualified_calls = 0;
+uint64_t svc_world_session = 11;
+uint64_t svc_step = 100;
+uint32_t svc_clock = 200;
+
+KilnResult KILN_CALL fake_labbot_status(KilnLabBotStatus* out) {
+    out->available = svc_labbot_available;
+    return KILN_OK;
+}
+KilnLabBotApi make_labbot_api() {
+    KilnLabBotApi t{};
+    t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
+    t.status = &fake_labbot_status;
+    return t;
+}
+const KilnLabBotApi svc_labbot = make_labbot_api();
+
+bool KILN_CALL fake_dest_seat(const KilnAttachmentRequest*) { return true; }
+kw::recover::Live KILN_CALL fake_dest_live(const KilnAttachmentKey*) { return kw::recover::Live::Same; }
+bool KILN_CALL fake_dest_qualified(const KilnAttachmentKey*) {
+    ++svc_qualified_calls;
+    return true;
+}
+bool KILN_CALL fake_dest_can_place(const KilnAttachmentKey*, kw::recover::Destination, uint32_t) { return false; }
+kw::recover::Place KILN_CALL fake_dest_place(const KilnAttachmentKey*, kw::recover::Destination, uint32_t, KilnHandle) {
+    return kw::recover::Place::Pending;
+}
+bool KILN_CALL fake_dest_settled(const KilnAttachmentKey*) { return false; }
+bool KILN_CALL fake_dest_refused(const KilnAttachmentKey*) { return false; }
+bool KILN_CALL fake_dest_standing_here(const KilnAttachmentKey*) { return false; }
+void KILN_CALL fake_dest_forget(const KilnAttachmentKey*) {}
+
+const RiderRecoveryDestinationsApi svc_dest{
+    {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
+    &fake_dest_seat, &fake_dest_live, &fake_dest_qualified, &fake_dest_can_place, &fake_dest_place, &fake_dest_settled,
+    &fake_dest_refused, &fake_dest_standing_here, &fake_dest_forget,
+};
+
+KilnResult KILN_CALL fake_fall_begin(uint64_t, KilnEntity, uint32_t, uint64_t, KilnHandle* out) {
+    *out = 9;
+    return KILN_OK;
+}
+bool KILN_CALL fake_fall_valid(KilnHandle h) { return h == 9; }
+KilnResult KILN_CALL fake_fall_release(KilnHandle) { return KILN_OK; }
+bool KILN_CALL fake_fall_suppress(KilnEntity, uintptr_t, const float*, uint64_t) { return false; }
+bool KILN_CALL fake_fall_armed() { return false; }
+
+const KilnRiderFallApi svc_fall{
+    {sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
+    &fake_fall_begin, &fake_fall_valid, &fake_fall_release, &fake_fall_suppress, &fake_fall_armed,
+};
+
+bool KILN_CALL fake_on_tick() { return true; }
+KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
+    out->world_kind = KILN_WORLD_SERVER;
+    out->step = svc_step;
+    out->clock = svc_clock;
+    return KILN_OK;
+}
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    const std::string_view id(name.ptr, name.len);
+    if (id == KILN_LABBOT_SERVICE) return svc_labbot_present ? &svc_labbot : nullptr;
+    if (id == kRiderRecoveryDestinationsService) return &svc_dest;
+    if (id == KILN_RIDER_FALL_SERVICE) return &svc_fall;
+    return nullptr;
+}
+KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
+    const std::string_view id(name.ptr, name.len);
+    if (id == KILN_ATTACHMENT_SAFETY_SERVICE) svc_safety = static_cast<const KilnAttachmentSafetyApi*>(table);
+    if (id == kRiderRecoveryDrillService) svc_drill = static_cast<const RiderRecoveryDrillApi*>(table);
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_subscribe_tick(KilnOwner, int32_t phase, KilnTickFn fn, void* user, KilnHandle* out) {
+    if (phase == KILN_TICK_PRE) svc_pre = fn, svc_pre_user = user;
+    *out = 1;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_subscribe_world(KilnOwner, KilnWorldEventFn fn, void* user, KilnHandle* out) {
+    svc_world_event = fn, svc_world_event_user = user;
+    *out = 2;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_path(int32_t kind, char* buffer, size_t capacity, size_t* out_len) {
+    const std::string text = svc_data_dir.string();
+    if (kind != KILN_PATH_DATA || text.size() > capacity) return KILN_ERR_UNAVAILABLE;
+    std::memcpy(buffer, text.data(), text.size());
+    *out_len = text.size();
+    return KILN_OK;
+}
+uintptr_t KILN_CALL fake_world(uint32_t) { return 0x20000; }
+
+KilnApi make_svc_api() {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.on_tick_thread = &fake_on_tick;
+    a.tick_info = &fake_tick_info;
+    a.service = &fake_service;
+    a.register_service = &fake_register_service;
+    a.subscribe_tick = &fake_subscribe_tick;
+    a.subscribe_world = &fake_subscribe_world;
+    a.path = &fake_path;
+    a.world = &fake_world;
+    return a;
+}
+const KilnApi svc_api = make_svc_api();
+
+}  // namespace
+
+namespace kw {
+const KilnApi* g_api = &svc_api;
+KilnOwner g_owner = 7;
+void logf(int, const char*, ...) {}
+uint64_t KILN_CALL game_world_session(uint32_t kind) { return kind == KILN_WORLD_SERVER ? svc_world_session : 0; }
+uint32_t KILN_CALL in_program() { return 0; }
+KilnResult KILN_CALL t_entity_open(KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) {
+    return KILN_ERR_UNAVAILABLE;
+}
+namespace landing {
+void set_lab_seam(SeamFn, void*) {}
+void set_lab_starve(uint32_t) {}
+Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe*) {
+    if (why) *why = "";
+    return Verdict::Unresolved;
+}
+Verdict lab_self(const KilnAttachmentKey&, uint32_t, const char** why) {
+    if (why) *why = "";
+    return Verdict::Unresolved;
+}
+}  // namespace landing
+}  // namespace kw
+
+static void drill_service_guards() {
+    svc_data_dir = std::filesystem::temp_directory_path() / ("kiln-rider-recovery-drill-" + std::to_string(::getpid()));
+    std::error_code ec;
+    std::filesystem::create_directories(svc_data_dir / "kiln.world", ec);
+    std::ofstream(svc_data_dir / "kiln.world" / "rider-recovery-drill").put('\n');
+
+    svc_labbot_present = false;
+    svc_labbot_available = 0;
+    svc_qualified_calls = 0;
+    kw::rider_recovery_ready();
+    assert(svc_safety && svc_drill && svc_pre && svc_world_event);
+
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    tick.world_kind = KILN_WORLD_SERVER;
+    tick.step = svc_step;
+    tick.clock = svc_clock;
+
+    // Without kiln.labbot available, Pre must never call qualified() (which installs the stock teleport REPLACE wrap).
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_qualified_calls == 0);
+
+    svc_labbot_present = true;
+    svc_labbot_available = 0;
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_qualified_calls == 0);
+
+    // Once kiln.labbot is available, Pre primes the stock teleport guard once, then stops asking.
+    svc_labbot_available = 1;
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_qualified_calls == 1);
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_qualified_calls == 1);
+
+    // rider_token() matches the exact rider key (entity, generation, world, player_session), never a stale or
+    // replacement player sharing the same entity slot.
+    const KilnAttachmentKey active{16, 3, 11, 123};
+    KilnAttachmentRequest req{};
+    req.size = sizeof req;
+    req.child = active;
+    KilnHandle token = 0;
+    assert(svc_safety->begin(7, 1, &req, &token) == KILN_OK && token != 0);
+    assert(svc_drill->rider_token(&active) == token);
+
+    auto wrong_gen = active;
+    wrong_gen.generation = 4;
+    assert(svc_drill->rider_token(&wrong_gen) == 0);
+
+    auto wrong_session = active;
+    wrong_session.player_session = 999;
+    assert(svc_drill->rider_token(&wrong_session) == 0);
+
+    auto wrong_world = active;
+    wrong_world.world = 12;
+    assert(svc_drill->rider_token(&wrong_world) == 0);
+
+    // When the server world stops, drill_primed resets so the next server world installs its own stock teleport guard.
+    KilnWorldEvent ev{};
+    ev.size = sizeof ev;
+    ev.kind = KILN_WORLD_SERVER;
+    ev.event = KILN_WORLD_STOPPING;
+    svc_world_event(&ev, svc_world_event_user);
+    assert(svc_drill->rider_token(&active) == 0);
+
+    const uint32_t before_restart = svc_qualified_calls;
+    ++svc_world_session;
+    ++tick.step;
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_qualified_calls == before_restart + 1);
+
+    std::filesystem::remove_all(svc_data_dir, ec);
+    std::cout << "rider recovery drill guards: PASS\n";
+}
 
 using namespace kw::recover;
 
@@ -341,5 +582,6 @@ int main() {
         for (uint32_t clock = 102; clock <= 100 + DeadlineClocks + SettleGraceClocks + 10; ++clock) service.tick(clock, game);
         assert(game.moves.empty() && game.releases == 1 && !service.faulted() && service.empty());
     }
+    drill_service_guards();
     std::cout << "rider recovery: PASS\n";
 }

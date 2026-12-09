@@ -33,9 +33,11 @@ bool rider_recovery_lab_admission();
 namespace {
 
 uint64_t step = 100;
+bool on_tick = true;
+uint32_t inside_program = 0;
 const RiderRecoveryDestinationsApi* provider = nullptr;
 
-bool KILN_CALL on_tick_thread() { return true; }
+bool KILN_CALL on_tick_thread() { return on_tick; }
 KilnResult KILN_CALL tick_info(KilnTickInfo* out) {
     out->world_kind = KILN_WORLD_SERVER;
     out->step = step;
@@ -158,7 +160,7 @@ KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef*) { return KILN_
 const void* component(KilnEntity, uint32_t, uint32_t*) { return nullptr; }
 int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
-uint32_t KILN_CALL in_program() { return 0; }
+uint32_t KILN_CALL in_program() { return inside_program; }
 
 namespace landing {
 bool rider_position(const KilnAttachmentKey&, KilnVec3* at) {
@@ -300,6 +302,14 @@ static void lab_admission_gating() {
     assert(pres(5) == 0);
     assert(provider->seat(&request));
     assert(!provider->seat(nullptr));
+    // seat() obeys the same phase_ok() rule as every sibling provider entry point.
+    on_tick = false;
+    assert(!provider->seat(&request));
+    on_tick = true;
+    inside_program = 1;
+    assert(!provider->seat(&request));
+    inside_program = 0;
+    assert(provider->seat(&request));
     KilnAttachmentRequest short_request = request;
     short_request.size = 4;
     assert(!provider->seat(&short_request));
@@ -339,10 +349,16 @@ static void voluntary_look_ahead() {
     grounds = {Verdict::Pending};
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // Never the engine destination or an escape for a voluntary exit; never for no rider.
+    // Never the engine destination or an escape for a voluntary exit; never for no rider or off-phase.
     assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
     assert(!provider->can_place(&rider, Destination::Escape, 0));
     assert(!provider->can_place(nullptr, Destination::Nearby, 0));
+    on_tick = false;
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    on_tick = true;
+    inside_program = 1;
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    inside_program = 0;
     assert(!flight.ticket && moves == 0);
     // The look ahead leaves no search behind: the forced placement that follows starts its own.
     assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);

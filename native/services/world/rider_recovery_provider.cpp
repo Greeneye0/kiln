@@ -131,7 +131,7 @@ bool marker_present() {
 bool lab_admission_open() { return lab_marker && lab_available(); }
 
 bool KILN_CALL seat(const KilnAttachmentRequest* r) {
-    return r && r->size >= sizeof *r && lab_admission_open();
+    return r && r->size >= sizeof *r && phase_ok() && lab_admission_open();
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {

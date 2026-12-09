@@ -162,6 +162,7 @@ void KILN_CALL complete_end(KilnHandle token, uint32_t) {
 }
 
 bool drill_registered = false, drill_primed = false;
+bool lab_available();
 
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
@@ -169,8 +170,8 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     // Lab-only mortal admission installs the stock teleport guard in the first server Pre (a no-op elsewhere).
     rider_recovery_provider_pre();
     // Lab drill only: the stock teleport guard installs its wrap on first use and is ready a step later, so the
-    // first start after a server start would be refused once. Ask until it is ready.
-    if (drill_registered && !drill_primed) {
+    // first start after a server start would be refused once. Ask only while kiln.labbot is available until ready.
+    if (drill_registered && !drill_primed && lab_available()) {
         const auto game = frame();
         drill_primed = game.present() && game.qualified(Key{});
     }
@@ -185,7 +186,10 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
 }
 
 void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
-    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) recovery.world_stopped();
+    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
+        drill_primed = false;
+        recovery.world_stopped();
+    }
 }
 
 constexpr KilnAttachmentSafetyApi safety{
@@ -232,7 +236,7 @@ bool lab_player(const KilnAttachmentKey& key) {
 bool drill_switch() {
     char buf[1024];
     size_t n = 0;
-    if (g_api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return false;
+    if (!g_api->path || g_api->path(KILN_PATH_DATA, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return false;
     std::error_code ec;
     const auto dir = std::filesystem::path(std::u8string(buf, buf + n)) / "kiln.world";
     return std::filesystem::is_regular_file(dir / "rider-recovery-drill", ec);
@@ -269,7 +273,7 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
 KilnResult KILN_CALL drill_exit(KilnHandle token, uint32_t reason) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     if (!lab_available()) return KILN_ERR_UNAVAILABLE;
-    return prepare_end(token, reason ? reason : KILN_ATTACH_FORCED);
+    return prepare_end(token, reason ? reason : static_cast<uint32_t>(KILN_ATTACH_FORCED));
 }
 
 KilnResult KILN_CALL drill_detached(KilnHandle token) {
@@ -312,7 +316,7 @@ void KILN_CALL drill_starve(uint32_t count) {
 }
 
 KilnHandle KILN_CALL drill_rider_token(const KilnAttachmentKey* rider) {
-    return rider && edge() && lab_available() ? recovery.token_of(rider->entity, rider->world) : 0;
+    return rider && edge() && lab_available() ? recovery.token_of(of(*rider)) : 0;
 }
 
 constexpr RiderRecoveryDrillApi drill{
