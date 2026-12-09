@@ -327,7 +327,7 @@ not loaded, or one the engine has not registered yet in this step, can be missed
 ([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
 unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
 applies only to owned body restore, never to rider placement or recovery.
-On server build 27054986, `Restore` reports `OwnedLifetimeUnverified` before it creates a body. The saved record
+On builds where `world.entity_incarnation` is unqualified, `Restore` reports `OwnedLifetimeUnverified` before it creates a body. The saved record
 remains available for restoration on a qualified build.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
