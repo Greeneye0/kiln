@@ -514,6 +514,7 @@ def graphgen_graphs(out):
     class Sk:
         guid = "00000000-0000-0000-0000-00000000000a"
         index = {"root": 0, "hand_r": 5, "arm_r": 4, "spine": 1}
+        names = ["root", "spine", "j2", "j3", "arm_r", "hand_r"]
 
     def clips(names, dur=1.0):
         return {n: {"guid": G.derive("m", "clip", n), "duration": dur, "loop": True, "rootMotion": False, "events": False} for n in names}
