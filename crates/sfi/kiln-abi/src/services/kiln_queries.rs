@@ -337,4 +337,6 @@ pub struct KilnQueriesApi {
     pub door_release_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub playable_bounds: Option<unsafe extern "C" fn(*mut KilnQueryPlayableBounds) -> KilnResult>,
     pub shroud_sample: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryShroudRequest, *mut KilnQueryShroudResult) -> KilnResult>,
+    pub placement_origins_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *const KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
+    pub placement_volume_by: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnQueryEntityRequest, *const KilnEntity, u32, u32, *mut KilnQueryEntityResult) -> KilnResult>,
 }
