@@ -1,12 +1,14 @@
 # kiln-devbridge (a developer tool, never shipped)
 
 `native/spikes/devbridge/`. A plugin that lets a script talk to a running game over a named pipe, in the line protocol of
-EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (not available yet, see below), `quit`. It is for people who build
+EMF's debug bridge (protocol 1): `hello`, `state`, `wait`, `log`, `mods`, `console`, `screenshot`, `load_world` (only on a qualified game build, see below), `quit`. It is for people who build
 and test Kiln and its mods. It is **not** part of any release, a player never gets it, and it is off unless two switches
 are set.
 
 It uses only what Kiln already offers: `KilnApi`, the any-thread calls of `kiln.client`, `kiln.players` and `kiln.time`,
-`kiln.render`'s render textures and `kiln.ui`'s status for `screenshot`, Kiln's own files under `kiln/`. It reads and writes no game memory and adds no service, no ABI slot and no hook.
+`kiln.render`'s render textures and `kiln.ui`'s status for `screenshot`, Kiln's own files under `kiln/`. It adds no service and no ABI slot. It reads and writes no game memory and adds no hook, with
+one exception: `load_world` and `state.character`, and only when the bridge is on **and** Kiln's sigdb feature
+`devbridge.load_world` qualifies this game build (see "load_world" below). Not qualified, nothing is hooked or read.
 
 ## Build and place it
 Not built by default, not in `bin/plugins/`, so `tools/package/stage.sh`, `tools/deploy-server.sh` and
@@ -44,7 +46,7 @@ kiln.log says `dev bridge: on, pipe ...` as a warning, so a log never hides that
 
 ## Commands
 `hello` lists exactly these (`screenshot` only where it can be taken, `load_world` only where a source starts it, see below); any other command (`mod_key`, `events`,
-`join`) is `unknown_command`. `load_world` is a command of this bridge but answers `unavailable` on every build for now (see its section), and then `hello` does not list it.
+`join`) is `unknown_command`. `load_world` is a command of this bridge but only on a game build Kiln qualifies for it (see its section); elsewhere it answers `unavailable` and `hello` does not list it.
 
 | cmd | request | reply (besides `id`, `ok`) |
 |---|---|---|
@@ -55,7 +57,7 @@ kiln.log says `dev bridge: on, pipe ...` as a warning, so a log never hides that
 | `mods` | | `mods[{id, name, version, status, enabled, reason, source, engine, side}]`, `sources{"mods.json", "emf.json"}` |
 | `console` | `text` (one line, up to 2000 bytes), `timeout_ms` (default 10000, up to 120000) | `status` (`ran`, `unknown`, `refused`, `needs_world`, `crashed`), `output[]`, `command_ok`, `error`, `running`, `truncated`, `log_seq`. Error `timeout` |
 | `screenshot` | `overlay` (true/false, default true), `max_width` (16-16384; default: the picture's own width) | `path` (absolute, UTF-8), `width`, `height`, `hdr`, `overlay` (always `false`), `note` (when `overlay` was true or left out). Errors `busy`, `timeout`, `unavailable`, `refused`, `bad_request` |
-| `load_world` | `slot` (1-10) and `character` (1-16), both needed; `expect_name`; `timeout_ms` (1000-600000, default 180000); `test_refuse` (true/false) | `slot`, `character`, `world`, `character_name`, `ms`, when the world runs. Errors `unavailable`, `refused`, `timeout`, `busy`, `bad_request`. **Unavailable on every build in this version** |
+| `load_world` | `slot` (1-10) and `character` (1-16), both needed; `expect_name`; `timeout_ms` (1000-600000, default 180000); `test_refuse` (true/false) | `slot`, `character`, `world`, `character_name`, `ms`, when the world runs. Errors `unavailable`, `refused`, `timeout`, `busy`, `bad_request`. **Only on a qualified game build** |
 | `quit` | | `quitting: true`; then `WM_CLOSE` to the game's window 300 ms later. Refused on a dedicated server |
 
 **load_world** `{"id":11,"cmd":"load_world","slot":1,"character":1,"expect_name":"<character name>"}` starts a **LOCAL** save
@@ -64,12 +66,28 @@ the world runs and the local player is in it:
 `{"ok":true,"slot":1,"character":1,"world":"<world name>","character_name":"<character name>","ms":12109}`. The reply comes
 late, like `wait`'s and `screenshot`'s; other commands are answered meanwhile.
 
-- **In this version it is unavailable on every build.** The state machine and the protocol are in (the service reads the
-  request, checks it, hands it to a source and sends the answer, and the machine is tested against a fake game), but the
-  part that reads the game's menu objects and posts its commands, with one record of numbers per game build, is not. Until it
-  is, `load_world` answers `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}` (after the request
-  was checked: a bad request still answers `bad_request`) and `hello` does not list it. The plugin still reads and writes no
-  game memory.
+- **Only on a game build Kiln qualifies.** The state machine and the protocol are game-independent; the part that reads the
+  game's menu objects and posts its commands is on only when the bridge is on and `KilnApi::feature("qualified/devbridge.load_world")`
+  holds. That is the sigdb feature in `sigdb/symbols/client.d/menu-start.json`, qualified by its own `qualification` block for
+  client 27234833 (exe `598f0973...`) only, with the captured numbers pinned in it (the build's other clients are not listed, so
+  the command stays off there). Not qualified: nothing is hooked, nothing is read, `load_world` answers
+  `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}` (after the request was checked: a bad request
+  still answers `bad_request`) and `hello` does not list it. `state.character` is then `{"storage":"unknown"}`.
+- What it touches when it is on: it hooks three game functions through `kiln.hooks` (the UI frame `emf/UiFrame`, which is where
+  commands are posted because the UI context is valid there, the pregame state handler `emf/PregameState` and the "character
+  selected?" check `emf/CharacterSelected`), reads the game's pregame, game app and save objects at the offsets sigdb captured
+  from the game's own code (`menu/*` in `menu-start.json`; no offset, size or command id is written in the C++), and posts four
+  commands to the menu's command queue by calling the game's own posters (`emf/PostSelectCharacter`, `emf/PostSelectWorld`,
+  `emf/PostSessionArea`, `emf/PostStart`). Every read goes through a fault-guarded copy and every call of a poster through a
+  structured exception handler.
+- Safety points: (1) before it is on, and again before every call of a poster, the command id byte inside each poster is read out
+  of the live code and must equal the id sigdb captured for it (0x11, 0x17, 0x2B, 0x2C on 27234833); one mismatch, an unreadable
+  byte or a missing symbol or constant refuses the whole feature (one line in `kiln.log`, nothing left hooked). (2) The pregame
+  command 0x1A marks a world slot for deletion; sigdb pins it as `menu/cmd.delete_world` and the bridge refuses to run when any
+  of the four posters carries it, so it can never be posted, whatever the code says. The four ids must also differ from each
+  other. (3) Local saves only: the slot ids it posts have the Local storage byte, and the guard below stops a Steam character or
+  world. (4) `expect_name` makes the start refuse another character name before anything is posted. (5) With
+  `test_refuse` the guard refuses even the Local pair, so a first run can prove the whole path without loading anything.
 - Request: `slot` and `character` are 1-based **LOCAL** slots; the storage is always Local, a Steam slot cannot be named.
   `expect_name` (optional): the character must have that name, else nothing starts. `timeout_ms` is for the whole start, menu
   to world. `test_refuse` (true) is a dev check of the guard below: it refuses even the LOCAL pair, so the game says "No
@@ -191,11 +209,11 @@ dropped from events at 2 MiB waiting and disconnected at 8 MiB. 5000 log lines i
   folder you give to anyone.
 
 ## What differs from EMF's bridge
-- No `mod_key`, `events`, `join`; `events` in `hello` is empty. `load_world` has no join, no `local_only` setting and, for now, no game part (unavailable).
+- No `mod_key`, `events`, `join`; `events` in `hello` is empty. `load_world` has no join and no `local_only` setting, and runs only on a qualified build.
 - `screenshot` has no Kiln overlay in the picture (always `overlay: false`, with a note when it was asked for), is 8-bit sRGB
   (an HDR game picture is mapped to SDR), is at most 4096 pixels a side, needs a game client with kiln.render v6 and kiln.ui,
   and the files go to `kiln/state/devbridge-screens` (newest 50 kept), not to `emf\screens`.
-- `state` has no health, HUD, hooks or overlay; `character` is `{"storage":"unknown"}` (EMF's slot and name come with the game part of `load_world`); `world.status` has no `loading`.
+- `state` has no health, HUD, hooks or overlay; `character` is the selected character (`storage`, `slot`, `name`) on a qualified build and `{"storage":"unknown"}` elsewhere; `world.status` has no `loading`.
 - `console` has no `settle_ms` (a request that sends it is not refused, it is ignored) and answers only while a world steps.
 - `game_build` is a string (`sha256:<16 hex>`), not EMF's build number; `emf` carries Kiln's version.
 - The log is `kiln.log` with the plugin's own numbers, not EMF's ring.
@@ -221,7 +239,7 @@ print(b.hello(), b.state(), b.console("time"), b.log(since=0))
 `b.follow_log()`, ...). The client's shot is `r = b.screenshot(overlay=False, max_width=1280)` (the CLI's `shot --no-overlay
 --max-width 1280` does the discovery EMF's way and so does not find this bridge); `r["path"]` is the PNG, `r["width"]` and
 `r["height"]` its size. `b.screenshot()` (overlay true) works too and adds `r["note"]`. Its `key` and `events` get
-`unknown_command`, and `b.load_world(...)` gets `unavailable` for now. A client change to find `kiln-bridge-<pid>` (a
+`unknown_command`, and `b.load_world(...)` gets `unavailable` on a build that is not qualified. A client change to find `kiln-bridge-<pid>` (a
 `--bridge kiln` switch that reads `devbridge.txt`) would be a small patch in the EMF repo; none is made here.
 
 ## Tests
@@ -232,7 +250,14 @@ print(b.hello(), b.state(), b.console("time"), b.log(since=0))
   sizes, box filter, file names and retention, `load_world`'s state machine against a fake game (every post only in the UI
   frame, the guard and its lingering, refusals before anything is posted, record states, a non-empty queue, timeouts before
   and after the start, unreadable memory, and a second layout with every number moved), and the service against fake sources
-  (including the `screenshot` and `load_world` request rules and the busy rule).
+  (including the `screenshot` and `load_world` request rules and the busy rule), and the wiring of `load_world` to the game: sigdb
+  constants into the layout (a missing, zero or out-of-range constant refuses it), the poster ids (none zero, none equal to
+  another or to the delete command) and the poster check against a fake piece of code (a changed byte, an unreadable one, a site
+  outside the poster).
+- `tools/sigport/tests/test_devbridge_load_world.py`: the C++ asks for exactly the constants the sigdb file declares and the
+  qualification pins (27234833 only), no command id or offset is written in the C++, the four posters carry their id byte; with
+  `KILN_LOADWORLD_CLIENT_EXE` set to that exe, every number is what its code says, the posters are unique at their addresses
+  (a loose id is not), and the delete poster is not one of them.
 - `devbridge-pipe-test.exe` (`--target devbridge-pipe-test`, Windows): the pipe server with a stub service: hello, one
   owner per pipe name, over-long lines and five bad lines, 8 clients, the security descriptor as text and as read back from the
   live pipe, a low-integrity process kept out, no pipe without an integrity level and no client when ours cannot be read (a
