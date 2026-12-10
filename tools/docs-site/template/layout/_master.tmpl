@@ -2,7 +2,10 @@
 Bootstrap, no highlight.js, no lunr worker. The header and footer are frostdev.io's (src/layouts/MarketingLayout.astro on a
 /kiln page). static/kiln-docs.js draws the navigation from static/nav.json (theme.py; one cached file for every page), opens
 the group of the page's assembly from api/toc/<assembly>.json (services.py), and loads search/*.json (search_index.py) the
-first time the search box is used. Only this layout's include brings static files: DocFX's modern public/ stays out.}}
+first time the search box is used. frostdev.io's search and command palette with Kiln AI (frostdev.io's src/palette, at
+/kiln/palette/palette.js) loads as a module from that absolute path and takes over the header button, "/", Ctrl+K and the
+search box (kiln-docs.js hands them over); where it is not served (an offline copy) the search box works alone. Only this
+layout's include brings static files: DocFX's modern public/ stays out.}}
 {{!include(/^static/.*/)}}
 {{!include(fraunces-OFL.txt)}}
 <!DOCTYPE html>
@@ -30,6 +33,7 @@ first time the search box is used. Only this layout's include brings static file
     <meta name="kiln:nav" content="{{_rel}}{{_kilnAssets.nav}}">
     <!-- data-cfasync: Cloudflare's Rocket Loader (on for frostdev.io) would hold the script until the page's load event -->
     <script defer data-cfasync="false" src="{{_rel}}{{_kilnAssets.js}}"></script>
+    <script type="module" data-cfasync="false" src="/kiln/palette/palette.js"></script>
     {{/redirect_url}}
   </head>
   {{^redirect_url}}
@@ -50,6 +54,11 @@ first time the search box is used. Only this layout's include brings static file
         <a href="https://frostdev.io/kiln/agents">Agent skill</a>
         <a href="https://frostdev.io/login">Sign in <span aria-hidden="true">↗</span></a>
       </nav>
+      <button class="kiln-search-trigger" type="button" data-kiln-palette aria-label="Search the Kiln docs or ask Kiln AI" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <span class="kst-label">Search</span>
+        <kbd aria-hidden="true"><span data-kp-mod>Ctrl</span> K</kbd>
+      </button>
     </header>
 
     <div class="kd-wrap">

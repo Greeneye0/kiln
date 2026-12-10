@@ -61,6 +61,19 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .marketing-nav a:hover, .marketing-footer a:hover { color: #ffa56b; }
 .marketing-nav a:focus-visible, .marketing-footer a:focus-visible { outline-offset: 6px; }
 .marketing-nav a[aria-current="page"] { color: #f4ece6; text-decoration: underline; text-underline-offset: .35em; }
+/* frostdev.io's palette button (the same as src/layouts/MarketingLayout.astro there) */
+.marketing-nav nav { margin-left: auto; }
+.kiln-search-trigger { display: inline-flex; align-items: center; gap: 0.55rem; flex: none; height: 2.25rem; padding: 0 0.4rem 0 0.75rem; border: 1px solid rgb(244 236 230 / 0.12); border-radius: 999px; background: rgb(244 236 230 / 0.04); color: inherit; font: inherit; font-size: 0.8rem; cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s; }
+.kiln-search-trigger svg { width: 1rem; height: 1rem; }
+.kiln-search-trigger kbd { padding: 0.22rem 0.45rem; border: 1px solid rgb(244 236 230 / 0.14); border-radius: 999px; color: #a39385; font: 500 0.66rem/1 var(--k-mono); }
+.kiln-search-trigger:hover { border-color: #ff8540; background: rgb(255 133 64 / 0.08); color: #f4ece6; }
+.kiln-search-trigger:focus-visible { outline: 2px solid #ff8540; outline-offset: 3px; }
+@media (max-width: 900px) {
+  .kiln-search-trigger { width: 2.5rem; height: 2.5rem; padding: 0; justify-content: center; }
+  .kiln-search-trigger .kst-label, .kiln-search-trigger kbd { display: none; }
+  .kiln-search-trigger svg { width: 1.15rem; height: 1.15rem; }
+}
+@media (prefers-reduced-motion: reduce) { .kiln-search-trigger { transition: none; } }
 .marketing-footer { flex-wrap: wrap; padding-top: 2.5rem; padding-bottom: 2rem; }
 .marketing-footer nav { flex-wrap: wrap; }
 .skip-link { position: absolute; left: 1rem; top: -5rem; z-index: 10; background: #0f0d0c; padding: 0.75rem; }

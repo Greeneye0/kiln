@@ -398,9 +398,21 @@
     if (a) a.scrollIntoView({ block: 'nearest' })
   }
 
-  input.addEventListener('focus', () => { load(); if (query.trim()) refresh() })
+  // frostdev.io's search and command palette (window.kilnPalette, from /kiln/palette/palette.js; frostdev.io's src/palette)
+  // takes over when it is there: a click or a key in this box opens it with what was typed, and it owns "/" and Ctrl+K.
+  // Without it (an offline copy, a site that does not serve it) this search works on its own.
+  const palette = () => window.kilnPalette
+  const handoff = text => { show(false); input.blur(); palette().open({ query: text, returnFocus: input }) }
+  input.addEventListener('pointerdown', e => { if (palette() && e.button === 0) { e.preventDefault(); handoff(input.value) } })
+  input.addEventListener('keydown', e => {
+    if (!palette() || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.key.length === 1) { e.preventDefault(); handoff(input.value + e.key) }
+    else if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); handoff(input.value) }
+  })
+  for (const b of d.querySelectorAll('[data-kiln-palette]')) b.addEventListener('click', () => { if (!palette()) { input.focus(); input.select() } })
+  input.addEventListener('focus', () => { if (palette()) return; load(); if (query.trim()) refresh() })
   input.addEventListener('pointerenter', load, { once: true })
-  input.addEventListener('input', () => { query = input.value; load(); refresh() })
+  input.addEventListener('input', () => { if (palette()) return; query = input.value; load(); refresh() })
   input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
@@ -411,9 +423,14 @@
   d.addEventListener('pointerdown', e => { if (!e.target.closest('.kd-search')) show(false) })
   box.addEventListener('click', e => { if (e.target.closest('.sr-item')) show(false) })
   d.addEventListener('keydown', e => {
+    if (palette()) return
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable
     if ((e.key === '/' && !typing) || (e.key === 'k' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); input.focus(); input.select() }
   })
   const q = new URLSearchParams(location.search).get('q')
-  if (q) { input.value = query = q; load(); refresh() }
+  if (q && palette()) palette().open({ query: q })
+  else if (q) {
+    input.value = query = q; load(); refresh()
+    d.addEventListener('kiln-palette:ready', () => handoff(q), { once: true })
+  }
 })()

@@ -115,8 +115,12 @@ class Template(unittest.TestCase):
         self.assertNotIn("docfx.min", self.master)
 
     def test_every_asset_link_is_relative(self):
-        # a release's pinned copy at /kiln/downloads/<version>/sdk/api/ needs its own files
+        # a release's pinned copy at /kiln/downloads/<version>/sdk/api/ needs its own files. The one exception is the
+        # site's search palette: one loader for every copy, which reads the copy's own palette-index.json (kiln:rel);
+        # where it is missing (an unpacked SDK), kiln-docs.js keeps its own search.
         for ref in re.findall(r'(?:href|src)="([^"]+)"', self.master):
+            if ref == "/kiln/palette/palette.js":
+                continue
             if not ref.startswith(("https://frostdev.io/", "https://github.com/", "mailto:", "#")):
                 self.assertTrue(ref.startswith("{{_rel}}"), ref)
 
