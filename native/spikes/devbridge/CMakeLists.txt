@@ -6,7 +6,7 @@
 #   cmake --build <build> --target kiln-devbridge            -> bin/tests/devbridge/kiln-devbridge.dll
 #   cmake --build <build> --target devbridge-pipe-test       -> bin/tests/devbridge/devbridge-pipe-test.exe (run on Windows)
 # The Linux host tests are tests/run.sh.
-set(DEVBRIDGE_SRC src/json.cpp src/json_out.cpp src/protocol.cpp src/pipe_server.cpp src/service.cpp src/state.cpp)
+set(DEVBRIDGE_SRC src/json.cpp src/json_out.cpp src/protocol.cpp src/pipe_server.cpp src/service.cpp src/state.cpp src/menu_start.cpp)
 set(DEVBRIDGE_OUT "${CMAKE_BINARY_DIR}/bin/tests/devbridge")
 
 add_library(kiln-devbridge SHARED EXCLUDE_FROM_ALL src/plugin.cpp ${DEVBRIDGE_SRC})
