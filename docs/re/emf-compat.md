@@ -421,12 +421,12 @@ entry below matched the same RVA that EMF's pattern finds (`sigdb/evidence/emf-0
 | NpcWorker, NpcSetState, NpcSetDecision, ServerWorldSetup, WriteOther | `emf/*` (sigdb/symbols/server.d/emf.json, EMF's patterns) | 0x1f7850, 0x1f6da0, 0x1f65b0, 0x233ee0, 0x64e7c0 |
 | AttrAdd | `emf/AttrAdd`: the call target captured from EMF's call-site pattern | 0x190810 |
 | ClientWorldSetup, QueueChatMessage, UiFrame, PregameState, CharacterSelected | `emf/*` (sigdb/symbols/client.d/emf.json, an overlay of server.d/emf.json) | client 0x3a5fd0, 0xd72cb0, 0xda2020, 0x872a10, 0xde9ee0 |
-| PostSelectCharacter, PostSelectWorld, PostSessionArea, PostStart | none: EMF's patterns encode a struct offset that moved on client 26404966 | - |
+| PostSelectCharacter, PostSelectWorld, PostSessionArea, PostStart | `emf/*` (client.d/emf.json): filled for client 27234833 only, EMF's patterns with the pregame command id each poster writes (0x11, 0x17, 0x2B, 0x2C); open on the other clients (EMF's patterns encode a struct offset that moved on client 26404966, and the id differs per build) | client 27234833: 0xd8c2d0, 0xd8c600, 0xd8c420, 0xd89930 |
 
 - **Server:** 42 of 51 names resolve. The other 9 are client-only code.
 - **Client** (enshrouded.exe 26404966, offline `sigdb_check.py` with the composed client.d): all 11 `emf/*` names
-  resolve (server.d's 6 and client.d's 5; e.g. AttrAdd 0x3ef490, NpcWorker 0x45c810). The 4 `Post*` names are open
-  RE.
+  resolve (server.d's 6 and client.d's 5; e.g. AttrAdd 0x3ef490, NpcWorker 0x45c810). The 4 `Post*` names were open
+  RE there; client 27234833 has them (the table above).
 
 ## Step-aside test (lab `emf`)
 The lab was set up as EMF's installer followed by Kiln's installer would leave it: EMF's `dinput8.dll` as

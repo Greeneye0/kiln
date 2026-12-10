@@ -1,0 +1,430 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The dev bridge's load_world (native/spikes/devbridge): the layout of the pregame command queue, the game app and save2 as the game's own code carries it (every number is captured by a typed hole from the code that uses it; menu/cmd.delete_world is the one pinned literal), and the per-build command ids the four posters write (menu/PostX.id is the address of that id byte inside emf/PostX, which the bridge checks in the live code before it ever calls the poster). The names and the mechanism are EMF's core/menu_start (MIT, EMF contributors); research in the 1317040 notes (client 27093864) re-read on client 27234833. Qualified on 27234833 only.",
+  "symbols": {
+    "@menu/PostSelectCharacter.layout": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSelectCharacter",
+            "size": 128
+          },
+          "pattern": "48 8B 81 {menu/ui.data:d32} 41 0F B7 D8 8B FA 48 8B B0 {menu/ui.command_queue:d32} 4C 8D 46 18 8B 46 {menu/queue.count:d8}"
+        }
+      ]
+    },
+    "menu/PostSelectCharacter.id": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSelectCharacter",
+            "size": 128
+          },
+          "pattern": "41 C6 06 {menu/cmd.select_character:d8}",
+          "offset": 3
+        }
+      ]
+    },
+    "@menu/PostSelectWorld.layout": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSelectWorld",
+            "size": 128
+          },
+          "pattern": "48 8B 81 {menu/ui.data:d32} 0F B7 DA 48 8B B8 {menu/ui.command_queue:d32} 4C 8D 47 18 8B 47 {menu/queue.count:d8}"
+        }
+      ]
+    },
+    "menu/PostSelectWorld.id": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSelectWorld",
+            "size": 128
+          },
+          "pattern": "66 C7 06 {menu/cmd.select_world:d8} 00",
+          "offset": 3
+        }
+      ]
+    },
+    "@menu/PostSessionArea.layout": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSessionArea",
+            "size": 128
+          },
+          "pattern": "48 8B 81 {menu/ui.data:d32} 0F B6 F2 48 8B 98 {menu/ui.command_queue:d32} 8B 43 {menu/queue.count:d8}"
+        }
+      ]
+    },
+    "menu/PostSessionArea.id": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostSessionArea",
+            "size": 128
+          },
+          "pattern": "66 C7 07 {menu/cmd.session_area:d8} 00",
+          "offset": 3
+        }
+      ]
+    },
+    "@menu/PostStart.layout": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostStart",
+            "size": 128
+          },
+          "pattern": "48 8B 81 {menu/ui.data:d32} 48 8B 98 {menu/ui.command_queue:d32} 4C 8D 43 18 8B 43 {menu/queue.count:d8}"
+        }
+      ]
+    },
+    "menu/PostStart.id": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/PostStart",
+            "size": 128
+          },
+          "pattern": "C6 07 {menu/cmd.start:d8}",
+          "offset": 2
+        }
+      ]
+    },
+    "@menu/UiFrame.ctx": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/UiFrame",
+            "size": 32
+          },
+          "pattern": "48 8B 0D {menu/UiFrameCtx:rel32} 48 8B B9 {menu/ui.data:d32}"
+        }
+      ]
+    },
+    "@menu/PlayWorld.layout": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 50 0F B7 DA 48 8B F9 48 8B 91 {menu/pregame.save2:d32} 48 8D 4C 24 30 E8 ?? ?? ?? ?? 80 7C 24 30 00 75 ?? 48 8B 7F {menu/pregame.game_app:d8} 0F 10 44 24 38 80 BF {menu/app.play_slot_set:d32} 00 75 07 C6 87 {menu/app.play_slot_set:d32} 01 66 49 0F 7E C0 66 89 9F {menu/app.play_slot:d32} 66 0F 73 D8 08 48 8D 8F {menu/app.session_name:d32} 66 49 0F 7E C1 48 C7 41 08 00 00 00 00 4D 03 C8 48 8D 54 24 20 E8 ?? ?? ?? ?? 80 BF {menu/app.adventure:d32} 00 74 07 C6 87 {menu/app.adventure:d32} 00"
+        }
+      ]
+    },
+    "@menu/PregameCommand.mode": {
+      "find": [
+        {
+          "pattern": "0F B6 42 01 84 C0 74 ?? 3C 02 0F 85 ?? ?? ?? ?? 48 8B 41 {menu/pregame.game_app:d8} 45 33 F6 C6 80 ?? ?? ?? ?? 03 44 89 B0 {menu/app.mode:d32} E9 ?? ?? ?? ?? 48 8B 41 {menu/pregame.game_app:d8} 45 33 F6 C6 80 ?? ?? ?? ?? 01 44 89 B0 {menu/app.mode:d32}"
+        }
+      ]
+    },
+    "@menu/SelectWorld.layout": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 8B 81 {menu/world.list_job:d32} 0F B7 DA 48 8B F9 3C 01 74 ?? 80 B9 {menu/world.list_state:d32} 03 75 ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 0F B6 00 3C 02 74 ?? 3C 04 75 ?? 80 BF {menu/save2.selected_world_valid:d32} 00 75 07 C6 87 {menu/save2.selected_world_valid:d32} 01 66 89 9F {menu/save2.selected_world:d32}"
+        }
+      ]
+    },
+    "@menu/SelectCharacter.layout": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 8B 82 {menu/character.list_job:d32} 41 0F B7 D8 48 8B F2 48 8B F9 3C 01 75 ?? C7 41 04 00 00 00 00 48 8B C1 C6 01 03 48 8B 5C 24 38 48 8B 74 24 40 48 83 C4 20 5F C3 0F B7 D3 4C 89 74 24 30 48 8B CE E8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 84 C0 74 ?? 41 0F B6 0E 80 F9 02 74 ?? 80 E9 03 80 F9 01 76 ?? 49 8B 46 04 48 89 07 EB ?? 80 BE {menu/save2.selected_character_valid:d32} 00 75 07 C6 86 {menu/save2.selected_character_valid:d32} 01 66 89 9E {menu/save2.selected_character:d32}"
+        }
+      ]
+    },
+    "@menu/CharacterSelected.layout": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/CharacterSelected",
+            "size": 80
+          },
+          "pattern": "8B 82 {menu/character.list_job:d32} 4C 8B C2 48 8B D9 3C 01 75 ?? C6 41 08 00 48 8B C1 C7 41 04 00 00 00 00 C6 01 03 48 83 C4 20 5B C3 80 BA {menu/save2.selected_character_valid:d32} 00 74 ?? 0F B7 92 {menu/save2.selected_character:d32}"
+        }
+      ]
+    },
+    "menu/ResolveWorldSlot.stride": {
+      "find": [
+        {
+          "pattern": "0F B6 C0 48 69 C8 {menu/world.storage_stride:d32} 48 03 D9 48 8D 4C 24 68 E8 ?? ?? ?? ?? 3C 0A 72 ??"
+        }
+      ]
+    },
+    "@menu/ResolveWorldSlot.record": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "menu/ResolveWorldSlot.stride",
+            "size": 192
+          },
+          "pattern": "0F B6 C0 48 69 C0 {menu/world.record_size:d32} 48 05 {menu/world.records:d32} 48 03 C3 48 83 C4 50 5B C3"
+        }
+      ]
+    },
+    "menu/ResolveCharacterSlot.stride": {
+      "find": [
+        {
+          "pattern": "0F B6 C0 48 69 C8 {menu/character.storage_stride:d32} 48 03 D9 48 8D 4C 24 68 E8 ?? ?? ?? ?? 3C 10 72 ??"
+        }
+      ]
+    },
+    "@menu/ResolveCharacterSlot.record": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "menu/ResolveCharacterSlot.stride",
+            "size": 192
+          },
+          "pattern": "0F B6 C0 48 69 C0 {menu/character.record_size:d32} 48 05 {menu/character.records:d32} 48 03 C3 48 83 C4 50 5B C3"
+        }
+      ]
+    },
+    "@menu/WorldRecord.ctor": {
+      "find": [
+        {
+          "pattern": "48 8D 41 78 48 89 41 {menu/world.record_name:d8} 48 8B C1 88 51 04 48 89 51 60 48 C7 41 68 40 00 00 00"
+        }
+      ]
+    },
+    "@menu/CharacterRecord.ctor": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B D9 66 C7 01 00 00 C7 41 08 00 00 00 00 C6 41 04 00 48 83 C1 {menu/character.record_name:d8} E8 ?? ?? ?? ??"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "menu/pregame.game_app": {
+      "min_votes": 1,
+      "comment": "Pregame -> gameApp*. Captured from playWorld and from the pregame command switch (@menu/PlayWorld.layout, @menu/PregameCommand.mode)."
+    },
+    "menu/pregame.save2": {
+      "min_votes": 1,
+      "comment": "Pregame -> save2*. Captured from playWorld (@menu/PlayWorld.layout)."
+    },
+    "menu/ui.data": {
+      "min_votes": 1,
+      "comment": "UI context -> UiData*. Captured from the four command posters and from UiFrame."
+    },
+    "menu/ui.command_queue": {
+      "min_votes": 1,
+      "comment": "UiData -> the pregame command queue. Captured from the four posters (the offset EMF's patterns left open as ?? ?? 03 00)."
+    },
+    "menu/queue.count": {
+      "min_votes": 1,
+      "comment": "The queue's count field (u32). Captured from the four posters."
+    },
+    "menu/app.mode": {
+      "min_votes": 1,
+      "comment": "gameApp: session mode (u32, 0 = lobby). Captured from the pregame command switch, case session area (@menu/PregameCommand.mode)."
+    },
+    "menu/app.session_name": {
+      "min_votes": 1,
+      "comment": "gameApp: the world's name once the game took the world, {char* data; u64 length}. Captured from playWorld."
+    },
+    "menu/app.play_slot": {
+      "min_votes": 1,
+      "comment": "gameApp: u16 slot id of the save to load (low byte index + 1, high byte storage). Captured from playWorld."
+    },
+    "menu/app.play_slot_set": {
+      "min_votes": 1,
+      "comment": "gameApp: u8, the play slot is set. Captured twice from playWorld."
+    },
+    "menu/app.adventure": {
+      "min_votes": 1,
+      "comment": "gameApp: u8, an adventure instead of a save (playWorld clears it). Captured twice from playWorld."
+    },
+    "menu/world.list_job": {
+      "min_votes": 1,
+      "comment": "save2: u8, 1 = the world list job is busy. Captured from selectWorld."
+    },
+    "menu/world.list_state": {
+      "min_votes": 1,
+      "comment": "save2: u8, 3 = the world list is loaded. Captured from selectWorld."
+    },
+    "menu/world.records": {
+      "min_votes": 1,
+      "comment": "save2: the first world record (storage 0, index 0). Captured from the world-slot resolver."
+    },
+    "menu/world.storage_stride": {
+      "min_votes": 1,
+      "comment": "save2: bytes between the world records of one storage and the next. Captured from the world-slot resolver."
+    },
+    "menu/world.record_size": {
+      "min_votes": 1,
+      "comment": "save2: size of one world record. Captured from the world-slot resolver."
+    },
+    "menu/world.record_name": {
+      "min_votes": 1,
+      "comment": "A world record's name, {char* data; u64 length}. Captured from the world record's constructor."
+    },
+    "menu/character.list_job": {
+      "min_votes": 1,
+      "comment": "save2: u8, 1 = the character list job is busy. Captured from selectCharacter and from CharacterSelected."
+    },
+    "menu/character.records": {
+      "min_votes": 1,
+      "comment": "save2: the first character record (storage 0, index 0). Captured from the character-slot resolver."
+    },
+    "menu/character.storage_stride": {
+      "min_votes": 1,
+      "comment": "save2: bytes between the character records of one storage and the next. Captured from the character-slot resolver."
+    },
+    "menu/character.record_size": {
+      "min_votes": 1,
+      "comment": "save2: size of one character record. Captured from the character-slot resolver."
+    },
+    "menu/character.record_name": {
+      "min_votes": 1,
+      "comment": "A character record's name, {char* data; u64 length}. Captured from the character record's constructor."
+    },
+    "menu/save2.selected_world": {
+      "min_votes": 1,
+      "comment": "save2: u16 slot id of the selected world. Captured from selectWorld."
+    },
+    "menu/save2.selected_world_valid": {
+      "min_votes": 1,
+      "comment": "save2: u8, a world is selected. Captured twice from selectWorld."
+    },
+    "menu/save2.selected_character": {
+      "min_votes": 1,
+      "comment": "save2: u16 slot id of the selected character. Captured from selectCharacter and CharacterSelected."
+    },
+    "menu/save2.selected_character_valid": {
+      "min_votes": 1,
+      "comment": "save2: u8, a character is selected. Captured from selectCharacter (twice) and CharacterSelected."
+    },
+    "menu/cmd.select_character": {
+      "min_votes": 1,
+      "comment": "The pregame command id emf/PostSelectCharacter writes: select the character. Captured from the id byte in the poster's code (menu/PostSelectCharacter.id)."
+    },
+    "menu/cmd.select_world": {
+      "min_votes": 1,
+      "comment": "The command id emf/PostSelectWorld writes: select the world and play it. Captured from the poster's id byte."
+    },
+    "menu/cmd.session_area": {
+      "min_votes": 1,
+      "comment": "The command id emf/PostSessionArea writes: session area (0 = offline). Captured from the poster's id byte."
+    },
+    "menu/cmd.start": {
+      "min_votes": 1,
+      "comment": "The command id emf/PostStart writes: start (enters Start Play). Captured from the poster's id byte."
+    },
+    "menu/cmd.delete_world": {
+      "value": 26,
+      "comment": "The pregame command id that marks a world slot for deletion (the function at 0xd885f0 on client 27234833 writes it: the shape of emf/PostSelectWorld with 1A). A pinned literal: it is read from no code. The dev bridge refuses to run when any poster id equals it, and never posts it."
+    }
+  },
+  "features": {
+    "devbridge.load_world": {
+      "symbols": [
+        "emf/UiFrame",
+        "emf/PregameState",
+        "emf/CharacterSelected",
+        "emf/PostSelectCharacter",
+        "emf/PostSelectWorld",
+        "emf/PostSessionArea",
+        "emf/PostStart",
+        "menu/UiFrameCtx",
+        "@menu/PostSelectCharacter.layout",
+        "menu/PostSelectCharacter.id",
+        "@menu/PostSelectWorld.layout",
+        "menu/PostSelectWorld.id",
+        "@menu/PostSessionArea.layout",
+        "menu/PostSessionArea.id",
+        "@menu/PostStart.layout",
+        "menu/PostStart.id",
+        "@menu/UiFrame.ctx",
+        "@menu/PlayWorld.layout",
+        "@menu/PregameCommand.mode",
+        "@menu/SelectWorld.layout",
+        "@menu/SelectCharacter.layout",
+        "@menu/CharacterSelected.layout",
+        "menu/ResolveWorldSlot.stride",
+        "@menu/ResolveWorldSlot.record",
+        "menu/ResolveCharacterSlot.stride",
+        "@menu/ResolveCharacterSlot.record",
+        "@menu/WorldRecord.ctor",
+        "@menu/CharacterRecord.ctor"
+      ],
+      "constants": [
+        "menu/pregame.game_app",
+        "menu/pregame.save2",
+        "menu/ui.data",
+        "menu/ui.command_queue",
+        "menu/queue.count",
+        "menu/app.mode",
+        "menu/app.session_name",
+        "menu/app.play_slot",
+        "menu/app.play_slot_set",
+        "menu/app.adventure",
+        "menu/world.list_job",
+        "menu/world.list_state",
+        "menu/world.records",
+        "menu/world.storage_stride",
+        "menu/world.record_size",
+        "menu/world.record_name",
+        "menu/character.list_job",
+        "menu/character.records",
+        "menu/character.storage_stride",
+        "menu/character.record_size",
+        "menu/character.record_name",
+        "menu/save2.selected_world",
+        "menu/save2.selected_world_valid",
+        "menu/save2.selected_character",
+        "menu/save2.selected_character_valid",
+        "menu/cmd.select_character",
+        "menu/cmd.select_world",
+        "menu/cmd.session_area",
+        "menu/cmd.start",
+        "menu/cmd.delete_world"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "menu/pregame.game_app": 40,
+              "menu/pregame.save2": 320,
+              "menu/ui.data": 208,
+              "menu/ui.command_queue": 213792,
+              "menu/queue.count": 16,
+              "menu/app.mode": 218632,
+              "menu/app.session_name": 218696,
+              "menu/app.play_slot": 218808,
+              "menu/app.play_slot_set": 218810,
+              "menu/app.adventure": 219344,
+              "menu/world.list_job": 2496,
+              "menu/world.list_state": 2500,
+              "menu/world.records": 2512,
+              "menu/world.storage_stride": 4000,
+              "menu/world.record_size": 400,
+              "menu/world.record_name": 88,
+              "menu/character.list_job": 10952,
+              "menu/character.records": 10968,
+              "menu/character.storage_stride": 22016,
+              "menu/character.record_size": 1376,
+              "menu/character.record_name": 16,
+              "menu/save2.selected_world": 459339,
+              "menu/save2.selected_world_valid": 459341,
+              "menu/save2.selected_character": 459342,
+              "menu/save2.selected_character_valid": 459344,
+              "menu/cmd.select_character": 17,
+              "menu/cmd.select_world": 23,
+              "menu/cmd.session_area": 43,
+              "menu/cmd.start": 44,
+              "menu/cmd.delete_world": 26
+            }
+          }
+        ],
+        "runtime_requirement": "The dev bridge's load_world (native/spikes/devbridge, docs/kiln/devbridge.md) hooks the UI frame, the pregame state handler and the character check, posts four commands to the pregame queue and reads the game app and save2 at the offsets above. It asks KilnApi.feature(\"qualified/devbridge.load_world\") and does nothing without it. Only client 27234833, read statically in its exe; the other builds are not listed."
+      }
+    }
+  }
+}
