@@ -109,9 +109,16 @@ def bare(name):
 
 def api_entries(api, stage):
     """(assemblies, types, members) for the index, from the metadata (one YAML file per type, its members in it)."""
+    return api_rows(api, stage)[:3]
+
+
+def api_rows(api, stage):
+    """api_entries' (assemblies, types, members) and, in the same order, the YAML item of each type and of each member's first
+    overload, with the metadata file it came from (the command palette's index, palette_index.py, adds their declarations)."""
     sums = summaries(stage)
     files = sorted(p for p in Path(api).glob("*.yml") if p.name != "toc.yml")
     asms, types, members = [], [], []
+    type_items, member_items = [], []
     asm_index, type_index = {}, {}
     pending = []
     for f in files:
@@ -128,6 +135,7 @@ def api_entries(api, stage):
             text, gen = sums.get(item.get("commentId"), ("", False))
             gen = gen and item["uid"].startswith(undocumented.GENERATED_ROOT)
             type_index[item["uid"]] = len(types)
+            type_items.append((item, f))
             types.append([services.display(item, asm), page, TYPE_KINDS[kind], asm_index[asm],
                           short(text, 60 if gen else TYPE_SUMMARY), 1 if gen else 0])
         for item in items:
@@ -151,8 +159,9 @@ def api_entries(api, stage):
             code = encode(page, name, html_id(item.get("overload") or item["uid"]))
             g = groups[key] = [ti, name, MEMBER_KINDS[kind], code, 0, "" if generated else short(text, MEMBER_SUMMARY)]
             members.append(g)
+            member_items.append(item)
         g[4] += 1
-    return asms, types, members
+    return asms, types, members, type_items, member_items
 
 
 def page_entries(site, toc_index=None):
