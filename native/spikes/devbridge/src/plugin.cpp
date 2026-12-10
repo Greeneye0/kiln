@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // kiln-devbridge: a developer tool that lets a script talk to a running game over a named pipe (docs/kiln/devbridge.md).
-// EMF's debug bridge protocol 1 (one JSON object per line), served from a plugin that uses only what Kiln already offers:
-//   hello, state, wait, log, mods, console, screenshot, quit.
-// It never reads or writes game memory. State comes from the any-thread calls of KilnApi (session) and of kiln.client,
-// kiln.players and kiln.time; the log is kiln/logs/kiln.log followed by this plugin's worker; mods are Kiln's own state
-// files; console lines go through the console drop folder (kiln/control/console/<name>.cmd -> <name>.result.json);
-// screenshots are kiln.render's read-back of a render texture (client only), written as PNG files under
+// EMF's debug bridge protocol 1 (one JSON object per line), served from a plugin that mostly uses what Kiln already offers:
+//   hello, state, wait, log, mods, console, screenshot, load_world, quit.
+// Only load_world and state.character touch the game itself (game_menu.h: three hooks on the main menu's functions, reads of
+// its objects, four posted menu commands), and only when the bridge is on and Kiln qualifies this game build for it.
+// Everything else comes from the any-thread calls of KilnApi (session) and of kiln.client, kiln.players and kiln.time; the log
+// is kiln/logs/kiln.log followed by this plugin's worker; mods are Kiln's own state files; console lines go through the
+// console drop folder (kiln/control/console/<name>.cmd -> <name>.result.json); screenshots are kiln.render's read-back of a
+// render texture (client only), written as PNG files under
 // kiln/state/devbridge-screens by the plugin's own thread (the game's threads never wait for it).
 // Never shipped: built only on request into bin/tests/devbridge/ (native/spikes/devbridge/CMakeLists.txt). Off unless
 // kiln.json has "developer_debugging": true AND kiln/control/devbridge.on exists; off, it starts nothing and writes nothing.
@@ -28,6 +30,7 @@
 
 #include "console_file.h"
 #include "folder_path.h"
+#include "game_menu.h"
 #include "json_out.h"
 #include "kiln_api.h"
 #include "log_ring.h"
@@ -62,6 +65,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 uint32_t g_side = KILN_SIDE_CLIENT;
 SwitchState g_switch;
+GameMenu g_game_menu;  // load_world and state.character: set once before the pipe starts, empty unless Kiln qualifies this build
 std::string g_path_problem;  // set when Kiln named no folder the switch needs: the plugin stays off and says why
 const KilnCapsApi* g_caps = nullptr;
 const KilnClientApi* g_client = nullptr;
@@ -239,6 +243,14 @@ uint32_t local_player() {
     return cs.local_player;
 }
 
+// The world load_world started is ready: this game hosts it, its server world steps and the local player is in it.
+bool hosted_world_ready() {
+    KilnSessionInfo si{};
+    si.size = sizeof si;
+    if (g_api->session(&si) != KILN_OK || si.state != KILN_SESSION_HOST) return false;
+    return si.worlds[KILN_WORLD_SERVER] != 0 && si.steps[KILN_WORLD_SERVER] > 0 && local_player() != 0;
+}
+
 bool player_exists() {
     if (!world_running()) return false;
     if (g_side == KILN_SIDE_CLIENT) return local_player() != 0;
@@ -250,6 +262,7 @@ bool player_exists() {
 StateSnapshot read_state() {
     StateSnapshot s;
     s.side = g_side == KILN_SIDE_CLIENT ? "client" : "server";
+    if (g_game_menu.character) s.character = g_game_menu.character();
     KilnSessionInfo si{};
     si.size = sizeof si;
     if (g_api->session(&si) != KILN_OK) {
@@ -924,6 +937,7 @@ void bridge_poll() {
             PostMessageW(w, WM_CLOSE, 0, 0);
         }
     }
+    if (g_game_menu.poll) g_game_menu.poll();
     b.service->poll();
 }
 
@@ -997,6 +1011,28 @@ void start_bridge() {
     b->console.set_dir(console_dir);
     b->console.sweep_stale();
 
+    // load_world and state.character need the game's own menu code: only when Kiln qualifies this build (sigdb feature
+    // devbridge.load_world), and only now that the bridge is on. Not qualified: nothing is hooked or read.
+    {
+        GameMenuParams gp;
+        gp.api = g_api;
+        gp.owner = g_owner;
+        gp.log = [](int level, const std::string& text) { say(level, text); };
+        gp.world_ready = hosted_world_ready;
+        gp.any_world_running = world_running;
+        std::string why;
+        switch (game_menu_start(gp, &g_game_menu, &why)) {
+            case GameMenuResult::Started:
+                say(KILN_LOG_INFO, "dev bridge: load_world: on (the main menu's functions are hooked; the guard acts only during a load_world)");
+                break;
+            case GameMenuResult::NotQualified:
+                say(KILN_LOG_INFO, "dev bridge: load_world: off (" + why + ")");
+                break;
+            case GameMenuResult::Refused:
+                say(KILN_LOG_WARN, "dev bridge: load_world: off, nothing hooked (" + why + ")");
+                break;
+        }
+    }
     Sources src;
     src.hello = hello_info();
     src.now_ms = [] { return static_cast<uint64_t>(GetTickCount64()); };
@@ -1009,6 +1045,7 @@ void start_bridge() {
     src.world_running = world_running;
     src.player_exists = player_exists;
     src.quit = quit_source;
+    src.load_world = g_game_menu.load_world;
     src.shot_unavailable = shot_unavailable_reason();
     src.shot_start = [b](const ShotOptions& opt, std::function<void(const ShotResult&)> done) { return b->shots.start(opt, std::move(done)); };
     Output out;
@@ -1084,6 +1121,7 @@ void KILN_CALL on_unload(void*) {
         g_render->texture_clear(g_owner);
     b->console.cancel_all();
     b->pipe.stop(1000);
+    game_menu_stop();
     if (b->info_written.exchange(false)) DeleteFileW(b->info_path.c_str());
     g_info_exit_path[0] = 0;  // taken away: nothing left for the exit handler
 }
