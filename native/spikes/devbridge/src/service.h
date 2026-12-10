@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 // The dev bridge's commands (docs/kiln/devbridge.md), apart from any transport; the shape of EMF's core/bridge/service.h
-// (MIT, EMF contributors) with the commands this plugin has: hello, state, wait, log, mods, console, screenshot (where kiln.render can), quit. The pipe server
+// (MIT, EMF contributors) with the commands this plugin has: hello, state, wait, log, mods, console, screenshot (where kiln.render can), load_world (where a source is given), quit. The pipe server
 // hands it each client's lines and sends what it answers. Everything it reads comes through Sources, so tests run it
 // against fakes. Lines may arrive on one thread while answers come back on others (the console runner's worker); it is
 // thread-safe, and it never calls a source while holding its own lock.
@@ -76,6 +76,24 @@ struct ShotResult {
     std::string note;      // "" or one plain sentence (the reply's "note")
 };
 
+// load_world (docs/kiln/devbridge.md): the request as EMF's, and what the started world is.
+struct LoadWorldParams {
+    uint32_t slot = 0;        // LOCAL world slot, 1-based (1-10)
+    uint32_t character = 0;   // LOCAL character slot, 1-based (1-16)
+    std::string expect_name;  // "" = any; else the character's name must be this
+    uint32_t timeout_ms = 180000;
+    bool test_refuse = false;  // dev check: the guard refuses even the LOCAL pair (the game stays in the menu)
+};
+
+struct LoadWorldReply {
+    bool ok = false;
+    std::string code;   // when not ok: one of code::
+    std::string error;  // when not ok
+    uint32_t slot = 0, character = 0;
+    std::string world, character_name;
+    uint64_t ms = 0;  // from the request until the world ran
+};
+
 struct Sources {
     HelloInfo hello;
     std::function<uint64_t()> now_ms;
@@ -95,6 +113,11 @@ struct Sources {
     // "unavailable" with that reason, and hello does not list it.
     std::function<Refusal(const ShotOptions&, std::function<void(const ShotResult&)> done)> shot_start;
     std::string shot_unavailable;
+    // Starts a LOCAL save from the main menu: done(reply) once, from any thread, later (when the world runs, or why it did
+    // not); a Refusal when the request is turned down at once (done is then not called). Not set: the command answers
+    // "unavailable" and hello does not list it. The source keeps the request's own timeout (timeout_ms); the service only
+    // keeps a backstop.
+    std::function<Refusal(const LoadWorldParams&, std::function<void(const LoadWorldReply&)> done)> load_world;
 };
 
 struct Output {
@@ -105,6 +128,7 @@ struct Output {
 };
 
 constexpr size_t kMaxPendingPerClient = 8;  // requests waiting for an answer; console lines the world has not run
+constexpr uint32_t kLoadWorldBackstopMs = 10000;  // the source answers at its own timeout_ms; the service waits this much longer
 constexpr uint32_t kConsoleBackstopMs = 5000;  // the runner answers at its own deadline; the service waits this much longer
 // (the screenshot's backstop, kShotBackstopMs, is in shot.h)
 
@@ -129,7 +153,8 @@ private:
     std::shared_ptr<Impl> impl_;  // answers that come back late hold it weakly
 };
 
-// The commands, for hello and the error for an unknown one; screenshot only where it can be taken.
-std::vector<std::string> command_names(bool with_screenshot = false);
+// The commands, for hello and the error for an unknown one; screenshot only where it can be taken, load_world only where
+// a source starts it.
+std::vector<std::string> command_names(bool with_screenshot = false, bool with_load_world = false);
 
 }  // namespace kiln::devbridge

@@ -36,6 +36,10 @@ struct Rig {
     int shots = 0;
     ShotOptions shot_opt;                                   // the last request's options
     std::function<void(const ShotResult&)> shot_done;       // the waiting screenshot's answer
+    Refusal load_answer;                                    // what load_world answers at once (empty: it started)
+    int loads = 0;
+    LoadWorldParams load_params;                            // the last request's parameters
+    std::function<void(const LoadWorldReply&)> load_done;   // the waiting load_world's answer
     std::unique_ptr<Service> svc;
 
     Rig() {
@@ -65,6 +69,13 @@ struct Rig {
             ++shots;
             shot_opt = opt;
             shot_done = std::move(done);
+            return Refusal{};
+        };
+        s.load_world = [this](const LoadWorldParams& p, std::function<void(const LoadWorldReply&)> done) {
+            if (load_answer.refused()) return load_answer;
+            ++loads;
+            load_params = p;
+            load_done = std::move(done);
             return Refusal{};
         };
         Output o;
@@ -112,19 +123,20 @@ TEST_CASE("service hello: EMF's fields, Kiln's values, and exactly the commands 
     CHECK(h.get("events")->arr.empty());
     std::vector<std::string> names;
     for (const auto& c : h.get("commands")->arr) names.push_back(c.s);
-    CHECK(names == std::vector<std::string>{"hello", "console", "state", "mods", "log", "wait", "screenshot", "quit"});
-    CHECK(names == command_names(true));
+    CHECK(names == std::vector<std::string>{"hello", "console", "state", "mods", "log", "wait", "screenshot", "load_world", "quit"});
+    CHECK(names == command_names(true, true));
+    CHECK(command_names(true) == std::vector<std::string>{"hello", "console", "state", "mods", "log", "wait", "screenshot", "quit"});
     CHECK(command_names() == std::vector<std::string>{"hello", "console", "state", "mods", "log", "wait", "quit"});
 }
 
 TEST_CASE("service: EMF's other commands are unknown and say which ones there are") {
     Rig r;
-    for (const char* cmd : {"mod_key", "events", "load_world", "join", "nope"}) {
+    for (const char* cmd : {"mod_key", "events", "join", "nope"}) {
         r.say(std::string(R"({"id":"q","cmd":")") + cmd + R"("})");
         const auto e = r.last();
         CHECK_FALSE(e.get("ok")->b);
         CHECK(e.get("code")->s == "unknown_command");
-        CHECK(e.get("error")->s.find("hello, console, state, mods, log, wait, screenshot, quit") != std::string::npos);
+        CHECK(e.get("error")->s.find("hello, console, state, mods, log, wait, screenshot, load_world, quit") != std::string::npos);
     }
 }
 
@@ -577,4 +589,158 @@ TEST_CASE("service screenshot: a client that leaves takes its waiting request wi
     r.svc->on_disconnect(2);
     r.shot_done(good_shot());
     CHECK(r.sent.empty());
+}
+
+TEST_CASE("service load_world: hello lists it only with a source, and without one the command says it is off on this build") {
+    Sources s;
+    std::vector<std::string> out;
+    Output o;
+    o.send = [&](ClientId, std::string line, bool) { out.push_back(line); };
+    Service svc(s, o);
+    svc.on_connect(1);
+    svc.on_line(1, R"({"id":1,"cmd":"hello"})");
+    svc.on_line(1, R"({"id":2,"cmd":"load_world","slot":1,"character":1})");
+    svc.on_line(1, R"({"id":3,"cmd":"load_world","character":1})");
+    svc.on_line(1, R"({"id":4,"cmd":"nope"})");
+    REQUIRE(out.size() == 4);
+    const auto h = *json::parse(out[0]).value;
+    for (const auto& c : h.get("commands")->arr) CHECK(c.s != "load_world");
+    const auto e = *json::parse(out[1]).value;
+    CHECK_FALSE(e.get("ok")->b);
+    CHECK(e.get("code")->s == "unavailable");
+    CHECK(e.get("error")->s == "load_world is off on this build");
+    CHECK(json::parse(out[2]).value->get("code")->s == "bad_request");  // a bad request is still named as one
+    CHECK(json::parse(out[3]).value->get("error")->s.find("wait, quit)") != std::string::npos);  // not in the list
+}
+
+TEST_CASE("service load_world: the request is checked as EMF checks it, and nothing starts on a bad one") {
+    Rig r;
+    struct Case {
+        const char* line;
+        const char* error;
+    };
+    for (const Case& c : {Case{R"({"id":1,"cmd":"load_world"})", "needs \"slot\" and \"character\""},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1})", "needs \"slot\" and \"character\""},
+                          Case{R"({"id":1,"cmd":"load_world","character":1})", "needs \"slot\" and \"character\""},
+                          Case{R"({"id":1,"cmd":"load_world","slot":0,"character":1})", "slot"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":"1","character":1})", "slot"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":256})", "character"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":1.5})", "character"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":1,"expect_name":5})", "expect_name"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":1,"timeout_ms":999})", "timeout_ms"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":1,"timeout_ms":600001})", "timeout_ms"},
+                          Case{R"({"id":1,"cmd":"load_world","slot":1,"character":1,"test_refuse":"yes"})", "test_refuse"}}) {
+        r.say(c.line);
+        const auto e = r.last();
+        INFO(c.line);
+        CHECK_FALSE(e.get("ok")->b);
+        CHECK(e.get("code")->s == "bad_request");
+        CHECK(e.get("error")->s.find(c.error) != std::string::npos);
+    }
+    CHECK(r.loads == 0);
+}
+
+TEST_CASE("service load_world: the parameters reach the source with EMF's defaults, and the reply comes when the world runs") {
+    Rig r;
+    r.say(R"({"id":7,"cmd":"load_world","slot":3,"character":2})");
+    REQUIRE(r.loads == 1);
+    CHECK(r.load_params.slot == 3u);
+    CHECK(r.load_params.character == 2u);
+    CHECK(r.load_params.expect_name.empty());
+    CHECK(r.load_params.timeout_ms == 180000u);
+    CHECK_FALSE(r.load_params.test_refuse);
+    CHECK(r.sent.empty());  // asynchronous: nothing until the source answers
+    r.advance(12000);
+    CHECK(r.sent.empty());
+    LoadWorldReply ok;
+    ok.ok = true;
+    ok.slot = 3;
+    ok.character = 2;
+    ok.world = "My World 3";
+    ok.character_name = "Character 2";
+    ok.ms = 12109;
+    r.load_done(ok);
+    const auto a = r.last();
+    CHECK(a.get("id")->n == 7);
+    CHECK(a.get("ok")->b);
+    CHECK(a.get("slot")->n == 3);
+    CHECK(a.get("character")->n == 2);
+    CHECK(a.get("world")->s == "My World 3");
+    CHECK(a.get("character_name")->s == "Character 2");
+    CHECK(a.get("ms")->n == 12109);
+    r.load_done(ok);  // a second answer is dropped
+    CHECK(r.sent.size() == 1);
+    r.say(R"({"id":8,"cmd":"load_world","slot":1,"character":1,"expect_name":"Character 2","timeout_ms":5000,"test_refuse":true})");
+    REQUIRE(r.loads == 2);
+    CHECK(r.load_params.slot == 1u);
+    CHECK(r.load_params.expect_name == "Character 2");
+    CHECK(r.load_params.timeout_ms == 5000u);
+    CHECK(r.load_params.test_refuse);
+    r.say(R"({"id":9,"cmd":"load_world","slot":1,"character":1,"timeout_ms":1000})");
+    r.say(R"({"id":10,"cmd":"load_world","slot":1,"character":1,"timeout_ms":600000})");
+    CHECK(r.loads == 4);
+}
+
+TEST_CASE("service load_world: errors come with the source's code and words, and a refusal at the start answers at once") {
+    Rig r;
+    for (const char* code : {"refused", "unavailable", "timeout", "busy", "bad_request"}) {
+        r.say(R"({"id":"a","cmd":"load_world","slot":1,"character":1})");
+        LoadWorldReply no;
+        no.code = code;
+        no.error = std::string("because of ") + code;
+        r.load_done(no);
+        const auto e = r.last();
+        INFO(code);
+        CHECK_FALSE(e.get("ok")->b);
+        CHECK(e.get("code")->s == code);
+        CHECK(e.get("error")->s == std::string("because of ") + code);
+    }
+    r.say(R"({"id":"b","cmd":"load_world","slot":1,"character":1})");  // no code, no words
+    r.load_done(LoadWorldReply{});
+    CHECK(r.last().get("code")->s == "unavailable");
+    CHECK(r.last().get("error")->s == "the world did not start");
+    const size_t before = r.sent.size();
+    r.load_answer = Refusal{"busy", "a load_world is already in progress"};
+    r.say(R"({"id":"c","cmd":"load_world","slot":1,"character":1})");
+    REQUIRE(r.sent.size() == before + 1);
+    CHECK(r.last().get("code")->s == "busy");
+    CHECK(r.last().get("error")->s == "a load_world is already in progress");
+    r.load_answer = Refusal{"", "no code given"};
+    r.say(R"({"id":"d","cmd":"load_world","slot":1,"character":1})");
+    CHECK(r.last().get("code")->s == "unavailable");
+    CHECK(r.loads == 6);
+}
+
+TEST_CASE("service load_world: no answer within the request's time and the backstop is a timeout") {
+    Rig r;
+    r.say(R"({"id":1,"cmd":"load_world","slot":1,"character":1,"timeout_ms":2000})");
+    r.advance(2000 + kLoadWorldBackstopMs - 1);
+    CHECK(r.sent.empty());
+    r.advance(1);
+    const auto e = r.last();
+    CHECK(e.get("code")->s == "timeout");
+    CHECK(e.get("id")->n == 1);
+    LoadWorldReply late;
+    late.ok = true;
+    r.load_done(late);  // a late answer is dropped
+    CHECK(r.sent.size() == 1);
+}
+
+TEST_CASE("service load_world: a client that leaves takes its waiting request with it, and the answer is dropped") {
+    Rig r;
+    r.svc->on_connect(2);
+    r.say(R"({"id":1,"cmd":"load_world","slot":1,"character":1})", 2);
+    r.svc->on_disconnect(2);
+    LoadWorldReply ok;
+    ok.ok = true;
+    r.load_done(ok);
+    CHECK(r.sent.empty());
+}
+
+TEST_CASE("service load_world: a client may have at most 8 requests waiting, like any other") {
+    Rig r;
+    for (size_t i = 0; i < kMaxPendingPerClient; ++i) r.say(R"({"id":1,"cmd":"load_world","slot":1,"character":1})");
+    CHECK(r.sent.empty());
+    r.say(R"({"id":2,"cmd":"load_world","slot":1,"character":1})");
+    CHECK(r.last().get("code")->s == "busy");
 }

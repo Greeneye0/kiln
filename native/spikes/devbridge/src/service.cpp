@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Adapted from EMF's core/bridge/service.cpp (MIT, EMF contributors): the same dispatch, limits, error codes, log and
-// wait handling; the commands EMF has that need the game's own hooks (events, mod_key, load_world, join) are not here,
+// wait handling; the commands EMF has that need the game's own hooks (events, mod_key, join) are not here, load_world is here but answers through an optional source,
 // state, mods and console answer from what the plugin can read through Kiln, and screenshot comes from kiln.render's
 // read-back (one at a time; its time budget is the source's, this service only keeps a backstop).
 #include "service.h"
@@ -18,9 +18,10 @@
 
 namespace kiln::devbridge {
 
-std::vector<std::string> command_names(bool with_screenshot) {
+std::vector<std::string> command_names(bool with_screenshot, bool with_load_world) {
     std::vector<std::string> k = {"hello", "console", "state", "mods", "log", "wait"};
     if (with_screenshot) k.push_back("screenshot");
+    if (with_load_world) k.push_back("load_world");
     k.push_back("quit");
     return k;
 }
@@ -67,7 +68,7 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
     };
     std::map<ClientId, Client> clients;
 
-    enum class Kind { Console, State, Wait, Shot };
+    enum class Kind { Console, State, Wait, Shot, LoadWorld };
     enum class WaitFor { World, Player, Log };
     struct Pending {
         ClientId client = 0;
@@ -266,7 +267,7 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (!h.exe_sha256.empty()) o.str("exe_sha256", h.exe_sha256);
         o.boolean("verified", h.verified).boolean("hooks_enabled", h.hooks_enabled);
         o.str("process", h.dedicated ? "dedicated server" : "client").num("pid", h.pid);
-        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed())));
+        o.num("protocol", kProtocolVersion).raw("commands", strings_json(command_names(shot_listed(), load_world_listed())));
         o.raw("events", "[]").num("max_clients", kMaxClients);
         reply_ok(c, r.id, o.members());
     }
@@ -315,6 +316,49 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         });
         if (!why.refused()) return;
         if (take(no)) reply_error(c, r.id, why.code.empty() ? code::kUnavailable : why.code, why.error);
+    }
+
+    // ---- load_world ----
+    bool load_world_listed() const { return static_cast<bool>(src.load_world); }
+    void load_done(uint64_t no, const LoadWorldReply& r) {
+        auto p = take(no);
+        if (!p) return;
+        if (!r.ok)
+            return reply_error(p->client, p->id, r.code.empty() ? code::kUnavailable : r.code,
+                               r.error.empty() ? "the world did not start" : r.error);
+        JsonObj o;
+        o.num("slot", r.slot).num("character", r.character).str("world", r.world);
+        o.str("character_name", r.character_name).num("ms", static_cast<double>(r.ms));
+        reply_ok(p->client, p->id, o.members());
+    }
+    void do_load_world(ClientId c, const Request& r) {
+        std::string err;
+        LoadWorldParams lp;
+        std::optional<std::string> name;
+        if (!r.body.get("slot") || !r.body.get("character"))
+            return bad(c, r.id,
+                       "load_world needs \"slot\" and \"character\": LOCAL slots (1-based), e.g. "
+                       "{\"cmd\":\"load_world\",\"slot\":1,\"character\":1}");
+        if (!read_ms(r.body, "slot", 0, 1, 255, &lp.slot, &err)) return bad(c, r.id, err);
+        if (!read_ms(r.body, "character", 0, 1, 255, &lp.character, &err)) return bad(c, r.id, err);
+        if (!read_text(r.body, "expect_name", &name, &err)) return bad(c, r.id, err);
+        if (name) lp.expect_name = *name;
+        if (!read_ms(r.body, "timeout_ms", 180000, 1000, 600000, &lp.timeout_ms, &err)) return bad(c, r.id, err);
+        std::optional<bool> test_refuse;
+        if (!read_bool(r.body, "test_refuse", &test_refuse, &err)) return bad(c, r.id, err);
+        lp.test_refuse = test_refuse.value_or(false);
+        if (!src.load_world) return reply_error(c, r.id, code::kUnavailable, "load_world is off on this build");
+        Pending p;
+        p.id = r.id;
+        p.kind = Kind::LoadWorld;
+        p.deadline = now() + lp.timeout_ms + kLoadWorldBackstopMs;
+        uint64_t no = 0;
+        if (!add_pending(c, std::move(p), &no)) return;
+        std::weak_ptr<Impl> weak = weak_from_this();
+        const Refusal why = src.load_world(lp, [weak, no](const LoadWorldReply& res) {
+            if (auto s = weak.lock()) s->load_done(no, res);
+        });
+        if (why.refused() && take(no)) reply_error(c, r.id, why.code.empty() ? code::kUnavailable : why.code, why.error);
     }
 
     // ---- log ----
@@ -507,6 +551,9 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
                 case Kind::Shot:
                     reply_error(p.client, p.id, code::kTimeout, "the screenshot did not finish within 30 s");
                     break;
+                case Kind::LoadWorld:
+                    reply_error(p.client, p.id, code::kTimeout, "load_world did not answer in time (the start may still come)");
+                    break;
             }
         }
     }
@@ -520,9 +567,10 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
         if (cmd == "log") return do_log(c, r);
         if (cmd == "wait") return do_wait(c, r);
         if (cmd == "screenshot") return do_screenshot(c, r);
+        if (cmd == "load_world") return do_load_world(c, r);
         if (cmd == "quit") return do_quit(c, r);
         reply_error(c, r.id, code::kUnknownCommand,
-                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed())) + ")");
+                    "unknown command '" + cmd + "' (commands: " + joined(command_names(shot_listed(), load_world_listed())) + ")");
     }
 };
 
