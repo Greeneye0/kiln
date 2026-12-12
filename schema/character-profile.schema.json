@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "character-profile.schema.json",
+  "title": "Kiln character profile",
+  "description": "kiln/config/character-profiles/<name>.json. Omitted parts use fresh defaults. Catalog names and compatible combinations are checked on the server.",
+  "type": "object",
+  "required": ["name", "displayName", "revision", "parts"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9_-]{1,64}$" },
+    "displayName": { "type": "string", "pattern": "\\S" },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "parts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "quests": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/quests" } } }
+        ] },
+        "knowledge": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/knowledge" } } }
+        ] },
+        "level": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/level" } } }
+        ] },
+        "skills": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/skills" } } }
+        ] },
+        "inventory": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/inventory" } } }
+        ] },
+        "equipment": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/equipment" } } }
+        ] },
+        "buffs": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/buffs" } } }
+        ] },
+        "appearance": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/appearance" } } }
+        ] },
+        "spawn": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/spawn" } } }
+        ] },
+        "modData": { "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "additionalProperties": false, "required": ["set"], "properties": { "set": { "$ref": "#/$defs/modData" } } }
+        ] }
+      }
+    }
+  },
+  "$defs": {
+    "mode": { "enum": ["keep", "reset"] },
+    "name": { "type": "string", "pattern": "^(?![0-9]+$)(?!0[xX])\\S(?:.*\\S)?$" },
+    "byte": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "uint": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "values": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/uint" }
+    },
+    "quests": {
+      "type": "object", "additionalProperties": false, "required": ["values"],
+      "properties": {
+        "values": { "$ref": "#/$defs/values" },
+        "records": { "type": "object", "additionalProperties": { "type": "object" } }
+      }
+    },
+    "knowledge": {
+      "type": "object", "additionalProperties": false, "required": ["values"],
+      "properties": { "values": { "$ref": "#/$defs/values" }, "full": { "type": "boolean" } }
+    },
+    "level": {
+      "type": "object", "additionalProperties": false, "required": ["level"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 1 },
+        "xp": { "$ref": "#/$defs/uint", "default": 0 }
+      }
+    },
+    "skills": {
+      "type": "object", "additionalProperties": false, "required": ["nodes"],
+      "properties": {
+        "nodes": {
+          "type": "array", "maxItems": 256,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name"],
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "level": { "type": "integer", "minimum": 1, "maximum": 255, "default": 1 }
+            }
+          }
+        },
+        "unspent": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "item": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "dependentRequired": {
+        "maxDurability": ["durability"], "durability": ["maxDurability"],
+        "maxLiquid": ["liquid"], "liquid": ["maxLiquid"],
+        "maxUpgrades": ["upgrades"], "upgrades": ["maxUpgrades"]
+      },
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "slot": { "$ref": "#/$defs/byte" },
+        "level": { "$ref": "#/$defs/byte" },
+        "count": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 1 },
+        "durability": { "$ref": "#/$defs/uint" },
+        "maxDurability": { "$ref": "#/$defs/uint" },
+        "liquid": { "$ref": "#/$defs/uint" },
+        "maxLiquid": { "$ref": "#/$defs/uint" },
+        "appearance": { "type": "string", "pattern": "^[0-9a-fA-F]{8}$" },
+        "maxUpgrades": { "$ref": "#/$defs/byte" },
+        "upgrades": { "$ref": "#/$defs/byte" },
+        "perks": { "type": "array", "maxItems": 0, "description": "Each gear type defines its perks. Use upgrades to unlock them." },
+        "socket": {
+          "type": "object", "additionalProperties": false, "required": ["name", "level"],
+          "properties": { "name": { "type": "string" }, "level": { "$ref": "#/$defs/byte" } }
+        }
+      }
+    },
+    "items": { "type": "array", "maxItems": 248, "items": { "$ref": "#/$defs/item" } },
+    "inventory": {
+      "type": "object", "additionalProperties": false, "required": ["main"],
+      "properties": {
+        "main": { "$ref": "#/$defs/items" },
+        "extra": { "$ref": "#/$defs/items" },
+        "mainPages": { "type": "integer", "minimum": 1, "maximum": 16, "default": 5 },
+        "backpackPages": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0 },
+        "references": {
+          "type": "object",
+          "propertyNames": { "enum": ["rangedWeapon", "arrow", "spell", "fishingBait"] },
+          "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 247 }
+        },
+        "actionbar": {
+          "type": "array", "minItems": 3, "maxItems": 3, "default": [2, 3, 0],
+          "items": { "type": "integer", "minimum": 0, "maximum": 15 }
+        },
+        "flag": { "enum": [0, 1] },
+        "materials": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/name" }] }
+        }
+      }
+    },
+    "equipment": {
+      "type": "object", "additionalProperties": false, "required": ["slots"],
+      "properties": {
+        "slots": {
+          "type": "object",
+          "propertyNames": { "enum": [
+            "VanityHead", "VanityUpperBody", "VanityArms", "VanityLowerBody", "VanityFeet",
+            "ArmourHead", "ArmourUpperBody", "ArmourArms", "ArmourLowerBody", "ArmourFeet",
+            "Ring0", "Ring1", "Shield", "HookShot", "Glider", "Backpack"
+          ] },
+          "additionalProperties": { "$ref": "#/$defs/item" }
+        }
+      }
+    },
+    "buffs": {
+      "type": "object", "additionalProperties": false, "required": ["data"],
+      "properties": {
+        "data": { "type": "string", "contentEncoding": "base64" },
+        "hunger": { "type": "string", "pattern": "^[+-]?[0-9]+$" },
+        "attributes": {
+          "type": "array", "minItems": 5, "maxItems": 5,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "appearance": {
+      "type": "object", "additionalProperties": false, "required": ["data"],
+      "properties": { "data": { "type": "string", "contentEncoding": "base64", "pattern": "^[a-zA-Z0-9+/]{51}=$" } }
+    },
+    "spawn": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "start" } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "x", "y", "z"],
+          "properties": {
+            "kind": { "enum": ["base", "savePoint"] },
+            "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "modData": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-zA-Z0-9._:-]{1,128}$" },
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/$defs/mode" },
+          { "type": "object", "propertyNames": { "minLength": 1, "maxLength": 200 } }
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,7 @@
 # Kiln.Quests: the quest engine behind the game's own quest UI
 
+[Server characters](server-characters.md) can start a player with an empty journal. Use the separate shared quest reset only when everyone should start over.
+
 Quest chains from mods, run by the server for players, parties and the world, and shown by the game itself: its journal and tracked-quest
 HUD, its notifications, its NPC menu with its voice playback, its map markers. Kiln draws no window of its own for a quest. The modder's
 guide is [modding/quests.md](../modding/quests.md); this page is the API and how it works. What the game's resources get is
