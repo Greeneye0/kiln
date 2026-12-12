@@ -6707,6 +6707,11 @@
           "area": "servers"
         },
         {
+          "title": "Back up older characters before joining",
+          "text": "Kiln returns the exact character and knowledge data it receives. The game can upgrade older saves before it uploads them. Save a brand-new character in a local world once before joining.",
+          "area": "servers"
+        },
+        {
           "title": "Set up profiles in the launcher",
           "text": "Find Server characters under Players. Pick items, skills and a starting level or capture a profile. On a connected server, see who has played and reset or delete server characters.",
           "area": "launcher"
@@ -6724,7 +6729,7 @@
           "gamePending": true
         },
         {
-          "title": "Keep EMF windows and hotkeys working",
+          "title": "Use EMF mods across worlds",
           "text": "Window updates keep clicks on the right world. Selected buttons leave their neighbors clickable. Chat and the Kiln menu take priority over mod hotkeys. Client programs can read their components, and required EML content packs appear in the join list.",
           "area": "compat",
           "kind": "fix",
