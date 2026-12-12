@@ -200,7 +200,7 @@ internal static partial class Compiler
         return (handle, low, label);
     }
 
-    private static bool ValidName(string s) => s.Length > 0 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+    internal static bool ValidName(string s) => s.Length > 0 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
     // ---- effects ------------------------------------------------------------------------------------------------
 
