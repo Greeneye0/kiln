@@ -94,7 +94,7 @@
             "type": "object", "additionalProperties": false, "required": ["name"],
             "properties": {
               "name": { "$ref": "#/$defs/name" },
-              "level": { "type": "integer", "minimum": 1, "maximum": 255, "default": 1 }
+              "level": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
             }
           }
         },
@@ -112,7 +112,7 @@
         "name": { "$ref": "#/$defs/name" },
         "slot": { "$ref": "#/$defs/byte" },
         "level": { "$ref": "#/$defs/byte" },
-        "count": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 1 },
+        "count": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 1 },
         "durability": { "$ref": "#/$defs/uint" },
         "maxDurability": { "$ref": "#/$defs/uint" },
         "liquid": { "$ref": "#/$defs/uint" },

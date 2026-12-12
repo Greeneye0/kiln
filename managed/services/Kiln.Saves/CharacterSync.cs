@@ -158,6 +158,7 @@ internal static class CharacterSync
     private static void Tick(in TickInfo tick)
     {
         if (++_ticks % 25 != 0 || !Lifecycle.IsServerRunning || !Players.Available) return;
+        if (ServerCharacters.Status is { Requested: true, Enabled: false }) return;
         var present = new HashSet<uint>();
         foreach (var p in Players.All)
         {
@@ -617,7 +618,7 @@ internal static class CharacterSync
 
     private static void OnLabJoin(CharLabJoin m, NetContext ctx)
     {
-        if (ServerCharacters.Enabled || !ctx.Sender.IsLab || _channel is null) return;
+        if (ServerCharacters.Status.Requested || !ctx.Sender.IsLab || _channel is null) return;
         var key = new CharacterKey(m.Account, m.Character);
         if (LabSessions.TryGetValue(ctx.Sender.Id, out var old)) Close(old);
         _settings = CharacterSettings.Load();

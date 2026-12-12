@@ -100,6 +100,15 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         var pending = file?.Header.Pending;
         if (file != null && pending == null && options.Mode == "persist")
         {
+            // The account may have selected a different character since its last save. The
+            // world indexes spawn by character ID and our header must retain the actual ID
+            // even if the process stops before the first world save of this session.
+            var h = file.Header;
+            if (options.Key == "account" && h.RespawnScene is { } scene && Spawn(handle, scene) is { } unavailable)
+                throw new NotSupportedException($"Spawn=Unsupported ({unavailable})");
+            if (file.Key != key || h.Name != name)
+                Store.Write(key, name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level,
+                    file.Upload, h.Definition, respawnScene: h.RespawnScene);
             _visits.Add(handle, new(key, name, null));
             SavesRuntime.Log(LogLevel.Info, $"server-characters: resumed {key.Text}, level {file.Header.Level}.");
             return file.Upload;
@@ -115,7 +124,13 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         var build = rules.Count == 0 ? new CharacterBuild(file!.Upload, []) :
             Codec.Build(key, recreate ? original : file!.Upload, original, rules);
         var results = build.Parts.ToList();
-        if (data != null) results.Add(new(CharacterPart.ModData, CharacterPartStatus.Applied));
+        if (data != null)
+        {
+            bool refused = ServerModData.NeedsOffer(data) && !CharacterSettings.Load().ImportProgress;
+            results.Add(refused ? new(CharacterPart.ModData, CharacterPartStatus.Unsupported,
+                "This rule needs an import but characters.json disables importProgress.")
+                : new(CharacterPart.ModData, CharacterPartStatus.Applied));
+        }
         foreach (var part in rules.Keys)
             if (results.Count(r => r.Part == part) != 1)
                 throw new InvalidDataException($"Missing or duplicate {part} result.");

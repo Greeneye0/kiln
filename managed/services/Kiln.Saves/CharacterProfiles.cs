@@ -172,6 +172,16 @@ internal sealed class ServerCharacterOptions
     public string Key { get; init; } = "character";
     public string Mode { get; init; } = "persist";
 
+    // A stopped feature must stay stopped even if an administrator has removed a referenced profile.
+    // Saving the settings through the admin API still validates every reference.
+    internal static ServerCharacterOptions AtStartup(string text)
+    {
+        using var document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (document.RootElement.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False)
+            return new();
+        return Parse(text);
+    }
+
     internal static ServerCharacterOptions Parse(string text)
     {
         var config = JsonSerializer.Deserialize<ServerCharacterOptions>(text, CharacterProfiles.Json)
