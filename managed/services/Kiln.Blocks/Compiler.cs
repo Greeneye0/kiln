@@ -790,7 +790,9 @@ internal static partial class Compiler
             if (v.Block is { } block && VfxTiming.Of(block).Loops)
             {
                 var parameters = v.Play == null ? null : VfxData.Parameters(ctx, body with { Parameters = VfxData.BlockValues(body) }, path);
-                aura = new StatusControls.Aura(VfxId.Of(v.Known!.Value), v.Slot, new Offset(v.Offset), parameters);
+                var colon = v.Text.IndexOf(':');
+                var owner = colon >= 0 ? v.Text[..colon] : ctx.Mod.Id;
+                aura = new StatusControls.Aura(VfxId.Of(v.Known!.Value), v.Slot, new Offset(v.Offset), parameters, ctx.Mod.Id, owner);
                 low.Json["statusVfx"] = row;
                 rules["whileApplied"] = new JsonArray(); // clear any inherited effect and never play the loop twice
             }

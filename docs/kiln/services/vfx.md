@@ -141,9 +141,12 @@ The optional `kiln:status-vfx` channel sends nearby active status IDs and holder
 Game VFX and one-shots still use the buff's own rows.
 
 The server checks range every six steps and sends changes plus a refresh every 150 steps while there are visible auras. It sends up to
-128 nearby auras per viewer within 120 m, fewer if the configured message limit is smaller. A client without a matching entity within
-10 m of the server position waits for a fresh snapshot. A viewer who joins or returns to range gets the current set. Removing the status,
-leaving range or unloading its mod stops the attachment. The `Vfx.PlayOn` API keeps its usual position fallback.
+128 nearby auras per viewer within 120 m. The smaller of the server and client message limits applies. When the set is too large,
+the server prioritizes effects from mods the viewer reports having. A viewer who joins or returns to range gets the current set.
+The client checks for the holder within 10 m of the reported position and retries for two seconds while the entity and effect load.
+It checks again on fresh snapshots. Removing the status, leaving range or unloading its mod stops the attachment. If updates stop,
+the client clears the loops after 20 seconds. A client with an older native VFX service skips custom status loops. Ordinary
+`Vfx.PlayOn` calls keep their usual position fallback.
 
 ## Moving an effect (since 0.2.0-dev.32.12)
 `Vfx.Move(handle, to, rotation)` moves an effect played at a position (`PlayAt`, `PlayFor`) without restarting it: a light that follows

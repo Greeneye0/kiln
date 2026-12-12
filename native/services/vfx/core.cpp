@@ -592,7 +592,7 @@ KilnResult core_status(KilnVfxStatus* out) {
     void* fxc = g_fxc.load(std::memory_order_acquire);
     if (game) {
         if (game->has_guard()) out->flags |= KILN_VFX_HAS_GUARD;
-        if (game->can_play()) out->flags |= KILN_VFX_HAS_PLAY;
+        if (game->can_play()) out->flags |= KILN_VFX_HAS_PLAY | KILN_VFX_HAS_STRICT_ATTACH;
         if (game->can_play() && game->can_move()) out->flags |= KILN_VFX_HAS_MOVE;
         if (game->is_sim()) out->flags |= KILN_VFX_SIM;
         const MapView v = game->map(fxc);

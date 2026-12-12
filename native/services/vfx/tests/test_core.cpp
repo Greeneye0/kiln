@@ -563,6 +563,7 @@ int main(int argc, char** argv) {
     core_stop(h14, 0);
     ticks(1);
 
+    check(KILN_VFX_HAS_STRICT_ATTACH == 64u && (status().flags & KILN_VFX_HAS_STRICT_ATTACH) != 0, "status: strict verified attachment advertised in the v1 table");
     // A persistent status can only play on the actual holder. A later snapshot gets another chance.
     KilnVfxPlay aura = verify;
     aura.flags = KILN_VFX_ON | KILN_VFX_VERIFY;
