@@ -154,8 +154,8 @@ std::optional<SearchClick> g_search_click;
 chat_history::DraftCapture g_hud_draft, g_social_draft;
 chat_focus::Grace g_focus_grace;
 std::filesystem::path g_history_file;
+std::atomic<bool> g_editing_in_frame{false}; // cleared from any thread when the chat world resets
 // UI-thread-only.
-bool g_editing_in_frame = false;
 bool g_hud_focus_logged = false, g_social_focus_logged = false;
 std::string g_last_applied;
 // SetText changes the editor. The caller-owned widget buffer is updated
@@ -800,7 +800,12 @@ void on_input_after(const kiln::gate::functions::chat::textInputProcess::AfterEv
     if (g_history_on.load(std::memory_order_relaxed) || g_completion_on.load(std::memory_order_relaxed) ||
         g_diagnose_on.load(std::memory_order_relaxed))
         history_after(ev.widget, ev.resultOut, hud);
-    else if (editing(game_state(ev.widget))) g_editing_in_frame = true;  // focus only, no text or rectangle
+    else if (editing(game_state(ev.widget))) {
+        // Enter and Escape end the edit even if the native editing byte has not cleared yet.
+        // Read only the event, never the contents of the widget.
+        uint8_t event = 0;
+        if (!game_read(ev.resultOut, &event) || (event != 1 && event != 2)) g_editing_in_frame = true;
+    }
 }
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -942,6 +947,7 @@ const ChatInputSink kSink{&on_key, &on_text, &on_ime, &on_blur};
 
 // Any thread, from the chat log's server/world generation reset. No game pointers are read here.
 void chat_input_log_reset() {
+    g_editing_in_frame = false;
     g_keys.focus(false);
     invalidate_completion_snapshot();
 }
@@ -949,8 +955,8 @@ void chat_input_log_reset() {
 // UI thread, after the game finishes each GameUiFrame.
 void chat_input_frame_end(uintptr_t sys10) {
     history_requests();
-    const bool active = !g_window_blurred.exchange(false) && g_editing_in_frame;
-    g_editing_in_frame = false;
+    const bool editing_this_frame = g_editing_in_frame.exchange(false);
+    const bool active = !g_window_blurred.exchange(false) && editing_this_frame;
     if (!g_history_on.load(std::memory_order_acquire) && !g_completion_on.load(std::memory_order_acquire) &&
         !g_diagnose_on.load(std::memory_order_acquire)) {
         if (active != g_keys.focused()) g_keys.focus(active);  // focus only, no sink or history work
@@ -1298,7 +1304,7 @@ static void install_pad(bool history, bool completion) {
 // player switches it off (ui.chatCompletion: false, since 0.2.0-dev.29.22). The environment is for
 // diagnostics: KILN_CHAT_HISTORY=1/0 overrides the switch, KILN_CHAT_HISTORY_TRACE=1 adds counts to kiln.log (never
 // text), KILN_CHAT_HISTORY_DIAG=1 watches keys and submits without taking a key, KILN_CHAT_INPUT_PROBE=1 only confirms
-// the two call sites. With both features off we only observe the editing byte after native chat input.
+// the two call sites. With both features off we only observe the edit flag and close event after native chat input.
 bool chat_input_probe_install() {
     const bool diag = env_enabled("KILN_CHAT_HISTORY_DIAG");
     const int forced = env_switch("KILN_CHAT_HISTORY");

@@ -681,6 +681,43 @@ TEST_CASE("image_load: 0 without the in-game overlay (a dedicated server, or the
     CHECK(g_loaded.empty());
 }
 
+TEST_CASE("window close shortcuts defer to chat and Kiln focus, extra case") {
+    Def d;
+    KilnUiApi ui{};
+    Fixture f;
+    ui = g_ui;
+    S.ui = &ui;
+    static bool blocked;
+    blocked = true;
+    ui.mod_keys_blocked = [] { return blocked; };
+    d.def.close_key = 'H';
+    REQUIRE(f.table.window_open(&d.def));
+    REQUIRE(g_key_fn != nullptr);
+    KilnUiKey k{};
+    k.down = 1;
+    k.vk = 'H';
+    CHECK_FALSE(g_key_fn(&k, nullptr));  // H belongs to chat
+    k.vk = 0x1B;
+    CHECK_FALSE(g_key_fn(&k, nullptr));  // Escape dismisses the focused panel first
+    f.step();
+    CHECK(g_capture == 1u);
+    CHECK(g_seen.empty());
+    blocked = false;
+    k.vk = 'H';
+    CHECK(g_key_fn(&k, nullptr));
+    f.step();
+    REQUIRE(g_seen.size() == 1u);
+    CHECK(g_seen[0].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[0].reason == EMF_UI_BY_PLAYER);
+    // An older kiln.ui may stop just before mod_keys_blocked. Never consult the missing slot.
+    blocked = true;
+    ui.header.size = offsetof(KilnUiApi, mod_keys_blocked);
+    REQUIRE(f.table.window_open(&d.def));
+    CHECK(g_key_fn(&k, nullptr));
+    f.step();
+    CHECK(g_seen.size() == 2u);
+}
+
 TEST_CASE("window events: the player's Esc closes the window and its callback gets CLOSED (by the player), extra case") {
     // not an EMF case: the overlay's own close paths (EMF's overlay tests have them); here kiln.ui's key callback and
     // a frame in which the player closed the window with its X

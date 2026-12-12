@@ -46,6 +46,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -182,7 +183,8 @@ struct Context {
     Mod* mod = nullptr;
     EmfWorld* world = nullptr;  // the world the callback was given, or the client world proven by its program job
     bool world_cb = false;      // inside on_tick / run_on_world / on_event / a command / a result callback
-    uint32_t program_client_session = 0;  // hook_program component access only, never a full world callback
+    // Absent outside hook_program. Zero is a program callback without a verified live client slice.
+    std::optional<uint32_t> program_client_session;
     std::shared_ptr<CommandRun> cmd;
     ApiCounts api;  // this scope's calls (an inner scope's calls go to its own mod)
     diff::Frame* diff = nullptr;  // the callback's in-place write attribution (diff_attr.h)
@@ -198,14 +200,14 @@ inline void (*g_diff_end)(Mod* m, diff::Frame* frame, diff::Frame* outer) = null
 struct ContextScope {
     Context saved;
     ContextScope(Mod* m, EmfWorld* w, bool world_cb, std::shared_ptr<CommandRun> cmd = nullptr,
-                 uint32_t program_client_session = 0) : saved(t_ctx) {
+                 std::optional<uint32_t> program_client_session = std::nullopt) : saved(t_ctx) {
         t_ctx.mod = m;
         t_ctx.world = w;
         t_ctx.world_cb = world_cb;
         t_ctx.program_client_session = program_client_session;
         t_ctx.cmd = std::move(cmd);
         t_ctx.api = {};
-        t_ctx.diff = (world_cb || program_client_session) && m && w && g_diff_begin ? g_diff_begin() : nullptr;
+        t_ctx.diff = (world_cb || program_client_session.value_or(0)) && m && w && g_diff_begin ? g_diff_begin() : nullptr;
     }
     ~ContextScope() {
         if (t_ctx.diff && g_diff_end) g_diff_end(t_ctx.mod, t_ctx.diff, saved.diff);

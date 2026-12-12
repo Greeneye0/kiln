@@ -30,6 +30,7 @@
 #include <set>
 
 #include "emf_internal.h"
+#include "mod_keys.h"
 #include "v26_model.h"
 
 namespace kemf {
@@ -315,7 +316,7 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
 }
 
 bool KILN_CALL on_key(const KilnUiKey* k, void*) {
-    if (!g_open || !k || !k->down || k->repeat || k->text_input) return false;
+    if (!g_open || !k || !k->down || k->repeat || k->text_input || mod_keys_blocked(S.ui)) return false;
     std::vector<Pending> now;
     {
         std::lock_guard lock(g_win_mutex);
