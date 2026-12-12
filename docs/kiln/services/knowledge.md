@@ -1,5 +1,7 @@
 # kiln.knowledge: the game's knowledge, the vanilla journal, dialogue events, the client veto
 
+[Server character profiles](server-characters.md) can set or reset journal knowledge separately from other player knowledge.
+
 | Layer | File |
 |---|---|
 | C table | `native/services/quests/kiln_knowledge.h` (`kiln.knowledge` v1, published by kiln-quests.dll) |

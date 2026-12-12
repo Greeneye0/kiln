@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "server-characters.schema.json",
+  "title": "Kiln dedicated server characters",
+  "description": "kiln/config/server-characters.json. Restart the server to apply changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": { "type": "boolean", "default": false },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": { "$ref": "#/$defs/profile", "default": "fresh" },
+        "players": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[1-9][0-9]{0,19}$" },
+          "additionalProperties": { "$ref": "#/$defs/profile" }
+        },
+        "roles": {
+          "type": "object",
+          "propertyNames": { "pattern": "\\S" },
+          "additionalProperties": { "$ref": "#/$defs/profile" }
+        }
+      }
+    },
+    "key": { "enum": ["character", "account"], "default": "character" },
+    "mode": { "enum": ["persist", "everyJoin"], "default": "persist" }
+  },
+  "$defs": {
+    "profile": { "type": "string", "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9_-]{1,64}$" }
+  }
+}

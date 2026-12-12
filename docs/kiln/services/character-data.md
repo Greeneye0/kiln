@@ -1,5 +1,7 @@
 # Character data: per-character mod data, and what travels with a character
 
+With [server characters](server-characters.md), carried data stays on that server and never updates the player's local sidecar.
+
 Mods keep data per character, the way the game does: a world keeps its own record of each character, and a character brings its
 own progress with it. Evidence for everything below: [`docs/re/characters.md`](../../re/characters.md).
 
