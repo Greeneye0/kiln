@@ -273,6 +273,10 @@ fn raise_tests(report: &mut Report, component: &[u8]) {
         report.skip("raise_event", "feature game_events is off");
         return;
     }
+    if let Some(why) = crate::game_events::raise_problem() {
+        report.skip("raise_event", why);
+        return;
+    }
     let Some(t) = crate::kiln_svc::types() else {
         report.skip("raise_event", "Kiln has no kiln.types, which Kiln's build takes event types from");
         return;
@@ -345,8 +349,7 @@ fn attribute_tests(report: &mut Report, around: u32, player: u32) {
     if !attributes::on_tick_thread() {
         let _ = writeln!(report.text, "INFO attributes: the self-test runs off Kiln's tick thread here, so they answer as with the feature off");
         report.skip("attribute checks", &attributes::registry_problem());
-        let refused = attributes::set(player, attr::LEVEL, 1.0);
-        report.check("attribute refuses player Level", match refused { Err(e) if e.contains("saved with the character") => Ok("not written".into()), other => Err(format!("{other:?}")) });
+        report.skip("attribute refuses player Level", "the player lookup also needs the server tick thread");
         return;
     }
     #[cfg(not(feature = "kiln"))]

@@ -164,10 +164,10 @@ pub fn install(module: &Module) -> Result<(), String> {
         return Err(format!("shroudlink/attr_lookup (+{:#x}) is not combat/AttrFind (+{:#x})", module.rva(lookup), module.rva(find)));
     }
     let (u32_at, f32_at) = (hooks::address("attr_set_u32")?, hooks::address("attr_set_f32")?);
-    let attributes = kiln_svc::service::<KilnAttributesApi>("kiln.attributes", 1, std::mem::size_of::<KilnAttributesApi>())
+    let attributes = kiln_svc::service::<KilnAttributesApi>("kiln.attributes", 1)
         .filter(|t| t.status.is_some() && t.read.is_some())
         .ok_or("no kiln.attributes v1 here (Kiln 0.2.0-dev.32.37 or later, kiln-combat with combat.health on)")?;
-    let world = kiln_svc::service::<KilnWorldApi>("kiln.world", 1, std::mem::size_of::<KilnWorldApi>())
+    let world = kiln_svc::service::<KilnWorldApi>("kiln.world", 1)
         .filter(|t| t.component.is_some())
         .ok_or("no kiln.world with its component lookup here")?;
     let add_at = crate::kiln::symbol("combat/AttrAdd")?;
@@ -279,6 +279,10 @@ fn set_in(fns: &Fns, entity: u32, id: u32, value: f64) -> Result<(), String> {
     if !value.is_finite() {
         return Err(format!("value {value}"));
     }
+    // is_player builds a game context too. Check the calling thread before even that lookup.
+    if off_thread(fns) {
+        return Err(OFF_THREAD.to_string());
+    }
     let mut player = None;
     let mut refuse = |root: u32| -> Result<(), String> {
         if !SAVED.contains(&root) {
@@ -292,11 +296,11 @@ fn set_in(fns: &Fns, entity: u32, id: u32, value: f64) -> Result<(), String> {
     };
     // before the read: a player whose group cannot be read here is still refused with the reason
     refuse(id)?;
-    if off_thread(fns) {
-        return Err(OFF_THREAD.to_string());
-    }
     let (slot, current) = read(fns, entity, id)?;
     refuse(slot.root)?;
+    if slot.kind == Kind::F32 && !(value as f32).is_finite() {
+        return Err(format!("value {value} exceeds the float slot's range"));
+    }
     let Some(registry) = (fns.host.registry)() else {
         say_once(4, || "no impact::AttributeRegistry in the server world (is Kiln's singletons feature off?)".into());
         return Err("no impact::AttributeRegistry in the server world".to_string());
@@ -480,7 +484,7 @@ mod tests {
         assert_eq!(calls(), vec![format!("read {PLAYER} {:#x}", attr::LEVEL_MAX)]);
         // the player's group is not in the fake world: no component, nothing written
         TICK.with(|t| *t.borrow_mut() = false);
-        assert_eq!(set_in(f, PLAYER, attr::EXPERIENCE, 1.0), Err(SAVED_TEXT.to_string()), "refused off the tick thread too");
+        assert_eq!(set_in(f, PLAYER, attr::EXPERIENCE, 1.0), Err(OFF_THREAD.to_string()), "refused off the tick thread too");
     }
 
     #[test]
@@ -491,6 +495,26 @@ mod tests {
         assert_eq!(get_in(f, NPC, attr::LEVEL), None);
         assert_eq!(set_in(f, NPC, attr::LEVEL, 3.0), Err(OFF_THREAD.to_string()));
         assert!(calls().is_empty());
+    }
+
+    #[test]
+    fn saved_attribute_calls_off_tick_never_enter_the_game_context() {
+        let f = fns();
+        let host = Host { is_player: |_| panic!("entered world context on a worker"), ..f.host };
+        let guarded = Fns { host, attributes: f.attributes, world: f.world, set_u32: f.set_u32, set_f32: f.set_f32, add: f.add };
+        TICK.with(|t| *t.borrow_mut() = false);
+        assert_eq!(set_in(&guarded, PLAYER, attr::LEVEL, 1.0), Err(OFF_THREAD.to_string()));
+        assert!(calls().is_empty());
+    }
+
+    #[test]
+    fn finite_doubles_that_overflow_float_slots_are_refused() {
+        let f = fns();
+        slot(NPC, attr::MOVEMENT_MOD, 0x2222, KIND_F32, 50f32.to_bits());
+        for value in [f64::MAX, -f64::MAX] {
+            assert!(set_in(f, NPC, attr::MOVEMENT_MOD, value).is_err());
+            assert!(calls().iter().all(|c| c.starts_with("read ")), "nothing written");
+        }
     }
 
     #[test]

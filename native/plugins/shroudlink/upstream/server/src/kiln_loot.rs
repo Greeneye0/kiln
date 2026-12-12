@@ -128,6 +128,18 @@ unsafe fn lift_level(slot: *mut u8, layout: &Layout, boost: &Boost) -> (u16, u16
     (rolled, lifted)
 }
 
+fn take_log_slot(budget: &AtomicU64) -> bool {
+    // Concurrent loot rolls must not decrement zero and wrap the log budget to u64::MAX.
+    let mut left = budget.load(Ordering::Relaxed);
+    while left != 0 {
+        match budget.compare_exchange_weak(left, left - 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(now) => left = now,
+        }
+    }
+    false
+}
+
 fn current() -> Option<Boost> {
     *BOOST.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -149,8 +161,7 @@ unsafe extern "system" fn slot_hook(slot: *mut u8, item: *const u32, gen: *mut u
         return;
     }
     let (rolled, lifted) = lift_level(slot, layout, &b);
-    if LOG_BUDGET.load(Ordering::Relaxed) > 0 {
-        LOG_BUDGET.fetch_sub(1, Ordering::Relaxed);
+    if take_log_slot(&LOG_BUDGET) {
         let generator = match layout.gen_level {
             Some(at) if !gen.is_null() => format!(" (generator level {})", gen.add(at).cast::<f32>().read_unaligned()),
             _ => String::new(),
@@ -184,7 +195,7 @@ pub fn layout_text() -> Option<String> {
 }
 
 pub unsafe extern "C" fn api_set_loot_boost(min_level: f64, add_levels: f64, rarity: *const f64) -> bool {
-    if !hooks::available(hooks::Feature::Loot) {
+    if !min_level.is_finite() || !add_levels.is_finite() || !hooks::available(hooks::Feature::Loot) {
         return false;
     }
     let mut weights = [1f32; API_RARITIES];
@@ -252,6 +263,18 @@ mod tests {
         assert!(rarities(&[("Common", 0), ("Rare", 2)]).unwrap_err().contains("not 0, 1, 2"));
         assert!(rarity_count(None).is_err());
         assert!(rarity_count(Some(install(vec![]))).unwrap_err().contains("has no keen::ItemRarity"));
+    }
+
+    #[test]
+    fn invalid_loot_levels_are_refused_and_the_log_budget_stops_at_zero() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!unsafe { api_set_loot_boost(bad, 0.0, std::ptr::null()) });
+            assert!(!unsafe { api_set_loot_boost(0.0, bad, std::ptr::null()) });
+        }
+        let budget = AtomicU64::new(1);
+        assert!(take_log_slot(&budget));
+        assert!(!take_log_slot(&budget));
+        assert_eq!(budget.load(Ordering::Relaxed), 0);
     }
 
     #[test]

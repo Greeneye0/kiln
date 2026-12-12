@@ -753,7 +753,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     eml: Vec::new(),
 });
 
-fn write_state() {
+pub(crate) fn write_state() {
     let Some(dir) = kiln_path(PATH_STATE) else { return };
     let st = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let outcomes = plugins::OUTCOMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -777,7 +777,10 @@ fn write_state() {
     }
     let (on, off): (Vec<Value>, serde_json::Map<String, Value>) = if st.started {
         let on = hooks::working().into_iter().map(Value::from).collect();
-        let off = hooks::FEATURES.iter().filter_map(|&f| hooks::problem(f).map(|why| (f.name().to_string(), Value::from(why)))).collect();
+        let mut off: serde_json::Map<String, Value> = hooks::FEATURES.iter().filter_map(|&f| hooks::problem(f).map(|why| (f.name().to_string(), Value::from(why)))).collect();
+        if let Some(why) = crate::game_events::raise_problem() {
+            off.insert("raise_event".into(), Value::from(why));
+        }
         (on, off)
     } else {
         (Vec::new(), serde_json::Map::new())

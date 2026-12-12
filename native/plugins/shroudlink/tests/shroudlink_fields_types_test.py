@@ -245,7 +245,8 @@ class Walker:
                 if f is None:
                     return None  # Types::field's `?`: an unreadable field ends the lookup
                 if f[0] == name:
-                    return self.resolved(self.node(f[1], owner["offset"] + f[2]))
+                    node = self.resolved(self.node(f[1], owner["offset"] + f[2]))
+                    return node if node and f[2] + node["size"] <= min(owner["size"], i[0]) else None
         return None
 
     def walk(self, root, path):
@@ -256,17 +257,19 @@ class Walker:
             return None
         n = top
         for segment in path.split("."):
-            name, _, rest = segment.partition("[")
+            name, bracket, indices = segment.partition("[")
+            rest = bracket + indices
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or n["kind"] != STRUCT:
                 return None
             n = self.member(n, name)
             if n is None:
                 return None
             while rest:
-                index, sep, after = rest.partition("]")
-                if not sep or not index.isdigit() or not index.isascii():
+                match = re.match(r"\[(0|[1-9][0-9]*)\]", rest)
+                if not match:
                     return None
-                index = int(index)
+                index = int(match.group(1))
+                rest = rest[match.end():]
                 if n["kind"] != STATIC_ARRAY or n["count"] == 0 or n["count"] > MAX_ARRAY or index >= n["count"]:
                     return None
                 element = self.node(n["inner"], 0) if n["inner"] is not None else None
@@ -274,12 +277,6 @@ class Walker:
                     return None
                 n = self.resolved(dict(element, offset=n["offset"] + index * element["size"]))
                 if n is None:
-                    return None
-                if after.startswith("["):
-                    rest = after[1:]
-                elif not after:
-                    rest = ""
-                else:
                     return None
             if n["offset"] + n["size"] > top["size"]:
                 return None
@@ -385,6 +382,12 @@ def check(exe, reference, layouts):
         print(f"  {name} {h:#010x}: {got} bytes")
         if got != size:
             problems.append(f"{name}: {got} bytes, expected {size}")
+
+    for malformed in ("currentState[", "currentAction[.playbackContext.state",
+                      "currentAction.playbackContext.followUps[0][.wasTriggered",
+                      "currentAction.playbackContext.followUps[01].wasTriggered"):
+        if w.field("Actor", 3832, malformed) is not None:
+            problems.append(f"Actor.{malformed}: accepted an invalid path")
 
     paths = []
     for key, want in ASCENSION.items():

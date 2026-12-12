@@ -15,7 +15,9 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::mem::{offset_of, size_of};
+use std::mem::size_of;
+#[cfg(test)]
+use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -60,15 +62,22 @@ struct KilnHealth {
     reserved: u8,
 }
 
-/// kiln_combat.h KilnCombatApi, the prefix through `set_health_by` (appended: check `header.size`).
+/// kiln_combat.h KilnCombatApi, the required prefix through `set_health`.
 #[repr(C)]
 struct KilnCombatApi {
     header: KilnServiceHeader,
     health: Option<unsafe extern "C" fn(u32, *mut KilnHealth) -> i32>,
     set_health: Option<unsafe extern "C" fn(u32, i32, *mut i32) -> i32>,
+}
+
+type SetHealthBy = unsafe extern "C" fn(u64, u32, i32, *mut i32) -> i32;
+
+#[repr(C)]
+struct KilnCombatByOwner {
+    prefix: KilnCombatApi,
     #[allow(dead_code)] // only its size matters: heal .. hold_filter
     _between: [Fp; 13],
-    set_health_by: Option<unsafe extern "C" fn(u64, u32, i32, *mut i32) -> i32>,
+    set_health_by: Option<SetHealthBy>,
 }
 
 /// What the guards need of Kiln (host tests stand in for it).
@@ -88,7 +97,7 @@ struct Services {
     decisions: &'static KilnDecisionsApi,
     combat: &'static KilnCombatApi,
     /// kiln.combat has `set_health_by` (0.2.0-dev.32): the write is journaled under the plugin's owner
-    by_owner: bool,
+    by_owner: Option<SetHealthBy>,
     /// `keen::actor::StateFlag::Dead`, a bit of `Actor.currentState` (kiln.types)
     dead_bit: u32,
 }
@@ -106,9 +115,9 @@ impl Kiln for Services {
     fn set_health(&self, entity: u32, value: i32) -> Result<i32, i32> {
         let mut applied = 0i32;
         let rc = unsafe {
-            match (self.by_owner, self.combat.set_health_by, self.combat.set_health) {
-                (true, Some(f), _) => f(owner(), entity, value, &mut applied),
-                (_, _, Some(f)) => f(entity, value, &mut applied),
+            match (self.by_owner, self.combat.set_health) {
+                (Some(f), _) => f(owner(), entity, value, &mut applied),
+                (_, Some(f)) => f(entity, value, &mut applied),
                 _ => KILN_ERR_UNAVAILABLE,
             }
         };
@@ -175,9 +184,14 @@ impl State {
     }
 
     /// Arms (`share` > 0, at most 1) or removes (0) `entity`'s guard. An error when kiln.decisions refuses the guard.
-    fn set(&self, kiln: &dyn Kiln, entity: u32, share: f32) -> Result<(), String> {
+    fn set(&self, kiln: &dyn Kiln, entity: u32, share: f32) -> Result<bool, String> {
         let mut g = self.lock();
         if share > 0.0 && share.is_finite() {
+            // Never report a guard as armed if the native callback has no slot for it.
+            // Updates and removals of existing guards still work when the table is full.
+            if entity == 0 || (g.armed.len() >= MAX_ELIGIBLE && !g.armed.contains_key(&entity)) {
+                return Ok(false);
+            }
             if !g.native {
                 kiln.guard(true).map_err(|rc| format!("kiln.decisions refused shroudlink's death guard ({})", result_text(rc)))?;
                 g.native = true;
@@ -189,7 +203,7 @@ impl State {
             self.release(&mut g, kiln);
         }
         self.any.store(!g.armed.is_empty(), Ordering::Release);
-        Ok(())
+        Ok(true)
     }
 
     /// The armed guard's share, 0 when none is armed (never, removed or used up).
@@ -255,9 +269,13 @@ impl State {
                 Some((_, max)) => {
                     let back = (max as f64 * share as f64).round().max(1.0) as i32;
                     match kiln.set_health(entity, back) {
-                        Ok(applied) => {
+                        Ok(applied) if applied > 0 => {
                             g.armed.remove(&entity);
                             log!("death: entity {entity} saved from death with {applied} of {max} health");
+                        }
+                        Ok(applied) => {
+                            failed.push(entity);
+                            log!("death: entity {entity} could not be saved (health stayed at {applied})");
                         }
                         Err(rc) => {
                             failed.push(entity);
@@ -326,17 +344,20 @@ unsafe extern "C" fn pre(_info: *const KilnTickInfo, _user: *mut c_void) {
 /// Needs kiln.decisions with the native guard (and a death producer on this build) and kiln.combat's health; Kiln's
 /// death hook goes in with the first armed guard, not here (Kiln hooks nothing while nobody listens).
 pub fn install() -> Result<(), String> {
-    let decisions = kiln_svc::service::<KilnDecisionsApi>("kiln.decisions", 1, offset_of!(KilnDecisionsApi, set_death_guard) + size_of::<Fp>())
+    if let Some(why) = hooks::problem(hooks::Feature::WorldContext) {
+        return Err(format!("reading Actor.currentState needs the world_context feature: {why}"));
+    }
+    let decisions = kiln_svc::service::<KilnDecisionsApi>("kiln.decisions", 1)
         .filter(|d| d.set_death_guard.is_some())
         .ok_or("kiln.decisions has no native death guard (not here, or older than 0.2.0-dev.29)")?;
     let kinds = decisions.supported_kinds.map_or(0, |f| unsafe { f() });
     if kinds & (1 << KILN_DECISION_DEATH) == 0 {
         return Err("kiln.decisions has no death producer on this game build (its events.death is off)".into());
     }
-    let combat = kiln_svc::service::<KilnCombatApi>("kiln.combat", 1, offset_of!(KilnCombatApi, set_health) + size_of::<Fp>())
+    let combat = kiln_svc::service::<KilnCombatApi>("kiln.combat", 1)
         .filter(|c| c.health.is_some() && c.set_health.is_some())
         .ok_or("kiln.combat has no health functions")?;
-    let by_owner = combat.header.size as usize >= offset_of!(KilnCombatApi, set_health_by) + size_of::<Fp>() && combat.set_health_by.is_some();
+    let by_owner = kiln_svc::service::<KilnCombatByOwner>("kiln.combat", 1).and_then(|c| c.set_health_by);
     let dead_bit = kiln_svc::types()
         .and_then(|t| t.enum_value("keen::actor::StateFlag", "Dead"))
         .and_then(|v| u32::try_from(v).ok().filter(|&b| b < 64))
@@ -354,7 +375,7 @@ pub unsafe extern "C" fn api_set_death_guard(entity: u32, health: f32) -> bool {
     }
     let Some(services) = SERVICES.get() else { return false };
     match STATE.set(services, entity, health) {
-        Ok(()) => true,
+        Ok(armed_or_removed) => armed_or_removed,
         Err(why) => {
             hooks::disable(hooks::Feature::Death, why);
             false
@@ -378,7 +399,7 @@ mod tests {
         // kiln-game-value: not a game value: kiln_decisions.h / kiln_combat.h layouts (Kiln's ABI, their static_asserts)
         assert_eq!((offset_of!(KilnDecisionsApi, supported_kinds), offset_of!(KilnDecisionsApi, set_death_guard)), (8, 136));
         // kiln-game-value: not a game value: kiln_combat.h KilnCombatApi (Kiln's ABI; attribute_add_by is at 152)
-        assert_eq!((offset_of!(KilnCombatApi, health), offset_of!(KilnCombatApi, set_health), offset_of!(KilnCombatApi, set_health_by)), (8, 16, 128));
+        assert_eq!((offset_of!(KilnCombatApi, health), offset_of!(KilnCombatApi, set_health), offset_of!(KilnCombatByOwner, set_health_by)), (8, 16, 128));
         // kiln-game-value: not a game value: kiln_combat.h KilnHealth (Kiln's ABI)
         assert_eq!((size_of::<KilnHealth>(), offset_of!(KilnHealth, current), offset_of!(KilnHealth, max), offset_of!(KilnHealth, dead)), (16, 4, 8, 12));
     }
@@ -551,6 +572,36 @@ mod tests {
         kiln.health.borrow_mut().remove(&11);
         state.pre(&kiln);
         assert_eq!(state.guard(11), KILN_DEATH_GUARD_PASS);
+    }
+
+    #[test]
+    fn guard_capacity_never_silently_displaces_an_armed_entity() {
+        let (state, kiln) = (State::new(), Fake::default());
+        assert_eq!(state.set(&kiln, 0, 0.5), Ok(false));
+        assert!(!kiln.native.get());
+        for id in 2..=MAX_ELIGIBLE as u32 + 1 {
+            assert_eq!(state.set(&kiln, id, 0.5), Ok(true));
+        }
+        assert_eq!(state.set(&kiln, 1, 0.5), Ok(false));
+        assert_eq!(state.share(1), 0.0);
+        assert_eq!(state.set(&kiln, 2, 0.75), Ok(true));
+        assert_eq!(state.share(2), 0.75);
+        assert_eq!(state.set(&kiln, 2, 0.0), Ok(true));
+        assert_eq!(state.set(&kiln, 1, 0.5), Ok(true));
+        assert!(kiln.native.get());
+    }
+
+    #[test]
+    fn zero_applied_health_is_not_a_successful_save() {
+        let (state, kiln) = (State::new(), Fake::default());
+        kiln.hp(2, 40, 40);
+        state.set(&kiln, 2, 0.5).unwrap();
+        state.pre(&kiln);
+        assert!(!dies(&state, &kiln, 2));
+        kiln.hp(2, 0, 0); // a zero maximum clamps even a successful set_health to zero
+        state.pre(&kiln);
+        assert_eq!(state.share(2), 0.5, "no save, so no cooldown");
+        assert!(dies(&state, &kiln, 2), "do not hold the entity at zero");
     }
 
     #[test]

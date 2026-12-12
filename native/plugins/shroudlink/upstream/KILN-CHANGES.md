@@ -132,6 +132,22 @@ service, and answer as upstream's do.
 | `../../../../sigdb/symbols/server.d/shroudlink.json` | `shroudlink/attr_lookup`, `attr_set_u32`, `attr_set_f32`, `loot_slot`, `loot_gen_init` (upstream's signatures, in `hooks.rs`' order), probes `@shroudlink/loot_gen_init.weights` and `@shroudlink/loot_slot.level` and their five captured constants; no feature lists them (`../tests/shroudlink_hooks_sigdb_test.py` checks it, and that the attribute points are `combat/AttrFind` and call it and the typed recomputes). |
 | `../../../../tools/gate/game_values.tsv` | whole-file `kept` rows for upstream's own 0.9.0 modules (`#[cfg(not(feature = "kiln"))]`, not in kiln-shroudlink.dll). |
 
+Integration review of 0.9.0
+
+- `server/src/kiln_svc.rs` and `kiln_death.rs` check the size and version of each service prefix before borrowing it.
+  Older tables use the original posting and health callbacks. Field paths require complete decimal indices and every
+  field must fit inside its parent.
+- `server/src/world_ctx.rs` requires the inventory helpers before installing context hooks. The death guard needs
+  that context for the Actor field. A full guard table refuses new entities and a zero-health restore leaves the guard armed.
+- `server/src/game_events.rs`, `hooks.rs`, `kiln.rs` and `selftest.rs` distinguish a working receiver from missing
+  event streams. The reports list `raise_event` separately in that case and update when a feature fails after startup.
+  The dispatcher trampoline is ready before the hook starts taking calls.
+- `server/src/kiln_attributes.rs` checks the tick thread before building even a player lookup context, and refuses
+  a double that would overflow a float slot. `kiln_loot.rs` refuses non-finite levels and shares one atomic logging
+  budget between workers.
+- `server/src/kiln_movement.rs` clears the learned follow-up on landing. A published world directory without the
+  required program disables movement with a reason.
+
 Not updated: the client-menu bridge recipe (`../client-bridge`) still anchors on 0.8.0's client source, and Kiln's
 addon test harness follows that source too.
 
