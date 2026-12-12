@@ -11,6 +11,7 @@ namespace Kiln;
 // the returned change to the per-character quest book only when it accepts the entire candidate.
 internal interface IServerCharacterJournal
 {
+    void Prepare() { }
     void ValidateRecords(JsonElement records);
     Action? Apply(CharacterKey key, ServerCharacterWire current, ServerCharacterWire original, PartRule? quests, PartRule? knowledge);
     (JsonElement Quests, JsonElement Knowledge) Capture(CharacterKey key, IReadOnlyDictionary<uint, uint> entries);
@@ -23,6 +24,9 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     internal static void Register() => ServerCharacterParts.Codec = new ServerCharacterCodec();
 
     internal static IServerCharacterJournal? Journal { get; set; }
+    internal static void PrepareJournal() =>
+        (Journal ?? throw new NotSupportedException("Kiln.Quests is unavailable for server characters.")).Prepare();
+
     internal IServerCharacterJournal? JournalOverride { get; init; }
     private IServerCharacterJournal Books => JournalOverride ?? Journal ??
         throw new NotSupportedException("Kiln.Quests is unavailable for server characters.");
