@@ -159,6 +159,8 @@ export type KnownOp =
   | "gameplay_status" | "zones_list" | "zones_add" | "zones_remove" | "altars_list" | "content_status" | "content_get" | "content_set"
   | "content_reset" | "content_fields" | "content_search" | "content_entry" | "content_recipe" | "content_definitions"
   | "content_report" | "content_dump" | "content_reload" | "sync_status" | "config_list" | "config_get" | "config_set" | "config_locks"
+  | "server_characters" | "server_character_options" | "server_character_reset" | "server_character_delete"
+  | "character_profile_level" | "character_profile_get" | "character_profile_save" | "character_profile_capture" | "character_profile_knowledge"
   | "config_reload" | "permissions_get" | "permissions_check" | "permissions_player_node" | "permissions_player_group"
   | "permissions_group" | "permissions_group_remove" | "permissions_map_user_group" | "permissions_reload"
   | "commands_describe" | "command_complete" | "events_stats" | "mods" | "mod_load" | "mod_reload" | "mod_unload" | "mod_test"

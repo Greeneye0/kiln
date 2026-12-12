@@ -94,6 +94,8 @@ export class MockWorld {
     this.fx = fx;
     this.r = fx.results;
     this.ops = [...(this.r.status?.ops ?? fx.ops ?? [])];
+    this.ops.push("server_characters", "server_character_options", "server_character_reset", "server_character_delete",
+      "character_profile_level", "character_profile_get", "character_profile_save", "character_profile_capture", "character_profile_knowledge");
     this.kiln = this.r.status?.kiln ?? "0.2.0-dev";
     const seed = fx.seed ?? {};
     this.players = clone(seed.players ?? []);
@@ -181,6 +183,65 @@ export class MockWorld {
     if (h) return h.call(this, req) as Json;
     if (op in this.r) return clone(this.r[op]) as Json;
     throw new OpError(`the mock has no answer for '${op}'`);
+  }
+
+  private characterOptions: Any = {
+    enabled: true, mode: "persist", key: "character", profile: { default: "fresh", roles: { builder: "fresh" }, players: {} },
+  };
+  private characterProfiles = new Map<string, Any>();
+  private characters = [
+    { key: "server-a", name: "Ysolde", level: 18, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
+    { key: "server-b", name: "Edric", level: 6, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
+  ];
+  op_server_characters() {
+    return clone({ enabled: true, levelCap: 60, options: this.characterOptions, names: ["fresh", ...this.characterProfiles.keys()],
+      mods: this.mods.map(m => ({ id: m.id, name: m.name })), characters: this.characters });
+  }
+  op_server_character_options(req: Obj) {
+    if (JSON.stringify(req.previous) !== JSON.stringify(this.characterOptions)) throw new OpError("Options changed.");
+    this.characterOptions = clone(req.options);
+    return this.characterOptions;
+  }
+  op_character_profile_level(req: Obj) {
+    return { cap: 60, maxXp: num(req, "level") >= 60 ? 0 : 4999 };
+  }
+  op_character_profile_get(req: Obj) {
+    const entry = this.characterProfiles.get(String(req.name));
+    if (!entry) throw new OpError("Unknown profile.");
+    return clone(entry);
+  }
+  op_character_profile_save(req: Obj) {
+    const p = req.profile as Any;
+    if (p.name === "fresh" || p.revision !== (this.characterProfiles.get(p.name)?.revision ?? 0) + 1) throw new OpError("Profile changed.");
+    this.characterProfiles.set(p.name, clone(p));
+    return { name: p.name, revision: p.revision };
+  }
+  op_character_profile_capture(req: Obj) {
+    const row = this.characters.find(c => c.key === req.key);
+    if (!row) throw new OpError("Unknown character.");
+    return { name: req.name, displayName: req.name, revision: 1, parts: {
+      level: { set: { level: row.level, xp: 42 } }, skills: { set: { nodes: [] } },
+      inventory: { set: { main: [] } }, equipment: { set: { slots: {} } },
+      quests: { set: { values: { Arrival: 1 } } }, knowledge: { set: { values: {} } },
+      spawn: { set: { kind: "start" } }, modData: { set: {} },
+      appearance: { set: { data: btoa("\0".repeat(38)) } }, buffs: { set: { data: "AAAAAA==" } },
+    } };
+  }
+  op_character_profile_knowledge(req: Obj) {
+    if (!Array.isArray(req.entries) || req.entries.some(e => typeof e.id !== "number" || typeof e.value !== "number"))
+      throw new OpError("Invalid knowledge.");
+    return { quests: { values: { Arrival: 1 } }, knowledge: { values: { Recipe: 1 } } };
+  }
+  op_server_character_reset(req: Obj) {
+    const row = this.characters.find(c => c.key === req.key);
+    if (!row || !Array.isArray(req.parts) || !req.parts.length) throw new OpError("Choose parts to reset.");
+    row.pending = true;
+    return { ok: true, pending: true };
+  }
+  op_server_character_delete(req: Obj) {
+    if (!this.characters.some(c => c.key === req.key)) throw new OpError("Unknown character.");
+    this.characters = this.characters.filter(c => c.key !== req.key);
+    return { ok: true };
   }
 
   op_ping() {

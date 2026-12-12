@@ -8,6 +8,7 @@ internal static partial class Ops
 {
     static partial void RegisterConfig(Bridge bridge, Logger log)
     {
+        RegisterCharacterProfiles(bridge);
         bridge.Register("config_list", _ => Config.Schema());
         bridge.Register("config_get", req => RequireConfig(req).Schema());
         // {id, path, value} value as JSON (number, string, bool, array)
