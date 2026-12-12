@@ -1552,12 +1552,12 @@ Events.On<GearEnhancedEvent>(e => Log.Info($"{e.Item}: unlocked {e.From} -> {e.T
   item changes in place too), `DryRun`.
 - `GearResult` (`IKilnResult`): `Status` (`Done`, `Stale`, `NotGear`, `NoSlot`, `OutOfRange`, `Equipped`, `Unavailable`,
   `Dropped`, `Refused`: kiln.items' own values), `Before` / `After` (`GearState`; null when it never ran), `Changed`
-  (`Enhancements`, `Level`, `Durability`, `DurabilityRefresh`), `Message`, `Steps`, `DryRun`. `Done` also when nothing
+  (`Enhancements`, `Level`, `Durability`, `DurabilityRefresh`, `DurabilityMax`, `Perks`), `Message`, `Steps`, `DryRun`. `Done` also when nothing
   needed a change. A refusal changes nothing; bad arguments throw; an off capability throws `KilnUnavailableException`.
   1024 writes waiting is a `Refused` result.
 - Events (server, tick thread; through the change-notice queue of docs/kiln/modding/contract.md "Change events", so a
   handler that writes again gets its event in a later step, never inside the dispatch): `GearChangedEvent` (every change of
-  slots, unlocked, level or, a repair, durability; `Changed`), then `GearRarityChangedEvent` (`From`, `To`) and
+  slots, unlocks, perk choices, level or repaired durability), then `GearRarityChangedEvent` (`From`, `To`) and
   `GearEnhancedEvent` (`From`, `To` unlocked) where they apply. All carry `Before`, `After`, `Source` (`Code`,
   `Upgrade`, `Game`) and `Origin` (the mod's id, "kiln", or "game"). Kiln's own writes post when their result arrives,
   only when something changed (not a dry run, not a refusal). **The game's own changes** (a player's unlock at the workbench,
@@ -1600,12 +1600,20 @@ A game perk can be a `GamePerks` constant, a name from the `perks` registry or i
 explicitly suppresses a perk. An empty inherited slot or an unavailable perk read gives null. Check
 `PerkSlot.IsOverridden` to tell an assignment from an inherited perk, and `Available` and `Unlocked` for the slot's state.
 
-Check `Items.PerkWriteAvailable` and each result's `Ok` and `Reason`. A stale item, an unknown perk or a missing
-server feature can prevent a write. Kiln resolves every requested name before changing any slot, reads back the
-result and restores the previous choices if saving the assignment fails. A successful change raises
-`GearChangedEvent` with `GearChanges.Perks`. A true `GearResult.Kept` means the copy still has overrides.
-Kiln saves the names in `InstanceData` under `kiln-gear:perk-overrides` and reapplies them after a restart once it
-identifies the same copy. An ambiguous match stays pending.
+Check `Items.PerkWriteAvailable` on the tick thread. It checks gear reads, server support for perk effects,
+the loaded perk catalog and item data. Check each result's `Ok` and `Reason` too. The item can go stale,
+a name can be unknown, or the copy may be unable to store data.
+
+Kiln resolves every requested name before writing and reads the slots back to confirm the change.
+If saving fails, Kiln tries to restore the previous choices and checks them again. An unconfirmed rollback
+returns `GearStatus.Unavailable` with a null `After`. A stale reference also has no `After` snapshot.
+A confirmed live change raises `GearChangedEvent` with `GearChanges.Perks` once. Repeating the request
+or repairing saved data alone leaves `Changed` at `GearChanges.None`.
+
+On success, `Kept` means this copy has saved choices, including any still waiting to be restored.
+Kiln stores the names in `InstanceData` under `kiln-gear:perk-overrides`. After a restart, Kiln waits until it can
+identify the same copy and resolve its saved perks. Editing one slot leaves pending choices in other slots intact.
+A null in the five-entry list preserves both the live slot and its saved choice.
 
 On a Kiln client, the item's ordinary enhancement rows remain. After the stats, the tooltip can add
 “This item · Perk 3 replaced by Bright Step” or “This item · Perk 3 removed”. Positions 1 through 5 match API

@@ -5,6 +5,7 @@ namespace Kiln;
 // for the duration of the server world. Only the five stable names are persisted, never registry indices.
 internal interface IPerkKeeper
 {
+    bool Available { get; }
     string?[]? Of(ItemInstanceRef item);
     bool Store(ItemInstanceRef item, string?[]? overrides);
 }
@@ -13,6 +14,7 @@ internal readonly record struct PerkIdentity(string Name, string DisplayName, ui
 
 internal interface IPerkCatalog
 {
+    bool Available { get; }
     PerkIdentity? Find(string name);
     PerkIdentity? Find(uint id);
 }
@@ -32,7 +34,7 @@ public static unsafe partial class Items
 
     internal static ItemsNative.TableWithPerkSlots* PerkTable(ItemsNative.Table* table)
     {
-        if (table == null || table->Header.Size < sizeof(ItemsNative.TableWithPerkSlots)) return null;
+        if (table == null || table->Header.Version < 9 || table->Header.Size < sizeof(ItemsNative.TableWithPerkSlots)) return null;
         var t = (ItemsNative.TableWithPerkSlots*)table;
         return t->ReadPerkSlots == null || t->WritePerkSlots == null ? null : t;
     }
@@ -45,43 +47,64 @@ public static unsafe partial class Items
         return true;
     }
 
-    internal static bool ReadPerks(ItemsNative.TableWithPerkSlots* t, ItemInstanceRef item, uint stamp, out ItemsNative.PerkSlots result)
+    internal static bool ReadPerks(ItemsNative.TableWithPerkSlots* t, ItemInstanceRef item, uint stamp, out ItemsNative.PerkSlots result) =>
+        ReadPerkState(t, item, stamp, out result) == GearStatus.Done;
+
+    private static GearStatus ReadPerkState(ItemsNative.TableWithPerkSlots* t, ItemInstanceRef item, uint stamp,
+        out ItemsNative.PerkSlots result)
     {
+        result = default;
+        if (t == null || t->ReadPerkSlots == null) return GearStatus.Unavailable;
+        if (item.IsNone || stamp == 0 || EquipmentSetRules.StampOf(item) != stamp) return GearStatus.Stale;
         ItemsNative.PerkSlots current = new() { Size = (uint)sizeof(ItemsNative.PerkSlots) };
         var entity = item.Entity.Id.Value;
-        bool valid = t != null && t->ReadPerkSlots(entity, stamp, &current) == ItemsNative.Ok &&
-            current.Stamp == stamp && current.Entity == entity && current.Item != 0 && (item.Item.IsNone || current.Item == item.Item.Value)
-            && current.Mask < (1u << MaxEnhancements);
+        var rc = t->ReadPerkSlots(entity, stamp, &current);
+        if (rc == ItemsNative.NotFound) return GearStatus.Stale;
+        if (rc != ItemsNative.Ok || current.Size != sizeof(ItemsNative.PerkSlots) || current.Mask >= (1u << MaxEnhancements))
+            return GearStatus.Unavailable;
+        if (current.Stamp != stamp || current.Entity != entity || current.Item == 0 || current.Item != item.Item.Value)
+            return GearStatus.Stale;
         result = current;
-        return valid;
+        return GearStatus.Done;
     }
 
-    private static bool PlanPerks(IPerkCatalog catalog, string?[] names, ref ItemsNative.PerkSlots slots, out string? missing)
+    // Both the live mask and the saved names are patched only at requested indices. A saved choice
+    // may still be waiting for its mod to load and so need not agree with the live slot.
+    private static bool PlanPerks(IPerkCatalog catalog, uint changes, string?[] names, ref ItemsNative.PerkSlots slots, out string? missing)
     {
         missing = null;
-        slots.Mask = 0;
         for (int i = 0; i < MaxEnhancements; ++i)
         {
-            if (names[i] is not { } name) continue;
-            var perk = catalog.Find(name);
-            if (perk is not { } resolved) { missing = name; return false; }
+            var bit = 1u << i;
+            if ((changes & bit) == 0) continue;
+            if (names[i] is not { } name)
+            {
+                slots.Mask &= ~bit;
+                continue;
+            }
+            if (catalog.Find(name) is not { } resolved) { missing = name; return false; }
             names[i] = resolved.Name;
-            slots.Mask |= 1u << i;
+            slots.Mask |= bit;
             slots.Ids[i] = resolved.Id;
         }
         return true;
     }
+
+    private static bool CanApplyPerks(ItemsNative.TableWithPerkSlots* t, IPerkCatalog catalog) =>
+        t != null && t->WritePerkSlots(0, null) == ItemsNative.Ok && catalog.Available;
 
     // The keeper retries if the registry or world is not ready yet. Reapplication never writes item data
     // recursively, and does not disturb active perks when the reattached copy is already current.
     internal static bool ReapplyPerks(ItemInstanceRef item, string?[] overrides)
     {
         var t = PerkTable(T);
-        if (t == null || overrides.Length != MaxEnhancements || PerkCatalog is not { } catalog ||
-            !ReadPerks(t, item, StampOf(item, nameof(item)), out var current)) return false;
+        var stamp = EquipmentSetRules.StampOf(item);
+        if (overrides.Length != MaxEnhancements || PerkCatalog is not { } catalog || !CanApplyPerks(t, catalog) ||
+            !ReadPerks(t, item, stamp, out var current)) return false;
         var next = current;
-        if (!PlanPerks(catalog, (string?[])overrides.Clone(), ref next, out _)) return false;
-        return SameOverrides(current, next) || t->WritePerkSlots(0, &next) == ItemsNative.Ok;
+        if (!PlanPerks(catalog, (1u << MaxEnhancements) - 1, (string?[])overrides.Clone(), ref next, out _)) return false;
+        return SameOverrides(current, next) || (t->WritePerkSlots(0, &next) == ItemsNative.Ok &&
+            ReadPerks(t, item, stamp, out var actual) && SameOverrides(next, actual));
     }
 
     internal static GearState WithPerks(GearState gear, ItemsNative.PerkSlots slots, IPerkCatalog catalog)
@@ -100,8 +123,8 @@ public static unsafe partial class Items
         return gear with { Perks = result };
     }
 
-    /// <summary>True when this dedicated server supports individual perk overrides. The item must also
-    /// accept per-instance data so the choice can follow it across saves.</summary>
+    /// <summary>True when gear reads, the dedicated server's perk effects, the perk registry and item data
+    /// are ready. An individual item must also accept per-instance data so the choice can follow it across saves.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static bool PerkWriteAvailable
@@ -110,8 +133,8 @@ public static unsafe partial class Items
         {
             Services.RequireTickThread("Items.PerkWriteAvailable");
             var t = PerkTable(T);
-            return t != null && GearReadAvailable && PerkKeeper != null && PerkCatalog != null &&
-                t->WritePerkSlots(0, null) == ItemsNative.Ok;
+            return t != null && ((ItemsNative.TableV8*)t)->GearRead != null && Can(Caps.Gear) && GearReadAvailable &&
+                PerkKeeper is { Available: true } && PerkCatalog is { } catalog && CanApplyPerks(t, catalog);
         }
     }
 
@@ -122,8 +145,7 @@ public static unsafe partial class Items
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var t = PerkTable(T);
-        if (t == null || PerkCatalog is not { } catalog || PerkKeeper is not { } keeper ||
-            t->WritePerkSlots(0, null) != ItemsNative.Ok)
+        if (t == null || ((ItemsNative.TableV8*)t)->GearRead == null || PerkCatalog is not { } catalog || PerkKeeper is not { } keeper)
             return Task.FromResult(GearResult.Fail(GearStatus.Unavailable, item,
                 "Individual perk overrides need a supported dedicated server, the perk catalog and item data.", false));
         GearState? gear;
@@ -146,34 +168,42 @@ public static unsafe partial class Items
         var item = gear.Item;
         if (names.Length != MaxEnhancements || changes >= (1u << MaxEnhancements))
             throw new ArgumentException("Expected exactly five perk slots.", nameof(names));
-        if (!ReadPerks(t, item, stamp, out var current))
-            return GearResult.Fail(GearStatus.Stale, item, "The gear item has gone or changed.", false);
+        if (!keeper.Available || !CanApplyPerks(t, catalog))
+            return GearResult.Fail(GearStatus.Unavailable, item,
+                "Individual perk overrides need the server's perk effects, the perk catalog and item data.", false);
+        var read = ReadPerkState(t, item, stamp, out var current);
+        if (read != GearStatus.Done)
+            return GearResult.Fail(read, item, read == GearStatus.Stale
+                ? "The gear item has gone or changed." : "The server cannot read this item's perks.", false);
         var before = WithPerks(gear, current, catalog);
         GearResult Failed(string why, GearStatus status = GearStatus.Refused) =>
-            new(status, item, before, before, GearChanges.None, why, 0, false);
+            new(status, item, before, status == GearStatus.Stale ? null : before, GearChanges.None, why, 0, false);
         var next = current;
         string?[] desired;
+        bool kept;
         try
         {
             var have = keeper.Of(item);
             if (have != null && have.Length != MaxEnhancements) return Failed("The saved perk choices cannot be read.");
-            // Even if a saved assignment is awaiting restoration, a five-null request leaves the copy alone.
-            if (changes == 0)
-                return new(GearStatus.Done, item, before, before, GearChanges.None, "", 0, false)
-                    { Kept = have != null && Array.Exists(have, static name => name != null) };
             desired = have == null ? new string?[MaxEnhancements] : (string?[])have.Clone();
-            for (int i = 0; i < desired.Length; ++i)
+            for (int i = 0; changes != 0 && i < desired.Length; ++i)
             {
                 if ((changes & (1u << i)) != 0) desired[i] = names[i];
-                else if (before.Perks[i].IsOverridden)
+                else if (desired[i] == null && before.Perks[i].IsOverridden)
                 {
                     if (before.Perks[i].PerkName is not { } oldName) return Failed($"Cannot identify the current perk in slot {i}.");
                     desired[i] = oldName;
                 }
             }
-            if (!PlanPerks(catalog, desired, ref next, out var missing)) return Failed($"Unknown perk '{missing}'.");
-            if (SameOverrides(current, next) && (have ?? new string?[MaxEnhancements]).SequenceEqual(desired))
-                return new(GearStatus.Done, item, before, before, GearChanges.None, "", 0, false) { Kept = next.Mask != 0 };
+            if (!PlanPerks(catalog, changes, desired, ref next, out var missing)) return Failed($"Unknown perk '{missing}'.");
+            kept = Array.Exists(desired, static name => name != null);
+            if (SameOverrides(current, next))
+            {
+                // A persistence-only repair is not another live change and must not post an event.
+                if ((have == null ? kept : !have.SequenceEqual(desired)) && !keeper.Store(item, kept ? desired : null))
+                    return Failed("The item cannot keep its perk choices through saves.");
+                return new(GearStatus.Done, item, before, before, GearChanges.None, "", 0, false) { Kept = kept };
+            }
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or InvalidDataException)
         {
@@ -189,18 +219,21 @@ public static unsafe partial class Items
         string reason;
         try
         {
-            if (!ReadPerks(t, item, stamp, out var actual) || !SameOverrides(next, actual))
+            var confirmation = ReadPerkState(t, item, stamp, out var actual);
+            if (confirmation == GearStatus.Stale) return Failed("The item changed during the write.", GearStatus.Stale);
+            if (confirmation != GearStatus.Done || !SameOverrides(next, actual))
                 reason = "The server did not confirm its perk changes.";
             else
             {
                 var after = WithPerks(gear, actual, catalog);
-                if (keeper.Store(item, next.Mask == 0 ? null : desired))
-                    return new(GearStatus.Done, item, before, after, GearChanges.Perks, "", 0, false) { Kept = next.Mask != 0 };
+                if (keeper.Store(item, kept ? desired : null))
+                    return new(GearStatus.Done, item, before, after, GearChanges.Perks, "", 0, false) { Kept = kept };
                 reason = "The item cannot keep its perk choices through saves.";
             }
         }
         catch (Exception e) { reason = $"Cannot keep the perk choices. {e.Message}"; }
-        if (t->WritePerkSlots(owner, &current) != ItemsNative.Ok)
+        if (t->WritePerkSlots(owner, &current) != ItemsNative.Ok ||
+            !ReadPerks(t, item, stamp, out var restored) || !SameOverrides(current, restored))
         {
             var message = reason + " The game could not restore the previous choices. Check this item.";
             Backend.Current.Log(0, LogLevel.Error, message);

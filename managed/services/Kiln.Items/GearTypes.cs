@@ -111,7 +111,8 @@ public enum GearStatus
     /// <summary><see cref="GearWriteOptions.RefuseEquipped"/> and the item is equipped.</summary>
     Equipped = 5,
 
-    /// <summary>Gear writes went off after the call (a fault): nothing changed.</summary>
+    /// <summary>A required service is unavailable or the server could not confirm a perk rollback.
+    /// Check <see cref="GearResult.Reason"/> and <see cref="GearResult.After"/> before relying on the item's state.</summary>
     Unavailable = 6,
 
     /// <summary>Not run: the server world closed, or did not step for 10 seconds.</summary>
@@ -209,9 +210,9 @@ public enum GearChangeSource
 /// <param name="Status">The outcome.</param>
 /// <param name="Item">The item.</param>
 /// <param name="Before">The item before the write; null when it never ran or the item was not found.</param>
-/// <param name="After">The item after it (a dry run: what it would be; a refusal: as before); null as
-/// <see cref="Before"/>. Its <see cref="GearState.ShownRarity"/>, <see cref="GearState.ShownLevel"/> and a refreshed max
-/// durability follow in the game's next step: <see cref="Items.GearOf"/> then shows them.</param>
+/// <param name="After">The item after the write, or the expected result of a dry run. Null if no snapshot was taken,
+/// the reference went stale or the server could not confirm a perk rollback. <see cref="GearState.ShownRarity"/>,
+/// <see cref="GearState.ShownLevel"/> and a refreshed max durability follow in the game's next step.</param>
 /// <param name="Changed">What changed (a dry run: would change).</param>
 /// <param name="Message">Why, for anything but <see cref="GearStatus.Done"/>.</param>
 /// <param name="Steps">Sim steps between the call and the write.</param>
@@ -232,7 +233,8 @@ public sealed record GearResult(
     /// <summary>Kiln keeps a value with this item and reapplies it after a load. This covers an out-of-range level with
     /// <see cref="GearWriteOptions.AnyLevel"/>, max durability from <see cref="Items.SetDurabilityMax"/> or individual
     /// perk overrides. When item data is off, level or durability can last only until the next load. Individual perk
-    /// changes require item data and report a failure if Kiln cannot save them.</summary>
+    /// changes require item data and report a failure if Kiln cannot save them. On a successful perk write this
+    /// includes saved choices that are still waiting for a perk to become available.</summary>
     public bool Kept { get; init; }
 
     /// <summary>Why it did not happen; null when <see cref="Ok"/>.</summary>
