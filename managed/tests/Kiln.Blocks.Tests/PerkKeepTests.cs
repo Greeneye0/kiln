@@ -20,6 +20,18 @@ public sealed class PerkKeepTests : IDisposable
     }
 
     [Fact]
+    public void AvailabilityTracksTheItemSourceBetweenCapabilityRefreshes()
+    {
+        Assert.True(_keeper.Available);
+        _h.World.Off = true;
+        Assert.False(_keeper.Available);
+        _h.World.Off = false;
+        Assert.True(_keeper.Available);
+        SavesRuntime.LabCloseWorld();
+        Assert.False(_keeper.Available);
+    }
+
+    [Fact]
     public void IndependentTwinsMoveThroughGiftsAndChestsAndRestoreOnFreshStamps()
     {
         var w = _h.World;

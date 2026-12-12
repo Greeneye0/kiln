@@ -9,6 +9,8 @@
     <NoWarn>$(NoWarn);CS1591;CA2255</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The built-in gear keepers read the live instance capability and restore each item independently. -->
+    <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
     <!-- Character profiles ask the quest engine for journal and world operations. -->
