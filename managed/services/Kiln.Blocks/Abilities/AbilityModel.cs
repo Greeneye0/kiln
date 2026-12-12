@@ -84,7 +84,7 @@ public sealed record ZoneBlock : PlacedDelivery
 {
     /// <summary>With <c>At = PlaceAt.Aim</c>: effects that run on the caster when there is no aim (the caster is no player, looked
     /// at the sky, nothing on the ground within reach). Then the zone does not happen at all (without it, it happens in front of
-    /// the caster, as before); <c>[]</c> just refuses. They run on the server a step later; C# sees an <see cref="EffectFailedEvent"/>.
+    /// the caster unless <see cref="GroundAim"/> is set); <c>[]</c> just refuses. They run on the server a step later; C# sees an <see cref="EffectFailedEvent"/>.
     /// Since 0.2.0-dev.32.37.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<EffectRef>? OnFail { get; init; }
@@ -119,8 +119,18 @@ public sealed record ZoneBlock : PlacedDelivery
     public float Ahead { get; init; }
     /// <summary>Where it is put: in front of the caster (<see cref="PlaceAt.Here"/>, <see cref="Ahead"/>), or at the point the caster aims at
     /// (<see cref="PlaceAt.Aim"/>, within <see cref="AimRange"/>; in front of the caster when there is no aim on the ground, or
-    /// with <c>OnFail</c> not at all). Since 0.2.0-dev.32.37.</summary>
+    /// with <see cref="OnFail"/> or <see cref="GroundAim"/> it is skipped). Since 0.2.0-dev.32.37.</summary>
     public PlaceAt At { get; init; } = PlaceAt.Here;
+    /// <summary>For a stationary zone at <see cref="PlaceAt.Aim"/>, place its hits and visuals together on the floor
+    /// below the checked ground ring or voxel aim, ignoring creatures as in <see cref="Players.GroundAimPoint"/>.
+    /// Both the aim and floor must be within <see cref="AimRange"/> plus 2 m of the caster's chest. If no floor
+    /// is known, skip the zone and run <see cref="OnFail"/> when set. <see cref="Ahead"/> is ignored.
+    /// Incompatible with <see cref="FollowsCaster"/> or <see cref="Moves"/>. Since 0.2.0-dev.32.38.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GroundAim { get; init; }
+
+    internal bool CanGroundAim => At == PlaceAt.Aim && !FollowsCaster && Moves is null;
+
     /// <summary>With <see cref="At"/> = aim: how far the caster's view reaches, in metres (more than 0, at most 200). Since 0.2.0-dev.32.37.</summary>
     public float AimRange { get; init; } = 50;
     /// <summary>Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
