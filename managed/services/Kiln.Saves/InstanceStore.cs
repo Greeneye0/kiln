@@ -98,7 +98,7 @@ internal sealed class LiveItem
 }
 
 /// <summary>A saved record that waits for its item, or is set aside.</summary>
-internal sealed class SavedRecord
+internal sealed partial class SavedRecord
 {
     public required string Id;
     public int Slot;
@@ -312,6 +312,7 @@ internal sealed partial class InstanceStore
         _holders.Clear();
         _inactiveCharacters.Clear();
         _origins.Clear();
+        _retiredVisits.Clear();
         _byEntity.Clear();
         _pending.Clear();
         _departed.Clear();
@@ -517,6 +518,7 @@ internal sealed partial class InstanceStore
             Fields = n.Fields,
             Holder = HolderOf(w, n.Place.Holder),
         };
+        if (live.Holder.Kind == HolderKind.Player && RetiredVisit(live.Place.Holder, live.Holder.Visit)) return null;
         live.Follow = w.Follow(live.Ref);
         _live[id] = live;
         return live;
@@ -981,7 +983,7 @@ internal sealed partial class InstanceStore
             _pending.Remove(p);
             if (!inGame && !p.InventoryAlive)
             {
-                ParkLeft(p);
+                ParkLeft(p.Character, p.Item);
                 continue;
             }
             Forgotten(p.Item.RecordId);
@@ -991,15 +993,16 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private void ParkLeft(Pending p)
+    private void ParkLeft(CharacterKey character, LiveItem item)
     {
-        var entry = EntryOfCharacter(p.Character, create: true)!;
-        var (seen, slot, alt) = Observe(p.Item, entry);
+        var entry = EntryOfCharacter(character, create: true)!;
+        var (seen, slot, alt) = Observe(item, entry);
         var r = new SavedRecord
         {
-            Id = p.Item.RecordId,
+            Id = item.RecordId,
             Slot = slot,
-            Fields = p.Item.Fields,
+            LastSlot = item.Place.FlatSlot,
+            Fields = item.Fields,
             Seen = seen,
             Alt = alt,
             Reason = seen == 0 && alt.All(a => a.Slot < 0)
@@ -1007,7 +1010,7 @@ internal sealed partial class InstanceStore
                 : "the player left with it",
             Since = _owner.Generation,
         };
-        r.Values.Take(p.Item.Values);
+        r.Values.Take(item.Values);
         entry.Records.Add(r);
         Parked(entry, r, InstanceParkReason.PlayerLeft);
     }
@@ -1039,7 +1042,7 @@ internal sealed partial class InstanceStore
         if (!TrackPlayerInventories) return;
         foreach (var (entity, character, visit) in players)
         {
-            if (character.IsNone || character.IsAccountOnly) continue;
+            if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit)) continue;
             // every join is read, records or not: the inventory as it came is a state the client may bring back again
             var entry = EntryOfCharacter(character, create: true)!;
             if (entry.Bound == entity && entry.BoundVisit == visit && entry.Matched) continue;
@@ -1049,6 +1052,7 @@ internal sealed partial class InstanceStore
 
     private bool TryBindPlayer(IInstanceWorld w, HolderEntry entry, EntityId entity, ulong visit)
     {
+        if (RetiredVisit(entity, visit)) return false;
         var items = w.ReadHolder(entity, out var initialized);
         if (!initialized) return false;
         if (entry.IsBound) Unbind(entry);
@@ -1360,6 +1364,8 @@ internal sealed partial class InstanceStore
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
         var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World);
+        if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
+            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes);
         int attached = 0, aside = 0, parked = 0, retried = 0;
         foreach (var o in outcomes)
         {
@@ -1560,6 +1566,11 @@ internal sealed partial class InstanceStore
             r.Missed = Math.Max(r.Missed, ro["missed"]?.GetValue<int>() ?? 0);
             r.Since = Math.Max(r.Since, ro["since"]?.GetValue<uint>() ?? 0);
             r.OnlyTrusted |= ro["gone"]?.GetValue<bool>() ?? false;
+            if (key.Kind == HolderKind.Player && ServerCharacters.Enabled)
+            {
+                r.LastSlot ??= ro["lastSlot"]?.GetValue<int>();
+                r.PartOnly |= ro["partOnly"]?.GetValue<bool>() ?? false;
+            }
             if (r.Alt.Count == 0 && ro["alt"] is JsonArray alts)
                 r.Alt = alts.Select(a => a as JsonArray ?? throw new FormatException("alt entry"))
                     .Select(a => (a[0]!.GetValue<uint>(), a[1]!.GetValue<int>())).ToList();
@@ -1615,7 +1626,7 @@ internal sealed partial class InstanceStore
     // ----------------------------------------------------------------------------------------------- stage ----
 
     private sealed record WriteRec(string Id, int Slot, InstanceFields Fields, uint Seen, string State, string Reason, int Missed, uint Since,
-        bool OnlyTrusted, InstanceValues Values, IReadOnlyList<(uint Seen, int Slot)> Alt);
+        bool OnlyTrusted, InstanceValues Values, IReadOnlyList<(uint Seen, int Slot)> Alt, int? LastSlot = null, bool PartOnly = false);
 
     /// <summary>Both stagings of generation <paramref name="gen"/>: the place and fingerprint of every item with data are
     /// read fresh, and every holder's records are written with the witness of this save (PLAN D6 rule 6, D7).</summary>
@@ -1806,7 +1817,7 @@ internal sealed partial class InstanceStore
             }
             foreach (var (entity, character, visit) in players)
             {
-                if (character.IsNone || character.IsAccountOnly || playersRead.Contains((entity.Value, character, visit))) continue;
+                if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit))) continue;
                 var entry = EntryOfCharacter(character, create: true)!;
                 IReadOnlyList<InstanceItem>? list = null;
                 if (reads)
@@ -1882,7 +1893,7 @@ internal sealed partial class InstanceStore
         {
             var (seen, slot, alt) = Observe(live, entry);
             Of(entry).Add(new WriteRec(live.RecordId, slot, live.Fields, seen, "live",
-                seen == 0 ? "no save has read it in this holder yet" : "", 0, 0, false, live.Values, alt));
+                seen == 0 ? "no save has read it in this holder yet" : "", 0, 0, false, live.Values, alt, live.Place.FlatSlot));
         }
 
         // 3. Items gone from a player's inventory in a way that may be the leave: the generation keeps them, waiting, but
@@ -1893,7 +1904,7 @@ internal sealed partial class InstanceStore
             var entry = EntryOfCharacter(p.Character, create: true)!;
             var (seen, slot, alt) = Observe(p.Item, entry);
             Of(entry).Add(new WriteRec(p.Item.RecordId, slot, p.Item.Fields, seen, "waiting",
-                "gone from the player's inventory at the save (the player leaving, or destroyed)", 0, gen, true, p.Item.Values, alt));
+                "gone from the player's inventory at the save (the player leaving, or destroyed)", 0, gen, true, p.Item.Values, alt, p.Item.Place.FlatSlot));
         }
 
         // 4. Waiting and set-aside records, wherever their holder is.
@@ -1901,7 +1912,8 @@ internal sealed partial class InstanceStore
         {
             ApplyCap(h, written.GetValueOrDefault(h));
             foreach (var r in h.Records)
-                Of(h).Add(new WriteRec(r.Id, r.Slot, r.Fields, r.Seen, r.Aside ? "aside" : "waiting", r.Reason, r.Missed, r.Since, r.OnlyTrusted, r.Values, r.Alt));
+                Of(h).Add(new WriteRec(r.Id, r.Slot, r.Fields, r.Seen, r.Aside ? "aside" : "waiting", r.Reason, r.Missed, r.Since,
+                    r.OnlyTrusted, r.Values, r.Alt, r.LastSlot, r.PartOnly));
         }
 
         // 5. Witnesses no record needs any more go.
@@ -1993,7 +2005,7 @@ internal sealed partial class InstanceStore
                 doc["equipment"] = origins.Equipment.ToString("N");
             }
             var arr = new JsonArray();
-            foreach (var (holder, records) in bundle.Holders) arr.Add(WriteHolder(holder, records));
+            foreach (var (holder, records) in bundle.Holders) arr.Add(WriteHolder(holder, records, bundle.Origins is not null));
             doc["holders"] = arr;
             output.Add((bundle.Scope, Encoding.UTF8.GetBytes(doc.ToJsonString())));
         }
@@ -2008,7 +2020,7 @@ internal sealed partial class InstanceStore
         return x * x + y * y + z * z <= radius * radius;  // the native Find's inclusive squared-distance test
     }
 
-    private static JsonObject WriteHolder(HolderEntry h, List<(WriteRec r, SortedDictionary<string, InstanceSlot> keys)> recs)
+    private static JsonObject WriteHolder(HolderEntry h, List<(WriteRec r, SortedDictionary<string, InstanceSlot> keys)> recs, bool server)
     {
         var ho = h.Key.Kind == HolderKind.Player
             ? new JsonObject { ["kind"] = "character", ["character"] = h.Key.Character.Text }
@@ -2060,6 +2072,8 @@ internal sealed partial class InstanceStore
             if (r.Missed > 0) ro["missed"] = r.Missed;
             if (r.Since > 0) ro["since"] = r.Since;
             if (r.OnlyTrusted) ro["gone"] = true;
+            if (server && r.LastSlot is { } last && last != r.Slot) ro["lastSlot"] = last;
+            if (r.PartOnly) ro["partOnly"] = true;
             if (r.Alt.Count > 0)
                 ro["alt"] = new JsonArray(r.Alt.Select(a => (JsonNode?)new JsonArray(JsonValue.Create(a.Seen), JsonValue.Create(a.Slot))).ToArray());
             ro["keys"] = ko;

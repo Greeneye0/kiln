@@ -9,6 +9,15 @@ namespace Kiln;
 // on every join. The all-zero pair is the default for old character headers.
 internal readonly record struct ItemOrigins(Guid Inventory, Guid Equipment);
 
+internal sealed partial class SavedRecord
+{
+    // Server characters can replace one part between visits. A move after the last witness
+    // changes which part owns the item, but it cannot change that witness's slot.
+    public int? LastSlot;
+    public bool PartOnly;
+    public int PlacedSlot => LastSlot ?? Slot;
+}
+
 internal sealed partial class InstanceStore
 {
     private const string ServerPrefix = CharacterPrefix + "server/";
@@ -41,11 +50,39 @@ internal sealed partial class InstanceStore
         return _origins.TryAdd(key, origins) || _origins[key] == origins;
     }
 
+    // The player list can still show the retired visit for a step. A slot can already have
+    // another visit by the time the tracker reports the old items gone.
+    private readonly Dictionary<EntityId, ulong> _retiredVisits = [];
+
+    private bool RetiredVisit(EntityId player, ulong visit) =>
+        visit != 0 && _retiredVisits.GetValueOrDefault(player) == visit;
+
+    private void RetireVisit(EntityId player, ulong visit)
+    {
+        if (!player.IsNone && visit != 0) _retiredVisits[player] = visit;
+    }
+
+    private static bool Equipped(int slot) =>
+        slot is >= LoadOrder.UnsavedSlotBase and < PlayerStorageStore.BandBase;
+
     // Called while the account has no other visit, before the game creates the new inventory.
     // The live matcher continues to see real CharacterIds. Only the durable key is account-only.
     internal void EnterServerCharacter(CharacterKey actual, ItemOrigins? next)
     {
         if (!ServerCharacters.Enabled) return;
+        BeginPass();
+        try
+        {
+            SwitchVisit(actual, next);
+        }
+        finally
+        {
+            EndPass();
+        }
+    }
+
+    private void SwitchVisit(CharacterKey actual, ItemOrigins? next)
+    {
         var key = ServerCharacters.DataKey(actual);
         var previous = _origins.GetValueOrDefault(key);
         bool inventory = next?.Inventory != previous.Inventory;
@@ -54,39 +91,98 @@ internal sealed partial class InstanceStore
         else _origins.Remove(key);
 
         bool Same(CharacterKey c) => ServerCharacters.DataKey(c) == key;
-        bool Replaced(int slot) => slot is >= LoadOrder.UnsavedSlotBase and < PlayerStorageStore.BandBase ? equipment : inventory;
+        bool Replaced(int slot) => Equipped(slot) ? equipment : inventory;
+        bool Belongs(LiveItem item) => item.Holder.Kind == HolderKind.Player && Same(item.Holder.Character);
 
-        // The player's last items can still be waiting for the old visit's teardown decision.
-        // They must never park under a second character id after an account changes characters.
+        // A disconnect can leave item entities alive for a step. Retire the old followers now,
+        // while their observations still belong to the old visit. A last move to a chest or
+        // another player before the tracker's next scan is a transfer, not a disconnect.
+        foreach (var item in _live.Values.Where(Belongs).ToArray())
+        {
+            try
+            {
+                if (_world?.Read(item.Ref) is { } now && !now.Place.Holder.IsNone && now.Place != item.Place)
+                    OnMoved(item.Ref, item.Place, now.Place);
+            }
+            catch (KilnUnavailableException)
+            {
+                // Keep the last known place.
+            }
+            if (LiveOf(item.Ref) != item || !Belongs(item)) continue;
+            _live.Remove(item.Ref.Entity.Id.Value);
+            Unfollow(item);
+            RetireVisit(item.Place.Holder, item.Holder.Visit);
+            if (Replaced(item.Place.FlatSlot))
+            {
+                Forgotten(item.RecordId);
+                continue;
+            }
+            Departed(item);
+            ParkLeft(item.Holder.Character, item);
+        }
         foreach (var pending in _pending.Where(p => Same(p.Character)).ToArray())
         {
             _pending.Remove(pending);
+            RetireVisit(pending.Player, pending.Visit);
             if (pending.InventoryAlive || Replaced(pending.Item.Place.FlatSlot)) Forgotten(pending.Item.RecordId);
-            else ParkLeft(pending);
-        }
-        foreach (var item in _live.Values.Where(v => v.Holder.Kind == HolderKind.Player && Same(v.Holder.Character)).ToArray())
-        {
-            if (!Replaced(item.Place.FlatSlot))
-            {
-                item.Holder = item.Holder with { Character = actual };
-                continue;
-            }
-            _live.Remove(item.Ref.Entity.Id.Value);
-            Unfollow(item);
-            Forgotten(item.RecordId);
+            else ParkLeft(pending.Character, pending.Item);
         }
         foreach (var h in _holders.Where(h => h.Key.Kind == HolderKind.Player && Same(h.Key.Character)).ToArray())
         {
-            if (h.Key.Character == actual && !inventory && !equipment) continue;
+            RetireVisit(h.Bound, h.BoundVisit);
             Unbind(h);
             h.States.Clear();
             h.Key = HolderKey.OfCharacter(actual);
-            foreach (var record in h.Records.Where(r => Replaced(r.Slot)).ToArray())
+            if (!inventory && !equipment) continue;
+            foreach (var record in h.Records.ToArray())
             {
-                Forgotten(record.Id);
-                h.Records.Remove(record);
+                if (Replaced(record.PlacedSlot))
+                {
+                    Forgotten(record.Id);
+                    h.Records.Remove(record);
+                }
+                else record.PartOnly = true;
             }
             if (inventory && equipment) _holders.Remove(h);
         }
+    }
+
+    // A selective reset changes one part of an otherwise exact inventory. Compare surviving
+    // records to just the retained part of each witness. Never use the new items as candidates,
+    // and retain the full load-order check: twins across the two parts can still have swapped.
+    private static void MatchRetainedPart(SavedRecord[] records, MatchRecord[] input, Dictionary<uint, Witness> witnesses,
+        MatchItem[] items, bool asMade, MatchOutcome[] outcomes)
+    {
+        foreach (var part in records.Where(r => r.PartOnly).Select(r => Equipped(r.PlacedSlot)).Distinct())
+        {
+            bool Kept(int slot) => Equipped(slot) == part;
+            int At(int slot) => slot < 0 || Kept(slot) ? slot : -1;
+            var projected = input.Select(r => r with
+            {
+                Slot = At(r.Slot),
+                Alt = r.Alt?.Select(a => (a.Seen, At(a.Slot))).ToArray(),
+            }).ToArray();
+            var history = witnesses.ToDictionary(p => p.Key,
+                p => new Witness(p.Value.Entries.Where(e => Kept(e.Slot)).ToArray(), p.Value.Settled));
+            var indices = Enumerable.Range(0, items.Length).Where(i => Kept(items[i].Slot)).ToArray();
+            var retained = indices.Select(i => items[i]).ToArray();
+            var replacements = items.Where(i => !Kept(i.Slot)).Select(i => i.Fields.Stable).ToHashSet();
+            foreach (var match in InstanceMatcher.Match(projected, history, retained, null, asMade, world: false))
+            {
+                var r = records[match.Record];
+                if (!r.PartOnly || !Kept(r.PlacedSlot)) continue;
+                // Even if currently absent, it cannot be retried after a replacement has had
+                // a chance to move into the retained part on a subsequent visit.
+                if (match.Kind != MatchKind.AlreadyAside && replacements.Contains(r.Fields.Stable))
+                    outcomes[match.Record] = new MatchOutcome(match.Record, MatchKind.SetAside, -1,
+                        "a look-alike in a replaced part could have changed links");
+                else outcomes[match.Record] = match.Attached ? match with { Item = indices[match.Item] } : match;
+            }
+        }
+        // A record created after the reset was matched against the full inventory. The two
+        // views must never award the same item to different records.
+        foreach (var group in outcomes.Where(o => o.Attached).GroupBy(o => o.Item).Where(g => g.Count() > 1))
+            foreach (var o in group)
+                outcomes[o.Record] = new MatchOutcome(o.Record, MatchKind.SetAside, -1, "two records want the same item after a selective reset");
     }
 }
