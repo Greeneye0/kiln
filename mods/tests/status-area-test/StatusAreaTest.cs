@@ -14,10 +14,10 @@ public sealed class StatusAreaTestMod : Mod
         if (!Client.IsDedicatedServer) return;
         Events.On<ImpactNativeEvent>(e =>
         {
-            if (e is ImpactDamageEvent h && Math.Abs(h.Damage.Shroud - 15) < 0.001)
+            if (e is ImpactDamageEvent h && Math.Abs(h.Damage.Fog - 15) < 0.001)
             {
                 _pulses.Add(h);
-                Log.Info($"status-area-test: pulse {h.Attacker} -> {h.Target} shroud {h.Damage.Shroud}");
+                Log.Info($"status-area-test: pulse {h.Attacker} -> {h.Target} shroud {h.Damage.Fog}");
             }
         });
         _ = Run();
