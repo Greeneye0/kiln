@@ -14,6 +14,8 @@ bash "$here/run-window-state.sh"
 bash "$here/run-window-hover.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
+# Native HUD panel registration, current-frame reads and owner retirement without a CLR.
+bash "$here/test-hud-panels.sh"
 # Kiln's graphics tools: the frame cap's pacing, kiln.json "graphics", the DLSS render size, when they step aside, NGX's
 # parameter slots (frame_pacer.h, graphics_settings.h, graphics_aside.h, ngx_param.h): plain logic
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/graphics_test.cpp" -o "$out/graphics_test"
