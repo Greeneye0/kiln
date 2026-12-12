@@ -91,6 +91,8 @@ internal static class SavesBackups
                 bundles++;
             }
         }
+        if (store.WorldId == id && store.Root is { } directory)
+            ServerCharacterStore.Backup(directory, id, Add);
         var info = new JsonObject
         {
             ["format"] = 1,

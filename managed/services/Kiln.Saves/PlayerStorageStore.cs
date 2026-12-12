@@ -35,6 +35,8 @@ internal sealed record StorageFreeze(string Witness, JsonObject Storages, JsonOb
 internal sealed class PlayerStorageStore(WorldStore owner)
 {
     internal const string Prefix = "player-storage/", Mod = "kiln-items", Key = "storage";
+    internal static string Scope(CharacterKey key) =>
+        ServerCharacters.Enabled ? "server-player-storage/" + ServerCharacters.DataKey(key).Text : Prefix + key.Text;
     internal IPlayerStoragePersistence? Native;
     private readonly Dictionary<CharacterKey, Visit> _visits = [];
     private readonly Dictionary<uint, Dictionary<CharacterKey, string>> _pending = [];
@@ -191,7 +193,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
 
     internal PlayerStorageDocument? Read(CharacterKey character)
     {
-        var json = owner.FindBundle(Prefix + character.Text)?.Keys.GetValueOrDefault(Key)?.Json;
+        var json = owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault(Key)?.Json;
         if (json is null) return null;
         try { return PlayerStorageDocument.Read(json, character.Id, PlayerStorageDocument.ServerMaxBytes); }
         catch (InvalidDataException e)
@@ -212,7 +214,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (Read(character) is { } stored) servers.Add(stored);
         if (_committedServer.TryGetValue(character, out var durable) && durable is not null)
             servers.Add(PlayerStorageDocument.Read(durable, character.Id, PlayerStorageDocument.ServerMaxBytes));
-        foreach (var json in owner.PendingStorageValues(Prefix + character.Text))
+        foreach (var json in owner.PendingStorageValues(Scope(character)))
         {
             try { servers.Add(PlayerStorageDocument.Read(json, character.Id, PlayerStorageDocument.ServerMaxBytes)); }
             catch (InvalidDataException e) { SavesRuntime.Log(LogLevel.Warn, $"player-storage: pending copy for {character} unusable: {e.Message}"); }
@@ -370,7 +372,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             _carriedBlocked[generation] = $"character {character}: carried storage unchanged: {e.Message}";
             Failed(_carriedBlocked[generation]);
         }
-        var bundle = owner.GetBundleRaw(Prefix + character.Text, Mod);
+        var bundle = owner.GetBundleRaw(Scope(character), Mod);
         // Seed once, including a missing durable copy; a later failed stage must never seed itself as committed.
         _committedServer.TryAdd(character, bundle.Keys.GetValueOrDefault(Key)?.Json);
         bundle.Keys[Key] = new WorldStore.Slot { Json = serverJson };
@@ -414,7 +416,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         var current = visit.Document.Data["current"]!;
         var keys = current["storages"]!.AsObject().Select(x => x.Key).Union(current["parked"]!.AsObject().Select(x => x.Key))
             .Union(Native?.Registrations.Keys ?? []).Order(StringComparer.Ordinal).ToArray();
-        var bundle = owner.GetBundleRaw(Prefix + visit.Character.Text, Mod);
+        var bundle = owner.GetBundleRaw(Scope(visit.Character), Mod);
         var old = visit.Bands;
         if (old.Count == 0 && bundle.Keys.GetValueOrDefault("instanceBands")?.Json is { } json)
         {
@@ -456,7 +458,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (document is null) return false;
         if (document.ReadOnly) return true; // parked whole by an unsupported version: everything in it waits
         IReadOnlyDictionary<string, int>? bands = visit is { Bands.Count: > 0 } ? visit.Bands : null;
-        if (bands is null && owner.FindBundle(Prefix + character.Text)?.Keys.GetValueOrDefault("instanceBands")?.Json is { } json)
+        if (bands is null && owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault("instanceBands")?.Json is { } json)
         {
             try { bands = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(json); }
             catch (System.Text.Json.JsonException) { bands = null; }
