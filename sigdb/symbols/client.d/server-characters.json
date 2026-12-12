@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Server-held characters run on dedicated servers only. The client, including hosted worlds, installs none of these hooks.",
+  "symbols": {},
+  "constants": {},
+  "features": {}
+}

@@ -5,7 +5,7 @@
  * known_users, and GameMessageLoginRequest.characterId, which the server keeps in the player record. Evidence and limits:
  * docs/re/characters.md. Usage: docs/kiln/services/character-data.md.
  *
- * Threads: every function works from any thread and reads a snapshot of the 16 records taken at the last server-world
+ * Threads: the identity queries work from any thread and read a snapshot of the 16 records taken at the last server-world
  * step (Pre). A snapshot entry stays after the player left, until another connection takes the slot, so a "left" event
  * can still name the character.
  */
@@ -51,6 +51,27 @@ typedef struct KilnCharactersStatus {
     uint32_t offset;    /* the record offset of the CharacterId (0x50 on 1287369) */
 } KilnCharactersStatus;
 
+/* Private transport for the matching Kiln.Saves service. Every pointer is borrowed for this call only.
+ * Swap returns the byte count written to replacement (zero refuses the upload). Save returns one on success.
+ * Bodies are uncompressed upload streams with expanded S2BH entities. See docs/re/characters.md section 4. */
+enum { KILN_CHARACTER_SWAP = 1u, KILN_CHARACTER_SAVE = 2u };
+typedef struct KilnCharacterExchange {
+    uint32_t size;
+    uint32_t handle;
+    uint64_t account;
+    uint8_t id[16];
+    KilnStr name;
+    const uint8_t* body;
+    size_t length;
+    uint8_t* replacement;
+    size_t capacity;
+    uint32_t operation;
+    uint32_t final_save;
+    uint32_t override_spawn; /* swap output, zero for known_users */
+    uint32_t scene;          /* swap output, zero for the default start */
+} KilnCharacterExchange;
+typedef size_t(KILN_CALL* KilnCharacterDispatch)(KilnCharacterExchange* exchange);
+
 typedef struct KilnCharactersApi {
     KilnServiceHeader header; /* { sizeof(KilnCharactersApi), KILN_CHARACTERS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnCharactersStatus* out);
@@ -61,6 +82,9 @@ typedef struct KilnCharactersApi {
     /* Lab only (KILN_CHARACTERS_SIMULATE=1, else KILN_ERR_UNAVAILABLE): pretends a slot holds this character, for players
      * replayed by KILN_PLAYERS_SIMULATE, which have no record. id NULL clears it. */
     KilnResult(KILN_CALL* simulate)(uint32_t slot, uint64_t account, const uint8_t* id);
+    /* Appended in 0.2.0-dev.32.38. Dedicated startup only. Enable publishes all hooks together for process lifetime. */
+    KilnResult(KILN_CALL* availability)(KilnStr* reason, uint32_t* enabled);
+    KilnResult(KILN_CALL* enable)(KilnCharacterDispatch dispatch);
 } KilnCharactersApi;
 
 #ifdef __cplusplus
