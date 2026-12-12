@@ -252,6 +252,8 @@ public sealed class ServerCharacterTests : IDisposable
         var remaining = manager.Store.Read(Hero)!;
         Assert.NotNull(remaining.Header.Pending);
         Assert.Equal(new byte[] { 8, 2, 9 }, remaining.Upload);
+        var path = manager.Store.FileName(Hero);
+        Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(path + ".1"));
         Assert.Throws<InvalidOperationException>(() => Open().Join(3, Other, "Other", null, [3, 2, 7]));
         Assert.Null(manager.Store.Read(Other));
     }
@@ -505,5 +507,19 @@ public sealed class ServerCharacterTests : IDisposable
         storage.Join(Other, new EntityId(2), "next", null, false);
         Assert.Null(storage.Listing(new EntityId(1)));
         Assert.NotNull(storage.Listing(new EntityId(2)));
+    }
+
+    [Fact]
+    public void AccountOverridePrecedesRoleLookupBeforeTheFirstRosterScan()
+    {
+        CharacterProfiles.Save(CharacterProfiles.Fresh() with { Name = "guest" });
+        var options = new ServerCharacterOptions();
+        options.Profile.Roles["Builders"] = "fresh";
+        options.Profile.Players[Hero.Account.ToString(System.Globalization.CultureInfo.InvariantCulture)] = "guest";
+        var server = new ServerCharacterManager(_world.Root, options) { Connected = _ => true, Spawn = (_, _) => null };
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        Assert.Equal("guest", server.Store.Read(Hero)!.Header.Profile);
+        Assert.Throws<InvalidOperationException>(() =>
+            server.Join(2, new CharacterKey(Hero.Account + 1, Other.Id), "Second", null, [3, 2, 1]));
     }
 }

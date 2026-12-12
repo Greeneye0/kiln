@@ -76,14 +76,20 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
         }
     }
 
+    private static byte[] Encode(CharacterHeader header, byte[] upload) =>
+        [.. JsonSerializer.SerializeToUtf8Bytes(header, Json), (byte)'\n', .. upload];
+
+    // A failed commit must never rotate its rejected candidate into the recovery copies.
+    internal void RestorePrevious(CharacterFile previous) =>
+        WorldStore.WriteAtomic(FileName(previous.Key), Encode(previous.Header, previous.Upload));
+
     internal CharacterFile Write(CharacterKey key, string name, string profile, int revision, DateTimeOffset created,
         DateTimeOffset saved, long playSeconds, int? level, byte[] upload, string? definition = null, CharacterChange? pending = null, uint? respawnScene = null)
     {
         var path = FileName(key);
         var h = new CharacterHeader(1, key.Id, key.Account.ToString(CultureInfo.InvariantCulture), name, profile, revision,
             created, saved, playSeconds, level, Convert.ToHexStringLower(SHA256.HashData(upload)), definition, pending, respawnScene);
-        byte[] header = JsonSerializer.SerializeToUtf8Bytes(h, Json);
-        byte[] data = [.. header, (byte)'\n', .. upload];
+        var data = Encode(h, upload);
         var file = Decode(data);
         Directory.CreateDirectory(_directory);
         if (Read(key) != null)
