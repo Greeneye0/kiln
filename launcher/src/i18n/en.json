@@ -2980,7 +2980,7 @@
   },
   "servers": {
     "characters": {
-      "intro": "Keep progress on this server. The player’s own character stays unchanged.",
+      "intro": "Progress stays on this server. Kiln returns the character the game uploaded. Back up older saves first. The game can upgrade them before upload.",
       "enabled": "Use server characters",
       "fresh": "The fresh profile keeps appearance and starts everyone at level 1 with an empty personal journal, no skills and no gear. New characters need one local save before joining.",
       "default": "Default profile",

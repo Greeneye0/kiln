@@ -41,6 +41,7 @@ async function captureLocal(page: Page, character: string, resolve = false) {
 
 test("off by default, persist settings, explicit every-join warning, no writes before save", async ({ page }) => {
   await open(page);
+  await expect(page.getByText(/Back up older saves first.*upgrade them before upload/)).toBeVisible();
   await expect(select(page, "Default profile")).toHaveValue("fresh");
   await expect(select(page, "Progress")).toHaveValue("persist");
   await expect(select(page, "One save per")).toHaveValue("character");
