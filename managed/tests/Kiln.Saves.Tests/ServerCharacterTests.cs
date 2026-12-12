@@ -231,6 +231,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         manager.Join(1, Hero, "Hero", null, [30, 7, 4]);
         var result = manager.Schedule(Hero, null, [CharacterPart.Inventory]);
         Assert.True(result.Ok && result.Pending);
+        Assert.Null(((IKilnResult)result).Reason);
         Assert.Empty(result.Parts);
         manager.Save(1, Hero, [10, 40, 6], true);
         var pending = manager.Store.Read(Hero)!;

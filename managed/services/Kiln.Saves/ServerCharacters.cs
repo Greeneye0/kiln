@@ -39,7 +39,7 @@ public sealed record ServerCharacter(Player Player, ServerCharacterInfo Info)
 /// <param name="Ok">The change succeeded or was scheduled successfully.</param>
 /// <param name="Pending">True until the next join can build a new character before the game reads it.</param>
 /// <param name="Parts">Results of rules evaluated now.</param>
-/// <param name="Reason">Why the request failed or when it takes effect.</param>
+/// <param name="Reason">Why the request failed. Null on success, including a scheduled request.</param>
 public sealed record ServerCharacterResult(bool Ok, bool Pending, IReadOnlyList<CharacterPartResult> Parts, string? Reason = null) : IKilnResult;
 
 /// <summary>Choose a profile or change its rules during login. This can run before the client uploads its save.
