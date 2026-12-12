@@ -849,6 +849,95 @@
       ],
       "note": "cb12eff7: PlayerInputType Jump/Sprint/Sneak are NOT compiled in (game_bits.h:39 kiln::game_enum::value by name; the old kSprint=53/kSneak=55 are gone, 27054986 renumbered them to 54/56). StateFlag and LocomotionState numbers are still literals. Installed at the first world (arm_payments), off while Creative Mode runs. Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/ActorStateTest, rules/CurrentEntityId."
     },
+    "rules.flight_levitate": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "features": [
+          "rules.flight_pose"
+        ],
+        "symbols": [
+          "@rules/FlightPoseState.levitate"
+        ],
+        "constants": [
+          "rules/anim.action",
+          "rules/anim.levitate",
+          "rules/anim.ids"
+        ],
+        "literals": [
+          "native/services/rules/flight_math.h:141 Airborne idle state, PrimaryAnimationSet id input and wand variant",
+          "native/services/rules/flight_math.h:145 the nine known animation set choices",
+          "native/services/rules/flight_pose.cpp:106 four AnimationGraphIdInput slots",
+          "native/services/rules/flight_math.h:32 LocomotionState Flying=3"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/FlightPoseState",
+          "mode": "steer",
+          "at": "native/services/rules/flight_pose.cpp:333"
+        },
+        {
+          "symbol": "rules/FlightPoseMode",
+          "mode": "steer",
+          "at": "native/services/rules/flight_pose.cpp:332"
+        }
+      ],
+      "writes": [
+        {
+          "what": "The existing primary animation set input for this airborne idle",
+          "via": [
+            "rules/FlightPoseMode"
+          ],
+          "constants": [
+            "rules/anim.graph_input",
+            "rules/anim.inputs",
+            "rules/anim.ids"
+          ],
+          "at": "native/services/rules/flight_pose.cpp:225"
+        },
+        {
+          "what": "The non-aiming airborne idle on this actor’s animation graph",
+          "via": [
+            "rules/FlightPoseMode"
+          ],
+          "constants": [
+            "rules/anim.state_id",
+            "rules/anim.levitate"
+          ],
+          "at": "native/services/rules/flight_pose.cpp:226"
+        },
+        {
+          "what": "Flying locomotion mode for the same record",
+          "via": [
+            "rules/FlightPoseMode"
+          ],
+          "literals": [
+            "native/services/rules/flight_math.h:32 LocomotionState Flying=3"
+          ],
+          "at": "native/services/rules/flight_pose.cpp:245"
+        }
+      ],
+      "api": [
+        "PlayerRules.FlightPose",
+        "FlightPose.Levitate"
+      ],
+      "evidence": [
+        "native/services/rules/flight_pose.cpp:323",
+        "native/services/rules/flight_pose.cpp:211",
+        "native/services/rules/flight_pose.cpp:244"
+      ],
+      "note": "Since 0.2.0-dev.32.38. A mod selects this pose through a player flight rule. Only an airborne record owned by Kiln can use the idle. Grounded, aiming and action states retain their own animations. See docs/re/rules.md section 10 for the graph, poses and input lifetime."
+    },
     "rules.flight_pose": {
       "kind": "sigdb-feature",
       "sides": [
@@ -867,7 +956,7 @@
         ],
         "literals": [
           "native/services/rules/flight_pose.cpp:100 keen::actor::StateFlag Grounded=0, InRangeCombat=25",
-          "native/services/rules/flight_math.h:32 keen::ecs::LocomotionState Walking=0 Falling=2 Swimming=9 Diving=10 BuildingFlying=11"
+          "native/services/rules/flight_math.h:32 keen::ecs::LocomotionState Walking=0 Falling=2 Flying=3 Swimming=9 Diving=10 BuildingFlying=11"
         ]
       },
       "hooks": [
