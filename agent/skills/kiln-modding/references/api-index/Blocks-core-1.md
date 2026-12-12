@@ -150,6 +150,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `static RegisterKind<T>(BlockKindDescriptor descriptor, IBlockKind<T> compiler) -> BlockKindResult` `0.2.3` — Registers a block kind as the calling mod's: a record of the mod's own (`T`) and the pure compiler that turns it...
 - `static Report() -> IReadOnlyDictionary<string, (IReadOnlyList<string> Blocks, IReadOnlyList<string> Errors)>` — The mods with blocks, each with its block names and the errors of its data files.
 - `static StatusOn(EntityId entity, BlockHandle status) -> StatusHold?` `0.2.56` — What Kiln keeps for `entity`'s `status` while it runs: what is left of its shield, whether a stun holds it (a HUD...
+- `static UseGroundAim(string name) -> bool` `0.2.57` — Enables `ZoneBlock.GroundAim` for one spell or ability in the calling mod's `blocks/*.json` for this load.
 - `static Warnings(string? mod = null) -> IReadOnlyList<string>` — What is not wrong but may not be what was meant: a block renamed without `Was`.
 
 ## BlockUi `0.2.17` — UI blocks at run time: a window's state (`WindowBlock.State`), a mod's own data for tables and trees (`Bindings`), the live game values windows show, and commands run...
@@ -419,8 +420,3 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 
 ## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
 enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
-
-## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
-- `Health { get; init; } -> float` — Share given back as health.
-- `Mana { get; init; } -> float` — Share given back as mana.
-- `Stamina { get; init; } -> float` — Share given back as stamina.

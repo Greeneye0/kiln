@@ -158,7 +158,7 @@ enum: None, Food, Buff, Debuff, Rested, TerrainDebuff, All
 - `Previous { get; } -> Capability` — The row before the change.
 
 ## CapabilityReason — Why a capability is off or pending (`Capability.Reason`).
-enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, NeedsKilnClient, Policy, Faulted, Offline, Session, Unknown
+enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, NeedsKilnClient, Policy, Faulted, Offline, Session, Unknown, Conflict `0.2.57`
 
 ## CapabilityState — Whether a capability works (`Capability.State`).
 enum: Unavailable, Available, Pending

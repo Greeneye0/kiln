@@ -24,7 +24,7 @@
     "native/services/queries/queries.cpp:298": "if (!g_world || !g_transform_hash ||",
     "native/services/saves/saves.cpp:1153": "g_can_wait_jobs = feat",
     "native/services/spawn/spawn.cpp:1778": "if (!api->feature(KilnStr",
-    "native/services/tools/hooks/presentation.cpp:366-375": "if(!brush_frames.empty",
+    "native/services/tools/hooks/presentation.cpp:404-413": "if(!brush_frames.empty",
     "native/services/world/world.cpp:67": "F.entities = feature",
     "sigdb/symbols/client.d/emf-net.json:56": "\"emf.net_client\": {",
     "sigdb/symbols/client.json:243": "\"log.write\": {",

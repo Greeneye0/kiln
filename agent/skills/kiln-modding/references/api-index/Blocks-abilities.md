@@ -183,6 +183,7 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `At { get; init; } -> PlaceAt` `0.2.56` — Where it is put: in front of the caster (`PlaceAt.Here`, `ZoneBlock.Ahead`), or at the point the caster aims at...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one in the place gets, at every hit.
 - `FollowsCaster { get; init; } -> bool` `0.2.56` — It goes with the caster, at their place and facing theirs (`ZoneBlock.Ahead` in front of them) at each hit: an aura.
+- `GroundAim { get; init; } -> bool` `0.2.57` — For a stationary zone at `PlaceAt.Aim`, place its hits and visuals together on the floor below the checked ground...
 - `Inner { get; init; } -> float` `0.2.56` — A ring's inside, in metres from its middle: who stands closer than this is not in it.
 - `Length { get; init; } -> float` `0.2.56` — A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster).
 - `Moves { get; init; } -> ZoneMotion?` `0.2.56` — It moves while it lasts: on along where it faces, or after the nearest enemy.

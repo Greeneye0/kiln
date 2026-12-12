@@ -241,11 +241,11 @@
       "writes": [
         {
           "what": "the tools UI's brush families extended",
-          "at": "native/services/tools/hooks/presentation.cpp:366-375"
+          "at": "native/services/tools/hooks/presentation.cpp:404-413"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:366-375"
+        "native/services/tools/hooks/presentation.cpp:404-413"
       ],
       "confidence": "guess",
       "note": "brush families shown in the tools' presentation"
