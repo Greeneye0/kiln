@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: MIT
+// gate: binder playerState (the server's character upload, spawn and reply)
+// gate: raw-function The original parser must run twice on the same slot. The worker writer and send path must fail closed even if managed code is unavailable. A normal observe/replace chain cannot make those guarantees.
+#include "server_transport.h"
+#include "server_wire.h"
+#include "kiln_hook.hpp"
+#include "services/kiln_players.h"
+
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <utility>
+
+namespace server_characters {
+namespace {
+const KilnApi* api;
+KilnOwner owner;
+const KilnPlayersApi* players;
+std::mutex startup;
+std::atomic<KilnCharacterDispatch> active{};
+std::atomic<const char*> unavailable{"Server character transport has not started."};
+
+struct Layout {
+    size_t slots, stride, count, name, account, character, is_new, spawn, world;
+} layout{};
+struct Targets {
+    uintptr_t start, parse, publish, write, send, spawn, scene, transform, decode;
+} targets{};
+kiln::RawHook start_hook, parse_hook, publish_hook, write_hook, send_hook, spawn_hook;
+Decoder decoder;
+using SessionPtr = std::shared_ptr<Session>;
+struct Binding {
+    std::atomic<SessionPtr> session;
+    std::atomic<uint32_t> waiting{0};
+};
+std::array<Binding, KILN_PLAYERS_MAX_SLOTS> bindings;
+
+KilnStr str(const char* text) { return {text, std::strlen(text)}; }
+
+void report(int level, uint32_t handle, const char* message) {
+    char buf[384];
+    std::snprintf(buf, sizeof buf, "server-characters: handle 0x%x: %s", handle, message);
+    api->log(owner, level, str(buf));
+}
+
+bool address(const char* key, uintptr_t& address) {
+    return api->symbol(str(key), &address) == KILN_OK && address;
+}
+
+bool field(const char* name, size_t& dst) {
+    int64_t n = 0;
+    if (api->constant(str(name), &n) != KILN_OK || n < 0) return false;
+    dst = static_cast<size_t>(n);
+    return true;
+}
+
+bool matches(const char* name, size_t offset) {
+    size_t value = 0;
+    return field(name, value) && value == offset;
+}
+
+const char* qualify(bool identities) {
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    if (api->build_info(&build) != KILN_OK) return "Cannot identify the dedicated server build.";
+    if (auto why = refusal(build, identities, api->feature(str("characters.server")),
+                           api->feature(str("qualified/characters.server")))) return why;
+    if (!field("labbot/save2.slots", layout.slots) || !field("players/rec.stride", layout.stride) ||
+        !field("players/rec.count", layout.count) || !field("players/rec.name", layout.name) ||
+        !field("players/rec.account", layout.account) || !field("characters/rec.character", layout.character) ||
+        !field("characters/rec.is_new", layout.is_new) || !field("characters/rec.spawn", layout.spawn) ||
+        !field("characters/gs.world", layout.world) || !layout.count || layout.count > bindings.size() ||
+        layout.name + sizeof(KilnStr) > layout.stride || layout.account + 8 > layout.stride ||
+        layout.character + 36 > layout.stride || layout.is_new >= layout.stride || layout.spawn + 4 > layout.stride ||
+        !matches("labbot/save.handle", offsetof(Replication, handle)) ||
+        !matches("labbot/save.state", offsetof(Replication, state)) ||
+        !matches("labbot/save.version", offsetof(Replication, version)) ||
+        !matches("labbot/save.final", offsetof(Replication, final_sent)) ||
+        !matches("labbot/save.upload", offsetof(Replication, wire)))
+        return "The server character save or player record layout does not match this build.";
+    if (!address("characters/StartUpload", targets.start) || !address("characters/ParseUpload", targets.parse) ||
+        !address("saves/PublishCharacters", targets.publish) || !address("characters/WriteReply", targets.write) ||
+        !address("characters/SendReply", targets.send) || !address("characters/SelectSpawn", targets.spawn) ||
+        !address("characters/SpawnScene", targets.scene) || !address("characters/SpawnTransform", targets.transform) ||
+        !address("characters/DecodeEntity", targets.decode)) return "Missing a required server character symbol.";
+    decoder = reinterpret_cast<Decoder>(targets.decode);
+    return nullptr;
+}
+
+template <typename T> T read(const uint8_t* base, size_t offset = 0) {
+    T value;
+    std::memcpy(&value, base + offset, sizeof value);
+    return value;
+}
+
+size_t index(uint32_t handle) { return handle & (KILN_PLAYERS_MAX_SLOTS - 1); }
+
+SessionPtr binding(const Replication& r) {
+    auto session = bindings[index(r.handle)].session.load();
+    return session && session->owns(r) ? session : nullptr;
+}
+
+void start(uint8_t* save, uint32_t handle) {
+    if (active.load()) {
+        auto& b = bindings[index(handle)];
+        b.session.store(nullptr); // also retires an interrupted connection with no final ack
+        b.waiting.store(handle);
+    }
+    start_hook.call<void>(save, handle);
+}
+
+const char* identity(Session& s, KilnStr& name, char (&storage)[KILN_PLAYERS_NAME_MAX]) {
+    KilnPlayersStatus status{};
+    status.size = sizeof status;
+    const auto i = index(s.handle);
+    if (!s.handle || i >= layout.count || players->status(&status) != KILN_OK || !status.records || !status.server_players)
+        return "Upload refused, no live server player records.";
+    const auto* record = reinterpret_cast<const uint8_t*>(status.server_players) + i * layout.stride;
+    if (read<uint32_t>(record) != s.handle) return "Upload refused, the player slot changed.";
+    if (read<uint8_t>(record, layout.is_new)) return "Save this new character locally once before joining this server.";
+    s.account = read<uint64_t>(record, layout.account);
+    std::memcpy(s.id.data(), record + layout.character, s.id.size());
+    if (!s.account || s.id == decltype(s.id){}) return "Upload refused, missing account or character identity.";
+    const KilnStr username = read<KilnStr>(record, layout.name);
+    if (username.len && username.len < 4096 && username.ptr) {
+        auto n = std::min(username.len, sizeof storage - 1);
+        std::memcpy(storage, username.ptr, n);
+        name = {storage, n};
+    }
+    return nullptr;
+}
+
+// The game parser reads this span synchronously, copying the entity and knowledge to its own allocations.
+// Even on an exception the connection's receive allocation and capacity must be restored unchanged.
+struct ScopedInput {
+    Buffer& wire;
+    Buffer prior;
+    ScopedInput(Buffer& w, const Bytes& replacement) : wire(w), prior(w) {
+        wire = {replacement.data(), replacement.size(), replacement.size()};
+    }
+    ~ScopedInput() { wire = prior; }
+};
+
+const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r) {
+    if (result->creator) return "Save this new character locally once before joining this server.";
+    if (!api->on_tick_thread()) return "Upload refused outside the server tick thread.";
+    auto& b = bindings[index(r.handle)];
+    if (!r.handle || b.waiting.load() != r.handle || r.state != 2) return "Unbound or duplicate character upload refused.";
+    auto s = std::make_shared<Session>();
+    s->slot = reinterpret_cast<uintptr_t>(&r);
+    s->handle = r.handle;
+    char storage[KILN_PLAYERS_NAME_MAX]{};
+    KilnStr name{};
+    if (auto why = identity(*s, name, storage)) return why;
+    if (!s->original.copy(r)) return "Unsupported character entity or knowledge span.";
+    const auto original = s->original.upload(decoder);
+    if (original.empty()) return "Unable to expand the character entity.";
+    Bytes replacement(MaxBody);
+    auto e = s->exchange(original, KILN_CHARACTER_SWAP);
+    e.name = name;
+    e.replacement = replacement.data();
+    e.capacity = replacement.size();
+    size_t size = dispatch(&e);
+    if (!size || size > replacement.size()) return "The server profile refused this upload.";
+    replacement.resize(size);
+    if (!canonical(replacement)) return "Invalid server-held character. Upload refused.";
+    s->override_spawn = e.override_spawn != 0;
+    s->scene = e.scene;
+    {
+        ScopedInput input(r.wire, replacement);
+        parse_hook.call<Result*>(result, &r);
+    }
+    if (result->error || result->creator) return "The game refused the server-held character.";
+    if (b.waiting.load() != s->handle || !s->owns(r)) return "The connection changed while creating a character.";
+    b.session.store(std::move(s));
+    b.waiting.store(0);
+    return nullptr;
+}
+
+Result* parse(Result* result, Replication* r) {
+    auto dispatch = active.load();
+    auto* parsed = parse_hook.call<Result*>(result, r);
+    if (!dispatch) return parsed;
+    const char* why = "The game rejected the character upload.";
+    if (!parsed->error) {
+        try {
+            why = swap(dispatch, parsed, *r);
+            if (!why) {
+                report(KILN_LOG_INFO, r->handle, "server character loaded, private echo bound.");
+                return parsed;
+            }
+        } catch (...) {
+            why = "Character upload could not be isolated. Join refused.";
+        }
+        parsed->refuse();
+    }
+    bindings[index(r->handle)].waiting.store(0);
+    report(KILN_LOG_ERROR, r->handle, why);
+    return parsed;
+}
+
+bool capture(KilnCharacterDispatch dispatch, const Session& s, const Replication& r) {
+    if (!api->on_tick_thread()) return false;
+    Snapshot real;
+    if (!real.copy(r)) return false;
+    const auto body = real.upload(decoder);
+    if (body.empty()) return false;
+    auto e = s.exchange(body, KILN_CHARACTER_SAVE);
+    e.final_save = r.final_save;
+    return dispatch(&e) == 1;
+}
+
+// This is the tick-side publication, after the ECS worker. A generation advances only for
+// slots updated by this save. Never persist a previous generation again for an absent player.
+uint8_t* publish(uint8_t* out, void* context, uint8_t* save) {
+    auto dispatch = active.load();
+    if (!dispatch) return publish_hook.call<uint8_t*>(out, context, save);
+    std::array<uint32_t, KILN_PLAYERS_MAX_SLOTS> before{};
+    std::array<SessionPtr, KILN_PLAYERS_MAX_SLOTS> sessions{};
+    auto slot = [save](size_t i) { return read<Replication*>(save, layout.slots + i * sizeof(void*)); };
+    try {
+        for (size_t i = 0; i < layout.count; ++i) {
+            auto s = bindings[i].session.load();
+            if (!s) continue;
+            auto* r = slot(i);
+            if (!r || !s->owns(*r)) continue;
+            before[i] = r->generation;
+            sessions[i] = std::move(s);
+        }
+    } catch (...) {
+        report(KILN_LOG_ERROR, 0, "Unable to enumerate server character saves.");
+    }
+    auto* result = publish_hook.call<uint8_t*>(out, context, save);
+    for (size_t i = 0; i < layout.count; ++i) {
+        const auto& s = sessions[i];
+        if (!s) continue;
+        try {
+            auto* r = slot(i);
+            if (!r || !s->owns(*r) || s != bindings[i].session.load() || before[i] == r->generation) continue;
+            if (capture(dispatch, *s, *r)) {
+                report(KILN_LOG_INFO, s->handle, r->final_save ? "final server character saved." : "server character saved.");
+                continue;
+            }
+        } catch (...) {}
+        report(KILN_LOG_ERROR, s->handle, "Server character save failed. Keeping the last good snapshot and the private echo.");
+    }
+    return result;
+}
+
+// Both worker paths call this writer, including compression fallback. It consumes the supplied
+// character synchronously. No managed call on a worker, no pointer into the live character.
+void write(Replication* r, void* stream, uint32_t version) {
+    if (!active.load()) return write_hook.call<void>(r, stream, version);
+    const auto s = binding(*r);
+    if (!s || !version || version != r->version) return; // send() also blocks the unbound version
+    auto original = s->original.reply(r->final_save);
+    write_hook.call<void>(&original, stream, version);
+    r->full = 1;
+    s->echoed.store(version, std::memory_order_release);
+}
+
+// Only state 3 sends payload. Other states service the upload acknowledgement and the final
+// reply timeout. The game's version, final bit and cursor drive every chunk and every retry.
+void send(Replication* r, void* peer, void* channel) {
+    if (active.load() && r->state == 3) {
+        auto s = binding(*r);
+        if (!s || !s->may_send(*r) || !r->full) {
+            report(KILN_LOG_ERROR, r->handle, "Blocked a character reply without a matching private echo.");
+            return;
+        }
+        if (r->final_sent && !read<uint32_t>(r->cursor))
+            report(KILN_LOG_INFO, r->handle, "sending original character for final acknowledgement.");
+    }
+    send_hook.call<void>(r, peer, channel);
+}
+
+struct SpawnResult {
+    uint8_t status;
+    uint8_t rest[63];
+};
+using SpawnTransform = SpawnResult* (*)(SpawnResult*, uint8_t*, uint8_t*);
+using Scene = uint32_t (*)(void*, uint32_t);
+
+SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
+    if (!active.load()) return spawn_hook.call<SpawnResult*>(out, record, server);
+    const auto handle = read<uint32_t>(record);
+    auto& b = bindings[index(handle)];
+    auto s = b.session.load();
+    if (!s || s->handle != handle) {
+        *out = {};
+        out->status = b.waiting.load() == handle ? 1 : 31; // UpdatePlayers retries 1..3, rejects 31
+        return out;
+    }
+    if (!s->override_spawn) return spawn_hook.call<SpawnResult*>(out, record, server);
+    // Preserve isNewCharacter for all other readers, in particular the entity loader. Only
+    // SelectSpawn should take the new-character branch, bypassing the previous known_users entry.
+    if (!s->scene) {
+        struct Restore {
+            uint8_t& value;
+            uint8_t old;
+            ~Restore() { value = old; }
+        } restore{record[layout.is_new], record[layout.is_new]};
+        record[layout.is_new] = 1;
+        return spawn_hook.call<SpawnResult*>(out, record, server);
+    }
+    const auto entity = reinterpret_cast<Scene>(targets.scene)(read<void*>(server, layout.world), s->scene);
+    if (!entity) {
+        *out = {};
+        out->status = 31;
+        report(KILN_LOG_ERROR, handle, "Profile spawn point is unavailable on this world.");
+        return out;
+    }
+    std::memcpy(record + layout.spawn, &entity, sizeof entity);
+    std::memcpy(record + layout.character + 32, &s->scene, sizeof s->scene);
+    return reinterpret_cast<SpawnTransform>(targets.transform)(out, record, server);
+}
+} // namespace
+
+void initialize(const KilnApi* a, KilnOwner o, bool identities) {
+    api = a;
+    owner = o;
+    unavailable.store(qualify(identities));
+}
+
+KilnResult KILN_CALL availability(KilnStr* reason, uint32_t* enabled) {
+    if (!reason || !enabled) return KILN_ERR_INVALID_ARGUMENT;
+    const char* why = unavailable.load();
+    *reason = why ? str(why) : KilnStr{};
+    *enabled = active.load() != nullptr;
+    return why ? KILN_ERR_UNAVAILABLE : KILN_OK;
+}
+
+KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
+    if (!dispatch) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(startup);
+    if (unavailable.load()) return KILN_ERR_UNAVAILABLE;
+    if (auto existing = active.load()) return dispatch == existing ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    players = static_cast<const KilnPlayersApi*>(api->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    if (!players || players->header.size < sizeof(KilnPlayersApi) || !players->status) {
+        unavailable.store("Server characters require the matching kiln.players service.");
+        return KILN_ERR_UNAVAILABLE;
+    }
+    struct Link {
+        kiln::RawHook& hook;
+        uintptr_t target;
+        void* handler;
+        const char* name;
+    };
+    Link links[] = {
+        {send_hook, targets.send, reinterpret_cast<void*>(&send), "characters/SendReply"},
+        {write_hook, targets.write, reinterpret_cast<void*>(&write), "characters/WriteReply"},
+        {publish_hook, targets.publish, reinterpret_cast<void*>(&publish), "saves/PublishCharacters"},
+        {start_hook, targets.start, reinterpret_cast<void*>(&start), "characters/StartUpload"},
+        {spawn_hook, targets.spawn, reinterpret_cast<void*>(&spawn), "characters/SelectSpawn"},
+        {parse_hook, targets.parse, reinterpret_cast<void*>(&parse), "characters/ParseUpload"},
+    };
+    for (auto& link : links) {
+        if (!link.hook.install(api, owner, link.target, link.handler, link.name)) {
+            report(KILN_LOG_ERROR, 0, link.name);
+            for (auto& installed : links) installed.hook.revoke();
+            unavailable.store("Cannot install the complete server character transport. Check kiln.log for the failed hook.");
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
+    active.store(dispatch);
+    return KILN_OK;
+}
+} // namespace server_characters
