@@ -166,6 +166,79 @@ pub fn remove(entity: u32, slot: u64, count: u32) -> u32 {
     removed
 }
 
+// kiln: keep values only. The game's writers may invalidate a page pointer. Include empty slots
+// and protected stacks in the readback so a vanished page or moved item cannot count as a debit.
+type PaymentSlots = std::collections::BTreeMap<u64, (u32, bool)>; // (count, reserved)
+
+unsafe fn payment_slots(ctx: *mut Ctx, player: u32, item: u32) -> Option<PaymentSlots> {
+    let game = events::game();
+    if !game.is_player(ctx, player) {
+        return None;
+    }
+    let setup = game.inventory_setup(ctx, player)?;
+    let reserved = game.player_reserved(ctx, player).slots;
+    let mut slots = PaymentSlots::new();
+    for page in game.pages(ctx, setup).pages().iter().filter(|p| p.entity != 0) {
+        for index in 0..SLOTS_PER_PAGE {
+            let slot = crate::game::slot_id(page.entity, index);
+            let stack = &*page.slots.add(index as usize);
+            if stack.count == 0 || stack.item_id == item {
+                // A plain payment cannot restore an item with attached state.
+                if stack.pide != 0 || slots.insert(slot, (stack.count, reserved.contains(&slot))).is_some() {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(slots)
+}
+
+// kiln: both writers return a fresh inventory snapshot. A short charge is never success.
+// Compensate only a measured debit, once, into the same slot. An ambiguous readback is
+// not evidence of a debit, and retrying a failed refund could duplicate items.
+fn pay_stacks(
+    mut slots: PaymentSlots,
+    count: u32,
+    mut take: impl FnMut(u64, u32) -> Option<PaymentSlots>,
+    mut refund: impl FnMut(u64, u32) -> Option<PaymentSlots>,
+) -> Result<bool, &'static str> {
+    let mut stacks: Vec<_> = slots.iter().filter_map(|(&slot, &(n, reserved))| {
+        (n > 0 && !reserved).then_some((slot, n))
+    }).collect();
+    if stacks.iter().map(|&(_, n)| u64::from(n)).sum::<u64>() < u64::from(count) {
+        return Ok(false);
+    }
+    stacks.sort_by_key(|&(_, n)| n);
+    let mut debits = Vec::new();
+    let mut left = count;
+    for (slot, before) in stacks {
+        let asked = left.min(before);
+        let after = take(slot, asked).ok_or("cannot verify debit")?;
+        let &(remaining, _) = after.get(&slot).ok_or("payment slot changed")?;
+        slots.insert(slot, (remaining, false));
+        let Some(taken) = before.checked_sub(remaining).filter(|&n| n <= asked && slots == after) else {
+            return Err("unexpected inventory change during debit");
+        };
+        if taken > 0 {
+            debits.push((slot, before, taken));
+        }
+        if taken != asked {
+            for (slot, before, n) in debits.into_iter().rev() {
+                slots.insert(slot, (before, false));
+                if refund(slot, n).as_ref() != Some(&slots) {
+                    return Err("could not verify refund after short debit");
+                }
+            }
+            return Ok(false);
+        }
+        left -= taken;
+        if left == 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Takes `count` of `item` from a player's inventory, all or nothing (HostApi v14): a price
 /// for something a mod sells. Equipped items and the item in hand are never taken.
 pub fn pay(player: u32, item: u32, count: u32) -> bool {
@@ -174,43 +247,26 @@ pub fn pay(player: u32, item: u32, count: u32) -> bool {
         return count == 0;
     }
     let paid = world_ctx::with(|ctx| unsafe {
-        let game = events::game();
-        if !game.is_player(ctx, player) || !plain(ctx, item, f.flags) { // kiln: flags at this build's offset
+        // kiln: plain items only, with this build's flags offset. Both operations run on the
+        // game thread in the same world context. The public give/remove APIs still reject players.
+        if !plain(ctx, item, f.flags) {
             return false;
         }
-        let Some(setup) = game.inventory_setup(ctx, player) else { return false };
-        let reserved = game.player_reserved(ctx, player).slots;
-        let mut stacks = Vec::new();
-        for page in game.pages(ctx, setup).pages().iter().filter(|p| p.entity != 0) {
-            for index in 0..SLOTS_PER_PAGE {
-                let slot = crate::game::slot_id(page.entity, index);
-                let stack = page.slots.add(index as usize);
-                if (*stack).item_id == item && (*stack).count > 0 && !reserved.contains(&slot) {
-                    stacks.push((slot, stack));
-                }
-            }
-        }
-        let have: u32 = stacks.iter().map(|&(_, s)| (*s).count).sum();
-        if have < count {
-            return false;
-        }
-        let mut left = count;
-        // the smallest stacks first, so a price leaves as few part stacks as it can
-        stacks.sort_by_key(|&(_, s)| (*s).count);
-        for (slot, stack) in stacks {
-            if left == 0 {
-                break;
-            }
-            let take = left.min((*stack).count);
+        let Some(slots) = payment_slots(ctx, player, item) else { return false };
+        let result = pay_stacks(slots, count, |slot, n| {
             let mut out = [0u8; 32];
-            (f.take)(&mut out, ctx, slot, take, 1);
-            left -= take;
-        }
-        let after = count_of(ctx, player, item).unwrap_or(have);
-        if have - after != count {
-            log!("items: paying {count} x item {item} took {} from player {player}", have - after);
-        }
-        true
+            (f.take)(&mut out, ctx, slot, n, 1);
+            payment_slots(ctx, player, item)
+        }, |slot, n| {
+            let mut out = [0u8; 32];
+            let (mut level, mut rarity, mut data) = ([0u8; 8], [0u8; 2], [0u8; 8]);
+            (f.give)(&mut out, ctx, player, slot, item, n as i32, &mut level, &mut rarity, &mut data);
+            payment_slots(ctx, player, item)
+        });
+        result.unwrap_or_else(|why| {
+            log!("items: paying {count} x item {item} for player {player}: {why}");
+            false
+        })
     })
     .unwrap_or(false);
     log!("items: player {player} {} {count} x item {item}", if paid { "paid" } else { "could not pay" });
@@ -251,5 +307,58 @@ mod tests {
         let (sword, fibre) = (item_info(0x5d8, PIDE), item_info(0x5d8, 0));
         assert!(!unsafe { no_pide(sword.as_ptr(), 0x5d8) });
         assert!(unsafe { no_pide(fibre.as_ptr(), 0x5d8) });
+    }
+
+    // kiln: the third slot is held/equipped, and larger than the whole price.
+    fn coins(a: u32, b: u32) -> PaymentSlots {
+        [(1, (a, false)), (2, (b, false)), (3, (100, true))].into()
+    }
+
+    #[test]
+    fn payment_preflights_unreserved_stacks_then_takes_smallest_first() {
+        assert_eq!(pay_stacks(coins(6, 2), 9, |_, _| panic!(), |_, _| panic!()), Ok(false));
+        let mut calls = vec![];
+        let paid = pay_stacks(coins(6, 2), 5, |slot, n| {
+            calls.push((slot, n));
+            Some(if slot == 2 { coins(6, 0) } else { coins(3, 0) })
+        }, |_, _| panic!());
+        assert_eq!(paid, Ok(true));
+        assert_eq!(calls, [(2, 2), (1, 3)]);
+    }
+
+    #[test]
+    fn payment_failed_or_unverifiable_debit_never_grants_or_mints() {
+        assert_eq!(pay_stacks(coins(6, 0), 3, |_, _| Some(coins(6, 0)), |_, _| panic!()), Ok(false));
+        let mut moved = coins(3, 0);
+        moved.insert(3, (103, true));
+        for after in [None, Some(moved), Some(coins(7, 0)), Some(coins(2, 0)), Some(PaymentSlots::new())] {
+            assert!(pay_stacks(coins(6, 0), 3, |_, _| after.clone(), |_, _| panic!()).is_err());
+        }
+    }
+
+    #[test]
+    fn payment_short_debit_returns_only_measured_amounts_to_their_slots() {
+        let mut refunds = vec![];
+        let paid = pay_stacks(coins(6, 2), 5, |slot, _| {
+            Some(if slot == 2 { coins(6, 0) } else { coins(5, 0) })
+        }, |slot, n| {
+            refunds.push((slot, n));
+            Some(if slot == 1 { coins(6, 0) } else { coins(6, 2) })
+        });
+        assert_eq!(paid, Ok(false));
+        assert_eq!(refunds, [(1, 1), (2, 2)]);
+    }
+
+    #[test]
+    fn payment_failed_refund_is_reported_without_retry() {
+        for after in [None, Some(coins(4, 0)), Some(coins(5, 0))] {
+            let mut refunds = vec![];
+            let paid = pay_stacks(coins(6, 0), 3, |_, _| Some(coins(4, 0)), |slot, n| {
+                refunds.push((slot, n));
+                after.clone()
+            });
+            assert_eq!(paid, Err("could not verify refund after short debit"));
+            assert_eq!(refunds, [(1, 2)]);
+        }
     }
 }

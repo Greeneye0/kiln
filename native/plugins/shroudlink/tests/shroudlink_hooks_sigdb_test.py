@@ -8,7 +8,7 @@ Never runs the game. Per exe (servers and clients: shroudlink also runs in the g
   - every hook point resolves where the signatures upstream/server/src/hooks.rs compiled in until 0.2.0-dev.32.13
     found it (HISTORICAL below, the old lookup: its own signature, else its alternatives in order, each one unique
     match in .text), or stays unresolved where they found nothing, so every shroudlink feature is on or off as before;
-  - on the builds Kiln has a record of (the 7 exes) all 16 historical points resolve;
+  - on the builds Kiln has a record of (the 9 exes) all 16 historical points resolve;
   - the loot boost's probes (@shroudlink/*, inside loot_gen_init and loot_slot) resolve wherever both hook points do,
     and capture every shroudlink/loot.* constant, the rarity weights as 5 f32 in a row (kiln_loot.rs checks the same);
   - shroudlink/* and @shroudlink/* are no input of any sigdb feature: losing one changes no feature (shroudlink then
@@ -16,8 +16,8 @@ Never runs the game. Per exe (servers and clients: shroudlink also runs in the g
   - the 3 hook points Kiln's build added with shroudlink 0.9.0's attributes (ADDED: upstream's signatures, unchanged)
     resolve where those signatures find their one .text match, on every server exe given; attr_lookup is Kiln's
     combat/AttrFind, and each setter's calls are combat/AttrFind, then its group's typed recompute
-    (players/AttrRecompute: u32, preview/AttrRecalc: float). Client exes: the same match where they resolve (no client
-    exe was checked when they were added);
+    (players/AttrRecompute: u32, preview/AttrRecalc: float). Client 27234833 must resolve all three,
+    and older clients must match wherever they resolve;
   - Kiln's build of hooks.rs compiles in no signature: each one is upstream's standalone build's
     (`#[cfg(not(feature = "kiln"))]`), and the kiln build asks KilnApi.symbol for "shroudlink/<name>".
 """
@@ -79,7 +79,7 @@ ADDED_CALLS = {"attr_set_u32": ("combat/AttrFind", "players/AttrRecompute"),
 CALL_SPAN = 0x80
 POINTS = {**HISTORICAL, **ADDED}
 KNOWN = {"client-26430625", "client-27054636", "client-27063612", "client-27093864", "server-26430253", "server-27054986",
-         "server-27094742"}
+         "server-27094742", "server-27235125", "client-27234833"}
 HOOKS = ROOT / "native/plugins/shroudlink/upstream/server/src/hooks.rs"
 SIGDB = ROOT / "sigdb/symbols/server.d/shroudlink.json"
 
@@ -178,7 +178,7 @@ def main():
             got = syms.get(f"shroudlink/{name}", {})
             new = got["rva"] if got.get("ok") else None
             assert new == old, f"{build}: {name}: sigdb {got} != upstream's signature's one match {old}"
-            if side == "server":
+            if side == "server" or build == "client-27234833":
                 assert new is not None, f"{build}: {name} does not resolve"
             if new is not None:
                 rva = lambda n: syms[n]["rva"] if syms.get(n, {}).get("ok") else None  # noqa: E731
@@ -186,7 +186,8 @@ def main():
                     assert new == rva(ADDED_IS[name]), f"{build}: {name} +{new:#x} is not {ADDED_IS[name]} {rva(ADDED_IS[name])}"
                 if name in ADDED_CALLS:
                     want = [rva(n) for n in ADDED_CALLS[name]]
-                    assert calls(image, new) == want,                         f"{build}: {name} calls {[hex(c) for c in calls(image, new)]}, not {ADDED_CALLS[name]} {want}"
+                    assert calls(image, new) == want, \
+                        f"{build}: {name} calls {[hex(c) for c in calls(image, new)]}, not {ADDED_CALLS[name]} {want}"
             checks += 1
         for feature, f in doc["features"].items():
             assert not layer & set(f.get("symbols", [])), f"{feature} lists a shroudlink/* name: they are no feature input"
