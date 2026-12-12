@@ -136,13 +136,16 @@ Client, `Kiln.Ui`. See `docs/kiln/ui.md` under "Mod HUD panels" for separate pan
   in `OnLoad`. Keep the handle and the id stable. Set `panel.Visible` when content changes, check
   `panel.IsVisible` in `RenderFrameEvent` and draw at `panel.Rect` in pixels. Multiply local sizes by
   `panel.Scale` once. `HudPanelUnits.Canvas1080` uses viewport height / 1080 on both axes, including offsets.
-  The default `UiPixels` follows UI scale. Supply `Preview` for hidden or conditional content during arrangement.
+  The default `UiPixels` follows UI scale. The panel works without an editor. Registration requests no frames.
+  Supply `Preview` for hidden or conditional content during arrangement. Draw it on `UiLayer.Background` using
+  the handle's geometry even though `IsVisible` is false. Kiln calls it as its owner before editor screens.
 - An editor mod opens its own screen, obtains the single `Hud.BeginArrangement()` session if available and
   edits fresh `Hud.Panels` snapshots. `MoveTo` uses the top left in pixels, `Resize` an absolute multiplier.
-  `Reset` stages defaults, `Apply` saves per profile in `hud-layout.json`, `Cancel` or disposal drops the draft.
-  Dispose on screen close. Kiln provides the API and leaves controls to the editor mod.
+  The session's `Reset` stages defaults. `Apply` saves per profile in `_hud-layout.json` with a deferred write.
+  `Cancel` or disposal drops the draft. Dispose in the editor mod's screen close callback.
 - A `LineGroup` snapshot represents all `Hud.Show` and `HudLineBlock` lines at one original anchor across mods.
-  EMF's Lua lines and the game's own HUD are separate.
+  During arrangement Kiln measures a label-sized rectangle for covered or empty groups without drawing a
+  label or calling covered providers. EMF's Lua lines and the game's own HUD are separate.
 
 ## Mod windows in the game's look and UiKit (dev.32.2+, UiKit dev.32.9+)
 Kiln.Ui, client. Experimental (`KILNX033`): opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`; names, tokens and widget options

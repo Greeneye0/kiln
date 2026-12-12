@@ -3213,8 +3213,8 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 ## Mod HUD panels
 
 Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HUD it draws itself. Kiln works
-out the pixels each frame and remembers the player's layout. A separate editor mod can arrange registered panels
-from several mods together. The editor supplies its own screen, commands and controls. There is no built-in panel editor.
+out the pixels each frame and remembers the player's layout. Panels work without an editor installed. A separate
+editor mod can arrange panels from several mods together. It supplies its own screen, commands and controls.
 
 ### Draw a panel
 
@@ -3258,10 +3258,14 @@ public sealed class FrameRateHud : Mod
 }
 ```
 
-Register the panel once from live mod code. Use a stable, case-sensitive id within your mod (up to 256 UTF-16
-units, no control characters). Registering it again returns the same handle with the first options. `Title`
-is for display. On a dedicated server or without the overlay, `Hud.Available` and
-`panel.Available` are false and `Hud.Panel` gives an inert handle.
+Register once in a mod callback. Choose a stable, case-sensitive, nonblank id within your mod (up to 256
+UTF-16 units, without control characters or unpaired surrogates). Registering it again returns the same handle
+with the first options. The editor displays `Title`, falling back to the id. On a dedicated server or when
+overlay drawing is unavailable, `Hud.Available` is false and `Hud.Panel` returns an inert handle.
+
+Registration alone requests no frames. Subscribe to `RenderFrameEvent` or `Ui.Frame` for ordinary drawing.
+Before the first measurement, `panel.Rect` is empty, `panel.Scale` is zero and `panel.Placement` is null.
+If you register during a frame, wait for the next one.
 
 To migrate existing drawing, replace the fixed origin with `panel.Rect.X` and `Y`. Multiply local distances,
 font sizes and image sizes by `panel.Scale` **once**. The rectangle is already in screen pixels. Keep your
@@ -3283,7 +3287,8 @@ one third of the screen height, use `OffsetX = 1080f / 3`. Canvas units do not a
 `Anchor` selects a point on the viewport. The offsets move right and down from there. `PivotX` and `PivotY`
 select the point on the panel placed there, from 0 to 1. Omit them to follow the anchor, so `BottomRight`
 keeps the bottom right corner in place. The player's uniform size multiplier affects the dimensions and leaves
-the offsets alone. Kiln fits the rectangle to a small screen even with `Resizable = false`, keeping the saved
+the offsets alone. Set positive finite dimensions and scale limits (`MinScale` and `MaxScale` default to
+0.5 and 2). Kiln fits the rectangle to a small screen even with `Resizable = false`, keeping the saved
 layout for a larger display. `panel.Placement`, when available, uses [window units](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)
 for interoperability.
 
@@ -3293,9 +3298,9 @@ Kiln computes a panel's geometry before [`RenderFrameEvent`](render.md) and keep
 Layout edits appear on the next frame. Render events draw on the background layer under Kiln windows.
 During arrangement Kiln then calls the owner's `Preview` before editor screens, even for a conditional,
 hidden or covered panel. This replaces normal drawing, so `IsVisible` is false. Read the rectangle directly
-in the preview. Keep it short, use snapshots and observe the owner's render budget. Without a preview the
-owner can check `panel.IsArranging` and draw a sample itself. The ordinary visibility rules still apply to
-`IsVisible` in that case.
+in the preview. Keep it short and use snapshots. Kiln disables a preview for this registration after five
+exceptions or repeated overruns of the render budget. Without a preview the owner can check
+`panel.IsArranging` and draw a sample itself. The ordinary visibility rules still apply to `IsVisible` in that case.
 
 An editor can draw outlines with `ui.DrawRect(UiLayer.Foreground, ...)` in its screen callback. This puts
 them above windows and background samples. Other mods' `Ui.Frame` callbacks run later and can also draw
@@ -3357,7 +3362,7 @@ controller's sticks through `PadInput.Read()`. Keep the pointer's starting offse
 converting a drag to a new top left.
 
 Read fresh snapshots from `Hud.Panels`. They contain display names, ids, geometry, `Layout`, `Defaults` and
-preview state (`HasPreview`, `IsPreview`). Only the editor that opened the session can change the draft.
+preview state (`HasPreview`, `IsPreview`). Edit and finish the session in callbacks of the mod that opened it.
 A stale snapshot cannot target a replacement panel after reload. Check the return value and refresh the
 list on failure. Supply finite coordinates and a positive finite scale. Invalid layouts can throw.
 
@@ -3376,13 +3381,18 @@ list on failure. Supply finite coordinates and a positive finite scale. Invalid 
 Lines from [`Hud.Show`](#hud-and-toasts) and [`HudLineBlock`](modding/ui-blocks.md#hud-lines-hudlines) at one
 anchor share a box across mods. A snapshot's `LineGroup` identifies its original anchor. Moving, scaling or
 hiding the box affects all its lines. The box uses the active look's units (`Units` is null). Its bounds
-can be unknown until measured. Toasts try to clear visible panels and line boxes where space permits.
+can be unknown until measured. During arrangement, Kiln measures line groups before editor screens. For
+a group with only covered `PlayHudOnly` lines or empty content, it reserves a rectangle the size of the
+anchor label so the editor can still select it. Kiln draws no label and skips covered lines' providers.
+Toasts try to clear visible panels and line boxes where space permits.
 
-Kiln saves applied layouts per mod id and panel id in `hud-layout.json` in the active profile's config
+Kiln saves applied layouts per mod id and panel id in `_hud-layout.json` in the active profile's config
 folder. It keeps [screen and window placements](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)
 in `ui-placement.json` separately. There is no file migration. Applying updates the in-memory layout and
-queues a write off the render thread. If the file is unreadable or has an unknown version, Kiln leaves it
-alone and keeps edits for this session. `panel.Reset()` directly clears the owner's saved override. An editor
+queues a write off the render thread. Kiln merges pending edits with the latest file and flushes on managed
+mod unload. If the file is unreadable at startup, malformed or has an unknown version, Kiln leaves it alone
+and keeps edits in memory for this session. Repair or remove the file and restart to resume saving.
+`panel.Reset()` directly clears the owner's saved override. An editor
 uses the staged `Reset(p)` instead. Disposing a panel or unloading its owner removes the registration and its
 pending edits. Re-register the same id after reload to pick up the applied layout.
 
