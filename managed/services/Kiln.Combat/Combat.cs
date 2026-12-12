@@ -350,7 +350,9 @@ public static unsafe partial class Combat
         {
             var ev = Events.Post(new EntityHurtEvent(target, attacker, o.Source, amount, h.Current, h.Max, IsPlayerId(target)));
             if (ev.Canceled) return Task.FromResult(new HitResult(HitState.Dropped, target, amount, h.Current, h.Current, false, 0));
-            if (ev.Amount != amount) kill = false;  // a handler changed a kill into plain damage
+            // A kill is recalculated from live health at conclusion. A floor can have refilled its target
+            // during this event even when the reserved damage equals the original (low) health.
+            if (ev.Amount != amount || ev.FloorReservation.HasValue) kill = false;
             amount = ev.Amount;
             if (amount == 0) return Task.FromResult(new HitResult(HitState.Dropped, target, 0, h.Current, h.Current, false, 0));
         }

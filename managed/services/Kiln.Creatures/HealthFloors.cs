@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // /creature set <e> min-health <n> [refill] and /creature dummy (since 0.2.0-dev.32.37): a creature that takes damage (the
 // hits land, with their numbers) but never goes below n health. Server side: an EntityHurtEvent handler filtered to the
-// floored entities (kiln.combat holds only their hits) lowers a hit that would take it below the floor. With refill (the
-// dummy), its health goes back to its maximum at the next step once a hit leaves it at half or less, so later hits keep
-// showing their whole numbers. Session only, as the command's other changes; /creature reset ends it. A floor belongs to
+// floored entities (kiln.combat holds only their hits) shares the health above the floor among pending hits. With refill,
+// health goes back to maximum after damage leaves it at half or less, or at its floor. Dummies also hold the death
+// decision for lethal non-hit losses. Session only, as the command's other changes. /creature reset ends it. A floor belongs to
 // the creature it was set on (its id and spawn serial): it ends when that creature dies, is destroyed, or is gone from the
 // world (ids are handed out again), and when the server world stops; no later entity with the same id inherits it.
 using System.Globalization;
@@ -12,7 +12,7 @@ namespace Kiln;
 
 internal static class HealthFloors
 {
-    private sealed record Floor(int Min, bool Refill, EntityRef Ref, EventSubscription Hurt,
+    private sealed record Floor(int Min, bool Refill, EntityRef Ref, EventSubscription Hurt, EventSubscription Settled,
         EventSubscription? Damaged, EventSubscription? Dying)
     {
         // The native listener builds the whole batch before any of its hits apply. Tick thread only.
@@ -87,7 +87,7 @@ internal static class HealthFloors
         var identity = dummy ? body : RefOf(e);
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own: the mod that registered /creature unloading does not take it away
-        EventSubscription? hurt = null, damaged = null, dying = null;
+        EventSubscription? hurt = null, settled = null, damaged = null, dying = null;
         try
         {
             var filter = EventFilter.ForEntity(e);
@@ -95,14 +95,16 @@ internal static class HealthFloors
             // floored creatures are involved in a single hit.
             if (dummy) dying = Events.On<EntityDyingEvent>(OnDying, filter, EventPriority.Lowest, receiveCanceled: true);
             hurt = Events.On<EntityHurtEvent>(h => { if (h.Target == e) OnHurt(h); }, filter, EventPriority.Lowest);
+            settled = Events.On<EntityHurtEvent>(h => { if (h.Target == e) OnSettled(h); }, filter, EventPriority.Monitor, receiveCanceled: true);
             if (refill) damaged = Events.On<EntityDamagedEvent>(h => { if (h.Target == e) OnDamaged(h); }, filter, EventPriority.Lowest);
             EnsureHooks();
             Clear(e);
-            lock (Gate) Floors[e.Value] = new Floor(min, refill, identity, hurt, damaged, dying);
+            lock (Gate) Floors[e.Value] = new Floor(min, refill, identity, hurt, settled, damaged, dying);
         }
         catch
         {
             hurt?.Dispose();
+            settled?.Dispose();
             damaged?.Dispose();
             dying?.Dispose();
             throw;
@@ -140,6 +142,7 @@ internal static class HealthFloors
         Floor? f;
         lock (Gate) if (!Floors.Remove(e.Value, out f)) return false;
         f.Hurt.Dispose();
+        f.Settled.Dispose();
         f.Damaged?.Dispose();
         f.Dying?.Dispose();
         return true;
@@ -188,7 +191,21 @@ internal static class HealthFloors
         if (before < 0) return;
         var amount = Clamp(Math.Max(0, before - f.Spent), h.Amount, f.Min);
         f.Spent += amount;
+        h.FloorReservation = amount;
         if (amount != h.Amount) h.Amount = amount;
+    }
+
+    private static void OnSettled(EntityHurtEvent h)
+    {
+        if (h.FloorReservation is not { } reserved) return;
+        Floor? f;
+        lock (Gate) if (!Floors.TryGetValue(h.Target.Value, out f)) return;
+        // Another Lowest handler (e.g. a reloaded mod) may run after the floor. Only spend the final amount.
+        f.Spent -= reserved - (h.Canceled ? 0 : h.Amount);
+        // Already at the floor: a zero-damage hit may have no landed event. Refill after the decision.
+        if (!h.Canceled && reserved == 0 && h.OriginalAmount > 0 && f.Refill && ReferenceEquals(Live(h.Target), f) &&
+            Combat.GetHealth(h.Target) is { } now && now.Current <= f.Min)
+            RefillIfLow(h.Target, f, now);
     }
 
     private static void OnDamaged(EntityDamagedEvent h)
@@ -219,8 +236,9 @@ internal static class HealthFloors
     {
         lock (Gate)
         {
-            _deaths ??= Events.On<EntityDeathEvent>(static e => Clear(e.Victim), EventPriority.Monitor);
-            _destroyed ??= Events.On<EntityDestroyedEvent>(static e => Clear(e.Entity), EventPriority.Monitor);
+            // A mod reacting to the notification may spawn and protect another body with the same id.
+            _deaths ??= Events.OnBeforeMods<EntityDeathEvent>(static e => Clear(e.Victim));
+            _destroyed ??= Events.OnBeforeMods<EntityDestroyedEvent>(static e => Clear(e.Entity));
             _stopping ??= Events.On<ServerStoppingEvent>(static _ => ClearAll(), EventPriority.Monitor);
             if (_tick is not null && _tickGeneration == ServiceTick.Generation) return;
             _tickGeneration = ServiceTick.Generation;
@@ -234,6 +252,7 @@ internal static class HealthFloors
         uint[] ids;
         lock (Gate) ids = [.. Floors.Keys];
         foreach (var id in ids) Clear(new EntityId(id));
+        ReleaseHooks(); // a world stop may be the last tick
     }
 
     // with no floor left, nothing stays subscribed (no tick, no handler that holds a hit for a step)

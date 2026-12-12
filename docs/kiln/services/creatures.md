@@ -528,13 +528,15 @@ creature.
   reply says so). Session only (the game does not save health).
 - **`min-health <n>`** lets hits land with their numbers and reactions. Kiln lowers the damage to leave at least `n`
   health. Hits released together share the health above the floor. For instance, a 99 HP creature with a floor of 1
-  takes 60 and then 38 from two hits of 60 and 260 in the same step. Further damage in that batch is zero. With
+  reserves 60 and then 38 for two hits of 60 and 260 in the same step. Later handlers can reduce or cancel a hit,
+  freeing the unused points for the next hit in the batch. The game chooses the order in which hits land. With
   `refill`, Kiln restores health to the current maximum after the hits land if the creature is at half or less, or at
   its floor. A canceled hit alone cannot trigger a refill. This setting applies to hits only.
 - **`/creature dummy`** uses `min-health 1 refill` and, since 0.2.0-dev.32.38, also guards the dummy at the game's
   death check. A lethal health loss outside the hit pipeline, such as a burn, triggers a refill through
   `EntityDyingEvent`. The command requires the combat health and hit hooks, `events.death` and a spawn serial.
-  It keeps the creature's own maximum health. Scripts that directly remove an actor can still remove a dummy.
+  It keeps the creature's own maximum health. The game's normal despawn rules still apply. For example, a night
+  patrol can disappear during the day without dying. Scripts can also remove a dummy directly.
 - A floor and its guard belong to one creature for one server session. Setting another floor, `min-health off` or
   `/creature reset <entity>` ends that guard. Death, despawn and leaving the world also clear it. Reused entity IDs
   do not inherit a dummy's protections. After a restart any surviving dummy is an ordinary creature.
