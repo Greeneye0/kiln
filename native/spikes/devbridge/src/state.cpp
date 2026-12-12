@@ -43,7 +43,14 @@ std::string state_json(const StateSnapshot& s) {
 
     JsonObj o;
     o.str("side", s.side).raw("world", world.text());
-    o.raw("character", JsonObj().str("storage", "unknown").text());  // Kiln has no call for it
+    if (s.character) {  // EMF's shape: slot and name are null when unknown
+        const CharacterSelection& c = *s.character;
+        JsonObj ch;
+        ch.str("storage", c.storage).raw("slot", opt_num(c.slot));
+        o.raw("character", ch.raw("name", c.name ? json_quote(*c.name) : "null").text());
+    } else {
+        o.raw("character", JsonObj().str("storage", "unknown").text());  // Kiln has no call for it
+    }
     o.raw("player", player).raw("ticks", ticks.text());
     return o.text();
 }

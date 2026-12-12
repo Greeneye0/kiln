@@ -60,6 +60,8 @@ TEST_CASE("state: only what Kiln knows is there; the character's storage is unkn
     CHECK(v.get("world")->get("kind") == nullptr);
     CHECK(v.get("world")->get("time_of_day_h") == nullptr);
     CHECK(v.get("character")->get("storage")->s == "unknown");
+    CHECK(v.get("character")->get("slot") == nullptr);  // no source: no slot and no name
+    CHECK(v.get("character")->get("name") == nullptr);
     CHECK(v.get("player")->is(json::Value::Type::Null));
     CHECK(v.get("ticks")->obj.empty());
 
@@ -83,6 +85,31 @@ TEST_CASE("state: only what Kiln knows is there; the character's storage is unkn
     s.position.reset();
     v = *json::parse(state_json(s)).value;
     CHECK(v.get("player")->get("position") == nullptr);
+}
+
+TEST_CASE("state: a character source adds EMF's slot and name; an unknown selection has them null") {
+    StateSnapshot s;
+    CharacterSelection c;
+    c.storage = "local";
+    c.slot = 2;
+    c.name = "Character 2";
+    s.character = c;
+    auto v = *json::parse(state_json(s)).value;
+    CHECK(v.get("character")->get("storage")->s == "local");
+    CHECK(v.get("character")->get("slot")->n == 2);
+    CHECK(v.get("character")->get("name")->s == "Character 2");
+    c.storage = "steam";
+    c.name.reset();  // a record without a readable name
+    s.character = c;
+    v = *json::parse(state_json(s)).value;
+    CHECK(v.get("character")->get("storage")->s == "steam");
+    CHECK(v.get("character")->get("slot")->n == 2);
+    CHECK(v.get("character")->get("name")->is(json::Value::Type::Null));
+    s.character = CharacterSelection{};  // nothing selected
+    v = *json::parse(state_json(s)).value;
+    CHECK(v.get("character")->get("storage")->s == "unknown");
+    CHECK(v.get("character")->get("slot")->is(json::Value::Type::Null));
+    CHECK(v.get("character")->get("name")->is(json::Value::Type::Null));
 }
 
 TEST_CASE("mods: Kiln's mods.json and kiln-emf's emf.json read into one list") {

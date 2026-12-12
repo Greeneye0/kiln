@@ -503,7 +503,7 @@
     "settings": {
       "locked": "ホストしているワールド、またはランチャーで変更してください。",
       "not_changed": "変更されませんでした: {why}",
-      "hint_key": "キー名（例: F3）",
+      "hint_key": "キー名（例: F3）。「キー」ページでも設定できます。",
       "hint_color": "#rrggbb 形式の色",
       "hint_text": "最大 {max} 文字",
       "hint_number": "数値",
@@ -524,7 +524,12 @@
       "why_line": "この値はコマンドとして送れません",
       "why_write": "コマンドファイルに書き込めませんでした（{why}）",
       "why_link": "ゲームの emf/commands.txt がリンクまたはフォルダーです",
-      "why_queued": "ゲームが前のコマンドをまだ受け取っていません"
+      "why_queued": "ゲームが前のコマンドをまだ受け取っていません",
+      "why_unknown_mod": "そのモッドは読み込まれていません",
+      "why_no_setting": "そのモッドにはその設定がありません",
+      "why_argument": "リクエストが正しくありません",
+      "why_switch_key": "モッドのオン/オフはモッドのページで切り替えます",
+      "why_other": "kiln-emf に拒否されました（{why}）"
     },
     "switch": {
       "next": "オン/オフの切り替えは次回のゲーム起動時に反映されます。",
@@ -663,6 +668,15 @@
     "shared_with": "{owner} と共有: {action}",
     "shared_more": {
       "other": "{owner} と共有: {action}（+{count} 件）"
+    },
+    "keyboard_only": "キーボードのみ",
+    "refused": {
+      "emf_input": "マウスかコントローラーのボタンでした：このキーはキーボードのキー1つです。",
+      "emf_chord": "モッドのキーは単独のキーです：Ctrl、Shift、Alt は使えません。",
+      "emf_key": "モッドはそのキーを使えません。別のキーを押してください。"
+    },
+    "info": {
+      "emf_line": "{owner} · 既定: {default}。キーボードのキー1つで、モッドの設定に保存されます。"
     }
   },
   "network": {

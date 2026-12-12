@@ -512,7 +512,7 @@
     "settings": {
       "locked": "Cámbialo en un mundo que alojes tú, o en el launcher.",
       "not_changed": "No cambiado: {why}",
-      "hint_key": "Un nombre de tecla, como F3",
+      "hint_key": "Un nombre de tecla, como F3. También se puede cambiar en la página Teclas.",
       "hint_color": "Un color como #rrggbb",
       "hint_text": "Hasta {max} caracteres",
       "hint_number": "Un número",
@@ -533,7 +533,12 @@
       "why_line": "este valor no se puede enviar como comando",
       "why_write": "no se pudo escribir el archivo de comandos ({why})",
       "why_link": "emf/commands.txt del juego es un enlace o una carpeta",
-      "why_queued": "el juego aún no ha tomado los comandos anteriores"
+      "why_queued": "el juego aún no ha tomado los comandos anteriores",
+      "why_unknown_mod": "ese mod no está cargado",
+      "why_no_setting": "el mod no tiene esa opción",
+      "why_argument": "la solicitud no era válida",
+      "why_switch_key": "el interruptor del mod se cambia en la página Mods",
+      "why_other": "kiln-emf lo rechazó ({why})"
     },
     "switch": {
       "next": "Activarlo o desactivarlo surte efecto en el siguiente inicio del juego.",
@@ -674,6 +679,15 @@
     "shared_more": {
       "one": "Compartida con {owner}: {action} (+{count} más)",
       "other": "Compartida con {owner}: {action} (+{count} más)"
+    },
+    "keyboard_only": "Solo teclado",
+    "refused": {
+      "emf_input": "Eso fue un botón del ratón o del mando: esta tecla es una sola tecla del teclado.",
+      "emf_chord": "La tecla de un mod es una sola tecla: sin Ctrl, Mayús ni Alt.",
+      "emf_key": "El mod no puede usar esa tecla. Pulsa otra."
+    },
+    "info": {
+      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod."
     }
   },
   "network": {

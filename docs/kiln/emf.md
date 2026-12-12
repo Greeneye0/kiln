@@ -94,12 +94,25 @@ imports already redirected by another adapter and other input APIs fall outside 
 - **In the Kiln menu** (Settings): a mod with at least one setting besides `enabled` has a page there, but only while kiln-emf has loaded the mod in this game session (a switched-off mod's
   settings are edited in the launcher). Kiln reads
   the schema file above for what to show (a `bool` is a switch, a number with `min` and `max` a slider, a `choice` or
-  `select` a drop-down, a `keybind`, `color` or `text` a text field: a key is typed as a key name) and the ini for the
-  values. A change is checked as EMF checks it, then appended as `set <mod> <key> <value>` to `<game>/emf/commands.txt`,
-  the file kiln-emf takes while a server world steps. It therefore applies, and kiln-emf writes the ini, a moment after
-  the change (the page shows the new value meanwhile), and only in a world you host. Elsewhere (main menu, loading, a
-  world someone else hosts) the page shows the values and locks them. Kiln does not edit the ini there: kiln-emf does
-  not reload it while the game runs and would write its own values over it.
+  `select` a drop-down, a `keybind`, `color` or `text` a text field: a key is typed as a key name) and asks kiln-emf for the
+  values through its private service `kiln.emf.settings` (a table of `set`, `get` and `generation` that only Kiln's menu
+  uses, outside `EmfApi`). kiln-emf checks each change sent with `set` and stores it immediately, even while paused.
+  It queues the ini write on its disk thread and tells the mod's `on_setting_changed` watchers at the next world step.
+  If world steps are paused, that notification waits until play resumes. The page reads the values again whenever kiln-emf's generation moves, so
+  a change a mod makes with `setting_set` or a command shows at once too, and no ini file is read or polled. While a
+  change is being sent the page shows the value you set. kiln-emf decides what is locked, by the mod's `side` in
+  `mod.json`: where a server world runs in this game (a world you host or play alone, a dedicated server) every mod's
+  settings can be changed; elsewhere (main menu, loading, a world someone else hosts) only a mod with side `"client"`
+  can, and the settings of a `server` or `both` mod (or one with no side) show their values and are locked. A
+  refusal comes back as a code (no such mod or setting, not a number, below the minimum, locked, ...) and the page says
+  it in the game's language; `enabled` is never set here (the Mods page owns the switch). A text is sent as it is:
+  quotes and runs of spaces stay. A kiln-emf without the service (an older build) is used as before: the change is
+  appended as `set <mod> <key> <value>` to `<game>/emf/commands.txt`, the file kiln-emf takes while a server world steps,
+  so it applies a moment after the change and only in a world you host (the page shows the new value meanwhile, and
+  reads the values from the ini). Kiln never edits the ini itself: kiln-emf does not reload it while the game runs and
+  would write its own values over it. A `keybind` setting also has a row on the **Keys** page
+  ([Kiln menu](kiln-menu.md#keys)): one plain keyboard key (no Ctrl, Shift or Alt, no mouse or controller button),
+  changed the same way; the Settings page's text field stays.
 
 ### Which mods load
 - **Switch:** `enabled` in the ini decides. Without a value, `mod.json`'s `"enabled"` decides (default on) for a mod
@@ -230,8 +243,11 @@ Lua 1.42 adds `emf.offer(..., {sequence = "chest"})`; its C value (`EMF_SEQUENCE
 through the existing offer component queue. Host tests verify the sequence bytes, **not opening a chest in game**.
 Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; creature-profile path calls still
 receive the unavailable answer (`nil`); `clear = true` uses the carried enemy-move wall check. Neither upstream Lua DLL has been executed for this change.
-EMF's new `keys` conflict listing and key-setting `"shared": true` are upstream diagnostic/UI features, not new
-adapter API functions; kiln-emf does not provide that listing and ignores `shared`. When EMF's own loader runs,
+EMF's new `keys` conflict listing is an upstream diagnostic feature, not a new adapter API function; kiln-emf does not
+provide that listing. A key setting's `"shared": true` (a key that acts on its own object) is carried as data: kiln-emf
+writes `"shared": true` on that entry of the schema file (`.schema/emf/<id>.json`), and the Kiln menu's **Keys** page
+never counts such a key as a clash (a schema written by an older kiln-emf has no field: the page reads the mod's
+`mod.json` instead). kiln-emf itself does nothing else with it. When EMF's own loader runs,
 0.6.22 leaves EML content building to Kiln if `<game>/kiln/kiln.json` exists. kiln-emf remains separate from that
 content loader; since 0.2.0-dev.32.23 Kiln never chains EMF's loader, and kiln-emf always hosts EMF mods.
 
@@ -503,7 +519,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `program_singleton`, `program_read_other` | full | `kiln.world` iterator slots |
 | `program_write_other` | full | declared other-entity writes through `kiln.world` programs |
 | `hook_program` | full | program-update pre/post callbacks through `kiln.types` |
-| `resolve`, `hook` | full | EMF signature name → Kiln sigdb symbol (42 of 51 resolve on the server, 47 on the client; 4 `Post*` client names are open) |
+| `resolve`, `hook` | full | EMF signature name → Kiln sigdb symbol. Static resolution covers 42 of 51 server names and all 51 names on client 27234833, including the four `Post*` names. Live calls to those four remain unverified. |
 | `find_pattern`, `hook_pattern`, `hook_address` | full | on-disk scan; the detour is a [kiln.hooks v2](services/hooks.md) link owned by `emf:<mod id>` (see [Hook order](#hook-order)) |
 | `write_memory` | full | private data pages only, never code |
 | `game_build` | full | `known` = Kiln verified this exe; `number` = its svn |
