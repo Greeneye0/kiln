@@ -6708,6 +6708,11 @@
           "gamePending": true
         },
         {
+          "title": "Set up profiles in the launcher",
+          "text": "Find Server characters under Players. Pick items, skills and a starting level or capture a profile. On a connected server, see who has played and reset or delete server characters.",
+          "area": "launcher"
+        },
+        {
           "title": "Shared quests belong to the world",
           "text": "Reset a single player's personal quest progress or use a separate admin command to clear shared quests for everyone. The game still keeps your explored map and played voice lines on your computer.",
           "area": "servers",
