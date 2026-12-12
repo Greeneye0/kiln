@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1216,
-    "constants": 1246,
-    "features": 293
+    "symbols": 1221,
+    "constants": 1251,
+    "features": 294
   },
   "features": {
     "abilities.attributes": true,
@@ -165,6 +165,7 @@
     "items.fuel": true,
     "items.gear": true,
     "items.gear.armor": true,
+    "items.gear.perks": true,
     "items.gear.power": true,
     "items.gear.rolls": true,
     "items.give_equip": true,
@@ -651,6 +652,10 @@
     "items/MoveAll": "0x1b71e0",
     "items/PageBuilder": "0x7bc240",
     "items/PageTemplateGuid": "0x133a860",
+    "items/PerkArmor": "0x145326",
+    "items/PerkDamage": "0x195559",
+    "items/PerkEquip": "0x147e9e",
+    "items/PerkRegistryFind": "0x951020",
     "items/PideFromRecord": "0x7b6050",
     "items/PideLevelIndex": "0x14e4148",
     "items/PideLevelMaxIndex": "0x14cdde0",
@@ -1519,6 +1524,11 @@
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
+    "items/PerkSlots.delta": "0x644",
+    "items/PerkSlots.ids": "0x65c",
+    "items/PerkSlots.item": "0x8",
+    "items/PerkSlots.pide": "0xc",
+    "items/PerkSlots.registry": "0x78",
     "items/attr.durability": "0xed71dc01",
     "items/attr.durability_max": "0x3c8a292f",
     "items/attr.fuel": "0x5b0bf75",
@@ -4251,6 +4261,28 @@
         "pacing.loop_wait": "static",
         "pacing.server_wait": "static",
         "pacing.task_workers": "static"
+      }
+    },
+    "perk-slots": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/PerkDamageEntity": "static",
+        "items/PerkArmor": "static",
+        "items/PerkDamage": "static",
+        "items/PerkEquip": "static",
+        "items/PerkRegistryFind": "static"
+      },
+      "constants": {
+        "items/PerkSlots.delta": "static",
+        "items/PerkSlots.ids": "static",
+        "items/PerkSlots.item": "static",
+        "items/PerkSlots.pide": "static",
+        "items/PerkSlots.registry": "static"
+      },
+      "features": {
+        "items.gear.perks": "static"
       }
     },
     "player-jump": {
