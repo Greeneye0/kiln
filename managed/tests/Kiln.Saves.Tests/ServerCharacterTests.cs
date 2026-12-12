@@ -303,4 +303,100 @@ public sealed class ServerCharacterTests : IDisposable
         State.SetValue(null, new ServerCharactersStatus(false, false, null));
         Assert.Equal("85", CharacterStore.Snapshot(Hero)["old"]["points"]);
     }
+
+    [Fact]
+    public void DisabledStartupIgnoresRemovedProfileButAnEnabledServerRefusesIt()
+    {
+        Assert.False(ServerCharacterOptions.AtStartup("""{"enabled":false,"profile":{"default":"gone"}}""").Enabled);
+        Assert.Throws<InvalidDataException>(() => ServerCharacterOptions.AtStartup("""{"enabled":true,"profile":{"default":"gone"}}"""));
+        Assert.Throws<JsonException>(() => ServerCharacterOptions.AtStartup("""{"enabled":true,"enabled":false}"""));
+    }
+
+    [Fact]
+    public void ASecondUploadBeforeTheRosterScanCannotRetireTheFirstCharacter()
+    {
+        var server = Open();
+        server.Connected = _ => false;
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        server.Join(2, Other, "Second", null, [5, 4, 3]);
+        server.Save(1, Hero, [7, 6, 1], true);
+        Assert.Equal(7, server.Store.Read(Hero)!.Header.Level);
+    }
+
+    [Fact]
+    public void AccountSwitchRetainsSpawnAndWritesActualIdBeforeTheNextWorldSave()
+    {
+        var server = Open("account");
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        server.Save(1, Hero, [7, 6, 1], true, scene: 93);
+        var next = Open("account");
+        uint? spawn = null;
+        next.Spawn = (_, scene) => { spawn = scene; return null; };
+        Assert.Equal(new byte[] { 7, 6, 1 }, next.Join(2, Other, "Second", null, [33, 99, 2]));
+        Assert.Equal(93u, spawn);
+        var afterCrash = Assert.Single(Open("account").Store.List());
+        Assert.Equal(Other, afterCrash.Key);
+        Assert.Equal("Second", afterCrash.Header.Name);
+        Assert.Equal(new byte[] { 7, 6, 1 }, afterCrash.Upload);
+    }
+
+    [Fact]
+    public void InventoryResetDropsServerStorageAndCannotReadTheOriginalPersonalBag()
+    {
+        var server = Open("account");
+        var storage = InstanceHarness.Store.Storage;
+        var scope = PlayerStorageStore.Scope(Hero);
+        var document = PlayerStorageDocument.Empty(ServerCharacters.DataKey(Hero).Id);
+        var data = InstanceHarness.Store.GetBundleRaw(scope, PlayerStorageStore.Mod);
+        data.Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = document.Write(8) };
+        Assert.Equal(scope, PlayerStorageStore.Scope(Other));
+        Assert.False(storage.Read(Other)!.ReadOnly);
+        server.Join(1, Other, "Second", null, [5, 4, 3]);
+        Assert.Null(storage.Read(Hero));
+    }
+
+    [Fact]
+    public void ExplicitKeepAllowsOneFilteredOfferAndRefusesDisabledImports()
+    {
+        var profile = CharacterProfiles.Parse("""
+            {"name":"special","displayName":"Special","revision":2,
+              "parts":{"modData":{"set":{"game":"keep","prizes":{"score":23}}}}}
+            """);
+        using var handler = Events.On<ServerCharacterCreatingEvent>(e => e.Profile = profile);
+        var server = Open();
+        server.Join(1, Hero, "Hero", null, [1, 2, 3]);
+        Assert.Equal("special", server.Store.Read(Hero)!.Header.Profile);
+        Assert.Null(server.TakeImportRule(1, Other));
+        var rule = server.TakeImportRule(1, Hero);
+        Assert.NotNull(rule);
+        Assert.True(ServerModData.Keeps(rule, "game"));
+        Assert.False(ServerModData.Keeps(rule, "prizes"));
+        Assert.Null(server.TakeImportRule(1, Hero));
+        var type = typeof(CharacterSync).GetNestedType("Session", Hidden)!;
+        var session = Activator.CreateInstance(type, Hidden, null, [Hero, new EntityId(1), "Hero"], null)!;
+        type.GetField("ServerOwned", Hidden)!.SetValue(session, true);
+        type.GetField("ImportRule", Hidden)!.SetValue(session, rule);
+        var offered = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["game"] = new() { ["points"] = "5" },
+            ["prizes"] = new() { ["score"] = "99" },
+            ["other"] = new() { ["score"] = "99" },
+        };
+        var result = (CharResult)typeof(CharacterSync).GetMethod("Decide", Hidden)!.Invoke(null, [session, 1L, offered])!;
+        Assert.True(result.Accepted);
+        var carried = CharacterStore.Snapshot(Hero);
+        Assert.Equal("5", carried["game"]["points"]);
+        Assert.Equal("23", carried["prizes"]["score"]);
+        Assert.False(carried.ContainsKey("other"));
+        Assert.Null(type.GetField("Sent", Hidden)!.GetValue(session));
+        Assert.False((bool)type.GetField("Speaks", Hidden)!.GetValue(session)!);
+        var resumed = Open();
+        resumed.Join(2, Hero, "Hero", null, [9, 8, 7]);
+        Assert.Null(resumed.TakeImportRule(2, Hero));
+        Directory.CreateDirectory(KilnPaths.Config);
+        File.WriteAllText(Path.Combine(KilnPaths.Config, "characters.json"), """{"importProgress":false}""");
+        Assert.Contains("ModData=Unsupported", Assert.Throws<InvalidDataException>(() =>
+            Open().Join(3, Other, "Other", null, [3, 2, 1])).Message);
+        Assert.Null(server.Store.Read(Other));
+    }
 }

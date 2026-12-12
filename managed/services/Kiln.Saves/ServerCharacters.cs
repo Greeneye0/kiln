@@ -119,7 +119,7 @@ public static class ServerCharacters
         if (Mods.Side != ModSide.Server) return;
         try
         {
-            var options = ServerCharacterOptions.Parse(ReadOptionsJson());
+            var options = ServerCharacterOptions.AtStartup(ReadOptionsJson());
             if (!options.Enabled) return;
             _options = options;
             if (!SavesRuntime.Ensure()) throw new NotSupportedException("kiln.saves is unavailable.");
@@ -138,11 +138,24 @@ public static class ServerCharacters
         {
             _status = new(true, false, e.Message);
             SavesRuntime.Log(LogLevel.Error, $"server-characters: refused ({OptionsPath}): {e.Message}");
-            Events.On<PlayerLoginEvent>(login =>
+            // Refuse both kinds of connection. Kiln clients can reach the handshake before the
+            // ordinary player-login event. A verified transport can also stop malformed settings
+            // at upload, before the game has parsed any local state.
+            const string refusal = "Server characters are unavailable. Ask the admin to check kiln.log.";
+            Events.On<NetClientHandshakeEvent>(login =>
             {
-                login.Reason = "Server characters are unavailable. Ask the admin to check kiln.log.";
+                login.Reason = refusal;
+                login.Refuse = true;
                 login.Cancel();
             }, EventPriority.Highest);
+            Events.On<PlayerLoginEvent>(login =>
+            {
+                login.Reason = refusal;
+                login.Cancel();
+            }, EventPriority.Highest);
+            Events.On<NetVanillaClientEvent>(login => login.Kick = true, EventPriority.Lowest);
+            if (ServerCharacterNative.UnavailableReason == null && !ServerCharacterNative.Enabled)
+                _ = ServerCharacterNative.Enable(Swap, Save); // Manager() rejects while disabled.
         }
     }
 
