@@ -158,7 +158,7 @@ enum: Jump, FlightKey
 - `Water { get; init; } -> WaterRule?` — The water refill in force (`PlayerRules.Water`); null when no rule set asks for one.
 
 ## FlightPose `0.2.56` — How a character looks while it flies (`PlayerRules.FlightPose`): which of the game's own animations Kiln shows for character flight.
-enum: Superman, Hover, None
+enum: Superman, Hover, None, Levitate `0.2.57`
 
 ## GlideBoostRule — Gliding like a plane (`PlayerRules.GlideBoost`): the glider's path takes its pitch from where the player looks (a view within about 5 degrees of level flies level)...
 - `Climb { get; init; } -> double` — The fastest the glider climbs while the player looks up, m/s (default 15; 0 = it never climbs: looking up then only...

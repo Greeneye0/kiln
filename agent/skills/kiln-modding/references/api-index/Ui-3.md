@@ -118,7 +118,7 @@
 - `static Current { get; } -> GameScreen` — The screen kiln.ui reads from the game's UI (any thread).
 - `static UiTick -> Action<GameScreen>?` — Every game UI frame on the game's UI thread (menus included).
 
-## Ui.ShieldBars `0.2.56` — Shields (absorbs, temporary health) drawn on health bars: a segment of the shield's own colour right after the current health, the shield's health points long.
+## Ui.ShieldBars `0.2.56` — Shields (absorbs, temporary health) drawn on health bars: a segment of the shield's own colour right after the current health, proportional to the remaining pool.
 - `static Available { get; } -> bool` — True on a game client that draws shields on the local player's own HUD health bar (the bar's fields are measured on...
 - `static Clear(EntityId entity) -> void` — Takes your mod's shield off `entity` (others' stay).
 - `static ClearAll() -> void` — Takes every shield your mod set off.
