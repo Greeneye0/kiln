@@ -315,7 +315,7 @@
         "native/plugins/emf/src/commands.cpp:235",
         "native/plugins/emf/src/commands.cpp:414",
         "native/plugins/emf/src/commands.cpp:555",
-        "native/plugins/emf/src/api_net.cpp:276",
+        "native/plugins/emf/src/api_net.cpp:303",
         "native/plugins/emf/src/net/net_service.cpp:270",
         "managed/services/Kiln.Skills/TreeNet.cs:298"
       ],
