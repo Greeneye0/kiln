@@ -165,6 +165,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(32, sizeof(ChromeNative.Options));
         Assert.Equal(8 + 7 * 8, sizeof(ChromeNative.Table));
         Assert.Equal(80, sizeof(ChromeNative.Extended));
+        Assert.Equal(64, (int)Marshal.OffsetOf<ChromeNative.Extended>(nameof(ChromeNative.Extended.ToastsAvoiding)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<ChromeNative.Extended>(nameof(ChromeNative.Extended.HudLayout)));
         Assert.Equal(64, sizeof(ChromeNative.HudLayout));
         Assert.Equal(16, sizeof(UiRect));
         Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.HudLayout>(nameof(ChromeNative.HudLayout.Rect)));
@@ -689,6 +691,16 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(3u, _layout.Flags);
         UiHudLook.Draw(HudAnchor.TopLeft, rows);
         Assert.Equal(0u, _layout.Flags);
+        // A host may reserve space for a slot it does not yet implement.
+        ext->ToastsAvoiding = null;
+        ext->HudLayout = null;
+        Seen.Clear();
+        HudLines.Clear();
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Equal(2, HudLines.Count);
+        Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
+        Assert.Equal(2, Seen.Count);
+        Assert.Empty(Obstacles);
     }
 
     [Fact]
@@ -702,6 +714,33 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal((158f, 90f), At([new(0, 0, 150, 300)]));
         Assert.Equal((20f, 90f), At([]));
         Assert.Equal((20f, 90f), At([new(0, 0, 800, 300)]));  // no free space: keep the notice reachable
+    }
+
+    [Fact]
+    public void Hud_panel_fallback_stacks_reserve_each_notice_without_pushing_older_ones_off_screen()
+    {
+        var stack = new UiToastsLook.FallbackStack([new(0, 50, 150, 250)], 800, 300, 1);
+        Assert.Equal((20f, 12f), stack.Place(HudAnchor.BottomLeft, 120, 30));
+        Assert.Equal((158f, 112f), stack.Place(HudAnchor.BottomLeft, 120, 30));
+        // An unrelated top stack may need the very same lateral space. It also avoids earlier notices.
+        Assert.Equal((286f, 90f), stack.Place(HudAnchor.TopLeft, 120, 30));
+
+        stack = new UiToastsLook.FallbackStack([new(0, 0, 150, 250)], 800, 300, 1);
+        Assert.Equal((20f, 258f), stack.Place(HudAnchor.TopLeft, 120, 30));
+        Assert.Equal((158f, 128f), stack.Place(HudAnchor.TopLeft, 120, 30));
+        stack = new UiToastsLook.FallbackStack([], 800, 600, 2);
+        Assert.Equal((40f, 180f), stack.Place(HudAnchor.TopLeft, 120, 30));
+        Assert.Equal((40f, 226f), stack.Place(HudAnchor.TopLeft, 120, 30));
+        Assert.Equal((340f, 180f), stack.Place(HudAnchor.TopCenter, 120, 30));
+        Assert.Equal((640f, 330f), stack.Place(HudAnchor.BottomRight, 120, 30));
+    }
+
+    [Fact]
+    public void Hud_panel_fallback_avoids_panels_inside_a_small_view_even_when_the_default_margin_does_not_fit()
+    {
+        var stack = new UiToastsLook.FallbackStack([new(0, 0, 150, 200)], 320, 200, 2);
+        Assert.Equal((166f, 0f), stack.Place(HudAnchor.BottomLeft, 120, 30));
+        Assert.Equal((166f, 170f), stack.Place(HudAnchor.TopLeft, 120, 30));
     }
 
     private static readonly List<(float X, float Y, float Size)> DrawnRows = [];

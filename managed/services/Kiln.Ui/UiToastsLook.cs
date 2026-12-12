@@ -162,13 +162,43 @@ internal static unsafe class UiToastsLook
         return done;
     }
 
+    // One draw pass, newest notices first, in each of the fallback look's original stacks.
+    internal sealed class FallbackStack(IReadOnlyList<UiRect> panels, float viewWidth, float viewHeight, float scale)
+    {
+        private readonly Dictionary<HudAnchor, float> _edges = [];
+        private readonly List<UiRect>? _obstacles = panels.Count == 0 ? null : [.. panels];
+
+        internal (float X, float Y) Place(HudAnchor anchor, float width, float height)
+        {
+            var top = anchor is HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight;
+            var y = _edges.TryGetValue(anchor, out var edge) ? edge : top ? 90 * scale : viewHeight - 120 * scale;
+            var x = anchor switch
+            {
+                HudAnchor.TopLeft or HudAnchor.BottomLeft => 20 * scale,
+                HudAnchor.TopCenter => (viewWidth - width) / 2,
+                _ => viewWidth - 20 * scale - width,
+            };
+            var gap = 8 * scale;
+            // Advance the original stack, not the displaced one. Older notices can slide beside a
+            // blocked column even when the first one has moved all the way to the opposite edge.
+            _edges[anchor] = top ? y + height + gap : y - height - gap;
+            if (_obstacles == null) return (x, top ? y : y - height);
+            (x, y) = ClearPanels(_obstacles, x, y, width, height, gap, top, viewWidth, viewHeight);
+            if (!top) y -= height;
+            _obstacles.Add(new(x, y, width, height));
+            return (x, y);
+        }
+    }
+
     // Fallback stacks grow down from y (top) or up from y (bottom). Try the stack direction first, then slide
     // sideways along the same edge if a panel blocks the column. A completely occupied view still shows the notice.
     internal static (float X, float Y) ClearPanels(IReadOnlyList<UiRect> panels, float x, float y, float width, float height,
         float gap, bool top, float viewWidth, float viewHeight)
     {
         if (panels.Count == 0) return (x, y);
-        var origin = top ? y : y - height;
+        x = Math.Clamp(x, 0, Math.Max(0, viewWidth - width));
+        var origin = Math.Clamp(top ? y : y - height, 0, Math.Max(0, viewHeight - height));
+        y = top ? origin : origin + height;
         float Find(bool vertical, bool positive)
         {
             var at = vertical ? origin : x;
