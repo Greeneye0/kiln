@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1221,
-    "constants": 1251,
+    "symbols": 1224,
+    "constants": 1255,
     "features": 294
   },
   "features": {
@@ -414,6 +414,8 @@
     "characters/DecodeEntity": "0x416070",
     "characters/JoinApply": "0x7b3660",
     "characters/ParseUpload": "0x71ab50",
+    "characters/PlanKnowledge": "0x9b17b0",
+    "characters/PlanPlayerKnowledge": "0x9b69e0",
     "characters/Read": "0x72a0b0",
     "characters/Reassemble": "0x71a570",
     "characters/SelectSpawn": "0x7b81c0",
@@ -1205,6 +1207,10 @@
     "build/zone.stride": "0x48",
     "characters/gs.state": "0x20",
     "characters/gs.world": "0x1d0",
+    "characters/knowledge.base": "0x10",
+    "characters/knowledge.full": "0x12",
+    "characters/knowledge.ready": "0xe",
+    "characters/knowledge.stride": "0x110",
     "characters/rec.character": "0x50",
     "characters/rec.is_new": "0x140",
     "characters/rec.spawn": "0x14",
@@ -5186,6 +5192,7 @@
         "@characters/DefaultSpawn": "static",
         "@characters/FinalAck": "static",
         "@characters/FinalRequest": "static",
+        "@characters/KnowledgeFlags": "static",
         "@characters/MarkFinal": "static",
         "@characters/ReplyFields": "static",
         "@characters/Scene": "static",
@@ -5193,6 +5200,8 @@
         "@characters/VerifiedUpload": "static",
         "characters/DecodeEntity": "static",
         "characters/ParseUpload": "static",
+        "characters/PlanKnowledge": "static",
+        "characters/PlanPlayerKnowledge": "static",
         "characters/Reassemble": "static",
         "characters/SelectSpawn": "static",
         "characters/SendReply": "static",
@@ -5204,6 +5213,10 @@
       "constants": {
         "characters/gs.state": "static",
         "characters/gs.world": "static",
+        "characters/knowledge.base": "static",
+        "characters/knowledge.full": "static",
+        "characters/knowledge.ready": "static",
+        "characters/knowledge.stride": "static",
         "characters/rec.is_new": "static",
         "characters/rec.spawn": "static",
         "characters/state.flags": "static"

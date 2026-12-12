@@ -185,6 +185,7 @@ struct Session {
     bool override_spawn = false;
     uint32_t scene = 0;
     std::atomic<uint32_t> echoed{0};
+    bool knowledge_pending = true; // only consumed by the server tick's player knowledge planner
 
     bool owns(const Replication& r) const {
         return handle && handle == r.handle && slot == reinterpret_cast<uintptr_t>(&r);
@@ -210,7 +211,7 @@ inline const char* refusal(const KilnBuildInfo& b, bool identities, bool feature
     if (!b.verified) return "Server characters refuse an unverified game build.";
     if (!b.hooks_enabled) return "Server characters require game hooks.";
     if (!identities) return "Player identity tracking is unavailable or simulated.";
-    if (!feature) return "The characters.server switch is off or a required save or spawn symbol is missing.";
+    if (!feature) return "The characters.server switch is off or a required save, knowledge or spawn symbol is missing.";
     if (!qualified) return "The character transport is not qualified on this server build.";
     return nullptr;
 }

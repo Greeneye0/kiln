@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder playerState (the server's character upload, spawn and reply)
+// gate: binder playerState (the server's character upload, spawn, knowledge replication and reply)
 // gate: raw-function The original parser must run twice on the same slot. The worker writer and send path must fail closed even if managed code is unavailable. A normal observe/replace chain cannot make those guarantees.
 #include "server_transport.h"
 #include "server_wire.h"
@@ -22,11 +22,13 @@ std::atomic<const char*> unavailable{"Server character transport has not started
 
 struct Layout {
     size_t slots, stride, count, name, account, character, is_new, spawn, state, flags, world;
+    size_t knowledge_stride, knowledge_base, knowledge_ready, knowledge_full;
+    size_t single, blocks, block_stride, block_valid;
 } layout{};
 struct Targets {
-    uintptr_t start, parse, publish, write, send, spawn, scene, transform, decode;
+    uintptr_t start, parse, publish, write, send, spawn, scene, transform, decode, knowledge;
 } targets{};
-kiln::RawHook start_hook, parse_hook, publish_hook, write_hook, send_hook, spawn_hook;
+kiln::RawHook start_hook, parse_hook, publish_hook, write_hook, send_hook, spawn_hook, knowledge_hook;
 Decoder decoder;
 UploadResult result_format;
 using SessionPtr = std::shared_ptr<Session>;
@@ -88,11 +90,21 @@ const char* qualify(bool identities) {
         !matches("labbot/save.final", offsetof(Replication, final_sent)) ||
         !matches("labbot/save.upload", offsetof(Replication, wire)))
         return "The server character save or player record layout does not match this build.";
+    if (!field("characters/knowledge.stride", layout.knowledge_stride) ||
+        !field("characters/knowledge.base", layout.knowledge_base) ||
+        !field("characters/knowledge.ready", layout.knowledge_ready) ||
+        !field("characters/knowledge.full", layout.knowledge_full) ||
+        !field("players/know.single", layout.single) || !field("players/know.blocks", layout.blocks) ||
+        !field("players/know.block_stride", layout.block_stride) || !field("players/know.block_valid", layout.block_valid) ||
+        layout.knowledge_base >= layout.knowledge_stride || layout.knowledge_ready >= layout.knowledge_full ||
+        layout.knowledge_full >= layout.knowledge_stride - layout.knowledge_base || layout.block_valid >= layout.block_stride)
+        return "The player knowledge replication layout does not match this build.";
     if (!address("characters/StartUpload", targets.start) || !address("characters/ParseUpload", targets.parse) ||
         !address("saves/PublishCharacters", targets.publish) || !address("characters/WriteReply", targets.write) ||
         !address("characters/SendReply", targets.send) || !address("characters/SelectSpawn", targets.spawn) ||
         !address("characters/SpawnScene", targets.scene) || !address("characters/SpawnTransform", targets.transform) ||
-        !address("characters/DecodeEntity", targets.decode)) return "Missing a required server character symbol.";
+        !address("characters/PlanKnowledge", targets.knowledge) || !address("characters/DecodeEntity", targets.decode))
+        return "Missing a required server character symbol.";
     decoder = reinterpret_cast<Decoder>(targets.decode);
     return nullptr;
 }
@@ -171,6 +183,10 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     if (planned && (!planned->owns(r) || planned->account != s->account || planned->id != s->id))
         return "Upload refused, character identity changed after spawn selection.";
     if (!s->original.copy(r)) return "Unsupported character entity or knowledge span.";
+    char description[128];
+    std::snprintf(description, sizeof description, "original S2BH revision %u, %zu encoded bytes, %zu knowledge pairs.",
+                  word(s->original.entity.data() + 10), s->original.entity.size(), s->original.ids.size() / sizeof(uint32_t));
+    report(KILN_LOG_INFO, s->handle, description);
     // The plain fallback must fit even when the outer upload was compressed.
     if (s->original.reply_size() > r.wire.capacity) return "Character too large for the full private reply.";
     const auto original = s->original.upload(decoder);
@@ -307,6 +323,29 @@ void send(Replication* r, void* peer, void* channel) {
     send_hook.call<void>(r, peer, channel);
 }
 
+// Channel 10 has its own baseline. The client starts with its local knowledge and ordinary
+// deltas cannot remove those keys. Request one full player map, even when the map is empty.
+void request_knowledge(uint8_t* state, const uint8_t* registry, uint32_t handle) {
+    const auto i = index(handle);
+    if (i >= layout.count || !state || !registry) return;
+    const auto s = bindings[i].session.load();
+    if (!s || s->handle != handle || !s->knowledge_pending) return;
+    // The game's full path walks the map unconditionally. Wait for both the load
+    // notification and a valid per-player block, never the single-player alias.
+    auto* player = state + i * layout.knowledge_stride + layout.knowledge_base;
+    if (!player[layout.knowledge_ready] || registry[layout.single]) return;
+    const auto* blocks = read<const uint8_t*>(registry, layout.blocks);
+    if (!blocks || !blocks[i * layout.block_stride + layout.block_valid]) return;
+    player[layout.knowledge_full] = 1;
+    s->knowledge_pending = false;
+    report(KILN_LOG_INFO, handle, "requested full player knowledge on channel 10.");
+}
+
+void plan_knowledge(uint8_t* state, void* registry, uint32_t handle) {
+    if (active.load() && api->on_tick_thread()) request_knowledge(state, static_cast<const uint8_t*>(registry), handle);
+    knowledge_hook.call<void>(state, registry, handle);
+}
+
 struct SpawnResult {
     uint8_t status;
     uint8_t rest[63];
@@ -432,6 +471,7 @@ KilnResult KILN_CALL enable(KilnCharacterDispatch dispatch) {
         {publish_hook, targets.publish, reinterpret_cast<void*>(&publish), "saves/PublishCharacters"},
         {start_hook, targets.start, reinterpret_cast<void*>(&start), "characters/StartUpload"},
         {spawn_hook, targets.spawn, reinterpret_cast<void*>(&spawn), "characters/SelectSpawn"},
+        {knowledge_hook, targets.knowledge, reinterpret_cast<void*>(&plan_knowledge), "characters/PlanKnowledge"},
         {parse_hook, targets.parse, reinterpret_cast<void*>(&parse), "characters/ParseUpload"},
     };
     for (auto& link : links) {
