@@ -215,6 +215,8 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
                     steps++;
                 }
             }
+            if (build.UnresolvedJournalQuery)
+                return new KnowledgeCategorySource("journal quests", false, quests.Count, "a required named query was missing");
             return new KnowledgeCategorySource("journal quests", true, quests.Count, $"{quests.Count} quests, {steps} steps, {rewards} reward marks");
         });
         Guard(sources, "journal lore", () =>

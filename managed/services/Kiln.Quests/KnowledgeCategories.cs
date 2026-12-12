@@ -369,6 +369,8 @@ internal sealed class KnowledgeCategoryBuilder
 
     private readonly Dictionary<uint, Acc> _ids = new();
     private Dictionary<uint, QueryRecord>? _queries;
+    // Partial indexes are useful for display, but must never authorize a partial quest reset.
+    internal bool UnresolvedJournalQuery { get; private set; }
 
     /// <summary>The single categories, in their order (the report's keys).</summary>
     public static readonly KnowledgeCategory[] Singles =
@@ -414,10 +416,14 @@ internal sealed class KnowledgeCategoryBuilder
             Add(id, category, true, label);
             return;
         }
-        if (_queries is null || !_queries.TryGetValue(id, out var q)) return;
+        if (_queries is null || !_queries.TryGetValue(id, out var q))
+        {
+            if (category == KnowledgeCategory.QuestStep) UnresolvedJournalQuery = true;
+            return;
+        }
         var seen = new HashSet<uint>();
         var via = label + " via query " + (q.Name.Length > 0 ? q.Name : $"0x{q.Id:x8}");
-        Walk(q, seen, (k) => Add(k, category, false, via));
+        Walk(q, seen, (k) => Add(k, category, false, via), category == KnowledgeCategory.QuestStep);
     }
 
     /// <summary>The knowledge ids a named query reads (nested queries followed).</summary>
@@ -428,7 +434,7 @@ internal sealed class KnowledgeCategoryBuilder
         return ids;
     }
 
-    private void Walk(QueryRecord q, HashSet<uint> seen, Action<uint> add)
+    private void Walk(QueryRecord q, HashSet<uint> seen, Action<uint> add, bool journal = false)
     {
         // Each query is queued once: cycles terminate, and both work and heap are bounded by the query snapshot,
         // independent of nesting depth. Recursion here could overflow the process stack on a long acyclic chain.
@@ -442,8 +448,14 @@ internal sealed class KnowledgeCategoryBuilder
                 if (id == 0) continue;
                 if (a.IsSimple) add(id);
                 // a nested query: an action of type Query, or a knowledge action whose requirement is itself a named query
-                else if ((a.Type == QueryAction.NamedQuery || (a.Type == QueryAction.Knowledge && (KnowledgeQueryType)a.Query.Type == KnowledgeQueryType.Extern)) &&
-                         _queries!.TryGetValue(id, out var inner) && seen.Add(inner.Id)) pending.Push(inner);
+                else if (a.Type == QueryAction.NamedQuery || (a.Type == QueryAction.Knowledge && (KnowledgeQueryType)a.Query.Type == KnowledgeQueryType.Extern))
+                {
+                    if (!_queries!.TryGetValue(id, out var inner))
+                    {
+                        if (journal) UnresolvedJournalQuery = true;
+                    }
+                    else if (seen.Add(inner.Id)) pending.Push(inner);
+                }
             }
         }
     }
