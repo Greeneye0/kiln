@@ -26,7 +26,8 @@ public sealed unsafe class NativeRoutingTests
     [Fact]
     public void The_routers_are_Kiln_owned_names_and_hashes()
     {
-        Assert.Equal(34, Abilities.Natives.KilnOwned.Length);  // kiln.AimPoint, kiln.Summon, 32 routers
+        Assert.Equal(35, Abilities.Natives.KilnOwned.Length);  // kiln.AimPoint, kiln.ZoneGround, kiln.Summon, 32 routers
+        Assert.Throws<ArgumentException>(() => Abilities.Natives.RefuseKilnOwned("kiln.ZoneGround", "name"));
         Assert.Equal(32, Abilities.Natives.Routers.Length);
         Assert.Equal(0xd3f59f27u, AbilitiesNative.Fnv("kiln.Route1"));  // natives_core.h router_hash(1)
         // an FNV-1a collision with kiln.Route1 (natives_core.h's test has the same): a program calling it would be routed

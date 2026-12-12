@@ -2847,7 +2847,7 @@ int add_kiln_native(KilnOwner owner, std::string_view name, uint32_t argc, uint3
         // since 0.2.0-dev.32.37: a Kiln native's hash (natives_core.h) is Kiln's even before Kiln registered it; a
         // router's is nobody's native
         if (router_argc(hash) >= 0) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln router's (kiln.Route*)");
-        if (owner != 0 && kiln_owned_hash(hash)) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln native's (kiln.AimPoint, kiln.Summon)");
+        if (owner != 0 && kiln_owned_hash(hash)) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln native's (kiln.AimPoint, kiln.ZoneGround, kiln.Summon)");
         auto it = g_slot_of.find(hash);
         if (it != g_slot_of.end()) {
             Slot& s = g_slots[it->second];

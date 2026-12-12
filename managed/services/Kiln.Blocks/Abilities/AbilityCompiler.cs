@@ -177,6 +177,8 @@ internal static partial class Compiler
                 Does(b.Effects);
                 break;
             case ZoneBlock z:
+                if (z.GroundAim && !z.CanGroundAim)
+                    throw new BlockError(ctx.Block, $"{path}.groundAim", "groundAim requires at: aim on a stationary zone (no moves or followsCaster)");
                 if (!Enum.IsDefined(z.Shape)) throw new BlockError(ctx.Block, $"{path}.shape", $"{z.Shape} is not a shape: circle, line or ring");
                 if (z.Shape == AreaShape.Line)
                 {

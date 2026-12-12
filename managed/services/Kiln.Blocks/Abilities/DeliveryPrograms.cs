@@ -98,10 +98,14 @@ internal sealed partial class EffectEmitter
         b.Call("getTransform", null, origin, pos, self);
         b.Pop();
         e._originPosition = pos;
+        // Resolve once, before an onCast dig (or any other cast effect) can run. The zone and its
+        // direct same-range placement effects then use these exact variables for the whole delivery.
+        GroundAnchor? ground = d is ZoneBlock { GroundAim: true } zone ? e.GroundPlacement(zone, path) : null;
         if (onCast is { Count: > 0 })
         {
             var cast = new EffectEmitter(b, ctx, e.Caster, 1000) { Marked = e.Marked };
-            cast.OnTarget(onCast, e.Caster, onCastPath);
+            for (var i = 0; i < onCast.Count; i++)
+                cast.Counted(onCast[i], e.Caster, null, $"{onCastPath}[{i}]", ground);
             e._areas.AddRange(cast._areas);
             e.Adopt(cast);
         }
@@ -139,7 +143,7 @@ internal sealed partial class EffectEmitter
                 e.Beam(beam, origin, id, path);
                 break;
             case ZoneBlock z:
-                e.Zone(z, origin, id, path);
+                e.Zone(z, origin, id, path, ground);
                 break;
             case ChainBlock chain:
                 e.Chain(chain, origin, id, path);
@@ -290,7 +294,27 @@ internal sealed partial class EffectEmitter
         _b.Mark(done);
     }
 
-    private void Zone(ZoneBlock z, int origin, int id, string path)
+    private readonly record struct GroundAnchor(float Range, int Transform, int Position);
+
+    private GroundAnchor GroundPlacement(ZoneBlock z, string path)
+    {
+        if (!(z.AimRange > 0 && z.AimRange <= Players.MaxAimRange))
+            throw new BlockError(_ctx.Block, $"{path}.aimRange", $"{z.AimRange} must be more than 0 and at most {Players.MaxAimRange}");
+        var place = _b.V("zonePlace", ImpactType.Transform);
+        var at = _b.V("zoneAt", ImpactType.Float3);
+        var ready = _b.NewLabel();
+        AimCache.Want(z.AimRange, ground: true);
+        _b.CallNative(ZoneGround.NativeName, RunNatives.Fnv(ZoneGround.NativeName), "zoneGround",
+            [Caster, _b.VFloat("aimRange", z.AimRange), place, at]);
+        _b.IfTrue(ready);
+        if (z.OnFail is not null) NoAim(z.OnFail, z.AimRange, Caster, "zoneGround", path);
+        _b.DestroySelf();
+        _b.Halt();
+        _b.Mark(ready);
+        return new GroundAnchor(z.AimRange, place, at);
+    }
+
+    private void Zone(ZoneBlock z, int origin, int id, string path, GroundAnchor? ground)
     {
         if (z.Shape != AreaShape.Line) FirstRadius ??= z.Radius;
         var moving = z.FollowsCaster || z.Moves != null;
@@ -299,18 +323,26 @@ internal sealed partial class EffectEmitter
         var place = origin;
         var at = _originPosition;
         var ahead = _b.V("zoneOffset", ImpactType.Float3, Float3(0, 0, z.Ahead));
-        if (moving || z.Ahead != 0 || z.At == PlaceAt.Aim)
+        if (ground is { } floor)
+        {
+            place = floor.Transform;
+            at = floor.Position;
+        }
+        else if (moving || z.Ahead != 0 || z.At == PlaceAt.Aim)
         {
             place = _b.V("zonePlace", ImpactType.Transform);
             at = _b.V("zoneAt", ImpactType.Float3);
         }
         if (!z.FollowsCaster && place != origin)
         {
-            _b.Call("applyOffset", null, place, origin, ahead, null, null);
-            _b.Pop();
-            Add(at, _originPosition, AheadOf(origin, z.Ahead, "Zone"));
-            // at the caster's aim when there is one (the native writes nothing otherwise): since 0.2.0-dev.32.37
-            if (z.At == PlaceAt.Aim) AimInto(place, z.AimRange, $"{path}.aimRange", at, onFail: z.OnFail, failPath: path);
+            if (ground is null)
+            {
+                _b.Call("applyOffset", null, place, origin, ahead, null, null);
+                _b.Pop();
+                Add(at, _originPosition, AheadOf(origin, z.Ahead, "Zone"));
+                // Ordinary aim keeps the place in front of the caster when there is no aim and no onFail.
+                if (z.At == PlaceAt.Aim) AimInto(place, z.AimRange, $"{path}.aimRange", at, onFail: z.OnFail, failPath: path);
+            }
             _b.Call("SetTransform", null, place);
             _b.Pop();
         }

@@ -42,10 +42,10 @@ inline bool valid_native_name(std::string_view n) {
     return n.size() <= 90;
 }
 
-// Since 0.2.0-dev.32.37: the natives Kiln itself registers under owner 0 (Kiln.Abilities: kiln.AimPoint, kiln.Summon). Their hashes
+// Since 0.2.0-dev.32.37: the natives Kiln itself registers under owner 0 (Kiln.Abilities: kiln.AimPoint, kiln.ZoneGround, kiln.Summon). Their hashes
 // are Kiln's from the start, whoever registers first: a mod's name whose FNV-1a-32 equals one of them (a collision is
 // easy to make: "spoof.XxHpgN7" is kiln.AimPoint's) is refused, so no mod answers a program's call of a Kiln native.
-constexpr uint32_t kKilnOwnedNatives[] = {fnv1a("kiln.AimPoint"), fnv1a("kiln.Summon")};
+constexpr uint32_t kKilnOwnedNatives[] = {fnv1a("kiln.AimPoint"), fnv1a("kiln.ZoneGround"), fnv1a("kiln.Summon")};
 
 // ---- Kiln's routers (since 0.2.0-dev.32.37, native-pool) ----
 // The game's native registry takes 128 keys and cannot grow: the ImpactSystem's constructor builds its map for 128

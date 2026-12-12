@@ -47,6 +47,25 @@ public sealed class SpellGroundRingTests
     }
 
     [Fact]
+    public void GroundAim_json_keeps_the_ring_and_the_eternal_twin_uses_the_same_ground_program()
+    {
+        var spell = BlockJson.Parse<SpellBlock>("""
+            { "name": "Storm", "level": 20, "cast": { "manaCost": 20, "animation": "lob", "aim": "ground" },
+              "onCast": [ { "at": "aim", "aimRange": 40, "dig": { "radius": 2 } } ],
+              "delivery": { "type": "zone", "at": "aim", "groundAim": true, "aimRange": 40,
+                "radius": 3, "seconds": 10, "effects": [ { "heal": 1 } ] } }
+            """) with { Eternal = new EternalSpell { Level = 45, Delivery = new Dictionary<string, EternalValue> { ["radius"] = EternalValue.Times(2) } } };
+        var mod = ItemCompileGoldenTests.NewMod();
+        var json = Compiler.Lower(mod, "storm", spell).Low.Json;
+        Assert.Equal(3, json["itemRules"]![Radius]!.GetValue<double>());
+        Assert.Equal(6, json["eternalItemRules"]![Radius]!.GetValue<double>());
+        Assert.Equal(40, Fields(json, 1)["equipment.maxDistance"]!.GetValue<double>());
+        var programs = mod.Programs.Values.Where(p => p.Listing.Contains("kiln.ZoneGround(", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, programs.Length);
+        Assert.All(programs, p => Assert.DoesNotContain("kiln.AimPoint(", p.Listing));
+    }
+
+    [Fact]
     public void A_spell_aimed_along_the_view_shows_no_ring()
     {
         var json = Lower("beam", new SpellBlock { Name = "Beam", Cast = new CastBlock { ManaCost = 5 }, Delivery = Moonbeam });

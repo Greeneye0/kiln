@@ -769,10 +769,10 @@ public static unsafe partial class Abilities
         /// <see cref="KilnOwned"/>, which a static initializer builds from it in this order.</summary>
         internal static readonly string[] Routers = [.. Enumerable.Range(0, 32).Select(a => $"kiln.Route{a}")];
 
-        /// <summary>The natives Kiln registers itself (owner 0; natives_core.h kKilnOwnedNatives: kiln.AimPoint, kiln.Summon) and its routers
+        /// <summary>The natives Kiln registers itself (owner 0; natives_core.h kKilnOwnedNatives: kiln.AimPoint, kiln.ZoneGround, kiln.Summon) and its routers
         /// "kiln.Route0".."kiln.Route31" (natives_core.h router_hash: the keys its natives' calls go through). Since
         /// 0.2.0-dev.32.37.</summary>
-        internal static readonly string[] KilnOwned = ["kiln.AimPoint", "kiln.Summon", .. Routers];
+        internal static readonly string[] KilnOwned = ["kiln.AimPoint", "kiln.ZoneGround", "kiln.Summon", .. Routers];
 
         // Since 0.2.0-dev.32.37: a mod neither registers nor declares a "kiln.*" name, nor a name whose hash is a Kiln
         // native's or a router's (an FNV-1a-32 collision, e.g. "spoof.XxHpgN7" for kiln.AimPoint, "spoof.dFmadsX" for
