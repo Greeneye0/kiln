@@ -5,10 +5,12 @@
 Only constant string expressions are accepted. Unknown registration syntax fails the check rather than being skipped.
 This checks all possible registration branches, not whether a table starts on a particular game build.
 """
+import contextlib
 import json
 import pathlib
 import re
 import sys
+import tempfile
 import unittest
 
 STRING = r'"(?:\\.|[^"\\])*"'
@@ -22,7 +24,7 @@ def uncomment(text):
     return COMMENTS.sub(lambda m: m[0] if m[0].startswith('"') else ' ', text)
 
 
-def string_value(expr, macros):
+def string_value(expr, macros, expanding=frozenset()):
     value, end = '', 0
     for token in TOKEN.finditer(expr):
         if expr[end:token.start()].strip():
@@ -31,7 +33,9 @@ def string_value(expr, macros):
         if word.startswith('"'):
             value += json.loads(word)
         elif word in macros:
-            value += macros[word]
+            if word in expanding:
+                raise ValueError(f"recursive string macro: {word}")
+            value += string_value(macros[word], macros, expanding | {word})
         else:
             raise ValueError(f"unknown string macro: {word}")
         end = token.end()
@@ -72,14 +76,44 @@ def check_sources(sources, macros):
 
 
 class CheckerTests(unittest.TestCase):
+    macros = {'KILN_UI_SERVICE': '"kiln.ui"'}
+
     @staticmethod
     def source(manifest_name='"kiln.ui"', registration='KILN_UI_SERVICE'):
         doc = '{"format":1,"sides":["client"],"services":[' + manifest_name + ']}'
         return ('const char* kiln_service_manifest(void) {\nreturn ' + json.dumps(doc) + ';\n}\n'
                 'void start() { api->register_service(owner, KilnStr{' + registration + ', 7}, &table); }')
 
+    def test_numeric_service_suffix_does_not_hide_a_missing_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(None):
+            headers = pathlib.Path(tmp) / 'core/abi/services'
+            headers.mkdir(parents=True)
+            (headers / 'tables.h').write_text(
+                '#define KILN_CATEGORY_SERVICE 17ul\n'
+                '#define KILN_UI_SERVICE "kiln." "ui"\n')
+            services = pathlib.Path(tmp) / 'services'
+            for name in REQUIRED:
+                (services / name).mkdir(parents=True)
+                (services / name / 'test.cpp').write_text(self.source())
+            check_tree(services)
+
+            ui = services / 'ui/test.cpp'
+            ui.write_text(self.source(registration='KILN_CATEGORY_SERVICE'))
+            with self.assertRaisesRegex(ValueError, 'not a constant string'):
+                check_tree(services)
+            ui.write_text('void start() { api->register_service(owner, KilnStr{KILN_UI_SERVICE, 7}, &table); }')
+            with self.assertRaisesRegex(ValueError, r"missing client manifests: \['ui'\]"):
+                check_tree(services)
+
+    def test_macro_aliases_must_resolve_to_strings(self):
+        macros = {'TABLE': 'PREFIX "ui"', 'PREFIX': '"kiln."'}
+        self.assertEqual(string_value('TABLE', macros), 'kiln.ui')
+        macros['PREFIX'] = 'TABLE'
+        with self.assertRaisesRegex(ValueError, 'recursive string macro'):
+            string_value('TABLE', macros)
+
     def test_literal_and_macro_names_are_compared_by_value(self):
-        self.assertEqual(check_sources([self.source()], {'KILN_UI_SERVICE': 'kiln.ui'}), 1)
+        self.assertEqual(check_sources([self.source()], self.macros), 1)
 
     def test_concatenated_strings_use_the_whole_expression(self):
         self.assertEqual(string_value('"kiln." "ui"', {}), 'kiln.ui')
@@ -88,41 +122,42 @@ class CheckerTests(unittest.TestCase):
 
     def test_boolean_format_is_not_an_integer_format(self):
         with self.assertRaisesRegex(ValueError, 'format is not 1'):
-            check_sources([self.source().replace('format\\\":1', 'format\\\":true')], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source().replace('format\\\":1', 'format\\\":true')], self.macros)
 
     def test_unlisted_literal_registration_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'vs register_service'):
-            check_sources([self.source() + '\napi->register_service(owner, KilnStr{"kiln.server_useful", 18}, &other);'], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source() + '\napi->register_service(owner, KilnStr{"kiln.server_useful", 18}, &other);'], self.macros)
 
     def test_unregistered_literal_in_manifest_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'vs register_service'):
-            check_sources([self.source('"kiln.ui","kiln.extra"')], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source('"kiln.ui","kiln.extra"')], self.macros)
 
     def test_changed_macro_value_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'vs register_service'):
-            check_sources([self.source()], {'KILN_UI_SERVICE': 'kiln.changed'})
+            check_sources([self.source()], {'KILN_UI_SERVICE': '"kiln.changed"'})
 
     def test_unknown_registration_syntax_is_not_silently_skipped(self):
         with self.assertRaisesRegex(ValueError, 'unrecognized'):
-            check_sources([self.source() + '\napi->register_service(owner, dynamic_name, &table);'], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source() + '\napi->register_service(owner, dynamic_name, &table);'], self.macros)
 
     def test_malformed_manifest_is_rejected(self):
         with self.assertRaises(ValueError):
-            check_sources([self.source().replace('services', 'notServices')], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source().replace('services', 'notServices')], self.macros)
 
     def test_comment_does_not_count_as_a_registration(self):
-        self.assertEqual(check_sources([self.source() + '\n// register_service(owner, something, table)'], {'KILN_UI_SERVICE': 'kiln.ui'}), 1)
+        self.assertEqual(check_sources([self.source() + '\n// register_service(owner, something, table)'], self.macros), 1)
 
     def test_work_in_manifest_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'no work'):
-            check_sources([self.source().replace('return ', 'initialize(); return ')], {'KILN_UI_SERVICE': 'kiln.ui'})
+            check_sources([self.source().replace('return ', 'initialize(); return ')], self.macros)
 
 
 def check_tree(services):
+    # The suffix also names numeric constants. Expand and validate only the macros a manifest or registration uses.
     macros = {}
     for header in (services.parent / 'core/abi/services').glob('*.h'):
-        for name, value in re.findall(r'^#define\s+(KILN_\w+_SERVICE)\s+([^\n]+)', uncomment(header.read_text()), re.M):
-            macros[name] = string_value(value, macros)
+        for name, value in re.findall(r'^#define[ \t]+(KILN_\w+_SERVICE)[ \t]+([^\n]+)', uncomment(header.read_text()), re.M):
+            macros[name] = value
     seen = set()
     for directory in sorted(services.iterdir()):
         if not directory.is_dir():
