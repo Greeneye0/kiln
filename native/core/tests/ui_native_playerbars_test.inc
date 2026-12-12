@@ -30,6 +30,41 @@ uint8_t g_health_falling = 0, g_health_rising = 0;
 using FrameFn = void (*)(void*, void*);
 using BarFn = void* (*)(void*, void*, const void*);
 BarFn g_bar_hook = nullptr;
+bool g_stop_during_draw = false, g_nested_draw = false;
+
+using WidgetFn = void* (*)(void*, void*, void*, void*);
+using FillFn = void (*)(uint64_t, const void*, float, float, uint64_t);
+WidgetFn g_widget_hook = nullptr;
+FillFn g_fill_hook = nullptr;
+alignas(16) uint8_t g_colours[48]{};
+struct OverheadDraw {
+    float fill, trail, strength;
+    uint32_t colour;
+    bool private_style;
+};
+OverheadDraw g_first{}, g_second{};
+float g_widget_fill = 0;
+
+void fake_fill(uint64_t, const void* colours, float fill, float trail, uint64_t flag) {
+    auto& draw = flag ? g_second : g_first;
+    const auto* bytes = static_cast<const uint8_t*>(colours);
+    draw.fill = fill;
+    draw.trail = trail;
+    draw.private_style = colours != g_colours;
+    std::memcpy(&draw.colour, bytes + 32, 4);
+    std::memcpy(&draw.strength, bytes + 36, 4);
+    CHECK(!std::memcmp(bytes, g_colours, 32) && !std::memcmp(bytes + 40, g_colours + 40, 8),
+          "playerbars: overhead copy preserves the other five colours");
+}
+
+void* fake_widget(void* widget, void*, void*, void*) {
+    const float size[] = {100, 6};
+    uint64_t packed;
+    std::memcpy(&packed, size, sizeof packed);
+    g_fill_hook(packed, g_colours, g_widget_fill, 0.25f, 0);
+    g_fill_hook(packed, g_colours, 0.6f, 0.125f, 1);
+    return widget;
+}
 
 void set_bar(int i, int32_t value, int32_t max, float tick) {
     std::memset(g_bars[i], 0, sizeof g_bars[i]);
@@ -48,6 +83,23 @@ void* fake_bar(void* out, void* bar, const void* style) {
         std::memcpy(&g_health_colour, static_cast<const uint8_t*>(style) + 0x28, 4);
         g_health_falling = g_bars[0][0x50];
         g_health_rising = g_bars[0][0xd5];
+        if (g_nested_draw) {
+            g_nested_draw = false;
+            uint8_t outer[48];
+            std::memcpy(outer, style, sizeof outer);
+            playerbars_table()->set_own_shield(20, 0x123456ff);
+            float inner[4]{};
+            g_bar_hook(inner, bar, g_bundle + kStyle[0]);
+            CHECK(g_health_colour == 0xff563412 && !std::memcmp(outer, style, sizeof outer),
+                  "playerbars: a nested draw keeps the outer style intact");
+        }
+        if (g_stop_during_draw) {
+            g_stop_during_draw = false;
+            KilnWorldEvent ev{};
+            ev.kind = KILN_WORLD_CLIENT;
+            ev.event = KILN_WORLD_STOPPING;
+            playerbars_world_event(&ev, nullptr);
+        }
     }
     if (g_throw_focus && i == 3) throw 7;
     const float rect[4] = {100.0f, 600.0f + 10.0f * i, 260.0f, 6.0f};
@@ -116,6 +168,14 @@ FrameFn wire() {
         if (r.target == kSymBar) {
             *r.original = reinterpret_cast<void*>(&fake_bar);
             g_bar_hook = reinterpret_cast<BarFn>(r.fn);
+        }
+        if (r.target == 0xb130) {
+            *r.original = reinterpret_cast<void*>(&fake_widget);
+            g_widget_hook = reinterpret_cast<WidgetFn>(r.fn);
+        }
+        if (r.target == 0xb140) {
+            *r.original = reinterpret_cast<void*>(&fake_fill);
+            g_fill_hook = reinterpret_cast<FillFn>(r.fn);
         }
     }
     return hk_frame;
@@ -411,6 +471,66 @@ void native_playerbars_tests() {
     CHECK(g_health_fill == 1 && g_health_trail == trail && g_health_falling && !g_health_rising &&
               !g_health_colour && !rows[0].shield && !(rows[0].flags & KILN_UI_PLAYERBAR_SNAP_SHIELD),
           "playerbars: a failed fill write rolls back before the widget draws");
+
+    // 15. A final point remains visible at full and partial health. The reported pool stays exact.
+    for (const int hp : {1000, 500}) {
+        set_bar(0, hp, 1000, 0);
+        const float fill = hp / 1000.0f;
+        std::memcpy(g_bars[0] + 4, &scale, 4);
+        std::memcpy(g_bars[0] + 0x34, &fill, 4);
+        T->set_own_shield(1, 0xf4eedcff);
+        hk_frame(sys10, nullptr);
+        T->copy(rows, 4, &n, &frame);
+        CHECK(rows[0].shield == 1 && g_health_colour == 0xffdceef4 &&
+                  std::fabs((g_health_trail - g_health_fill) * rows[0].screen_w - 2.0f) < 0.001f &&
+                  (hp == 1000 ? g_health_trail == 1 : g_health_fill == 0.5f),
+              "playerbars: the last point spans two HUD pixels at %d HP", hp);
+    }
+    g_nested_draw = true;
+    hk_frame(sys10, nullptr);
+
+    // 16. Only the primary overhead bar gets the shield, even when the original trail is invisible.
+    CHECK(g_widget_hook && g_fill_hook, "playerbars: both overhead hooks installed");
+    if (!g_widget_hook || !g_fill_hook) return;
+    std::memset(g_colours, 0x5a, sizeof g_colours);
+    std::memset(g_colours + 32, 0, 8);
+    uint8_t colours[sizeof g_colours];
+    std::memcpy(colours, g_colours, sizeof colours);
+    uint8_t widget[0x88]{};
+    const uint32_t entity = 42;
+    const int32_t max = 1000;
+    std::memcpy(widget, &entity, 4);
+    std::memcpy(widget + 0x84, &max, 4);
+    auto overhead = [&](float fill, int amount, float start, float length) {
+        g_widget_fill = fill;
+        CHECK(T->set_shield(entity, amount, 0xf4eedcff) == KILN_OK, "playerbars: overhead pool accepted");
+        g_widget_hook(widget, nullptr, nullptr, nullptr);
+        CHECK(g_first.private_style == (amount > 0) && std::fabs(g_first.fill - start) < 1e-6f &&
+                  std::fabs(g_first.trail - length) < 1e-6f && g_first.colour == (amount ? 0xffdceef4u : 0u) &&
+                  g_first.strength == (amount ? 1 : 0),
+              "playerbars: overhead segment at %.2f for %d HP", fill, amount);
+        CHECK(!g_second.private_style && g_second.fill == 0.6f && g_second.trail == 0.125f &&
+                  !std::memcmp(g_colours, colours, sizeof colours),
+              "playerbars: secondary bar and shared colours unchanged");
+    };
+    overhead(1, 30, 0.97f, 0.03f);
+    overhead(0.5f, 30, 0.5f, 0.03f);
+    overhead(0.5f, 1, 0.5f, 2.0f / 100);
+    overhead(1, 1, 1 - 2.0f / 100, 2.0f / 100);
+    overhead(1, 0, 1, 0.25f);
+    overhead(1, 3000, 0, 1);
+
+    // 17. A world stop during a draw must not republish the old shield at frame end.
+    g_stop_during_draw = true;
+    hk_frame(sys10, nullptr);
+    T->copy(rows, 4, &n, &frame);
+    CHECK(!rows[0].flags && !rows[0].shield, "playerbars: a late frame cannot revive a stopped world's shield");
+    g_widget_hook(widget, nullptr, nullptr, nullptr);
+    CHECK(!g_first.private_style, "playerbars: the old overhead pool is gone");
+    hk_frame(sys10, nullptr);
+    T->copy(rows, 4, &n, &frame);
+    CHECK((rows[0].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE) && !rows[0].shield && !g_health_rising,
+          "playerbars: the next draw has no stale shield");
     playerbars_reset_for_tests();
 }
 

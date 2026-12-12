@@ -182,7 +182,12 @@ private:
 struct Staged {
     std::array<KilnUiPlayerBarSnapshot, kBars> rows{};
     uint32_t drawn = 0;  // bit per bar
-    void clear() { drawn = 0; }
+    uint64_t world = 0;
+    float health_width = 0.0f;  // previous HUD layout, in canvas units
+    void clear() {
+        drawn = 0;
+        health_width = 0.0f;
+    }
     void put(const KilnUiPlayerBarSnapshot& row) {
         if (row.bar >= kBars) return;
         rows[row.bar] = row;  // the last draw of the frame wins (the HUD draws each bar once)
@@ -193,9 +198,17 @@ struct Staged {
 class Live {
 public:
     Live() { reset(); }
+    // The widget returns its rectangle after the draw. Use the last known width for tiny shields.
+    void begin(Staged& st) const {
+        std::lock_guard lk(mu_);
+        st.clear();
+        st.world = world_;
+        st.health_width = rows_[KILN_UI_PLAYERBAR_HEALTH].canvas_w;
+    }
     // Ends a UI frame: drawn bars take the staged row; the others keep their last rectangle and lose VISIBLE.
     void commit(const Staged& st) {
         std::lock_guard lk(mu_);
+        if (st.world != world_) return;  // a late draw cannot revive the previous world's bars
         ++frame_;
         for (uint32_t b = 0; b < kBars; ++b) {
             if (st.drawn & (1u << b)) {
@@ -223,11 +236,12 @@ public:
     // A client world started or stopped: the bars are another world's (SEEN goes; the frame count stays).
     void clear_world() {
         std::lock_guard lk(mu_);
+        ++world_;
         for (uint32_t b = 0; b < kBars; ++b) blank(b);
     }
     void reset() {
         std::lock_guard lk(mu_);
-        frame_ = 0;
+        frame_ = world_ = 0;
         for (uint32_t b = 0; b < kBars; ++b) blank(b);
     }
 
@@ -239,6 +253,7 @@ private:
     }
     mutable std::mutex mu_;
     uint64_t frame_ = 0;
+    uint64_t world_ = 0;
     std::array<KilnUiPlayerBarSnapshot, kBars> rows_{};
 };
 
@@ -269,6 +284,7 @@ struct ShieldColour {
     uint32_t abgr;
     float strength;
 };
+// kiln-game-value: sigdb ui/pb.style_rising and ui/ohb.trail_colour both match qword loads of the ABGR/strength pair.
 static_assert(sizeof(ShieldColour) == 8);
 constexpr int64_t kHudStyleBytes = 6 * sizeof(ShieldColour);
 
@@ -306,12 +322,11 @@ struct OverheadLayout {
     int64_t w_max_health = -1;  // u32: the widget's max health
     int64_t trail_colour = -1;  // the trail colour's slot in the fill helper's colour block
 };
-constexpr uint32_t kOverheadColoursMax = 0x40;  // the colour block Kiln copies (the game's is 0x30)
+constexpr int64_t kOverheadStyleBytes = 6 * sizeof(ShieldColour);  // three groups of two colours
 
 inline bool overhead_layout_fits(const OverheadLayout& l) {
     return l.w_entity >= 0 && l.w_entity <= 0x400 && l.w_max_health >= 0 && l.w_max_health <= 0x400 &&
-           l.trail_colour >= 0 && l.trail_colour <= static_cast<int64_t>(kOverheadColoursMax) - 8 &&
-           (l.trail_colour % 4) == 0;
+           l.trail_colour == 4 * static_cast<int64_t>(sizeof(ShieldColour));
 }
 
 // Kiln's 0xRRGGBBAA as the game's packed ABGR (keen::UiColor).
@@ -321,19 +336,20 @@ inline uint32_t abgr_of_rgba(uint32_t rgba) {
 
 // Where a shield sits on a bar, as fractions of the bar's full width: the fill drawn and the segment [fill, end].
 // It follows the health; a shield that does not fit before the bar's end sits at the end and covers the last of the
-// health (fill shown shorter by the overflow), so the segment is always the shield's own length (at most the whole bar).
+// health (fill shown shorter by the overflow). A positive pool gets a visible sliver, at most the whole bar.
 struct Segment {
     bool ok = false;
     float fill = 0.0f;
     float end = 0.0f;
 };
 
-inline Segment shield_segment(float fill, int32_t shield, int32_t max) {
+inline Segment shield_segment(float fill, int32_t shield, int32_t max, float width_px) {
     Segment s{};
     if (shield <= 0 || max <= 0 || !std::isfinite(fill)) return s;
     const float f = (std::min)((std::max)(fill, 0.0f), 1.0f);
-    const float len = (std::min)(static_cast<float>(shield) / static_cast<float>(max), 1.0f);
-    if (!(len > 0.0f) || !std::isfinite(len)) return s;
+    // Reserve two pixels for the last points. Before the first measured layout use 1% of the bar.
+    const float minimum = std::isfinite(width_px) && width_px > 0.0f ? 2.0f / width_px : 0.01f;
+    const float len = (std::min)((std::max)(static_cast<float>(shield) / static_cast<float>(max), minimum), 1.0f);
     s.ok = true;
     if (f + len <= 1.0f) {
         s.fill = f;

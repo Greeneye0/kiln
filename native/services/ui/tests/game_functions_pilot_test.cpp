@@ -2666,6 +2666,9 @@ void test_playerbars_gf() {
     ward(1000, 30, 0.97f, 1);
     ward(500, 30, 0.50f, 0.53f);
     ward(500, 10, 0.50f, 0.51f);
+    const float sliver = 2.0f / (260 * ppu);
+    ward(500, 1, 0.50f, 0.50f + sliver);
+    ward(1000, 1, 1 - sliver, 1);
     ward(500, 0, 0, 0);
     ward(990, 30, 0.97f, 1);
     ward(1000, 2000, 0, 1);

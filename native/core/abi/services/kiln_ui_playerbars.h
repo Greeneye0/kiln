@@ -21,7 +21,8 @@
  * queued cue the HUD does not take within KILN_UI_PLAYERBARS_CUE_FRAMES UI frames (no HUD) is dropped.
  *
  * Shields (absorbs, since the shield-bars lane of 0.2.0-dev.32.37): a shield is drawn as a segment of its own colour on a
- * health bar, health points long (the amount over the bar's max), right after the current health; when it does not fit
+ * health bar right after the current health. Width is the amount over the bar's max, with a two-pixel minimum while
+ * positive (1% before the HUD has a measured width). Snapshot amounts stay exact. When the shield does not fit
  * before the bar's end it sits at the end and covers the last of the health (the bar then reads "full, this much of it
  * shield"). set_own_shield is the local player's HUD health bar: the widget's own "rising" segment (bar +0x50 / +0xd5,
  * its end +0x7c, the fill +0x34 only on overflow) is set just for the draw and restored even on unwind. A private copy

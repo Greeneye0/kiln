@@ -132,15 +132,15 @@ its own feedback when the bar reaches its max.
 ## Shields on health bars (`Ui.ShieldBars`)
 
 A shield (an absorb, temporary health) shows on a health bar as a segment of its own colour right after the current
-health, as long as the shield in health points (against the bar's max). When it does not fit before the bar's end it sits
-at the end and covers the last of the health, so the bar reads "full, and this much of it is shield". It is drawn on the
-local player's own HUD health bar and on the over-head bars of other players and creatures.
+health. Its width is the remaining pool divided by maximum health, up to the whole bar. If it would overflow,
+it covers the end of the health fill. This applies to the player's HUD and to overhead bars on other players
+and creatures. The segment shrinks as the shield absorbs damage.
 
 - **Statuses.** Every status with an `absorbs` pool shows what is left of it on its holder ([blocks.md](../modding/blocks.md),
   Shields): it starts full, shrinks as hits take from it, and goes when it is used up or the status ends. `absorbs.color`
   sets its colour.
 - **Your own shield logic.** `Ui.ShieldBars.Set(entity, amount, color)` shows a value; `amount` 0 (or `Clear`) takes it off.
-  It is display only: it changes no damage. Values are kept per mod and entity and go when your mod unloads.
+  It only changes what the bar shows. Values are kept per mod and entity and go when your mod unloads or changes worlds.
 - **Who sees what.** On a server (dedicated or host) every value goes to every Kiln client on the Kiln channel
   `kiln:shields` (changes at most every 3rd step, everything to a client once it is ready); only the server sends, so no
   client sets another's shield. On a joined client, `Set` shows on that client only. A vanilla client sees none.
@@ -155,13 +155,12 @@ void ShowWard(EntityId who, int wardLeft) =>
 void WardEnded(EntityId who) => Ui.ShieldBars.Clear(who);
 ```
 
-Kiln draws a shield with the health bar's rising segment. It gives the widget a private copy of the style with the
-shield colour at full strength. At 1,000 of 1,000 HP, a 30-point shield covers the last 3% of the bar. At 500 HP
-it runs from 50% to 53%. Kiln restores the bar after each draw, even on failure. When the shield runs out, the normal
-damage and healing trails return. The client retries failed shield updates and clears on the next tick.
+At 1,000 of 1,000 HP a 30-point shield covers the last 3% of the bar. At 500 HP it runs from 50% to 53%.
+Since 0.2.0-dev.32.38, a positive pool gets at least two pixels on a measured bar (1% until the first HUD
+measurement). The reported points stay exact. The client retries failed updates and clears on the next tick.
 
-For over-head bars Kiln calls the game's fill helper with the fill and trail width and a copy of the colour block with
-the shield colour in the trail slot. Both kinds of bars keep the game's texture, rounded ends and highlight. See
+Kiln applies the shield colour at full strength to a private copy of the HUD rising style or overhead trail style.
+It restores the bar after each draw, even on failure. Normal trails return when the shield runs out. See
 “Shields on health bars” in `docs/re/game-ui.md` for the widget layout.
 
 `Ui.ShieldBars.Available` is true on a game client whose health bar fields are measured (sigdb feature

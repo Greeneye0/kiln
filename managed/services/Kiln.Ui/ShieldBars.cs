@@ -19,7 +19,8 @@ namespace Kiln;
 public static partial class Ui
 {
     /// <summary>Shields (absorbs, temporary health) drawn on health bars: a segment of the shield's own colour right after
-    /// the current health, the shield's health points long. When it does not fit before the bar's end it sits at the end and
+    /// the current health, proportional to the remaining pool. A positive pool gets at least two pixels on a measured
+    /// bar (1% until the first HUD measurement). When it does not fit before the bar's end it sits at the end and
     /// covers the last of the health. Drawn on the local player's own HUD health bar and on the over-head bars of other
     /// players and creatures. Every status with an <c>absorbs</c> pool shows its pool here by itself (its
     /// <c>absorbs.color</c>, else <see cref="DefaultColor"/>). Since 0.2.0-dev.32.37.</summary>
@@ -27,7 +28,7 @@ public static partial class Ui
     /// <para>A mod with shield logic of its own sets the value to show with <see cref="Set"/>: display only, it changes no
     /// damage. On a server (dedicated or host) the values go to every Kiln client; on a joined client they show on that
     /// client only. Values are kept per mod and entity, an entity shows the sum of every mod's and every status's, in the
-    /// colour of the largest; a mod's go when it clears them or unloads.</para>
+    /// colour of the largest. A mod's values go when it clears them, unloads or changes worlds.</para>
     /// <para>Drawing needs a game client whose bars Kiln measured (<see cref="Available"/>, <see cref="OverheadAvailable"/>;
     /// an unknown game build draws none). The game's values are changed only while the game draws a bar and put back right
     /// after.</para>
@@ -65,6 +66,7 @@ public static partial class Ui
             var mod = UiModCalls.Caller;
             UiModCalls.RequireAlive(mod);
             UiModCalls.Watch(mod);
+            ShieldBarsRuntime.WatchSession();  // the first mod update may precede the new world's first UI tick
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, amount, (color ?? DefaultColor).Rgba);
         }
 
@@ -359,7 +361,7 @@ internal static unsafe class ShieldBarsRuntime
     }
 
     // A new client world: the last one's entities go (its server's values, kiln-core's table).
-    private static void WatchSession()
+    internal static void WatchSession()
     {
         uint session;
         try
@@ -372,7 +374,12 @@ internal static unsafe class ShieldBarsRuntime
         }
         lock (Lock)
         {
-            if (session == _clientSession) return;
+            if (session <= _clientSession) return;
+            // A loaded mod's entity IDs belong to the previous client world. Status pools belong to the server
+            // world and StatusControls ends them independently, even when a host's client starts late.
+            if (_clientSession != 0)
+                foreach (var source in Sources.Keys.Where(s => !s.StartsWith("status:", StringComparison.Ordinal)).ToArray())
+                    Sources.Remove(source);
             _clientSession = session;
             Remote.Clear();
             Pushed.Clear();
@@ -566,7 +573,7 @@ internal static unsafe class ShieldBarsRuntime
             {
                 var (entity, amount, rgba) = sets[i];
                 if (t->SetShield(entity, amount, rgba) == PlayerBarsNative.Ok) continue;
-                sets[i] = default;
+                sets[i] = (entity, -1, 0);
                 failed = true;
             }
             lock (Lock)
@@ -574,7 +581,9 @@ internal static unsafe class ShieldBarsRuntime
                 _dirtyClient |= failed;
                 foreach (var (entity, amount, rgba) in sets)
                     if (amount > 0) Pushed[entity] = (amount, rgba);
-                    else if (entity != 0) Pushed.Remove(entity);
+                    else if (amount == 0) Pushed.Remove(entity);
+                    // A failed refresh invalidates the value, but keep the slot so a subsequent clear still reaches it.
+                    else if (Pushed.ContainsKey(entity)) Pushed[entity] = default;
             }
         }
         if (own.Amount < 0) return;

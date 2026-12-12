@@ -59,6 +59,8 @@ static void layout_tests() {
     shield.bar_falling = shield.bar_trail;
     CHECK(!pb::shield_layout_fits(shield), "a falling flag on the trail is refused");
     CHECK(!pb::overhead_layout_fits({0, 0x84, INT64_MAX}), "a trail colour offset out of range is refused");
+    CHECK(pb::overhead_layout_fits({0, 0x84, 32}) && !pb::overhead_layout_fits({0, 0x84, 36}) &&
+              !pb::overhead_layout_fits({0, 0x84, 48}), "only the fifth pair of the overhead colour block can be the trail");
 
     const uintptr_t bundle = 0x10000000;
     CHECK(pb::bar_of_style(l, bundle, bundle + 0xe1c8) == KILN_UI_PLAYERBAR_HEALTH, "health style");
@@ -180,6 +182,25 @@ static void live_tests() {
     live.clear_world();
     live.copy(rows, 4, &n, &frame);
     CHECK(frame == 2 && rows[0].flags == 0 && rows[0].value == 0, "a world change forgets the bars, keeps the frame count");
+    live.commit(st);
+    live.copy(rows, 4, &n, &frame);
+    CHECK(frame == 2 && !rows[0].flags, "last world's pending frame is discarded");
+    live.begin(st);
+    st.put(h);
+    live.commit(st);
+    live.copy(rows, 4, &n, &frame);
+    CHECK(frame == 3 && (rows[0].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE), "new world's first frame is accepted");
+}
+
+static void shield_tests() {
+    const auto first = pb::shield_segment(1, 1, 1000, 0);
+    CHECK(first.ok && first.fill == 0.99f && first.end == 1, "a last point before the first measured layout remains visible");
+    const auto tiny = pb::shield_segment(0.5f, 1, INT32_MAX, 400);
+    CHECK(tiny.ok && tiny.fill == 0.5f && tiny.end == 0.505f, "a small remaining shield cannot round to zero");
+    CHECK(!pb::shield_segment(1, 0, 1000, 200).ok && !pb::shield_segment(1, 1, 0, 200).ok &&
+              !pb::shield_segment(NAN, 30, 1000, 200).ok, "no sliver on depletion or invalid bar values");
+    const auto clamped = pb::shield_segment(-1, INT32_MAX, 1000, 1);
+    CHECK(clamped.ok && !clamped.fill && clamped.end == 1, "the visible shield cannot escape the bar");
 }
 
 static void cue_tests() {
@@ -239,6 +260,7 @@ int main() {
     math_tests();
     override_tests();
     live_tests();
+    shield_tests();
     cue_tests();
     concurrency_tests();
     if (g_failed) {

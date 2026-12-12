@@ -115,6 +115,14 @@ def client_case(path):
                     offsets.add(int(m.group(1) or "0", 0))
             self.assertEqual(offsets, set(range(0, size, 8)))
 
+        def test_overhead_shield_style_extent(self):
+            self.assertTrue(self.feats.get("ui.shield_overhead"))
+            self.assertEqual(self.c("ui/ohb.trail_colour"), 4 * 8)
+            # The widget passes a block of three 16-byte groups. Its trail uses all eight bytes of colour five.
+            code = insns(self.img, self.rva("ui/OverheadBarFill"), 1024)
+            self.assertTrue(any(i.mnemonic == "mov" and i.op_str == "r15, rdx" for i in code))
+            self.assertTrue(any(i.mnemonic == "mov" and i.op_str == "rax, qword ptr [r15 + 0x20]" for i in code))
+
         def test_entry_hook(self):
             code = insns(self.img, self.rva("ui/ResourceBar"), 32)
             covered = 0
