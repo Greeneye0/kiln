@@ -171,6 +171,10 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
                 value.StepIndex >= 0 && value.Completions >= 0 && value.Counters != null &&
                 value.Counters.Values.All(count => count >= 0) && value.StepOrigin is null or { Length: 3 } &&
                 (value.Status != QuestStatus.Active || !string.IsNullOrWhiteSpace(value.StepId)), $"Invalid quest record '{id}'.");
+            // The live engine migrates stale saves by falling back to a step index. A profile
+            // promises the exact named step and cannot silently substitute a different one.
+            if (value is { Status: QuestStatus.Active, StepId: { } step } && definition != null)
+                Require(definition.Step(step) != null, $"Unknown step '{step}' in quest '{id}'.");
         }
         return new QuestBook { Quests = values };
     }

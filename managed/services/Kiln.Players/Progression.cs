@@ -883,20 +883,23 @@ public static unsafe class Progression
     // with profile creation, when the player's ECS entity does not exist yet.
     private const uint SimUnlock = 1;
 
-    private static NativeSimResult[] SimulateSteps(NativeSimStep[] steps)
+    private static NativeSimResult[] SimulateSteps(Table* t, NativeSimStep[] steps, string api)
     {
-        var t = Require(nameof(SimulateSteps));
-        Services.RequireTickThread("Progression.SimulateSteps");
         var result = new NativeSimResult[steps.Length];
         fixed (NativeSimStep* ps = steps)
         fixed (NativeSimResult* pr = result)
-            Check(t->Simulate(ps, (uint)steps.Length, pr), nameof(SimulateSteps));
+            Check(t->Simulate(ps, (uint)steps.Length, pr), api);
         return result;
     }
 
     // Connectivity is a property of the finished tree. A save's records are not a purchase order.
     internal static int ServerCharacterSkillCost(IReadOnlyDictionary<uint, byte> levels) =>
-        ServerCharacterSkillCost(levels, SimulateSteps);
+        ServerCharacterSkillCost(levels, steps =>
+        {
+            var t = Require(nameof(ServerCharacterSkillCost));
+            Services.RequireTickThread("Progression.ServerCharacterSkillCost");
+            return SimulateSteps(t, steps, nameof(ServerCharacterSkillCost));
+        });
 
     internal static int ServerCharacterSkillCost(IReadOnlyDictionary<uint, byte> levels,
         Func<NativeSimStep[], NativeSimResult[]> simulate)
@@ -1001,9 +1004,12 @@ public static unsafe class Progression
         public static IReadOnlyList<SimResult> Simulate(IReadOnlyList<(SimOp Op, uint Node)> steps)
         {
             ArgumentNullException.ThrowIfNull(steps);
+            var t = Require(nameof(Simulate));
+            Services.RequireTickThread("Progression.Diagnostics.Simulate");
             var s = new NativeSimStep[steps.Count];
             for (var i = 0; i < s.Length; i++) s[i] = new NativeSimStep { Op = (uint)steps[i].Op, Node = steps[i].Node };
-            return [.. SimulateSteps(s).Select(x => new SimResult((SimOp)x.Op, x.Node, x.Ok != 0, x.Reachable != 0, x.Connected != 0, x.Level, (int)x.Spent, (int)x.Nodes))];
+            var results = SimulateSteps(t, s, nameof(Simulate));
+            return [.. results.Select(x => new SimResult((SimOp)x.Op, x.Node, x.Ok != 0, x.Reachable != 0, x.Connected != 0, x.Level, (int)x.Spent, (int)x.Nodes))];
         }
     }
 
