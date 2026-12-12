@@ -8,7 +8,7 @@ export const parts = ["quests", "knowledge", "level", "skills", "inventory", "eq
 export type Part = typeof parts[number];
 export type Rule = "keep" | "reset";
 export type Item = {
-  name: string; count?: number; slot?: number; level?: number; maxUpgrades?: number; upgrades?: number;
+  name: string; count?: number; slot?: number; level?: number; maxUpgrades?: number; upgrades?: number; perks?: string[];
   socket?: { name: string; level: number } | null;
 };
 export type Inventory = {
@@ -34,7 +34,7 @@ export type Options = {
 };
 export type Character = { key: string; name: string; level: number | null; lastSeen: string; pending: boolean; profile: string; revision: number };
 export type Mod = { id: string; name?: string | null };
-export type Overview = { options: Options; names: string[]; mods: Mod[]; characters: Character[]; levelCap?: number | null; enabled?: boolean; reason?: string | null };
+export type Overview = { options: Options; names: string[]; mods: Mod[]; characters: Character[]; levelCap?: number | null; skillPointsPerLevel?: number | null; enabled?: boolean; reason?: string | null };
 export type Target = { id: string; live: boolean };
 
 const defaults: Options = { enabled: false, mode: "persist", key: "character", profile: { default: "fresh" } };
@@ -58,6 +58,11 @@ export function withDefaults(raw: Options): Options {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof opts.enabled !== "boolean"
     || !["character", "account"].includes(opts.key) || !["persist", "everyJoin"].includes(opts.mode)
     || (raw.profile !== undefined && (!raw.profile || typeof raw.profile !== "object" || Array.isArray(raw.profile)))
+    || [opts.profile.players, opts.profile.roles].some(map => map !== undefined &&
+      (!object(map) || Object.values(map).some(name => !validName(name))))
+    || Object.keys(opts.profile.roles ?? {}).some(role => !role.trim())
+    || Object.keys(opts.profile.players ?? {}).some(id => !/^[1-9][0-9]{0,19}$/.test(id)
+      || (id.length === 20 && id > "18446744073709551615"))
     || !validName(opts.profile.default)) throw new Error(t("servers.characters.invalidOptions"));
   return opts;
 }
@@ -86,11 +91,18 @@ export async function overview({ live, id }: Target): Promise<Overview> {
   return result;
 }
 
-const write = (id: string, file: string, data: unknown) => api.configWrite({ server: id }, file, JSON.stringify(data, null, 2) + "\n");
+async function write(id: string, file: string, data: unknown) {
+  // The status query on the open page polls. Check again after any slow file reads.
+  if ((await api.serverStatus(id)).state !== "stopped") throw new Error(t("servers.characters.notStopped"));
+  return api.configWrite({ server: id }, file, JSON.stringify(data, null, 2) + "\n");
+}
 export async function saveOptions({ live, id }: Target, options: Options, previous: Options) {
   if (live) return callAdmin<Options>(id, "server_character_options", { options, previous });
   const latest = await stopped(id);
   if (JSON.stringify(latest.options) !== JSON.stringify(previous)) throw new Error(t("servers.characters.stale"));
+  // The list can change while the settings form is open.
+  if (options.enabled && [options.profile.default, ...Object.values(options.profile.roles ?? {}), ...Object.values(options.profile.players ?? {})]
+    .some(name => name !== "fresh" && !latest.names.includes(name))) throw new Error(t("servers.characters.stale"));
   await write(id, file, options);
   return options;
 }
@@ -100,7 +112,9 @@ export async function saveOptions({ live, id }: Target, options: Options, previo
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
-const named = (item: unknown) => object(item) && typeof item.name === "string" && !!item.name.trim();
+const named = (item: unknown) => object(item) && typeof item.name === "string" && !!item.name.trim()
+  && (item.perks == null || (Array.isArray(item.perks) && item.perks.length <= 5
+    && item.perks.every(name => typeof name === "string" && !!name.trim())));
 function validRule(part: string, rule: unknown) {
   if (!parts.includes(part as Part)) return false;
   if (rule === "keep" || rule === "reset") return true;
@@ -108,7 +122,8 @@ function validRule(part: string, rule: unknown) {
   const value = rule.set;
   switch (part) {
     case "level": return Number.isSafeInteger(value.level) && Number(value.level) >= 1;
-    case "skills": return Array.isArray(value.nodes) && value.nodes.every(named);
+    case "skills": return Array.isArray(value.nodes) && value.nodes.every(node =>
+      named(node) && (node.level === undefined || Number.isInteger(node.level)));
     case "inventory": return Array.isArray(value.main) && value.main.every(named)
       && (value.extra === undefined || (Array.isArray(value.extra) && value.extra.every(named)))
       && [value.mainPages, value.backpackPages].every(n => n === undefined || (Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 16));
@@ -132,9 +147,18 @@ export async function getProfile({ live, id }: Target, name: string): Promise<Pr
   return { ...data, parts: { ...fresh.parts, ...data.parts } };
 }
 
+// An opaque mod value can contain a 64-bit integer, already rounded when the webview
+// parsed the JSON. Refuse to serialize it back to a different value.
+function unsafeNumber(value: unknown): boolean {
+  if (typeof value === "number") return !Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value));
+  return value != null && typeof value === "object" && Object.values(value).some(unsafeNumber);
+}
+
 export async function saveProfile(target: Target, profile: Profile) {
   const { id, live } = target;
   if (profile.name === "fresh" || !validName(profile.name)) throw new Error(t("servers.characters.invalidName"));
+  const unsafe = parts.find(part => unsafeNumber(profile.parts[part]));
+  if (unsafe) throw new Error(t("servers.characters.unsafeNumber", { part: t(`servers.characters.${unsafe}`) }));
   if (live) return callAdmin(id, "character_profile_save", { profile });
   const files = await api.configList({ server: id });
   const current = files.some(f => f.file === path(profile.name)) ? (await getProfile(target, profile.name)).revision : 0;

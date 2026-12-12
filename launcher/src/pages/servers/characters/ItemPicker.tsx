@@ -92,7 +92,9 @@ export function ItemPicker(props: Props) {
   const filtered = initial ? choices.filter(c => c.label.toUpperCase().startsWith(initial)) : choices;
   const pages = Math.ceil(filtered.length / PAGE);
   const capacity = inv ? (bag === "main" ? inv.mainPages ?? 5 : inv.backpackPages ?? 0) * 8 : 16;
-  const item = current && { ...current, itemId: currentId };
+  const named = current?.perks?.length ? current.perks : undefined;
+  const item = current && { ...current, itemId: currentId,
+    upgrades: current.upgrades ?? named?.length, maxUpgrades: current.maxUpgrades ?? named?.length };
   const range = item && keptRange(item);
   const all = inv ? [...inv.main, ...inv.extra ?? []] : [];
   const change = (next?: Item) => {
@@ -129,10 +131,14 @@ export function ItemPicker(props: Props) {
         max={Math.max(catalog[currentId].maxStack, current.count ?? 1)} value={current.count ?? 1} onChange={count => change({ ...current, count })} />}
       {current.level != null && <Range label={t("servers.characters.gearLevel")} min={range?.lo ?? 1} max={range?.hi ?? 255}
         value={current.level} onChange={level => change({ ...current, level })} />}
-      {!!current.maxUpgrades && <Range label={t("servers.characters.upgrades")} min={0} max={current.maxUpgrades}
-        value={current.upgrades ?? 0} onChange={n => {
+      {named && <span className="k-hint">{named.join(" · ")}</span>}
+      {!!item?.maxUpgrades && <Range label={t("servers.characters.upgrades")} min={0} max={item.maxUpgrades}
+        value={item.upgrades ?? 0} onChange={n => {
           const result = setItemUpgrades(item, n);
-          change({ ...current, upgrades: result.upgrades, ...(result.level == null ? {} : { level: result.level }) });
+          // Named perks are an ordered prefix. Beyond that list the type supplies its own perks.
+          const perks = named && n <= named.length ? named.slice(0, n) : undefined;
+          change({ ...current, perks, maxUpgrades: item.maxUpgrades, upgrades: result.upgrades,
+            ...(result.level == null ? {} : { level: result.level }) });
         }} />}
     </div>}
     <div className="kc-flex">
