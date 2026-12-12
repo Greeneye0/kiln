@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT
+// Drive the production transport and its actual detour handlers through a fake API. No exe, game, or Wine.
+#include "../server_transport.h"
+#include "../server_wire.h"
+#include "services/kiln_hooks.h"
+#include "services/kiln_players.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <string_view>
+
+namespace {
+using namespace server_characters;
+int checks;
+#define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
+KilnApi host{};
+KilnHooksApi hooks{};
+KilnPlayersApi players{};
+bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
+int fail_install, installs, revokes, swaps, saves, sends, writes, parses;
+bool fail_save, final, invalid_swap, creator, advance, refuse, fail_second;
+uint32_t wanted_scene;
+std::string last_log;
+constexpr uint32_t Handle = 64;
+std::array<uint8_t, 328> record{};
+std::array<uint8_t, 32> save{};
+Replication slot{};
+Bytes original = {'S','2','B','H',2,0,0,0,9,1,6,0,0,0,'z',1,2,3};
+Bytes held = {'S','2','B','H',2,0,0,0,9,0,6,0,0,0,9,10,11};
+Bytes ids = {4,0,0,0, 3,0,0,0}, values = {8,0,0,0, 9,0,0,0};
+Bytes upload, replacement, echoed;
+std::map<std::string, uintptr_t> symbols;
+std::map<uintptr_t, void*> handlers;
+
+std::string key(KilnStr s) { return std::string(s.ptr, s.len); }
+
+template <typename T> void put(uint8_t* ptr, size_t offset, T value) {
+    std::memcpy(ptr + offset, &value, sizeof value);
+}
+
+size_t decode(void* dst, size_t capacity, const void* src, size_t length) {
+    if (!length || *static_cast<const uint8_t*>(src) != 'z' || length - 1 > capacity) return SIZE_MAX;
+    std::memcpy(dst, static_cast<const uint8_t*>(src) + 1, length - 1);
+    return length - 1;
+}
+
+void game_start(uint8_t*, uint32_t handle) { slot = {}; slot.handle = handle; slot.state = 1; }
+
+Result* game_parse(Result* out, Replication* r) {
+    ++parses;
+    *out = {};
+    out->creator = creator;
+    if (r->wire.data == upload.data()) {
+        r->entity = {original.data(), original.size(), original.size()};
+        r->ids = {ids.data(), 2, 2};
+        r->values = {values.data(), 2, 2};
+    } else {
+        CHECK(r->wire.count == replacement.size());
+        CHECK(std::memcmp(r->wire.data, replacement.data(), replacement.size()) == 0);
+        if (fail_second) throw 1;
+        r->entity = {held.data(), held.size(), held.size()};
+        r->ids = r->values = {};
+    }
+    return out;
+}
+
+uint8_t* game_publish(uint8_t* result, void*, uint8_t*) {
+    if (advance) {
+        ++slot.generation;
+        slot.final_save = final;
+    }
+    return result;
+}
+
+void game_write(Replication* r, void*, uint32_t version) {
+    ++writes;
+    CHECK(r != &slot && r->mode == 2 && r->final_save == final && version == slot.version);
+    CHECK(r->ids.count == 2 && r->values.count == 2);
+    CHECK(!std::memcmp(r->ids.data, ids.data(), ids.size()) && !std::memcmp(r->values.data, values.data(), values.size()));
+    echoed.assign(r->entity.data, r->entity.data + r->entity.count);
+}
+
+void game_send(Replication* r, void*, void*) { ++sends; CHECK(r == &slot); }
+
+struct Spawn { uint8_t status; uint8_t rest[63]; };
+Spawn* game_spawn(Spawn* result, uint8_t* p, uint8_t*) { result->status = p[320] == 1 ? 0 : 6; return result; }
+uint32_t game_scene(void*, uint32_t scene) { return scene == 31 ? 5 : 0; }
+Spawn* game_transform(Spawn* result, uint8_t* p, uint8_t*) {
+    CHECK(word(p + 20) == 5 && word(p + 112) == 31);
+    result->status = 0;
+    return result;
+}
+
+template <auto F> auto hook() { return reinterpret_cast<decltype(F)>(handlers.at(reinterpret_cast<uintptr_t>(F))); }
+
+size_t dispatch(KilnCharacterExchange* e) {
+    CHECK(e->size == sizeof *e && e->account == 33 && e->handle == Handle && e->id[0] == 42);
+    const Bytes body(e->body, e->body + e->length);
+    CHECK(canonical(body));
+    if (e->operation == KILN_CHARACTER_SWAP) {
+        ++swaps;
+        CHECK(key(e->name) == "player" && word(body.data() + 2) == original.size() - 1);
+        CHECK(body[15] == 0 && body[20] == 1);
+        CHECK(word(body.data() + body.size() - 20) == 2);
+        if (refuse) return 0;
+        CHECK(e->capacity >= replacement.size());
+        std::copy(replacement.begin(), replacement.end(), e->replacement);
+        if (invalid_swap) e->replacement[0] = 1;
+        e->override_spawn = 1;
+        e->scene = wanted_scene;
+        return replacement.size();
+    }
+    CHECK(e->operation == KILN_CHARACTER_SAVE && e->final_save == final && !e->replacement && body == replacement);
+    ++saves;
+    return !fail_save;
+}
+
+void setup() {
+    host.size = sizeof host;
+    host.log = [](KilnOwner, int32_t, KilnStr msg) { last_log = key(msg); };
+    host.build_info = [](KilnBuildInfo* b) -> KilnResult {
+        b->verified = verified;
+        b->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
+        b->hooks_enabled = 1;
+        return KILN_OK;
+    };
+    host.feature = [](KilnStr n) { return key(n) == "characters.server" ? feature : qualified; };
+    host.on_tick_thread = [] { return tick; };
+    host.service = [](KilnStr n, uint32_t) -> const void* {
+        if (key(n) == KILN_PLAYERS_SERVICE) return &players;
+        return &hooks;
+    };
+    players.header = {sizeof players, 1};
+    players.status = [](KilnPlayersStatus* status) -> KilnResult {
+        status->records = 1;
+        status->server_players = reinterpret_cast<uintptr_t>(record.data());
+        return KILN_OK;
+    };
+    hooks.header = {sizeof hooks, 2};
+    hooks.raw_detour = [](KilnOwner, uintptr_t target, const KilnHookOrder*, void* fn, void** original_fn,
+                          KilnHandle* h) -> KilnResult {
+        if (++installs == fail_install) return KILN_ERR_UNAVAILABLE;
+        *original_fn = reinterpret_cast<void*>(target);
+        *h = installs;
+        handlers[target] = fn;
+        return KILN_OK;
+    };
+    hooks.revoke = [](KilnHandle) -> KilnResult { ++revokes; return KILN_OK; };
+    symbols = {{"characters/StartUpload", uintptr_t(game_start)}, {"characters/ParseUpload", uintptr_t(game_parse)},
+               {"characters/WriteReply", uintptr_t(game_write)}, {"characters/SendReply", uintptr_t(game_send)},
+               {"characters/DecodeEntity", uintptr_t(decode)}, {"saves/PublishCharacters", uintptr_t(game_publish)},
+               {"characters/SelectSpawn", uintptr_t(game_spawn)}, {"characters/SpawnScene", uintptr_t(game_scene)},
+               {"characters/SpawnTransform", uintptr_t(game_transform)}};
+    host.symbol = [](KilnStr name, uintptr_t* ptr) -> KilnResult {
+        if (missing && key(name) == "characters/SendReply") return KILN_ERR_NOT_FOUND;
+        *ptr = symbols.at(key(name));
+        return KILN_OK;
+    };
+    host.constant = [](KilnStr name, int64_t* dst) -> KilnResult {
+        static const std::map<std::string, int> fields{
+            {"labbot/save2.slots", 8}, {"players/rec.count", 1}, {"players/rec.stride", 328}, {"players/rec.name", 32},
+            {"players/rec.account", 72}, {"characters/rec.character", 80}, {"characters/rec.is_new", 320},
+            {"characters/rec.spawn", 20}, {"characters/gs.world", 8}, {"labbot/save.handle", 8}, {"labbot/save.state", 12},
+            {"labbot/save.version", 260}, {"labbot/save.final", 249}, {"labbot/save.upload", 272}};
+        *dst = fields.at(key(name));
+        return KILN_OK;
+    };
+    put(save.data(), 8, &slot);
+    put(record.data(), 0, Handle);
+    put(record.data(), 32, KilnStr{"player", 6});
+    put(record.data(), 72, uint64_t{33});
+    record[80] = 42;
+    replacement = Snapshot{held, {}, {}}.upload(decode);
+    upload = {1,2,3}; // sentinel for the game's own compressed upload parser
+}
+
+void gates() {
+    KilnStr message{};
+    uint32_t enabled = 0;
+    auto blocked = [&](const char* why) {
+        initialize(&host, 1, true);
+        CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+        CHECK(key(message).find(why) != std::string::npos && enable(dispatch) == KILN_ERR_UNAVAILABLE && installs == 0);
+    };
+    verified = false; blocked("unverified"); verified = true;
+    qualified = false; blocked("qualified"); qualified = true;
+    feature = false; blocked("switch"); feature = true;
+    server = false; blocked("dedicated"); server = true;
+    missing = true; blocked("symbol"); missing = false;
+    initialize(&host, 1, true);
+    CHECK(availability(&message, &enabled) == KILN_OK && !enabled && installs == 0);
+    fail_install = 6;
+    CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && revokes == 5);
+    CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+    initialize(&host, 1, true);
+    fail_install = 0;
+    CHECK(enable(dispatch) == KILN_OK && enable(dispatch) == KILN_OK && installs == 12);
+    CHECK(availability(&message, &enabled) == KILN_OK && enabled);
+}
+
+void join(bool accepted) {
+    Result result{};
+    hook<game_start>()(save.data(), Handle);
+    Spawn location{};
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 1);
+    slot.state = 2;
+    slot.wire = {upload.data(), upload.size(), upload.size() + 5};
+    CHECK(hook<game_parse>()(&result, &slot) == &result && (result.error == 0) == accepted);
+    CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == upload.size() + 5);
+    if (accepted) CHECK(slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
+}
+
+void lifecycle() {
+    creator = true; join(false); creator = false;
+    CHECK(!swaps && last_log.find("locally") != std::string::npos);
+    tick = false; join(false); tick = true;
+    CHECK(!swaps);
+    refuse = true; join(false); refuse = false;
+    invalid_swap = true; join(false); invalid_swap = false;
+    fail_second = true; join(false); fail_second = false;
+    int prior = parses;
+    join(true);
+    CHECK(parses == prior + 2);
+    Spawn location{};
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 0 && !record[320]);
+    uint8_t status = 0;
+    hook<game_publish>()(&status, nullptr, save.data());
+    CHECK(!saves);
+    advance = true;
+    for (int i = 1; i <= 2; ++i) {
+        final = fail_save = i == 2;
+        hook<game_publish>()(&status, nullptr, save.data());
+        CHECK(saves == i);
+        slot.version = i;
+        slot.final_sent = final;
+        slot.state = 3;
+        hook<game_send>()(&slot, nullptr, nullptr);
+        CHECK(sends == (i - 1) * 2); // no payload for a version not encoded with the original
+        hook<game_write>()(&slot, nullptr, i);
+        CHECK(writes == i && echoed == original && slot.full && slot.entity.data == held.data());
+        hook<game_send>()(&slot, nullptr, nullptr);
+        hook<game_send>()(&slot, nullptr, nullptr);
+        CHECK(sends == i * 2);
+    }
+    slot.state = 4;
+    hook<game_send>()(&slot, nullptr, nullptr);
+    CHECK(sends == 5);
+    auto copy = slot;
+    copy.state = 3;
+    hook<game_send>()(&copy, nullptr, nullptr);
+    CHECK(sends == 5);
+    hook<game_start>()(save.data(), Handle + 64);
+    slot.version = 2;
+    slot.state = 3;
+    hook<game_write>()(&slot, nullptr, 2);
+    hook<game_send>()(&slot, nullptr, nullptr);
+    CHECK(sends == 5 && writes == 2);
+    wanted_scene = 31; join(true);
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 0);
+    wanted_scene = 34; join(true);
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 31);
+}
+
+void wire() {
+    CHECK(canonical(replacement));
+    for (size_t i = 0; i < replacement.size(); ++i) CHECK(!canonical(View(replacement).first(i)));
+    Bytes bad = replacement;
+    bad.push_back(0);
+    CHECK(!canonical(bad));
+    bad = replacement;
+    bad.back() = 1;
+    CHECK(!canonical(bad));
+    auto sample = Snapshot{original, ids, values};
+    CHECK(sample.upload(nullptr).empty());
+    auto body = sample.upload(decode);
+    CHECK(canonical(body));
+    body[20] = 0xff;
+    CHECK(sample.entity == original);
+    sample.entity.back() = 1;
+    sample.entity[14] = 'x';
+    CHECK(sample.upload(decode).empty());
+    Replication malformed{};
+    malformed.entity = {original.data(), original.size(), original.size()};
+    malformed.ids = {ids.data(), 2, 1};
+    malformed.values = {values.data(), 2, 2};
+    CHECK(!sample.copy(malformed));
+    malformed.ids = {ids.data(), 1, 2};
+    CHECK(!sample.copy(malformed));
+    malformed.ids = {ids.data(), MaxEntries + 1, MaxEntries + 1};
+    malformed.values = malformed.ids;
+    CHECK(!sample.copy(malformed));
+}
+} // namespace
+
+int main() {
+    std::setbuf(stdout, nullptr);
+    setup();
+    wire();
+    gates();
+    lifecycle();
+    std::printf("PASS dedicated character transport (%d checks)\n", checks);
+}

@@ -52,6 +52,7 @@ struct Replication {
     uint8_t cursor[8];
     Buffer wire;
 };
+// kiln-game-value: kept: Save2 spans reviewed by the server character lane on all five qualified server SHAs, anchored by labbot/save.upload and tested by server_characters_sigdb_test.py
 static_assert(offsetof(Replication, entity) == 24 && offsetof(Replication, mode) == 64 &&
               offsetof(Replication, ids) == 160 && offsetof(Replication, values) == 200 &&
               offsetof(Replication, full) == 248 && offsetof(Replication, version) == 260 &&
