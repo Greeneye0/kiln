@@ -78,12 +78,14 @@ For placement, use **`Players.GroundAimPoint(player, maxRange = 50)`** (since de
 player holds a ground-aimed spell, this returns the ring the server accepted, including the usual 2 m range
 tolerance. A creature standing on or in front of the ring never moves the target. If the ring is absent,
 rejected or out of range, the same voxel ray and downward check apply. No creatures or players are scanned.
-`Entity` is always `EntityId.None`, and `EntityHit` and `EntityFeet` are null. A wall can still be a `Surface`.
+`Entity` is always `EntityId.None`, and `EntityHit` and `EntityFeet` are null. A refused query, including a
+ray too short to represent at game precision, returns null. A wall can still be a `Surface`.
 Check sight, clearance and footing separately for a teleport. See [queries](queries.md).
 
 Use the regular `AimPoint` when a creature in the way should take priority.
 ```csharp
-if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions") && Capabilities.Is("queries.voxel_ray")
+if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions")
+    && Capabilities.Is("queries.voxel_ray") && Capabilities.Is("queries.ground")
     && Players.AimPoint(player, 30) is { OnGround: true } aim)
     Log.Info($"{player} aims at {aim.Position}, {aim.Distance:F1} m away");   // e.g. Explosions.Explode(aim.Position, ...)
 ```

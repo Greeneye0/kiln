@@ -134,6 +134,7 @@ WorldTransform, out float3?)`, which answers 0 when there is no aim. Pages: `doc
 Since dev.32.38 (API 0.2.57), use `Players.GroundAimPoint(player, maxRange = 50)` for placement on the server
 tick thread. It keeps the server-accepted spell ring even behind a creature, otherwise uses the same voxel ray
 and downward check. No entity is selected. Handle null or `Air` and check footing before a teleport.
+
 dev.32.37+: `Players.RespawnPointOf(player)` → `RespawnPoint?` (`Kind` StartLocation/SavePoint/Base, `SceneId`,
 `SpawnPoint` entity, `Position`, `IsDefault`, `DisplayName`). It is read from the player record's respawn scene id;
 recall with `Teleport.ToSpawnPoint(player, p.SpawnPoint)`. Also `Items.GiveOrDrop(target, item, count)`: the rest
