@@ -210,12 +210,86 @@ void scene_mod_window() {
     C()->toasts(&e, 1);
 }
 
+// Exercise the actual table and draw lists. The fake canvas can change scale independently of the style.
+template <class Req>
+void chrome_hud_check(Req&& req) {
+    const auto* api = C();
+    const bool present = api->header.size >= sizeof(KilnUiChromeApi) && api->toasts_avoiding && api->hud_layout;
+    req(present, "chrome: both HUD layout slots are published");
+    if (!present) return;
+    set_size(2560, 1440, 1);
+    KilnUiChromeLine row{};
+    row.text = ks("Altitude");
+    row.value = ks("24 m");
+    KilnUiChromeHudLayout l{};
+    l.size = sizeof l;
+    KilnUiChromeToast t{};
+    t.size = sizeof t;
+    t.id = 101;
+    t.title = ks("Test");
+    t.place = KILN_UI_PLACE_STACK;
+    t.hold_ms = 3000;
+    t.age_ms = 1000;
+    frame([&] {
+        auto* bg = ImGui::GetBackgroundDrawList();
+        const int first = bg->VtxBuffer.Size;
+        api->hud(KILN_UI_ANCHOR_TOP_LEFT, &row, 1);
+        const int next = bg->VtxBuffer.Size;
+        api->hud_layout(KILN_UI_ANCHOR_TOP_LEFT, &row, 1, &l);
+        bool same = next > first && bg->VtxBuffer.Size - next == next - first;
+        for (int i = first; same && i < next; ++i) {
+            const ImVec2 a = bg->VtxBuffer[i].pos, b = bg->VtxBuffer[i + next - first].pos;
+            same = a.x == b.x && a.y == b.y;
+        }
+        req(same && l.base_scale == S() && l.rect.y == 234 * S(), "chrome: no override preserves the original HUD vertices and canvas scale");
+
+        auto toast = [&](const KilnUiRect* panel) {
+            auto& vertices = ImGui::GetForegroundDrawList()->VtxBuffer;
+            const int start = vertices.Size;
+            if (panel) api->toasts_avoiding(&t, 1, panel, 1);
+            else api->toasts(&t, 1);
+            ImVec2 lo(1e6f, 1e6f);
+            for (int i = start; i < vertices.Size; ++i) {
+                lo.x = std::min(lo.x, vertices[i].pos.x);
+                lo.y = std::min(lo.y, vertices[i].pos.y);
+            }
+            return lo;
+        };
+        const auto before = toast(nullptr);
+        const KilnUiRect corner{650, 1200, 100, 200}, tall{0, 0, 750, 1440};
+        const auto up = toast(&corner), beside = toast(&tall), after = toast(nullptr);
+        req(before.x < 200 && up.y < before.y && beside.x > 730 && after.x == before.x && after.y == before.y,
+            "chrome: a corner or whole-column panel moves the notice only for its call");
+
+        l.flags = KILN_UI_HUD_PLACED;
+        l.anchor = KILN_UI_ANCHOR_BOTTOM_LEFT;
+        l.scale = 1.5f;
+        l.offset_x = 80;
+        l.offset_y = -108;
+        const int moved = bg->VtxBuffer.Size;
+        api->hud_layout(KILN_UI_ANCHOR_TOP_LEFT, &row, 1, &l);
+        req(bg->VtxBuffer.Size > moved && l.rect.x == 80 * S() && l.applied_scale == 1.5f * S() &&
+                std::fabs(l.rect.width / l.original.width - 1.5f) < 0.001f && toast(nullptr).y < before.y,
+            "chrome: a moved group clears toasts at its current location");
+        const int hidden = bg->VtxBuffer.Size;
+        l.flags |= KILN_UI_HUD_HIDDEN;
+        api->hud_layout(KILN_UI_ANCHOR_TOP_LEFT, &row, 1, &l);
+        req(bg->VtxBuffer.Size == hidden && l.rect.width > 0 && toast(nullptr).y == before.y,
+            "chrome: a hidden group measures without drawing or reserving an old position");
+        t.age_ms = 5000;
+        req(api->toasts_avoiding(&t, 1, &tall, 1) == 0 && t.state == KILN_UI_TOAST_DONE,
+            "chrome: a blocked column does not stall expiration");
+    });
+    set_size(1920, 1080, 1);
+}
+
 // kiln.ui.chrome's begin / end against what a window's callback leaves open, as kiln.ui's own window begin / end
 // (widgets_check): a callback that returns (it threw) with a panel, a list in it and its own child open leaves ImGui's
 // window, style and colour stacks as they were, and the next window draws in itself. ImGui gets only the "###" id (a
 // labelled name and its id alone are one window) and never the unsaved-document bullet a caller's flags carry.
 template <class Req>
 void chrome_check(Req&& req) {
+    chrome_hud_check(req);
     const KilnUiWidgetsApi* w = W();
     ImGuiIO& io = ImGui::GetIO();
     const bool assert_before = io.ConfigErrorRecoveryEnableAssert, tip_before = io.ConfigErrorRecoveryEnableTooltip;
