@@ -19,6 +19,8 @@ public sealed class GroundAimOptInTests : IDisposable
         """;
 
     private readonly IModsBackend? _priorMods = ModsBackend.Current;
+    private readonly IKilnBackend _priorBackend = Backend.Current;
+    private readonly TestBackend _backend = new();
     private readonly Lowered.ILoweredSink? _priorSink = Lowered._sinkOverride;
     private readonly List<ModEntry> _mods = [];
     private readonly List<ModContext> _contexts = [];
@@ -26,7 +28,7 @@ public sealed class GroundAimOptInTests : IDisposable
     public GroundAimOptInTests()
     {
         ModsBackend.Current = new ListedMods(_mods);
-        Blocks.TickThreadForTests = true;
+        Backend.Current = _backend;
         Lowered._sinkOverride = new NullSink();
     }
 
@@ -40,7 +42,7 @@ public sealed class GroundAimOptInTests : IDisposable
             Directory.Delete(mod.Info.Directory, true);
         }
         Lowered._sinkOverride = _priorSink;
-        Blocks.TickThreadForTests = null;
+        Backend.Current = _priorBackend;
         ModsBackend.Current = _priorMods;
         BlocksStartup.ResetStartForTests();
     }
@@ -200,6 +202,126 @@ public sealed class GroundAimOptInTests : IDisposable
     }
 
     [Fact]
+    public void Registration_skips_an_unrelated_bad_file_and_reports_the_file()
+    {
+        var owner = Load();
+        File.WriteAllText(Path.Combine(owner.Info.Directory, "blocks", "a-bad.json"), "[]");
+        Assert.False(Blocks.UseGroundAim("missing"));
+        Assert.True(Blocks.UseGroundAim("moonbeam"));
+        Assert.True(Delivery(Blocks.Find("moonbeam")).GroundAim);
+        Assert.Contains(Blocks.Report()[owner.Info.Id].Errors, message => message.Contains("a-bad.json"));
+    }
+
+    [Fact]
+    public void Registration_reads_the_pending_source_even_when_an_old_record_lists_the_same_id_first()
+    {
+        var old = Load(Data.Replace("\"radius\": 3", "\"radius\": 9"));
+        var id = old.Info.Id;
+        old.Retire();
+        var current = Load(id: id);
+        _mods[0] = Pending(current);
+        _mods.Insert(0, new ModEntry(id, id, "1", old.Info.Directory, ModSide.Server, ModState.Failed, null, [], -1, old.Info));
+        Assert.True(Blocks.UseGroundAim("moonbeam"));
+        Assert.Equal(3, Delivery(Blocks.Find("moonbeam")).Radius);
+    }
+
+    [Fact]
+    public void Registration_does_not_take_a_service_ledger_with_active_definitions_before_the_data_pass()
+    {
+        var owner = Load();
+        var ledger = Blocks.ModFor(owner.Info.Id, () => 9000);
+        var existing = Compiler.Define(ledger, "active", new EffectBlock { Heal = 1 });
+        Assert.False(Blocks.UseGroundAim("active"));
+        Assert.Equal(9000ul, ledger.Owner);
+        Assert.False(ledger.OwnedByMod);
+        Assert.Same(existing, Blocks.Find("active"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Registration_does_not_leave_cached_handles_after_a_failed_or_successful_probe(bool accepted)
+    {
+        var old = Load();
+        Assert.Equal(accepted, Blocks.UseGroundAim(accepted ? "moonbeam" : "missing"));
+        var cached = Blocks.Find("other");
+        Assert.NotNull(cached);
+        old.Retire();
+        var current = Load(id: old.Info.Id);
+        _mods[0] = Pending(current);
+        var fresh = Blocks.Find("other");
+        Assert.NotNull(fresh);
+        Assert.NotSame(cached, fresh);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Registration_survives_a_dependent_compiling_the_new_load_before_the_reload_event(bool renew)
+    {
+        var old = Load();
+        var id = old.Info.Id;
+        Assert.True(Blocks.UseGroundAim("moonbeam"));
+        HostAccess.Current = null;
+        BlocksStartup.CompileLoaded();
+        old.Retire();
+
+        Load(id: id);
+        if (renew) Assert.True(Blocks.UseGroundAim("moonbeam"));
+        else Assert.NotNull(Blocks.Find("other"));
+        var dependent = Load();
+        var fresh = Blocks.Find("moonbeam", id);
+        Assert.Equal(renew, Delivery(fresh).GroundAim);
+        HostAccess.Current = null;
+        BlocksStartup.Reloaded(new ModReloadedEvent(id, "1", true, [dependent.Info.Id]));
+        Assert.Same(fresh, Blocks.Find("moonbeam", id));
+    }
+
+    [Fact]
+    public void Registration_keeps_a_rolled_back_plans_nested_values_separate_from_the_real_handle()
+    {
+        var owner = Load();
+        Assert.True(Blocks.UseGroundAim("moonbeam"));
+        var ledger = Blocks.AllMods.Single(m => m.Id == owner.Info.Id);
+        using (var tx = KindTransaction.Begin(ledger))
+        {
+            var staged = Delivery(ledger.Pending["moonbeam"]());
+            Assert.True(staged.GroundAim);
+            var effects = Assert.IsAssignableFrom<IList<EffectRef>>(staged.Effects);
+            effects[0] = new EffectBlock { Heal = 99 };
+        }
+        Assert.Empty(ledger.Handles);
+        var real = Delivery(Blocks.Find("moonbeam"));
+        Assert.True(real.GroundAim);
+        Assert.Equal(1, real.Effects[0].Inline!.Heal);
+    }
+
+    [Fact]
+    public void Registration_guard_keeps_the_selected_handle_when_an_inactive_source_shares_the_id()
+    {
+        var owner = Load();
+        var id = owner.Info.Id;
+        _mods.Add(new ModEntry(id, id, "0", "retired", ModSide.Server, ModState.Failed, null, [], -1, null));
+        Assert.True(Blocks.UseGroundAim("moonbeam"));
+        var first = Blocks.Find("moonbeam");
+        Assert.True(Delivery(first).GroundAim);
+        HostAccess.Current = null;
+        BlocksStartup.FollowMods();
+        BlocksStartup.CompileLoaded();
+        Assert.Same(first, Blocks.Find("moonbeam", id));
+    }
+
+    [Fact]
+    public void Registration_guard_refuses_a_program_wrap_on_the_tick_thread()
+    {
+        var owner = Load();
+        SliceGuard.Depth++;
+        try { Assert.Throws<InvalidOperationException>(() => Blocks.UseGroundAim("moonbeam")); }
+        finally { SliceGuard.Depth--; }
+        Assert.DoesNotContain(owner.Info.Id, Blocks.Report().Keys);
+    }
+
+    [Fact]
     public void Committed_boot_definitions_and_staging_cannot_be_rewritten()
     {
         var owner = Load();
@@ -224,12 +346,21 @@ public sealed class GroundAimOptInTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => Blocks.UseGroundAim(null!));
         Assert.Throws<InvalidOperationException>(() => Blocks.UseGroundAim("moonbeam"));
         var owner = Load();
-        Blocks.TickThreadForTests = false;
+        _backend.IsTickThread = false;
         Assert.Throws<InvalidOperationException>(() => Blocks.UseGroundAim("moonbeam"));
-        Blocks.TickThreadForTests = true;
+        _backend.IsTickThread = true;
         owner.BeginUnload();
         Assert.Throws<InvalidOperationException>(() => Blocks.UseGroundAim("moonbeam"));
         Assert.DoesNotContain(owner.Info.Id, Blocks.Report().Keys);
+    }
+
+    private sealed class TestBackend : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread { get; set; } = true;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+        public void Log(ulong owner, LogLevel level, string text) { }
     }
 
     private sealed class ListedMods(List<ModEntry> entries) : IModsBackend

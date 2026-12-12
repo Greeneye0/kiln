@@ -86,7 +86,7 @@ internal static class BlockJson
 
     /// <summary>Reads a mod's blocks/*.json and compiles nothing yet: each block waits, and a reference by name compiles it. So the mod's code can name its data files'
     /// blocks from its first <see cref="Blocks.Define{T}"/> on, and a data block can name a block its code defined before.</summary>
-    public static void Read(ModBlocks mod, string directory)
+    public static void Read(ModBlocks mod, string directory, bool duringRegistration = false)
     {
         directory = ModFiles.ContentDirectory(directory, out var followLinks);
         if (mod.Data != null) return;
@@ -209,7 +209,10 @@ internal static class BlockJson
                     }
                 }
             }
-            catch (Exception e) when (e is JsonException or IOException)
+            // A bad root or unreadable sibling must not make an optional registration throw out of OnLoad.
+            // Keep the ordinary data pass's interruption and progress semantics.
+            catch (Exception e) when (e is JsonException or IOException ||
+                                      (duringRegistration && e is InvalidOperationException or UnauthorizedAccessException))
             {
                 Fail(mod, $"{rel}: {e.Message}");
             }
@@ -394,11 +397,25 @@ internal static class BlocksStartup
 
     private static ulong LoadOf(ModEntry m) => m.Info is { } info ? ModContext.FindLive(info)?.Owner ?? 0 : 0;
 
-    // The mod is loaded again: its data files compile again at the next pass, and what its earlier load compiled goes.
-    private static void LoadedAgain(string id)
+    private static void ForgetLoad(string id)
     {
         Done.Remove(id);
         DoneLoads.Remove(id);
+    }
+
+    // A dependent can ask for this id during its OnLoad, before the reload event or the next tick.
+    internal static void Retired(ModBlocks mod, ulong owner)
+    {
+        if (!mod.OwnedByMod || mod.Owner != owner) return;
+        ForgetLoad(mod.Id);
+        Reskins.Unloaded(mod.Id);
+        BlockJson.Unloaded(mod);
+    }
+
+    // The mod is loaded again: its data files compile again at the next pass, and what its earlier load compiled goes.
+    private static void LoadedAgain(string id)
+    {
+        ForgetLoad(id);
         var mod = Blocks.AllMods.FirstOrDefault(m => m.Id == id);
         // A new OnLoad that defined blocks already reset/read its data (DataLoaded is still false).
         // Otherwise this is the previous lifetime, even if unload and reload fell between data passes.
@@ -457,15 +474,26 @@ internal static class BlocksStartup
             LoadedAgain(m.Id);
     }
 
+    internal static void Reloaded(ModReloadedEvent e)
+    {
+        Follow(e.Id);
+        foreach (var dependent in e.Cascade) Follow(dependent);
+
+        static void Follow(string id)
+        {
+            // The host posts this after the whole cascade loads. A dependent may already have compiled
+            // the new load's data, including selections made by that load's OnLoad.
+            if (DoneLoads.TryGetValue(id, out var was) && was != 0 &&
+                Mods.Get(id) is { IsLoaded: true } current && LoadOf(current) == was) return;
+            LoadedAgain(id);
+        }
+    }
+
     private static void OnTick(ulong step)
     {
         if (step % 10 != 3) return;
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
-        _reloads ??= Events.On<ModReloadedEvent>(e =>
-        {
-            LoadedAgain(e.Id);
-            foreach (var dependent in e.Cascade) LoadedAgain(dependent);
-        });
+        _reloads ??= Events.On<ModReloadedEvent>(Reloaded);
         BlockRuntime.WriteReports();
         BlockRuntime.SubscribeSignals();
         AbilityRuntime.Subscribe();
@@ -473,6 +501,13 @@ internal static class BlocksStartup
         PlayerTriggers.Subscribe();
         RoutineRuntime.Start(fromTick: true);
         RoutineSaves.Tick();
+        FollowMods();
+        CompileLoaded();
+        NpcBodies.Kick();  // the boot build's body rows, and what changed since: NpcBodyBuildChangedEvent
+    }
+
+    internal static void FollowMods()
+    {
         // An unloaded mod's data files compile again when it is loaded again (a reload clears it through ModReloadedEvent), and its material
         // replacements go (Vfx/Reskins.cs).
         foreach (var m in Mods.All)
@@ -482,17 +517,15 @@ internal static class BlocksStartup
                 FollowLoad(m);
                 BootHandles.Warm(m.Id);  // a look-up off the tick thread reads the map built here (Blocks.Find)
             }
-            else if (m.State != ModState.Pending)
+            // The host lists the active source first. A rejected duplicate still has the same manifest id.
+            else if (m.State != ModState.Pending && Mods.Get(m.Id) is not { IsLoaded: true })
             {
                 NpcBodies.ModUnloaded(m.Id);  // a Ready body stays until the process ends: RemovalPendingRestart
-                Done.Remove(m.Id);
-                DoneLoads.Remove(m.Id);
+                ForgetLoad(m.Id);
                 Reskins.Unloaded(m.Id);
                 var old = Blocks.AllMods.FirstOrDefault(b => b.Id == m.Id);
                 if (old != null && (old.DataLoaded || old.Data != null || old.OwnedByMod)) BlockJson.Unloaded(old);
             }
-        CompileLoaded();
-        NpcBodies.Kick();  // the boot build's body rows, and what changed since: NpcBodyBuildChangedEvent
     }
 
     /// <summary>A mod's data files are still to compile (the next data pass): its routine plans may not be defined yet.</summary>

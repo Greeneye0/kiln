@@ -467,8 +467,11 @@ Require dev.32.38 if the spell must always have a floor.
 Use the exact, case-sensitive JSON key without a mod prefix. The block’s direct delivery must be a stationary
 zone at the aim. The helper returns true for a successful request, including a repeat before compilation.
 It can override an explicit `false` in a dev.32.38 file. It returns false for a missing or duplicate name,
-a mod prefix, a malformed or ineligible delivery, or a block already compiled. Normal validation still runs
-at compilation. A null name, the wrong thread or a call outside a live mod’s definition phase raises an exception.
+a mod prefix, a delivery it cannot read as an eligible zone, a different load, or a block already compiling
+or compiled. A successful request still goes through normal validation at compilation.
+Pass a non-null name and call from live mod code on the tick thread. Kiln throws `ArgumentNullException`
+for a null name and `InvalidOperationException` on other threads, in program-wrap handlers, during boot,
+block-kind staging or unload. Reflection wraps these exceptions in `TargetInvocationException`.
 
 ### Chains: whom they reach
 `Targets` (since 0.2.0-dev.32.37, in place of `Affects`): `Enemy`, `Ally` (never the caster), `AllyOrSelf` (the ally in
