@@ -21,7 +21,7 @@ uintptr_t items_server_world();
 
 namespace {
 using Slots = KilnItemsPerkSlots;
-static_assert(sizeof(Slots) == 40 && offsetof(Slots, ids) == 20);
+static_assert(sizeof(Slots) == 40 && offsetof(Slots, ids) == 20);  // kiln-game-value: not a game value: KilnItemsPerkSlots ABI
 constexpr uint32_t Count = 5;
 constexpr uint32_t Mask = (1u << Count) - 1;
 
@@ -130,7 +130,7 @@ bool addresses() {
         !constant("items/PerkSlots.registry", layout.registry) ||
         !constant("items/PerkSlots.ids", ids) || !constant("items/PerkSlots.delta", delta) ||
         layout.entity != layout.item + sizeof(uint32_t) || layout.stack_entity < layout.entity ||
-        ids != delta + 24) return false;  // kiln-game-value: items/PerkEquip uses cache + 0x18 as the loop base.
+        ids != delta + 24) return false;  // kiln-game-value: sigdb items/PerkEquip uses cache + 0x18 as the loop base.
     find_perk = reinterpret_cast<Find>(find);
     return true;
 }

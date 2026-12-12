@@ -1826,7 +1826,8 @@
         ],
         "layouts": [
           "keen::ItemInfo.perkIds",
-          "keen::ecs::PerkContainerNew"
+          "keen::ecs::PerkContainerNew.availablePerks",
+          "keen::ecs::PerkContainerNew.unlockedPerks"
         ]
       },
       "hooks": [
