@@ -77,6 +77,9 @@ internal static class GearKeepRuntime
             Items.RegisterKeeper(new Keeper());
             _tick = ServiceTickAccess.Add("kiln gear values", Tick);
             if (Client.IsClient) Ui.Screens.Changed += (_, _) => RegisterTooltip();
+            // A backup restored on a different install may have gear records but no local marker.
+            Events.On<InstanceDataRestoredEvent>(e => { if (e.Mod == DataMod) MarkUsed(); });
+            PerkKeepRuntime.Start();
         }
         catch (Exception e)
         {
@@ -99,20 +102,19 @@ internal static class GearKeepRuntime
 
     /// <summary>The item data key, Kiln's own (asked for at every use, as affixes do: a store that started over gets it
     /// declared again). Tick thread.</summary>
-    internal static InstanceKey<GearKeptData> Key
+    internal static InstanceKey<GearKeptData> Key => Declare<GearKeptData>(DataKey);
+
+    internal static InstanceKey<T> Declare<T>(string name) where T : class, new()
     {
-        get
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = Owner;
+        try
         {
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = Owner;
-            try
-            {
-                return InstanceData.Key<GearKeptData>(DataKey, new InstanceKeyOptions { Sync = InstanceSync.Nearby });
-            }
-            finally
-            {
-                ModContext.CurrentMod = outer;
-            }
+            return InstanceData.Key<T>(name, new InstanceKeyOptions { Sync = InstanceSync.Nearby });
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
         }
     }
 
@@ -185,7 +187,7 @@ internal static class GearKeepRuntime
         set => _used = value;
     }
 
-    private static void MarkUsed()
+    internal static void MarkUsed()
     {
         if (Used) return;
         _used = true;
@@ -211,6 +213,7 @@ internal static class GearKeepRuntime
             return;
         }
         if (step % PassEverySteps != 0 || !Used) return;
+        PerkKeepRuntime.Restore();
         try
         {
             Pass(Game, step);

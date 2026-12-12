@@ -310,6 +310,8 @@ internal sealed partial class InstanceStore
         foreach (var p in _pending) Unfollow(p.Item);
         _live.Clear();
         _holders.Clear();
+        _inactiveCharacters.Clear();
+        _origins.Clear();
         _byEntity.Clear();
         _pending.Clear();
         _departed.Clear();
@@ -1485,10 +1487,7 @@ internal sealed partial class InstanceStore
         if (scope.StartsWith(WorldPrefix, StringComparison.Ordinal)) mod = scope[WorldPrefix.Length..];
         else if (scope.StartsWith(CharacterPrefix, StringComparison.Ordinal))
         {
-            var rest = scope[CharacterPrefix.Length..];
-            var slash = rest.IndexOf('/');
-            if (slash <= 0 || !CharacterKey.TryParse(rest[..slash], out character)) return;
-            mod = rest[(slash + 1)..];
+            if (!ActiveCharacterScope(scope, doc, out character, out mod)) return;
         }
         else return;
         if (mod == GateOwner) _ = GateKey;  // the Gate's marks (InstanceStore.Gate.cs): Kiln's owner is declared at this load
@@ -1519,7 +1518,9 @@ internal sealed partial class InstanceStore
             key = new HolderKey(HolderKind.World, Guid.Parse(ho["template"]!.GetValue<string>()),
                 new WorldPosition(p[0]!.GetValue<double>(), p[1]!.GetValue<double>(), p[2]!.GetValue<double>()), ho["mobile"]?.GetValue<bool>() ?? false, default);
         }
-        if (key.Kind == HolderKind.Player && (key.Character.IsNone || key.Character.IsAccountOnly)) return;
+        if (key.Kind == HolderKind.Player && (key.Character.IsNone || key.Character.IsAccountOnly ||
+            ServerCharacters.DataKey(key.Character) != character)) return;
+        if (key.Kind == HolderKind.World && !character.IsNone) return;
         var h = _holders.FirstOrDefault(x => x.Key.Same(key));
         if (h is null) _holders.Add(h = new HolderEntry { Key = key });
         h.Name ??= ho["name"]?.GetValue<string>();
@@ -1926,7 +1927,7 @@ internal sealed partial class InstanceStore
                     }
             foreach (var (mod, all) in mods)
             {
-                var scope = h.Key.Kind == HolderKind.Player ? $"{CharacterPrefix}{h.Key.Character.Text}/{mod}" : WorldPrefix + mod;
+                var scope = h.Key.Kind == HolderKind.Player ? CharacterScope(h.Key.Character, mod) : WorldPrefix + mod;
                 if (!bundles.TryGetValue(scope, out var b)) bundles[scope] = b = [];
                 var list = all;
                 if (list.Count > MaxRecordsPerHolderPerMod)
@@ -1968,13 +1969,16 @@ internal sealed partial class InstanceStore
                 }
                 holders.Add((holder, records));
             }
-            captured.Add(new CapturedBundle(scope, holders));
+            ItemOrigins? origins = scope.StartsWith(ServerPrefix, StringComparison.Ordinal)
+                ? _origins.GetValueOrDefault(ServerCharacters.DataKey(entries[0].h.Key.Character)) : null;
+            captured.Add(new CapturedBundle(scope, holders, origins));
         }
-        return () => Encode(captured);
+        var inactive = _inactiveCharacters.Select(p => (p.Key, p.Value)).ToArray();
+        return () => [.. Encode(captured), .. inactive];
     }
 
     private sealed record CapturedBundle(string Scope,
-        List<(HolderEntry Holder, List<(WriteRec Record, SortedDictionary<string, InstanceSlot> Keys)> Records)> Holders);
+        List<(HolderEntry Holder, List<(WriteRec Record, SortedDictionary<string, InstanceSlot> Keys)> Records)> Holders, ItemOrigins? Origins);
 
     private static List<(string Scope, byte[] Data)> Encode(List<CapturedBundle> captured)
     {
@@ -1983,6 +1987,11 @@ internal sealed partial class InstanceStore
         {
             EncodingHook?.Invoke();
             var doc = new JsonObject { ["format"] = Format, ["scope"] = bundle.Scope };
+            if (bundle.Origins is { } origins)
+            {
+                doc["inventory"] = origins.Inventory.ToString("N");
+                doc["equipment"] = origins.Equipment.ToString("N");
+            }
             var arr = new JsonArray();
             foreach (var (holder, records) in bundle.Holders) arr.Add(WriteHolder(holder, records));
             doc["holders"] = arr;

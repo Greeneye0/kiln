@@ -9,7 +9,7 @@ namespace Kiln;
 // transcoding or an extra length prefix. Keep the account as text so an editor never rounds a 64-bit value.
 internal sealed record CharacterHeader(int Format, Guid CharacterId, string Account, string Name, string Profile,
     int Revision, DateTimeOffset Created, DateTimeOffset LastSaved, long PlaySeconds, int? Level, string Sha256,
-    string? Definition = null, CharacterChange? Pending = null, uint? RespawnScene = null);
+    string? Definition = null, CharacterChange? Pending = null, uint? RespawnScene = null, ItemOrigins Origins = default);
 
 internal sealed record CharacterChange(string Profile, CharacterPart[] Parts, bool Recreate);
 
@@ -84,11 +84,11 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
         WorldStore.WriteAtomic(FileName(previous.Key), Encode(previous.Header, previous.Upload));
 
     internal CharacterFile Write(CharacterKey key, string name, string profile, int revision, DateTimeOffset created,
-        DateTimeOffset saved, long playSeconds, int? level, byte[] upload, string? definition = null, CharacterChange? pending = null, uint? respawnScene = null)
+        DateTimeOffset saved, long playSeconds, int? level, byte[] upload, string? definition = null, CharacterChange? pending = null, uint? respawnScene = null, ItemOrigins origins = default)
     {
         var path = FileName(key);
         var h = new CharacterHeader(1, key.Id, key.Account.ToString(CultureInfo.InvariantCulture), name, profile, revision,
-            created, saved, playSeconds, level, Convert.ToHexStringLower(SHA256.HashData(upload)), definition, pending, respawnScene);
+            created, saved, playSeconds, level, Convert.ToHexStringLower(SHA256.HashData(upload)), definition, pending, respawnScene, origins);
         var data = Encode(h, upload);
         var file = Decode(data);
         Directory.CreateDirectory(_directory);

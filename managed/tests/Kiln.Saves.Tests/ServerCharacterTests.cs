@@ -8,7 +8,7 @@ namespace Kiln;
 // Exercise the real world store and the upload/leave callbacks with a tiny fake two-field entity.
 // The format and the native client echo have separate tests in their own services.
 [Collection("instance data")]
-public sealed class ServerCharacterTests : IDisposable
+public sealed partial class ServerCharacterTests : IDisposable
 {
     private static readonly CharacterKey Hero = InstanceHarness.Hero;
     private static readonly CharacterKey Other = new(Hero.Account, Guid.NewGuid());
