@@ -50,7 +50,7 @@ public sealed class ServerCharacterCodecTests
 
     private static ServerCharacterWire Progressed() => new()
     {
-        Version = 6, Appearance = Appearance, Level = 9, Xp = 215, Skills = { [10] = 0, [11] = 2 },
+        Version = 6, Appearance = Appearance, Level = 9, Xp = 215, Skills = { [10] = 1, [11] = 2, [12] = 0 },
         Buffs = [1, 0, 0, 0, .. new byte[20], 63, 0, .. new byte[70]], Hunger = -1258,
         Attributes = [0.25f, 1, 1, 0, 1],
         Inventory = new(5, [new(4, 2, 50), new(0, 4, 1, 0, 2, 3, 1, 2, [1, 2, 3, 4], 3, 2, 3, 2)],
@@ -98,17 +98,44 @@ public sealed class ServerCharacterCodecTests
     }
 
     [Fact]
+    public void FreshDoesNotConsultEditedProgress()
+    {
+        var edited = Progressed().Write();
+        edited[6 + 14 + 66] = 255; // corrupt the skill count and leave the creator bytes intact
+        var fresh = CharacterProfiles.Fresh().Parts.Where(r => r.Key != CharacterPart.ModData).ToDictionary();
+        var result = Codec().Build(Key, edited, edited, fresh);
+        Assert.Equal(new ServerCharacterWire { Version = 6, Appearance = Appearance }.Write(), result.Upload);
+    }
+
+    [Fact]
+    public void SelectiveLevelResetRejectsLosingRetainedSkills()
+    {
+        var bytes = Progressed().Write();
+        var result = Codec().Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Level] = Reset });
+        Assert.Null(result.Upload);
+        Assert.Contains("retained skills", Assert.Single(result.Parts).Reason!);
+    }
+
+    [Fact]
+    public void DedicatedServerHasTheLauncherEnglishSkillNames()
+    {
+        var codec = new ServerCharacterCodec();
+        var skill = new SkillNode(0xffd5f940, SkillNodeType.ActiveSkill, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Assert.Equal("Double Jump", codec.SkillName(skill));
+    }
+
+    [Fact]
     public void SelectiveResetReadsOnlyRequestedOriginalParts()
     {
         var p = Progressed();
         p.Knowledge[19] = 11;
         p.Knowledge[2] = 0;
-        var orig = new ServerCharacterWire { Level = 2, Xp = 5 };
+        var orig = new ServerCharacterWire { Level = 3, Xp = 5 };
         var built = Codec().Build(Key, p.Write(), orig.Write(), new Dictionary<CharacterPart, PartRule>
         {
             [CharacterPart.Level] = Keep, [CharacterPart.Inventory] = Reset, [CharacterPart.Spawn] = Keep,
         });
-        p.Level = 2;
+        p.Level = 3;
         p.Xp = 5;
         p.Inventory = Bag.Empty;
         Assert.Equal(p.Write(), built.Upload);
