@@ -160,10 +160,11 @@ world store and profile choices.
 
 **Join.** On server 26430253 the login reset at `0x70cfd0` retires the previous binding for that slot.
 `0x714225` compares the assembled FNV hash and `0x71423f` calls the reader with the result pointer and R.
-The game's first read expands the outer stream. The transport takes a private copy of the original entity
+Before the first read, Kiln checks the replication object and full handle recorded at login. A duplicate
+or late upload cannot overwrite the active character. The game expands the outer stream, then the
+transport takes a private copy of the original entity
 (`R+0x18`) and both parallel arrays (`+0xa0`, `+0xc8`) before the game filters knowledge. A connection
-is identified by its full generation-bearing handle and replication object. The live record supplies
-the account and GUID, checked against that handle. The platform name comes from the login record.
+uses the live record matching its generation-bearing handle for the account, GUID and platform name.
 
 The uncompressed upload passed to the profile codec and saved in the world store uses little endian fields.
 
@@ -190,8 +191,9 @@ The lab bot sends creator choices and has no local file, so it cannot prove file
 **Spawn.** The spawn chooser runs while the record is joining. `0x7bffd1` retries results 1 through 3.
 Kiln waits for the upload decision there. Keeping spawn uses the game's existing lookup. Reset selects
 the ordinary new-character branch of `0x7aded0` for this call only, restoring the login flag immediately.
-For a supplied scene, the game's lookup `0x64efe0` finds the entity and `0x7aebf0` resolves the transform.
-An unavailable scene fails the join.
+For a supplied scene Kiln checks the same ready bit as the chooser at `0x7adef2`. It retries while the
+world is loading. Once ready, the game's lookup `0x64efe0` finds the entity and `0x7aebf0` resolves the
+transform. An unavailable scene fails the join.
 
 **Save and reply.** `0x73ba82` advances the slot generation and `0x73baa6` copies its complete knowledge.
 `0x73bb0c` consumes the final request into `R+0x14`. After publication the tick thread captures each
@@ -202,6 +204,11 @@ the following fields inside the outer compression envelope.
 ```text
 u32 version, u8 final, u32 entityBytes, entity, u8 knowledgeMode, u32 n, u32 ids[n], u32 values[n]
 ```
+
+The two one-byte flags have different meanings. On upload the byte after decompression marks creator
+choices. On reply the byte after the version marks the final save. On 27235125, `0x714ccb` reads
+the outbound capacity at `R+0x120`. Including its compression byte, an uncompressed full reply takes
+`15 + entityBytes + 8*n` bytes. Kiln refuses an upload before profile creation if that fallback cannot fit.
 
 On the worker, both calls (`0x70e92b`, `0x70e9c1` for the uncompressed fallback) use the private
 entity and arrays with mode 2 for a complete map. The worker keeps the game's outbound version and
@@ -272,6 +279,4 @@ the character. Which path can carry them?
 - **Game log**: a player known only from the game log (records unavailable on an unknown build) has no id: Kiln falls back to an account-only key.
 
 ## 8. Open questions
-1. The client's write of `CharacterSaveGameMessage` was read only as far as its strings and the states [`0x849ff0`]; the wire format above is the server's parser.
-2. `accountIdHash` from the platform id: not derived.
-3. The second `u8` of the save stream (`bStackX_20`, returned as "final"?) in `0x714540`.
+The derivation of `accountIdHash` from the platform id remains unknown.
