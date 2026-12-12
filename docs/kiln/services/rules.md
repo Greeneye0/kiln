@@ -95,7 +95,7 @@ Every member is optional (null: no opinion).
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
 | `NoClip` | switch | the character flies through terrain, blocks and props (see "NoClip"); only when the server's rules.json allows it, and only for a player whose game confirmed the hook | server + client |
-| `FlightPose` | `Superman`, `Hover`, `None` | how the character looks while it flies (`CharacterFlight`, NoClip's flight), from the game's own animations; null: `Superman` (see "Character flight", "How it looks") (since 0.2.0-dev.32.37) | server + client |
+| `FlightPose` | `Superman`, `Hover`, `None`, `Levitate` | how the character looks during character flight or NoClip. Defaults to `Superman`. See "How it looks" for version requirements. | server + client |
 | `SkillCost` | factor 0..1 | what unlocking a skill node costs, as a factor of the game's points: 0 free, 0.5 half (rounded up: a 1-point node still costs 1), null the game's; out of range throws `ArgumentOutOfRangeException` (since mod API 0.2.30; see "Skill unlock cost") | server + client |
 
 **How rule sets combine** (several mods, scopes and times at once):
@@ -1173,14 +1173,22 @@ and the game animates it with its own clips:
 |---|---|---|
 | **`Superman`** (the default) | the game's sky-dive body: tilted forward, arms out (its long fall) | the same body; it banks into sideways movement |
 | `Hover` | upright, treading the air (the game's swimming idle) | a swim stroke; the body leans into sideways movement |
-| `None` | Kiln shows nothing: the game's own (no flying animation; the last action's pose stays). For a mod that plays its own animation for the flight | |
+| `None` | Kiln leaves animation to the game or another mod | the last pose stays until an action or mod changes it |
+| `Levitate` (since 0.2.0-dev.32.38) | upright and relaxed, as during a staff charge | holds the same upright pose without swimming |
 
-The game has no sideways clips for any of these states (its strafing rows are ground walking with a weapon aimed or a
-target locked); what they have is a lean, and Kiln feeds it the sideways part of the character's movement: the
-sky-dive banks up to its full lean when the character moves straight sideways at 3 m/s or more, Hover's swim leans.
-Superman showed the game's underwater swimming (a breaststroke) in the first 32.37 builds; the owner's playtest called
-it "the swim animation", so the dive states are now swapped for the sky-dive after the game picks them (actions keep
-their own states).
+Set `FlightPose = FlightPose.Levitate` on the flying player's `PlayerRules` (JSON `"flightPose": "Levitate"`).
+Kiln plays the game's airborne wand animation without equipping an item, aiming or casting. A pose grants no flight
+and leaves Creative defaults alone. If the animation graph's equipment selector is missing, unknown or duplicated,
+that animation pass falls back to the `Superman` sky-dive. Real actions and aiming keep their own animations.
+
+The server and the flier's game both need dev.32.38 or later with `rules.flight_levitate` and the flight and pose hooks.
+The client confirms support in the existing `kiln:rules` message 2. Until then, both worlds use `Superman` for that
+player. A dev.32.37 client never sends the pose bit, so it keeps the default look when a mod selects `Levitate`.
+Older servers cannot read the new JSON name. Keep the older choices on those servers.
+
+For `Superman` and `Hover`, the game has no sideways flight clips. Kiln uses the sideways part of the character's
+movement to lean into the turn. The sky-dive reaches full lean at 3 m/s sideways. Early 32.37 builds used a
+breaststroke for `Superman`. Kiln now switches the game's dive states to the sky-dive after the game picks them.
 
 Whatever the pose:
 
@@ -1197,8 +1205,8 @@ Whatever the pose:
   "in the air" (the game's own sequence conditions); which one a flying character gets is for the manual test below.
 - **Other players see the same**, a game without Kiln too: the server's animation program picks the state, and the
   game replicates it to every client as for any character (`ServerAnimationGraphInput` → `NetworkAnimationGraphInput`).
-  The player's own game runs the same hooks in its prediction, with the same rules, so the flier's own view needs this
-  Kiln (0.2.0-dev.32.37) in their game; everyone else's view needs it only on the server.
+  The player's own game predicts the pose using the same rules. The original three choices require dev.32.37 or
+  later for the flier's view. Other players need no Kiln installation to see the replicated animation.
 - The building spark and Creative Mode's own flight keep the game's look: only flights Kiln started are touched.
 
 How (kiln.rules `flight_pose.cpp`, features `rules.flight_pose` and `rules.flight_ranged`, hook bits
@@ -1475,16 +1483,19 @@ the same works for an admin who joins with Kiln.
 14. Character flight's look and actions (since 0.2.0-dev.32.37; "How it looks, and what works in the air"). With
     creative's character flight on (`/creative flight unlimited`); kiln.log at start: `character flight's look:
     locomotion_animation's state rva …` and `character flight's ranged weapon: … rva …`.
-    1. Jump: after the jump's own animation the character floats (body tilted forward, slow idle motion), not frozen.
-    2. Fly forward: a level swim through the air; hold jump: the body tilts up; hold sneak: it tilts down; sprint: faster
-       strokes. Stop: back to the float.
-    3. Staff: cast a spell in the air. It casts, with its cast animation, the projectile leaves; then the float again.
+    1. Jump. After the jump animation, check that the default sky-dive pose takes over.
+    2. Fly forward, climb and descend. Check that the character banks into sideways movement.
+    3. Cast a spell in the air. Check the cast animation, projectile and return to the flight pose.
     4. Bow: draw and shoot in the air: the game's mid-air aim, the arrow flies. Wand: attack in the air.
     5. A melee weapon: light attacks in the air animate and hit; note which heavy attack (if any) plays.
     6. Eat food and drink a potion in the air: both animate and apply.
     7. Hover low over the ground until the feet touch: the character stands and walks.
     8. A second player watching (Kiln or not): the same pose and actions; nothing frozen.
-    9. A rule set with `"flightPose": "Hover"`: upright, treading the air. `"None"`: the old behaviour (the last pose stays).
+    9. Check that `"flightPose": "Hover"` shows the swimming idle and strokes. With `"None"` the last pose stays.
+    10. Set `"flightPose": "Levitate"` for one player. Verify upright hovering while still and moving, without a
+        swim stroke, spell charge or cast. Check that aim, actions, landing and ending flight restore the expected
+        animations. Compare the flier's view with a second player's view and verify the second player's own pose
+        stays unchanged. Reconnect with dev.32.37 and check for the default pose on both sides.
 
 ## Client guards (the game client only)
 Not rules: two guards against a broken game camera, in kiln-rules because it already hooks the client's programs

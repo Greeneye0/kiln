@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.FlightPose.Levitate = 3 -> Kiln.FlightPose

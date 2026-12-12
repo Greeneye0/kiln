@@ -51,6 +51,59 @@ public class FlightPoseTests
     }
 
     [Fact]
+    public void LevitateRoundTripsInConfigAndBothPoseBitsOnTheWire()
+    {
+        var r = PlayerRules.FromJson("""{"characterFlight":"Unlimited","flightPose":"Levitate"}""");
+        Assert.Equal(3, (int)FlightPose.Levitate);
+        Assert.Equal(FlightPose.Levitate, r.FlightPose);
+        Assert.Empty(r.Problems());
+        Assert.Contains("\"flightPose\": \"Levitate\"", r.ToJson());
+        Assert.Contains("pose: Levitate", Combine(r).ToString());
+        Assert.Equal(FlightPose.Levitate, Combine(new PlayerRules { FlightPose = FlightPose.Hover }, r).FlightPose);
+        Assert.Equal(FlightPose.None, r.With(new PlayerRules { FlightPose = FlightPose.None }).FlightPose);
+        Assert.Equal(FlightPose.Levitate, RulesMath.Pose([r.FlightPose, (FlightPose)4]));
+        Assert.Contains(new PlayerRules { FlightPose = (FlightPose)4 }.Problems(), p => p.StartsWith("flightPose"));
+        var part = Combine(r).Native;
+        Assert.Equal(3u << 26, part.Flags & RulesNative.FlightPoseMask);
+        var writer = new NetWriter();
+        RulesNet.WriteRules(RulesNet.MessageOf(part), writer);
+        var reader = new NetReader(writer.ToArray());
+        Assert.Equal(part, RulesNet.PartOf(RulesNet.ReadRules(ref reader)));
+    }
+
+    [Fact]
+    public void LevitateOnlyTravelsWithAnAllowedFlight()
+    {
+        var pose = new PlayerRules { FlightPose = FlightPose.Levitate };
+        Assert.Null(PlayerRules.Creative.FlightPose);
+        Assert.False(CreativeEffects.All.Single(e => e.Name == "character-flight").Requested(pose));
+        Assert.True(Combine(pose).IsDefault);
+        Assert.Equal(0u, Combine(pose).Native.Flags);
+        Assert.Equal(0u, Combine(Flight with { CharacterFlight = CharacterFlightMode.BuildingArea }, pose).Native.Flags);
+        var clip = new PlayerRules { NoClip = true };
+        Assert.Equal(0u, Combine(clip, new PlayerRules { FlightPose = FlightPose.Hover }).Native.WithoutNoClip.Flags);
+        Assert.Equal(0u, Combine(clip, pose).Native.WithoutNoClip.Flags);
+        Assert.Equal(Combine(Flight, pose).Native, Combine(Flight, clip, pose).Native.WithoutNoClip);
+        Assert.Equal(0u, Combine(Flight, pose).Native.WithoutFlight.Flags);
+    }
+
+    [Fact]
+    public void LevitateRequiresTheBuildFeatureAndBothFlightHooks()
+    {
+        var desired = Combine(Flight with { FlightPose = FlightPose.Levitate });
+        const uint hooks = RulesNative.HookFlight | RulesNative.HookFlightPose | RulesNative.HookFlightKey;
+        Assert.Same(desired, RulesCrafting.Supported(desired, hooks, levitate: true));
+        Assert.Equal(Combine(Flight).Native, RulesCrafting.Supported(desired, hooks, levitate: false).Native);
+        Assert.Equal(Combine(Flight).Native, RulesCrafting.Supported(desired, RulesNative.HookFlight, levitate: true).Native);
+        Assert.Equal(0u, RulesCrafting.Supported(desired, RulesNative.HookFlightPose, levitate: true).Native.Flags);
+        Assert.Equal(RulesNative.HookFlightKey | RulesNative.HookFlightPose, RulesNet.PredictionHooks(hooks, levitate: true));
+        Assert.Equal(RulesNative.HookFlightKey, RulesNet.PredictionHooks(hooks, levitate: false));
+        Assert.Equal(0u, RulesNet.PredictionHooks(RulesNative.HookFlightPose, levitate: true));
+        var hover = Combine(Flight with { FlightPose = FlightPose.Hover });
+        Assert.Same(hover, RulesCrafting.Supported(hover, hooks, levitate: false));
+    }
+
+    [Fact]
     public void TheRuleSetSetLastWins()
     {
         Assert.Equal(FlightPose.None, Combine(Flight, new PlayerRules { FlightPose = FlightPose.Hover }, new PlayerRules { FlightPose = FlightPose.None }).FlightPose);

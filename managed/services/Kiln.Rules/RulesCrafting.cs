@@ -23,11 +23,13 @@ internal static class RulesCrafting
         if (rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0 &&
             Interlocked.Exchange(ref _altarRemovalUnavailableSaid, 1) == 0)
             RulesRuntime.Log(LogLevel.Warn, "active altar removal stays off: the native rules.active_altar_removal hook is unavailable on this build; other rules still apply");
-        return Supported(rules, hooks);
+        return Supported(rules, hooks, rules.FlightPose == FlightPose.Levitate && Capabilities.Is(RulesNative.LevitateCapability));
     }
 
-    internal static EffectiveRules Supported(EffectiveRules rules, uint hooks)
+    internal static EffectiveRules Supported(EffectiveRules rules, uint hooks, bool levitate = false)
     {
+        if (rules.FlightPose == FlightPose.Levitate && !RulesNative.SupportsLevitate(hooks, levitate))
+            rules = rules with { FlightPose = FlightPose.Superman };
         var noCraft = rules.FreeCrafting && (hooks & RulesNative.HookCraft) == 0;
         var noKeep = rules.KeepConsumables && (hooks & (RulesNative.HookConsume | RulesNative.HookConsumeBuff)) == 0;
         var noFly = rules.CharacterFlight != CharacterFlightMode.Off && (hooks & RulesNative.HookFlight) == 0;

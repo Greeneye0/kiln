@@ -140,6 +140,10 @@ drops at the target's feet. `Queries.VoxelLineOfSightBetween(from, to)` is line 
 `Rules.Apply(player | RuleScope, new PlayerRules { ... }, duration)` → a `RuleSet` (`Update(rules)`, dispose to end);
 `Rules.Of(player)` reads what counts now (dev.27+ also right after `Update`). Rules of several sets combine; a player's
 `Water` rule refills containers every step (see [tracked world writes](api-world.md#tracked-world-writes-dev27)).
+dev.32.38+ **Levitate**. Set `FlightPose = FlightPose.Levitate` on that player's `PlayerRules` (JSON
+`"flightPose": "Levitate"`) for relaxed, upright character flight without swimming or starting a staff charge.
+The pose grants no flight. Use it with an allowed `CharacterFlight` or NoClip. Both the server and the flier's
+game need `rules.flight_levitate` and the flight and pose hooks. An older flier keeps the default `Superman` pose.
 dev.27+ **NoClip** (one real game: switched on and off; death, teleport and other players' view not tried):
 `PlayerRules.NoClip = true` in a rule set, or Kiln's own switch `NoClip.Set(player, on)` → `NoClipResult` (`Ok`, `On`,
 `Reason`). `NoClip.Of(player)` (`On`, `Active`, `LastFree`, `Restoring`), `NoClip.Available`, capability

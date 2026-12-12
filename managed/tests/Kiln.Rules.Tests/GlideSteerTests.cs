@@ -321,6 +321,48 @@ public sealed unsafe class GlideSteerTests
     }
 
     [Fact]
+    public void LevitateIsMirroredOnlyAfterThisConnectionConfirmsSupport()
+    {
+        var desired = Combine(RulesLimits.Default with { AllowCharacterFlight = true },
+            new PlayerRules { CharacterFlight = CharacterFlightMode.Unlimited, FlightPose = FlightPose.Levitate });
+        using var server = new DedicatedServer(P, desired);
+        void Both(uint expected)
+        {
+            server.Tick();
+            Assert.Equal(expected, server.ServerWorld.Flags);
+            Assert.Equal(expected, _setFlags);
+            Assert.Equal(expected, server.TheirGame.Flags);
+        }
+
+        var old = server.Connect(903);
+        NetPeer? next = null;
+        try
+        {
+            RulesNet.FlightCapabilityOf(old, true);
+            RulesNet.ClientHooksOf(old, RulesNative.HookFlightKey); // dev.32.37 never sent HookFlightPose
+            Both(RulesNative.CharacterFlight);
+            RulesNet.ClientHooksOf(old, RulesNative.HookFlightPose);
+            Both(RulesNative.CharacterFlight | RulesNative.FlightPoseMask);
+            server.Drop(old);
+            next = server.Connect(903);
+            RulesNet.FlightCapabilityOf(next, true);
+            Both(RulesNative.CharacterFlight);
+            RulesNet.ClientHooksOf(next, RulesNative.HookFlightPose);
+            Both(RulesNative.CharacterFlight | RulesNative.FlightPoseMask);
+            RulesNet.ClientHooksOf(next, 0);
+            Both(RulesNative.CharacterFlight);
+            RulesNet.FlightCapabilityOf(next, false);
+            RulesNet.ClientHooksOf(next, RulesNative.HookFlightPose);
+            Both(0);
+        }
+        finally
+        {
+            RulesNet.FlightCapabilityOf(old, false);
+            if (next != null) RulesNet.FlightCapabilityOf(next, false);
+        }
+    }
+
+    [Fact]
     public void TheServerStripsSteeringUntilThisConnectionConfirmsItsHook()
     {
         var creative = Combine(PlayerRules.Creative);

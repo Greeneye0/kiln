@@ -29,7 +29,8 @@ internal static unsafe class RulesNative
     public const uint FlightKey = 0x1000000, FlightOn = 0x2000000;
     // since 0.2.0-dev.32.37: how a character in Kiln's flight looks, a two-bit field (0 = Superman; FlightPose).
     // kiln-game-value: not a game value: Kiln's own C ABI flag bits (kiln_rules.h)
-    public const uint FlightPoseMask = 0xC000000, FlightPoseHover = 0x4000000, FlightPoseNone = 0x8000000;
+    public const uint FlightPoseMask = 0xC000000, FlightPoseHover = 0x4000000, FlightPoseNone = 0x8000000,
+        FlightPoseLevitate = FlightPoseMask;
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -49,6 +50,11 @@ internal static unsafe class RulesNative
     // since 0.2.0-dev.32.37: character flight's look (locomotion_animation) and its ranged weapon (the readiness test)
     public const uint HookFlightPose = 0x40000000, HookFlightRanged = 0x80000000; // kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
     public const uint LandingReadyKnown = 0x1, LandingReady = 0x2, LandingTeleportsKnown = 0x4; // kiln-game-value: not a game value: Kiln's own C ABI flags (kiln_rules.h)
+
+    // The pose hooks also exist on builds without the upright animation. Both worlds must qualify.
+    internal const string LevitateCapability = "rules.flight_levitate";
+    internal static bool SupportsLevitate(uint hooks, bool measured) =>
+        measured && (hooks & (HookFlight | HookFlightPose)) == (HookFlight | HookFlightPose);
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;
@@ -286,8 +292,11 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     public RulesNativePart WithoutFlight => this with { Flags = Flags & ~FlightFlags };
 
     /// <summary>Without NoClip: for a game that has not confirmed its collision hook (its prediction would collide
-    /// while the server's character does not).</summary>
-    public RulesNativePart WithoutNoClip => this with { Flags = Flags & ~RulesNative.NoClip };
+    /// while the server's character does not). Only a separate character flight can keep the pose.</summary>
+    public RulesNativePart WithoutNoClip => this with
+    {
+        Flags = Flags & ~(RulesNative.NoClip | ((Flags & RulesNative.CharacterFlight) == 0 ? RulesNative.FlightPoseMask : 0)),
+    };
 
     /// <summary>Changes how fast the character falls (which the player's game predicts). Since 0.2.0-dev.32.12.</summary>
     public bool HasFallSpeed => FallSpeed != 1f;
