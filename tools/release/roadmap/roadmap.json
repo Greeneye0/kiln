@@ -6740,6 +6740,20 @@
           "gamePending": true
         },
         {
+          "title": "Save less terrain around enlarged Flame Altars",
+          "text": "On supported builds, Kiln skips unchanged terrain outside each altar’s original build area. Saving and reloading may clear distorted temples and stairs. Overlapping water saves remain a separate issue. Kiln can’t recover edits the game never saved.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Protect mod storage after a failed restore",
+          "text": "Saved items wait for their mods to register them. When Kiln confirms a failed restore left the storage empty, that copy can’t replace a valid one in another world. Slots you empty yourself still sync. This won’t bring back missing items. Reported by sdfox945 (#268).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Use EMF mods across worlds",
           "text": "Updated windows send clicks to the world where they opened. Selected buttons leave their neighbors clickable. EMF client programs can read components in the current world. Kiln reports loaded EML packs and their versions to servers that require them.",
           "area": "compat",
