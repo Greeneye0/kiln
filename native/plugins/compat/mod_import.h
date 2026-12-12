@@ -20,6 +20,7 @@ size_t mod_import(uint8_t* image, size_t size, const char (&wanted)[N], uintptr_
     if (!shim || !u16(0, mz) || mz != 0x5A4D || !u32(0x3C, pe) || pe < 0x40 ||
         !u32(pe, sig) || sig != 0x4550) return 0;
     const size_t opt = size_t(pe) + 24;
+    // kiln-game-value: not a game value: PE32+ optional header SizeOfImage, NumberOfRvaAndSizes and import directory RVA/size (GV-0138)
     if (!u16(size_t(pe) + 4, machine) || machine != 0x8664 || !u16(size_t(pe) + 20, opt_size) ||
         opt_size < 128 || opt > size || opt_size > size - opt || !u16(opt, magic) || magic != 0x20B ||
         !u32(opt + 56, mapped) || mapped != size || !u32(opt + 108, dirs) || dirs < 2 ||
