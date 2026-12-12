@@ -169,17 +169,17 @@ internal sealed partial class EffectEmitter
 
     /// <summary>One effect, counted against the budget of a kind's plan when one is lowered (Kinds/KindBudget.cs): a named effect is
     /// emitted again wherever it is used, so its work is counted as it happens.</summary>
-    private void Counted(EffectRef r, int? target, int? origin, string path)
+    private void Counted(EffectRef r, int? target, int? origin, string path, GroundAnchor? ground = null)
     {
         var e = _ctx.Effect(r, path);
         if (KindBudget.Current is not { } budget)
         {
-            One(e, target, origin, path);
+            One(e, target, origin, path, ground);
             return;
         }
         var named = r.Name != null;
         budget.Enter(_ctx.Block, path, named, _b.Size);
-        try { One(e, target, origin, path); }
+        try { One(e, target, origin, path, ground); }
         finally { budget.Leave(named); }
     }
 
@@ -196,7 +196,7 @@ internal sealed partial class EffectEmitter
     /// <summary>The effects whose <see cref="EffectBlock.Vfx"/> something else plays: a buff's list, for what it does as it starts.</summary>
     private readonly HashSet<EffectBlock> _vfxElsewhere = new(ReferenceEqualityComparer.Instance);
 
-    private void One(EffectBlock e, int? target, int? origin, string path)
+    private void One(EffectBlock e, int? target, int? origin, string path, GroundAnchor? ground)
     {
         var id = ++_n;
         var end = _b.NewLabel();
@@ -223,7 +223,9 @@ internal sealed partial class EffectEmitter
         var outerPosition = _originPosition;
         if (e.At == PlaceAt.Aim)
         {
-            var (aimAt, aimPos) = AimPlace(e, hereTarget, hereOrigin, id, path, end, target);
+            var (aimAt, aimPos) = ground is { } floor && floor.Range == e.AimReach
+                ? (floor.Transform, floor.Position)
+                : AimPlace(e, hereTarget, hereOrigin, id, path, end, target);
             placeTarget = hereTarget = null;
             placeOrigin = hereOrigin = aimAt;
             _originPosition = aimPos;

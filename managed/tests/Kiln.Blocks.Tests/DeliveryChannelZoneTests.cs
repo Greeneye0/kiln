@@ -129,12 +129,13 @@ public sealed class DeliveryChannelZoneTests
 
     // ---- K8 / K9: zones -----------------------------------------------------------------------------------------
 
-    private static Vm Zone(ZoneBlock z, Vector3[] positions, Vector3 caster = default, Vector3? aim = null, double carrierLife = double.PositiveInfinity)
+    private static Vm Zone(ZoneBlock z, Vector3[] positions, Vector3 caster = default, Vector3? aim = null, double carrierLife = double.PositiveInfinity,
+        Vector3? floor = null, IReadOnlyList<EffectRef>? onCast = null)
     {
         var mod = new ModBlocks("zone-test", 1);
         var ctx = new BlockContext(mod, "ability zone") { Low = new Lowered(mod) };
-        var (_, blob, _, _) = EffectEmitter.DeliveryProgram(ctx, "zone", z, "delivery", null, "onCast", false);
-        var vm = new Vm(blob) { Positions = positions, CasterAt = caster, AimAt = aim, CarrierLife = carrierLife, Low = ctx.Low };
+        var (_, blob, _, _) = EffectEmitter.DeliveryProgram(ctx, "zone", z, "delivery", onCast, "onCast", false);
+        var vm = new Vm(blob) { Positions = positions, CasterAt = caster, AimAt = aim, Floor = floor, CarrierLife = carrierLife, Low = ctx.Low };
         vm.Run(steps: 400, dt: 0.05);
         return vm;
     }
@@ -143,6 +144,76 @@ public sealed class DeliveryChannelZoneTests
 
     // a VFX Kiln's catalog doesn't know: no radius of its own
     private const string Pillar = "0b2a3c4d-1111-4222-8333-444455556666";
+
+    private static ZoneBlock GroundZone() => new()
+    {
+        At = PlaceAt.Aim, GroundAim = true, AimRange = 40, Ahead = 7, Radius = 2, Seconds = 2.5,
+        OnStart = [new EffectBlock { Heal = 9 }], Effects = [new EffectBlock { Heal = 1 }], Vfx = new VfxRef(Pillar),
+    };
+
+    private static EffectBlock DigAt(float range) => new()
+    {
+        At = PlaceAt.Aim, AimRange = range, Dig = new DigBlock { Radius = 2 }, OnFail = [],
+    };
+
+    [Fact]
+    public void GroundAim_shares_one_floor_with_onCast_dig_carrier_burst_and_repeated_hits()
+    {
+        Vector3 floor = new(10, -4, 5), body = new(0, 2, 3);
+        var vm = Zone(GroundZone(), [body, floor, new(0, 0, 7)], aim: body, floor: floor, onCast: [DigAt(40)]);
+        Assert.Equal([40f], vm.GroundRanges);
+        Assert.Empty(vm.AimRanges);
+        Assert.Equal([floor], vm.SignalledPlaces);
+        Assert.Equal([floor], vm.Moves);
+        Assert.Equal(floor, Assert.Single(vm.Spawns).At);
+        Assert.Equal(2.5, (double)Assert.Single(vm.Low!.Json["templates"]!.AsArray())!["fields"]!["LifeTime.lifeTime"]!);
+        Assert.Equal([9, 1, 1, 1], vm.Heals.Select(h => h.Amount));
+        Assert.All(vm.Hits, h => Assert.Equal(2u, h.Who));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GroundAim_without_floor_skips_onCast_and_every_zone_operation(bool report)
+    {
+        Vector3 body = new(0, 1, 3);
+        var vm = Zone(GroundZone() with { OnFail = report ? [] : null }, [body, new(0, 0, 7)], aim: body,
+            onCast: [DigAt(40), new EffectBlock { Heal = 4 }]);
+        Assert.Equal([40f], vm.GroundRanges);
+        Assert.Empty(vm.AimRanges);
+        Assert.Empty(vm.Moves);
+        Assert.Empty(vm.Spawns);
+        Assert.Empty(vm.Heals);
+        Assert.Empty(vm.SignalledPlaces);
+        Assert.Equal(report ? 2 : 0, vm.Signals); // by + fail
+    }
+
+    [Fact]
+    public void GroundAim_keeps_other_ranges_nested_effects_and_ordinary_zones_independent()
+    {
+        Vector3 floor = new(8, -3, 1), body = new(0, 2, 3);
+        var vm = Zone(GroundZone(), [], aim: body, floor: floor,
+            onCast: [DigAt(15), new EffectBlock { Then = [DigAt(40)] }]);
+        Assert.Equal([15f, 40f], vm.AimRanges);
+        Assert.Equal([body, body], vm.SignalledPlaces);
+        Assert.Equal([floor], vm.Moves);
+        var ordinary = GroundZone() with { GroundAim = false };
+        vm = Zone(ordinary, [], aim: body, floor: floor, onCast: [DigAt(40)]);
+        Assert.Equal([40f, 40f], vm.AimRanges);
+        Assert.Empty(vm.GroundRanges);
+        Assert.Equal([body], vm.Moves);
+        Assert.Equal([new Vector3(0, 0, 7)], Zone(ordinary, []).Moves);
+    }
+
+    [Fact]
+    public void GroundAim_looping_carriers_replay_at_the_fixed_floor()
+    {
+        Vector3 floor = new(2, 3, 4);
+        var vm = Zone(GroundZone() with { Vfx = new VfxRef(Pillar) { Loop = true, Seconds = 1 } }, [], floor: floor, carrierLife: 1);
+        Assert.Equal([floor, floor, floor], vm.Spawns.Select(s => s.At));
+        Assert.Single(vm.GroundRanges);
+        Assert.Equal(1d, (double)Assert.Single(vm.Low!.Json["templates"]!.AsArray())!["fields"]!["LifeTime.lifeTime"]!);
+    }
 
     [Fact]
     public void A_line_zones_vfx_burns_all_along_it_and_lives_as_long_as_the_zone()
@@ -308,6 +379,10 @@ public sealed class DeliveryChannelZoneTests
     }
 
     [Theory]
+    [InlineData("""{ "type": "zone", "groundAim": true, "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.groundAim")]
+    [InlineData("""{ "type": "zone", "groundAim": true, "at": "aim", "moves": {}, "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.groundAim")]
+    [InlineData("""{ "type": "zone", "groundAim": true, "at": "aim", "followsCaster": true, "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.groundAim")]
+    [InlineData("""{ "type": "zone", "groundAim": true, "at": "aim", "aimRange": 201, "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.aimRange")]
     [InlineData("""{ "type": "zone", "shape": "line", "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.length")]
     [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "radius": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.radius")]
     [InlineData("""{ "type": "zone", "shape": "ring", "radius": 3, "inner": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.inner")]
@@ -602,7 +677,11 @@ public sealed class DeliveryChannelZoneTests
         private bool _done;
         public Vector3[] Positions = [];
         public Vector3 CasterAt;
-        public Vector3? AimAt;
+        public Vector3? AimAt, Floor;
+        public int Signals;
+        public readonly List<Vector3> SignalledPlaces = [];
+        public readonly List<float> GroundRanges = [], AimRanges = [];
+        private static readonly uint ZoneGround = RunNatives.Fnv("kiln.ZoneGround");
         public (uint Who, bool Combat)[] Collisions = [];
         public uint[] Friends = [];
         public readonly List<(int Step, uint Who)> Hits = [];
@@ -633,6 +712,7 @@ public sealed class DeliveryChannelZoneTests
             var natives = (Dictionary<string, (uint Hash, int Argc)>)typeof(ProgramBuilder)
                 .GetField("Natives", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
             _argc = natives.Values.ToDictionary(n => n.Hash, n => n.Argc);
+            _argc[ZoneGround] = 4;
             _argc[EffectEmitter.AimPointNative] = 4;   // kiln.AimPoint(entity, range, out transform, out position)
             _argc[EffectEmitter.SummonNative] = 4;     // kiln.Summon(op, caster, summon, rule)
         }
@@ -759,7 +839,18 @@ public sealed class DeliveryChannelZoneTests
                 case 0xcf3810a6: { var e = (uint)Get(a[0]); return !Destroyed.Contains(e) && (!_ends.TryGetValue(e, out var end) || _now < end) ? 1 : 0; } // isValidEntity
                 case 0xc691c4da: Destroyed.Add((uint)Get(a[0])); break; // destroyEntity
                 case 0x93e40aa9: break; // destroyFactionQuery
+                case 0x38b05baf: // kiln.Signal
+                    Signals++;
+                    if (Value(a[0]).Length == 56) SignalledPlaces.Add(Vec(a[0]));
+                    break;
+                case var h when h == ZoneGround:
+                    GroundRanges.Add(Float(a[1]));
+                    if (Floor is not { } floor) return 0;
+                    PutVec(a[2], floor);
+                    PutVec(a[3], floor);
+                    break;
                 case var h when h == EffectEmitter.AimPointNative: // the caster's aim point, or nothing written
+                    AimRanges.Add(Float(a[1]));
                     if (AimAt is not { } aim) return 0;
                     PutVec(a[2], aim);
                     PutVec(a[3], aim);

@@ -124,7 +124,8 @@ public sealed record ZoneBlock : PlacedDelivery
     /// <summary>For a stationary zone at <see cref="PlaceAt.Aim"/>, place its hits and visuals together on the floor
     /// below the checked ground ring or voxel aim, ignoring creatures as in <see cref="Players.GroundAimPoint"/>.
     /// Both the aim and floor must be within <see cref="AimRange"/> plus 2 m of the caster's chest. If no floor
-    /// is known, skip the zone and run <see cref="OnFail"/> when set. <see cref="Ahead"/> is ignored.
+    /// is known, skip the zone and its onCast effects and run <see cref="OnFail"/> when set. <see cref="Ahead"/>
+    /// is ignored. A direct onCast effect at the aim with the same range uses the same floor.
     /// Incompatible with <see cref="FollowsCaster"/> or <see cref="Moves"/>. Since 0.2.0-dev.32.38.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GroundAim { get; init; }

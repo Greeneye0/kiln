@@ -113,6 +113,48 @@ public sealed unsafe class AimNativeDispatchTests : IDisposable
     }
 
     [Fact]
+    public void ZoneGround_requires_a_live_world_and_exact_precomputed_floor_and_writes_both_results_together()
+    {
+        var e = AbilitiesDispatch.AddSync(ZoneGround.NativeName, ZoneGround.Call, null);
+        var phase = Lifecycle.Phase;
+        try
+        {
+            Lifecycle.Phase = ServerPhase.Running;
+            var player = new Player { Entity = new(7), State = PlayerState.InGame, JoinedStep = 1 };
+            AimCache.Put(7, Entry(new WorldPosition(6, 18, 9), 20) with
+            {
+                Zone = new ZoneGround(Lifecycle.ServerSession, player, new Dictionary<float, WorldPosition> { [30] = new(6, 3, 9) }),
+            });
+            using (var placed = new Call(7, 30, position: true))
+            {
+                Run(placed, e.Id);
+                Assert.Equal((0, 1), (placed.C->OutError, placed.C->OutValue));
+                Assert.Equal(3L << 32, BinaryPrimitives.ReadInt64LittleEndian(placed.Point[8..]));
+                Assert.Equal(3f, BinaryPrimitives.ReadSingleLittleEndian(placed.Position[4..]));
+            }
+            void Refused(uint who, float range, bool position = true)
+            {
+                using var call = new Call(who, range, position);
+                Run(call, e.Id);
+                Assert.Equal((0, 0), (call.C->OutError, call.C->OutValue));
+                Assert.Equal(0x1234, BinaryPrimitives.ReadInt64LittleEndian(call.Point));
+                Assert.Equal(0f, BinaryPrimitives.ReadSingleLittleEndian(call.Position[4..]));
+            }
+            Refused(8, 30);
+            Refused(7, 29.9f);
+            Refused(7, float.NaN);
+            Refused(7, 30, position: false);
+            Lifecycle.Phase = ServerPhase.Stopping;
+            Refused(7, 30);
+        }
+        finally
+        {
+            Lifecycle.Phase = phase;
+            AbilitiesDispatch.RemoveSync(e);
+        }
+    }
+
+    [Fact]
     public void No_aim_answers_0_and_leaves_the_place_as_it_was()
     {
         var e = AbilitiesDispatch.AddSync(AimCache.NativeName, AimCache.Call, null);
