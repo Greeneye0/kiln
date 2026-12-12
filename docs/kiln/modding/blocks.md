@@ -301,11 +301,11 @@ Blocks.Define("thirsting-staff", new WeaponBlock { Name = "Thirsting Staff", Cla
 
 ### Ground-aimed spells (`cast.aim`)
 Since 0.2.0-dev.32.37 `Cast.Aim = CastAim.Ground` (JSON `"cast": { "aim": "ground" }`) gives a spell the game's ground ring, the
-one Pillar of Flames shows while the staff aims, and makes the spell's aim the ring's point: `at: "aim"` places, a teleport
-`to: "aim"` and `Players.AimPoint` (`AimTargetKind.Reticle`). A creature the view meets before the ring (the game's cursor can
-pass through them) takes the aim: the spell lands where it stands, not on the ground behind it. `aimRadius` sets the ring's size, `aimRange` its reach (the game's
-cursor reaches 31 m at most); without them they come from what the spell puts at the aim. Spells only. Details:
-[spells.md](spells.md#aiming-at-the-ground).
+one Pillar of Flames shows while the staff aims. By default, a creature in front of the ring takes priority for
+`at: "aim"`, a teleport `to: "aim"` and `Players.AimPoint`. To place a stationary zone on the floor behind it, see
+[Ground placement for zones](#ground-placement-for-zones). The spell’s `aimRadius` sets the ring’s size and `aimRange`
+sets its reach (up to 31 m for the game’s cursor). Without them Kiln infers both from what the spell puts at the aim.
+See [Aiming at the ground](spells.md#aiming-at-the-ground).
 
 ### Held spells (channel)
 Since 0.2.0-dev.32.37 a spell can be held, as the game's Shroud Beam is: `Cast.Channel = new ChannelBlock { ManaPerSecond = 16 }`
@@ -351,7 +351,7 @@ How a spell, a wand's attack or an ability gets there. A spell's staff and a wan
 | `AroundBlock` | Everyone within `Radius` of the caster | `around` |
 | `ConeBlock` | Everyone within `Range`, inside the whole aperture `Angle` (0 < angle ≤ 360 degrees); 360 reaches all around, and with `Affects` friends the caster too, as `around` does (below 360 the caster is never in its own cone). Its `Vfx` faces the aim; since 0.2.0-dev.32.37 `VfxAhead` puts it that many metres out along the aim (default: the cone's middle for a game VFX with a `radius` of its own, drawn at the cone's half-width there, else the hand). A breath, spray or beam-like VFX suits the hand; an area VFX (a storm, a pool, `Enemy_Bat_Frost_Attack_SnowStorm`) needs `VfxAhead`, about half the range, or it plays on the caster | `cone` |
 | `BeamBlock` | Everyone along a line, `Range` long and `Width` wide. With `Seconds` it keeps hitting every `TickEvery`, turning with the caster. On a held spell, the game's channel beam ([Held spells](#held-spells-channel)) | `beam` |
-| `ZoneBlock` | Everyone within `Radius` of a place `Ahead` of the caster, or with `At = PlaceAt.Aim` (since 0.2.0-dev.32.37, JSON `"at": "aim"`) at the point the caster aims at within `AimRange`, every `TickEvery`, for `Seconds`; `Shape` line or ring, moving or following the caster ([Zones](#zones)) | `zone` |
+| `ZoneBlock` | Hits every `TickEvery` for `Seconds` in a circle, line or ring. Place it `Ahead` of the caster or at the caster’s aim within `AimRange` with `At = PlaceAt.Aim` (JSON `"at": "aim"`, since 0.2.0-dev.32.37). See [Zones](#zones) for movement and [ground placement](#ground-placement-for-zones) for a stationary zone. | `zone` |
 | `ChainBlock` | The first within `Range` and `Angle`, then `Jumps` more, each within `JumpRange` of the last, never one twice. `Targets` picks whom, the caster included ([Chains](#chains-whom-they-reach)) | `chain` |
 | `SummonBlock` | `Count` of a `GameTemplates` template in front of the caster, or with `At = PlaceAt.Aim` (since 0.2.0-dev.32.37) side by side at the point the caster aims at, as its children; they go with their caster and `Max` caps them ([Summons: caster, cap and lifetime](#summons-caster-cap-and-lifetime)). `Side` and `Style` ([Summons](#summons-side-and-look)) | `summon` |
 
@@ -408,6 +408,67 @@ Since 0.2.0-dev.32.37 a zone has a shape, can move, and can start with a burst:
 "delivery": { "type": "zone", "radius": 3, "seconds": 10, "moves": { "speed": 3, "toward": "nearestEnemy" },
               "effects": [{ "damage": { "lightning": 6 } }] }
 ```
+
+#### Ground placement for zones
+
+Since 0.2.0-dev.32.38, set `At = PlaceAt.Aim` and `GroundAim = true` on a stationary `ZoneBlock` to aim past
+creatures and other players. For example, use this as a spell’s `delivery` to put a fire circle on the floor.
+
+```json
+{
+  "type": "zone", "at": "aim", "groundAim": true, "aimRange": 25,
+  "radius": 3, "seconds": 4, "tickEvery": 1,
+  "effects": [{ "damage": { "fire": 10 } }]
+}
+```
+
+Kiln rejects `GroundAim = true` with `Moves`, `FollowsCaster = true` or any placement other than `PlaceAt.Aim`.
+A spell can show the [ground ring](spells.md#aiming-at-the-ground) with `"cast": { "aim": "ground" }`.
+The ring is optional.
+
+**Finding the floor.** Before `OnCast`, the server checks the caster’s cached placement aim. It uses the accepted
+ring in range when the player holds a ground-aimed spell. Otherwise it follows the camera ray from the point
+nearest the caster’s chest, ignoring creatures and players. From 0.25 m above the ring or a voxel surface it
+looks straight down up to 100 m, keeping the same horizontal coordinates. If the ray missed, the downward
+check starts at the ray’s end. Both the aim and the final floor must be within `AimRange` of the caster’s
+chest, measured in three dimensions with the ring’s usual 2 m tolerance. `AimRange` defaults to 50 m and
+accepts values above zero through 200 m.
+
+**One position for the cast.** The zone uses this point for its hit checks and visual effects and stays there.
+A line starts at the point. A circle or ring is centred there. A direct `OnCast` effect with `At = PlaceAt.Aim`
+and exactly the same `AimRange` shares it. For example, a dig or a teleport to `TeleportTo.Place` can use
+the same point, with its own checks. Nested effects and effects with a different range aim independently.
+A teleport with `To = TeleportTo.Aim` still makes its own aim query.
+
+**Failed placement.** If the floor is missing, unloaded or out of range, or the server cannot get a current
+answer, it skips the delivery before `OnCast`, any VFX carrier, hit checks, `OnStart` or `Effects`.
+The zone never falls back to `Ahead`. Only the zone’s optional `OnFail` effects run, on the caster.
+Supplying `OnFail` also raises `EffectFailedEvent`. Use `"onFail": []` for the event alone. Omitting the
+field skips the zone without an event. With `GroundAim` off, ordinary combat aim and the existing `Ahead` fallback
+on missing aim without `OnFail` stay unchanged.
+
+#### Supporting both dev.32.37 and dev.32.38
+
+Keep `"at": "aim"` and omit `groundAim` from shared JSON. Dev.32.37 rejects unknown fields even when
+their value is `false`. Since dev.32.38, call `Blocks.UseGroundAim("moonbeam")` at the start of each
+`OnLoad`, before `Blocks.Find` or another definition can compile the target. This opts in an eligible
+spell or ability from your own `blocks/*.json` files for that load.
+
+For one mod assembly that also runs on dev.32.37, build against the older SDK and look up the method at
+runtime. Use this in `OnLoad` on the tick thread.
+
+```csharp
+bool enabled = typeof(Blocks).GetMethod("UseGroundAim", [typeof(string)])?.Invoke(null, ["moonbeam"]) is true;
+```
+
+On dev.32.37 the method is absent and `enabled` is false. The zone keeps its ordinary aim behavior.
+Require dev.32.38 if the spell must always have a floor.
+
+Use the exact, case-sensitive JSON key without a mod prefix. The block’s direct delivery must be a stationary
+zone at the aim. The helper returns true for a successful request, including a repeat before compilation.
+It can override an explicit `false` in a dev.32.38 file. It returns false for a missing or duplicate name,
+a mod prefix, a malformed or ineligible delivery, or a block already compiled. Normal validation still runs
+at compilation. A null name, the wrong thread or a call outside a live mod’s definition phase raises an exception.
 
 ### Chains: whom they reach
 `Targets` (since 0.2.0-dev.32.37, in place of `Affects`): `Enemy`, `Ally` (never the caster), `AllyOrSelf` (the ally in

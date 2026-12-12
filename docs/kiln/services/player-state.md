@@ -79,8 +79,8 @@ player holds a ground-aimed spell, this returns the ring the server accepted, in
 tolerance. A creature standing on or in front of the ring never moves the target. If the ring is absent,
 rejected or out of range, the same voxel ray and downward check apply. No creatures or players are scanned.
 `Entity` is always `EntityId.None`, and `EntityHit` and `EntityFeet` are null. A refused query, including a
-ray too short to represent at game precision, returns null. A wall can still be a `Surface`.
-Check sight, clearance and footing separately for a teleport. See [queries](queries.md).
+ray too short to represent at game precision, returns null. A wall can still be a `Surface`. For teleports,
+[check footing, clearance and sight](queries.md). For [zones](../modding/blocks.md#ground-placement-for-zones), use `At = PlaceAt.Aim` with `GroundAim = true`.
 
 Use the regular `AimPoint` when a creature in the way should take priority.
 ```csharp

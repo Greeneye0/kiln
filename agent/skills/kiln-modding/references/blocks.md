@@ -199,7 +199,21 @@ joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io
 
 ## Spell deliveries (0.2.0-dev.32.37)
 
-- **Ground ring** (0.2.0-dev.32.37): `Cast.Aim = CastAim.Ground` (JSON `"cast": { "aim": "ground" }`, optional `aimRadius`, `aimRange`) shows the game's Pillar of Flames ring while the staff aims; `at: "aim"`, teleport `to: "aim"` and `Players.AimPoint` (`AimTargetKind.Reticle`) then answer the ring's point (a creature the view meets before the ring takes the aim: the spell lands at its feet, `AimTargetKind.Entity`). Spells only. docs/kiln/modding/spells.md "Aiming at the ground".
+- **Ground ring** (dev.32.37+). For spells, `Cast.Aim = CastAim.Ground` (JSON `"cast": { "aim": "ground" }`, optional
+  `aimRadius`, `aimRange`) shows the game’s Pillar of Flames ring while the staff aims. By default, `at: "aim"`,
+  teleport `to: "aim"` and `Players.AimPoint` use the accepted ring (`AimTargetKind.Reticle`) unless a creature in front
+  takes priority (`AimTargetKind.Entity`, at its feet). See `docs/kiln/modding/spells.md` under “Aiming at the ground”.
+- **Stationary zones on the floor** (dev.32.38+). Set `At = PlaceAt.Aim` and `GroundAim = true` on `ZoneBlock`
+  (JSON `"at": "aim", "groundAim": true` in `delivery`). This ignores intervening creatures and players. Omit `Moves`
+  and leave `FollowsCaster` off. The server checks the aim and projected floor against `AimRange` plus 2 m from
+  the caster’s chest. A direct `OnCast` effect at the aim with the same range shares that point. Missing, unloaded
+  or out-of-range ground skips the zone before `OnCast`, VFX carriers, hits or `OnStart`. Optional `OnFail` runs
+  on the caster. There is no `Ahead` fallback.
+- **JSON shared with dev.32.37.** Omit `groundAim` entirely, even when false. On dev.32.38+, call
+  `Blocks.UseGroundAim("moonbeam")` first in each `OnLoad`, before `Blocks.Find` or a definition can compile
+  the block. Use the exact local name of your own pending JSON spell or ability. For one assembly that also
+  runs on dev.32.37, see the reflection example in `docs/kiln/modding/blocks.md` under “Supporting both dev.32.37
+  and dev.32.38”.
 - **Held spell**: `SpellBlock.Cast.Channel = new ChannelBlock { ManaPerSecond = 16 }` + a `BeamBlock`. The game's channel
   motion and Shroud Beam item; the beam is the game's follow-beam (camera aim, stops at the first wall, VFX to its end, lives
   while held), hitting what it touches once every `TickEvery`. Mana is paid twice a second (half each). Only spells, only

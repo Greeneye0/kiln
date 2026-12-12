@@ -1486,8 +1486,10 @@ inside a world program). It is Kiln's own synchronous native, registered by the 
   the ray's end. It
   pushes 0 and writes nothing when there is no answer: the entity is no player, nothing is on the ground within reach,
   or the point is not known yet.
-- **Fill first.** Put a fallback place in the out variables before the call; it stays when the answer is 0. Kiln's
-  blocks fill it with where the effect happens.
+- **Fill first.** Put a fallback place in the out variables before the call. It stays when the answer is 0.
+  Ordinary effects use the place where the effect happens. For a stationary zone that needs a floor and must skip
+  placement on failure, use [ground placement for zones](../modding/blocks.md#ground-placement-for-zones).
+  This option leaves `kiln.AimPoint` and its combat targeting unchanged.
 - **The cache.** The rays are cast in Pre, on the tick thread, and kept per player. The native reads that answer
   inside the call (job thread, no ray). Nothing is cast until a block that places at the aim is compiled or a program
   first calls the native. After that:
