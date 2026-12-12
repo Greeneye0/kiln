@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.client.build_cursor (client_build_cursor.h says what and how).
+// gate: binder localPlayer (kiln.client.build_cursor reads and writes the verified query result in client_cursor's frame)
 #include "client_build_cursor.h"
 
 #include <atomic>
