@@ -44,6 +44,89 @@ public sealed class PlayerAimPointTests
     public void A_range_out_of_bounds_throws_before_anything_is_read(double range)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Players.AimPoint(new EntityId(1), range));
+        var e = Assert.Throws<ArgumentOutOfRangeException>(() => Players.GroundAimPoint(new EntityId(1), range));
+        Assert.Equal("maxRange", e.ParamName);
+        Assert.Contains(nameof(Players.GroundAimPoint), e.Message);
+    }
+
+    [Fact]
+    public void A_missing_player_has_no_ground_aim()
+    {
+        Assert.Null(Players.GroundAimPoint(EntityId.None));
+        Assert.Null(Players.GroundAimPoint(EntityId.None, Players.MaxAimRange));
+    }
+
+    [Theory]
+    [InlineData(10)] // on the creature
+    [InlineData(16)] // behind the creature
+    [InlineData(32)] // the ring's two metre tolerance
+    public void Ground_aim_keeps_the_checked_ring_and_skips_bodies_and_voxels(double z)
+    {
+        var chest = new WorldPosition(0, 10, 0);
+        var aim = Aim(chest, Vector3.UnitZ);
+        var ring = chest with { Z = z };
+        var body = new AimEntityHit(new EntityId(42), 9.5, chest with { Z = 9.5 }, new WorldPosition(0, 8.5, 10), AimEntities.DefaultBody);
+        var reads = 0;
+        var queries = new AimQueries((_, _) => throw new InvalidOperationException("unexpected ray"),
+            _ => throw new InvalidOperationException("unexpected floor lookup"), (_, _, _, _) => { reads++; return body; });
+        var player = new EntityId(1);
+        var point = queries.Resolve(player, aim, chest, 30, true, ring, includeEntities: false);
+        Assert.Equal(new AimTarget(ring, AimTargetKind.Reticle, z, aim, chest), point);
+        Assert.Equal(0, reads);
+        var attack = queries.Resolve(player, aim, chest, 30, true, ring, includeEntities: true)!;
+        Assert.Equal(body.Entity, attack.Entity);
+        Assert.Equal(z == 10 ? ring : body.Feet, attack.Position);
+        Assert.Equal(1, reads);
+    }
+
+    [Theory]
+    [InlineData(false, 8d)] // a cursor from something else
+    [InlineData(true, 33d)] // outside range and tolerance
+    [InlineData(true, null)] // not accepted by the server
+    public void Ground_aim_uses_the_surface_behind_a_body_when_no_ring_qualifies(bool groundSpell, double? z)
+    {
+        var chest = new WorldPosition(0, 10, 0);
+        var aim = Aim(chest with { Z = -4 }, Vector3.UnitZ);
+        var hit = new VoxelRayHit(chest with { Z = 20 }, 20, 0, 0);
+        var body = new AimEntityHit(new EntityId(42), 9.5, chest with { Z = 9.5 }, new WorldPosition(0, 8.5, 10), AimEntities.DefaultBody);
+        var reads = 0;
+        var queries = new AimQueries((from, to) =>
+        {
+            Assert.Equal(chest, from);
+            Assert.Equal(chest with { Z = 30 }, to);
+            return new(true, null, hit);
+        }, _ => throw new InvalidOperationException("unexpected floor lookup"), (_, _, _, _) => { reads++; return body; });
+        WorldPosition? cursor = z is { } distance ? chest with { Z = distance } : null;
+        var player = new EntityId(1);
+        var point = queries.Resolve(player, aim, chest, 30, groundSpell, cursor, includeEntities: false);
+        Assert.Equal(new AimTarget(hit.Position, AimTargetKind.Surface, 20, aim, chest), point);
+        Assert.Equal(0, reads);
+        var attack = queries.Resolve(player, aim, chest, 30, groundSpell, cursor, includeEntities: true)!;
+        Assert.Equal(groundSpell ? body.Feet : body.Hit, attack.Position);
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public void Ground_aim_distinguishes_a_floor_clear_air_and_refused_rays()
+    {
+        var chest = new WorldPosition(0, 10, 0);
+        var aim = Aim(chest, Vector3.UnitZ);
+        var end = chest with { Z = 30 };
+        var floor = new VoxelRayHit(end with { Y = 4 }, 6, 0, 0);
+        VoxelRayResult clear = new(true, null, null), refused = new(false, "BudgetExceeded", null);
+        AimTarget? Trace(VoxelRayResult ray, VoxelRayResult below) =>
+            new AimQueries((_, _) => ray, at =>
+            {
+                Assert.True(ray.Ok);
+                Assert.Equal(end, at);
+                return below;
+            }, (_, _, _, _) => throw new InvalidOperationException("unexpected body scan"))
+                .Resolve(new EntityId(1), aim, chest, 30, false, null, includeEntities: false);
+        Assert.Null(Trace(refused, clear));
+        Assert.Null(Trace(clear, refused));
+        Assert.Equal(new AimTarget(end, AimTargetKind.Air, 30, aim, chest), Trace(clear, clear));
+        Assert.Equal(new AimTarget(floor.Position, AimTargetKind.Ground, Math.Sqrt(936), aim, chest),
+            Trace(clear, new VoxelRayResult(true, null, floor)));
     }
 
     [Fact]

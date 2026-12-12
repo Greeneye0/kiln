@@ -73,6 +73,15 @@ byte `aim`). The convention:
 ## Aim point (since 0.2.0-dev.32.37)
 `Players.AimPoint(player, maxRange = 50)` is the point a player aims at, as a ground-target spell picks it: what the
 camera's view ray meets first. It returns an `AimTarget` or null.
+
+For placement, use **`Players.GroundAimPoint(player, maxRange = 50)`** (since dev.32.38, API 0.2.57). When the
+player holds a ground-aimed spell, this returns the ring the server accepted, including the usual 2 m range
+tolerance. A creature standing on or in front of the ring never moves the target. If the ring is absent,
+rejected or out of range, the same voxel ray and downward check apply. No creatures or players are scanned.
+`Entity` is always `EntityId.None`, and `EntityHit` and `EntityFeet` are null. A wall can still be a `Surface`.
+Check sight, clearance and footing separately for a teleport. See [queries](queries.md).
+
+Use the regular `AimPoint` when a creature in the way should take priority.
 ```csharp
 if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions") && Capabilities.Is("queries.voxel_ray")
     && Players.AimPoint(player, 30) is { OnGround: true } aim)
@@ -89,7 +98,7 @@ if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions") && Ca
   - `Entity` (since the aim-entities fix of 0.2.0-dev.32.37): the ray met a creature or another player before any surface.
     The point is where it met their body, or, while the player holds a ground-aimed spell, where they stand, so a ground
     spell lands on the creature, not on the ground behind it.
-- **Creatures stop the aim.** `AimTarget.Entity` is who the aim is on (`EntityId.None` when no one), `EntityHit` where the
+- **Creatures stop combat aim.** With `AimPoint`, `AimTarget.Entity` is who the aim is on (`EntityId.None` when no one), `EntityHit` where the
   ray met their body and `EntityFeet` where they stand (their origin: the feet, or a flying creature's body). A ground ring
   that lies behind a creature the view meets first gives way to that creature (`Entity`, at its feet); a ring on a creature
   stays the ring's point, `Kind = Reticle`, with `Entity` set. A body is a capsule on the creature's origin, sized from its
@@ -118,7 +127,7 @@ if (Capabilities.Is("players.aim") && Capabilities.Is("players.positions") && Ca
   ([queries.md](queries.md#the-budget)).
 - Server, tick thread. Capabilities `players.aim`, `players.positions`, `queries.voxel_ray` and `queries.ground`;
   `KilnUnavailableException` when one is off.
-- Impact programs read the same point through the native `kiln.AimPoint`
+- Impact programs keep the combat behavior through the native `kiln.AimPoint`
   ([abilities.md](abilities.md#kilnaimpoint-since-020-dev3237)). Blocks place effects, zones and summons there with
   `at: "aim"` ([blocks.md](../modding/blocks.md)).
 

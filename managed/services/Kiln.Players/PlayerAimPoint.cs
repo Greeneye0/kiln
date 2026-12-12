@@ -123,31 +123,76 @@ public static partial class Players
     [RequiresCapability(PlayerAim.Capability)]
     [RequiresCapability(PlayersCaps.Positions)]
     [RequiresCapability("queries.voxel_ray")]
-    public static AimTarget? AimPoint(EntityId player, double maxRange = DefaultAimRange)
+    public static AimTarget? AimPoint(EntityId player, double maxRange = DefaultAimRange) =>
+        ReadAimPoint(player, maxRange, includeEntities: true);
+
+    /// <summary>Where a player aims for placement, ignoring creatures and other players. Since 0.2.0-dev.32.38.
+    /// While holding a ground-aimed spell, a ring accepted by the server within the range plus 2 m is returned
+    /// unchanged. Otherwise use the same voxel ray as <see cref="AimPoint"/>, then look for ground up to 100 m
+    /// below its end. The result never names an entity. Server tick thread.</summary>
+    /// <param name="player">The player whose view to read.</param>
+    /// <param name="maxRange">View range in metres, greater than zero and at most <see cref="MaxAimRange"/>.</param>
+    /// <returns>The ring, a surface, the ground below the ray, or <see cref="AimTargetKind.Air"/> at its end.
+    /// Returns null for a missing player or camera, or a refused query. Check footing separately before teleporting.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The range is outside the allowed interval.</exception>
+    /// <exception cref="KilnUnavailableException">A required player read or voxel query is unavailable.</exception>
+    /// <exception cref="InvalidOperationException">Called off the tick thread or during a world update.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(PlayerAim.Capability)]
+    [RequiresCapability(PlayersCaps.Positions)]
+    [RequiresCapability("queries.voxel_ray")]
+    [RequiresCapability("queries.ground")]
+    public static AimTarget? GroundAimPoint(EntityId player, double maxRange = DefaultAimRange) =>
+        ReadAimPoint(player, maxRange, includeEntities: false);
+
+    private static AimTarget? ReadAimPoint(EntityId player, double maxRange, bool includeEntities)
     {
         if (!(maxRange > 0) || !(maxRange <= MaxAimRange))
-            throw new ArgumentOutOfRangeException(nameof(maxRange), maxRange, $"Players.AimPoint: the range is more than 0 and at most {MaxAimRange} m");
+            throw new ArgumentOutOfRangeException(nameof(maxRange), maxRange,
+                $"Players.{(includeEntities ? nameof(AimPoint) : nameof(GroundAimPoint))}: the range is more than 0 and at most {MaxAimRange} m");
         if (player.IsNone) return null;
         if (PlayerStates.AimOf(player) is not { } aim) return null;
         if (PositionOf(player) is not { } at) return null;
         var chest = at with { Y = at.Y + ChestHeight };
-        var start = AimMath.RayStart(aim, chest);
         var groundSpell = GroundCursor.Holds(player);
-        if (groundSpell && GroundCursor.PointOf(player) is { } ring && GroundCursor.Within(chest, ring, maxRange))
+        var cursor = groundSpell ? GroundCursor.PointOf(player) : null;
+        return AimQueries.World.Resolve(player, aim, chest, maxRange, groundSpell, cursor, includeEntities);
+    }
+}
+
+/// <summary>World reads for the two targeting modes. Only combat aim needs a snapshot of nearby bodies.</summary>
+internal sealed record AimQueries(
+    Func<WorldPosition, WorldPosition, VoxelRayResult> Raycast,
+    Func<WorldPosition, VoxelRayResult> Below,
+    Func<EntityId, WorldPosition, Vector3, double, AimEntityHit?> FirstBody)
+{
+    internal static readonly AimQueries World = new(
+        static (start, end) => Queries.RaycastVoxels(start, end),
+        static end => Queries.GroundBelow(end, 100),
+        static (player, start, direction, length) => AimEntities.Along(player, start, direction, length, AimEntities.Snapshot()));
+
+    internal AimTarget? Resolve(EntityId player, PlayerAim aim, WorldPosition chest, double maxRange,
+        bool groundSpell, WorldPosition? cursor, bool includeEntities)
+    {
+        var start = AimMath.RayStart(aim, chest);
+        if (groundSpell && cursor is { } ring && GroundCursor.Within(chest, ring, maxRange))
         {
+            if (!includeEntities)
+                return new AimTarget(ring, AimTargetKind.Reticle, AimMath.Distance(chest, ring), aim, chest);
             // the ring, unless it lies behind a creature the view meets first (the game's cursor may pass through them)
             var length = Math.Min(maxRange, AimEntities.Projection(start, aim.Direction, ring) + AimEntities.RingSlack);
-            var body = AimEntities.Along(player, start, aim.Direction, length, AimEntities.Snapshot());
+            var body = FirstBody(player, start, aim.Direction, length);
             return AimMath.WithRing(ring, body, start, aim, chest);
         }
         var end = AimMath.Along(start, aim.Direction, maxRange);
-        var ray = Queries.RaycastVoxels(start, end);
+        var ray = Raycast(start, end);
         if (!ray.Ok) return null;
         // a creature or another player before the surface (or within the range when there is none) is the aim
-        if (AimEntities.Along(player, start, aim.Direction, ray.Hit?.Distance ?? maxRange, AimEntities.Snapshot()) is { } met)
+        if (includeEntities && FirstBody(player, start, aim.Direction, ray.Hit?.Distance ?? maxRange) is { } met)
             return AimMath.OnEntity(met, groundSpell, aim, chest);
         if (ray.Hit is { } hit) return new AimTarget(hit.Position, AimTargetKind.Surface, AimMath.Distance(chest, hit.Position), aim, chest);
-        var ground = Queries.GroundBelow(end, 100);
+        var ground = Below(end);
         if (!ground.Ok) return null;
         return ground.Hit is { } g
             ? new AimTarget(g.Position, AimTargetKind.Ground, AimMath.Distance(chest, g.Position), aim, chest)
