@@ -15,6 +15,7 @@ import unittest
 
 STRING = r'"(?:\\.|[^"\\])*"'
 TOKEN = re.compile(STRING + r'|[A-Za-z_]\w*')
+DEFINITION = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(KILN_\w+_SERVICE)\b(.*)$', re.M)
 # Keep strings intact when removing comments (JSON and table names can contain comment characters).
 COMMENTS = re.compile(STRING + r'|//[^\n]*|/\*.*?\*/', re.S)
 REQUIRED = {"audio", "npcspeech", "screen", "steamguard", "ui", "vfx"}
@@ -24,7 +25,9 @@ def uncomment(text):
     return COMMENTS.sub(lambda m: m[0] if m[0].startswith('"') else ' ', text)
 
 
-def string_value(expr, macros, expanding=frozenset()):
+def string_value(expr, macros, resolved=None):
+    if resolved is None:
+        resolved = {}
     value, end = '', 0
     for token in TOKEN.finditer(expr):
         if expr[end:token.start()].strip():
@@ -33,9 +36,16 @@ def string_value(expr, macros, expanding=frozenset()):
         if word.startswith('"'):
             value += json.loads(word)
         elif word in macros:
-            if word in expanding:
+            # Conditional definitions can share aliases. Expand each name once per expression.
+            if word not in resolved:
+                resolved[word] = None  # currently expanding
+                values = {string_value(definition, macros, resolved) for definition in macros[word]}
+                if len(values) != 1:
+                    raise ValueError(f"conflicting string macro: {word}")
+                resolved[word] = values.pop()
+            if resolved[word] is None:
                 raise ValueError(f"recursive string macro: {word}")
-            value += string_value(macros[word], macros, expanding | {word})
+            value += resolved[word]
         else:
             raise ValueError(f"unknown string macro: {word}")
         end = token.end()
@@ -76,7 +86,7 @@ def check_sources(sources, macros):
 
 
 class CheckerTests(unittest.TestCase):
-    macros = {'KILN_UI_SERVICE': '"kiln.ui"'}
+    macros = {'KILN_UI_SERVICE': ['"kiln.ui"']}
 
     @staticmethod
     def source(manifest_name='"kiln.ui"', registration='KILN_UI_SERVICE'):
@@ -84,17 +94,22 @@ class CheckerTests(unittest.TestCase):
         return ('const char* kiln_service_manifest(void) {\nreturn ' + json.dumps(doc) + ';\n}\n'
                 'void start() { api->register_service(owner, KilnStr{' + registration + ', 7}, &table); }')
 
-    def test_numeric_service_suffix_does_not_hide_a_missing_manifest(self):
+    @contextlib.contextmanager
+    def tree(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(None):
             headers = pathlib.Path(tmp) / 'core/abi/services'
             headers.mkdir(parents=True)
-            (headers / 'tables.h').write_text(
-                '#define KILN_CATEGORY_SERVICE 17ul\n'
-                '#define KILN_UI_SERVICE "kiln." "ui"\n')
             services = pathlib.Path(tmp) / 'services'
             for name in REQUIRED:
                 (services / name).mkdir(parents=True)
                 (services / name / 'test.cpp').write_text(self.source())
+            yield services, headers / 'tables.h'
+
+    def test_numeric_service_suffix_does_not_hide_a_missing_manifest(self):
+        with self.tree() as (services, header):
+            header.write_text(
+                '#define KILN_CATEGORY_SERVICE 17ul\n'
+                '#define KILN_UI_SERVICE "kiln." "ui"\n')
             check_tree(services)
 
             ui = services / 'ui/test.cpp'
@@ -105,10 +120,24 @@ class CheckerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"missing client manifests: \['ui'\]"):
                 check_tree(services)
 
+    def test_every_branch_of_a_used_alias_must_name_the_same_table(self):
+        with self.tree() as (services, header):
+            def check_branch(first):
+                header.write_text(
+                    '#define KILN_UI_SERVICE KILN_TABLE_SERVICE\n'
+                    f'#if CLIENT\n#define KILN_TABLE_SERVICE {first}\n'
+                    '#else\n#define KILN_TABLE_SERVICE "kiln.ui"\n#endif\n')
+                check_tree(services)
+
+            check_branch('"kiln." "ui"')
+            for first, error in [('2u', 'not a constant string'), ('"kiln.changed"', 'conflicting string macro')]:
+                with self.subTest(first=first), self.assertRaisesRegex(ValueError, error):
+                    check_branch(first)
+
     def test_macro_aliases_must_resolve_to_strings(self):
-        macros = {'TABLE': 'PREFIX "ui"', 'PREFIX': '"kiln."'}
+        macros = {'TABLE': ['PREFIX "ui"'], 'PREFIX': ['"kiln."']}
         self.assertEqual(string_value('TABLE', macros), 'kiln.ui')
-        macros['PREFIX'] = 'TABLE'
+        macros['PREFIX'] = ['TABLE']
         with self.assertRaisesRegex(ValueError, 'recursive string macro'):
             string_value('TABLE', macros)
 
@@ -134,7 +163,7 @@ class CheckerTests(unittest.TestCase):
 
     def test_changed_macro_value_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'vs register_service'):
-            check_sources([self.source()], {'KILN_UI_SERVICE': '"kiln.changed"'})
+            check_sources([self.source()], {'KILN_UI_SERVICE': ['"kiln.changed"']})
 
     def test_unknown_registration_syntax_is_not_silently_skipped(self):
         with self.assertRaisesRegex(ValueError, 'unrecognized'):
@@ -156,8 +185,8 @@ def check_tree(services):
     # The suffix also names numeric constants. Expand and validate only the macros a manifest or registration uses.
     macros = {}
     for header in (services.parent / 'core/abi/services').glob('*.h'):
-        for name, value in re.findall(r'^#define[ \t]+(KILN_\w+_SERVICE)[ \t]+([^\n]+)', uncomment(header.read_text()), re.M):
-            macros[name] = value
+        for name, value in DEFINITION.findall(uncomment(header.read_text())):
+            macros.setdefault(name, []).append(value.strip())
     seen = set()
     for directory in sorted(services.iterdir()):
         if not directory.is_dir():
