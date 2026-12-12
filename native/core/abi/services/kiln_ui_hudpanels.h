@@ -30,8 +30,8 @@ typedef struct KilnHudPanelOptions {
     float width, height;    /* positive authored dimensions */
     float offset_x, offset_y; /* right, down from the anchor */
     float pivot_x, pivot_y;   /* 0..1 with the corresponding PIVOT flag, otherwise follows the anchor */
-    float min_scale, max_scale; /* 0 selects the respective default (0.5, 2). Bounds must include 1 */
-    KilnStr title;           /* optional label for an editor, defaults to the panel id */
+    float min_scale, max_scale; /* 0 selects the respective default (0.5, 2). Positive, min <= max */
+    KilnStr title;           /* optional nonblank editor label (same limits as id), defaults to id */
 } KilnHudPanelOptions;
 
 enum {
@@ -50,8 +50,9 @@ typedef struct KilnHudPanelLayout {
 typedef struct KilnUiHudPanelsApi {
     KilnServiceHeader header;
     /* Any thread. The first options win until release or owner retirement. Repeated registration with the same
-     * owner and case-sensitive id returns the same handle. Use a stable nonempty owner name and panel id (up to
-     * 256 UTF-16 units, no control characters). A second live owner cannot take over the same named panel. */
+     * owner and case-sensitive id returns the same handle. Use a stable nonblank owner name (up to 249 UTF-16
+     * units) and panel id (up to 256), both without control characters. The profile key uses the owner name
+     * prefixed with "native:". A second live owner cannot take over the same named panel. */
     KilnResult(KILN_CALL* register_panel)(KilnOwner owner, KilnStr id, const KilnHudPanelOptions* options, KilnHandle* out);
     /* Any thread. Declare whether the panel has content (1 or 0, default 1). Affects the next layout pass. */
     KilnResult(KILN_CALL* set_visible)(KilnOwner owner, KilnHandle handle, uint32_t visible);
