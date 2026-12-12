@@ -313,8 +313,15 @@ void on_identity_after(gf::tools::rootIdentity::AfterEvent& ev) {
     if(idf&&idf->out==ev.out&&idf->item==ev.item)identity_frames.pop();
 }
 
-// Compare verified original bytes, not live detour bytes. Managed chains are valid on reinstall.
-bool qualify(uintptr_t address,const char* pattern) {
+// Compare verified original bytes, not live detour bytes. Managed chains are valid on reinstall. Both proofs below
+// read the exe file's bytes and match them with the pattern; they differ only in what the live code at the address may be.
+// qualify: the live code is the file's, or Kiln's own detours and patches over it (ORIGINAL or MANAGED). For a function
+// Kiln hooks, patches or calls, and for bytes inside a region it relies on: another module's change there refuses it.
+// qualify_layout: for a function Kiln only READS as the proof of a layout, never hooks, patches or calls (the ammo lookup
+// and its map: the proof is that their original bytes read the registry the way Kiln does, and the call between them
+// lands on the map). Another module's hook or patch there (KILN_CODE_FOREIGN) changes nothing the proof says, so it passes;
+// KILN_CODE_UNKNOWN (live bytes unreadable or changing, Kiln's own record broken) and an error still refuse.
+bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign) {
     if(!hooks||!hooks->read_original||!hooks->code_state)return false;
     std::vector<int> bytes;
     for(const char* p=pattern;*p;) {
@@ -325,10 +332,12 @@ bool qualify(uintptr_t address,const char* pattern) {
     }
     std::vector<uint8_t> original(bytes.size());uint32_t state=KILN_CODE_UNKNOWN;uint64_t generation=0;
     if(bytes.empty()||hooks->read_original(address,original.data(),original.size())!=KILN_OK||hooks->code_state(address,original.size(),&state,&generation)!=KILN_OK||
-        (state!=KILN_CODE_ORIGINAL&&state!=KILN_CODE_MANAGED))return false;
+        (state!=KILN_CODE_ORIGINAL&&state!=KILN_CODE_MANAGED&&!(allow_foreign&&state==KILN_CODE_FOREIGN)))return false;
     for(size_t i=0;i<bytes.size();++i)if(bytes[i]>=0&&original[i]!=bytes[i])return false;
     return true;
 }
+bool qualify(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,false);}
+bool qualify_layout(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,true);}
 // Client Post: a change of the picker frame's state becomes one log line and the tools.brush_families text, at most once a
 // second. The line names the state now and how many changes it stands for, then every counter so far.
 void publish_brush_trace() {

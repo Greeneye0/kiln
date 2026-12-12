@@ -16,3 +16,9 @@ done
 for sha in 9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c 20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d 12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33; do
     "$out/service_presentation_lifecycle" "$sha"
 done
+# kiln#265: another module's detour over ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo only reads, no longer
+# keeps ammo off while the file's bytes still fit; bytes that no longer fit, or unreadable live code, still do.
+sha=9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c
+for scenario in foreign foreign-mismatch unknown; do
+    "$out/service_presentation_lifecycle" "$sha" "$scenario"
+done

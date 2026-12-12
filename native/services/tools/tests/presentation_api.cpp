@@ -172,6 +172,7 @@ static KilnResult KILN_CALL original_bytes(uintptr_t,void* out,size_t size) {
     std::memcpy(out,bytes,size);return KILN_OK;
 }
 static KilnResult KILN_CALL code_state(uintptr_t,size_t,uint32_t* state,uint64_t* generation) {*state=qualification_state;*generation=1;return KILN_OK;}
+static KilnResult KILN_CALL code_state_fails(uintptr_t,size_t,uint32_t*,uint64_t*) {return KILN_ERR_UNAVAILABLE;}
 static uint32_t hash_guid(const uint8_t* guid) {return fnv(guid,16);}
 static KilnToolFamilyDef definition(uint8_t last=1) {
     static KilnToolPoolMaterial materials[]={{1257792166u,8,16,0}};
@@ -267,6 +268,20 @@ int main() {
     qualification_state=KILN_CODE_FOREIGN;CHECK(!qualify(1,"55 48 ?? E5"));
     qualification_state=KILN_CODE_UNKNOWN;CHECK(!qualify(1,"55 48 ?? E5"));
     qualification_state=KILN_CODE_ORIGINAL;CHECK(!qualify(1,"55 48 88 E5"));
+    // qualify_layout (kiln#265), for a function Kiln only reads as the proof of a layout: the same original-bytes match, and
+    // another module's change over the live code (KILN_CODE_FOREIGN) no longer refuses it. Everything else is as strict.
+    qualification_state=KILN_CODE_ORIGINAL;CHECK(qualify_layout(1,"55 48 ?? E5"));
+    qualification_state=KILN_CODE_MANAGED;CHECK(qualify_layout(1,"55 48 ?? E5"));
+    qualification_state=KILN_CODE_FOREIGN;CHECK(qualify_layout(1,"55 48 ?? E5"));
+    CHECK(qualify_layout(1,"55 48 89 E5")&&qualify_layout(1,"?? ?? ?? ??"));                  // exact and all-wildcard patterns
+    CHECK(!qualify_layout(1,"55 48 88 E5")&&!qualify_layout(1,"54 48 ?? E5"));                // a foreign state never excuses other bytes
+    CHECK(!qualify(1,"55 48 ?? E5")&&!qualify(1,"55 48 89 E5"));                              // the strict proof still refuses it
+    qualification_state=KILN_CODE_UNKNOWN;CHECK(!qualify_layout(1,"55 48 ?? E5"));
+    qualification_state=KILN_CODE_ORIGINAL;CHECK(!qualify_layout(1,"55 48 88 E5")&&!qualify_layout(1,"")&&!qualify_layout(1,"5")&&!qualify_layout(1,"55 4G"));
+    qualification_state=KILN_CODE_FOREIGN;fake_hooks.code_state=&code_state_fails;CHECK(!qualify_layout(1,"55 48 ?? E5"));
+    fake_hooks.code_state=nullptr;CHECK(!qualify_layout(1,"55 48 ?? E5"));fake_hooks.code_state=&code_state;
+    fake_hooks.read_original=nullptr;CHECK(!qualify_layout(1,"55 48 ?? E5"));fake_hooks.read_original=&original_bytes;
+    qualification_state=KILN_CODE_ORIGINAL;
     fake_hooks.read_original=nullptr;CHECK(!qualify(1,"55 48 ?? E5"));
     std::cout<<"presentation API: "<<checks<<" checks passed\n";
     return 0;

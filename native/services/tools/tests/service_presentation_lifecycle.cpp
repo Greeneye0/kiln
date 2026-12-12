@@ -68,7 +68,11 @@ KilnResult KILN_CALL read_original(uintptr_t address,void* out,uint64_t size) {
     }
     return KILN_ERR_NOT_FOUND;
 }
-KilnResult KILN_CALL code_state(uintptr_t,uint64_t,uint32_t* state,uint64_t* generation) {*state=KILN_CODE_ORIGINAL;*generation=1;return KILN_OK;}
+// The live code state the core reports at an address; ORIGINAL where a scenario names none (kiln#265: another module's detour).
+std::map<uintptr_t,uint32_t> live_state;
+KilnResult KILN_CALL code_state(uintptr_t address,uint64_t,uint32_t* state,uint64_t* generation) {
+    const auto i=live_state.find(address);*state=i==live_state.end()?KILN_CODE_ORIGINAL:i->second;*generation=1;return KILN_OK;
+}
 KilnOwner KILN_CALL owner_create(KilnStr name) {CHECK(text(name)=="kiln.tools.presentation");record("presentation child");return child;}
 KilnResult KILN_CALL retiring(KilnOwner owner,KilnOwnerRetiringFn,void*,KilnHandle* out) {CHECK(owner==child);*out=99;record("retiring subscription");return KILN_OK;}
 std::vector<uintptr_t> hooked; // every address a Kiln hook patches (a raw link's or a mid link's jump)
@@ -239,6 +243,12 @@ void kiln_tools_history_uninstall() {CHECK(fixture::drained);fixture::record("st
 int main(int argc,char** argv) {
     using namespace fixture;
     if(argc>1){reported_sha=argv[1];expanded=true;}
+    // The second argument names a live-code scenario for ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo
+    // reads and never hooks: "foreign" (another module's detour over both, bytes unchanged) starts ammo; "foreign-mismatch"
+    // (the same, and the file's bytes no longer fit the layout) and "unknown" (live bytes unreadable) refuse it.
+    const std::string scenario=argc>2?argv[2]:"";
+    const bool ammo_refused=scenario=="foreign-mismatch"||scenario=="unknown";
+    if(!scenario.empty())CHECK(expanded&&(scenario=="foreign"||ammo_refused));
     bytes("tools/TerrainConfigLookup",0x10000,"4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00");
     bytes("tools/MaterialPreview",0x20000,"48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00");
     bytes("tools/RootIdentity",0x30000,"48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00");
@@ -252,6 +262,11 @@ int main(int argc,char** argv) {
     bytes("ui/AmmoItemLookup",0x80000,"89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 08 48 8B 00");
     bytes("ui/AmmoItemMap",0x90000,"48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 48 8B 59 10 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 08 49 23 C3");
     const int32_t map_relative=0x90000-(0x80000+26);std::memcpy(originals[0x80000].data()+22,&map_relative,4);
+    if(!scenario.empty()) {
+        const uint32_t live=scenario=="unknown"?KILN_CODE_UNKNOWN:KILN_CODE_FOREIGN;
+        live_state[0x80000]=live_state[0x90000]=live;
+        if(scenario=="foreign-mismatch")originals[0x90000][0]^=0xff; // not the map the layout proof reads
+    }
     bytes("ui/AmmoFinalizer",0xa0000,"48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 4C 8B 6D 50 49 8B F1 4C 8B 65 58");
     bytes("ui/AmmoPick",0xb0000,"4C 8B D9 41 80 F8 07 0F 83 91 00 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C0 8B 84 81 F0 C1 40 00 48 03 C1 FF E0");
     world_service.header={sizeof world_service,KILN_WORLD_VERSION};world_service.game_world_session=&world_session;world_service.entity_open=&entity_open;world_service.ecs_snapshot=&snapshot;
@@ -295,6 +310,14 @@ int main(int argc,char** argv) {
         }
     } else {
         KilnUiAmmoContext context{};context.size=sizeof context;
+        const auto lookup_at=std::find(hooked.begin(),hooked.end(),addresses["ui/AmmoItemLookup"]),map_at=std::find(hooked.begin(),hooked.end(),addresses["ui/AmmoItemMap"]);
+        CHECK(lookup_at==hooked.end()&&map_at==hooked.end()); // the layout proofs are read, never hooked, in every scenario
+        if(ammo_refused) {
+            // The proof failed before any ammo hook went in: no finalizer, no pick, and the ammo service is unavailable.
+            CHECK(kiln_tools_ammo_api()->context(child,KUA_KIND_SPELL,&context)==KILN_ERR_UNAVAILABLE);
+            CHECK(std::find(hooked.begin(),hooked.end(),addresses["ui/AmmoFinalizer"])==hooked.end());
+            CHECK(std::find(hooked.begin(),hooked.end(),addresses["ui/AmmoPick"])==hooked.end());
+        } else {
         CHECK(kiln_tools_ammo_api()->context(child,KUA_KIND_SPELL,&context)!=KILN_ERR_UNAVAILABLE);
         CHECK(hooked.size()==4); // only the selector mids, finalizer and pick, never unrelated legacy tool hooks
         CHECK(position("tools/MaterialSelectorDone")<position("tools/MaterialSelectorBody"));
@@ -306,6 +329,7 @@ int main(int argc,char** argv) {
                 if(gf_sub_phases[i].second==KILN_GF_PHASE_BEFORE)b=i;
             }
             CHECK(a<b&&b<gf_sub_phases.size());
+        }
         }
     }
     const auto installed=events.size();info.on_unload(nullptr);

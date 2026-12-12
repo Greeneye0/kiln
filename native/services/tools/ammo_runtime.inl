@@ -812,10 +812,13 @@ bool start() {
     if(!gf_api||!client||client->header.size<offsetof(KilnClientApi,client_world)+sizeof(client->client_world)||!client->state||!client->on_client_thread||!client->subscribe_tick||!client->unsubscribe||
        !world_api||world_api->header.size<offsetof(KilnWorldApi,ecs_snapshot)+sizeof(world_api->ecs_snapshot)||!world_api->game_world_session||!world_api->entity_open||!world_api->ecs_snapshot||
        !api->subscribe_world||api->subscribe_world(child,&lifecycle,nullptr,&lifecycle_handle)!=KILN_OK||client->subscribe_tick(child,KILN_TICK_POST,&report_post,nullptr,&report_tick)!=KILN_OK)return false;
+    // The lookup and its map are layout proofs only: Kiln never calls, hooks or patches either, it reads the registry the
+    // original bytes describe. Another module's detour on them (kiln#265: Find's on ItemRegistryFind) does not change that
+    // proof, so qualify_layout takes a foreign state; the bytes themselves must still match the file's.
     uintptr_t lookup=0,map=0;
     if(api->symbol({"ui/AmmoItemLookup",17},&lookup)!=KILN_OK||api->symbol({"ui/AmmoItemMap",14},&map)!=KILN_OK||
-       !qualify(lookup,"89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 08 48 8B 00")||
-       !qualify(map,"48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 48 8B 59 10 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 08 49 23 C3"))return false;
+       !qualify_layout(lookup,"89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 08 48 8B 00")||
+       !qualify_layout(map,"48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 48 8B 59 10 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 08 49 23 C3"))return false;
     uint8_t call[5]{};int32_t rel=0;
     if(hooks->read_original(lookup+21,call,5)!=KILN_OK||call[0]!=0xe8)return false;
     std::memcpy(&rel,call+1,4);if(int64_t(lookup)+26+rel!=int64_t(map))return false;
