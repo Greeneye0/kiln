@@ -119,6 +119,18 @@ int main() {
         chat_input_frame_end(0);
         assert(!ui.mod_keys_blocked());
     }
+    for (uint32_t event : {1u, 2u}) {
+        field(hud, true);
+        chat_input_frame_end(0);
+        assert(ui.mod_keys_blocked());
+        field(hud, true, event);  // lingering edit byte on submit or dismissal, no history/completion
+        chat_input_frame_end(0);
+        assert(!ui.mod_keys_blocked());
+    }
+    field(social, true);
+    chat_input_log_reset();  // the old world's last field must not rearm at frame end
+    chat_input_frame_end(0);
+    assert(!ui.mod_keys_blocked());
     g_overlay_failed = true;  // the game's chat is independent of overlay drawing
     field(hud, true);
     chat_input_frame_end(0);

@@ -44,6 +44,7 @@ void completion_edit_log(const char*, uint32_t, uint32_t = 0, uint32_t = 0) {}
 void completion_action(chat_keys::Action) {}
 std::atomic<bool> g_completion_on{true}, g_history_on{true}, g_search_on{true}, g_diagnose_on{false}, g_pad_on{true};
 std::atomic<bool> g_manual_text_edit{false}, g_ime_composing{false}, g_window_blurred{false}, g_trace_on{false};
+std::atomic<bool> g_editing_in_frame{false};
 std::atomic<unsigned> g_key_log_count{0};
 chat_keys::Router g_keys;
 struct { void edited() {} } g_history;
@@ -152,7 +153,9 @@ int main(int argc, char** argv) {
     } else if (test == "session") {
         assert(on_key(0x21, 0, true, false, 0));
         assert(put() == KILN_OK);
+        g_editing_in_frame = true;
         chat_log_session(2);
+        assert(!g_editing_in_frame.load());
         assert(!g_keys.log_open());
         chat_keys::Action action{};
         assert(!g_keys.take_log(action));

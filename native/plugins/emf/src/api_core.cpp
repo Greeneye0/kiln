@@ -512,8 +512,12 @@ const void* component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* 
     const uintptr_t world = reinterpret_cast<uintptr_t>(w);
     // A worker may borrow only the exact live client world of this program slice. Do not broaden
     // on_thread_of: scanning entities, posting changes and other world-thread APIs stay separate.
-    const uint32_t session = t_ctx.program_client_session;
+    const uint32_t session = t_ctx.program_client_session.value_or(0);
     if (session && (t_ctx.world != w || live_client_session(w) != session)) return nullptr;
+    // Client and prediction steps share the main thread. Its thread ID cannot turn an unmatched
+    // hook into a client slice. Keep the normal paths for the live server and prediction worlds.
+    if (t_ctx.program_client_session && !session && world != g_api->world(KILN_WORLD_SERVER) &&
+        world != g_api->world(KILN_WORLD_PREDICTION)) return nullptr;
     if (!session && S.world && world == g_api->world(KILN_WORLD_SERVER)) {
         uint32_t sz = 0;
         const void* p = S.world->component(entity, hash, &sz);

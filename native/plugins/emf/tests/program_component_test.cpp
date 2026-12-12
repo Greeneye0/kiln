@@ -173,6 +173,16 @@ int main() {
         CHECK(context.index == 9 && other.index == 42 && !t_ctx.mod);
     });
     worker.join();
+    // Prediction and the client share their stepping thread. A hook running there still needs
+    // the job's own live client slice before it can borrow the client world.
+    is_main = true;
+    before(&other, userdata);
+    after(&stale, userdata);
+    session.lifecycle = 0;
+    before(&context, userdata);
+    session.lifecycle = 1;
+    CHECK(calls == 6 && callbacks == 14);
+    is_main = false;
     program_hooks_shutdown();
     CHECK(api_hook_program("example", &fault, nullptr, nullptr));
     before(&context, userdata);
