@@ -19,10 +19,12 @@ internal static partial class Ops
         bridge.Register("server_characters", _ =>
         {
             var status = ServerCharacters.Status;
+            var progression = Progression.Available ? Progression.Status : null;
             return new JsonObject
             {
                 ["enabled"] = status.Enabled,
-                ["levelCap"] = Progression.Available ? Progression.Status?.LevelCap : null,
+                ["levelCap"] = progression?.LevelCap,
+                ["skillPointsPerLevel"] = progression?.SkillPointsPerLevel,
                 ["reason"] = status.Requested ? status.Reason : null,
                 ["options"] = JsonNode.Parse(ServerCharacters.ReadOptionsJson()),
                 ["names"] = new JsonArray([.. CharacterProfiles.List().Select(n => (JsonNode)n)]),

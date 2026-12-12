@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useGame, usePoll } from '../../api/hooks';
 import { readRegistryPackLevelCap, readRegistryReport } from '../../registry/api';
 
+export const VANILLA_LEVEL_CAP = 50;
+
 export function characterLevelCap(text) {
   try {
     const report = JSON.parse(text);
@@ -12,7 +14,7 @@ export function characterLevelCap(text) {
       if (Number.isSafeInteger(field?.result) && field.result >= 1) return field.result;
     }
   } catch { /* no usable cap */ }
-  return 50;
+  return VANILLA_LEVEL_CAP;
 }
 
 /** Shared by both character views (Equipment also serves the Deck); keep each install's report separate. */
@@ -29,5 +31,5 @@ export function useCharacterLevelCap() {
     select: (cap) => Number.isSafeInteger(cap) && cap >= 1 && cap <= 1000 ? cap : null,
     refetchInterval: usePoll(10_000),
   });
-  return pack.data ?? query.data ?? 50;
+  return pack.data ?? query.data ?? VANILLA_LEVEL_CAP;
 }

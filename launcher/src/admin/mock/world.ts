@@ -192,9 +192,11 @@ export class MockWorld {
   private characters = [
     { key: "server-a", name: "Ysolde", level: 18, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
     { key: "server-b", name: "Edric", level: 6, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
+    { key: "server-c", name: "Rhea", level: 6, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
+    { key: "server-d", name: "Rhea", level: 7, profile: "fresh", revision: 1, pending: false, lastSeen: new Date().toISOString() },
   ];
   op_server_characters() {
-    return clone({ enabled: true, levelCap: 60, options: this.characterOptions, names: ["fresh", ...this.characterProfiles.keys()],
+    return clone({ enabled: true, levelCap: 60, skillPointsPerLevel: 3, options: this.characterOptions, names: ["fresh", ...this.characterProfiles.keys()],
       mods: this.mods.map(m => ({ id: m.id, name: m.name })), characters: this.characters });
   }
   op_server_character_options(req: Obj) {

@@ -37,7 +37,7 @@ export function knownTotal(model) {
   try { const v = localStorage.getItem(totalKey(model)); return v === null ? null : Number(v); } catch { return null; }
 }
 
-export function checkTree(model) {
+export function checkTree(model, total = knownTotal(model)) {
   const problems = [];
   const bought = new Set(model.skills.filter((s) => s.level > 0).map((s) => s.id));
   for (const s of model.skills) {
@@ -54,7 +54,6 @@ export function checkTree(model) {
   }
   const orphans = [...bought].filter((id) => !seen.has(id)).map((id) => (skills.nodes[id] ? skillName(id) : id));
   if (orphans.length) problems.push(t('Nós sem ligação com o resto da árvore: {nos}', { nos: orphans.join(', ') }));
-  const total = knownTotal(model);
   const used = pointsUsed(model.skills);
   if (total !== null && used > total) problems.push(t('Pontos em uso ({usados}) passam do total do personagem ({total})', { usados: used, total }));
   return { problems, used, total };

@@ -43,6 +43,16 @@ function Live({ id }: { id: string }) {
   return <Characters target={{ id, live: true }} />;
 }
 
+function duplicates(names: string[]) {
+  const seen = new Set<string>();
+  const result = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) result.add(name);
+    seen.add(name);
+  }
+  return result;
+}
+
 type Action = { kind: "delete" | "reset"; row: Character };
 function Characters({ target }: { target: Target }) {
   const t = useT();
@@ -63,6 +73,16 @@ function Characters({ target }: { target: Target }) {
   if (query.error) return <Page><Banner tone="warn" title={errorText(query.error)}
     actions={<Button onClick={refresh}>{t("servers.characters.refresh")}</Button>} /></Page>;
   if (!data) return <Notice text={t("servers.characters.loading")} />;
+  // Number matching names in stable key order, keeping account and character ids out of the UI.
+  const repeated = duplicates(data.characters.map(row => row.name));
+  const labels = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const row of data.characters.filter(row => repeated.has(row.name)).sort((a, b) => a.key.localeCompare(b.key))) {
+    const n = (counts.get(row.name) ?? 0) + 1;
+    counts.set(row.name, n);
+    labels.set(row.key, `${row.name} · #${n}`);
+  }
+  const label = (row: Character) => labels.get(row.key) ?? row.name;
   const perform = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -92,7 +112,7 @@ function Characters({ target }: { target: Target }) {
   const capture = (row: Character) => perform(async () => {
     const starter = nextProfile(data.names);
     const captured = await callAdmin<Profile>(id, "character_profile_capture", { key: row.key, name: starter.name });
-    setDraft({ profile: { ...starter, parts: captured.parts }, from: row.name });
+    setDraft({ profile: { ...starter, parts: captured.parts }, from: label(row) });
   });
   const upload = async (p: Profile) => {
     setBusy(true);
@@ -119,8 +139,8 @@ function Characters({ target }: { target: Target }) {
       {!live ? <p className="k-hint">{t("servers.characters.stopped")}</p>
         : !data.enabled ? <p className="k-hint">{t("servers.characters.inactive")}</p>
         : !data.characters.length ? <p className="k-hint">{t("servers.characters.noCharacters")}</p>
-        : data.characters.map(row => <div key={row.key} className="kc-character">
-          <div><strong>{row.name}</strong> <span className="k-muted">{row.level == null ? "—" : t("servers.characters.levelN", { level: row.level })}</span>
+        : data.characters.map(row => <div key={row.key} className="kc-character" role="group" aria-label={label(row)}>
+          <div><strong>{label(row)}</strong> <span className="k-muted">{row.level == null ? "—" : t("servers.characters.levelN", { level: row.level })}</span>
             <div className="k-hint">{row.profile} · {t("servers.characters.lastSeen", { time: new Date(row.lastSeen).toLocaleString() })}</div>
             {row.pending && <span className="k-hint">{t("servers.characters.queued")}</span>}
           </div>
@@ -131,13 +151,13 @@ function Characters({ target }: { target: Target }) {
           </div>
         </div>)}
     </Card>
-    {draft && <ProfileEditor target={target} levelCap={data.levelCap} draft={draft} mods={data.mods} busy={busy} onClose={close} onSave={upload} />}
+    {draft && <ProfileEditor target={target} levelCap={data.levelCap} skillPointsPerLevel={data.skillPointsPerLevel} draft={draft} mods={data.mods} busy={busy} onClose={close} onSave={upload} />}
     {local && <CaptureLocal live={live} busy={busy} error={error} onClose={close} onCapture={(path, resolve) => perform(async () => {
       const captured = await localCapture(path, nextProfile(data.names), target, resolve);
       setLocal(false);
       setDraft(captured);
     })} />}
-    {action && <Modal open locked={busy} onClose={close} title={t(`servers.characters.${action.kind}Title`, { name: action.row.name })}
+    {action && <Modal open locked={busy} onClose={close} title={t(`servers.characters.${action.kind}Title`, { name: label(action.row) })}
       footer={<>
         <Button disabled={busy} onClick={close}>{t("servers.characters.cancel")}</Button>
         <Button variant="danger-fill" disabled={action.kind === "reset" && !selection.length} loading={busy} onClick={confirm}>
@@ -184,6 +204,8 @@ function Settings({ data, target, disabled, onSaved }: {
     finally { setBusy(false); }
   };
   const invalid = !data.names.includes(value.profile.default);
+  const missing = [...new Set([...Object.values(value.profile.roles ?? {}), ...Object.values(value.profile.players ?? {})]
+    .filter(name => !data.names.includes(name)))];
   return <Card title={t("shell.serverNav.serverCharacters")} sub={t("servers.characters.intro")}>
     <div className="kc-stack">
       {data.reason && <Banner tone="warn" title={data.reason} />}
@@ -203,6 +225,7 @@ function Settings({ data, target, disabled, onSaved }: {
             options={["character", "account"].map(key => ({ value: key, label: t(`servers.characters.${key}`) }))} />
         </Field>
       </div>
+      {!!missing.length && <Banner tone="warn" title={t("servers.characters.missingOverrides", { names: missing.join(", ") })} />}
       {invalid && <Banner tone="warn" title={t("servers.characters.invalidDefault")} />}
       {value.mode === "everyJoin" && <Banner tone="warn" title={t("servers.characters.recreate")} />}
       {value.key !== original.key && <Banner tone="warn" title={t("servers.characters.keyWarning")} />}
@@ -210,7 +233,7 @@ function Settings({ data, target, disabled, onSaved }: {
       <div className="kc-flex">
         <span className="k-hint">{t("servers.characters.note")}</span>
         {draft && <Button disabled={busy} onClick={() => { setDraft(null); setBaseline(null); setError(""); }}>{t("servers.characters.discard")}</Button>}
-        <Button variant="primary" disabled={disabled || !draft || invalid} loading={busy} onClick={apply}>{t("servers.characters.save")}</Button>
+        <Button variant="primary" disabled={disabled || !draft || invalid || ((target.live || value.enabled) && !!missing.length)} loading={busy} onClick={apply}>{t("servers.characters.save")}</Button>
       </div>
     </div>
   </Card>;
@@ -230,7 +253,10 @@ function CaptureLocal({ live, busy, error, onClose, onCapture }: {
       if (paths?.[0]) setPath(paths[0]);
     } catch (e) { setBrowseError(errorText(e)); }
   };
-  const options = (files.data ?? []).map(f => ({ value: f.path, label: f.file }));
+  const saves = files.data ?? [];
+  const repeated = duplicates(saves.map(f => f.file));
+  const options = saves.map((f, i) => ({ value: f.path, label: repeated.has(f.file)
+    ? `${f.file} · ${new Date(f.modified).toLocaleString()} · #${i + 1}` : f.file }));
   if (path && !options.some(o => o.value === path)) options.push({ value: path, label: path.split(/[\\/]/).pop() ?? path });
   return <Modal open locked={busy} title={t("servers.characters.captureLocal")} onClose={onClose} footer={<>
     <Button disabled={busy} onClick={onClose}>{t("servers.characters.cancel")}</Button>

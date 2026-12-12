@@ -31,7 +31,8 @@ const adj = new Map(nodes.map((n) => [n.id, new Set()]));
 for (const [a, b] of skills.links) { adj.get(a)?.add(b); adj.get(b)?.add(a); }
 const BASE_ATTR = 10;
 
-export default function Skills({ model, setModel }) {
+// A server profile can supply its own point budget. Null means it depends on the player at login.
+export default function Skills({ model, setModel, profileBudget }) {
   const env = useEditorEnv();
   const disabled = readOnly(model);
   const [focused, setFocused] = useState(null);
@@ -45,8 +46,8 @@ export default function Skills({ model, setModel }) {
   const readTotal = () => { try { const v = localStorage.getItem(totalKey); return v === null ? null : Number(v); } catch { return null; } };
   const [typed, setTotal] = useState(readTotal);
   // the game's own total (level and skill-point knowledge, as the game works it out at load): not stored, not editable
-  const derived = gameTotal(model);
-  const total = derived ?? typed;
+  const derived = profileBudget === undefined ? gameTotal(model) : profileBudget;
+  const total = profileBudget === undefined ? derived ?? typed : profileBudget;
   const [editTotal, setEditTotal] = useState(false);
   const [draft, setDraft] = useState('');
   useEffect(() => { setTotal(readTotal()); }, [totalKey]);
@@ -60,7 +61,7 @@ export default function Skills({ model, setModel }) {
     else { setDraft(String(from)); setEditTotal(true); }
   };
   const { daArvore } = atributosDaArvore(model.skills);
-  const { problems } = checkTree(model);
+  const { problems } = checkTree(model, profileBudget);
   // a read-only save (session.readOnly) takes no change, and a click on the tree would do nothing without a word: say why
   const warnings = [...(readOnly(model) ? [t('editor.page.readOnlyError', { erro: tv(model.error || '') })] : []), ...problems];
 
@@ -214,6 +215,8 @@ export default function Skills({ model, setModel }) {
           <span className="k-label">{t('editor.skills.available')}</span>
           {derived !== null
             ? <span className={'ke-tree-avail k-num' + (total - used < 0 ? ' neg' : '')}>{total - used}</span>
+            : profileBudget === null
+            ? <span className="ke-note">{t('servers.characters.atLogin')}</span>
             : total === null
             ? <button type="button" className="k-link" onClick={() => askTotal(used)}>{t('editor.skills.enterTotal')}</button>
             : <button type="button" className={'ke-tree-avail k-num' + (total - used < 0 ? ' neg' : '')} title={t('editor.skills.changeTotal')} onClick={() => askTotal(total)}>{total - used}</button>}

@@ -35,10 +35,11 @@ const skillIds = new Map<string, number>();
 for (const id of Object.keys(nodes).map(Number)) {
   const name = nodes[id].en;
   if (!name || nodes[id].type === "Root") continue;
-  skillIds.set(name, skillIds.has(name) ? 0 : id);
-  skillIds.set(skillName(id), id);
+  const key = name.toLowerCase();
+  skillIds.set(key, skillIds.has(key) ? 0 : id);
+  skillIds.set(skillName(id).toLowerCase(), id);
 }
-export const skillId = (name: string) => skillIds.get(name);
+export const skillId = (name: string) => skillIds.get(name.toLowerCase());
 
 type RawItem = Omit<Item, "name" | "socket"> & { itemId: number; flags?: number; socket?: string };
 type RecordData = {

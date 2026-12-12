@@ -186,3 +186,131 @@ test("the level picker follows the connected server’s cap and XP table", async
   await upload(page).click();
   await expect(select(page, "Starting profiles")).toHaveValue("starter-1");
 });
+
+async function seed(page: Page, file: string, values: unknown) {
+  await page.evaluate(({ file, values }) => {
+    const mock = (window as Host).__kilnMock as Mock & {
+      addSnapshot: (target: { server: string }, schema: { file: string; entries: [] }, values: unknown) => void;
+    };
+    mock.addSnapshot({ server: "lab" }, { file, entries: [] }, values);
+  }, { file, values });
+  await button(page, "Refresh").click();
+}
+
+test("profile guard checks disconnected skills and budgets without asking for a player's point total", async ({ page }) => {
+  await open(page, true);
+  await button(page, "Customize fresh").click();
+  await useRule(page, "Skills", "Set");
+  const reachable = dialog(page).locator("svg .ke-node.reach").first();
+  await reachable.press("Enter");
+  await expect(upload(page)).toBeDisabled();
+  await useRule(page, "Level", "Keep");
+  await expect(upload(page)).toBeEnabled();
+  await button(page, "Skills").click();
+  await expect(dialog(page).getByRole("spinbutton")).toHaveCount(0);
+  await expect(dialog(page).getByRole("button", { name: /Enter total/ })).toHaveCount(0);
+  const disconnected = dialog(page).locator("svg .ke-node.off").first();
+  await disconnected.press("Enter");
+  await useRule(page, "Appearance", "Keep");
+  await expect(upload(page)).toBeDisabled();
+  await useRule(page, "Skills", "Reset");
+  await expect(upload(page)).toBeEnabled();
+});
+
+test("profile guard preserves custom backpack pages during an unrelated edit and catches a smaller pack", async ({ page }) => {
+  await open(page);
+  const bag = {
+    mainPages: 5, main: [], backpackPages: 4,
+    extra: [{ name: "Consumable_Potion_Mana_T5", count: 2, slot: 31 }],
+    references: {}, actionbar: [2, 3, 0],
+  };
+  await seed(page, starter, { name: "starter-1", revision: 1, displayName: "Expedition", parts: {
+    equipment: { set: { slots: { Backpack: { name: "Backpack_T0", count: 1 } } } },
+    inventory: { set: bag },
+  } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await useRule(page, "Quests", "Keep");
+  await expect(upload(page)).toBeEnabled();
+  await useRule(page, "Equipment", "Reset");
+  await expect(upload(page)).toBeDisabled();
+  await useRule(page, "Equipment", "Set");
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { inventory: { set: bag } } });
+});
+
+test("profile guard catches missing override profiles before enabling a stopped server", async ({ page }) => {
+  await open(page);
+  const settings = { enabled: false, profile: { default: "fresh", roles: { Builder: "retired" } } };
+  await seed(page, opts, settings);
+  await expect(page.getByText(/retired/)).toBeVisible();
+  await enable(page).press("Space");
+  await expect(button(page, "Save settings")).toBeDisabled();
+  expect(await file(page, opts)).toEqual(settings);
+});
+
+test("profile validation identifies matching names on the roster and in destructive confirmations", async ({ page }) => {
+  await open(page, true);
+  const group = page.getByRole("group", { name: "Rhea · #2" });
+  await expect(group).not.toContainText("server-d");
+  await group.getByRole("button", { name: "Delete" }).click();
+  await expect(dialog(page)).toContainText("Rhea · #2");
+  await button(page, "Delete server character").click();
+  await expect(group).toHaveCount(0);
+  await expect(page.locator(".kc-character").filter({ hasText: "Rhea" })).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "Rhea" })).toContainText("Level 6");
+});
+
+test("profile guard keeps named perk slots and the upgraded level in sync", async ({ page }) => {
+  await open(page);
+  await seed(page, starter, { name: "starter-1", revision: 1, displayName: "Expedition", parts: {
+    inventory: { set: { main: [{ name: "TestBlade", level: 10, perks: ["Speed", "Health"] }] } },
+  } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await useRule(page, "Inventory", "Set");
+  const upgrades = dialog(page).getByRole("slider", { name: "Upgrades" });
+  await expect(upgrades).toHaveAttribute("max", "2");
+  await upgrades.press("ArrowLeft");
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { inventory: { set: {
+    main: [{ name: "TestBlade", level: 9, perks: ["Speed"], upgrades: 1, maxUpgrades: 2 }],
+  } } } });
+});
+
+test("profile validation rejects noncanonical account overrides before writing", async ({ page }) => {
+  await open(page);
+  const settings = { profile: { default: "fresh", players: { "001": "fresh" } } };
+  await seed(page, opts, settings);
+  await expect(page.getByText("Check the server character settings file before editing.")).toBeVisible();
+  await expect(enable(page)).toHaveCount(0);
+  expect(await file(page, opts)).toEqual(settings);
+});
+
+test("profile validation stops a file write if the server starts during save", async ({ page }) => {
+  await open(page);
+  await enable(page).press("Space");
+  // Start after the click dispatches the asynchronous file check, before a status poll.
+  await button(page, "Save settings").evaluate(el => {
+    (el as HTMLButtonElement).click();
+    (window as Host).__kilnMock.setServer({ running: true });
+  });
+  await expect(page.getByRole("group", { name: "Ysolde" })).toBeVisible(load);
+  expect(await file(page, opts)).toBeNull();
+  expect(await page.evaluate(() => (window as Host).__kilnMock.calls())).not.toContain("config_write");
+});
+
+test("profile mod data cannot silently round an imported integer", async ({ page }) => {
+  await open(page);
+  await seed(page, starter, { name: "starter-1", revision: 1, displayName: "Expedition", parts: {
+    modData: { set: { expedition: { counter: Number.MAX_SAFE_INTEGER + 1 } } },
+  } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await upload(page).click();
+  await expect(dialog(page)).toContainText("cannot preserve a large number in Mod data");
+  expect(await file(page, starter)).toMatchObject({ revision: 1 });
+  await useRule(page, "Mod data", "Reset");
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { modData: "reset" } });
+});

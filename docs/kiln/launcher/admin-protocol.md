@@ -219,7 +219,7 @@ and `content_entry`.
 | | `creative_cycle` | mode: normal, stopped or fast (the day and night cycle for the whole world, this session) |
 | saves (Ops.Saves.cs) | `save_now` (async) | - |
 | | `save_status` | - |
-| Server characters | `server_characters` | Reads `enabled` and any gate `reason`, the saved `options`, profile `names`, installed `mods`, and `characters` on this world. Each character has an opaque `key`, name, level, profile, revision, created, lastSeen, playSeconds and pending. Use the key from this server, even when only one player has that name. |
+| Server characters | `server_characters` | Reads `enabled` and any gate `reason`, the loaded progression limits (`levelCap`, `skillPointsPerLevel`, both nullable), the saved `options`, profile `names`, installed `mods`, and `characters` on this world. Each character has an opaque `key`, name, level, profile, revision, created, lastSeen, playSeconds and pending. Use the key from this server, even when only one player has that name. |
 | | `server_character_options` | `previous` and `options` are the last read and replacement [server character settings](../services/server-characters.md). Rejects a stale edit. The new settings take effect at the next server start. |
 | | `character_profile_level` | `level` returns the server’s progression `cap` and the largest `maxXp` within the level. |
 | | `character_profile_get` | `name` returns the named profile. |
@@ -228,7 +228,7 @@ and `content_entry`.
 | | `character_profile_knowledge` | The launcher can send just the selected character’s player knowledge `entries` to resolve named `quests` and `knowledge` values against the server registry. Requires a separate opt-in before preview. The save file stays local. |
 | | `server_character_reset` | `key`, `parts` (nonempty array of part names) requests a reset from the profile. A true `pending` means the reset will run on the next join. |
 | | `server_character_delete` | `key` deletes the server character. The launcher asks the admin to confirm first. |
-| | `backup_list` | - |
+| saves (Ops.Saves.cs) | `backup_list` | - |
 | | `backup_create` (async) | name? |
 | | `backup_restore` | name (staged for the next start) |
 | | `backup_cancel_restore` | - |

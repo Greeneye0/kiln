@@ -6,7 +6,10 @@ import { Banner, Button, Modal, Segmented, Select, Toggle, errorText } from "../
 // @ts-ignore Existing JavaScript editor.
 import Skills from "../../../editor/kiln/Skills.jsx";
 // @ts-ignore Existing JavaScript editor.
-import { useCharacterLevelCap } from "../../../editor/kiln/character-level.js";
+import { VANILLA_LEVEL_CAP } from "../../../editor/kiln/character-level.js";
+// @ts-ignore Existing JavaScript editor.
+import { checkTree } from "../../../editor/src/treecheck.js";
+import skillPoints from "../../../editor/data/skill-points.json";
 import "../../../editor/kiln/editor.css";
 import capacities from "../../../editor/data/backpack-capacities.json";
 import { skillId, skillName, type Draft } from "./capture";
@@ -28,8 +31,8 @@ function startingValues(rules: Rules) {
   return values;
 }
 
-export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, onSave }: {
-  target: Target; levelCap?: number | null; draft: Draft; mods: Mod[]; busy: boolean; onClose: () => void; onSave: (profile: Profile) => Promise<void>;
+export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mods, busy, onClose, onSave }: {
+  target: Target; levelCap?: number | null; skillPointsPerLevel?: number | null; draft: Draft; mods: Mod[]; busy: boolean; onClose: () => void; onSave: (profile: Profile) => Promise<void>;
 }) {
   const t = useT();
   const [values, setValues] = useState(() => startingValues(draft.profile.parts));
@@ -43,8 +46,18 @@ export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, on
   const update = (changes: Partial<Values>) => { setValues({ ...values, ...changes }); setError(""); };
   const missing = parts.filter(p => modes[p] === "set" && !values[p]);
   const level = modes.level === "set" ? values.level!.level : 1;
-  const localCap = useCharacterLevelCap();
-  const cap = levelCap && levelCap > 0 ? levelCap : localCap;
+  // A different local game install can have unrelated balance mods. Use the vanilla
+  // slider range offline, retaining higher levels already stored in a custom profile.
+  const originalLevel = draft.profile.parts.level;
+  const cap = levelCap && levelCap > 0 ? levelCap : Math.max(VANILLA_LEVEL_CAP,
+    typeof originalLevel === "object" ? originalLevel.set.level : 1);
+  const knownBudget = modes.level !== "keep" && modes.quests === "reset" && modes.knowledge === "reset";
+  const perLevel = target.live ? skillPointsPerLevel : skillPoints.perLevel;
+  const budget = knownBudget && perLevel != null ? (level - 1) * perLevel : null;
+  const skillModel = { path: "profile", level, knowledge: [],
+    skills: values.skills!.nodes.map(node => ({ id: skillId(node.name), level: node.level ?? 1 })) };
+  const unknownSkills = skillModel.skills.some(node => !node.id);
+  const badTree = modes.skills === "set" && !unknownSkills && checkTree(skillModel, target.live || level === 1 ? budget : null).problems.length > 0;
   const limit = useQuery({
     queryKey: ["character-profile-level", target.id, level], enabled: target.live && modes.level === "set" && !!levelCap,
     queryFn: () => callAdmin<{ maxXp: number }>(target.id, "character_profile_level", { level }), retry: false, gcTime: 0,
@@ -54,7 +67,13 @@ export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, on
   const pack = modes.equipment === "set" ? values.equipment!.slots.Backpack : null;
   const size = pack && (capacities as Record<string, number>)[pack.name];
   const bag = values.inventory!;
-  const pages = modes.equipment === "keep" || (pack && size == null) ? bag.backpackPages ?? 0 : Math.ceil((size || 0) / 8);
+  const originalGear = draft.profile.parts.equipment;
+  const originalPack = typeof originalGear === "object" ? originalGear.set.slots.Backpack : null;
+  // Preserve actual page counts from modded saves. Only resize after changing the pack.
+  const unchanged = modes.equipment === (typeof originalGear === "object" ? "set" : originalGear)
+    && pack?.name === originalPack?.name && bag.backpackPages != null;
+  const pages = unchanged || modes.equipment === "keep" || (pack && size == null)
+    ? bag.backpackPages ?? 0 : Math.ceil((size || 0) / 8);
   const overflow = modes.inventory === "set" && bag.extra?.some((item, i) => (item.slot ?? i) >= pages * 8);
   const save = async () => {
     const rules = Object.fromEntries(parts.map(p => [p, modes[p] === "set"
@@ -87,12 +106,12 @@ export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, on
       case "equipment":
         return <ItemPicker level={level} equipment={values.equipment!} onChange={equipment => update({ equipment })} />;
       case "skills": {
-        const nodes = values.skills!.nodes;
-        if (nodes.some(node => !skillId(node.name))) return <Banner tone="warn" title={t("servers.characters.unknownNodes")} />;
+        if (unknownSkills) return <Banner tone="warn" title={t("servers.characters.unknownNodes")} />;
         return <>
-          <span className="k-hint">{t("servers.characters.points")}</span>
+          <span className="k-hint">{t(budget == null ? "servers.characters.points" : target.live
+            ? "servers.characters.serverPoints" : "servers.characters.vanillaPoints", { n: perLevel ?? 0 })}</span>
           <div className="kc-skills ke">
-            <Skills model={{ path: "profile", level, knowledge: [], skills: nodes.map(node => ({ id: skillId(node.name), level: node.level })) }}
+            <Skills model={skillModel} profileBudget={budget}
               setModel={(m: { skills: { id: number; level: number }[] }) =>
                 update({ skills: { nodes: m.skills.filter(s => s.level > 0).map(s => ({ name: skillName(s.id), level: s.level })) } })} />
           </div>
@@ -141,7 +160,7 @@ export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, on
   return <Modal open title={t("servers.characters.editTitle", { name: draft.profile.displayName, revision: draft.profile.revision })}
     onClose={onClose} locked={busy} width={1080} footer={<>
       <Button onClick={onClose} disabled={busy}>{t("servers.characters.cancel")}</Button>
-      <Button variant="primary" loading={busy} disabled={!!missing.length || !!overflow || !!badLevel || limit.isFetching || (!!draft.warnings && !reviewed)} onClick={save}>
+      <Button variant="primary" loading={busy} disabled={!!missing.length || !!overflow || !!badLevel || badTree || limit.isFetching || (!!draft.warnings && !reviewed)} onClick={save}>
         {t("servers.characters.upload")}
       </Button>
     </>}>
@@ -170,6 +189,7 @@ export function ProfileEditor({ target, levelCap, draft, mods, busy, onClose, on
         </div>
       </div>
       {missing.length > 0 && <div className="k-error-text">{t("servers.characters.missing", { names: missing.map(p => t(`servers.characters.${p}`)).join(", ") })}</div>}
+      {badTree && <div className="k-error-text" role="alert">{t("servers.characters.badTree")}</div>}
       {badLevel && <div className="k-error-text">{t("servers.characters.badLevel")}</div>}
       {overflow && <div className="k-error-text">{t("servers.characters.overflow")}</div>}
       {error && <Banner tone="warn" title={error} />}
