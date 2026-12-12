@@ -822,3 +822,11 @@ Kiln verifies each compressed block's check on decode, including blocks it propo
 both streams and verifies the kept descriptors, bytes and decoded cells before changing the game array.
 Missing baked data or a failed check leaves the whole record alone. This reduces total saved
 volume after collection. It cannot recover keys skipped by the original writer.
+
+**Baked columns.** A ready tile and a loaded resource alone do not establish that the requested
+column exists. Client `0x10d3820` and server `0x83a1b0` initialize the control and payload spans to
+null. An out-of-tile column or bad offset can take the zero-height exit (`0x10d3b67` / `0x83a4f7`)
+without populating either. A truncated control stream leaves the payload null. In both cases the
+reader reports unknown and releases the resource and lock. A four-byte zero-height header supplies
+valid empty spans. Only a failed Y seek in a valid column means air above the column. Compressed
+bytes must fit the column's payload span.

@@ -146,14 +146,14 @@
           "via": [
             "build/VoxelDamageAdd"
           ],
-          "at": "native/services/build/block_engine_win.cpp:113"
+          "at": "native/services/build/block_engine_win.cpp:117"
         }
       ],
       "evidence": [
         "native/services/build/block_runtime.cpp:224-225",
         "native/services/build/block_runtime.cpp:128-139",
         "native/services/build/block_runtime.cpp:156-166",
-        "native/services/build/block_engine_win.cpp:102-114"
+        "native/services/build/block_engine_win.cpp:106-112"
       ],
       "confidence": "checked",
       "note": "build/BlockKernel (declared) is not called by Kiln; VoxelDamageGet only reads. The store is the ServerVoxelDamageSystem singleton by name; the add path also needs kiln.settings' miningDamageFactor"
@@ -193,7 +193,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         }
       ],
       "api": [
@@ -220,7 +220,7 @@
       "inputs": {
         "literals": [
           "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
-          "native/services/build/block_engine_win.cpp:126 hardness read at +0x14 (u8), health at +0x1c (i32)"
+          "native/services/build/block_engine_win.cpp:130 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
       "writes": [
@@ -236,7 +236,7 @@
           ],
           "literals": [
             "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
-            "native/services/build/block_engine_win.cpp:126 hardness read at +0x14 (u8), health at +0x1c (i32)"
+            "native/services/build/block_engine_win.cpp:130 hardness read at +0x14 (u8), health at +0x1c (i32)"
           ],
           "at": "native/services/build/block_ops.cpp:206"
         }
@@ -245,7 +245,7 @@
         "native/services/build/block_runtime.cpp:212-214",
         "native/services/build/block_runtime.cpp:94-98",
         "native/services/build/block_runtime.cpp:250",
-        "native/services/build/block_engine_win.cpp:124-131",
+        "native/services/build/block_engine_win.cpp:128-135",
         "native/services/build/block_ops.cpp:178",
         "native/services/build/block_ops.cpp:206"
       ],
@@ -283,7 +283,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         },
         {
           "what": "baked-world provenance decides which terrain cells break_box may remove (player-placed vs generated)",
@@ -303,7 +303,7 @@
             "build/base_column.seek"
           ],
           "literals": [
-            "native/services/build/block_engine_win.cpp:74 ready at +0x90, data at +0x20; uniform +0x80, material +0x68, fill +0x70, compressed +0x50, end +0x60, size +0x88 (block_engine_win.cpp:27-32)"
+            "native/services/build/block_engine_win.cpp:77 ready at +0x90, data at +0x20, controls at +0x30, uniform +0x80, material +0x68, fill +0x70, compressed span +0x50, end +0x60, size +0x88"
           ],
           "at": "native/services/build/block_ops.cpp:210"
         }
@@ -312,7 +312,7 @@
         "native/services/build/block_runtime.cpp:215-223",
         "native/services/build/block_runtime.cpp:50-70",
         "native/services/build/block_runtime.cpp:251",
-        "native/services/build/block_engine_win.cpp:65-109"
+        "native/services/build/block_engine_win.cpp:65-105"
       ],
       "confidence": "checked",
       "note": "the code uses the compiled offsets directly; the sigdb constants only gate it (each must equal the compiled value)"
@@ -347,7 +347,7 @@
         ],
         "literals": [
           "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
-          "native/services/build/block_engine_win.cpp:126 hardness read at +0x14 (u8), health at +0x1c (i32)"
+          "native/services/build/block_engine_win.cpp:130 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
       "writes": [
@@ -391,7 +391,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         }
       ],
       "api": [
@@ -436,7 +436,7 @@
       "evidence": [
         "native/services/build/block_runtime.cpp:253",
         "native/services/build/block_runtime.cpp:156-166",
-        "native/services/build/block_engine_win.cpp:109-115",
+        "native/services/build/block_engine_win.cpp:113-120",
         "native/services/build/block_ops.cpp:248"
       ],
       "confidence": "checked"
@@ -471,7 +471,7 @@
       ],
       "evidence": [
         "native/services/build/drop_fields.h:21-48",
-        "native/services/build/block_engine_win.cpp:117-125",
+        "native/services/build/block_engine_win.cpp:121-127",
         "native/services/build/block_ops.cpp:285-304",
         "native/services/build/tests/block_drops_test.cpp:1"
       ],
@@ -495,7 +495,7 @@
         ],
         "literals": [
           "native/services/build/block_runtime.cpp:214 block_config.hardness == 0x14 and block_config.health == 0x1c",
-          "native/services/build/block_engine_win.cpp:126 hardness read at +0x14 (u8), health at +0x1c (i32)"
+          "native/services/build/block_engine_win.cpp:130 hardness read at +0x14 (u8), health at +0x1c (i32)"
         ]
       },
       "writes": [
@@ -539,7 +539,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         }
       ],
       "api": [
@@ -588,7 +588,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         }
       ],
       "api": [
@@ -1161,7 +1161,7 @@
             "native/services/build/block_engine_win.cpp:28 lock at +0, lock mode at +8 (the release writes the lock word)",
             "native/services/build/block_runtime.cpp:219 base_column offsets compared to compiled values (handle 0xa0, ready 0x90, data 0x20, loader 0x10, id 0x18, lock 0, lock_mode 8, seek 0x30, uniform 0x80, material 0x68, fill 0x70, compressed 0x50, end 0x60, size 0x88, decode 512)"
           ],
-          "at": "native/services/build/block_engine_win.cpp:95-99"
+          "at": "native/services/build/block_engine_win.cpp:99-103"
         }
       ],
       "api": [

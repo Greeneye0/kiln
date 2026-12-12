@@ -11,6 +11,7 @@ namespace {
 uint8_t cfg[0x40]{};uintptr_t seen_registry=0;uint8_t seen_id=0;
 int lookup_mode=0; // 0=ok, 1=missing, 2=fault
 LONG lock_count=0;int releases=0;bool ready=true,uniform=true,found=true,decode_ok=true;
+bool column_present=true,payload_present=true;uint64_t payload_bytes=16;
 uint8_t material=2,fill=128;uint8_t packed[16]{};bool wrapped_source=false;
 bool damage_fault=false;bool resolve_base_release=false;int acq_mode=0; // 0=ok, 1=unavailable, 2=fault
 template<class T>void put(uint8_t* p,int off,T v){std::memcpy(p+off,&v,sizeof v);}
@@ -43,7 +44,10 @@ int main(){
         if(acq_mode==2)return {KILN_GF_ERR_FAULTED,nullptr};
         auto* h=static_cast<uint8_t*>(hp);
         InterlockedIncrement(&lock_count);put(h,0,reinterpret_cast<uintptr_t>(&lock_count));put(h,8,uint32_t{1});
-        put(h,0x10,uintptr_t{123});put(h,0x18,uint32_t{7});put(h,0x20,uintptr_t{456});h[0x90]=ready;return {KILN_OK,h};
+        put(h,0x10,uintptr_t{123});put(h,0x18,uint32_t{7});put(h,0x20,uintptr_t{456});h[0x90]=ready;
+        if(column_present)put(h,0x30,packed);
+        if(payload_present)put(h,0x50,Span{packed,payload_bytes});
+        return {KILN_OK,h};
     });
     auto f_seek=gf::build::baseColumnSeekBrick::set_fake(t,[](void* sp,uint32_t)->uint8_t{
         auto* h=static_cast<uint8_t*>(sp)-0x30;h[0x80]=uniform;put(h,0x68,&material);put(h,0x70,&fill);
@@ -85,8 +89,16 @@ int main(){
     check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0x8002 && voxels[511]==0x8002,"uniform baked brick copied");
     check(lock_count==0 && releases==1,"loader reference and world lock both released");
     ready=false;check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==2,"unready column unknown with balanced release");ready=true;
-    found=false;check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0 && lock_count==0,"missing brick in loaded column is air");found=true;
-    uniform=false;check(kb::block_base_brick(123,brick,voxels)==1 && voxels[511]==511,"compressed baked brick decode");
+    found=false;column_present=false;
+    check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==3,"ready tile without column is unknown");
+    column_present=true;payload_present=false;
+    check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==4,"truncated column controls are unknown");
+    payload_present=true;payload_bytes=0;
+    check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0 && lock_count==0,"above a valid empty column is air");found=true;
+    uniform=false;payload_bytes=15;
+    check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==6,"compressed end outside the column payload refused");
+    payload_bytes=16;
+    check(kb::block_base_brick(123,brick,voxels)==1 && voxels[511]==511,"compressed baked brick decode");
     decode_ok=false;check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0,"decoder failure unknown with balanced release");decode_ok=true;
     brick[1]=-1;check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0xff01,"negative y sentinel");brick[1]=2;
     brick[0]=-1;check(kb::block_base_brick(123,brick,voxels)==0,"negative x unknown");brick[0]=1;
