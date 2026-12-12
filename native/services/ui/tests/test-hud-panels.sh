@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out="${KILN_OUT:?}/hud-panels"
+mkdir -p "$out"
+"${CXX:-g++}" -std=c++20 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/hud_panels_test.cpp" -o "$out/test"
+"$out/test"
