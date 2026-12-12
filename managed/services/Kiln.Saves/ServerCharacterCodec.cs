@@ -128,6 +128,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
     }
 
+    private void CheckLevel(LevelValue level)
+    {
+        var (needed, cap) = LevelInfo(level.Level);
+        Require(level.Level <= cap && (level.Level == cap ? level.Xp == 0 : level.Xp < needed),
+            $"Level or XP is outside the server's progression table (cap {cap}).");
+    }
+
     public int? Level(byte[] current)
     {
         try { return ServerCharacterWire.Read(current).Level; }
@@ -147,9 +154,8 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             var create = ReferenceEquals(current, original) &&
                 CharacterProfiles.Names.Values.All(p => p == CharacterPart.ModData || rules.ContainsKey(p));
             bool Keep(CharacterPart part) => rules.GetValueOrDefault(part)?.Mode == PartMode.Keep;
-            bool headerOnly = !rules.Keys.Any(p => p is not (CharacterPart.Appearance or CharacterPart.Spawn) && Keep(p));
-            source = create || !headerOnly || Keep(CharacterPart.Appearance)
-                ? ServerCharacterWire.Read(original, headerOnly, Keep(CharacterPart.Appearance))
+            source = create || rules.Keys.Any(p => p != CharacterPart.Spawn && Keep(p))
+                ? ServerCharacterWire.Read(original, Keep)
                 : new();
             target = create ? new() { Version = source.Version } : ServerCharacterWire.Read(current);
         }
@@ -171,9 +177,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         if (set)
                         {
                             var level = Read<LevelValue>(rule);
-                            var (needed, cap) = LevelInfo(level.Level);
-                            Require(level.Level <= cap && (level.Level == cap ? level.Xp == 0 : level.Xp < needed),
-                                $"Level or XP is outside the server's progression table (cap {cap}).");
+                            CheckLevel(level);
                             target.Level = level.Level;
                             target.Xp = level.Xp;
                         }
@@ -269,17 +273,27 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         var c = ServerCharacterWire.Read(current);
         var items = new ItemNames(Catalog());
         var (quests, knowledge) = Books.Capture(key, c.Knowledge);
+        // Capture uses the same catalog checks as set. Do not save a profile that this
+        // server would refuse on the next login.
+        var level = new LevelValue(c.Level, c.Xp);
+        CheckLevel(level);
+        var inventory = CaptureInventory(c.Inventory, items);
+        var equipment = CaptureEquipment(c.Equipment, items);
+        _ = InventoryOf(inventory, items);
+        _ = EquipmentOf(equipment, items);
+        var spawn = CaptureSpawn(scene);
+        _ = ResolveSpawn(spawn);
         var result = new Dictionary<CharacterPart, PartRule>
         {
             [CharacterPart.Quests] = new(PartMode.Set, quests),
             [CharacterPart.Knowledge] = new(PartMode.Set, knowledge),
-            [CharacterPart.Level] = Set(new LevelValue(c.Level, c.Xp)),
+            [CharacterPart.Level] = Set(level),
             [CharacterPart.Skills] = Set(CaptureSkills(c)),
-            [CharacterPart.Inventory] = Set(CaptureInventory(c.Inventory, items)),
-            [CharacterPart.Equipment] = Set(CaptureEquipment(c.Equipment, items)),
+            [CharacterPart.Inventory] = Set(inventory),
+            [CharacterPart.Equipment] = Set(equipment),
             [CharacterPart.Appearance] = Set(new AppearanceValue(c.Appearance)),
             [CharacterPart.Buffs] = Set(new BuffValue(c.Buffs, c.Hunger.ToString(CultureInfo.InvariantCulture), c.Attributes)),
-            [CharacterPart.Spawn] = Set(CaptureSpawn(scene)),
+            [CharacterPart.Spawn] = Set(spawn),
         };
         foreach (var (part, rule) in result) Validate(part, rule);
         return result;

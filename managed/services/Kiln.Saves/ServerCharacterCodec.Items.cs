@@ -85,15 +85,20 @@ internal sealed partial class ServerCharacterCodec
         CheckName(value.Name);
         Require(value.Durability.HasValue == value.MaxDurability.HasValue && value.Liquid.HasValue == value.MaxLiquid.HasValue &&
             value.MaxUpgrades.HasValue == value.Upgrades.HasValue, $"Incomplete item option on '{value.Name}'.");
+        Require(!(value.Durability > value.MaxDurability) && !(value.Liquid > value.MaxLiquid),
+            $"Durability or liquid exceeds the maximum for '{value.Name}'.");
         var max = value.MaxUpgrades;
         var upgrades = value.Upgrades;
-        if (value.Perks is { Length: > 0 } requested)
+        if (value.Perks is { } requested)
         {
             Require(requested.Length <= 5, "An item supports at most five perks.");
             foreach (var perk in requested) CheckName(perk);
-            upgrades ??= (byte)requested.Length;
-            max ??= upgrades;
-            Require(upgrades == requested.Length, "The number of named perks must match the unlocked upgrades.");
+            if (requested.Length > 0)
+            {
+                upgrades ??= (byte)requested.Length;
+                max ??= upgrades;
+            }
+            Require((upgrades ?? 0) == requested.Length, "The number of named perks must match the unlocked upgrades.");
         }
         Require(!(upgrades > max) && max is null or <= 5, $"Too many perk upgrades on '{value.Name}'.");
         var appearance = value.Appearance == null ? null : Convert.FromHexString(value.Appearance);
@@ -203,7 +208,11 @@ internal sealed partial class ServerCharacterCodec
     {
         var slots = new Dictionary<string, ItemValue>();
         for (var i = 0; i < equipment.Length; i++)
-            if (equipment[i] is { } item) slots.Add(Owned[i], CaptureItem(item, names, true));
+        {
+            if (equipment[i] is not { } item) continue;
+            Require(item.Slot == slots.Count, $"Equipment slot '{Owned[i]}' does not use a dense record index.");
+            slots.Add(Owned[i], CaptureItem(item, names, true));
+        }
         return new(slots);
     }
 
