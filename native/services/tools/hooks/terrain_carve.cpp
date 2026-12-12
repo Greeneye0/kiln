@@ -6,6 +6,7 @@
 #include <windows.h>
 #endif
 #include "terrain_carve.h"
+#include "../code_conflict.h"
 #include "../include/kiln_tools_policy.h"
 #include "../action_trace.h"
 #include "game_functions/tools.g.h"
@@ -119,16 +120,14 @@ constexpr uint8_t building_prologue[] = {
     0x48,0x8b,0xc4,0x48,0x89,0x58,0x08,0x48,0x89,0x70,0x10,0x48,0x89,0x78,0x18,0x4c,
     0x89,0x60,0x20,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xa8,0x18,0xf8,0xff,0xff};
 
-template<size_t N> bool prologue(const KilnHooksApi* hooks, uintptr_t address, const uint8_t (&expected)[N]) {
+template<size_t N> bool prologue(const KilnHooksApi* hooks, uintptr_t address, const uint8_t (&expected)[N],
+                                const char* symbol, kt::CodeConflict& conflict) {
     uint8_t actual[N];
-    uint32_t state = KILN_CODE_UNKNOWN;
-    uint64_t generation = 0;
     // Revoking a link leaves the registry's physical detour in place. Check the shipped code, not the patched
     // entry, and accept live changes only when the registry can account for every changed byte.
     return address && hooks->read_original(address, actual, N) == KILN_OK &&
            std::memcmp(actual, expected, N) == 0 &&
-           hooks->code_state(address, N, &state, &generation) == KILN_OK &&
-           (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
+           conflict.known(hooks, symbol, address, N);
 }
 // Layout qualification is per build, not merely a coincidentally matching function prologue: the running exe's build
 // record qualifies build.filtered_terrain (docs/kiln/sigport.md "Qualified on this build"; no hash list compiled in).
@@ -189,10 +188,16 @@ void kiln_tools_carve_install(const KilnApi* api, KilnOwner owner) {
     const uintptr_t kernel = gf::tools::terrainCarveKernel::address(gf_api);
     const uintptr_t dispatch = gf::tools::terrainCarveDispatch::address(gf_api);
     const uintptr_t buildings = gf::tools::removeBuildingVoxels::address(gf_api);
+    kt::CodeConflict conflict;
     if (!kernel || !dispatch || !buildings ||
         kernel == buildings || kernel == dispatch || dispatch == buildings ||
-        !prologue(hooks, kernel, kernel_prologue) || !prologue(hooks, dispatch, dispatch_prologue) ||
-        !prologue(hooks, buildings, building_prologue)) return;
+        !prologue(hooks, kernel, kernel_prologue, gf::tools::terrainCarveKernel::kSymbol, conflict) ||
+        !prologue(hooks, dispatch, dispatch_prologue, gf::tools::terrainCarveDispatch::kSymbol, conflict) ||
+        !prologue(hooks, buildings, building_prologue, gf::tools::removeBuildingVoxels::kSymbol, conflict)) {
+        if (conflict.symbol) report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_CONFLICT,
+                                               conflict.describe(api).c_str());
+        return;
+    }
     // Optional: the trace's removal report layout. Unresolved or unqualified, strokes are traced as unmeasured.
     ReportLayout layout;
     if (!api->constant || api->constant({"tools/carve.report", sizeof("tools/carve.report") - 1}, &layout.report) != KILN_OK ||

@@ -294,6 +294,8 @@ int main() {
     // kiln#265: when another module's change over the live code is all that refuses a hook's proof, the row says "conflict" and
     // names the module, from the hook map the way sigdb's "hooked or patched by someone else" line names it
     CHECK(module_of("jmp to find.dll+0x26230 [greeneye/find/find.dll]")=="find.dll [greeneye/find/find.dll]");
+    CHECK(module_of("jmp to a relay at 0x1234 for other.dll+0x10 [mods/other.dll]")=="other.dll [mods/other.dll]");
+    CHECK(module_of("call redirected to a relay at 0xbeef for Find (Items).dll+0x20")=="Find (Items).dll");
     CHECK(module_of("call redirected to enshwick.dll+0x10")=="enshwick.dll"&&module_of("jmp to 0x5590240")=="code outside any module");
     CHECK(module_of("bytes changed in place").empty()&&module_of("").empty()&&module_of("jmp to ").empty());
     fake_hooks.map_json=&fake_map_json;fake_hooks.image_base=&fake_image_base;
@@ -311,6 +313,9 @@ int main() {
     fake_map=R"({"codePatches":{"rows":[{"rva":"0xeb52f0","size":5,"by":"jmp to find.dll+0x26230 [greeneye/find/find.dll]"}]}})";
     clear_conflicts();
     qualification_state=KILN_CODE_FOREIGN;
+    // Matching uses four bytes, including with extra whitespace. The map's patch starts just past the range.
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52ec,"55  48 ?? E5 "));
+    CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP).find("changed by another module ")!=std::string::npos);
     CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52f0,"55 48 ?? E5"));
     CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP)=="symbol tools/TerrainConfigLookup: changed by find.dll [greeneye/find/find.dll] (hooked or patched by someone else); Kiln does not put its own hook over it");
     // not a conflict: the file's bytes do not fit, the live code could not be read, or the code is the file's or Kiln's own

@@ -6,6 +6,7 @@
 // See docs/kiln/services/tool-payment.md.
 #include "terrain_payment.h"
 #include "terrain_cost_math.h"
+#include "../code_conflict.h"
 #include "kiln_tools_policy.h"
 #include "game_functions/tools.g.h"
 #include "kiln_hook.hpp"
@@ -198,26 +199,21 @@ void on_wrapper_override(gf::tools::terrainCostScale::OverrideEvent& ev) {
 }
 
 KilnStr text(const char* s) { return {s, std::strlen(s)}; }
-void report(const KilnApi* api, KilnOwner owner, bool installed, const char* reason) {
+void report(const KilnApi* api, KilnOwner owner, bool installed, const char* reason, uint32_t code = KILN_CAP_REASON_SYMBOL_MISSING) {
     kiln_tools_report_hook(KILN_TOOL_HOOK_COST, installed ? 1 : 0);
     if (!api || api->size < offsetof(KilnApi, service) + sizeof(api->service) || !api->service) return;
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(text(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report)
         caps->report(owner, text("build.paid_terrain"), installed ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                     installed ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, text(reason));
+                     installed ? static_cast<uint32_t>(KILN_CAP_REASON_NONE) : code, text(reason));
 }
-bool known_code(const KilnHooksApi* hooks, uintptr_t address, size_t size) {
-    uint32_t state = KILN_CODE_UNKNOWN;
-    uint64_t generation = 0;
-    return hooks->code_state(address, size, &state, &generation) == KILN_OK &&
-           (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
-}
-bool prologue(const KilnHooksApi* hooks, uintptr_t address, const uint8_t (&expected)[16], size_t extent) {
+bool prologue(const KilnHooksApi* hooks, uintptr_t address, const uint8_t (&expected)[16], size_t extent,
+              const char* symbol, kt::CodeConflict& conflict) {
     uint8_t original[16]{};
     // Physical Kiln detours remain after their last link is revoked. Compare the FILE's prologue, not live bytes,
     // and accept managed detours on retry while refusing foreign or unreadable code anywhere in the qualified seam.
     return hooks->read_original(address, original, sizeof original) == KILN_OK &&
-           std::memcmp(original, expected, sizeof original) == 0 && known_code(hooks, address, extent);
+           std::memcmp(original, expected, sizeof original) == 0 && conflict.known(hooks, symbol, address, extent);
 }
 }
 }
@@ -243,11 +239,14 @@ extern "C" bool kiln_tools_payment_install(const KilnApi* api, KilnOwner owner) 
     const auto* hooks = kiln::hooks_v2(api);
     const uint8_t cost_entry[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x6c,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57};
     const uint8_t wrapper_entry[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x48,0x89,0x7c,0x24,0x18,0x41};
+    kt::CodeConflict conflict;
     if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) ||
         !hooks->read_original || !hooks->code_state || !hooks->revoke_owner ||
-        !prologue(hooks, cost, cost_entry, 164) || !prologue(hooks, wrapper, wrapper_entry, 176) ||
-        !known_code(hooks, append, 176)) {
-        report(api, owner, false, "terrain payment code cannot be qualified or has a foreign modification");
+        !prologue(hooks, cost, cost_entry, 164, gf::tools::terrainCostBuild::kSymbol, conflict) ||
+        !prologue(hooks, wrapper, wrapper_entry, 176, gf::tools::terrainCostScale::kSymbol, conflict) ||
+        !conflict.known(hooks, gf::tools::materialListAppend::kSymbol, append, 176)) {
+        if (conflict.symbol) report(api, owner, false, conflict.describe(api).c_str(), KILN_CAP_REASON_CONFLICT);
+        else report(api, owner, false, "terrain payment code cannot be qualified");
         return false;
     }
     hook_owner = api->owner_create(text("kiln.tools.payment"));

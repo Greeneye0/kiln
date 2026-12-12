@@ -6,6 +6,7 @@
 #include "../held_observer.h"
 #include "../brush_frame.h"
 #include "../brush_trace.h"
+#include "../code_conflict.h"
 #include "../internal.h"
 #include "../impact_binding.h"
 // identity: tools' own entry tools.rootIdentity (tools/RootIdentity, tools.identity), never content.itemShown (A2 C1)
@@ -324,10 +325,10 @@ void on_identity_after(gf::tools::rootIdentity::AfterEvent& ev) {
 // and its map: the proof is that their original bytes read the registry the way Kiln does, and the call between them
 // lands on the map). Another module's hook or patch there (KILN_CODE_FOREIGN) changes nothing the proof says, so it passes;
 // KILN_CODE_UNKNOWN (live bytes unreadable or changing, Kiln's own record broken) and an error still refuse.
-// foreign_refused (optional): set when the file's bytes fit the pattern and only another module's change over the live code
+// foreign_size (optional): the matched range length when only another module's change over the live code
 // (KILN_CODE_FOREIGN) refused the proof, so a caller can say that it is a conflict and with whom.
-bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign,bool* foreign_refused=nullptr) {
-    if(foreign_refused)*foreign_refused=false;
+bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign,size_t* foreign_size=nullptr) {
+    if(foreign_size)*foreign_size=0;
     if(!hooks||!hooks->read_original||!hooks->code_state)return false;
     std::vector<int> bytes;
     for(const char* p=pattern;*p;) {
@@ -339,26 +340,14 @@ bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign,bool
     std::vector<uint8_t> original(bytes.size());uint32_t state=KILN_CODE_UNKNOWN;uint64_t generation=0;
     if(bytes.empty()||hooks->read_original(address,original.data(),original.size())!=KILN_OK||hooks->code_state(address,original.size(),&state,&generation)!=KILN_OK)return false;
     for(size_t i=0;i<bytes.size();++i)if(bytes[i]>=0&&original[i]!=bytes[i])return false;
-    if(state==KILN_CODE_FOREIGN&&!allow_foreign){if(foreign_refused)*foreign_refused=true;return false;}
+    if(state==KILN_CODE_FOREIGN&&!allow_foreign){if(foreign_size)*foreign_size=bytes.size();return false;}
     return state==KILN_CODE_ORIGINAL||state==KILN_CODE_MANAGED||(allow_foreign&&state==KILN_CODE_FOREIGN);
 }
 bool qualify(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,false);}
 bool qualify_layout(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,true);}
 
 // ---- kiln#265: a hook another module's change kept off is a conflict, with the module named ----
-// The module in a codePatches "by" ("jmp to find.dll+0x26230 [greeneye/find/find.dll]", "call redirected to x.dll+0x10"): its
-// file name, then its path in brackets when the map has it. Empty: the text names none ("bytes changed in place").
-std::string module_of(const std::string& by) {
-    size_t from=std::string::npos;
-    for(const char* lead:{"jmp to ","call redirected to "})if(by.rfind(lead,0)==0){from=std::strlen(lead);break;}
-    if(from==std::string::npos)return {};
-    std::string rest=by.substr(from);
-    const size_t path_at=rest.find(" [");
-    std::string path=path_at==std::string::npos||rest.back()!=']'?std::string():rest.substr(path_at+1);
-    std::string name=rest.substr(0,std::min(path_at,rest.find("+0x")));
-    if(name.rfind("0x",0)==0)return "code outside any module";
-    return path.empty()?name:name+" "+path;
-}
+using kt::module_of;
 // Who changed the live code in [address, address + size): the hook map's (map_json, state/hooks.json) "codePatches" rows, the
 // ones sigdb's "hooked or patched by someone else" line is made from, then its "foreign" symbols. "another module" when it cannot say.
 std::string changed_by(uintptr_t address,size_t size) {
@@ -408,11 +397,10 @@ std::string conflict_of(uint32_t hook_id) {
 // qualify() for the code a hook of `hook_id` needs. When another module's change over the live code is all that refuses it, the
 // hook's capability rows say "conflict" and name the module (KILN_CAP_REASON_CONFLICT) and kiln.log says it once.
 bool qualify_hook(uint32_t hook_id,const char* symbol,uintptr_t address,const char* pattern) {
-    bool foreign=false;
-    const size_t size=std::count(pattern,pattern+std::strlen(pattern),' ')+1;
-    if(qualify_bytes(address,pattern,false,&foreign))return true;
-    if(foreign&&hook_id<KILN_TOOL_HOOK_COUNT) try {
-        const std::string text=std::string("symbol ")+symbol+": changed by "+changed_by(address,size)+" (hooked or patched by someone else); Kiln does not put its own hook over it";
+    size_t foreign_size=0;
+    if(qualify_bytes(address,pattern,false,&foreign_size))return true;
+    if(foreign_size&&hook_id<KILN_TOOL_HOOK_COUNT) try {
+        const std::string text=kt::CodeConflict{symbol,address,foreign_size}.describe(api,changed_by);
         {std::lock_guard lock(conflict_lock);hook_conflicts[hook_id]=text;}
         if(api&&api->log){const std::string line="tools: "+text;api->log(parent_owner,KILN_LOG_WARN,{line.data(),line.size()});}
     } catch(...) {}

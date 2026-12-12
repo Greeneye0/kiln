@@ -24,6 +24,7 @@ KilnOwner live_child = 0, next_child = 10;
 int owner_revoke_calls = 0, hooks_revoke_owner_calls = 0;
 uint32_t cap_state = KILN_CAP_UNAVAILABLE, cap_reason = KILN_CAP_REASON_SYMBOL_MISSING;
 std::string scenario;
+std::string cap_text;
 std::array<uint8_t, 64> kernel_entry{}, dispatch_entry{}, building_entry{}, kernel_file{}, dispatch_file{}, building_file{};
 bool kernel_patched = false, dispatch_patched = false, building_patched = false;
 std::vector<KilnHandle> revocations;
@@ -328,11 +329,11 @@ void KILN_CALL owner_revoke(KilnOwner owner) {
     ++owner_revoke_calls;
     live_child = 0;
 }
-KilnResult KILN_CALL cap_report(KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) {
+KilnResult KILN_CALL cap_report(KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) {
     CHECK(owner == 9 && std::string(name.ptr, name.len) == "build.filtered_terrain");
     CHECK((reason == KILN_CAP_REASON_NONE) == (state == KILN_CAP_AVAILABLE));
     if (state == KILN_CAP_AVAILABLE) CHECK(reported_kernel == 1 && reported_buildings == 1 && live_child);
-    cap_state = state; cap_reason = reason;
+    cap_state = state; cap_reason = reason; cap_text.assign(text.ptr, text.len);
     return KILN_OK;
 }
 KilnHooksApi hooks{};
@@ -341,6 +342,7 @@ KilnCapsApi caps{};
 const void* KILN_CALL service(KilnStr name, uint32_t version) {
     const std::string n(name.ptr, name.len);
     if (n == "kiln.caps") { CHECK(version == 1); return &caps; }
+    if (n == "kiln.internal.hooks") return nullptr;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) { CHECK(version == KILN_GATE_FUNCTIONS_VERSION); return &gf_api; }
     CHECK(n == "kiln.hooks" && version == 2);
     return scenario == "no-hooks" ? nullptr : &hooks;
@@ -422,6 +424,12 @@ int main(int argc, char** argv) {
         CHECK(installs == (refuse_kernel ? 1 : refuse_dispatch ? 2 : refuse_buildings ? 3 : 0));
         CHECK(revoked == (refuse_buildings ? 2 : refuse_dispatch ? 1 : 0));
         CHECK(!live_child && cap_state == KILN_CAP_UNAVAILABLE);
+        CHECK((cap_reason == KILN_CAP_REASON_CONFLICT) == scenario.starts_with("foreign-"));
+        if (scenario.starts_with("foreign-")) {
+            const char* symbol = scenario == "foreign-kernel" ? "tools/TerrainCarveKernel" :
+                                 scenario == "foreign-dispatch" ? "tools/TerrainCarveDispatch" : "tools/RemoveBuildingVoxels";
+            CHECK(cap_text.starts_with(std::string("symbol ") + symbol + ": changed by another module "));
+        }
         CHECK(owner_revoke_calls == (refuse_kernel || refuse_dispatch || refuse_buildings ? 1 : 0));
         if (refuse_kernel || refuse_dispatch || refuse_buildings || scenario == "owner-failure" || scenario == "parent-owner")
             CHECK(cap_reason == KILN_CAP_REASON_FAULTED);
@@ -433,19 +441,20 @@ int main(int argc, char** argv) {
     }
     CHECK(reported_kernel == 1 && reported_buildings == 1 && installs == 3);
     // Every byte in the original guarded prefix is load-bearing, even with a managed live detour.
+    kt::CodeConflict conflict;
     for (size_t i = 0; i < sizeof kernel_prologue; ++i) {
         kernel_file[i] ^= 1;
-        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(kernel_entry.data()), kernel_prologue));
+        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(kernel_entry.data()), kernel_prologue, gf::tools::terrainCarveKernel::kSymbol, conflict));
         kernel_file[i] ^= 1;
     }
     for (size_t i = 0; i < sizeof building_prologue; ++i) {
         building_file[i] ^= 1;
-        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(building_entry.data()), building_prologue));
+        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(building_entry.data()), building_prologue, gf::tools::removeBuildingVoxels::kSymbol, conflict));
         building_file[i] ^= 1;
     }
     for (size_t i = 0; i < sizeof dispatch_prologue; ++i) {
         dispatch_file[i] ^= 1;
-        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(dispatch_entry.data()), dispatch_prologue));
+        CHECK(!prologue(&hooks, reinterpret_cast<uintptr_t>(dispatch_entry.data()), dispatch_prologue, gf::tools::terrainCarveDispatch::kSymbol, conflict));
         dispatch_file[i] ^= 1;
     }
     // A subsequent refusal removes old links too, not merely their readiness flags.
