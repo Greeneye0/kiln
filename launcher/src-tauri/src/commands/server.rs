@@ -173,16 +173,16 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let d = dirs()?;
-        let bundles = kiln_manage::bundle::list(&d)?;
+        // runtime_list returns this same list, newest first (semver, build date, then creation time).
+        let mut bundles = kiln_manage::bundle::list(&d)?.into_iter()
+            .filter(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server));
         let bundle = match version {
             Some(version) => bundles
-                .into_iter()
                 .find(|b| b.version == version)
-                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?,
+                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version} with a server side. Import one on the Runtime page.")))?,
             None => bundles
-                .into_iter()
-                .find(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server))
-                .ok_or_else(|| Error::not_found("No runtime bundle with a server side: import one on the Runtime page."))?,
+                .next()
+                .ok_or_else(|| Error::not_found("No runtime bundle with a server side. Import one on the Runtime page."))?,
         };
         let game = kiln_manage::game::inspect(inst.local_dir()?)?;
         let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };

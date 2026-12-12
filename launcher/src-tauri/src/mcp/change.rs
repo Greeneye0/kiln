@@ -101,12 +101,11 @@ pub fn tools() -> Vec<ToolDef> {
             t
         },
         change("server_deploy", "Install or update Kiln on a server",
-            "Installs or updates Kiln on a stopped server on this PC, as its Servers page's install/update Kiln: `version` is a \
-             runtime bundle's version (the Runtime page's); without it the newest bundle with a server side. The bundle must be on \
-             this PC already. A task (task_get).",
+            "Installs or updates Kiln on a stopped server on this PC, as on the Servers page. Uses a local bundle from the \
+             Runtime page. A task (task_get).",
             obj(json!({
-                "server_id": st("The server (servers_list)."),
-                "version": st("The Kiln version to install (a Runtime page bundle); absent or empty: the newest bundle with a server side."),
+                "server_id": st("A server's id on this PC (servers_list)."),
+                "version": st("A Runtime page bundle's version. Omit it or leave it empty for the newest bundle with a server side."),
             }), &["server_id"]), "server_deploy", |c, a| Box::pin(server_deploy(c, a))),
         change("server_mods_add", "Add mods to a server",
             "Puts Library mods on a server on this PC, as its Mods page's Add from library; mods already there are updated to the version \
@@ -397,7 +396,11 @@ async fn server_update(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
 
 async fn server_deploy(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     let id = local_server(str_arg(&a, "server_id")?).await?;
-    let version = opt_str(&a, "version")?.filter(|v| !v.is_empty());
+    let version = match &a["version"] {
+        Value::Null => None,
+        Value::String(v) => Some(v.trim().to_string()).filter(|v| !v.is_empty()),
+        _ => return Err(Error::invalid("\"version\" must be a string.")),
+    };
     let title = match &version {
         Some(v) => format!("Installing Kiln {v} on {id}"),
         None => format!("Installing the newest Kiln on {id}"),
