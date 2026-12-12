@@ -68,6 +68,8 @@ internal static class ServiceTick
          ("Kiln.World", "Kiln.WorldStartup"),
          // 0.2.0-dev.29.17 (GitHub #68): the channel kiln:craftstock only, before anyone joins; not Kiln.Blocks' data tick
          ("Kiln.Blocks", "Kiln.CraftStockStartup"),
+         // A peer joining an existing world needs the status aura channel before the local mod definitions are ready.
+         ("Kiln.Blocks", "Kiln.StatusAuraStartup"),
          // 0.2.0-dev.29.19 (the equipment wave, P7): per-instance gear values kept through loads, written again after each
          ("Kiln.Blocks", "Kiln.GearKeepStartup"),
          // 0.2.0-dev.30.3: client.building_input where only Kiln.Client can say why it is off (an older kiln.client, no core)

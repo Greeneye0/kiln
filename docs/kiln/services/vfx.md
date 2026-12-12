@@ -120,7 +120,7 @@ uint[]? block = VfxCarried.ParametersOf(entity);                            // w
 | `GameDataClone.WithVfxParameters(vfx, values)` | the clone's `VfxComponentResource.vfx` and both components (added when the base lacks them) | every client with the clone (Kiln clients get the definition) |
 | `VfxCarried.SetParameters / SetParameter / Tint(GameDataEntry template, ...)` | the template's words, as the calling mod's layer; the template needs the component | Kiln clients through the content sync; entities that start after |
 | `VfxCarried.SetParameters / SetParameter / Tint(EntityId, ...)` | the entity's `VfxParametersOverwriteComponent` (tracked write; the entity needs the component) | the entity, through the game's write tracking. The server's component registry marks it replicated (lab on server 27235125: `ReplicationBit` true, may be on the client and prediction channels), so the change should reach players' games; **not yet seen in a client**. The per-clone routes are the ones known to reach players |
-| a block's `Parameters`, `Tint`, `Size` | the sequence's event, the buff's rows, the carrier's or projectile's or prop's template | every client, joiners too |
+| a block's `Parameters`, `Tint`, `Size` | the sequence's event, the buff's rows or a status aura, the carrier's or projectile's or prop's template | every client with the effect, joiners too |
 
 An effect's VFX with parameters is a carrier like any other since 0.2.0-dev.32.37 (before, a play the server relayed to Kiln clients near it): one
 hidden template per VFX, offset, time and block in the mod, and one short-lived entity per play that the game's `LifeTime` removes (5 s for a game
@@ -132,6 +132,18 @@ spawn, `VfxCarried.SetParameter` writes one entity's block and leaves the other'
 carrier with them, all read back on the server.
 
 Errors name what is wrong: `"radius" of <VFX> is a number, not a colour`, `<VFX> has no parameter "radius"; it has decal_lifetime (number), ...`.
+
+## Status auras
+
+Since 0.2.0-dev.32.38 a looping custom `StatusBlock.Vfx` attaches to the holder identified by the status program. The host draws it locally.
+The optional `kiln:status-vfx` channel sends nearby active status IDs and holders to joined Kiln clients. Each viewer needs the same mod
+(`clients: mod`) with the status and its `VfxBlock`. The client uses the block's slot, local offset, tint, size and particle parameters.
+Game VFX and one-shots still use the buff's own rows.
+
+The server checks range every six steps and sends changes plus a refresh every 150 steps while there are visible auras. It sends up to
+128 nearby auras per viewer within 120 m, fewer if the configured message limit is smaller. A client without a matching entity within
+10 m of the server position waits for a fresh snapshot. A viewer who joins or returns to range gets the current set. Removing the status,
+leaving range or unloading its mod stops the attachment. The `Vfx.PlayOn` API keeps its usual position fallback.
 
 ## Moving an effect (since 0.2.0-dev.32.12)
 `Vfx.Move(handle, to, rotation)` moves an effect played at a position (`PlayAt`, `PlayFor`) without restarting it: a light that follows

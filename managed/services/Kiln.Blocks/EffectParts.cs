@@ -150,7 +150,8 @@ public sealed record VfxRef
     /// one whose name is not known): a name or type it does not have is an error that lists what it takes. A Kiln VFX (a <c>VfxBlock</c>) takes five play settings: <c>color</c>,
     /// <c>size</c>, <c>speed</c>, <c>brightness</c>, <c>count</c> (<see cref="VfxParameterBlock.Names"/>). Since 0.2.0-dev.32.37 every place takes them: a cast, a status, an
     /// effect, an area, a delivery (zone, beam, cone...), a projectile and a prop, written into the game's own data (the sequence, the buff, the template), so joiners see them
-    /// too. A held item's look still refuses them, and so does a game VFX that takes a model, a mesh or a joint collection. On a game whose data build Kiln's catalog is not
+    /// too. Since 0.2.0-dev.32.38 a looping custom status VFX gets them on its attachment from the viewer's installed mod.
+    /// A held item's look still refuses them, and so does a game VFX that takes a model, a mesh or a joint collection. On a game whose data build Kiln's catalog is not
     /// for (after a game update), a game VFX's parameters, tint and size are left out with a warning.</summary>
     public Dictionary<string, VfxValue>? Parameters { get; init; }
     /// <summary>A colour (<c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>) for the VFX: a Kiln VFX's <c>color</c>, a game VFX's colour parameter (<see cref="VfxLayout.TintParameter"/>: the one

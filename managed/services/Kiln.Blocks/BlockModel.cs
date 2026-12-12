@@ -336,7 +336,8 @@ public sealed record StatusBlock : IBlock, ITweakable
     /// Whole-number stats (strength, maximum health, armour) take whole numbers; the rest are shares, 0.1 being 10%.</summary>
     public IDictionary<Stat, double> Modifies { get; init; } = new Dictionary<Stat, double>();
 
-    /// <summary>A VFX on whoever has it, for as long as they have it. It takes the place of the <see cref="Look"/>'s.</summary>
+    /// <summary>A VFX on whoever has it, for as long as they have it. It takes the place of the <see cref="Look"/>'s.
+    /// A looping <see cref="VfxBlock"/> follows its holder. Each viewer needs the same mod with the status and its VFX.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
 

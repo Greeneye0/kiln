@@ -230,12 +230,13 @@ internal static partial class Compiler
         if (s.Seconds < 0) throw new BlockError(ctx.Block, "seconds", $"{s.Seconds} is less than 0");
         var key = s.Was ?? name;
         var guid = BlockIds.Derive(ctx.Mod.Id, "buff", key);
-        var (controlled, signal) = StatusControlsOf(ctx, low, key, name, s, guid);
+        var game = $"{ctx.Mod.Id}.{name}";
+        var aura = StatusVfx(ctx, low, game, s);
+        var (controlled, signal) = StatusControlsOf(ctx, low, key, name, s, guid, aura);
         if (ResistOverflow.Adds(controlled.Modifies)) low.AfterCommit(ResistOverflow.Need);
         var (program, blob, _, listing) = EffectEmitter.StatusProgram(ctx, $"{key}.status", controlled, signal);
         low.Program(program, $"{key}.status", blob, listing);
         StatusHooks.Define(ctx, low, key, guid, s);
-        var game = $"{ctx.Mod.Id}.{name}";
         if (s.Icon is { } png && png.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             BlockIcons.Own(ctx, low, "buffs", game, Content.Buffs, StatusLook.Of(s).Starter, png, key, "icon");
         else if (s.Icon is { } icon)
@@ -260,7 +261,6 @@ internal static partial class Compiler
         // so without this a debuff was on the creature and not on its bar.
         if (s.Kind == StatusKind.Debuff) fields["color"] = DebuffColor;
         low.Clone("buffs", guid, game, StatusLook.Of(s).Starter, fields, s.Name, s.Description);
-        StatusVfx(ctx, low, game, s);
         if (s.While is { } state) PlayerTriggers.DefineWhile(ctx, low, key, guid, state);
         return new BlockHandle<StatusBlock>(ctx.Mod.Id, name, guid, game, s);
     }
@@ -721,9 +721,9 @@ internal static partial class Compiler
     }
 
     /// <summary>A status's shield and controls (since 0.2.0-dev.32.37): a root is <c>move-speed: -1</c> in what it modifies (a stun roots too: a player has no hold
-    /// yet); a shield, a stun, <c>invisible</c>, <c>shelter</c> or <c>breakOnAction</c> has its program signal Kiln when it starts and ends
+    /// yet); a looping custom VFX, a shield, a stun, <c>invisible</c>, <c>shelter</c> or <c>breakOnAction</c> has its program signal Kiln when it starts and ends
     /// (<see cref="StatusControls"/>), and a shield's OnAbsorb is a program of its own.</summary>
-    private static (StatusBlock Status, uint? Signal) StatusControlsOf(BlockContext ctx, Lowered low, string key, string name, StatusBlock s, Guid buff)
+    private static (StatusBlock Status, uint? Signal) StatusControlsOf(BlockContext ctx, Lowered low, string key, string name, StatusBlock s, Guid buff, StatusControls.Aura? aura)
     {
         if (!Enum.IsDefined(s.Controls)) throw new BlockError(ctx.Block, "controls", $"{s.Controls} is not a control: none, root or stun");
         var status = s;
@@ -742,7 +742,7 @@ internal static partial class Compiler
             if (!(dr.Factor >= 0 && dr.Factor < 1)) throw new BlockError(ctx.Block, "stunDiminish.factor", $"{dr.Factor} must be from 0 to less than 1: how long each stun lasts against the one before");
             if (!(s.Seconds > 0)) throw new BlockError(ctx.Block, "stunDiminish", "diminishing returns shorten the status's Seconds: give it some");
         }
-        if (s.Absorbs == null && s.Controls != StatusControl.Stun && !s.Invisible && !s.Shelter && !s.BreakOnAction) return (status, null);
+        if (s.Absorbs == null && s.Controls != StatusControl.Stun && !s.Invisible && !s.Shelter && !s.BreakOnAction && aura == null) return (status, null);
         Guid? onAbsorb = null;
         DamageType[]? types = null;
         uint? shieldColor = null;
@@ -770,27 +770,42 @@ internal static partial class Compiler
         // invisible, shelter, breakOnAction (0.2.0-dev.32.37): the same start and end signals; breakOnAction takes the buff off
         var spec = new StatusControls.Spec(ctx.Mod.Id, name, s.Absorbs?.Amount, types, onAbsorb, s.Controls == StatusControl.Stun, shieldColor)
         {
-            Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish,
+            Aura = aura, Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish,
         };
         low.AfterCommit(() => StatusControls.Add(tag, spec));
         return (status, tag);
     }
 
-    // A status's VFX are the buff's own lists, which clients play from the buff they get from the server. Lists are rules, as a tooltip's rows are.
-    private static void StatusVfx(BlockContext ctx, Lowered low, string game, StatusBlock s)
+    // The game's effects and one-shots play from the buff's lists. A looping Kiln VFX can be registered yet invisible there
+    // (More Spells' wards on 27234833). Give it one PlayOn handle per holder, driven by the buff program on the server.
+    private static StatusControls.Aura? StatusVfx(BlockContext ctx, Lowered low, string game, StatusBlock s)
     {
         var rules = new JsonObject();
-        if (s.Vfx is { } vfx) rules["whileApplied"] = new JsonArray(VfxData.BuffEntry(ctx, VfxData.Lower(ctx, vfx, "vfx"), game));
-        else if (StatusLook.Of(s).Body is { } body) rules["whileApplied"] = new JsonArray(VfxData.BuffEntry(ctx, VfxData.Lower(ctx, body, "look"), game));
+        StatusControls.Aura? aura = null;
+        if ((s.Vfx ?? StatusLook.Of(s).Body) is { } body)
+        {
+            var path = s.Vfx == null ? "look" : "vfx";
+            var v = VfxData.Lower(ctx, body, path);
+            var row = VfxData.BuffEntry(ctx, v, game);
+            if (v.Block is { } block && VfxTiming.Of(block).Loops)
+            {
+                var parameters = v.Play == null ? null : VfxData.Parameters(ctx, body with { Parameters = VfxData.BlockValues(body) }, path);
+                aura = new StatusControls.Aura(VfxId.Of(v.Known!.Value), v.Slot, new Offset(v.Offset), parameters);
+                low.Json["statusVfx"] = row;
+                rules["whileApplied"] = new JsonArray(); // clear any inherited effect and never play the loop twice
+            }
+            else rules["whileApplied"] = new JsonArray(row);
+        }
         var rows = new JsonArray();
         var onApply = s.OnApply ?? [];
         for (var i = 0; i < onApply.Count; i++)
             if (OnCreateVfx(ctx.Effect(onApply[i], $"onApply[{i}]")) is { } first)
                 rows.Add(VfxData.BuffEntry(ctx, VfxData.Lower(ctx, first, $"onApply[{i}].vfx"), game, onCreate: true));
         if (rows.Count > 0) rules["onCreate"] = rows;
-        if (rules.Count == 0) return;
+        if (rules.Count == 0) return null;
         low.Json["buffRules"] = rules.DeepClone();
         low.AfterCommit(() => BlockRuntime.AddRules(ctx.Mod, "buffs", game, rules));
+        return aura;
     }
 
     /// <summary>The VFX of an OnApply effect that the buff itself plays when it starts: one that happens each time, on who has the status. Any other runs in the program, with a carrier.</summary>

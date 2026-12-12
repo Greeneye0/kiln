@@ -43,8 +43,8 @@ enum {
     KILN_VFX_AT = 1u,            /* play at `position`, `rotation`, `scale` */
     KILN_VFX_ON = 2u,            /* attach to client-world `entity` at `slot` with the offset; moves with it, stops when it
                                     is gone */
-    KILN_VFX_VERIFY = 4u,        /* with ON and AT: `position` is where the entity should be (the server's view). Attach only
-                                    if the client's entity of that id is within verify_radius; else play at `position` */
+    KILN_VFX_VERIFY = 4u,        /* with ON: `position` is where the entity should be (the server's view). Attach only if the
+                                    client's entity of that id is within verify_radius; else play at `position` with AT, fail without it */
     KILN_VFX_TEST_FX = 8u,       /* test only, unknown GUIDs only: skip Kiln's check and go through the FxController, so the
                                     guard in the game's own path must catch it */
     KILN_VFX_TEST_CREATE = 16u,  /* test only, unknown GUIDs only: skip Kiln's check and call the game's RenderCreateVfx

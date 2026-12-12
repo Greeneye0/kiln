@@ -176,7 +176,7 @@ public sealed partial class BlocksTestMod
     {
         Check(Content.Templates.Get($"{Sample}.frostbolt.projectile")!.Get("VfxComponentResource.vfx").Guid == Guid.Empty, "no kiln.vfx: flight names no VFX its game lacks");
         Check(Content.Sequences.Get($"{Sample}.frostbolt.cast")!.Get("events[VfxNotifierEvent#0].vfx").Guid == Guid.Empty, "cast: the same");
-        Check(Content.Buffs.Get($"{Sample}.chilled")!.Get("whileApplied[0].vfx").Guid == Guid.Empty, "status: the same");
+        Check((Content.Buffs.Get($"{Sample}.chilled")!.GetJson("whileApplied")?["value"] as JsonArray)?.Count == 0, "status: no data copy of the loop");
         var carrier = Content.Templates.Get((string?)(JsonNode.Parse(Blocks.Lowered("frostbolt", Sample)!)!["templates"] as JsonArray)!.First(t => ((string?)t?["name"])!.Contains("frost_burst", StringComparison.Ordinal))!["name"] ?? "?");
         Check(carrier?.Get("VfxComponentResource.vfx").Guid == Guid.Empty, "hit: the carrier's too, though it is still there to spawn");
     }
@@ -205,9 +205,9 @@ public sealed partial class BlocksTestMod
         Check(impact.Get("VfxComponentResource.vfx").Guid == Guid.Empty, "hit: the impact's own burst is silent, as an effect says what shows");
 
         var status = Content.Buffs.Get($"{Sample}.chilled")!;
-        Check(status.Get("whileApplied[0].vfx").Guid == aura, $"status: its buff's whileApplied names frost_aura: {status.Get("whileApplied[0].vfx").Guid}");
-        Check((status.GetJson("whileApplied")?["value"] as JsonArray)?.Count == 1, "and only that");
-        Check(Math.Abs(status.Get("whileApplied[0].offset.orientationOffset.w").Number - 1) < 1e-6, "with an identity rotation");
+        var chilled = Blocks.Find("chilled", Sample)!.Guid;
+        Check(StatusControls.AuraOf(chilled)?.Id.Guid == aura, "status: the chilled holder gets frost_aura");
+        Check((status.GetJson("whileApplied")?["value"] as JsonArray)?.Count == 0, "no duplicate or inherited effect in the buff list");
 
         var low = JsonNode.Parse(Blocks.Lowered("frostbolt", Sample)!)!;
         var carrierDef = (low["templates"] as JsonArray)?.FirstOrDefault(t => ((string?)t?["name"])?.Contains("frost_burst", StringComparison.Ordinal) == true);
@@ -249,7 +249,7 @@ public sealed partial class BlocksTestMod
         // the content sync carries the references to clients
         var sync = BlockRuntime.SyncExport() ?? "";
         Check(sync.Contains(trail.ToString(), StringComparison.Ordinal) && sync.Contains(burst.ToString(), StringComparison.Ordinal), "the content sync carries the VFX references");
-        Check(sync.Contains("whileApplied", StringComparison.Ordinal) && sync.Contains(aura.ToString(), StringComparison.Ordinal), "and a buff's list, whole");
+        Check(sync.Contains("whileApplied", StringComparison.Ordinal) && sync.Contains(known.ToString(), StringComparison.Ordinal), "and a game VFX in a buff's list");
         File.WriteAllText(Path.Combine(Context.DataDirectory, "sync-export.json"), sync);
 
         // for tools/kfc: the bytes the game reads
