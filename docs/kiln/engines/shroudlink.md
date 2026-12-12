@@ -33,9 +33,9 @@ storage, meter and gemforge run as before. `player_account` and `pay_items` (v9,
 
 `kiln/plugins/kiln-shroudlink.dll` **is shroudlink's own server core**, built from its source (vendored in
 `native/plugins/shroudlink/upstream/`, changes marked `kiln:` and listed in `upstream/KILN-CHANGES.md`) with a small
-Kiln entry point (`upstream/server/src/kiln.rs`). Everything a mod calls (the 23 host functions, inventory events,
-game events, the addon channel and its UI messages, hot reload) is shroudlink's code, so mods behave exactly as under
-shroudlink. Kiln adds:
+Kiln entry point (`upstream/server/src/kiln.rs`). The plugin preserves shroudlink's ABI, inventory events,
+game events, addon channel, UI messages and hot reload. Kiln supplies the game bindings described above and
+integrates the core with the rest of the runtime.
 
 - **where mods come from**: the profile's `mods.shroudlink` list, then `<server>/shroudlink_mods/` (the rule every
   engine plugin uses, [README.md](README.md#where-mods-are-found)). A profile entry's `path` is a mod DLL or a folder
@@ -49,9 +49,9 @@ shroudlink. Kiln adds:
   `shroudlink_hooks.txt` in the server folder are kept as shroudlink's bug reports expect.
 - **status**: `kiln/state/shroudlink.json` (each mod DLL with `loaded`/`skipped` and the reason, the features that are
   on, and why any is off, the EML hand-over).
-- **chaining onto other hooks**: shroudlink's 14 game functions (its hook points) come from Kiln's sigdb, as
-  `shroudlink/<name>` (since 0.2.0-dev.32.16; `sigdb/symbols/server.d/shroudlink.json` holds shroudlink's own
-  signatures, so sigport carries them across game updates). Sigdb matches them against the code in the exe file, so
+- **chaining onto other hooks**: the plugin looks up 20 game functions in Kiln's sigdb. Nineteen use
+  `shroudlink/<name>` and death guards use Kiln's existing `combat/DeathProgram`. Sigport carries the signatures
+  in `sigdb/symbols/server.d/shroudlink.json` across game updates. Sigdb matches them against the code in the exe file, so
   when Kiln (or another mod) already hooked one, shroudlink's detour chains onto the existing one. On build 26430253
   this is the game-event dispatcher, which Kiln.Gameplay hooks.
 - **per game build**: `ItemInfo.flags` (the `HasPIDE` bit give/remove check) comes from Kiln's sigdb for the running
@@ -241,13 +241,15 @@ mods still run trusted code in the game process; this is not process isolation o
 
 ## API coverage
 
-shroudlink's mod API is the `shroudlink-sdk` crate: the `HostApi` table, the `ModDecl` a mod exports, the JSON UI
-protocol to the addon (`shroudlink::ui`), and SDK helpers. Because the plugin *is* shroudlink's host, every item is
-implemented by shroudlink's own code. **Coverage: 23/23 host functions, 10/10 mod callbacks, 2/2 entry exports, 9/9
-server-to-addon messages, 10/10 UI node kinds: all implemented.** "Tested" names the evidence: `host` = host tests
-(`native/plugins/shroudlink/build.sh --test`, tests under Wine, among them upstream's
-`plugins::tests::example_plugin_round_trip` and `link_host::tests::full_session`); `lab` = shroudlink's own in-server
-self-test (`shroudlink_selftest` marker) on a Kiln lab server, build 26430253, 2026-11-07, `RESULT ok`.
+The `shroudlink-sdk` crate defines the `HostApi` table, the `ModDecl` a mod exports, and SDK helpers. ABI 15 has
+**36 host functions, 10 mod callbacks and 2 entry exports**. The JSON UI protocol (`shroudlink::ui`) defines
+**15 server-to-addon messages and 10 UI node kinds**. Some host functions depend on the game build and the Kiln
+services listed above.
+
+In the table, `host` means host tests under Wine (`native/plugins/shroudlink/build.sh --test`). The original lab
+results come from shroudlink's server self-test (`shroudlink_selftest` marker) on build 26430253 on 2026-11-07.
+The [0.9.0 integration report](https://github.com/frostdev-ops/kiln/pull/262) records the newer self-test and
+in-game results for ABI v9–v15 on server build 27235125.
 
 The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. **New** marks what this work added.
 
@@ -278,14 +280,19 @@ The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. *
 | `give_items(entity, item, count)` | upstream | `Items.Give` | full; lab "give_items: 5 plant fibre created" |
 | `remove_items(entity, slot, count)` | upstream | `Items.TakeSlot` / `Take` | full; lab "remove_items: 2 removed" |
 | `world_chest_name(entity)` | upstream | `Items.ContainerName(entity)` | full; lab "world chest_name: the test chest is \"Ores\"" |
-| `player_account(player)` (v9) | upstream (the addon reports its SteamID64) | `PlayerCharacter.AccountOf(player)` | full; untested in lab (needs a player with the 0.9.0 addon) |
-| `pay_items(player, item, count)` (v14) | upstream (items feature) | `Items.Take` | full; untested in lab |
+| `player_account(player)` (v9) | addon-reported SteamID64, unverified by the server | `PlayerCharacters.AccountOf(player)` | full; untested in lab (needs a player with the 0.9.0 addon) |
+| `pay_items(player, item, count)` (v14) | items feature, with each debit verified against the player inventory | `Items.Take` | host tests for reserved slots, short charges and refunds. No live payment test |
 | `attribute` / `set_attribute` (v9) | kiln.attributes `read`; writes through the game's u32/float setters (sigdb `shroudlink/attr_set_u32`, `_f32`) and `combat/AttrAdd` (s32, at its sigdb address); a player's Level and Experience are refused as upstream | `Attributes.Get` / `Attributes.Set` (Kiln.Combat) | full; lab self-test (u32, s32, f32 on an NPC, player Level refused); in game on 27235125: Ascension's attribute points and Paragon nodes wrote Strength_Base, Endurance_Base, Health_Max_Adder (s32), glider stamina, tool damage and health regeneration (f32) |
 | `set_loot_boost` (v9) | upstream's two loot hooks at addresses and offsets from Kiln's sigdb (`shroudlink/loot_*`), the rarity count from kiln.types (`kiln_loot.rs`) | `Content.OnRoll` for the level only (no rarity weights, containers only) | full; host tests; lab self-test sets and clears; in game Treasure hunter sets the rarity weights; untested with a roll |
 | `set_movement`, `set_updraft_recharge` (v10, v12) | Kiln's port (`kiln_movement.rs`): a kiln.world Before stage on `player_control_action_sequence`, layout from kiln.types; recharge measured in time; extra jumps logged, not applied (as upstream) | none yet | on when kiln.types has the layout and kiln.world v4 wraps; lab self-test; in game the stage reached the player and took Updraft boost and Endless updraft; the extra updrafts not flown yet |
 | `read_field`, `write_field`, `field_offset` (v11) | Kiln's own `kiln_fields.rs`: upstream's paths and answers, the layouts from kiln.types (the running build's reflection) instead of `component_fields.tsv` | `Reflected.Component(entity, name)[path]` (checked against the running build) | full; host tests, all 12,859 rows of upstream's table on 27235125 (`tests/shroudlink_fields_types_test.py`); lab self-test reads, writes and locates fields |
 | `set_death_guard`, `death_guard` (v13) | kiln.decisions' native death guard + a Pre restore through kiln.combat (`kiln_death.rs`); the saved entity is at health 0 for one step | `EntityDyingEvent` (Kiln.Combat; `SurvivalHealth`) | full; host tests; lab self-test arms and removes a guard; in game Ascension's Cheat death saved a player from a 70 m fall with 535 of 1784 health |
 | `raise_event` (v15) | upstream's queue; the event type and size from kiln.types, posted by kiln.types (`event_post_by`) where upstream appends to the game's queue | `GameEvents.Post(type, fields)` | full; host tests; lab self-test: TestEvent1 queued, then posted by kiln.types |
+
+`pay_items` checks that unreserved plain stacks cover the full price before removing anything. It skips equipment
+and the item in hand. A short debit fails the purchase and the host tries to return the measured charge to the same
+slots. An unexpected inventory change or an unverifiable refund is logged and returns false. Check the server log
+before retrying a failed payment.
 
 ### What a mod exports (`ModDecl` v1-v15)
 
@@ -305,9 +312,10 @@ The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. *
 ### Addon UI building blocks (`shroudlink::ui`)
 
 Server-to-addon messages `Open`, `Close`, `Entries` (MODS menu), `SlotKeys`, `Marks` (rim/dim on slots), `Store`,
-`Section` (backpack row), `Notify`, `Hud`, and node kinds `Text`, `Heading`, `Separator`, `Row`, `Button`, `TextInput`,
-`Toggle`, `ItemGrid`, `List`, `Tabs`; addon-to-server `SlotKey`, `Stored`, `Layout`, `ui_event` (`Click`, `Change`,
-`Submit`, `Menu`, `Closed`). All carried unchanged by shroudlink's link host; drawn by shroudlink's addon. Lab: "MODS
+`Section` (backpack row), `Notify`, `Hud`, `Tab`, `SkillTree`, `Movement`, `StationTile`, `ReskillTree` and `LevelBar`
+travel unchanged through shroudlink's link host. The addon draws the UI using `Text`, `Heading`, `Separator`, `Row`,
+`Button`, `TextInput`, `Toggle`, `ItemGrid`, `List` and `Tabs`. It sends `SlotKey`, `Stored`, `Layout` and `ui_event`
+(`Click`, `Change`, `Submit`, `Menu`, `Closed`, `Unlearn`) to the server. The lab recorded "MODS
 menu entry", "backpack section offered", "notification: Wave answers with a HUD message", "chest categories window".
 Kiln C# equivalents: `Ui.Window` / `Ui.Screen` (Kiln.Ui, needs Kiln in the client), `Ui.Menus.Add`, `Hud.Show`, `Hud.Toast`;
 slot marks and slot keys have no Kiln equivalent (gap).
