@@ -825,14 +825,16 @@ public sealed class HudLine : IDisposable
     internal HudLine(string id, HudAnchor anchor, ModContext? owner)
     {
         Id = id;
-        Anchor = anchor;
+        CurrentAnchor = anchor;
         Owner = owner;
     }
+
+    internal volatile HudAnchor CurrentAnchor;
 
     /// <summary>The line's id, as given to <see cref="Hud.Show(string, string, HudAnchor, Color?)"/>.</summary>
     public string Id { get; }
     /// <summary>Where on the screen the line sits.</summary>
-    public HudAnchor Anchor { get; set; }
+    public HudAnchor Anchor { get => CurrentAnchor; set => UiEngine.MoveHud(this, value); }
     /// <summary>The text colour. Default white.</summary>
     public Color Color { get; set; } = Color.White;
 
@@ -868,7 +870,7 @@ public sealed class HudLine : IDisposable
     public bool PlayHudOnly { get; set; }
 
     internal ModContext? Owner { get; }
-    internal bool Disposed;
+    internal volatile bool Disposed;
 
     /// <summary>Removes the line from the screen (<see cref="Hud.Remove(HudLine)"/>).</summary>
     public void Dispose() => Hud.Remove(this);

@@ -324,8 +324,13 @@ public sealed class HudPanelRegistryTests : IDisposable
     }
 
     private static readonly List<uint> Demands = [];
+    private static Action? _beforeDemand;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void Demand(uint count) => Demands.Add(count);
+    private static void Demand(uint count)
+    {
+        Interlocked.Exchange(ref _beforeDemand, null)?.Invoke();
+        Demands.Add(count);
+    }
 
     [Fact]
     public unsafe void Idle_registrations_are_passive_and_the_lease_releases_its_only_frame_demand_on_unload()
@@ -341,6 +346,114 @@ public sealed class HudPanelRegistryTests : IDisposable
         var active = Assert.Single(Demands);
         owner.Retire();
         Assert.Equal(active - 1, Demands[^1]);
+    }
+
+    [Fact]
+    public unsafe void Demand_publication_keeps_the_last_count_when_an_editor_unloads_during_the_call()
+    {
+        FakeUiTable.Table->Base.Base.Base.SetDemand = &Demand;
+        var owner = Owner("closing");
+        UiEngine.Recount();
+        Demands.Clear();
+        // Model SetDemand racing the host's unload, with the older publication finishing last.
+        _beforeDemand = () => owner.BeginUnload();
+        try
+        {
+            using var edit = Begin();
+            Assert.False(edit.IsActive);
+            Assert.Equal(2, Demands.Count);
+            Assert.Equal(Demands[0] - 1, Demands[1]);
+        }
+        finally { _beforeDemand = null; }
+    }
+
+    [Fact]
+    public unsafe void Removed_provider_output_does_not_draw_or_measure_a_replacement_group()
+    {
+        ref var table = ref FakeUiTable.Table->Base.Base.Base;
+        table.TextSize = &Measure;
+        table.DrawRect = &DrawRect;
+        table.DrawText = &DrawText;
+        _draws = 0;
+        Owner("lines");
+        using var line = UiEngine.AddHud("dynamic", HudAnchor.BottomLeft);
+        line.Provider = () =>
+        {
+            line.Dispose();
+            return "removed";
+        };
+        Plan();
+        UiEngine.DrawHud(new UiDraw { Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 2 } }, [line]);
+        Assert.Empty(Hud.Panels);
+        Assert.Equal(0, _draws);
+    }
+
+    [Fact]
+    public void Deferred_editor_unload_releases_the_lease_and_restores_the_ordinary_panel()
+    {
+        Owner("provider");
+        var p = Hud.Panel("deferred", Options with { Preview = _ => { } });
+        var editor = Owner("editor");
+        var edit = Begin();
+        Assert.True(edit.SetHidden(Panel("provider"), true));
+        Plan();
+        Assert.False(p.IsVisible);
+        editor.UnloadStarting += () => "busy";
+        Assert.NotNull(editor.BeginUnload());
+        Assert.NotNull(editor.UnloadWaitsFor());
+        Assert.False(edit.IsActive);
+        Assert.False(Hud.IsArranging);
+        Plan();
+        Assert.True(p.IsVisible);
+        Owner("next");
+        using var next = Begin();
+        Assert.False(Panel("provider").Layout.Hidden);
+    }
+
+    [Fact]
+    public void Unload_waits_for_the_running_preview_even_if_it_removed_its_handle()
+    {
+        var owner = Owner("provider");
+        string? waiting = null;
+        HudPanel? panel = null;
+        panel = Hud.Panel("active", Options with
+        {
+            Preview = _ =>
+            {
+                panel!.Dispose();
+                waiting = owner.BeginUnload();
+            },
+        });
+        Owner("editor");
+        using var edit = Begin();
+        Plan();
+        HudPanels.DrawPreviews(new UiDraw());
+        Assert.NotNull(waiting);
+        Assert.Null(owner.UnloadWaitsFor());
+        Assert.Empty(Hud.Panels);
+    }
+
+    [Fact]
+    public unsafe void Moving_the_last_line_away_invalidates_the_anchor_before_a_replacement_arrives()
+    {
+        FakeUiTable.Table->Base.Base.Base.TextSize = &Measure;
+        Owner("first");
+        using var line = UiEngine.AddHud("old", HudAnchor.TopRight);
+        var ui = new UiDraw { Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 2 } };
+        var edit = Begin();
+        Plan();
+        UiEngine.DrawHud(ui, [line]);
+        var old = Assert.Single(Hud.Panels);
+        Assert.True(edit.SetHidden(old, true));
+        line.Anchor = HudAnchor.Center;
+        using var replacement = UiEngine.AddHud("replacement", HudAnchor.TopRight);
+        Plan();
+        UiEngine.DrawHud(ui, [line, replacement]);
+        var current = Assert.Single(Hud.Panels, p => p.LineGroup == HudAnchor.TopRight);
+        Assert.False(edit.Reset(old));
+        Assert.False(current.Layout.Hidden);
+        Assert.True(edit.Apply());
+        Assert.Null(HudPanels.LineLayout(HudAnchor.TopRight));
     }
 
     [Fact]

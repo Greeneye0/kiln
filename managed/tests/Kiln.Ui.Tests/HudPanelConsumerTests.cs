@@ -82,10 +82,12 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int ClosingMenu(UiNative.Screen* screen)
+    private static int ChangingMenu(UiNative.Screen* screen)
     {
-        if (!_covered) return 1;
-        _covered = false; // The game closes the menu immediately after the first sample.
+        // Each read sees a different state. Unrelated UI work can also sample the game (e.g. language).
+        var covered = _covered;
+        _covered = !covered;
+        if (!covered) return 1;
         screen->Available = 1;
         screen->UiState = (byte)GameUiState.PreGame;
         return 0;
@@ -135,21 +137,28 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
     {
         var mod = Mod("hints", 61);
         var panel = Register(mod);
-        bool? play = null;
-        using var subscription = As(mod, () => Events.On<RenderFrameEvent>(e => play = e.PlayHudShown));
+        bool? play = null, screenCovered = null;
+        using var subscription = As(mod, () => Events.On<RenderFrameEvent>(e =>
+        {
+            play = e.PlayHudShown;
+            screenCovered = e.Screen.CoversWorld;
+        }));
         var calls = 0;
         using var line = As(mod, () => Hud.Show("line", () => { calls++; return ""; }));
         line.PlayHudOnly = true;
-        FakeUiTable.Table->Base.Base.Base.GetScreen = &ClosingMenu;
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &ChangingMenu;
         if (nativeFirst)
         {
             _covered = true;
             HudPanels.PlanFrame(new UiNative.Frame { Number = _number + 1, Width = 1920, Height = 1080, DpiScale = 1 });
         }
-        Frame(covered: !nativeFirst);
-        Assert.False(panel.IsVisible);
-        Assert.False(play);
-        Assert.Equal(0, calls);
+        Frame(covered: true);
+        Assert.Equal(panel.IsVisible, play);
+        Assert.Equal(!panel.IsVisible, screenCovered);
+        Assert.Equal(panel.IsVisible ? 1 : 0, calls);
+        if (nativeFirst) Assert.False(panel.IsVisible);
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &GetScreen;
+        calls = 0;
         Frame();
         Assert.True(panel.IsVisible);
         Assert.True(play);
