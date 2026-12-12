@@ -121,6 +121,16 @@ static void ammo_draw_call(SelectorGroup* group) {
     if(!(call.flags & KILN_GF_CALL_CANCELLED) && ammo_draw_game) ammo_draw_game(group);
 }
 static KilnHooksApi fake_hooks{};
+static KilnHooksInternalApi diagnostics{};
+static std::string difference;
+static uintptr_t diagnostic_address;
+static size_t diagnostic_size;
+static KilnResult KILN_CALL describe_difference(uintptr_t at,size_t size,char* note,size_t capacity) {
+    diagnostic_address=at;diagnostic_size=size;
+    if(difference.empty())return KILN_ERR_NOT_FOUND;
+    std::snprintf(note,capacity,"%s",difference.c_str());
+    return KILN_OK;
+}
 static KilnGateFunctionsApi fake_gf_api{};
 static KilnOwner revoked_owner{};
 static bool statuses_closed{};
@@ -133,6 +143,7 @@ static KilnResult KILN_CALL report_cap(KilnOwner,KilnStr name,uint32_t state,uin
 static const void* KILN_CALL service(KilnStr name,uint32_t) {
     const std::string id(name.ptr,name.len);
     if(id==KILN_HOOKS_SERVICE)return &fake_hooks;
+    if(id==KILN_HOOKS_INTERNAL_SERVICE)return &diagnostics;
     if(id==KILN_GATE_FUNCTIONS_SERVICE)return &fake_gf_api;
     if(id==KILN_CAPS_SERVICE)return &fake_caps;
     return nullptr;
@@ -173,7 +184,7 @@ static KilnResult KILN_CALL original_bytes(uintptr_t,void* out,size_t size) {
 }
 static KilnResult KILN_CALL code_state(uintptr_t,size_t,uint32_t* state,uint64_t* generation) {*state=qualification_state;*generation=1;return KILN_OK;}
 static KilnResult KILN_CALL code_state_fails(uintptr_t,size_t,uint32_t*,uint64_t*) {return KILN_ERR_UNAVAILABLE;}
-// The hook map as kiln.hooks' map_json answers it (the two sections the conflict text reads) and the exe's image base.
+// The full map may also contain changes unrelated to the first refused byte.
 static std::string fake_map;
 static uintptr_t KILN_CALL fake_image_base() {return 0x140000000u;}
 static KilnResult KILN_CALL fake_map_json(char* buf,size_t cap,size_t* len) {
@@ -292,32 +303,37 @@ int main() {
     qualification_state=KILN_CODE_ORIGINAL;
     fake_hooks.read_original=nullptr;CHECK(!qualify(1,"55 48 ?? E5"));fake_hooks.read_original=&original_bytes;
     // kiln#265: when another module's change over the live code is all that refuses a hook's proof, the row says "conflict" and
-    // names the module, from the hook map the way sigdb's "hooked or patched by someone else" line names it
+    // names the module from the same diagnostic as sigdb.
+    using kt::module_of;
     CHECK(module_of("jmp to find.dll+0x26230 [greeneye/find/find.dll]")=="find.dll [greeneye/find/find.dll]");
     CHECK(module_of("jmp to a relay at 0x1234 for other.dll+0x10 [mods/other.dll]")=="other.dll [mods/other.dll]");
     CHECK(module_of("call redirected to a relay at 0xbeef for Find (Items).dll+0x20")=="Find (Items).dll");
     CHECK(module_of("call redirected to enshwick.dll+0x10")=="enshwick.dll"&&module_of("jmp to 0x5590240")=="code outside any module");
     CHECK(module_of("bytes changed in place").empty()&&module_of("").empty()&&module_of("jmp to ").empty());
-    fake_hooks.map_json=&fake_map_json;fake_hooks.image_base=&fake_image_base;
-    fake_map=R"({"codePatches":{"available":true,"total":2,"rows":[
-        {"rva":"0xeb52f0","size":5,"by":"jmp to find.dll+0x26230 [greeneye/find/find.dll]","symbol":"ui/AmmoItemLookup"},
-        {"rva":"0x38d8f2","size":5,"by":"bytes changed in place"}]},
-        "foreign":[{"symbol":"x/Y","rva":"0x2000","module":"enshwick.dll","path":"mods/enshwick/enshwick.dll","offset":"0x11ea80","own":false}]})";
     const uintptr_t image=0x140000000u;
-    CHECK(changed_by(image+0xeb52f0,33)=="find.dll [greeneye/find/find.dll]"&&changed_by(image+0xeb52e0,33)=="find.dll [greeneye/find/find.dll]");
-    CHECK(changed_by(image+0xeb5300,33)=="another module"&&changed_by(image+0x38d8f0,16)=="another module"); // outside every row; a row that names none
-    CHECK(changed_by(image+0x2000,16)=="enshwick.dll [mods/enshwick/enshwick.dll]"); // the "foreign" list when no patch row covers it
-    fake_map="not json";CHECK(changed_by(image+0xeb52f0,33)=="another module");
-    fake_hooks.map_json=nullptr;CHECK(changed_by(image+0xeb52f0,33)=="another module");
-    fake_hooks.map_json=&fake_map_json;
-    fake_map=R"({"codePatches":{"rows":[{"rva":"0xeb52f0","size":5,"by":"jmp to find.dll+0x26230 [greeneye/find/find.dll]"}]}})";
+    diagnostics.header={sizeof diagnostics,KILN_HOOKS_INTERNAL_VERSION};
+    diagnostics.describe_code_conflict=&describe_difference;
     clear_conflicts();
     qualification_state=KILN_CODE_FOREIGN;
-    // Matching uses four bytes, including with extra whitespace. The map's patch starts just past the range.
+    // The first change was in place. A different redirect inside the same range and an older symbol observation
+    // in the hook map are both poor evidence for identifying this one.
+    fake_hooks.map_json=&fake_map_json;fake_hooks.image_base=&fake_image_base;
+    fake_map=R"({"codePatches":{"rows":[{"rva":"0xeb52ef","size":5,"by":"jmp to unrelated.dll+0x10"}]},
+        "foreign":[{"symbol":"x/Y","rva":"0xeb52ec","module":"old.dll","path":"mods/old.dll"}]})";
+    difference=" (first unrecognised difference at RVA 0xeb52ec: file [55 ] live [90 ], bytes changed in place)";
     CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52ec,"55  48 ?? E5 "));
+    CHECK(diagnostic_address==image+0xeb52ec&&diagnostic_size==4);
     CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP).find("changed by another module ")!=std::string::npos);
+    difference.clear(); // no longer stable
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52ec,"55 48 ?? E5"));
+    CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP).find("changed by another module ")!=std::string::npos);
+    difference=" (first unrecognised difference at RVA 0xeb52f0: file [55 ] live [e9 ], jmp to find.dll+0x26230 [greeneye/find/find.dll])";
     CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52f0,"55 48 ?? E5"));
     CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP)=="symbol tools/TerrainConfigLookup: changed by find.dll [greeneye/find/find.dll] (hooked or patched by someone else); Kiln does not put its own hook over it");
+    CHECK(module_of(R"(jmp to find.dll+0x12 [C:\Users\player\mods\find.dll])")=="find.dll");
+    CHECK(module_of("jmp to find.dll+0x12 [/home/player/mods/find.dll]")=="find.dll");
+    CHECK(module_of(R"(jmp to find.dll+0x12 [\\server\share\find.dll])")=="find.dll");
+    CHECK(module_of("jmp to mod+0x1.dll+0x12 [mods/mod+0x1.dll]")=="mod+0x1.dll [mods/mod+0x1.dll]");
     // not a conflict: the file's bytes do not fit, the live code could not be read, or the code is the file's or Kiln's own
     CHECK(!qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",image+0xeb52f0,"55 48 88 E5")&&conflict_of(KILN_TOOL_HOOK_PREVIEW).empty());
     qualification_state=KILN_CODE_UNKNOWN;

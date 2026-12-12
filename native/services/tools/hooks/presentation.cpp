@@ -23,13 +23,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
-#include "nlohmann/json.hpp"
 
 namespace {
 namespace gf = kiln::gate::functions;
@@ -347,46 +345,6 @@ bool qualify(uintptr_t address,const char* pattern) {return qualify_bytes(addres
 bool qualify_layout(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,true);}
 
 // ---- kiln#265: a hook another module's change kept off is a conflict, with the module named ----
-using kt::module_of;
-// Who changed the live code in [address, address + size): the hook map's (map_json, state/hooks.json) "codePatches" rows, the
-// ones sigdb's "hooked or patched by someone else" line is made from, then its "foreign" symbols. "another module" when it cannot say.
-std::string changed_by(uintptr_t address,size_t size) {
-    std::string who="another module";
-    try {
-        if(!hooks||!hooks->map_json||!hooks->image_base||!size)return who;
-        const uintptr_t base=hooks->image_base();
-        if(!base||address<base)return who;
-        const uint64_t lo=address-base,hi=lo+size;
-        size_t length=0;hooks->map_json(nullptr,0,&length);
-        if(!length||length>(size_t{64}<<20))return who;
-        std::string text(length+4096,'\0');size_t got=0;
-        if(hooks->map_json(text.data(),text.size(),&got)!=KILN_OK||got>length+4096)return who;
-        text.resize(got);
-        const auto map=nlohmann::json::parse(text,nullptr,false);
-        const auto rva_of=[](const nlohmann::json& row)->std::optional<uint64_t>{
-            if(!row.is_object()||!row.contains("rva")||!row["rva"].is_string())return std::nullopt;
-            const std::string v=row["rva"].get<std::string>();
-            if(v.rfind("0x",0)!=0||v.size()<3)return std::nullopt;
-            return std::strtoull(v.c_str()+2,nullptr,16);
-        };
-        if(map.is_object()&&map.contains("codePatches")&&map["codePatches"].is_object()&&map["codePatches"].contains("rows")&&map["codePatches"]["rows"].is_array())
-            for(const auto& row:map["codePatches"]["rows"]) {
-                const auto at=rva_of(row);
-                if(!at||*at<lo||*at>=hi||!row.contains("by")||!row["by"].is_string())continue;
-                const std::string module=module_of(row["by"].get<std::string>());
-                if(!module.empty())return module;
-            }
-        if(map.is_object()&&map.contains("foreign")&&map["foreign"].is_array())
-            for(const auto& row:map["foreign"]) {
-                const auto at=rva_of(row);
-                if(!at||*at<lo||*at>=hi||!row.contains("module")||!row["module"].is_string()||row["module"].get<std::string>().empty())continue;
-                std::string module=row["module"].get<std::string>();
-                if(row.contains("path")&&row["path"].is_string()&&!row["path"].get<std::string>().empty())module+=" ["+row["path"].get<std::string>()+"]";
-                return module;
-            }
-    } catch(...) {}
-    return who;
-}
 std::mutex conflict_lock;
 std::array<std::string,KILN_TOOL_HOOK_COUNT> hook_conflicts; // per hook: the row text of the conflict that refused it, else empty
 void clear_conflicts() {std::lock_guard lock(conflict_lock);for(auto& c:hook_conflicts)c.clear();}
@@ -400,7 +358,7 @@ bool qualify_hook(uint32_t hook_id,const char* symbol,uintptr_t address,const ch
     size_t foreign_size=0;
     if(qualify_bytes(address,pattern,false,&foreign_size))return true;
     if(foreign_size&&hook_id<KILN_TOOL_HOOK_COUNT) try {
-        const std::string text=kt::CodeConflict{symbol,address,foreign_size}.describe(api,changed_by);
+        const std::string text=kt::CodeConflict{symbol,address,foreign_size}.describe(api);
         {std::lock_guard lock(conflict_lock);hook_conflicts[hook_id]=text;}
         if(api&&api->log){const std::string line="tools: "+text;api->log(parent_owner,KILN_LOG_WARN,{line.data(),line.size()});}
     } catch(...) {}

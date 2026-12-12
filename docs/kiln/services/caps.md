@@ -132,9 +132,10 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `unknown` | no row of this name; never stored, only `Capabilities.Get` answers it |
 | `conflict` | Another module changed code this feature needs. Kiln skipped the hook (code 11, since 0.2.0-dev.32.38). The launcher's Conflicts page shows the feature and the module when known. |
 
-For a conflict, the tools service uses the same module information as sigdb and the hook map. Its reason text looks like
+For a conflict, the tools service asks sigdb about the first foreign change in the checked range. Its reason text looks like
 `symbol <name>: changed by <module> [<path>] (hooked or patched by someone else); Kiln does not put its own hook over it`.
-The bracketed path is optional. If the map cannot identify the module, the text says `another module` or
+The optional location is relative to the game folder. The module identifies the redirect’s destination. It may differ
+from the mod that installed the redirect. If the destination is unknown, the text says `another module` or
 `code outside any module`. A change to a function used only to verify layout, such as `ui/AmmoItemLookup`, leaves
 the feature available when its original bytes and the other required checks still match.
 
