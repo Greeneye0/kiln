@@ -176,7 +176,8 @@ KilnHandle next_handle();                    // one handle space for every kiln.
 extern std::atomic<uint32_t> g_hover_panels; // Kiln panels that take the mouse only while it is over them
 
 // ---- chat_input_probe.cpp (GitHub issue 44: Up/Down history in the game's chat field) ----
-bool chat_input_probe_install();  // game_install: hooks the chat field when chat history (or a diagnostic) is on
+bool chat_input_probe_install();  // game_install: observe the chat fields, enable history/completion when requested
+bool KILN_CALL mod_keys_blocked(); // any thread, Kiln menu/page, wheel or native chat edit focus
 void chat_input_frame_end(uintptr_t sys10);  // game's UI thread, focus and native rectangle conversion
 void chat_input_log_reset();      // a server/world change retires the panel, its keys and pending field edits
 void chat_input_exit();           // on_unload: writes the history file still pending, stops its writer thread

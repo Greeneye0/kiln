@@ -25,7 +25,7 @@ bool image_button(const char*, KilnHandle, float, float) { return false; }
 }  // namespace kui
 
 static_assert(offsetof(KilnUiApi, draw_scope_end) == 1120 && offsetof(KilnUiApi, is_window_hovered) == 1128 &&
-              sizeof(KilnUiApi) == 1136);  // draw scopes (0.2.0-dev.32.17), then is_window_hovered (0.2.0-dev.32.28)
+              sizeof(KilnUiApi) == 1144);
 
 static int g_fail = 0, g_checks = 0;
 #define CHECK(cond)                                                     \

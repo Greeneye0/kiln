@@ -792,15 +792,15 @@ void on_input_after(const kiln::gate::functions::chat::textInputProcess::AfterEv
     const uintptr_t caller = ev.caller();
     const bool hud = caller == g_hud_ret;
     const bool social = caller == g_social_ret;
-    const bool scoped = hud || social;
+    if ((!hud && !social) || ev.cancelled() || ev.unwinding()) return;
     if (hud && !g_hud_seen.exchange(true))
         logf(KILN_LOG_INFO, "ui: chat input probe: native HUD chat call observed (call-site confirmation)");
     else if (social && !g_social_seen.exchange(true))
         logf(KILN_LOG_INFO, "ui: chat input probe: native Social chat call observed (call-site confirmation)");
-    if (scoped && (g_history_on.load(std::memory_order_relaxed) ||
-                   g_completion_on.load(std::memory_order_relaxed) ||
-                   g_diagnose_on.load(std::memory_order_relaxed)))
+    if (g_history_on.load(std::memory_order_relaxed) || g_completion_on.load(std::memory_order_relaxed) ||
+        g_diagnose_on.load(std::memory_order_relaxed))
         history_after(ev.widget, ev.resultOut, hud);
+    else if (editing(game_state(ev.widget))) g_editing_in_frame = true;  // focus only, no text or rectangle
 }
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -949,11 +949,13 @@ void chat_input_log_reset() {
 // UI thread, after the game finishes each GameUiFrame.
 void chat_input_frame_end(uintptr_t sys10) {
     history_requests();
-    if (!g_history_on.load(std::memory_order_acquire) &&
-        !g_completion_on.load(std::memory_order_acquire) &&
-        !g_diagnose_on.load(std::memory_order_acquire)) return;
-    const bool active = g_editing_in_frame && !g_window_blurred.exchange(false);
-    // Never swallow gameplay arrows when the native chat edit lacks focus.
+    const bool active = !g_window_blurred.exchange(false) && g_editing_in_frame;
+    g_editing_in_frame = false;
+    if (!g_history_on.load(std::memory_order_acquire) && !g_completion_on.load(std::memory_order_acquire) &&
+        !g_diagnose_on.load(std::memory_order_acquire)) {
+        if (active != g_keys.focused()) g_keys.focus(active);  // focus only, no sink or history work
+        return;
+    }
     g_keys.focus(active);
     if (g_completion_on.load(std::memory_order_relaxed) || g_search_on.load(std::memory_order_relaxed)) {
         std::lock_guard lock(g_completion_mu);
@@ -1016,7 +1018,6 @@ void chat_input_frame_end(uintptr_t sys10) {
             visible || g_chat_completion_cleanup_frames > 0 ? 1u : 0u,
             std::memory_order_relaxed);
     }
-    g_editing_in_frame = false;
 }
 
 // Only managed Kiln.Ui may call this, enforced by ui.cpp. All game edit
@@ -1297,7 +1298,7 @@ static void install_pad(bool history, bool completion) {
 // player switches it off (ui.chatCompletion: false, since 0.2.0-dev.29.22). The environment is for
 // diagnostics: KILN_CHAT_HISTORY=1/0 overrides the switch, KILN_CHAT_HISTORY_TRACE=1 adds counts to kiln.log (never
 // text), KILN_CHAT_HISTORY_DIAG=1 watches keys and submits without taking a key, KILN_CHAT_INPUT_PROBE=1 only confirms
-// the two call sites. Nothing is hooked while all of them are off.
+// the two call sites. With both features off we only observe the editing byte after native chat input.
 bool chat_input_probe_install() {
     const bool diag = env_enabled("KILN_CHAT_HISTORY_DIAG");
     const int forced = env_switch("KILN_CHAT_HISTORY");
@@ -1312,16 +1313,15 @@ bool chat_input_probe_install() {
         logf(KILN_LOG_INFO, "ui: chat history and completion off (%s, %s)",
              forced == 0 ? "KILN_CHAT_HISTORY=0" : "kiln.json ui.chatHistory",
              comp_forced == 0 ? "KILN_CHAT_COMPLETION=0" : "kiln.json ui.chatCompletion");
-        return false;
     }
     if (!g_api->feature(KilnStr{"chat.ui.input", sizeof("chat.ui.input") - 1})) {
-        logf(KILN_LOG_WARN, "ui: chat history is on (%s), but this game build lacks feature chat.ui.input: the chat field "
-             "stays the game's own", history ? why : "a diagnostic");
+        logf(KILN_LOG_WARN, "ui: native chat input unavailable on this game build (feature chat.ui.input off): "
+             "chat focus unknown");
         return false;
     }
     if (!read_layout()) {
-        logf(KILN_LOG_WARN, "ui: chat history is on, but chat.ui.input's layout constants are unusable: the chat field "
-             "stays the game's own");
+        logf(KILN_LOG_WARN, "ui: native chat input unavailable: chat.ui.input's layout constants are unusable, "
+             "chat focus unknown");
         return false;
     }
     namespace gf = kiln::gate::functions;
@@ -1357,14 +1357,15 @@ bool chat_input_probe_install() {
             "ui: chat reverse search unavailable: chat rectangle unverified; Up/Down history unaffected");
     }
     const bool search = history && geometry;
-    if (!history && !completion && !diag && !probe) return false;
-    // Subscribe after before before so an in-flight call never runs before without after.
+    if (!g_state_ready && !probe) return false;
+    // Observe both chat fields. Only history and completion need to run before the game processes the field.
     auto input_after = gf::chat::textInputProcess::after(gf_api, g_owner, &on_input_after, 0, 0, "chatui/TextInputProcess");
     gf::Subscription input_before;
-    if (input_after) {
+    const bool needs_before = history || completion;
+    if (input_after && needs_before) {
         input_before = gf::chat::textInputProcess::before(gf_api, g_owner, &on_input_before, 0, 0, "chatui/TextInputProcess");
     }
-    if (!input_after || !input_before) {
+    if (!input_after || (needs_before && !input_before)) {
         const KilnResult err = !input_after ? input_after.status() : input_before.status();
         input_before.reset();
         input_after.reset();
@@ -1375,7 +1376,7 @@ bool chat_input_probe_install() {
     subs.after = std::move(input_after);
     subs.before = std::move(input_before);
     if (history || completion || diag) input_set_chat_sink(&kSink);
-    install_pad(history, completion);
+    if (history || completion) install_pad(history, completion);
     g_keys.history(history);
     g_keys.search_enabled(false); // activated by managed search panel op 3
     g_search_on.store(search, std::memory_order_release);
@@ -1395,8 +1396,13 @@ bool chat_input_probe_install() {
         g_diagnose_on.store(true, std::memory_order_release);
         logf(KILN_LOG_INFO, "ui: chat history diagnostic installed (read-only; no keys intercepted or text logged/persisted)");
     } else {
-        logf(KILN_LOG_INFO, "ui: chat input probe installed for HUD and Social (read-only; no history keys intercepted)");
+        logf(KILN_LOG_INFO, "ui: observing HUD and Social chat focus only");
     }
     return true;
+}
+
+// An interactive mod window may need its own shortcuts to close or switch tabs. Read only published state.
+bool KILN_CALL mod_keys_blocked() {
+    return g_keys.focused() || (overlay_draws() && (menu_open_in_overlay() || page_active() || wheel_active()));
 }
 } // namespace kui
