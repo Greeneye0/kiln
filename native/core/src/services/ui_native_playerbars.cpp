@@ -225,8 +225,8 @@ void read_frame_metrics(uintptr_t sys10) {
 void frame_before(void* sys10) {
     if (g_ready.load(std::memory_order_acquire) != 1) return;
     if (t_frame_depth++ > 0) return;
+    g_live.begin(t_staged);
     read_frame_metrics(reinterpret_cast<uintptr_t>(sys10));
-    t_staged.clear();
 }
 
 void frame_after(bool unwinding = false) {
@@ -277,7 +277,7 @@ void shield_before(Pending& p, const void*& style) {
         return;
     }
     if (!std::isfinite(scale) || !(scale > 0.0f) || !std::isfinite(fill) || !std::isfinite(trail)) return;
-    const pb::Segment seg = pb::shield_segment(fill / scale, amount, p.max);
+    const pb::Segment seg = pb::shield_segment(fill / scale, amount, p.max, t_staged.health_width * t_metrics.ppu);
     if (!seg.ok) return;
     p.game_fill = fill;
     p.game_trail = trail;
@@ -435,7 +435,7 @@ void KILN_PB_FASTCALL hk_overhead_fill(uint64_t size, const void* colours, float
     if (!orig) return;
     const uintptr_t widget = t_widget;
     const uint32_t nth = widget ? t_widget_fills++ : 1u;
-    alignas(16) uint8_t copy[pb::kOverheadColoursMax];
+    alignas(16) uint8_t copy[pb::kOverheadStyleBytes];
     if (nth == 0 && (flag & 0xffu) == 0 && colours && g_shield_overhead_ready.load(std::memory_order_acquire) &&
         g_shields.count() != 0) {
         const pb::OverheadLayout& l = g_ol;
@@ -444,11 +444,13 @@ void KILN_PB_FASTCALL hk_overhead_fill(uint64_t size, const void* colours, float
         pb::ShieldTable::Entry e{};
         if (rd(widget + static_cast<uintptr_t>(l.w_entity), &entity) && entity != 0 &&
             rd(widget + static_cast<uintptr_t>(l.w_max_health), &max) && g_shields.get(entity, &e)) {
-            const pb::Segment seg = pb::shield_segment(fill, e.amount, max);
-            const uint32_t n = (std::min)(pb::kOverheadColoursMax, static_cast<uint32_t>(l.trail_colour) + 0x10u);
-            if (seg.ok && env().read && env().read(copy, reinterpret_cast<uintptr_t>(colours), n)) {
-                const uint32_t abgr = pb::abgr_of_rgba(e.rgba);
-                std::memcpy(copy + l.trail_colour, &abgr, sizeof abgr);
+            float width;
+            std::memcpy(&width, &size, sizeof width);  // first component of the helper's Vec2
+            const float width_px = t_metrics.valid ? width * t_metrics.ppu : width;
+            const pb::Segment seg = pb::shield_segment(fill, e.amount, max, width_px);
+            if (seg.ok && env().read && env().read(copy, reinterpret_cast<uintptr_t>(colours), sizeof copy)) {
+                const pb::ShieldColour colour{pb::abgr_of_rgba(e.rgba), 1.0f};
+                std::memcpy(copy + l.trail_colour, &colour, sizeof colour);
                 orig(size, copy, seg.fill, seg.end - seg.fill, flag);
                 return;
             }
@@ -645,9 +647,9 @@ void playerbars_owner_retired(KilnOwner owner) { pb_impl::g_ticks.retire_owner(o
 void KILN_CALL playerbars_world_event(const KilnWorldEvent* event, void*) {
     if (!event) return;
     if (event->kind == KILN_WORLD_CLIENT && (event->event == KILN_WORLD_STOPPING || event->event == KILN_WORLD_STARTED)) {
+        pb_impl::g_shields.clear();  // another world's entities (Kiln.Ui sends what the new one has)
         pb_impl::g_live.clear_world();
         pb_impl::g_cue.reset();
-        pb_impl::g_shields.clear();  // another world's entities (Kiln.Ui sends what the new one has)
     }
 }
 

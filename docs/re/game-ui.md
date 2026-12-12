@@ -1439,5 +1439,9 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
   image clipped to the rectangle; the trail is drawn last.
 - **Kiln's shield on over-head bars**: a raw hook on `DrawCachedHealthWidget` notes the widget per thread; a raw hook on
   `OverheadBarFill` changes only the widget's first call with flag 0 (the health bar): it calls the game's helper with
-  Kiln's fill and trail width (the segment) and a copy of the colour block with the shield colour at `+0x20`. Nothing of the
-  game's is written.
+  Kiln's fill and trail width (the segment) and a private 48-byte copy of the colour block. The trail gets the shield's
+  ABGR at `+0x20` and strength 1 at `+0x24`. The other five colours stay unchanged.
+- **Small shields.** Both draws reserve two pixels for a positive pool, bounded by the bar width. The HUD uses the last
+  completed layout's width and this frame's pixels per unit. Before the first measurement it uses a minimum of 1%.
+  Overhead bars use their current `size.x` and the same scale when available. A world change invalidates a pending
+  frame so it cannot restore an old shield or width after the snapshots are cleared.

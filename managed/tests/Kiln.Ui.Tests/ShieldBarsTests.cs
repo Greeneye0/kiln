@@ -6,6 +6,8 @@ using Xunit;
 
 namespace Kiln.PlayerBarsTests;
 
+using Kiln;
+
 [Collection(UiSerial.Name)]
 public sealed unsafe class ShieldBarsTests : IDisposable
 {
@@ -42,6 +44,32 @@ public sealed unsafe class ShieldBarsTests : IDisposable
         ShieldBarsRuntime.ClientSession = () => 2;
         ShieldBarsRuntime.Tick(2);
         Assert.False(ShieldBarsRuntime.TryShown(42, out _, out _));
+    }
+
+    [Fact]
+    public void A_local_shield_does_not_follow_an_entity_id_into_another_world()
+    {
+        var player = new EntityId(42);
+        ShieldBarsRuntime.Tick(1);
+        Ui.ShieldBars.Set(player, 30);
+        Assert.Equal(30, Ui.ShieldBars.Get(player));
+
+        ShieldBarsRuntime.ClientSession = () => 2;
+        ShieldBarsRuntime.OnShields(new(1, 1, [(player.Value, 1, 0xf4eedcff)]));
+        Assert.Equal(1, Ui.ShieldBars.Get(player));
+
+        // The new world's first mod update may also arrive before the UI tick.
+        ShieldBarsRuntime.ClientSession = () => 3;
+        Ui.ShieldBars.Set(player, 10);
+        ShieldBarsRuntime.Tick(2);
+        Assert.Equal(10, Ui.ShieldBars.Get(player));
+
+        ShieldBarsRuntime.IsServer = () => true;
+        ShieldBarsRuntime.IsJoined = () => false;
+        ShieldBarsRuntime.SetSource(ShieldBarsRuntime.StatusSource(99), null, player.Value, 30, 0xf4eedcff);
+        ShieldBarsRuntime.ClientSession = () => 4;  // hosted client starts after the server's status
+        ShieldBarsRuntime.Tick(3);
+        Assert.Equal(30, Ui.ShieldBars.Get(player));
     }
 
     [Fact]
@@ -158,6 +186,31 @@ public sealed unsafe class ShieldBarsTests : IDisposable
         Assert.Equal(0, _drawnOwn.Amount);
         ShieldBarsRuntime.Push(2 * refresh + 1, player, &table);
         Assert.Equal((30, ivory), _drawnOwn);
+    }
+
+    [Fact]
+    public void Overhead_retries_a_failed_refresh_and_clears_when_the_player_spends_the_pool()
+    {
+        const uint player = 42, ivory = 0xf4eedcff;
+        const ulong refresh = ShieldBarsRuntime.RepushSteps;
+        var table = new PlayerBarsNative.Table { SetShield = &SetShield, SetOwnShield = &SetOwnShield };
+        Drawn.Clear();
+        _failNext = false;
+        ShieldBarsRuntime.OnShields(new(1, 1, [(player, 30, ivory)]));
+        ShieldBarsRuntime.Push(1, 0, &table, ownReady: false);
+        Assert.Contains(player, Drawn);
+        Drawn.Clear();  // native table cleared before refresh
+        _failNext = true;
+        ShieldBarsRuntime.Push(refresh, 0, &table, ownReady: false);
+        Assert.Empty(Drawn);
+        ShieldBarsRuntime.Push(refresh + 1, 0, &table, ownReady: false);
+        Assert.Contains(player, Drawn);
+
+        _failNext = true;
+        ShieldBarsRuntime.Push(2 * refresh, 0, &table, ownReady: false);
+        ShieldBarsRuntime.OnShields(new(1, 0, [(player, 0, 0)]));
+        ShieldBarsRuntime.Push(2 * refresh + 1, 0, &table, ownReady: false);
+        Assert.Empty(Drawn);
     }
 
     [Fact]
