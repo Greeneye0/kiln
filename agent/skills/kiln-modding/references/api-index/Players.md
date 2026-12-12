@@ -1,11 +1,11 @@
 # Players (Kiln.Players)
 
-## AimTarget `0.2.56` — The point a player aims at (`Players.AimPoint`).
+## AimTarget `0.2.56` — The point a player aims at for combat (`Players.AimPoint`) or placement (`Players.GroundAimPoint`).
 - `AimTarget(WorldPosition Position, AimTargetKind Kind, double Distance, PlayerAim Aim, WorldPosition From)`
 - `Aim { get; init; } -> PlayerAim` — The camera the point was found from (`PlayerStates.AimOf`).
 - `DisplayName { get; } -> string` — The point in words, never null or empty: what it is and how far, e.g. "Surface, 12.1 m away".
 - `Distance { get; init; } -> double` — Metres from the player's chest (1.5 m above where the player stands) to `Position`.
-- `Entity { get; init; } -> EntityId` — The creature or other player the aim is on (`AimTargetKind.Entity`, or a `AimTargetKind.Reticle` ring on one)...
+- `Entity { get; init; } -> EntityId` — The creature or other player selected by `Players.AimPoint` for a body hit or a ring on that body.
 - `EntityFeet { get; init; } -> WorldPosition?` — Where `AimTarget.Entity` stands (its origin: its feet, or for a flying creature its body); null without one.
 - `EntityHit { get; init; } -> WorldPosition?` — Where the view ray met `AimTarget.Entity`'s body (its hit shape, about); null without one.
 - `From { get; init; } -> WorldPosition` — The player's chest: where the ray was measured from.
@@ -14,7 +14,7 @@
 - `Position { get; init; } -> WorldPosition` — The point, in world metres.
 - `YawDegrees { get; } -> float` — The heading from the player to the point, in degrees about +Y (0 = +Z, 90 = +X, 0..360), counted as...
 
-## AimTargetKind `0.2.56` — What `Players.AimPoint` found along a player's view.
+## AimTargetKind `0.2.56` — What `Players.AimPoint` or `Players.GroundAimPoint` found along a player's view.
 enum: Surface, Ground, Air, Reticle, Entity
 
 ## AttributeRow `0.2.56` — One row of the game's Attributes screen (`PlayerAttributeSheet`).
@@ -540,11 +540,12 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static CharacterName(EntityId player) -> string?` `0.2.47` — The custom character name sent by this player's game, read now from the server's string table, not their platform name.
 - `static Connected { get; } -> IReadOnlyList<Player>` — Every connection: joining, in game and leaving.
 - `static Count { get; } -> int` — How many players are in game.
-- `const DefaultAimRange = 50 -> double` `0.2.56` — The default reach of `Players.AimPoint`, in metres.
+- `const DefaultAimRange = 50 -> double` `0.2.56` — The default reach of `Players.AimPoint` and `Players.GroundAimPoint`, in metres.
 - `static Find(EntityId entity) -> Player?` — The player with this entity id (any state), or null.
 - `static Find(string name) -> Player?` — The player with this name, or null.
 - `static FindBySteamId(ulong steamId) -> Player?` — The player with this SteamID64, or null.
 - `static FindPerson(PlayerRef person) -> Player?` `0.2.2` — The person `person` as a player in game now (their current session, whatever slot it has), or null while they are...
+- `static GroundAimPoint(EntityId player, double maxRange = 50) -> AimTarget?` `0.2.57` — Where a player aims for placement, ignoring creatures and other players.
 - `static InGameplayAvailable { get; } -> bool` `0.2.45` — True when kiln.players reads each in-game player's ready flag (`Player.IsInGameplay`): the capability row...
 - `static IsInvisible(EntityId player) -> bool` `0.2.56` — The player is held invisible now (`Players.SetInvisible` of any mod, or a status).
 - `static IsPlayer(EntityId entity) -> bool` — True if the entity is a player in game.
@@ -552,7 +553,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static JoinedOrPresent -> Action<Player>` `0.2.30` — Every player in game, once: first those already in game when you subscribe (a hot reload, a mod that starts late, a...
 - `static Kick(PlayerRef player, string reason) -> Task<KickResult>` `0.2.2` — Kicks a player who is in game: Kiln sends a Kiln client the reason (its overlay shows it), then the game's login...
 - `static Left -> Action<Player>` — A player left (disconnect, kick, shutdown).
-- `const MaxAimRange = 200 -> double` `0.2.56` — The longest reach `Players.AimPoint` takes, in metres.
+- `const MaxAimRange = 200 -> double` `0.2.56` — The longest reach accepted by `Players.AimPoint` and `Players.GroundAimPoint`, in metres.
 - `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...

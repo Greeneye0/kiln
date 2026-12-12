@@ -783,10 +783,11 @@ internal static partial class KilnApis
         "M:Kiln.PlayerStorage.Retrieve(Kiln.EntityId,System.Int32,System.Int32,Kiln.EntityId)", // PlayerStorage.Retrieve(EntityId, int, int, EntityId): via PlayerStorage.Slot(EntityId, int)
         "M:Kiln.PlayerStorage.Slot(Kiln.EntityId,System.Int32)", // PlayerStorage.Slot(EntityId, int): via PlayerStorage.Read(EntityId)
         "M:Kiln.PlayerStorage.Store(Kiln.EntityId,Kiln.SlotId,System.Int32)", // PlayerStorage.Store(EntityId, SlotId, int): via PlayerStorage.EntityOf(EntityId)
-        "M:Kiln.Players.AimPoint(Kiln.EntityId,System.Double)", // Players.AimPoint(EntityId, double): via PlayerStates.AimOf(EntityId)
+        "M:Kiln.Players.AimPoint(Kiln.EntityId,System.Double)", // Players.AimPoint(EntityId, double): via Players.ReadAimPoint(EntityId, double, bool)
         "M:Kiln.Players.CharacterName(Kiln.EntityId)", // Players.CharacterName(EntityId): Services.RequireTickThread
         "M:Kiln.Players.Diagnostics.ProbePosition(Kiln.EntityId)", // Players.Diagnostics.ProbePosition(EntityId): Services.RequireTickThread
         "M:Kiln.Players.Diagnostics.RawSlot(System.Int32)", // Players.Diagnostics.RawSlot(int): Services.RequireTickThread
+        "M:Kiln.Players.GroundAimPoint(Kiln.EntityId,System.Double)", // Players.GroundAimPoint(EntityId, double): via Players.ReadAimPoint(EntityId, double, bool)
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
         "M:Kiln.Players.RespawnPointOf(Kiln.EntityId)", // Players.RespawnPointOf(EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
