@@ -6717,6 +6717,17 @@
           "area": "launcher"
         },
         {
+          "title": "See web panel controls in Simplified Chinese",
+          "text": "John (johnchinesetranslator-ui) translated the launcher’s buttons and messages for opening and closing a server’s web panel, including the option to open it on this computer (#264).",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Ask your assistant to install or update Kiln on a server",
+          "text": "The launcher’s MCP tool server_deploy installs Kiln on a stopped server on this PC. Pick a version or let it use the newest bundle on the Runtime page that supports servers. By crypticjunk (#267, fixes #266).",
+          "area": "launcher"
+        },
+        {
           "title": "Shared quests belong to the world",
           "text": "Reset a single player's personal quest progress or use a separate admin command to clear shared quests for everyone. The game still keeps your explored map and played voice lines on your computer.",
           "area": "servers",
