@@ -38,8 +38,11 @@ public sealed class ServerCharacterCodecTests
             new(12, SkillNodeType.Attribute, 1, 3, 0, 0, 0, 0, 0, 2, 16, 7),
         ],
         SkillName = n => n.Id == 10 ? "Double Jump" : "Spark",
+        SkillCost = levels => levels.Sum(p => p.Value * (p.Key == 10 ? 2 : 1)),
         SpawnPoints = () => [new(RespawnKind.Base, 37, new EntityId(100), new WorldPosition(1, 2, 3))],
-        Catalog = () => [Info(1, "Hat"), Info(2, "Arrow"), Info(3, "Gem"), Info(4, "Book")],
+        Catalog = () => [Info(1, "Hat"), Info(2, "Arrow"), Info(3, "Gem") with { Category = ItemCategory.WeaponGem },
+            Info(4, "Book"), Info(5, "Coat") with { IsGear = true, LevelMin = 5, LevelMax = 5 }],
+        PerkNames = info => info.Id.Value == 5 ? ["game:warmth", "game:frost"] : [],
         SlotName = slot => slot switch { 1 => "Armour_Head", 2 => "Arrow", _ => null },
     };
 
@@ -177,6 +180,23 @@ public sealed class ServerCharacterCodecTests
     [InlineData(CharacterPart.Spawn, """{"kind":"base","x":1}""")]
     public void InvalidProfileFailsAtLoad(CharacterPart part, string json) =>
         Assert.ThrowsAny<Exception>(() => Codec().Validate(part, Set(json)));
+
+    [Fact]
+    public void NamedPerksUnlockTheTypesSlotsAndTheLevelIncludesTheirBonus()
+    {
+        var bytes = Progressed().Write();
+        CharacterBuild Apply(string json) => Codec().Build(Key, bytes, bytes,
+            new Dictionary<CharacterPart, PartRule> { [CharacterPart.Inventory] = Set(json) });
+        var match = Apply("""{"main":[{"name":"Coat","level":6,"perks":["game:warmth"]}]}""");
+        var item = Assert.Single(ServerCharacterWire.Read(match.Upload!).Inventory.Main);
+        Assert.Equal((byte)1, item.Upgrades);
+        Assert.Equal((byte)6, item.Level);
+        var wrongOrder = Apply("""{"main":[{"name":"Coat","level":6,"perks":["game:frost"]}]}""");
+        Assert.Equal(CharacterPartStatus.Unsupported, Assert.Single(wrongOrder.Parts).Status);
+        var badLevel = Apply("""{"main":[{"name":"Coat","level":8,"maxUpgrades":2,"upgrades":1}]}""");
+        Assert.Null(badLevel.Upload);
+        Assert.Contains("would change the level", Assert.Single(badLevel.Parts).Reason!);
+    }
 
     [Fact]
     public void RejectsUnrecognizedRevisionTruncationAndLengthMismatch()

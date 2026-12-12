@@ -37,14 +37,15 @@ internal sealed partial class ServerCharacterCodec
         return nodes;
     }
 
-    private int Unspent(ServerCharacterWire c, int spent) =>
-        checked((c.Level - 1) * PointsPerLevel() + Books.Points(c.Knowledge) - spent);
+    internal Func<IReadOnlyDictionary<uint, byte>, int> SkillCost { get; init; } = Progression.ServerCharacterSkillCost;
+
+    private int Unspent(ServerCharacterWire c) =>
+        checked((c.Level - 1) * PointsPerLevel() + Books.Points(c.Knowledge) - SkillCost(c.Skills));
 
     private void ApplySkills(ServerCharacterWire c, BuildValue build)
     {
         var nodes = Nodes();
         c.Skills = [];
-        var spent = 0;
         foreach (var value in build.Nodes)
         {
             if (!nodes.TryGetValue(value.Name, out var node))
@@ -52,9 +53,8 @@ internal sealed partial class ServerCharacterCodec
             // A respec leaves leveled nodes in the save at level 0. Plain unlocks serialize as 1.
             Require(node.MaxLevel == 0 ? value.Level == 1 : value.Level <= node.MaxLevel, $"Invalid skill level for '{value.Name}'.");
             Require(c.Skills.TryAdd(node.Id, (byte)value.Level), $"Repeated skill '{value.Name}'.");
-            spent = checked(spent + node.Cost * value.Level);
         }
-        var left = Unspent(c, spent);
+        var left = Unspent(c);
         Require(left >= 0, "This skill build costs more points than the level and knowledge grant.");
         if (build.Unspent is { } requested && left != requested)
             throw new NotSupportedException($"The game derives unspent points from level, knowledge and skills ({left}, requested {requested}).");
@@ -63,14 +63,13 @@ internal sealed partial class ServerCharacterCodec
     private void CheckSavedSkills(ServerCharacterWire c)
     {
         var nodes = SkillTree().ToDictionary(n => n.Id);
-        var spent = 0;
         foreach (var (id, level) in c.Skills)
         {
-            if (!nodes.TryGetValue(id, out var node)) throw new NotSupportedException("Saved skill missing from the server tree.");
+            if (!nodes.TryGetValue(id, out var node) || node.Type == SkillNodeType.Root)
+                throw new NotSupportedException("Saved skill missing from the server tree.");
             Require(node.MaxLevel == 0 ? level == 1 : level <= node.MaxLevel, "Saved skill level is outside the server tree.");
-            spent = checked(spent + node.Cost * level);
         }
-        Require(Unspent(c, spent) >= 0, "The game would reset retained skills. Reset skills too or provide enough points.");
+        Require(Unspent(c) >= 0, "The game would reset retained skills. Reset skills too or provide enough points.");
     }
 
     private BuildValue CaptureSkills(ServerCharacterWire c)
@@ -78,7 +77,6 @@ internal sealed partial class ServerCharacterCodec
         var catalog = Nodes();
         var nodes = catalog.Values.DistinctBy(n => n.Id).ToDictionary(n => n.Id);
         var values = new List<SkillValue>();
-        var spent = 0;
         foreach (var (id, raw) in c.Skills)
         {
             if (!nodes.TryGetValue(id, out var node)) throw new NotSupportedException("Saved skill missing from the server tree.");
@@ -86,8 +84,7 @@ internal sealed partial class ServerCharacterCodec
             Require(node.MaxLevel == 0 ? level == 1 : level <= node.MaxLevel, "Saved skill level is outside the server tree.");
             var name = SkillName(node);
             values.Add(new(catalog.ContainsKey(name) ? name : Qualified(name, node), level));
-            spent = checked(spent + node.Cost * level);
         }
-        return new([.. values], Unspent(c, spent));
+        return new([.. values], Unspent(c));
     }
 }
