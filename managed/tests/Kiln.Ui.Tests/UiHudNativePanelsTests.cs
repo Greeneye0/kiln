@@ -17,10 +17,12 @@ public sealed unsafe class UiHudNativePanelsTests : IDisposable
     private readonly PanelHost* _host = (PanelHost*)NativeMemory.AllocZeroed((nuint)sizeof(PanelHost));
     private static Provider _provider;
     private static bool _retired;
+    private static int _screenReads;
 
     public UiHudNativePanelsTests()
     {
         FakeUiTable.Install();
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &NoScreen;
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
         UiEngine.HudReady = true;
@@ -181,6 +183,46 @@ public sealed unsafe class UiHudNativePanelsTests : IDisposable
         ++frame.Number;
         frame.Height = 0;
         Assert.Equal(3, _provider.Read(14, handle, &frame, &box));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoScreen(UiNative.Screen* screen) => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ClosingMenu(UiNative.Screen* screen)
+    {
+        if (++_screenReads > 1) return 1;
+        screen->Available = 1;
+        screen->UiState = (byte)GameUiState.PreGame;
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Native_read_and_managed_planner_share_the_screen_sample_in_both_orders(bool nativeFirst)
+    {
+        Start();
+        _screenReads = 0;
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &ClosingMenu;
+        var options = Defaults;
+        options.Flags = 4; // Play only.
+        var handle = Register(14, "sample"u8, options);
+        var frame = new UiNative.Frame
+        {
+            Number = nativeFirst ? 28400u : 28500u, Width = 1920, Height = 1080, DpiScale = 1,
+        };
+        Layout box;
+        if (!nativeFirst) Assert.True(HudPanels.PlanFrame(frame).CoversWorld);
+        Assert.Equal(0, _provider.Read(14, handle, &frame, &box));
+        Assert.Equal(0u, box.Flags);
+        Assert.True(HudPanels.PlanFrame(frame).CoversWorld);
+        Assert.Equal(1, _screenReads);
+        ++frame.Number;
+        Assert.Equal(0, _provider.Read(14, handle, &frame, &box));
+        Assert.Equal(1u, box.Flags);
+        Assert.False(HudPanels.PlanFrame(frame).CoversWorld);
+        Assert.Equal(2, _screenReads);
     }
 
     [Fact]

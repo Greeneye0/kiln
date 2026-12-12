@@ -121,16 +121,6 @@ internal static class HudPanels
     // A registration is passive. Its render subscription drives normal frames. Only an open arrangement
     // requests extra frames and it never requests input capture on its own.
     internal static bool Arranging { get { lock (Gate) return _editor != null; } }
-    internal static bool NeedsScreen
-    {
-        get
-        {
-            lock (Gate)
-                foreach (var panel in Entries.Values)
-                    if (panel.Options.PlayHudOnly) return true;
-            return false;
-        }
-    }
 
     internal static HudArrangement? Begin()
     {

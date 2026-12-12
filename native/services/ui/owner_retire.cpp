@@ -5,6 +5,7 @@
 // already do (render_texture.cpp, faces.cpp, character_preview.cpp): the owner-retiring path of kiln.hooks.
 #include "services/kiln_hooks.h"
 #include "ui.h"
+#include "hud_panels.h"
 
 namespace kui {
 
@@ -24,13 +25,17 @@ void KILN_CALL owner_retiring(KilnOwner retiring, void*) {
     render_owner_retired(retiring);
     wheel_owner_retired(retiring);
     outline_clear(retiring);  // kiln.render's outlines (the Gate learns of the owner's end itself)
+    // The managed registry can be busy with another registration. Disable the owner's callbacks first,
+    // then call the process-lifetime provider without holding any native subscription locks.
+    panels::owner_retired(retiring);
 }
 
 bool owner_retire_attach(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return false;
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
     KilnHandle h = 0;
-    if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
+    if (hooks && hooks->header.version >= 2 &&
+        hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
         hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(owner, &owner_retiring, nullptr, &h) == KILN_OK)
         return true;
     logf(KILN_LOG_WARN, "ui: kiln.hooks owner cleanup is missing: a revoked owner's kiln.ui callbacks stay until it unsubscribes");

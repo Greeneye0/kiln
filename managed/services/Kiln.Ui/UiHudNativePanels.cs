@@ -176,8 +176,7 @@ internal static unsafe class UiHudNativePanels
             if (!HudPanels.TryReadNative(panel, out var rect, out var scale, out var visible, out var arranging,
                     out var frame) || frame != f->Number)
             {
-                HudPanels.Plan(new(f->Width, f->Height, f->DpiScale), f->Number,
-                    HudPanels.NeedsScreen && Ui.Screens.TryRead(out var screen) && screen.CoversWorld);
+                HudPanels.PlanFrame(*f);
                 if (!HudPanels.TryReadNative(panel, out rect, out scale, out visible, out arranging, out frame) ||
                     frame != f->Number) return Unavailable;
             }
