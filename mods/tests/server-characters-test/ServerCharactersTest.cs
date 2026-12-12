@@ -6,7 +6,7 @@ using Kiln;
 
 namespace ServerCharactersTest;
 
-public sealed class ServerCharactersTestMod : Mod
+public sealed partial class ServerCharactersTestMod : Mod
 {
     private const string TestItem = "Consumable_Potion_Health_T1";
     private bool _busy;
@@ -15,6 +15,8 @@ public sealed class ServerCharactersTestMod : Mod
     {
         Commands.Register("sc-proof", _ => { Observe(); }, CommandPermission.Console);
         Commands.Register("sc-advance", c => { _ = Advance(); }, CommandPermission.Console);
+        Commands.Register("sc-perks", c => { _ = PerkProof(observe: false); }, CommandPermission.Console);
+        Commands.Register("sc-perkcheck", c => { _ = PerkProof(observe: true); }, CommandPermission.Console);
     }
 
     private static Player Solo()
