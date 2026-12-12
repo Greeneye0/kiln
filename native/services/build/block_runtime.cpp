@@ -58,8 +58,8 @@ int32_t provenance(void* p,const int32_t* c,KilnVoxel current) {
         const int rc=block_base_brick(ctx.editor,brick.data(),copy.second.data(),g_owner);
         // -1 only for a fault or a failed release/unlock; a refused call that never ran is 0 (unknown), not latched
         if(rc<0) {
-            provenance_faulted=true;F.write=false;
-            set_detail("baked-world read faulted; restart required before further world edits");return -1;
+            block_base_fault();
+            return -1;
         }
         copy.first=rc==1;it=ctx.baked.emplace(brick,copy).first;
     }
@@ -288,5 +288,10 @@ KilnResult break_box_owned(KilnOwner owner,const KilnBuildBreak* q,KilnBuildBrea
         auto rc=refused(out,KILN_ERR_INTERNAL,KILN_BUILD_BLOCK_FAULTED);
         out->flags=KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED;return rc;
     }
+}
+bool block_base_available() { return provenance_on && !provenance_faulted; }
+void block_base_fault() {
+    provenance_faulted=true;F.write=false;
+    set_detail("baked-world read faulted; restart required before further world edits");
 }
 } // namespace kb

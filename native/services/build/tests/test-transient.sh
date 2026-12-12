@@ -40,3 +40,5 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
     -o "$out/terrain_budget_test" "$here/terrain_budget_test.cpp"
 "$out/terrain_budget_test"
+
+bash "$here/test-voxel-save.sh"

@@ -646,12 +646,12 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1111"
+          "at": "native/services/build/regions.cpp:1117"
         },
         {
           "symbol": "build/WaterSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1130"
+          "at": "native/services/build/regions.cpp:1137"
         }
       ],
       "writes": [
@@ -675,13 +675,13 @@
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp:1041-1077"
+          "at": "native/services/build/regions.cpp:1047-1083"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:623-626",
         "native/services/build/regions.cpp:1018-1039",
-        "native/services/build/regions.cpp:1086-1131",
+        "native/services/build/regions.cpp:1092-1137",
         "native/services/build/regions.cpp:736-769",
         "native/services/build/regions.cpp:771-858"
       ],
@@ -709,7 +709,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1111"
+          "at": "native/services/build/regions.cpp:1117"
         }
       ],
       "writes": [
@@ -729,7 +729,7 @@
       ],
       "evidence": [
         "native/services/build/regions.cpp:332-367",
-        "native/services/build/regions.cpp:1105-1110"
+        "native/services/build/regions.cpp:1111-1116"
       ],
       "confidence": "checked"
     },
@@ -897,6 +897,79 @@
       ],
       "confidence": "checked",
       "note": "reported unavailable unless kiln.engine has an exact profile with write.enabled; the grid itself is only read"
+    },
+    "build.voxel_save": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.persist",
+          "build.zones",
+          "build.block_provenance",
+          "kiln.base_rules",
+          "kiln.types",
+          "kiln.world",
+          "world.lifecycle"
+        ],
+        "symbols": [
+          "build/RetSaveRegionsWorldSave"
+        ],
+        "constants": [
+          "build/zone.abandoned",
+          "build/world.store",
+          "players/attr.level"
+        ],
+        "layouts": [
+          "keen::ecs::AttributeComponent.rootId",
+          "keen::ecs::AttributeComponent.storageOffset",
+          "keen::ecs::AttributeComponent.flags",
+          "keen::ecs::AttributeComponent.storageCount",
+          "keen::ecs::Level@size",
+          "keen::ecs::Level.dataStorage"
+        ],
+        "enums": [
+          "keen::ecs::AttributeFlags.Initialized"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/VoxelSaveRecord",
+          "mode": "steer",
+          "at": "native/services/build/voxel_save.cpp:281"
+        }
+      ],
+      "writes": [
+        {
+          "what": "The completed v6 terrain array and its used byte count, after matching the altar and comparing whole blocks outside its original range with baked terrain. Retained cells are decoded again before publication.",
+          "via": [
+            "build/VoxelSaveRecord"
+          ],
+          "constants": [
+            "build/region.size",
+            "build/zone.stride",
+            "build/zone.entity"
+          ],
+          "literals": [
+            "native/services/build/voxel_save.cpp:28 save region and BuildZoneSystem entry sizes",
+            "native/services/build/voxel_save.cpp:29 game byte array prefix, data pointer then count and capacity",
+            "native/services/build/voxel_save.h:21 version byte and 256 material GUIDs"
+          ],
+          "at": "native/services/build/voxel_save.cpp:215-225"
+        }
+      ],
+      "evidence": [
+        "native/services/build/regions.cpp:1035-1040",
+        "native/services/build/voxel_save.cpp:155-194",
+        "native/services/build/voxel_save.cpp:227-260",
+        "native/services/build/voxel_save.h:118-178"
+      ],
+      "confidence": "checked",
+      "note": "The feature resolves the optional writer gate. The default compactBaseTerrain handler also needs the world save on the server tick thread and readable baked columns. Any unresolved record keeps its original bytes."
     },
     "build.write": {
       "kind": "sigdb-feature",

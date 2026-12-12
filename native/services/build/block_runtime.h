@@ -18,6 +18,8 @@ bool block_drop_read(bool is_building, uintptr_t registry, uint8_t id, const Dro
                      int32_t* rate, KilnOwner owner = 0);
 // Returns 1=known copied brick, 0=unknown/not loaded, -1=fault (restart required; stop further writes).
 int block_base_brick(uintptr_t editor, const int32_t brick[3], KilnVoxel out[512], KilnOwner owner = 0);
+bool block_base_available();
+void block_base_fault();
 // SEH-guarded engine config read; no object with a destructor in __try frames.
 bool block_config_read(bool is_building, uintptr_t registry, uint8_t id, int64_t hardness_offset,
                        int64_t health_offset, int32_t* hardness, int32_t* health, KilnOwner owner = 0);

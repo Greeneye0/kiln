@@ -1032,6 +1032,12 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
         std::vector<Frame> frames;
         const bool walk = g_sites.world_save && classify_caller(ret, g_sites) == Caller::Unknown;
         if (walk) frames = walk_from(ret);
+        // Snapshot only the game's active bases, before any Kiln boxes are appended.
+        if (judge_caller(ret, frames, g_sites).kind == Caller::WorldSave) {
+            uint8_t status = 1;
+            const bool ok = !ev.unwinding() && !ev.cancelled() && r && guarded_copy(&status, r, 1) && !status;
+            voxel_save_begin(ok ? list : nullptr, ev.zones);
+        }
         after_save_regions(ret, r, list, g_sites, walk ? &frames : nullptr);
     } catch (...) {
         // nothing may escape into the game's save
@@ -1116,6 +1122,7 @@ bool regions_install() {
     }
     (void)save_sub.detach();
     announce_sites(g_sites);
+    voxel_save_install(g_sites.world_save != 0);
     // Water inside Kiln's boxes: without its own water save it is dropped at every load (water_save_bounds); the boxes'
     // terrain is kept either way. A base's water: the game's own save moves it half a metre where a bound lies on a half
     // cell; fixBaseWaterSave (default on) saves it with the bounds its load reads

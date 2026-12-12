@@ -198,6 +198,12 @@
         }
       ]
     },
+    "build/VoxelSaveRecord": {
+      "comment": "u8 (ByteArray* blob, Store* store, const float box[8], const Guid materials[256]). Inner v6 writer, one record per world save region. S 27235125 0x847b30, C 27234833 0x10e0f20. Optional after-hook for terrain compaction, independent of build.persist.",
+      "find": [
+        { "pattern": "48 89 5C 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 60 7F FF FF B8 A0 81 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B EA 48 8D 79 10 48 8B 51 08 4C 8D 71 08" }
+      ]
+    },
     "build/WaterSaveRecord": {
       "comment": "u8 (void* blob, u32* out, const f32 box[8], Handle* sim): the world save's water save of one record, called once per entry of the save-region list after its voxel blob; box = {min xyz, pad, max xyz, pad} in world metres, 16-byte aligned. It counts the record's water columns from box (floor of 2 min, then trunc of 2 (max - min) a side); the load counts them from the bounds the save file keeps, in whole half metres (docs/re/build.md §12). kiln.build hands a Kiln box's save the box's chunk bounds and, with kiln/config/build.json fixBaseWaterSave on (the default), every other record's (every base's) its bounds as the save file keeps them, so base water comes back where it was; optional (no feature): without it water inside Kiln's boxes is not kept and bases keep the game's own water save",
       "find": [
@@ -402,6 +408,11 @@
       "constants": [
         "build/region.size",
         "build/bzs.bases_data"
+      ]
+    },
+    "build.voxel_save": {
+      "symbols": [
+        "build/VoxelSaveRecord"
       ]
     },
     "build.placement": {

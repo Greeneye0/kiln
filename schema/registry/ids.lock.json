@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.18",
+      "version": "0.1.19",
       "since": "0.1.0",
       "history": [
         {
@@ -8918,6 +8918,9 @@
         },
         {
           "version": "0.1.18"
+        },
+        {
+          "version": "0.1.19"
         }
       ],
       "fields": {
@@ -24729,6 +24732,30 @@
             "brightness:f32@xmm2"
           ],
           "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.voxelSaveRecord": {
+          "id": 591,
+          "since": "0.1.19",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelSaveRecord",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "blob:opaquePtr@rcx",
+            "store:opaquePtr@rdx",
+            "box:constOpaquePtr@r8",
+            "materials:constOpaquePtr@r9"
+          ],
+          "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

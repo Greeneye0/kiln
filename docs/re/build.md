@@ -792,3 +792,30 @@ descriptors' flags `+0x180` read from all 7 exes, **[refl]** `sigdb/types/*/`). 
 | client 27054636 | `0xa25760` (0x8) | `0xa25990` (0x9) | `0x34cc30` (0x8) | `0xa23bd0` (0) |
 | client 27063612 | `0xa256d0` (0x8) | `0xa25900` (0x9) | `0x34cc30` (0x8) | `0xa23b40` (0) |
 | client 27093864 | `0xa25c20` (0x8) | `0xa25e50` (0x9) | `0x34cd60` (0x8) | `0xa24090` (0) |
+
+## 16. Compacting the terrain saved for enlarged altar zones (32.38)
+
+The world-save caller of §12 loops over its region list in order. For each entry it copies the bounds,
+then passes the terrain array, VoxelWorld and bounds to a wrapper. The wrapper copies the bounds to
+aligned storage and passes the store and the material GUID table to the inner writer, the optional
+`build/VoxelSaveRecord` gate. Current RVAs from the offline executable copies follow.
+
+| Build | World-save call | Wrapper | Inner v6 writer |
+|---|---|---|---|
+| Client 27234833 | `0xe88875` | `0x10e1820` | `0x10e0f20` |
+| Server 27235125 | `0x7ce8b5` | `0x848430` | `0x847b30` |
+
+The v6 stream begins with a version byte and 256 material GUIDs. The rest is a sequence of level-6
+chunk keys (three signed 16-bit cell coordinates and a 16-bit level) and 64 block descriptors each.
+Client `0x10d509e` skips 0. Descriptor 1 represents air, and 2 through 128 represent full blocks of
+material one less than the descriptor. At `0xc0` and above the low six bits and next byte give the
+big-endian length, at most 2,048 bytes (`0x10d51bd`). This includes a two-byte trailing check that
+`0x10d94f0` excludes from the input to `build/BaseBrickDecode` (client `0x10f4d30`).
+
+The after-hook snapshots the active base prefix before Kiln appends its boxes. It matches BaseId and bounds,
+reads the altar entity's Level and uses `kiln.base_rules`' original size for that level. Only a block wholly
+outside this box and equal in all 512 cells to the baked brick (§9) becomes descriptor 0. Equality uses both
+bytes of every cell. The short check cannot establish it. A chunk containing only zeros can then disappear.
+Kiln re-parses both streams and verifies the kept descriptors, bytes and decoded cells before changing the
+game array. Missing baked data or a failed check leaves the whole record alone. This reduces total saved
+volume after collection. It cannot recover keys skipped by the original writer.
