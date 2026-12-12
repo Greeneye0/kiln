@@ -872,6 +872,7 @@ void load_mods(const EmfApi* table) {
             mod_logf(m, KILN_LOG_ERROR, "%s %s: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
             continue;
         }
+        if (g_side == KILN_SIDE_CLIENT) bind_mod_keys(m);
         LoadCall call{fn, table, false};
         bool ran;
         {

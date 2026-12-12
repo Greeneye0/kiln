@@ -4,6 +4,7 @@
 kiln_plugin(emf
     src/plugin.cpp
     src/mods.cpp
+    src/mod_keys.cpp
     src/settings.cpp
     src/settings_bounds.cpp
     # kiln.settings' store of the widened bounds (G5b: the EMF packages' layers): pure, no Windows

@@ -237,6 +237,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    unbind_mod_keys();
     environment_hits_shutdown();
     doors_shutdown();
     hit_rules_shutdown();

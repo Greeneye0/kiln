@@ -17,6 +17,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../src
 g++ -std=c++20 -Wall -Wextra -I"$here/../include" "$here/abi_test.cpp" -o "$out/abi_test"
 g++ -std=c++20 -Wall -Wextra -I"$here/../src" "$here/compat_ticks_test.cpp" -o "$out/compat_ticks_test"
 "$out/compat_ticks_test"
+g++ -std=c++20 -Wall -Wextra "$here/mod_keys_test.cpp" -o "$out/mod_keys_test"
+"$out/mod_keys_test"
 "$out/abi_test"
 g++ -std=c++20 -Wall -Wextra -I"$here/../src" "$here/bundled_lua_test.cpp" -o "$out/bundled_lua_test"
 # a profile entry's switch over mod.json's "enabled": false (src/mod_switch.h; Beastmaster, Nexus 412)

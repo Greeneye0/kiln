@@ -11,8 +11,8 @@
 //    runs (its callback could never come), and the Kiln menu is open (it has the input, as EMF's console would).
 //  - When the world ends while the wheel is open it is closed without a callback, and picks not yet delivered are dropped
 //    (the callback needs the world).
-//  - Not reproduced: EMF hides a hold key that is still down when the wheel closes from the mods that poll the keyboard
-//    ("reads as up to mods until it is released"); kiln-emf cannot change what a mod's own GetAsyncKeyState sees.
+//  - mod_keys.cpp suppresses direct key polls while the wheel is open. A key still down after closing
+//    is visible again immediately, including the wheel's hold key.
 #include <intrin.h>
 
 #include <deque>
