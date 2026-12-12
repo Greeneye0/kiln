@@ -18,6 +18,7 @@ DWORD GetEnvironmentVariableA(std::string_view name, char* out, DWORD) {
     return 1;
 }
 #include "../chat_input_probe.cpp"
+#include "../../../plugins/emf/src/mod_keys.h"
 
 namespace kui {
 KilnApi api{};
@@ -55,6 +56,19 @@ static void field(uintptr_t caller, bool focused, uint32_t event = 0) {
     after(&call, context);
 }
 
+// Exercise the same UI table lookup and poll as a hosted EMF mod. Only USER32 is replaced here.
+static void expect_poll(const KilnUiApi& ui, int vk, bool blocked, uint16_t physical = 0x8001) {
+    assert(ui.mod_keys_blocked() == blocked);
+    int reads = 0;
+    const auto result = kemf::mod_key_state(&ui, vk, [&](int key) -> short {
+        assert(key == vk);
+        ++reads;
+        return static_cast<short>(physical);
+    });
+    assert(reads == (blocked ? 0 : 1));
+    assert(static_cast<uint16_t>(result) == (blocked ? 0 : physical));
+}
+
 int main() {
     api.feature = [](KilnStr n) { return resolved && std::string_view(n.ptr, n.len) == "chat.ui.input"; };
     api.symbol = [](KilnStr n, uintptr_t* out) -> KilnResult {
@@ -90,24 +104,43 @@ int main() {
     resolved = true;
     assert(chat_input_probe_install() && after);
     KilnUiApi ui{};
+    ui.header = {sizeof ui, KILN_UI_VERSION};
     ui.mod_keys_blocked = &mod_keys_blocked;
+    for (bool game_page : {false, true}) {
+        g_menu_open = !game_page;
+        page = game_page;
+        // PageSettings.SearchField and TextBox share the same host. Focus can lag a frame
+        // or drop between fields. The whole menu owns the keys throughout.
+        expect_poll(ui, 'S', true);
+        g_text_input = true;
+        expect_poll(ui, 'S', true);          // search
+        expect_poll(ui, 'S', true, 0x0001);  // released between polls
+        g_text_input = false;
+        expect_poll(ui, 'T', true);
+        g_text_input = true;
+        expect_poll(ui, 'T', true);          // text setting
+        expect_poll(ui, 'T', true, 0x8000);
+        g_menu_open = page = false;
+        expect_poll(ui, 'T', false, 0x8000); // still held when the host closes
+        expect_poll(ui, 'S', false, 0x0001); // a fresh gameplay tap before the next poll
+        g_text_input = false;
+    }
     g_interactive = 1;
     g_text_input = true;
-    assert(!ui.mod_keys_blocked());  // the mod's own window and text field
+    expect_poll(ui, 'S', false);  // the mod's own window and text field
+    g_interactive = 0;
+    g_text_input = false;
     g_menu_open = true;
-    assert(ui.mod_keys_blocked());
     g_menu_fell_back = true;
-    assert(!ui.mod_keys_blocked());  // only the fallback caption
+    expect_poll(ui, 'S', false);  // only the fallback caption
     g_menu_fell_back = false;
     g_overlay_failed = true;
-    assert(!ui.mod_keys_blocked());
+    expect_poll(ui, 'S', false);
     g_overlay_failed = g_menu_open = false;
-    page = true;
-    assert(ui.mod_keys_blocked());
-    page = false;
     g_wheel_active = true;
-    assert(ui.mod_keys_blocked());
+    expect_poll(ui, 'W', true);
     g_wheel_active = false;
+    expect_poll(ui, 'W', false);  // held past wheel close
     field(other, true);
     chat_input_frame_end(0);
     assert(!ui.mod_keys_blocked() && !state_reads);
@@ -115,17 +148,17 @@ int main() {
         field(caller, true);
         field(caller == hud ? social : hud, false);
         chat_input_frame_end(0);
-        assert(ui.mod_keys_blocked());
+        expect_poll(ui, 'C', true);
         chat_input_frame_end(0);
-        assert(!ui.mod_keys_blocked());
+        expect_poll(ui, 'C', false);
     }
     for (uint32_t event : {1u, 2u}) {
         field(hud, true);
         chat_input_frame_end(0);
-        assert(ui.mod_keys_blocked());
+        expect_poll(ui, 'C', true);
         field(hud, true, event);  // lingering edit byte on submit or dismissal, no history/completion
         chat_input_frame_end(0);
-        assert(!ui.mod_keys_blocked());
+        expect_poll(ui, 'C', false);
     }
     field(social, true);
     chat_input_log_reset();  // the old world's last field must not rearm at frame end
@@ -153,5 +186,5 @@ int main() {
     assert(ui.mod_keys_blocked());
     on_blur();
     assert(!ui.mod_keys_blocked());
-    std::puts("mod_keys: menu, page, wheel, mod windows and native chat focus passed");
+    std::puts("EMF polls respect Kiln menu search and settings in both hosts, wheel, mod windows and native chat");
 }
