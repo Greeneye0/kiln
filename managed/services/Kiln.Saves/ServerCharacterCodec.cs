@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: MIT
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using static Kiln.ServerCharacterWire;
+
+namespace Kiln;
+
+// Kiln.Quests depends on Kiln.Saves, so it registers these operations at load. The caller executes
+// the returned change to the per-character quest book only when it accepts the entire candidate.
+internal interface IServerCharacterJournal
+{
+    void ValidateRecords(JsonElement records);
+    Action? Apply(CharacterKey key, ServerCharacterWire current, ServerCharacterWire original, PartRule? quests, PartRule? knowledge);
+    (JsonElement Quests, JsonElement Knowledge) Capture(CharacterKey key, IReadOnlyDictionary<uint, uint> entries);
+    int Points(IReadOnlyDictionary<uint, uint> entries);
+}
+
+internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
+{
+    [ModuleInitializer]
+    internal static void Register() => ServerCharacterParts.Codec = new ServerCharacterCodec();
+
+    internal static IServerCharacterJournal? Journal { get; set; }
+    internal IServerCharacterJournal? JournalOverride { get; init; }
+    private IServerCharacterJournal Books => JournalOverride ?? Journal ??
+        throw new NotSupportedException("Kiln.Quests is unavailable for server characters.");
+
+    internal Func<IReadOnlyList<RespawnPoint>> SpawnPoints { get; init; } = Players.ServerCharacterSpawns;
+    internal Func<int, (uint Needed, int Cap)> LevelInfo { get; init; } = Progression.Diagnostics.ExperienceForLevel;
+    internal Func<int> PointsPerLevel { get; init; } = () => Progression.Status?.SkillPointsPerLevel ??
+        throw new NotSupportedException("The level skill point table is unavailable.");
+    internal Func<IReadOnlyList<SkillNode>> SkillTree { get; init; } = () => Progression.Tree;
+    internal Func<SkillNode, string> SkillName { get; init; } = node => node.DisplayNameIn("en");
+    internal Func<IReadOnlyList<ItemInfo>> Catalog { get; init; } = () => Items.All;
+
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
+
+    private sealed record AppearanceValue(byte[] Data);
+    private sealed record BuffValue(byte[] Data, string Hunger = "0", float[]? Attributes = null);
+    private sealed record LevelValue(int Level, uint Xp = 0);
+    private sealed record SkillValue(string Name, int Level = 1);
+    private sealed record BuildValue(SkillValue[] Nodes, int? Unspent = null);
+    private sealed record SpawnValue(string Kind, double? X = null, double? Y = null, double? Z = null);
+    internal sealed record QuestValues(Dictionary<string, uint> Values, JsonElement? Records = null);
+    internal sealed record KnowledgeValues(Dictionary<string, uint> Values, bool Full = false);
+
+    internal static T Read<T>(PartRule rule) where T : class =>
+        rule.Value?.Deserialize<T>(Json) ?? throw new InvalidDataException("A set rule needs a value.");
+
+    private static PartRule Set<T>(T value) => new(PartMode.Set, JsonSerializer.SerializeToElement(value, Json));
+
+    private static void CheckName(string name)
+    {
+        Require(!string.IsNullOrWhiteSpace(name) && name == name.Trim() && !name.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && !uint.TryParse(name, out _), "Use a non-empty name instead of a numeric id.");
+    }
+
+    private static long Hunger(BuffValue value) => long.Parse(value.Hunger, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+
+    public void Validate(CharacterPart part, PartRule rule)
+    {
+        Require(part != CharacterPart.ModData && Enum.IsDefined(part), "Unknown character part.");
+        if (rule.Mode != PartMode.Set)
+        {
+            Require(rule.Mode is PartMode.Keep or PartMode.Reset && rule.Value == null, "Only set accepts a value.");
+            return;
+        }
+        switch (part)
+        {
+            case CharacterPart.Quests:
+                var quests = Read<QuestValues>(rule);
+                foreach (var name in quests.Values.Keys) CheckName(name);
+                if (quests.Records is { } records) Books.ValidateRecords(records);
+                break;
+            case CharacterPart.Knowledge:
+                foreach (var name in Read<KnowledgeValues>(rule).Values.Keys) CheckName(name);
+                break;
+            case CharacterPart.Level:
+                Require(Read<LevelValue>(rule).Level > 0, "Level must be positive.");
+                break;
+            case CharacterPart.Skills:
+                var build = Read<BuildValue>(rule);
+                Require(build.Unspent is null or >= 0 && build.Nodes.Length <= 256, "Invalid skill points or node count.");
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var skill in build.Nodes)
+                {
+                    if (skill == null) throw new InvalidDataException("Missing skill node.");
+                    CheckName(skill.Name);
+                    Require(names.Add(skill.Name) && skill.Level is > 0 and <= 255, "Duplicate skill or invalid node level.");
+                }
+                break;
+            case CharacterPart.Inventory:
+                InventoryOf(Read<InventoryValue>(rule), null);
+                break;
+            case CharacterPart.Equipment:
+                EquipmentOf(Read<EquipmentValue>(rule), null);
+                break;
+            case CharacterPart.Appearance:
+                Require(Read<AppearanceValue>(rule).Data.Length == 38, "Appearance requires 38 creator bytes.");
+                break;
+            case CharacterPart.Buffs:
+                var buffs = Read<BuffValue>(rule);
+                ValidateBuffs(buffs.Data);
+                _ = Hunger(buffs);
+                Require(buffs.Attributes == null || buffs.Attributes.Length == 5 &&
+                    buffs.Attributes.All(a => a is >= 0 and <= 1), "Expected five normalized character attributes.");
+                break;
+            case CharacterPart.Spawn:
+                var spawn = Read<SpawnValue>(rule);
+                Require(spawn.Kind == "start" ? spawn.X == null && spawn.Y == null && spawn.Z == null :
+                    spawn.Kind is "base" or "savePoint" && spawn.X != null && spawn.Y != null && spawn.Z != null,
+                    "Use start, or a base or savePoint with x, y, z.");
+                break;
+        }
+    }
+
+    public int? Level(byte[] current)
+    {
+        try { return ServerCharacterWire.Read(current).Level; }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException) { return null; }
+    }
+
+    public CharacterBuild Build(CharacterKey key, byte[] current, byte[] original, IReadOnlyDictionary<CharacterPart, PartRule> rules)
+    {
+        // Decode separate objects even when the two buffers are the same. A keep rule reads the
+        // immutable original, never the result of a previous rule.
+        var results = new Dictionary<CharacterPart, CharacterPartResult>();
+        static CharacterPartResult Error(CharacterPart part, Exception e) => new(part,
+            e is NotSupportedException ? CharacterPartStatus.Unsupported : CharacterPartStatus.Failed, e.Message);
+        ServerCharacterWire target, source;
+        try
+        {
+            target = ServerCharacterWire.Read(current);
+            source = rules.Values.Any(rule => rule.Mode == PartMode.Keep) ? ServerCharacterWire.Read(original) : new();
+        }
+        catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
+
+        Action? commit = null;
+        uint? scene = null;
+        ItemNames? items = null;
+        foreach (var (part, rule) in rules)
+        {
+            try
+            {
+                Validate(part, rule);
+                var input = rule.Mode == PartMode.Keep ? source : new ServerCharacterWire();
+                var set = rule.Mode == PartMode.Set;
+                switch (part)
+                {
+                    case CharacterPart.Level:
+                        if (set)
+                        {
+                            var level = Read<LevelValue>(rule);
+                            var (needed, cap) = LevelInfo(level.Level);
+                            Require(level.Level <= cap && (level.Level == cap ? level.Xp == 0 : level.Xp < needed),
+                                $"Level or XP is outside the server's progression table (cap {cap}).");
+                            target.Level = level.Level;
+                            target.Xp = level.Xp;
+                        }
+                        else (target.Level, target.Xp) = (input.Level, input.Xp);
+                        break;
+                    case CharacterPart.Inventory:
+                        target.Inventory = set ? InventoryOf(Read<InventoryValue>(rule), items ??= new(Catalog())) : input.Inventory;
+                        break;
+                    case CharacterPart.Equipment:
+                        target.Equipment = set ? EquipmentOf(Read<EquipmentValue>(rule), items ??= new(Catalog())) : input.Equipment;
+                        break;
+                    case CharacterPart.Appearance:
+                        target.Appearance = set ? Read<AppearanceValue>(rule).Data : input.Appearance;
+                        break;
+                    case CharacterPart.Buffs:
+                        if (set)
+                        {
+                            var buffs = Read<BuffValue>(rule);
+                            input.Buffs = buffs.Data;
+                            input.Hunger = Hunger(buffs);
+                            if (buffs.Attributes != null) input.Attributes = buffs.Attributes;
+                        }
+                        if (target.Version < 6 && input.Hunger != 0)
+                            throw new NotSupportedException("Revision 5 cannot store a hunger timer.");
+                        (target.Buffs, target.Hunger, target.Attributes) = (input.Buffs, input.Hunger, input.Attributes);
+                        break;
+                    case CharacterPart.Skills:
+                        if (!set) target.Skills = input.Skills;
+                        break;
+                    case CharacterPart.Spawn:
+                        scene = set ? ResolveSpawn(Read<SpawnValue>(rule)) : rule.Mode == PartMode.Keep ? null : 0u;
+                        break;
+                }
+                results[part] = new(part, CharacterPartStatus.Applied);
+            }
+            catch (Exception e) { results[part] = Error(part, e); }
+        }
+
+        var journal = rules.Keys.Where(p => p is CharacterPart.Quests or CharacterPart.Knowledge).ToArray();
+        if (journal.Length > 0 && journal.All(p => results[p].Status == CharacterPartStatus.Applied))
+        {
+            try
+            {
+                commit = Books.Apply(key, target, source, rules.GetValueOrDefault(CharacterPart.Quests),
+                    rules.GetValueOrDefault(CharacterPart.Knowledge));
+            }
+            catch (Exception e) { foreach (var part in journal) results[part] = Error(part, e); }
+        }
+        // The game derives unspent points from level, player knowledge and spent points. Check after
+        // all three have been applied, independently of the order of the rules in JSON.
+        if (rules.GetValueOrDefault(CharacterPart.Skills) is { Mode: PartMode.Set } skills &&
+            results[CharacterPart.Skills].Status == CharacterPartStatus.Applied)
+        {
+            try { ApplySkills(target, Read<BuildValue>(skills)); }
+            catch (Exception e) { results[CharacterPart.Skills] = Error(CharacterPart.Skills, e); }
+        }
+        return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
+            ? new(null, [.. results.Values])
+            : new(target.Write(), [.. results.Values], commit, scene);
+    }
+
+    private uint ResolveSpawn(SpawnValue spawn)
+    {
+        if (spawn.Kind == "start") return 0;
+        var kind = spawn.Kind == "base" ? RespawnKind.Base : RespawnKind.SavePoint;
+        var matches = SpawnPoints().Where(p => p.Kind == kind && p.Position == new WorldPosition(
+            spawn.X!.Value, spawn.Y!.Value, spawn.Z!.Value)).ToList();
+        return matches.Count == 1 ? matches[0].SceneId :
+            throw new NotSupportedException("Expected one loaded spawn point of this kind at the given position.");
+    }
+
+    private SpawnValue CaptureSpawn(uint? scene)
+    {
+        if (scene == 0) return new("start");
+        if (scene == null || SpawnPoints().FirstOrDefault(p => p.SceneId == scene) is not { } spawn)
+            throw new NotSupportedException("The server character's spawn point is unavailable.");
+        return new(spawn.Kind == RespawnKind.Base ? "base" : "savePoint", spawn.Position.X, spawn.Position.Y, spawn.Position.Z);
+    }
+
+    public IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene = null)
+    {
+        var c = ServerCharacterWire.Read(current);
+        var items = new ItemNames(Catalog());
+        var (quests, knowledge) = Books.Capture(key, c.Knowledge);
+        var result = new Dictionary<CharacterPart, PartRule>
+        {
+            [CharacterPart.Quests] = new(PartMode.Set, quests),
+            [CharacterPart.Knowledge] = new(PartMode.Set, knowledge),
+            [CharacterPart.Level] = Set(new LevelValue(c.Level, c.Xp)),
+            [CharacterPart.Skills] = Set(CaptureSkills(c)),
+            [CharacterPart.Inventory] = Set(CaptureInventory(c.Inventory, items)),
+            [CharacterPart.Equipment] = Set(CaptureEquipment(c.Equipment, items)),
+            [CharacterPart.Appearance] = Set(new AppearanceValue(c.Appearance)),
+            [CharacterPart.Buffs] = Set(new BuffValue(c.Buffs, c.Hunger.ToString(CultureInfo.InvariantCulture), c.Attributes)),
+            [CharacterPart.Spawn] = Set(CaptureSpawn(scene)),
+        };
+        foreach (var (part, rule) in result) Validate(part, rule);
+        return result;
+    }
+}

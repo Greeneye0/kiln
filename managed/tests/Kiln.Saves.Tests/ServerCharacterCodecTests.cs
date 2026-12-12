@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json;
+using Xunit;
+using static Kiln.ServerCharacterWire;
+
+namespace Kiln;
+
+public sealed class ServerCharacterCodecTests
+{
+    private static readonly CharacterKey Key = new(42, Guid.NewGuid());
+    private sealed class Books : IServerCharacterJournal
+    {
+        public int Commits;
+        public void ValidateRecords(JsonElement records) { }
+        public int Points(IReadOnlyDictionary<uint, uint> entries) => 0;
+        public Action? Apply(CharacterKey key, ServerCharacterWire current, ServerCharacterWire original, PartRule? quests, PartRule? knowledge)
+        {
+            Assert.Equal(Key, key);
+            if (knowledge?.Mode == PartMode.Reset) current.Knowledge.Clear();
+            return () => Commits++;
+        }
+        public (JsonElement Quests, JsonElement Knowledge) Capture(CharacterKey key, IReadOnlyDictionary<uint, uint> entries) =>
+            (JsonSerializer.SerializeToElement(new { values = new { } }), JsonSerializer.SerializeToElement(new { values = new { } }));
+    }
+
+    private static ItemInfo Info(uint id, string name) => new(new ItemId(id), name, name, 100, default, default, false,
+        0, 100, (byte)id, 0, Guid.NewGuid());
+
+    private static ServerCharacterCodec Codec(Books? books = null) => new()
+    {
+        JournalOverride = books ?? new Books(),
+        LevelInfo = _ => (1000, 50),
+        PointsPerLevel = () => 2,
+        SkillTree = () =>
+        [
+            new(10, SkillNodeType.ActiveSkill, 2, 0, 0, 0, 0, 0, 0, 0, 12, 7),
+            new(11, SkillNodeType.Attribute, 1, 3, 0, 0, 0, 0, 0, 1, 14, 7),
+            new(12, SkillNodeType.Attribute, 1, 3, 0, 0, 0, 0, 0, 2, 16, 7),
+        ],
+        SkillName = n => n.Id == 10 ? "Double Jump" : "Spark",
+        SpawnPoints = () => [new(RespawnKind.Base, 37, new EntityId(100), new WorldPosition(1, 2, 3))],
+        Catalog = () => [Info(1, "Hat"), Info(2, "Arrow"), Info(3, "Gem"), Info(4, "Book")],
+        SlotName = slot => slot switch { 1 => "Armour_Head", 2 => "Arrow", _ => null },
+    };
+
+    private static PartRule Set(string body) => new(PartMode.Set, JsonSerializer.Deserialize<JsonElement>(body));
+    private static readonly PartRule Reset = new(PartMode.Reset);
+    private static readonly PartRule Keep = new(PartMode.Keep);
+    private static readonly byte[] Appearance = Enumerable.Range(1, 38).Select(i => (byte)i).ToArray();
+
+    private static ServerCharacterWire Progressed() => new()
+    {
+        Version = 6, Appearance = Appearance, Level = 9, Xp = 215, Skills = { [10] = 0, [11] = 2 },
+        Buffs = [1, 0, 0, 0, .. new byte[20], 63, 0, .. new byte[70]], Hunger = -1258,
+        Attributes = [0.25f, 1, 1, 0, 1],
+        Inventory = new(5, [new(4, 2, 50), new(0, 4, 1, 0, 2, 3, 1, 2, [1, 2, 3, 4], 3, 2, 3, 2)],
+            1, [new(1, 3, 1)], [null, 0, null, null], 2, 3, 15, 1, [0, 1, 3, 0]),
+        Equipment = { [5] = new(0, 1, 1, Level: 5, SocketId: 0, SocketLevel: 0) },
+    };
+
+    [Fact]
+    public void ByteExactWireAndCaptureRestoresAllNineParts()
+    {
+        var bytes = Progressed().Write();
+        var codec = Codec();
+        Assert.Equal(bytes, ServerCharacterWire.Read(bytes).Write());
+        Assert.Equal(9, codec.Level(bytes));
+        var profile = codec.Capture(Key, bytes, 37);
+        Assert.Equal(9, profile.Count);
+        Assert.All(profile.Values, rule => Assert.Equal(PartMode.Set, rule.Mode));
+        Assert.Contains("Spark@14,7", profile[CharacterPart.Skills].Value!.Value.ToString());
+        var blank = new ServerCharacterWire { Version = 6 }.Write();
+        var built = codec.Build(Key, blank, blank, profile);
+        Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+        Assert.Equal(37u, built.Spawn);
+        Assert.Equal(bytes, built.Upload);
+    }
+
+    [Fact]
+    public void FreshKeepsOnlyAppearanceAndDelaysBookUntilCommit()
+    {
+        var p = Progressed();
+        p.Knowledge[9] = 42;
+        var original = p.Write();
+        var books = new Books();
+        var codec = Codec(books);
+        var fresh = CharacterProfiles.Fresh().Parts.Where(r => r.Key != CharacterPart.ModData).ToDictionary();
+        var expected = new ServerCharacterWire { Version = 6, Appearance = Appearance }.Write();
+        var built = codec.Build(Key, original, original, fresh);
+        Assert.Equal(9, built.Parts.Count);
+        Assert.All(built.Parts, p => Assert.Equal(CharacterPartStatus.Applied, p.Status));
+        Assert.Equal(0u, built.Spawn);
+        Assert.Equal(0, books.Commits);
+        Assert.Equal(expected, built.Upload);
+        Assert.Equal(original, p.Write());
+        built.Commit!();
+        Assert.Equal(1, books.Commits);
+    }
+
+    [Fact]
+    public void SelectiveResetReadsOnlyRequestedOriginalParts()
+    {
+        var p = Progressed();
+        p.Knowledge[19] = 11;
+        p.Knowledge[2] = 0;
+        var orig = new ServerCharacterWire { Level = 2, Xp = 5 };
+        var built = Codec().Build(Key, p.Write(), orig.Write(), new Dictionary<CharacterPart, PartRule>
+        {
+            [CharacterPart.Level] = Keep, [CharacterPart.Inventory] = Reset, [CharacterPart.Spawn] = Keep,
+        });
+        p.Level = 2;
+        p.Xp = 5;
+        p.Inventory = Bag.Empty;
+        Assert.Equal(p.Write(), built.Upload);
+        Assert.Null(built.Spawn);
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Skills, """{"nodes":[{"name":"Spark"}]}""", CharacterPartStatus.Unsupported)]
+    [InlineData(CharacterPart.Skills, """{"nodes":[{"name":"Spark@14,7","level":4}]}""", CharacterPartStatus.Failed)]
+    [InlineData(CharacterPart.Skills, """{"nodes":[],"unspent":12}""", CharacterPartStatus.Unsupported)]
+    [InlineData(CharacterPart.Spawn, """{"kind":"savePoint","x":1,"y":2,"z":3}""", CharacterPartStatus.Unsupported)]
+    [InlineData(CharacterPart.Equipment, """{"slots":{"Shield":{"name":"Hat"}}}""", CharacterPartStatus.Failed)]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Alien"}]}""", CharacterPartStatus.Unsupported)]
+    [InlineData(CharacterPart.Level, """{"level":5,"xp":1000}""", CharacterPartStatus.Failed)]
+    public void RejectsCandidateWithoutCommittingAnyChanges(CharacterPart part, string json, CharacterPartStatus status)
+    {
+        var bytes = Progressed().Write();
+        var result = Codec().Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule>
+            { [part] = Set(json), [CharacterPart.Quests] = Reset });
+        Assert.Null(result.Upload);
+        Assert.Null(result.Commit);
+        Assert.Null(result.Spawn);
+        Assert.Equal(status, result.Parts.Single(p => p.Part == part).Status);
+        Assert.NotEmpty(result.Parts.Single(p => p.Part == part).Reason!);
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","liquid":1}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","slot":40}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[],"references":{"arrow":0}}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","slot":1},{"name":"Hat","slot":1}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"0xff"}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","id":1}]}""")]
+    [InlineData(CharacterPart.Level, """{"level":0}""")]
+    [InlineData(CharacterPart.Level, """{"level":1,"level":2}""")]
+    [InlineData(CharacterPart.Quests, """{"values":{"4294967295":1}}""")]
+    [InlineData(CharacterPart.Buffs, """{"data":"AQAAAA=="}""")]
+    [InlineData(CharacterPart.Appearance, """{"data":"AAAAAA=="}""")]
+    [InlineData(CharacterPart.Spawn, """{"kind":"base","x":1}""")]
+    public void InvalidProfileFailsAtLoad(CharacterPart part, string json) =>
+        Assert.ThrowsAny<Exception>(() => Codec().Validate(part, Set(json)));
+
+    [Fact]
+    public void RejectsUnrecognizedRevisionTruncationAndLengthMismatch()
+    {
+        var valid = Progressed().Write();
+        var codec = Codec();
+        for (var i = 0; i < valid.Length; i++) Assert.Null(codec.Level(valid[..i]));
+        Assert.Null(codec.Level([.. valid, 0]));
+        valid[16] = 7;
+        var bad = codec.Build(Key, valid, valid, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Level] = Reset });
+        Assert.Null(bad.Upload);
+        Assert.Equal(CharacterPartStatus.Unsupported, Assert.Single(bad.Parts).Status);
+    }
+
+    // Opt in with a private directory of decompressed S2BH blocks and matching player_knowledge
+    // payloads from the RE corpus. The game upload omits the local knowledge container's revision.
+    [Fact]
+    public void RealCharacterBlocksRoundTrip()
+    {
+        if (Environment.GetEnvironmentVariable("KILN_CHARACTER_CORPUS") is not { } path) return;
+        var seen = new HashSet<int>();
+        var files = Directory.GetFiles(path, "*.entity");
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var entity = File.ReadAllBytes(file);
+            var knowledge = File.ReadAllBytes(Path.ChangeExtension(file, ".knowledge"))[4..];
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            w.Write((ushort)0);
+            w.Write(entity.Length);
+            w.Write(entity);
+            w.Write(knowledge.Length);
+            w.Write(knowledge);
+            var upload = stream.ToArray();
+            var data = ServerCharacterWire.Read(upload);
+            Assert.Equal(upload, data.Write());
+            seen.Add(data.Version);
+            var fresh = CharacterProfiles.Fresh().Parts.Where(p => p.Key != CharacterPart.ModData).ToDictionary();
+            var created = Codec().Build(Key, upload, upload, fresh);
+            Assert.Equal(new ServerCharacterWire { Version = data.Version, Appearance = data.Appearance }.Write(), created.Upload);
+        }
+        Assert.Contains(5, seen);
+        Assert.Contains(6, seen);
+    }
+}
