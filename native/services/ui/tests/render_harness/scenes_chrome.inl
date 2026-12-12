@@ -281,6 +281,53 @@ void chrome_hud_check(Req&& req) {
             "chrome: a blocked column does not stall expiration");
     });
     set_size(1920, 1080, 1);
+    t.age_ms = 1000;
+    t.flags = KILN_UI_TOAST_DISMISS;
+    const KilnUiRect column{0, 0, 650, 1080};
+    frame([&] {
+        KilnUiChromeLine lines[32];
+        for (auto& line : lines) line = row;
+        l.flags = 0;
+        api->hud_layout(KILN_UI_ANCHOR_BOTTOM_LEFT, lines, 32, &l);
+        auto clears = [&](bool panel) {
+            auto& vertices = ImGui::GetForegroundDrawList()->VtxBuffer;
+            const int first = vertices.Size;
+            if (panel) api->toasts_avoiding(&t, 1, &column, 1);
+            else api->toasts(&t, 1);
+            // The shadow extends a few pixels past the face of the toast.
+            float left = FLT_MAX, top = FLT_MAX;
+            for (int i = first; i < vertices.Size; ++i) {
+                left = std::min(left, vertices[i].pos.x);
+                top = std::min(top, vertices[i].pos.y);
+            }
+            return vertices.Size > first && top >= -8 && left > (panel ? column.width : l.rect.x + l.rect.width);
+        };
+        req(clears(false) && clears(true), "chrome: the newest notice stays on screen beside a tall default HUD group");
+        // Leave a moved reservation at the bottom of the first column for the next-frame test.
+        l.flags = KILN_UI_HUD_PLACED;
+        api->hud_layout(KILN_UI_ANCHOR_BOTTOM_LEFT, &row, 1, &l);
+    });
+
+    ImGuiIO& io = ImGui::GetIO();
+    auto click = [&](float x) {
+        io.AddMousePosEvent(x, 940);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame([&] {
+            const bool captured = io.WantCaptureMouse;
+            api->toasts(&t, 1);
+            const bool before = (t.flags & KILN_UI_TOAST_CLICKED) != 0;
+            api->toasts_avoiding(&t, 1, &column, 1);
+            const bool after = (t.flags & KILN_UI_TOAST_CLICKED) != 0;
+            req(before == (x < column.width) && before != after && io.WantCaptureMouse == captured,
+                "chrome: clicks follow the notice across the panel without capture or a stale HUD reservation");
+        });
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame([] {});
+    };
+    click(120);
+    click(720);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    frame([] {});
 }
 
 // kiln.ui.chrome's begin / end against what a window's callback leaves open, as kiln.ui's own window begin / end

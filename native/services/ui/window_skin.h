@@ -87,6 +87,16 @@ inline bool arrange(KilnUiChromeHudLayout& l, Box original, float scale, float w
 // spanning that column can push it sideways. If the whole view is occupied keep the original reachable position.
 inline Box avoid_panels(Box notice, const std::vector<Box>& boxes, Box view, float gap, bool up) {
     if (boxes.empty()) return notice;
+    // A large HUD box at the original anchor can already have pushed the stack outside the canvas.
+    // Bring the notice back first so a lateral move, or the last-resort position, remains reachable.
+    auto fit = [](float& lo, float& hi, float start, float end) {
+        if (lo >= start && hi <= end) return;
+        const float size = hi - lo;
+        lo = std::clamp(lo, start, std::max(start, end - size));
+        hi = lo + size;
+    };
+    fit(notice.x0, notice.x1, view.x0, view.x1);
+    fit(notice.y0, notice.y1, view.y0, view.y1);
     auto find = [&](bool vertical, bool positive) {
         float at = vertical ? notice.y0 : notice.x0;
         const float start = vertical ? view.y0 : view.x0;
