@@ -17,6 +17,7 @@ public sealed partial class ServerCharacterTests : IDisposable
     private static readonly FieldInfo Options = typeof(ServerCharacters).GetField("_options", Hidden)!;
     private readonly object? _oldState = State.GetValue(null), _oldOptions = Options.GetValue(null);
     private readonly string _oldRoot = KilnPaths.Root;
+    private readonly string? _oldConfig = (string?)typeof(KilnPaths).GetField("_config", Hidden)!.GetValue(null);
     private readonly InstanceHarness _world = new();
     private readonly IServerCharacterCodec? _oldCodec = ServerCharacterParts.Codec;
     private readonly Codec _codec = new();
@@ -59,6 +60,7 @@ public sealed partial class ServerCharacterTests : IDisposable
     {
         ServerCharacterParts.Codec = _codec;
         typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _world.Root);
+        typeof(KilnPaths).GetProperty("Config")!.SetValue(null, null); // Use this world's private config even with a profile override.
         State.SetValue(null, new ServerCharactersStatus(true, true, null));
         Options.SetValue(null, new ServerCharacterOptions());
     }
@@ -68,6 +70,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         State.SetValue(null, _oldState);
         Options.SetValue(null, _oldOptions);
         typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _oldRoot);
+        typeof(KilnPaths).GetProperty("Config")!.SetValue(null, _oldConfig);
         ServerCharacterParts.Codec = _oldCodec;
         _world.Dispose();
     }
