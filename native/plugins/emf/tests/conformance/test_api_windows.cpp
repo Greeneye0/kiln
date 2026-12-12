@@ -15,7 +15,7 @@
 // docs/kiln/emf-parity.md. [differs?] is a difference the parity table does not say is deliberate (the case asserts
 // what kiln-emf does today). `conformance_test_api_windows --test-case="*[differs*" --list-test-cases` lists both.
 //
-// Re-seated (10 of EMF's 12), and 1 extra case of this file's own (marked in its name).
+// Re-seated (10 of EMF's 12), and extra cases of this file's own (marked in their names).
 // Left out (2):
 //  - "api v24: the table has window_open, window_update and window_close after change_component", and
 //    "api v26: image_load follows offer_remove; the widget struct grew to 64 bytes": only the table's layout and the
@@ -281,7 +281,7 @@ struct Fixture {
     }
     EmfWorld* w() { return reinterpret_cast<EmfWorld*>(g_worlds[EMF_WORLD_SERVER]); }
     // the next step of the asked world
-    void step(uint8_t kind = EMF_WORLD_SERVER) { windows_after_step(w(), kind); }
+    void step(uint8_t kind = EMF_WORLD_SERVER) { windows_after_step(reinterpret_cast<EmfWorld*>(g_worlds[kind]), kind); }
 };
 
 // a PNG header with the given size (all kiln-emf reads before kiln.ui decodes it), padded to 32 bytes
@@ -445,6 +445,147 @@ TEST_CASE("window_update: new contents for the open window; false when it is not
     Def other("test.other");
     CHECK_FALSE(f.table.window_update(&other.def));
     CHECK(g_lines.size() == lines);
+}
+
+TEST_CASE("window_update keeps the event world chosen on open in a remote game, extra case") {
+    Def opened, update;
+    Fixture f(false);  // visiting another player's world, only the client steps
+    g_worlds[EMF_WORLD_CLIENT] = 0x2000;
+    opened.def.world_kind = EMF_WORLD_CLIENT;
+    REQUIRE(f.table.window_open(&opened.def));
+    // The C++ Window::update helper creates a fresh definition with world_kind zero (server).
+    update.widgets[0].text = "Recall";
+    update.def.cb = faulting;
+    REQUIRE(f.table.window_update(&update.def));
+    CHECK_FALSE(logged("events on the server world"));
+    g_click = "Recall";
+    frame();
+    CHECK(g_seen.empty());
+    f.step(EMF_WORLD_CLIENT);
+    REQUIRE(g_seen.size() == 1u);
+    CHECK(g_seen[0].kind == EMF_UI_CLICK);
+    CHECK(g_seen[0].key == "call");
+    CHECK(g_seen[0].user == &opened);
+    CHECK(g_seen[0].world == reinterpret_cast<EmfWorld*>(g_worlds[EMF_WORLD_CLIENT]));
+    REQUIRE(f.table.window_close(opened.def.id));
+    CHECK(g_seen.size() == 1u);
+    f.step(EMF_WORLD_CLIENT);
+    REQUIRE(g_seen.size() == 2u);
+    CHECK(g_seen[1].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[1].flags == 0u);
+    CHECK(g_seen[1].user == &opened);
+    CHECK(g_seen[1].world == g_seen[0].world);
+}
+
+TEST_CASE("window_update keeps world shutdown tied to the opening lifetime, extra case") {
+    Def opened, update;
+    Fixture f;
+    g_worlds[EMF_WORLD_CLIENT] = 0x2000;
+    REQUIRE(f.table.window_open(&opened.def));
+    update.def.world_kind = EMF_WORLD_CLIENT;
+    REQUIRE(f.table.window_update(&update.def));
+    windows_world_stopping(EMF_WORLD_CLIENT);
+    CHECK(g_seen.empty());
+    CHECK(g_capture == 1u);
+    windows_world_stopping(EMF_WORLD_SERVER);
+    REQUIRE(g_seen.size() == 1u);
+    CHECK(g_seen[0].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[0].reason == EMF_UI_BY_CORE);
+    CHECK(g_seen[0].flags == EMF_UI_NO_WORLD);
+    CHECK(g_seen[0].user == &opened);
+    CHECK(g_capture == 0u);
+}
+
+TEST_CASE("selected buttons keep their natural width and same-line neighbors, extra case") {
+    Def d;
+    KilnUiApi ui{};
+    Fixture f;
+    ui = g_ui;
+    S.ui = &ui;
+    static std::vector<std::string> layout;
+    static uint32_t tint;
+    static std::string last_button;
+    static std::string right_click;
+    layout.clear();
+    tint = 0;
+    right_click.clear();
+    ui.look_info = [](KilnUiLookInfo* out) -> KilnResult {
+        CHECK(out->size == sizeof *out);
+        out->role_count = KILN_UI_ROLE_COUNT;
+        out->roles[KILN_UI_ROLE_HEADER] = 0x715930ff;
+        return KILN_OK;
+    };
+    ui.push_color = [](uint32_t slot, uint32_t color) {
+        CHECK(slot == KILN_UI_COLOR_BUTTON);
+        CHECK(tint == 0u);
+        tint = color;
+    };
+    ui.pop_color = [](uint32_t n) {
+        CHECK(n == 1u);
+        CHECK(tint != 0u);
+        tint = 0;
+    };
+    ui.same_line = [](float, float) { layout.emplace_back("same"); };
+    ui.button = [](KilnStr label, float w, float h) {
+        CHECK(w == 0);
+        CHECK(h == 0);
+        last_button = str(label);
+        if (tint) CHECK(tint == 0x715930ffu);
+        layout.push_back((tint ? "lit " : "button ") + last_button);
+        return last_button == g_click;
+    };
+    ui.selectable = [](KilnStr label, bool selected) {
+        layout.push_back((selected ? "selected row " : "row ") + str(label));
+        return false;
+    };
+    ui.is_item_clicked = [](uint32_t button) {
+        return button == KILN_UI_MOUSE_RIGHT && !right_click.empty() && last_button == right_click;
+    };
+    d.widgets[0].flags = EMF_UI_SELECTED;
+    d.widgets[1].type = EMF_UI_BUTTON;
+    d.widgets[1].key = "stay";
+    d.widgets[1].text = "Stay";
+    d.widgets[1].flags = EMF_UI_SAME_LINE;
+    REQUIRE(f.table.window_open(&d.def));
+    g_click = "Stay";
+    frame();
+    CHECK(layout == std::vector<std::string>{"lit Call", "same", "button Stay"});
+    CHECK(tint == 0u);
+    f.step();
+    REQUIRE(g_seen.size() == 1u);
+    CHECK(g_seen.back().key == "stay");
+    layout.clear();
+    g_click.clear();
+    right_click = "Call";
+    frame();
+    f.step();
+    REQUIRE(g_seen.size() == 2u);
+    CHECK(g_seen.back().kind == EMF_UI_RIGHT_CLICK);
+    CHECK(g_seen.back().key == "call");
+    right_click.clear();
+    g_click = "Call";
+    frame();
+    f.step();
+    REQUIRE(g_seen.size() == 3u);
+    CHECK(g_seen.back().kind == EMF_UI_CLICK);
+    CHECK(g_seen.back().key == "call");
+    d.widgets[0].flags |= EMF_UI_DISABLED;
+    REQUIRE(f.table.window_update(&d.def));
+    frame();
+    f.step();
+    CHECK(g_seen.size() == 3u);
+    // Older tables lack color pushes. Keep the button hit box and leave rows full-width.
+    ui.header.size = offsetof(KilnUiApi, push_color);
+    d.widgets[0].flags = EMF_UI_SELECTED;
+    d.widgets[1].type = EMF_UI_ROW;
+    d.widgets[1].flags = EMF_UI_SELECTED;
+    REQUIRE(f.table.window_update(&d.def));
+    layout.clear();
+    frame();
+    CHECK(layout == std::vector<std::string>{"button Call", "selected row Stay"});
+    f.step();
+    REQUIRE(g_seen.size() == 4u);
+    CHECK(g_seen.back().key == "call");
 }
 
 TEST_CASE("window events: a click for a window that closed is dropped, never delivered after its CLOSED [differs] (window_open, window_update, window_close (24): by design, a click queued before the close is delivered ahead of CLOSED)") {

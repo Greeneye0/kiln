@@ -184,6 +184,15 @@ void draw_picture(uint32_t icon, uint32_t fps, float w, float h, uint64_t frame_
     S.ui->image(im->frames[f], w, h);
 }
 
+uint32_t selected_button_color() {
+    KilnUiLookInfo look{};
+    look.size = sizeof look;
+    if (S.ui->header.size >= offsetof(KilnUiApi, look_info) + sizeof(S.ui->look_info) && S.ui->look_info &&
+        S.ui->look_info(&look) == KILN_OK && look.role_count > KILN_UI_ROLE_HEADER)
+        return look.roles[KILN_UI_ROLE_HEADER];
+    return 0x6e5f3cffu;  // kiln.ui's neutral selected row for tables predating look_info
+}
+
 void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     std::vector<Pending> now;
     std::unique_lock lock(g_win_mutex);
@@ -207,6 +216,7 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     const std::string title = (win.title.empty() ? win.id : win.title) + "###emf." + win.id;
     if (S.ui->begin(kstr(title), &open, KILN_UI_WINDOW_NO_COLLAPSE |
                                               (constraints ? KILN_UI_WINDOW_ALWAYS_AUTO_RESIZE : 0))) {
+        std::optional<uint32_t> selected_color;
         for (size_t i = 0; i < win.widgets.size(); ++i) {
             const v26::WindowWidget& wd = win.widgets[i];
             if (i && (wd.flags & EMF_UI_SAME_LINE)) S.ui->same_line(0, -1);
@@ -221,9 +231,20 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
                     else S.ui->text_wrapped(kstr(wd.text));
                     break;
                 case EMF_UI_HEADING: S.ui->separator_text(kstr(wd.text)); break;
-                case EMF_UI_BUTTON:
-                    clicked = (wd.flags & EMF_UI_SELECTED) ? S.ui->selectable(kstr(label), true) : S.ui->button(kstr(label), 0, 0);
+                case EMF_UI_BUTTON: {
+                    // A selectable claims the rest of the line, including the buttons to its right.
+                    // Highlight the button without changing its size, label or hit box.
+                    const bool lit = (wd.flags & EMF_UI_SELECTED) &&
+                                     S.ui->header.size >= offsetof(KilnUiApi, pop_color) + sizeof(S.ui->pop_color) &&
+                                     S.ui->push_color && S.ui->pop_color;
+                    if (lit) {
+                        if (!selected_color) selected_color = selected_button_color();
+                        S.ui->push_color(KILN_UI_COLOR_BUTTON, *selected_color);
+                    }
+                    clicked = S.ui->button(kstr(label), 0, 0);
+                    if (lit) S.ui->pop_color(1);
                     break;
+                }
                 case EMF_UI_ROW: {
                     std::string row = label;
                     if (wd.icon) {
@@ -370,8 +391,9 @@ bool api_window_update(const EmfWindowDef* def) {
         r.cb = g_win->cb;
         r.user = g_win->user;
         r.mod = g_win->mod;
-        for (auto& target : g_targets)
-            if (target.lifetime == g_win_lifetime) target.world_kind = r.world_kind;
+        // The event target belongs to window_open. Window::update rebuilds the definition
+        // with world_kind zero even when only the client world is running.
+        r.world_kind = g_win->world_kind;
         if (g_change_lines <= kChangeLines) {
             std::string summary = v26::window_log_summary(r);
             if (summary != g_logged) {
