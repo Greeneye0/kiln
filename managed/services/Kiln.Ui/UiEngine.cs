@@ -913,13 +913,18 @@ internal static unsafe partial class UiEngine
         DrawHud(ui, hud);
     }
 
-    private static void DrawHud(UiDraw ui, HudLine[] hud)
+    internal static void DrawHud(UiDraw ui, HudLine[] hud, GameScreen? currentScreen = null)
     {
-        HudPanels.SyncLines(hud);
+        // Synchronize against the live collection under the same lock as removal. An old frame's array
+        // must never restore the registration of a box whose last line has gone away.
+        lock (Lock) HudPanels.SyncLines(_hud);
+        if (hud.Length == 0) return;
         var playHudOnly = false;
         foreach (var h in hud) playHudOnly |= h.PlayHudOnly;
-        if (playHudOnly) hud = HudShown(hud, Ui.Screens.TryRead(out var screen) ? screen : null);  // one read per frame
-        if (hud.Length == 0) return;
+        var screen = currentScreen;
+        if (playHudOnly && screen == null && Ui.Screens.TryRead(out var current)) screen = current;
+        var arranging = HudPanels.Arranging;
+        if (!arranging && playHudOnly) hud = HudShown(hud, screen);
         var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
         foreach (var group in hud.GroupBy(h => h.Anchor))
         {
@@ -927,6 +932,8 @@ internal static unsafe partial class UiEngine
             var rows = gameLook ? new List<HudRow>() : null;
             foreach (var h in group)
             {
+                if (h.Disposed || h.Owner is { Alive: false } or { Unloading: true } ||
+                    h.PlayHudOnly && screen is { CoversWorld: true }) continue;
                 var text = h.Text;
 #pragma warning disable KILNX033 // the redesign's line parts
                 var value = h.Value;
@@ -955,14 +962,26 @@ internal static unsafe partial class UiEngine
                 lines.Add((text, h.Color, tw, th));
             }
             var layout = HudPanels.LineLayout(group.Key);
-            if (rows != null)
+            // An editor still needs a handle for a covered or currently empty group. Measure one label
+            // with the active look and suppress all drawing. Never call a covered line's provider.
+            var measuredOnly = (rows?.Count ?? lines.Count) == 0;
+            var original = measuredOnly && layout == null;
+            if (measuredOnly)
             {
-                if (rows.Count > 0 && UiHudLook.Draw(group.Key, rows, layout) is { } box)
-                    HudPanels.LineDrawn(group.Key, box);
-                continue;
+                if (!arranging || !UiViewport.Of(ui).Valid) continue;
+                var label = group.Key.ToString();
+                if (rows != null) rows.Add(new HudRow(label, Color.White));
+                else
+                {
+                    var (w, h) = ui.MeasureText(label);
+                    lines.Add((label, Color.White, w, h));
+                }
+                layout = (layout ?? new HudPanelLayout(group.Key, 0, 0)) with { Hidden = true };
             }
-            if (lines.Count == 0) continue;
-            HudPanels.LineDrawn(group.Key, UiHudLook.DrawFallback(ui, group.Key, lines, layout));
+            var drawn = rows != null ? UiHudLook.Draw(group.Key, rows, layout)
+                : UiHudLook.DrawFallback(ui, group.Key, lines, layout);
+            if (drawn is { } box)
+                HudPanels.LineDrawn(group.Key, original ? new(box.Original, box.Original, box.BaseScale, box.BaseScale) : box, measuredOnly);
         }
     }
 
@@ -998,13 +1017,10 @@ internal static unsafe partial class UiEngine
         if (changed) Recount();
         if (list.Count == 0) return;
         var s = ui.Scale;
-        var panels = HudPanels.Boxes(includeLines: true);
+        var stack = new UiToastsLook.FallbackStack(HudPanels.Boxes(includeLines: true), ui.Width, ui.Height, s);
         // each place its own stack, the newest nearest its edge (newest first): a bottom stack grows up, a top one down
-        var ys = new Dictionary<HudAnchor, float>();
         foreach (var t in Enumerable.Reverse(list))
         {
-            var top = t.At is HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight;
-            var y = ys.TryGetValue(t.At, out var at) ? at : top ? 90 * s : ui.Height - 120 * s;
             var (w, h) = ui.MeasureText(t.Text);
             var left = (t.Until - now).TotalSeconds;
             var alpha = (byte)Math.Clamp(255 * Math.Min(1, left / 0.5) * Math.Min(1, (now - t.Start).TotalSeconds / 0.2), 0, 255);
@@ -1012,28 +1028,9 @@ internal static unsafe partial class UiEngine
             var p = KilnLook.Player;
             var accent = t.Kind switch { ToastKind.Success => p.Ok, ToastKind.Warning => p.Attention, ToastKind.Error => p.Warning, _ => p.Accent };
             var width = w + 28 * s;
-            var x0 = t.At switch
-            {
-                HudAnchor.TopLeft or HudAnchor.BottomLeft => 20 * s,
-                HudAnchor.TopCenter => (ui.Width - width) / 2,
-                _ => ui.Width - 20 * s - width,
-            };
-            (x0, y) = UiToastsLook.ClearPanels(panels, x0, y, width, h + 12 * s, 8 * s, top, ui.Width, ui.Height);
+            var (x0, y0) = stack.Place(t.At, width, h + 12 * s);
             var x1 = x0 + width;
-            // a top stack grows down from its edge, a bottom stack up from its own
-            float y0, y1;
-            if (top)
-            {
-                y0 = y;
-                y1 = y + h + 12 * s;
-                ys[t.At] = y1 + 8 * s;
-            }
-            else
-            {
-                y1 = y;
-                y0 = y - h - 12 * s;
-                ys[t.At] = y0 - 8 * s;
-            }
+            var y1 = y0 + h + 12 * s;
             // one the player clicks away: a click on it (only seen: the game gets it too)
             if (t.Dismiss && _leftPressed && ui.Pointer is { } ptr && ptr.X >= x0 && ptr.X < x1 && ptr.Y >= y0 && ptr.Y < y1) t.DismissAt(now);
             ui.DrawRect(x0, y0, x1, y1, GameColors.Night.WithAlpha((byte)(alpha * 0.88)), 5 * s);

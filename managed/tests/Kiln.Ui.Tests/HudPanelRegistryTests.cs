@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 using Kiln;
 using Kiln.FakeUi;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace HudPanelsTestSuite;
@@ -172,7 +174,7 @@ public sealed class HudPanelRegistryTests : IDisposable
         Assert.True(edit.Apply());
         Assert.False(edit.Apply());
         owner.Retire();
-        Assert.True(File.Exists(Path.Combine(_dir, "hud-layout.json")));
+        Assert.True(File.Exists(Path.Combine(_dir, HudLayouts.FileName)));
         HudLayouts.ResetForTests();
         HudLayouts.Load();
         Owner("mod");
@@ -256,6 +258,89 @@ public sealed class HudPanelRegistryTests : IDisposable
         Assert.Equal(1, slow);
         Assert.Equal(7, healthy);
         Assert.True(expensive.IsVisible);
+    }
+
+    [Fact]
+    public void Last_preview_frame_still_clears_toasts_when_the_editor_closes_before_the_toast_pass()
+    {
+        Owner("preview");
+        var p = Hud.Panel("tip", Options with { Preview = _ => { } });
+        p.Visible = false;
+        var edit = Begin();
+        Plan();
+        HudPanels.DrawPreviews(new UiDraw());
+        Assert.True(edit.Cancel());
+        Assert.Equal(p.Rect, Assert.Single(HudPanels.Boxes(false)));
+        Plan();
+        Assert.Empty(HudPanels.Boxes(false));
+    }
+
+    private static int _draws;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void Measure(NativeStr text, float size, float* w, float* h) { *w = 120; *h = 20; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void DrawRect(float x, float y, float x1, float y1, uint c, float r, int fill) => _draws++;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void DrawText(float x, float y, uint c, float size, NativeStr text) => _draws++;
+
+    [Fact]
+    public unsafe void Covered_line_only_group_can_be_moved_without_running_its_provider_or_drawing_it()
+    {
+        ref var table = ref FakeUiTable.Table->Base.Base.Base;
+        table.TextSize = &Measure;
+        table.DrawRect = &DrawRect;
+        table.DrawText = &DrawText;
+        _draws = 0;
+        Owner("lines");
+        var calls = 0;
+        using var line = UiEngine.AddHud("conditional", HudAnchor.TopRight);
+        line.PlayHudOnly = true;
+        line.Provider = () => { calls++; return "conditional"; };
+        var ui = new UiDraw { Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 2 } };
+        var covered = new GameScreen(GameUiState.Play, HudScreen.Map, ScreenKind.Map, 0, null, 0, 1);
+        var lease = Begin();
+        Plan(covered: true);
+        UiEngine.DrawHud(ui, [line], covered);
+        var group = Assert.Single(Hud.Panels);
+        Assert.False(group.IsVisible);
+        Assert.True(group.Rect.Width > 0);
+        Assert.Empty(HudPanels.Boxes(true));
+        Assert.True(lease.MoveTo(group, 90, 100));
+        Plan(covered: true);
+        UiEngine.DrawHud(ui, [line], covered);
+        Assert.Equal(90, Assert.Single(Hud.Panels).Rect.X);
+        Assert.Equal(0, calls);
+        Assert.Equal(0, _draws);
+        Assert.True(lease.Apply());
+        Plan();
+        UiEngine.DrawHud(ui, [line]);
+        Assert.Equal(1, calls);
+        Assert.Equal(2, _draws);
+        Assert.Equal(90, Assert.Single(HudPanels.Boxes(true)).X);
+        line.Dispose();
+        UiEngine.DrawHud(ui, [line]); // an in-flight frame captured the old array
+        Assert.Equal(1, calls);
+        Assert.Empty(Hud.Panels);
+    }
+
+    private static readonly List<uint> Demands = [];
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Demand(uint count) => Demands.Add(count);
+
+    [Fact]
+    public unsafe void Idle_registrations_are_passive_and_the_lease_releases_its_only_frame_demand_on_unload()
+    {
+        FakeUiTable.Table->Base.Base.Base.SetDemand = &Demand;
+        var owner = Owner("idle");
+        UiEngine.Recount();
+        Demands.Clear();
+        Hud.Panel("item", Options);
+        UiEngine.Recount();
+        Assert.Empty(Demands);
+        _ = Begin();
+        var active = Assert.Single(Demands);
+        owner.Retire();
+        Assert.Equal(active - 1, Demands[^1]);
     }
 
     [Fact]

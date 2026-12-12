@@ -237,8 +237,10 @@ internal static class HudPanels
                 if (p.Group != null)
                 {
                     p.CanDraw = false;
+                    p.Geometry = default;
                     continue;
                 }
+                p.PreviewDrawn = false;
                 var layout = Layout(p);
                 p.Viewport = viewport;
                 p.Geometry = HudLayout.Plan(p.Options, layout, viewport);
@@ -266,6 +268,9 @@ internal static class HudPanels
             bool ok;
             try { ok = UiModCalls.Invoke(p.Owner, p.Options.Preview!, ui, $"HUD preview '{p.Id}'"); }
             finally { ui.RestoreLooks(depth); }
+            // The editor can close in a screen callback before the toast pass. Pixels already drawn
+            // still occupy this frame even though the lease and its drafts have gone away.
+            if (ok) lock (Gate) p.PreviewDrawn = true;
             var why = (p.Budget ??= new RenderBudget()).Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, Render.HandlerBudgetMs);
             if (!ok && ++p.Faults >= 5) why = "it threw five times";
             if (why == null) continue;
@@ -308,7 +313,7 @@ internal static class HudPanels
         }
     }
 
-    internal static void LineDrawn(HudAnchor anchor, HudBox box)
+    internal static void LineDrawn(HudAnchor anchor, HudBox box, bool measuredOnly = false)
     {
         if (!Enum.IsDefined(anchor) || !(box.Scale > 0 && box.BaseScale > 0)) return;
         lock (Gate)
@@ -338,7 +343,7 @@ internal static class HudPanels
             var r = box.Rect;
             p.Viewport = _viewport with { Scale = box.BaseScale };
             p.Geometry = new(r, UiPlacement.FromPixels(_viewport, r.X, r.Y, r.Width, r.Height), box.Scale);
-            p.CanDraw = !Layout(p).Hidden;
+            p.CanDraw = !measuredOnly && !Layout(p).Hidden;
         }
     }
 
@@ -349,7 +354,7 @@ internal static class HudPanels
             if (Entries.Count == 0) return [];
             var boxes = new List<UiRect>();
             foreach (var p in Entries.Values)
-                if ((includeLines || p.Group == null) && p.Live && (p.IsVisible || p.PreviewFor != null))
+                if ((includeLines || p.Group == null) && p.Live && (p.IsVisible || p.PreviewDrawn))
                     boxes.Add(p.Geometry.Rect);
             return boxes;
         }

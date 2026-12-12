@@ -46,7 +46,7 @@ public sealed class HudPanel : IDisposable
     internal HudPanelGeometry Geometry;
     internal UiViewport Viewport;
     internal ulong Frame;
-    internal bool Registered, Showing = true, CanDraw;
+    internal bool Registered, Showing = true, CanDraw, PreviewDrawn;
     internal HudArrangement? PreviewFor;
     internal bool PreviewDisabled;
     internal int Faults;
@@ -120,7 +120,7 @@ public sealed class HudPanelSnapshot
         MaxScale = panel.Options.MaxScale;
         IsVisible = panel.IsVisible;
         HasPreview = !panel.PreviewDisabled && panel.Options.Preview != null;
-        IsPreview = panel.PreviewFor != null;
+        IsPreview = panel.PreviewFor != null || panel.PreviewDrawn;
     }
 
     /// <summary>Stable owner id. Shared line groups belong to Kiln.</summary>
