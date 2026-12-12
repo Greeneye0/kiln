@@ -70,8 +70,8 @@ not player state, time, or inventory contents. Items added later are not added t
 compiled result, contradictory restrictions, or a list larger than 1024 is rejected. A deferred compilation failure is
 logged and the registration stays unusable; it does not create an unfiltered storage.
 
-The native check applies to every add into storage, including other mods' gives and moves. At restore, an item that no
-longer passes the filter is parked, not discarded. Invalid/unknown records are quarantined separately.
+The native check applies to every add into storage, including other mods' gives and moves. At restore, items that
+no longer pass the filter or lack a definition wait parked. Invalid records go to quarantine.
 
 ## Status, events, and parked items
 
@@ -97,7 +97,10 @@ Unregistered, overflow, and filter parking may restore automatically when the ke
 and locked parking is held back; registration alone does not release it. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
-read-only. Unknown items, invalid counts/slots, and failed decodes/rebuilds remain quarantined, with their bytes.
+read-only. A missing item definition parks the record as `Unregistered`. The server retries once after 25
+simulation steps, then checks the registry size every 25 steps. A size change or room for overflow in the same
+bag triggers another attempt. A new holder or an explicit unpark can retry immediately. Invalid
+counts or slots and failed decodes or rebuilds remain quarantined with their bytes.
 
 `Items.PlayerStorages.ReturnOrphans(player, fullKey, OrphanTarget.Backpack)` returns parked records into the backpack;
 `OrphanTarget.Into(container)` targets another inventory owner. It never silently consumes the live storage's contents.
@@ -113,7 +116,12 @@ copy directly. The item record codec preserves the same item fields as the game'
 level, durability, liquid, appearance, upgrades, and gem options. Arbitrary mod `InstanceData` is **world-only**: do not
 promise that metadata travels to a different world with the item record.
 
-Each copy contains a witness of the character's captured inventory. At join, a matching witness wins over any
+Each copy contains a witness of the character's captured inventory. When reading or restoring a personal pair
+rejects every record into quarantine and leaves no live or parked items, Kiln marks the empty pair as `emptyFallback`.
+Such a carried pair cannot replace the destination's storage or force a rollback to its equipped history.
+The server does not search older carried history for a substitute. A failed server winner can yield to an exact
+match on the current carried payload, including its aliases. Older hosts ignore this marker.
+An ordinary empty save, including an unequip, still travels. Among eligible copies, a matching witness wins over any
 nonmatching copy; among matches the highest revision wins. If nothing matches, the newest revision wins and
 `PlayerStorageStatus.Paired` is false. This fallback cannot guarantee no duplication or loss after an old character
 backup outside retained history, or an offline edit combined with later storage moves. Surface the unpaired state

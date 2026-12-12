@@ -112,6 +112,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         internal readonly EntityId Player = player;
         internal PlayerStorageDocument Document = document;
         internal bool Restored, Withheld, Local;
+        internal JsonArray? LastQuarantine;
         internal string HeldReason = "changed elsewhere since this server's copy";
         internal CharacterKey Character;
         internal Dictionary<string, int> Bands = new(StringComparer.Ordinal);
@@ -155,7 +156,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         {
             var reason = bag?["parkReason"]?.GetValue<string>() ?? PlayerStorageDocument.ParkReason(bag!.AsObject()) switch
             {
-                2 => "more items than slots", 3 => "the storage's filter refuses them", _ => "its mod is not loaded",
+                2 => "more items than slots", 3 => "the storage's filter refuses them", _ => "storage or item not registered",
             };
             lines.Add($"  {key}: {bag?["records"]?.AsArray().Count ?? 0} stack(s) parked ({reason}); release: /{PlayerStorageCommand.Name} release {visit.Token} {key}");
         }
@@ -210,11 +211,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             foreach (var old in map.Keys.Where(k => Scope(k) == scope).ToArray()) map.Remove(old);
     }
 
+    private static PlayerStorageDocument ReadServer(string json, CharacterKey character) =>
+        PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes, personal: !ServerCharacters.Enabled);
+
     internal PlayerStorageDocument? Read(CharacterKey character)
     {
         var json = owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault(Key)?.Json;
         if (json is null) return null;
-        try { return PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes); }
+        try { return ReadServer(json, character); }
         catch (InvalidDataException e)
         {
             SavesRuntime.Log(LogLevel.Warn, $"player-storage: server copy for {character} is unusable and kept: {e.Message}");
@@ -239,10 +243,10 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         var servers = new List<PlayerStorageDocument>();
         if (Read(character) is { } stored) servers.Add(stored);
         if (_committedServer.TryGetValue(character, out var durable) && durable is not null)
-            servers.Add(PlayerStorageDocument.Read(durable, DocumentId(character), PlayerStorageDocument.ServerMaxBytes));
+            servers.Add(ReadServer(durable, character));
         foreach (var json in _resetScopes.Contains(Scope(character)) ? [] : owner.PendingStorageValues(Scope(character)))
         {
-            try { servers.Add(PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes)); }
+            try { servers.Add(ReadServer(json, character)); }
             catch (InvalidDataException e) { SavesRuntime.Log(LogLevel.Warn, $"player-storage: pending copy for {character} unusable: {e.Message}"); }
         }
         var server = servers.FirstOrDefault(d => d.ReadOnly) ?? servers
@@ -265,13 +269,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         var choice = PlayerStorageDocument.Choose(witness, server, client, trustClient);
         var selected = choice?.Source == "client" ? client : server;
         var document = selected is null ? PlayerStorageDocument.Empty(DocumentId(character))
-            : PlayerStorageDocument.Read(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
+            : ReadServer(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), character);
         if (choice is not null)
         {
             var previous = (JsonObject)document.Data["current"]!.DeepClone();
             var promoted = (JsonObject)choice.Pair.DeepClone();
             promoted.Remove("revision");
-            if (JsonNode.DeepEquals(previous["storages"], promoted["storages"]) && JsonNode.DeepEquals(previous["parked"], promoted["parked"]))
+            if (JsonNode.DeepEquals(previous["emptyFallback"], promoted["emptyFallback"])
+                && JsonNode.DeepEquals(previous["storages"], promoted["storages"]) && JsonNode.DeepEquals(previous["parked"], promoted["parked"]))
             {
                 // Share the payload without discarding recovery information: an older character may need any alias.
                 var selectedWitness = promoted["witness"]!.GetValue<string>();
@@ -382,10 +387,13 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (!visit.Restored || (!native.AutomaticRegistration && visit.Registration != registration)) Restore(visit, true, "registration");
         if (native.Freeze(character, visit.Player, generation) is not { } frozen) return;
         var current = visit.Document.Data["current"]!.AsObject();
-        var next = PlayerStorageDocument.Read(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
+        var next = ReadServer(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), character);
         var frozenStorages = (JsonObject)frozen.Storages.DeepClone();
         var frozenParked = frozen.Parked is null ? current["parked"]!.AsObject() : PreserveParked(current["parked"]!.AsObject(), frozen.Parked);
-        next.Capture(frozen.Witness, generation, frozenStorages, frozenParked);
+        var emptyFallback = !ServerCharacters.Enabled
+            && (PlayerStorageDocument.IsEmptyFallback(current) || AllRejected(current, frozen.Quarantine, visit.LastQuarantine))
+            && PlayerStorageDocument.EmptyBags(frozenStorages, frozenParked);
+        next.Capture(frozen.Witness, generation, frozenStorages, frozenParked, emptyFallback);
         if (frozen.Quarantine is not null)
             foreach (var entry in frozen.Quarantine)
                 if (!next.Data["quarantine"]!.AsArray().Any(old => JsonNode.DeepEquals(old, entry))) next.Data["quarantine"]!.AsArray().Add(entry?.DeepClone());
@@ -408,12 +416,36 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (!_pendingServer.TryGetValue(generation, out var serverPending)) _pendingServer[generation] = serverPending = [];
         serverPending[character] = serverJson;
         visit.Document = next;
+        visit.LastQuarantine = frozen.Quarantine;
         EnsureBands(visit);
         if (!_pending.TryGetValue(generation, out var pending)) _pending[generation] = pending = [];
         if (clientJson is not null) pending[character] = clientJson;
         else pending.Remove(character);
         foreach (var older in _pending.Keys.OrderByDescending(g => g).Skip(2).ToArray())
         { _pending.Remove(older); _pendingServer.Remove(older); _carriedBlocked.Remove(older); }
+    }
+
+    // Only new rejections in this visit count. Both the document and native keep quarantine across
+    // saves, and the player can equip and then remove another stack with the very same bytes.
+    private static bool AllRejected(JsonObject current, JsonArray? quarantine, JsonArray? previous)
+    {
+        if (quarantine is not { Count: > 0 }) return false;
+        static IEnumerable<(string?, string?)> Rows(JsonArray? rows) => (rows ?? []).OfType<JsonObject>()
+            .Select(q => (q["storage"]?.GetValue<string>(), q["record"]?.GetValue<string>()));
+        var failed = Rows(quarantine).CountBy(row => row).ToDictionary();
+        foreach (var row in Rows(previous))
+            if (failed.ContainsKey(row)) failed[row]--;
+        var any = false;
+        foreach (var (key, bag) in current["storages"]!.AsObject().Concat(current["parked"]!.AsObject()))
+            foreach (var record in bag!["records"]!.AsArray())
+            {
+                // Native emits canonical Base64. v1 also accepts whitespace and noncanonical padding bits.
+                var row = (key, Convert.ToBase64String(Convert.FromBase64String(record!["b64"]!.GetValue<string>())));
+                if (failed.GetValueOrDefault(row) <= 0) return false;
+                failed[row]--;
+                any = true;
+            }
+        return any;
     }
 
     private static JsonObject PreserveParked(JsonObject previous, JsonObject captured)

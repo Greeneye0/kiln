@@ -27,6 +27,173 @@ public sealed partial class PlayerStorageStoreTests
         public void Park(EntityId player, JsonObject parked) => Parked = (JsonObject)parked.DeepClone();
     }
 
+    private static JsonObject EmptyBag()
+    {
+        var bags = PlayerStorageDocumentTests.Storages();
+        bags["mod:bag"]!["records"] = new JsonArray();
+        bags["mod:bag"]!["refs"] = new JsonObject();
+        return bags;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyFallback_cannot_displace_the_destination_or_promote_stale_client_history(bool paired)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+        var player = new EntityId(1);
+        var solo = PlayerStorageDocumentTests.Doc("old", 4973);
+        var failed = new JsonArray(new JsonObject
+        {
+            ["storage"] = "mod:bag", ["record"] = PlayerStorageDocumentTests.Record()["b64"]!.DeepClone(),
+            ["reason"] = "native: item rebuild failed",
+        });
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(character), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = solo.Write(32) };
+        var persist = new Persist { Frozen = new("first", EmptyBag(), new(), failed) };
+        store.Native = persist;
+        try
+        {
+            var arrival = paired ? "old" : "outside";
+            Assert.Equal(paired, store.Join(character, player, arrival, null, true, local: true)!.Paired);
+            h.Save(1);
+            persist.Frozen = new("second", EmptyBag(), new(), failed);
+            h.Save(2);
+            var offer = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            // A previously valid but unrelated client history must never become the fallback.
+            offer.KeepAsHistory(PlayerStorageDocumentTests.Doc("elsewhere", 4972, 7));
+            var dedicated = PlayerStorageDocumentTests.Doc("dedicated", 30, 4);
+            foreach (var witness in new[] { "first", "second", "unmatched" })
+            {
+                var chosen = PlayerStorageDocument.Choose(witness, dedicated, offer)!;
+                Assert.Equal("server", chosen.Source);
+                Assert.False(chosen.Paired);
+                Assert.Equal(30, chosen.Revision);
+            }
+            Assert.True(offer.Data["current"]!["emptyFallback"]!.GetValue<bool>());
+            Assert.Empty(PlayerStorageDocument.Choose("second", null, offer)!.Pair["storages"]!["mod:bag"]!["records"]!.AsArray());
+            Assert.Null(PlayerStorageDocument.Choose("second", null, offer, trustClient: false));
+            // Even a failed server save is no authority to import an older unpaired client copy.
+            Assert.Equal("server", PlayerStorageDocument.Choose("unmatched", offer, dedicated)!.Source);
+            Assert.Equal("client", PlayerStorageDocument.Choose("second", offer, PlayerStorageDocumentTests.Doc("second", 30))!.Source);
+
+            // Native still reports the old failure after a later successful equip and deliberate unequip.
+            persist.Frozen = new("equipped", PlayerStorageDocumentTests.Storages(), new(), failed);
+            h.Save(3);
+            persist.Frozen = new("unequipped", EmptyBag(), new(), failed);
+            h.Save(4);
+            var removed = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            Assert.False(PlayerStorageDocument.Choose("unequipped", dedicated, removed)!.EmptyFallback);
+            Assert.Equal("client", PlayerStorageDocument.Choose("unequipped", dedicated, removed)!.Source);
+        }
+        finally { store.Native = null; }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_failed_pair_cannot_revive_an_equipped_history_after_a_real_unequip(bool failureOnServer, bool otherStack)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+        var player = new EntityId(1);
+        var removed = PlayerStorageDocumentTests.Doc("same-again", 7);
+        var latest = EmptyBag();
+        if (otherStack) latest["other:bag"] = PlayerStorageDocumentTests.Bag(2);
+        removed.Capture("removed", 4, latest, new());
+        var failed = PlayerStorageDocumentTests.Doc("other", 15);
+        failed.Capture("same-again", 5, EmptyBag(), new(), emptyFallback: true);
+        var (server, client) = failureOnServer ? (failed, removed) : (removed, failed);
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(character), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = server.Write(32) };
+        var persist = new Persist();
+        store.Native = persist;
+        try
+        {
+            // A different world's failed capture has the old inventory fingerprint. The newer removal
+            // is still the latest good state. The failure must not promote the losing side's history.
+            var choice = store.Join(character, player, "same-again", client.Write(8), true)!;
+            Assert.Empty(persist.Restored!["mod:bag"]!["records"]!.AsArray());
+            Assert.Equal(otherStack && !failureOnServer, persist.Parked!.ContainsKey("other:bag"));
+            persist.Frozen = new("next", persist.Restored, persist.Parked);
+            Assert.Equal("server", choice.Source);
+            Assert.Equal(failureOnServer, choice.Paired);
+            h.Save(1);
+            var carried = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            Assert.Empty(PlayerStorageDocument.Choose("next", server, carried)!.Pair["storages"]!["mod:bag"]!["records"]!.AsArray());
+        }
+        finally { store.Native = null; }
+    }
+
+    [Theory]
+    [InlineData(4974, "client")]
+    [InlineData(4973, "server")]
+    [InlineData(4972, "server")]
+    public void UnpairedEmpty_server_against_nonempty_offer_keeps_revision_order(long revision, string winner)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+        var player = new EntityId(1);
+        var empty = PlayerStorageDocumentTests.Doc("solo", 4973);
+        empty.Data["current"]!["storages"] = EmptyBag();
+        var client = PlayerStorageDocumentTests.Doc("dedicated", revision);
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(character), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = empty.Write(32) };
+        var persist = new Persist();
+        store.Native = persist;
+        try
+        {
+            var chosen = store.Join(character, player, "unmatched", client.Write(8), true, local: true)!;
+            Assert.False(chosen.Paired);
+            Assert.Equal(winner, chosen.Source);
+            var rows = persist.Restored!["mod:bag"]!["records"]!.AsArray();
+            Assert.Equal(winner == "server" ? 0 : 1, rows.Count);
+            persist.Frozen = new("back", persist.Restored, new());
+            h.Save(1);
+            var carried = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            var back = PlayerStorageDocument.Choose("back", client, carried)!;
+            Assert.True(back.Paired);
+            Assert.Equal("client", back.Source);
+            Assert.Equal(rows.Count, back.Pair["storages"]!["mod:bag"]!["records"]!.AsArray().Count);
+        }
+        finally { store.Native = null; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RealUnequip_wins_after_a_paired_or_unpaired_restore_even_with_old_quarantine(bool paired)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+        var equipped = PlayerStorageDocumentTests.Doc("equipped", 7);
+        equipped.Data["quarantine"]!.AsArray().Add(new JsonObject { ["storage"] = "mod:bag", ["reason"] = "native: unknown item" });
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(character), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = equipped.Write(32) };
+        var persist = new Persist { Frozen = new("unequipped", EmptyBag(), new()) };
+        store.Native = persist;
+        try
+        {
+            Assert.Equal(paired, store.Join(character, new EntityId(1), paired ? "equipped" : "other", null, true, local: true)!.Paired);
+            Assert.Single(persist.Restored!["mod:bag"]!["records"]!.AsArray());
+            h.Save(1);
+            var offer = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            var chosen = PlayerStorageDocument.Choose("unequipped", equipped, offer)!;
+            Assert.True(chosen.Paired);
+            Assert.Equal("client", chosen.Source);
+            Assert.Empty(chosen.Pair["storages"]!["mod:bag"]!["records"]!.AsArray());
+            Assert.Empty(chosen.Pair["parked"]!.AsObject());
+        }
+        finally { store.Native = null; }
+    }
+
     [Fact]
     public void Staged_generation_survives_failure_and_only_written_generation_is_carried()
     {

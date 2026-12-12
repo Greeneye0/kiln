@@ -643,7 +643,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
                     var moved = new List<StorageFakeRecord>();
                     foreach (var p in parked)
                         foreach (var rec in p.Records.ToList())
-                            if (World.Deliver(target, rec))
+                            if (World.Item(rec.Item) is { } item && rec.Count <= item.MaxStack && World.Deliver(target, rec))
                             {
                                 moved.Add(rec);
                                 p.Records.Remove(rec);
@@ -995,8 +995,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
             return StorageNative.QuarantineDecode;
         if (r.Slot is < 0 or >= 128 || !seen.Add(r.Slot)) return StorageNative.QuarantineSlot;
         var item = World.Item(r.Item);
-        if (item is null) return StorageNative.QuarantineUnknownItem;
-        if (r.Count < 1 || r.Count > item.MaxStack) return StorageNative.QuarantineCount;
+        if (r.Count < 1 || (item is not null && r.Count > item.MaxStack)) return StorageNative.QuarantineCount;
         return 0;
     }
 
@@ -1035,6 +1034,16 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         var placed = 0;
         foreach (var r in records.OrderBy(r => r.Slot))
         {
+            if (World.Item(r.Item) is not { } item)
+            {
+                AddParked(j, reg.Key, StorageNative.ParkUnregistered, Math.Max(reg.Slots, r.Slot + 1), [r]);
+                continue;
+            }
+            if (r.Count > item.MaxStack)
+            {
+                j.Quarantine.Add((reg.Key, r with { Reason = StorageNative.QuarantineCount }));
+                continue;
+            }
             if (!Allows(reg, r.Item))
             {
                 filtered.Add(r);

@@ -289,9 +289,9 @@ public sealed class PlayerStorageTests
             [new(0, r.Arrow, 10), new(12, r.Arrow, 7), new(1, r.Logs, 5), new(2, new ItemId(0xDEAD), 1), new(3, r.Arrow, 500)]));
         r.Kiln.Step();
         var status = r.Kiln.Run(() => q.Status(r.Ada.Entity));
-        Assert.Equal((1, 2, 2), (status.Stacks, status.Parked, status.Quarantined));  // slot 12 > 8 and Logs (filter): parked; unknown, 500 > 99: quarantined
-        Assert.Equal(new[] { 12, 1 }, r.Kiln.PlayerStorage.Parked(r.Ada, "quivers:quiver").Select(p => p.Slot).Order().Reverse());
-        Assert.Equal(2, r.Kiln.PlayerStorage.Quarantined(r.Ada, "quivers:quiver").Count);
+        Assert.Equal((1, 3, 1), (status.Stacks, status.Parked, status.Quarantined));  // only the invalid count is quarantined
+        Assert.Equal(new[] { 12, 2, 1 }, r.Kiln.PlayerStorage.Parked(r.Ada, "quivers:quiver").Select(p => p.Slot).Order().Reverse());
+        Assert.Single(r.Kiln.PlayerStorage.Quarantined(r.Ada, "quivers:quiver"));
         Assert.Contains(r.Seen.OfType<PlayerStorageParkedEvent>(), e => e.Reason == PlayerStorageParkReason.Overflow);
         Assert.Contains(r.Seen.OfType<PlayerStorageParkedEvent>(), e => e.Reason == PlayerStorageParkReason.Filter);
     }

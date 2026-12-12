@@ -17,6 +17,7 @@ public sealed partial class ServerCharacterTests : IDisposable
     private static readonly FieldInfo Options = typeof(ServerCharacters).GetField("_options", Hidden)!;
     private readonly object? _oldState = State.GetValue(null), _oldOptions = Options.GetValue(null);
     private readonly string _oldRoot = KilnPaths.Root;
+    private readonly string? _oldConfig = (string?)typeof(KilnPaths).GetField("_config", Hidden)!.GetValue(null);
     private readonly InstanceHarness _world = new();
     private readonly IServerCharacterCodec? _oldCodec = ServerCharacterParts.Codec;
     private readonly Codec _codec = new();
@@ -59,6 +60,7 @@ public sealed partial class ServerCharacterTests : IDisposable
     {
         ServerCharacterParts.Codec = _codec;
         typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _world.Root);
+        typeof(KilnPaths).GetProperty("Config")!.SetValue(null, null); // Use this world's private config even with a profile override.
         State.SetValue(null, new ServerCharactersStatus(true, true, null));
         Options.SetValue(null, new ServerCharacterOptions());
     }
@@ -68,6 +70,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         State.SetValue(null, _oldState);
         Options.SetValue(null, _oldOptions);
         typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _oldRoot);
+        typeof(KilnPaths).GetProperty("Config")!.SetValue(null, _oldConfig);
         ServerCharacterParts.Codec = _oldCodec;
         _world.Dispose();
     }
@@ -350,6 +353,34 @@ public sealed partial class ServerCharacterTests : IDisposable
         Assert.Equal(Other, afterCrash.Key);
         Assert.Equal("Second", afterCrash.Header.Name);
         Assert.Equal(new byte[] { 7, 6, 1 }, afterCrash.Upload);
+    }
+
+    [Theory]
+    [InlineData("character")]
+    [InlineData("account")]
+    public void ServerOwnedStorage_ignores_even_a_paired_personal_offer_with_pending_items(string mode)
+    {
+        Open(mode);
+        var storage = InstanceHarness.Store.Storage;
+        var local = PlayerStorageDocument.Empty(ServerCharacters.DataKey(Hero).Id);
+        local.Capture("server", 1, PlayerStorageDocumentTests.Storages(2), new());
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(Hero), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = local.Write(32) };
+        var personal = PlayerStorageDocument.Empty(Hero.Id);
+        personal.Capture("matching", 2, new(), PlayerStorageDocumentTests.Storages(7));
+        var result = storage.Join(Hero, new EntityId(1), "matching", personal.Write(8), true, local: true)!;
+        Assert.Equal("server", result.Source);
+        Assert.False(result.Paired);
+        Assert.Equal(2, result.Pair["storages"]!["mod:bag"]!["records"]![0]!["s"]!.GetValue<int>());
+        Assert.Null(storage.Carried(Hero));
+
+        // Even a local decode failure in the server-owned namespace has no travelling marker.
+        local.Data["current"]!["storages"]!["mod:bag"]!["records"]![0]!["b64"] = "truncated";
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(Hero), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = local.Write(32) };
+        var rejected = storage.Read(Hero)!;
+        Assert.Single(rejected.Data["quarantine"]!.AsArray());
+        Assert.Null(rejected.Data["current"]!["emptyFallback"]);
     }
 
     [Fact]

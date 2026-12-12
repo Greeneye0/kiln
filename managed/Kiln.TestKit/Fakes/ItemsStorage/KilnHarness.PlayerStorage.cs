@@ -47,8 +47,8 @@ public enum HarnessTombstoneMode
 /// for all three, <see cref="Capture"/> and <see cref="CapturesDone"/> (a world save), <see cref="Leave"/> and
 /// <see cref="Die"/>. A holder is a fake container of the kit's kiln.items: <c>Items.Read</c>, <c>Give</c> and <c>Take</c>
 /// work on it, a give the storage's filter refuses is <c>Filtered</c>, and <c>Items.FindInventories</c> lists it only with
-/// <c>InventoryKinds.PlayerStorage</c>. A restore validates records (unknown item, bad count or slot: quarantined), parks
-/// keys no mod registered and what does not fit, and a registration while the player is on restores the key's parked
+/// <c>InventoryKinds.PlayerStorage</c>. A restore quarantines bad counts or slots, parks
+/// unregistered keys, missing item definitions and what does not fit, and a registration while the player is on restores the key's parked
 /// records. A mod that unloads parks its storages.</para>
 /// <para><b>Not modelled.</b> The game's record codec (records carry slot, item, count and level), item entities in
 /// storage, moves (<c>PlayerStorage.Store</c> and <c>Retrieve</c> need <c>items.move</c>), captures at the kit's own

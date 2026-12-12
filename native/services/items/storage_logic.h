@@ -228,11 +228,37 @@ struct Registration {
     std::string key;
     Filter filter;
 };
+// Per holder and join only. Confirm a miss once (including transient failures during insertion), then
+// wait for a registry change. A mixed bag may also contain overflow that can use a newly freed cell.
+struct MissingItems {
+    uint64_t check_at = 0;
+    std::optional<uint32_t> confirmed_count;
+    bool overflow = false;
+
+    template <class Count> bool waiting(uint64_t now, bool room, Count count) {
+        if (!check_at)
+            return false;
+        if (now < check_at)
+            return true;
+        check_at = now + 25;
+        const auto current = count();
+        if (!confirmed_count) {
+            confirmed_count = current;
+            return false;
+        }
+        if (*confirmed_count != current) {
+            confirmed_count.reset();
+            return false;
+        }
+        return !(overflow && room);
+    }
+};
 struct Holder {
     uint32_t entity = 0, slots = 0;
     std::vector<uint32_t> pages;
     std::array<uint16_t, 4> refs{KIS_REF_NONE, KIS_REF_NONE, KIS_REF_NONE, KIS_REF_NONE};
     uint32_t stacks = 0;
+    MissingItems missing{};
 };
 inline uint64_t entries_hash(const std::vector<Entry>& entries) {
     std::vector<uint8_t> bytes;

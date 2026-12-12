@@ -77,9 +77,9 @@ oversized result is refused. Items added later are not automatically included.
 `StorageDeath.FollowGame` follows the backpack's death setting. No usable tombstone means items stay in storage; Kiln
 never creates an extra grave just for it. `PlayerStorageDeathEvent` reports the actual moved stacks and destination.
 
-A filter or slot-count change never deletes saved records: rejects and overflow wait parked. Bad/unknown records are
-quarantined. Each key has only one parked bag (64 records). When live records join an existing held bag, held records
-and their reason take priority; joining records get free slot numbers, and excess is preserved in quarantine as
+Rejected items, overflow and records with missing item definitions wait parked. Invalid records go to quarantine.
+Each key has one parked bag (64 records). When live records join a held bag, held records and their reason take
+priority. Joining records get free slot numbers. Kiln preserves excess records in quarantine as
 `parked storage full`, not deleted. See the [persistence limits](../services/player-storage.md#saving-travel-removal-and-trust).
 `PlayerStorageParkedEvent` and `PlayerStorageStatus` explain the outcome. Parking does not authorize
 silently retargeting a saved ammo selection after rebuilding; the public storage object has no selection setter: select
@@ -158,7 +158,8 @@ A `PlayerStorageParkReason.ReturnedOutsideKiln` hold means the server suspects t
 outside Kiln; an admin should release that copy through the orphan return path only if that suspicion is wrong.
 
 Do not implement a second save file for these item records. Kiln.Saves pairs storage with the character inventory from
-the same capture, and selects a matching pair at join before considering newer unmatched copies. When no witness
+the same capture. If a restore rejects every record, Kiln keeps the resulting empty carried copy from replacing
+the destination's storage. A deliberate unequip still travels. Among eligible copies a matching pair wins. When no witness
 matches, the newest copy is used and `PlayerStorageStatus.Paired` is false. Warn rather than promising exact restoration
 from a very old backup or an edited character. Histories are bounded (8 carried/32 server pairs, also 64 KiB/256 KiB).
 Save failures or timeouts can leave an older durable copy; readiness does not prove the latest save reached disk.

@@ -12,7 +12,8 @@ public sealed class PlayerStorageSidecarTests : IDisposable
 {
     private readonly string _root = Path.Combine(AppContext.BaseDirectory, "storage-sidecars", Guid.NewGuid().ToString("N"));
     private readonly string _oldRoot = KilnPaths.Root;
-    private readonly string _oldConfig = KilnPaths.Config;
+    // Restoring the resolved default as an override pins later worlds to the first test root.
+    private readonly string? _oldConfig = (string?)typeof(KilnPaths).GetField("_config", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
     public PlayerStorageSidecarTests()
     {
         typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _root);
