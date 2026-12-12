@@ -63,7 +63,7 @@ pub fn all() -> Vec<ToolDef> {
           "Capability rows (what works in a Kiln process and why not): one row's meaning, who reports it and its state on the last checked build; rows by prefix or words; or a reason code's meaning and fix. No arguments: the reason codes and how a mod checks a row.",
           obj(json!({"name": st_max("A row name, e.g. combat.action_speed, visuals.equipment, ui.backpack_scroll, or kiln.items.", 96),
                      "query": st_max("A prefix (combat., crafting., ui., visuals.) or words (e.g. transmog, damage numbers, backpack scroll, hit cause, gem attribution).", 300),
-                     "reason": en("A reason code to explain.", &["none", "symbol-missing", "service-missing", "service-older", "wrong-side", "needs-kiln-client", "policy", "faulted", "offline", "session", "unknown"]),
+                     "reason": en("A reason code to explain.", &["none", "symbol-missing", "service-missing", "service-older", "wrong-side", "needs-kiln-client", "policy", "faulted", "offline", "session", "unknown", "conflict"]),
                      "limit": int("Rows (default 30).", 1, 200)}), &[])),
         k("kiln_schema", "Kiln file schemas",
           "The JSON schemas of the files a mod writes: kiln.mod.json, JSON blocks, data packs, registries (registry/items ...), native.json, modpacks and others. No name: the list. A name: a summary of its properties; `pointer` for one part; `full` for the whole schema.",

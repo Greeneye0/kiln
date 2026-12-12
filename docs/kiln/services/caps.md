@@ -130,6 +130,13 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `offline` | no game in this process (the test kit, a tool) |
 | `session` | waits for the session (no world yet, world data not loaded); the usual reason of a pending row |
 | `unknown` | no row of this name; never stored, only `Capabilities.Get` answers it |
+| `conflict` | Another module changed code this feature needs. Kiln skipped the hook (code 11, since 0.2.0-dev.32.38). The launcher's Conflicts page shows the feature and the module when known. |
+
+For a conflict, the tools service uses the same module information as sigdb and the hook map. Its reason text looks like
+`symbol <name>: changed by <module> [<path>] (hooked or patched by someone else); Kiln does not put its own hook over it`.
+The bracketed path is optional. If the map cannot identify the module, the text says `another module` or
+`code outside any module`. A change to a function used only to verify layout, such as `ui/AmmoItemLookup`, leaves
+the feature available when its original bytes and the other required checks still match.
 
 ## The client gate (dev.28)
 Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the

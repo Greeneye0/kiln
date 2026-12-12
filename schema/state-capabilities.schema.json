@@ -43,9 +43,9 @@
           },
           "reason": {
             "type": "string",
-            "description": "Reason code. none: only with available. Known codes: none, symbol-missing, service-missing, service-older, wrong-side, needs-kiln-client, policy, faulted, offline, session. Later versions append codes (written as other-<number> by a core that has no name for one): treat a code you do not know as unavailable for another reason and show reasonText."
+            "description": "Reason code. none is used only with available. Known codes include none, symbol-missing, service-missing, service-older, wrong-side, needs-kiln-client, policy, faulted, offline, session and conflict (11, another module changed code the feature needs). Later versions append codes (written as other-<number> by a core that has no name for one). Treat a code you do not know as unavailable for another reason and show reasonText."
           },
-          "reasonText": { "type": "string", "description": "The reason in words; for symbol-missing 'symbol <name>: <sigdb's reason>' or 'constant <name>: <sigdb's reason>'. May be empty, or a note such as 'v3' on an available row." },
+          "reasonText": { "type": "string", "description": "The reason in words. For symbol-missing, 'symbol <name>: <sigdb reason>' or 'constant <name>: <sigdb reason>'. For conflict, 'symbol <name>: changed by <module>' with a bracketed path when known. May be empty, or a note such as 'v3' on an available row." },
           "source": { "type": "string", "description": "Who made the report that is shown: sigdb, core, or the reporting owner's name (service:kiln-items.dll, host, mod:<id>)." },
           "session": { "type": "boolean", "description": "True when the name depends on the session (it was reported pending at least once). A mod manifest may not require such a row. Absent means false." }
         }

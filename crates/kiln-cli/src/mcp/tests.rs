@@ -40,7 +40,7 @@ fn the_fixture_parses() {
     assert_eq!(b.assemblies.len(), 2);
     assert!(b.types.iter().any(|t| t.name == "ActionSpeed" && t.members.len() == 5));
     assert!(b.caps.iter().any(|r| r.name == "combat.heal" && r.server.as_deref() == Some("unavailable")));
-    assert_eq!(b.reasons.len(), 5);
+    assert_eq!(b.reasons.len(), 6);
     assert_eq!(b.released.len(), 3);
     assert!(b.notes.contains_key("0.2.0-dev.31.30"));
     assert!(b.schemas.contains_key("kiln.mod.schema.json") && b.schemas.contains_key("registry/loot.json"));
@@ -121,6 +121,11 @@ fn capabilities_rows_reasons_and_queries() {
     let t = ok("kiln_capabilities", json!({}));
     assert!(t.contains("`symbol-missing`") && t.contains("Capabilities.Is"), "{t}");
     assert!(err("kiln_capabilities", json!({"name": "combat.nope"})).contains("unknown"));
+    let tool = tools::all().into_iter().find(|d| d.name == "kiln_capabilities").unwrap();
+    assert!(tool.schema["properties"]["reason"]["enum"].as_array().unwrap().contains(&json!("conflict")));
+    let t = ok("kiln_capabilities", json!({"reason": "conflict"}));
+    assert!(t.contains("another module changed code") && t.contains("Conflicts page") && t.contains("Capabilities.Is"), "{t}");
+    assert!(knowledge::reason_fix("other-12").contains("no name for"));
 }
 
 #[test]
