@@ -90,6 +90,9 @@ internal static class CharacterSync
         public readonly string Name = name;
         public NetPeer? Peer;
         public bool Local, HelloSent, Speaks, Offered;
+        public uint Handle;
+        public bool ServerOwned;
+        public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
         public readonly StorageOfferWindow StorageWindow = new(_ticks);
         public string? StorageOffer;
@@ -103,7 +106,7 @@ internal static class CharacterSync
     }
 
     public static CharacterSyncStatus Status =>
-        new(_started, _channel is not null, _settings.ImportProgress, Sessions.Count + LabSessions.Count, _imports, _refused, _kept, _dropped, _updates, _updateBytes, _sidecarWrites);
+        new(_started, _channel is not null, !ServerCharacters.Enabled && _settings.ImportProgress, Sessions.Count + LabSessions.Count, _imports, _refused, _kept, _dropped, _updates, _updateBytes, _sidecarWrites);
 
     public static void EnsureStarted()
     {
@@ -163,7 +166,7 @@ internal static class CharacterSync
             var key = CharacterStore.KeyOf(p);
             if (Sessions.TryGetValue(p.Entity.Value, out var s))
             {
-                if (s.Key == key) continue;
+                if (s.Key == key && (!s.ServerOwned || s.Handle == p.Handle)) continue;
                 Close(s);
                 Sessions.Remove(p.Entity.Value);
             }
@@ -174,8 +177,17 @@ internal static class CharacterSync
             Leaving.RemoveAll(l => l.Key == key);  // the character is back: its new session carries storage from now on
             s = Sessions[p.Entity.Value] = new Session(key, p.Entity, p.Name)
             { ProgressAllowed = _settings.ImportProgress, StorageTrusted = _settings.Storage?.TrustClient ?? false };
-            s.Local = Client.Available && Client.IsHosting && (p.Slot == 0 || Client.LocalPlayer == p.Entity);
-            SavesRuntime.Log(LogLevel.Info, $"characters: {s} in game{(s.Local ? " (this machine's player)" : "")}; imports {(_settings.ImportProgress ? "allowed" : "refused here")}");
+            if (ServerCharacters.Enabled)
+            {
+                s.Handle = p.Handle;
+                s.ServerOwned = true;
+                s.ImportRule = ServerCharacters.ImportRule(p.Handle, key);
+                s.ProgressAllowed &= s.ImportRule != null;
+                s.StorageTrusted = false;
+                s.StorageWindow.Poll(_ticks, true);  // server storage only, no client decision to wait for
+            }
+            s.Local = !s.ServerOwned && Client.Available && Client.IsHosting && (p.Slot == 0 || Client.LocalPlayer == p.Entity);
+            SavesRuntime.Log(LogLevel.Info, $"characters: {s} in game{(s.Local ? " (this machine's player)" : "")}; imports {(s.ProgressAllowed ? "allowed" : "refused here")}");
             if (s.Local) OfferSidecar(s);
         }
         foreach (var gone in Sessions.Keys.Where(e => !present.Contains(e)).ToArray())
@@ -214,7 +226,7 @@ internal static class CharacterSync
     {
         s.HelloSent = true;
         // Even an untrusted copy may withhold stale server storage, but can never add records here.
-        _channel!.SendTo(s.Peer!, new CharHello(s.Key.Id, SavesRuntime.WorldId, s.ProgressAllowed || SavesRuntime.Store.Storage.Native is not null, _settings.MaxImportBytes, CharacterStore.RevisionOf(s.Key)));
+        _channel!.SendTo(s.Peer!, new CharHello(s.Key.Id, SavesRuntime.WorldId, s.ProgressAllowed || (!s.ServerOwned && SavesRuntime.Store.Storage.Native is not null), _settings.MaxImportBytes, CharacterStore.RevisionOf(s.Key)));
     }
 
     private static void Close(Session s)
@@ -240,7 +252,7 @@ internal static class CharacterSync
     /// else of the character is sent or deleted, since the session no longer follows the character's progress.</summary>
     private static void PushLeavingStorage(Session s)
     {
-        if (s.Key.Id == Guid.Empty || SavesRuntime.Store.Storage.Carried(s.Key) is not { } storage) return;
+        if (s.ServerOwned || s.Key.Id == Guid.Empty || SavesRuntime.Store.Storage.Carried(s.Key) is not { } storage) return;
         var at = (Mod: PlayerStorageStore.Mod, Key: PlayerStorageStore.Key);
         if ((s.Sent is not null && s.Sent.TryGetValue(at, out var sent) && sent == storage) || (s.Acked.TryGetValue(at, out var acked) && acked == storage)) return;
         var revision = CharacterStore.RevisionOf(s.Key) + 1;
@@ -366,6 +378,12 @@ internal static class CharacterSync
     /// <summary>Handles what a client (or this machine's sidecar) offers.</summary>
     private static CharResult Decide(Session s, long revision, Dictionary<string, Dictionary<string, string>> offered)
     {
+        if (s.ServerOwned)
+        {
+            if (!s.ProgressAllowed || s.ImportRule is not { } rule)
+                return Answer(s, false, "server characters keep their own mod data");
+            offered = offered.Where(kv => ServerModData.Keeps(rule, kv.Key)).ToDictionary();
+        }
         if (s.StorageWindow.Offer())
         {
             s.StorageOffer = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
@@ -389,7 +407,7 @@ internal static class CharacterSync
             return Answer(s, false, "this server keeps its own progress (characters.json importProgress false); storage uses its independent trust setting");
         }
         var serverRevision = CharacterStore.RevisionOf(s.Key);
-        if (revision <= serverRevision)
+        if (!s.ServerOwned && revision <= serverRevision)
         {
             // Our copy stays: the client missed something (a crash, a lost sidecar), or there is nothing new. It gets what it lacks.
             s.Speaks = true;
@@ -426,9 +444,19 @@ internal static class CharacterSync
             itemData.Remove(PlayerStorageStore.Key);
             if (itemData.Count == 0) clean.Remove(PlayerStorageStore.Mod);
         }
-        CharacterStore.Replace(s.Key, clean);
-        CharacterStore.SetRevision(s.Key, revision);
-        s.Speaks = true;
+        if (s.ServerOwned)
+        {
+            // Preserve explicit set values and any data already initialized by other mods this session.
+            var combined = CharacterStore.Snapshot(s.Key);
+            foreach (var (mod, keys) in clean) combined[mod] = keys;
+            CharacterStore.Replace(s.Key, combined);
+        }
+        else
+        {
+            CharacterStore.Replace(s.Key, clean);
+            CharacterStore.SetRevision(s.Key, revision);
+        }
+        s.Speaks = !s.ServerOwned;
         s.Acked = Canon(Flat(clean));
         s.Sent = null;
         _imports++;
@@ -495,7 +523,7 @@ internal static class CharacterSync
     /// <summary>Sends the client what it lacks, as a new revision. Nothing is sent when nothing changed.</summary>
     private static void Push(Session s, bool final)
     {
-        if (!s.Speaks || s.Key.Id == Guid.Empty) return;
+        if (s.ServerOwned || !s.Speaks || s.Key.Id == Guid.Empty) return;
         var snap = s.ProgressAllowed ? Canon(Flat(CharacterStore.Snapshot(s.Key))) : new Dictionary<(string Mod, string Key), string>();
         var storageAt = (Mod: PlayerStorageStore.Mod, Key: PlayerStorageStore.Key);
         snap.Remove(storageAt);
@@ -591,13 +619,13 @@ internal static class CharacterSync
 
     private static void OnLabJoin(CharLabJoin m, NetContext ctx)
     {
-        if (!ctx.Sender.IsLab || _channel is null) return;
+        if (ServerCharacters.Enabled || !ctx.Sender.IsLab || _channel is null) return;
         var key = new CharacterKey(m.Account, m.Character);
         if (LabSessions.TryGetValue(ctx.Sender.Id, out var old)) Close(old);
         _settings = CharacterSettings.Load();
         var s = LabSessions[ctx.Sender.Id] = new Session(key, EntityId.None, "lab:" + ctx.Sender.Name)
         { Peer = ctx.Sender, Local = m.Local, ProgressAllowed = _settings.ImportProgress, StorageTrusted = _settings.Storage?.TrustClient ?? false };
-        SavesRuntime.Log(LogLevel.Info, $"characters: {s} in game (lab peer{(m.Local ? ", as a hosted game's local player" : "")}); imports {(_settings.ImportProgress ? "allowed" : "refused here")}");
+        SavesRuntime.Log(LogLevel.Info, $"characters: {s} in game (lab peer{(m.Local ? ", as a hosted game's local player" : "")}); imports {(s.ProgressAllowed ? "allowed" : "refused here")}");
         if (m.Local) OfferSidecar(s);
         else SendHello(s);
     }

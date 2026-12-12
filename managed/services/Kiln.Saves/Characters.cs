@@ -61,7 +61,8 @@ public readonly record struct CharacterKey(ulong Account, Guid Id)
 /// </remarks>
 public static class CharacterData
 {
-    internal const string WorldPrefix = "character/", CarriedPrefix = "carried/";
+    internal static string WorldPrefix => ServerCharacters.Enabled ? "server-character/" : "character/";
+    internal static string CarriedPrefix => ServerCharacters.Enabled ? "server-carried/" : "carried/";
 
     /// <summary>The character of a connected player (<see cref="CharacterKey.None"/> when the player is unknown). On a build
     /// without the game's character id it is an account-only key: see <see cref="CharacterKey.IsAccountOnly"/>. Any thread.</summary>
@@ -322,7 +323,9 @@ public sealed class PlayerStorageSettings
 /// "carried/&lt;key&gt;/&lt;mod&gt;" in the world's sidecar, the migration, and the raw access the transport uses.</summary>
 internal static class CharacterStore
 {
-    private const string MetaPrefix = "carried-meta/", OwnMod = "kiln-saves", LastKey = "lastCharacter";
+    private const string OwnMod = "kiln-saves";
+    private static string MetaPrefix => ServerCharacters.Enabled ? "server-carried-meta/" : "carried-meta/";
+    private static string LastKey => ServerCharacters.Enabled ? "lastServerCharacter" : "lastCharacter";
     private static bool _accountOnlyWarned;
 
     internal static CharacterKey KeyOf(EntityId player)
@@ -371,7 +374,7 @@ internal static class CharacterStore
         return SavesRuntime.Store;
     }
 
-    private static string Scope(string prefix, CharacterKey c, string mod) => $"{prefix}{c.Text}/{mod}";
+    private static string Scope(string prefix, CharacterKey c, string mod) => $"{prefix}{ServerCharacters.DataKey(c).Text}/{mod}";
 
     private static void CheckCharacter(CharacterKey c)
     {
@@ -434,6 +437,8 @@ internal static class CharacterStore
     {
         var (store, mod, b) = Bundle(prefix, c, api);
         CheckModKey(key);
+        // A first visit with a server character must not claim a personal character's legacy values.
+        if (ServerCharacters.Enabled) return false;
         if (b.Keys.TryGetValue(key, out var have) && (have.Value != null || have.Json != null)) return false;
         foreach (var id in ids)
         {
@@ -470,7 +475,7 @@ internal static class CharacterStore
     {
         var store = SavesRuntime.Store;
         store.EnsureOpen();
-        var prefix = $"{CharacterData.CarriedPrefix}{c.Text}/";
+        var prefix = Scope(CharacterData.CarriedPrefix, c, "");
         var all = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var b in store.BundlesWithPrefix(prefix))
         {
@@ -490,13 +495,22 @@ internal static class CharacterStore
     {
         var store = SavesRuntime.Store;
         store.EnsureOpen();
-        var prefix = $"{CharacterData.CarriedPrefix}{c.Text}/";
+        var prefix = Scope(CharacterData.CarriedPrefix, c, "");
         foreach (var b in store.BundlesWithPrefix(prefix).ToArray()) b.Keys.Clear();
         foreach (var (mod, keys) in mods)
         {
             var b = store.GetBundleRaw(prefix + mod, mod);
             foreach (var (k, json) in keys) b.Keys[k] = new WorldStore.Slot { Json = json };
         }
+    }
+
+    internal static void ClearServerData(CharacterKey key)
+    {
+        if (!ServerCharacters.Enabled) return;
+        var store = SavesRuntime.Store;
+        foreach (var prefix in new[] { CharacterData.WorldPrefix, CharacterData.CarriedPrefix, MetaPrefix })
+            foreach (var bundle in store.BundlesWithPrefix(Scope(prefix, key, "")).ToArray()) bundle.Keys.Clear();
+        store.FindBundle(PlayerStorageStore.Scope(key))?.Keys.Clear();
     }
 
     /// <summary>How many characters of this account carry data in this world (the import cap).</summary>

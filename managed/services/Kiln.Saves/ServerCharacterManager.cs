@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+using System.Diagnostics;
+
+namespace Kiln;
+
+// All visits, file changes and game callbacks run on the server tick. Never key a callback by slot alone.
+// The original upload only lives in native memory for the echo. A planned reset uses the next join's upload.
+internal sealed class ServerCharacterManager(string root, ServerCharacterOptions options)
+{
+    private sealed class Visit(CharacterKey key, PartRule? import)
+    {
+        internal readonly CharacterKey Key = key;
+        internal readonly PartRule? Import = import;
+        internal readonly long Start = Stopwatch.GetTimestamp();
+        internal long Counted;
+    }
+
+    internal string Root => root;
+    internal ServerCharacterStore Store { get; } = new(root, options.Key == "account");
+    private readonly Dictionary<uint, Visit> _visits = [];
+    internal Func<uint, bool> Connected = handle => Players.Connected.Any(p => p.Handle == handle);
+    internal Func<uint, uint, string?> Spawn = ServerCharacterNative.SetSpawn;
+    internal static ServerCharacterInfo Info(CharacterFile f)
+    {
+        var h = f.Header;
+        return new(f.Key, h.Name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level, h.Pending != null);
+    }
+
+    private static IServerCharacterCodec Codec => ServerCharacterParts.Codec ??
+        throw new NotSupportedException("The server character codec is unavailable.");
+
+    internal CharacterKey? SessionKey(uint handle, ulong account) =>
+        _visits.TryGetValue(handle, out var visit) && visit.Key.Account == account ? visit.Key : null;
+
+    internal PartRule? ImportRule(uint handle, CharacterKey key) =>
+        _visits.TryGetValue(handle, out var visit) && visit.Key == key ? visit.Import : null;
+
+    private bool InUse(CharacterKey key)
+    {
+        foreach (var (handle, visit) in _visits.ToArray())
+        {
+            if (!Connected(handle)) _visits.Remove(handle);
+            else if (Store.Key(visit.Key) == Store.Key(key)) return true;
+        }
+        return false;
+    }
+
+    internal bool Delete(CharacterKey key)
+    {
+        if (InUse(key) || !Store.Delete(key)) return false;
+        CharacterStore.ClearServerData(key);
+        return true;
+    }
+
+    internal ServerCharacterResult Schedule(CharacterKey key, CharacterProfile? requested, CharacterPart[] parts)
+    {
+        var file = Store.Read(key) ?? throw new InvalidOperationException("No server character with that key.");
+        var h = file.Header;
+        var p = requested is not null ? CharacterProfiles.Normalize(requested) :
+            h.Definition != null ? CharacterProfiles.Parse(h.Definition) : CharacterProfiles.Need(h.Profile);
+        if (parts.Any(part => !Enum.IsDefined(part))) throw new ArgumentException("Unknown character part.");
+        var selected = parts.Length == 0 ? CharacterProfiles.Names.Values.ToArray() : parts.Distinct().ToArray();
+        if (h.Pending is { } previous && requested == null)
+        {
+            if (previous.Recreate) throw new InvalidOperationException("A recreation is already scheduled.");
+            selected = selected.Union(previous.Parts).ToArray();
+        }
+        var change = new CharacterChange(CharacterProfiles.Serialize(p), selected, requested != null);
+        Store.Write(file.Key, h.Name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level, file.Upload, h.Definition, change, h.RespawnScene);
+        return new(true, true, [], "Scheduled for the next join.");
+    }
+
+    private CharacterProfile Select(CharacterKey key, Player? player)
+    {
+        IEnumerable<string> roles = [];
+        if (options.Profile.Roles.Count != 0)
+        {
+            if (player == null) throw new InvalidOperationException("Player role not available during login.");
+            var subject = PermissionSubject.ForPlayer(player);
+            roles = Permissions.GroupsOf(subject);
+            if (Permissions.UserGroupOf(subject) is { } userGroup) roles = roles.Prepend(userGroup);
+        }
+        var choice = options.Profile.Select(key.Account, player?.SteamId ?? 0, roles);
+        return CharacterProfiles.Need(choice);
+    }
+
+    internal byte[] Join(uint handle, CharacterKey key, string name, Player? player, byte[] original)
+    {
+        if (handle == 0 || key.Account == 0 || key.Id == Guid.Empty) throw new InvalidDataException("Missing player identity.");
+        if (InUse(key) || _visits.ContainsKey(handle)) throw new InvalidOperationException("Server character already connected.");
+        var file = Store.Read(key);
+        var pending = file?.Header.Pending;
+        if (file != null && pending == null && options.Mode == "persist")
+        {
+            _visits.Add(handle, new(key, null));
+            SavesRuntime.Log(LogLevel.Info, $"server-characters: resumed {key.Text}, level {file.Header.Level}.");
+            return file.Upload;
+        }
+
+        bool recreate = file == null || pending?.Recreate == true || options.Mode == "everyJoin";
+        var profile = pending != null ? CharacterProfiles.Parse(pending.Profile) : Select(key, player);
+        if (recreate && Events.HasSubscribers<ServerCharacterCreatingEvent>())
+            profile = Events.Post(new ServerCharacterCreatingEvent(key, name, player, profile)).Profile;
+        profile = CharacterProfiles.Normalize(profile);
+        var rules = profile.Parts.Where(r => recreate || pending!.Parts.Contains(r.Key)).ToDictionary();
+        rules.Remove(CharacterPart.ModData, out var data);
+        var build = rules.Count == 0 ? new CharacterBuild(file!.Upload, []) :
+            Codec.Build(key, recreate ? original : file!.Upload, original, rules);
+        var results = build.Parts.ToList();
+        if (data != null) results.Add(new(CharacterPart.ModData, CharacterPartStatus.Applied));
+        foreach (var part in rules.Keys)
+            if (results.Count(r => r.Part == part) != 1)
+                throw new InvalidDataException($"Missing or duplicate {part} result.");
+        if (build.Upload is not { Length: > 0 } bytes || results.Any(r => r.Status != CharacterPartStatus.Applied))
+            throw new InvalidDataException("Profile rejected. " + Describe(results));
+        var appliedAt = DateTimeOffset.UtcNow;
+        var prior = file?.Header;
+        var staged = Store.Write(key, name, profile.Name, profile.Revision, recreate ? appliedAt : prior!.Created, appliedAt,
+            recreate ? 0 : prior!.PlaySeconds, Codec.Level(bytes), bytes, CharacterProfiles.Serialize(profile), respawnScene: build.Spawn ?? prior?.RespawnScene);
+        try
+        {
+            if (build.Spawn is { } point && Spawn(handle, point) is { } failure)
+                throw new NotSupportedException($"Spawn=Unsupported ({failure})");
+            build.Commit?.Invoke();
+            if (data != null) ServerModData.Apply(key, data);
+        }
+        catch
+        {
+            // Do not resume an uncommitted creation, or lose the previously queued reset.
+            if (file == null) Store.Delete(key);
+            else Store.Write(file.Key, prior!.Name, prior.Profile, prior.Revision, prior.Created, prior.LastSaved,
+                prior.PlaySeconds, prior.Level, file.Upload, prior.Definition, prior.Pending, prior.RespawnScene);
+            throw;
+        }
+        _visits.Add(handle, new(key, data != null && ServerModData.NeedsOffer(data) ? data : null));
+        SavesRuntime.Log(LogLevel.Info, $"server-characters: created {key.Text}, profile {profile.Name} r{profile.Revision}, level {staged.Header.Level}. {Describe(results)}");
+        if (Events.HasSubscribers<ServerCharacterCreatedEvent>()) Events.Post(new ServerCharacterCreatedEvent(Info(staged), results));
+        return bytes;
+    }
+
+    private static string Describe(IEnumerable<CharacterPartResult> results) =>
+        string.Join(", ", results.Select(p => $"{p.Part}={p.Status}" + (p.Reason == null ? "" : $" ({p.Reason})")));
+
+    internal void Save(uint handle, CharacterKey key, byte[] upload, bool final, uint? scene = null)
+    {
+        if (!_visits.TryGetValue(handle, out var visit) || visit.Key != key)
+            throw new InvalidDataException("Character save has no matching session.");
+        var h = Store.Read(key)?.Header ?? throw new InvalidDataException("Server character disappeared during play.");
+        var elapsed = (long)Stopwatch.GetElapsedTime(visit.Start).TotalSeconds;
+        var file = Store.Write(key, h.Name, h.Profile, h.Revision, h.Created, DateTimeOffset.UtcNow,
+            checked(h.PlaySeconds + elapsed - visit.Counted), Codec.Level(upload), upload, h.Definition, h.Pending, scene ?? h.RespawnScene);
+        visit.Counted = elapsed;
+        if (Events.HasSubscribers<ServerCharacterSavedEvent>()) Events.Post(new ServerCharacterSavedEvent(Info(file), final));
+        if (final) SavesRuntime.Log(LogLevel.Info, $"server-characters: final save {key.Text}, level {file.Header.Level}.");
+    }
+}

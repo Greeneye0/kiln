@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json;
+
+namespace Kiln;
+
+/// <summary>Whether this dedicated server requested and activated server characters.</summary>
+/// <param name="Requested">The setting requested server characters, or the settings file could not be read safely.</param>
+/// <param name="Enabled">The complete transport and profile service are active.</param>
+/// <param name="Reason">When unavailable, the setting, missing gate or other reason.</param>
+public sealed record ServerCharactersStatus(bool Requested, bool Enabled, string? Reason);
+
+/// <summary>A server character's most recent durable save.</summary>
+/// <param name="Key">Account and character that last played this save.</param>
+/// <param name="Name">Player name from login.</param>
+/// <param name="Profile">Profile used at creation.</param>
+/// <param name="Revision">Revision used at creation.</param>
+/// <param name="Created">Creation time in UTC.</param>
+/// <param name="LastSaved">Last successful server save in UTC.</param>
+/// <param name="PlaySeconds">Whole seconds played here.</param>
+/// <param name="Level">Level when known.</param>
+/// <param name="Pending">A reset or recreation is scheduled for next join.</param>
+public sealed record ServerCharacterInfo(CharacterKey Key, string Name, string Profile, int Revision,
+    DateTimeOffset Created, DateTimeOffset LastSaved, long PlaySeconds, int? Level, bool Pending)
+{
+    /// <summary>Player label, falling back to the character key.</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Key.Text : Name;
+}
+
+/// <summary>The server's saved character for a connected player.</summary>
+/// <param name="Player">This connection.</param>
+/// <param name="Info">Saved information. Does not include the player's local file.</param>
+public sealed record ServerCharacter(Player Player, ServerCharacterInfo Info)
+{
+    /// <summary>Player label for an admin display.</summary>
+    public string DisplayName => Info.DisplayName;
+}
+
+/// <summary>An immediate result or durable request for the next join. Pending requests have no applied parts yet.</summary>
+/// <param name="Ok">The change succeeded or was scheduled successfully.</param>
+/// <param name="Pending">True until the next join can build a new character before the game reads it.</param>
+/// <param name="Parts">Results of rules evaluated now.</param>
+/// <param name="Reason">Why the request failed or when it takes effect.</param>
+public sealed record ServerCharacterResult(bool Ok, bool Pending, IReadOnlyList<CharacterPartResult> Parts, string? Reason = null);
+
+/// <summary>Before building a character. A handler may replace the selected profile or change its rules.</summary>
+[ServerOnly]
+public sealed class ServerCharacterCreatingEvent : KilnEvent
+{
+    internal ServerCharacterCreatingEvent(CharacterKey key, string name, Player? player, CharacterProfile profile) =>
+        (Key, Name, Player, Profile) = (key, name, player, profile);
+
+    /// <summary>Identity supplied by the dedicated server.</summary>
+    public CharacterKey Key { get; }
+    /// <summary>The player's login name.</summary>
+    public string Name { get; }
+    /// <summary>The joining connection if already in the roster. Use Key for early logins.</summary>
+    public Player? Player { get; }
+    /// <summary>The proposed profile. Changes are validated before creation.</summary>
+    public CharacterProfile Profile { get; set; }
+}
+
+/// <summary>A profile has been applied and the new server character was stored.</summary>
+[ServerOnly]
+public sealed class ServerCharacterCreatedEvent : KilnEvent
+{
+    internal ServerCharacterCreatedEvent(ServerCharacterInfo info, IReadOnlyList<CharacterPartResult> parts) => (Info, Parts) = (info, parts);
+    /// <summary>The new record.</summary>
+    public ServerCharacterInfo Info { get; }
+    /// <summary>The rules that were applied.</summary>
+    public IReadOnlyList<CharacterPartResult> Parts { get; }
+}
+
+/// <summary>The dedicated server has stored a character snapshot from a world or leave save.</summary>
+[ServerOnly]
+public sealed class ServerCharacterSavedEvent : KilnEvent
+{
+    internal ServerCharacterSavedEvent(ServerCharacterInfo info, bool final) => (Info, Final) = (info, final);
+    /// <summary>The updated record.</summary>
+    public ServerCharacterInfo Info { get; }
+    /// <summary>True for the final save requested on leave.</summary>
+    public bool Final { get; }
+}
+
+internal static class ServerCharacterStartup
+{
+    static ServerCharacterStartup() => ServerCharacters.Start();
+}
+
+/// <summary>Dedicated-server characters. Disabled by default. The game receives the server save when the player joins
+/// and the client receives its own original upload on each return, including leave.</summary>
+public static class ServerCharacters
+{
+    private static string OptionsPath => Path.Combine(KilnPaths.Config, "server-characters.json");
+    private static ServerCharacterOptions _options = new();
+    private static volatile ServerCharactersStatus _status = new(false, false, "Server characters are disabled.");
+    private static ServerCharacterManager? _manager;
+
+    /// <summary>True when this dedicated server has enabled all required hooks.</summary>
+    public static bool Enabled => _status.Enabled;
+    /// <summary>The current configuration and transport verdict.</summary>
+    public static ServerCharactersStatus Status => _status;
+
+    internal static string ReadOptionsJson()
+    {
+        try { return File.ReadAllText(OptionsPath); }
+        catch (FileNotFoundException) { return JsonSerializer.Serialize(new ServerCharacterOptions(), CharacterProfiles.Json); }
+        catch (DirectoryNotFoundException) { return JsonSerializer.Serialize(new ServerCharacterOptions(), CharacterProfiles.Json); }
+    }
+
+    internal static void SaveOptionsJson(string json)
+    {
+        var parsed = ServerCharacterOptions.Parse(json);
+        Directory.CreateDirectory(KilnPaths.Config);
+        WorldStore.WriteAtomic(OptionsPath, JsonSerializer.SerializeToUtf8Bytes(parsed, CharacterProfiles.Json));
+    }
+
+    internal static void Start()
+    {
+        if (Mods.Side != ModSide.Server) return;
+        try
+        {
+            var options = ServerCharacterOptions.Parse(ReadOptionsJson());
+            if (!options.Enabled) return;
+            _options = options;
+            if (!SavesRuntime.Ensure()) throw new NotSupportedException("kiln.saves is unavailable.");
+            if (ServerCharacterParts.Codec is null) throw new NotSupportedException("The server character codec is unavailable.");
+            if (ServerCharacterNative.Enable(Swap, Save) is { } reason) throw new NotSupportedException(reason);
+            _status = new(true, true, null);
+            CharacterSync.EnsureStarted();
+            Events.On<WorldLoadedEvent>(e =>
+            {
+                if (e.NewWorld && SavesRuntime.Store.Root is null) _ = Saves.Request();
+            });
+            SavesRuntime.Log(LogLevel.Info, $"server-characters: enabled, profile {options.Profile.Default}, mode {options.Mode}, key {options.Key}");
+        }
+        catch (Exception e)
+        {
+            _status = new(true, false, e.Message);
+            SavesRuntime.Log(LogLevel.Error, $"server-characters: refused ({OptionsPath}): {e.Message}");
+            Events.On<PlayerLoginEvent>(login =>
+            {
+                login.Reason = "Server characters are unavailable. Ask the admin to check kiln.log.";
+                login.Cancel();
+            }, EventPriority.Highest);
+        }
+    }
+
+    internal static CharacterKey DataKey(CharacterKey key) =>
+        Enabled && _options.Key == "account" ? new CharacterKey(key.Account, Guid.Empty) : key;
+
+    private static ServerCharacterManager Manager()
+    {
+        Game.AssertTickThread();
+        if (!Enabled) throw new NotSupportedException(Status.Reason);
+        var world = SavesRuntime.Store;
+        world.EnsureOpen();
+        if (world.LoadDeferred || world.Root is not { } root)
+            throw new InvalidOperationException("World save not ready. Wait for the first world save before joining.");
+        if (_manager?.Root != root) _manager = new(root, _options);
+        return _manager;
+    }
+
+    private static byte[]? Swap(uint handle, CharacterKey key, string name, byte[] original)
+    {
+        try
+        {
+            var manager = Manager();
+            var player = Players.Available ? Players.Connected.FirstOrDefault(p => p.Handle == handle && p.AccountId == key.Account) : null;
+            return manager.Join(handle, key, name, player, original);
+        }
+        catch (Exception e)
+        {
+            SavesRuntime.Log(LogLevel.Error, $"server-characters: join refused for {key.Text}: {e.Message}");
+            return null;
+        }
+    }
+
+    private static void Save(uint handle, CharacterKey key, byte[] upload, bool final)
+    {
+        var player = Players.Available ? Players.Connected.FirstOrDefault(p => p.Handle == handle && p.AccountId == key.Account) : null;
+        Manager().Save(handle, key, upload, final, player is null ? null : PlayerCharacters.RespawnSceneOf(player));
+    }
+
+    internal static PartRule? ImportRule(uint handle, CharacterKey key) => _manager?.ImportRule(handle, key);
+
+    internal static CharacterKey NeedKey(Player player)
+    {
+        Game.AssertTickThread();
+        ArgumentNullException.ThrowIfNull(player);
+        if (player.Handle == 0 || _manager?.SessionKey(player.Handle, player.AccountId) is not { } key)
+            throw new InvalidOperationException("Player has no active server character.");
+        return key;
+    }
+
+    internal static CharacterFile NeedFile(CharacterKey key) =>
+        Manager().Store.Read(key) ?? throw new InvalidOperationException("No server character with that key.");
+
+    /// <summary>The connected player's server character, or null if there is no saved record for this session.</summary>
+    [TickThreadOnly]
+    public static ServerCharacter? Get(Player player)
+    {
+        Game.AssertTickThread();
+        ArgumentNullException.ThrowIfNull(player);
+        if (!Enabled || Manager().SessionKey(player.Handle, player.AccountId) is not { } key) return null;
+        return Manager().Store.Read(key) is { } f ? new(player, ServerCharacterManager.Info(f)) : null;
+    }
+
+    /// <summary>Lists saved characters on this world for the configured key type.</summary>
+    [TickThreadOnly]
+    public static IReadOnlyList<ServerCharacterInfo> List() =>
+        Enabled ? Manager().Store.List().Select(ServerCharacterManager.Info).ToArray() : [];
+
+    /// <summary>Reapply the specified profile rules at the next join. An empty list means all parts.
+    /// Pending means no live values have changed. Later saves keep the request.</summary>
+    [TickThreadOnly]
+    public static Task<ServerCharacterResult> Reset(Player player, params CharacterPart[] parts) => Reset(NeedKey(player), parts);
+
+    internal static Task<ServerCharacterResult> Reset(CharacterKey key, params CharacterPart[] parts) =>
+        Schedule(key, null, parts);
+
+    /// <summary>Schedule a complete rebuild from a specific profile on the next join.</summary>
+    [TickThreadOnly]
+    public static Task<ServerCharacterResult> Recreate(Player player, CharacterProfile profile) =>
+        Schedule(NeedKey(player), profile ?? throw new ArgumentNullException(nameof(profile)), []);
+
+    private static Task<ServerCharacterResult> Schedule(CharacterKey key, CharacterProfile? profile, CharacterPart[] parts)
+    {
+        try { return Task.FromResult(Manager().Schedule(key, profile, parts)); }
+        catch (Exception e) { return Task.FromResult(new ServerCharacterResult(false, false, [], e.Message)); }
+    }
+
+    /// <summary>Delete an offline server character and its rolling copies. Returns false if missing or still connected.</summary>
+    [TickThreadOnly]
+    public static bool Delete(CharacterKey key) => Manager().Delete(key);
+
+    /// <summary>Reset shared quest progress on the entire world. This affects everyone, independently of profiles.</summary>
+    [TickThreadOnly]
+    public static Task<WorldQuestResetResult> ResetWorldQuests()
+    {
+        Game.AssertTickThread();
+        if (Mods.Side != ModSide.Server) return Task.FromResult(new WorldQuestResetResult(false, 0, "Dedicated server only."));
+        return ServerCharacterParts.ResetWorld?.Invoke()
+            ?? Task.FromResult(new WorldQuestResetResult(false, 0, "World quest reset is unavailable."));
+    }
+}

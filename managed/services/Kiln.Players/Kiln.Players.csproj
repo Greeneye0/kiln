@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- PlayerIdentity.cs over a fake roster, without a game. -->
     <InternalsVisibleTo Include="Kiln.Players.Tests" />
+    <!-- Server character profiles resolve and remember a respawn scene. -->
+    <InternalsVisibleTo Include="Kiln.Saves" />
     <!-- Kiln.Network kicks for Players.Kick and enforces the ban list (it references this library, not the other way) -->
     <InternalsVisibleTo Include="Kiln.Network" />
     <InternalsVisibleTo Include="Kiln.Network.Tests" />

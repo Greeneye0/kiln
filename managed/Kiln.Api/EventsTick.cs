@@ -42,6 +42,7 @@ internal static class ServiceTick
          ("Kiln.Rules", "Kiln.RulesStartup"), ("Kiln.DevTools", "Kiln.DevToolsStartup"),
          ("Kiln.Spawn", "Kiln.SpawnStartup"), ("Kiln.Items", "Kiln.ItemsStartup"),
          ("Kiln.Players", "Kiln.PlayersStartup"),
+         ("Kiln.Saves", "Kiln.ServerCharacterStartup"),
          // dev.27: services with capability rows of their own, which must be there from the first tick, not from the
          // service's first use (a service that only lowers the sigdb features of its missing table is not here: the
          // core's kiln.<service> row says so from the start, and every assembly loaded here costs every start)

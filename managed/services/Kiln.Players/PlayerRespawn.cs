@@ -80,6 +80,22 @@ public static partial class Players
         return found;
     }
 
+    // Capture and creation sometimes run without a live player. Profile files refer to a point
+    // by kind and position, never by the numeric StoredSceneId that is local to a world.
+    internal static IReadOnlyList<RespawnPoint> ServerCharacterSpawns()
+    {
+        Services.RequireTickThread("ServerCharacterSpawns");
+        var result = new List<RespawnPoint>();
+        foreach (var e in World.Find("PlayerSpawnPoint"))
+        {
+            if (!World.TryRead<byte>(e, "PlayerSpawnPoint", out var target) || World.Position(e) is not { } at ||
+                !SpawnTypes.TryFrom(target, out var kind, out _) || kind is not (RespawnKind.SavePoint or RespawnKind.Base) ||
+                !World.TryRead<uint>(e, "StoredSceneId", out var scene) || scene == 0) continue;
+            result.Add(new RespawnPoint(kind, scene, e, at));
+        }
+        return result;
+    }
+
     private static List<(uint Scene, RespawnKind Kind, EntityId Entity, WorldPosition At)> SnapshotSpawnPoints()
     {
         lock (RespawnGate) return SpawnPoints.Select(kv => (kv.Value.Scene, kv.Value.Kind, new EntityId(kv.Key), kv.Value.At)).ToList();
