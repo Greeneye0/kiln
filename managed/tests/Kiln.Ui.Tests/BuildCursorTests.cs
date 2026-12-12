@@ -70,12 +70,14 @@ public sealed unsafe class BuildCursorTests : IDisposable
     {
         using var session = Begin();
         var at = new WorldPosition(10, 3, 12);
-        Assert.True(session.SetTarget(at, Vector3.UnitY * 4, material: 63));
+        Assert.True(session.SetTargetWithMaterial(at, Vector3.UnitY * 4, material: 63));
         Assert.Equal((93ul, 7ul, at, Vector3.UnitY, (byte?)63), Assert.Single(_host.Sets));
-        Assert.True(session.SetTarget(at, Vector3.UnitY, 0));
-        Assert.True(session.SetTarget(at, Vector3.UnitY, null));
-        Assert.True(session.SetTarget(at, Vector3.UnitY, 255));
-        Assert.True(session.SetTarget(at, Vector3.UnitY));
+        Assert.True(session.SetTargetWithMaterial(at, Vector3.UnitY, 0));
+        Assert.True(session.SetTargetWithMaterial(at, Vector3.UnitY, null));
+        Assert.True(session.SetTargetWithMaterial(at, Vector3.UnitY, 255));
+        // Existing mods can still infer the delegate type of the original method group.
+        var setTarget = session.SetTarget;
+        Assert.True(setTarget(at, Vector3.UnitY));
         Assert.Equal(new byte?[] { 63, 0, null, 255, null }, _host.Sets.Select(s => s.Material));
     }
 
@@ -86,7 +88,7 @@ public sealed unsafe class BuildCursorTests : IDisposable
         // A ray carries a 32-bit material ID as well as the packed voxel. Only the cell supplies the cursor byte.
         var surface = new VoxelRayHit(new WorldPosition(11, 3, 12), 0.25, Material: 0x2f2607aa, Voxel: 0xff3f);
         byte soil = (byte)(surface.Voxel & 0xff);
-        Assert.True(session.SetTarget(surface.Position, Vector3.UnitY * float.MaxValue, material: soil));
+        Assert.True(session.SetTargetWithMaterial(surface.Position, Vector3.UnitY * float.MaxValue, material: soil));
         Assert.Equal((93ul, 7ul, surface.Position, Vector3.UnitY, (byte?)63), Assert.Single(_host.Sets));
     }
 
@@ -111,10 +113,10 @@ public sealed unsafe class BuildCursorTests : IDisposable
         using var session = Begin();
         var at = new WorldPosition(10, 3, 12);
         Assert.True(session.SetTarget(at, Vector3.UnitY));
-        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTarget(at, Vector3.Zero, 63));
-        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTarget(new WorldPosition(double.NaN, 3, 12), Vector3.UnitY, 63));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTargetWithMaterial(at, Vector3.Zero, 63));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTargetWithMaterial(new WorldPosition(double.NaN, 3, 12), Vector3.UnitY, 63));
         _host.SetRc = BuildCursorNative.InvalidArgument; // an older v1 host refuses the new flag
-        Assert.False(session.SetTarget(new WorldPosition(11, 3, 12), Vector3.UnitX, 63));
+        Assert.False(session.SetTargetWithMaterial(new WorldPosition(11, 3, 12), Vector3.UnitX, 63));
         Assert.True(session.Active);
         Assert.Equal(at, session.Target);
         Assert.Equal(Vector3.UnitY, session.TargetNormal);
@@ -122,10 +124,10 @@ public sealed unsafe class BuildCursorTests : IDisposable
         Assert.Null(session.Target);
         _host.SetRc = BuildCursorNative.Stale;
         _host.State = (BuildCursorNative.StateEnded, (uint)BuildCursorEnd.World);
-        Assert.False(session.SetTarget(at, Vector3.UnitY, 63));
+        Assert.False(session.SetTargetWithMaterial(at, Vector3.UnitY, 63));
         Assert.Equal(BuildCursorEnd.World, session.Ended);
         _host.SetRc = BuildCursorNative.Ok;
-        Assert.False(session.SetTarget(at, Vector3.UnitY, 63));
+        Assert.False(session.SetTargetWithMaterial(at, Vector3.UnitY, 63));
         Assert.Single(_host.Sets);
     }
 

@@ -72,7 +72,7 @@ public sealed record CharacterPartResult(CharacterPart Part, CharacterPartStatus
 /// <param name="Ok">True when the operation completed.</param>
 /// <param name="Cleared">Number of records cleared.</param>
 /// <param name="Reason">What stopped the reset, if anything.</param>
-public sealed record WorldQuestResetResult(bool Ok, int Cleared, string? Reason = null);
+public sealed record WorldQuestResetResult(bool Ok, int Cleared, string? Reason = null) : IKilnResult;
 
 // Tick-thread bridge. The codec stages all non-upload effects until every requested rule has succeeded.
 // current and original are complete, uncompressed game uploads. On a selective reset, absent rules retain current.

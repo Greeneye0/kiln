@@ -243,6 +243,7 @@
       "api": [
         "Kiln.BuildCursor.Begin",
         "Kiln.BuildCursorSession.SetTarget",
+        "Kiln.BuildCursorSession.SetTargetWithMaterial",
         "Kiln.BuildCursorSession.ClearTarget",
         "Kiln.BuildCursor.Available"
       ],

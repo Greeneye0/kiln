@@ -44,11 +44,11 @@ if (!session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY))
   a game screen is open, the local player is dead or not in a world, another session is active, or the game's first hook
   was refused (try again later). Throws `InvalidOperationException` outside mod code or while the mod unloads.
 - `BuildCursorSession.SetTarget(WorldPosition position, Vector3 normal)` applies from the next cursor step until the
-  target changes, is cleared or the session ends. Kiln normalises the normal. Both overloads throw
+  target changes, is cleared or the session ends. Kiln normalises the normal. Both methods throw
   `ArgumentOutOfRangeException` for a nonfinite coordinate, one outside the open range ±2^31 m, or a nonfinite
   normal or one shorter than 1e-6.
-- `SetTarget(WorldPosition position, Vector3 normal, byte? material)` adds the target surface's voxel material
-  (since 0.2.0-dev.32.38). Both overloads return `false` when the session ends or the host refuses the target.
+- `SetTargetWithMaterial(WorldPosition position, Vector3 normal, byte? material)` adds the target surface's voxel material
+  (since 0.2.0-dev.32.38). Both methods return `false` when the session ends or the host refuses the target.
   A refusal can leave the previous target active.
 - `ClearTarget()`: the game's own hit again; the session stays. `Dispose()`: ends it (`Closed`).
 - `Target`, `TargetNormal`: the target while one is set. `Applied`: the game's cursor steps that took this session's
@@ -63,9 +63,9 @@ Before 0.2.0-dev.32.38 every override reported no soil. **For a snapped row, sup
 
 | What you pass | Material the game sees since 0.2.0-dev.32.38 |
 |---|---|
-| `session.SetTarget(at, normal)` or `material: null` | The current building query's material if it hit exactly `at` in game coordinates. A miss or a different position gives 0. |
-| `session.SetTarget(at, normal, material: 0)` | No material, even on an exact hit. |
-| `session.SetTarget(at, normal, material: soil)` | The byte you sampled at `at`. The game still checks whether the plant accepts it. |
+| `session.SetTarget(at, normal)` or `session.SetTargetWithMaterial(at, normal, null)` | The current building query's material if it hit exactly `at` in game coordinates. A miss or a different position gives 0. |
+| `session.SetTargetWithMaterial(at, normal, material: 0)` | No material, even on an exact hit. |
+| `session.SetTargetWithMaterial(at, normal, material: soil)` | The byte you sampled at `at`. The game still checks whether the plant accepts it. |
 
 `Crosshair.TryGet(out var hit)` gives the client's own trace. Use `hit.VoxelMaterial` only on a fresh
 `hit.IsHit` with a material and a position that matches the target in the same client world.
@@ -96,7 +96,7 @@ soil, and rejecting IDs above 255 can discard real ground hits.
 Clear the old target while awaiting a new sample. Send the position and byte together, tagged with the
 request ID, through the mod's network channel for a remote player. On the client, discard replies for an
 old request, session or world. For the current reply on a flat bed, call
-`session.SetTarget(sample.Position, Vector3.UnitY, material: sample.Material)`. An explicit material lasts
+`session.SetTargetWithMaterial(sample.Position, Vector3.UnitY, material: sample.Material)`. An explicit material lasts
 with its target. Refresh it after terrain changes and call `session.ClearTarget()` on a miss, unavailable
 data or a refused set.
 

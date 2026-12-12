@@ -6743,7 +6743,7 @@
         },
         {
           "title": "Supply the soil at a snapped building cursor",
-          "text": "A mod can pass the sampled voxel material to SetTarget so the game can check where seedlings may grow.",
+          "text": "A mod can pass the sampled voxel material to SetTargetWithMaterial so the game can check where seedlings may grow.",
           "area": "api",
           "kind": "fix",
           "gamePending": true

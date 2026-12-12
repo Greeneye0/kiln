@@ -1,2 +1,2 @@
 #nullable enable
-Kiln.BuildCursorSession.SetTarget(Kiln.WorldPosition position, System.Numerics.Vector3 normal, byte? material) -> bool
+Kiln.BuildCursorSession.SetTargetWithMaterial(Kiln.WorldPosition position, System.Numerics.Vector3 normal, byte? material) -> bool

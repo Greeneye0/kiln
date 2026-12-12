@@ -118,7 +118,7 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// <returns>True if the session accepted the target.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
     /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
-    public bool SetTarget(WorldPosition position, Vector3 normal) => SetTarget(position, normal, null);
+    public bool SetTarget(WorldPosition position, Vector3 normal) => SetTargetWithMaterial(position, normal, null);
 
     /// <summary>Aims the building cursor at a surface, including its voxel material for placements such as seedlings.
     /// Any thread. Since 0.2.0-dev.32.38.</summary>
@@ -134,7 +134,7 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// when the surface changes. Call <see cref="ClearTarget"/> if it goes stale. The game still checks placement.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
     /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
-    public bool SetTarget(WorldPosition position, Vector3 normal, byte? material)
+    public bool SetTargetWithMaterial(WorldPosition position, Vector3 normal, byte? material)
     {
         BuildCursor.CheckTarget(position, normal, out var unit);
         lock (_gate)
