@@ -129,4 +129,91 @@ public sealed class PerkTooltipTests
         Assert.Equal(["This item · Perk 2 removed"], Text(provider(default, View(106))));
         Assert.Same(UiTooltipLines.None, provider(default, View(104, Type + 1)));
     }
+
+    [Fact]
+    public void Review_last_override_releases_the_provider_and_rejoining_can_reuse_an_entity()
+    {
+        int installs = 0, removals = 0;
+        UiValueRegistration Install(UiTooltipLinesProvider fn, TooltipPlace place) =>
+            new(true, null, (ulong)++installs, _ => ++removals);
+
+        void Refresh() => _tooltip.Tick(_sync.All, Install);
+
+        Receive(101, Data(null, "sample:step", null, null, null));
+        Receive(102, Data("game:health", null, null, null, null), slot: 2);
+        Refresh();
+        Receive(101, Data(null, null, null, null, null));
+        Refresh();
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Assert.Equal(["This item · Perk 1 replaced by More Health"], Text(_tooltip.Provide(default, View(102))));
+        Assert.Equal((1, 0), (installs, removals));
+        Receive(102, null, slot: 2);
+        Refresh();
+        Assert.Equal((1, 1), (installs, removals));
+
+        Receive(101, Data("none", null, null, null, null));
+        Refresh();
+        foreach (var change in _sync.Clear()) _tooltip.Changed(change);
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Refresh();
+        Assert.Equal((2, 2), (installs, removals));
+
+        _seq = 0;
+        Receive(101, Data(null, null, "game:health", null, null));
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Refresh();
+        Assert.Equal((3, 2), (installs, removals));
+        Assert.Equal(["This item · Perk 3 replaced by More Health"], Text(_tooltip.Provide(default, View(101))));
+    }
+
+    [Fact]
+    public void Review_suppression_matches_the_catalog_and_control_characters_cannot_add_lines()
+    {
+        _modName = "Bright Step\nOther line";
+        Receive(101, Data("NONE", "sample:step", null, null, null));
+        Receive(102, Data("game:health\0suffix", null, null, null, null), slot: 2);
+        _tooltip.Refresh(_sync.All());
+        var lines = _tooltip.Provide(default, View(101));
+        Assert.Equal(["This item · Perk 1 removed", "This item · Perk 2 replaced by Unknown perk"], Text(lines));
+        Assert.Equal(TooltipColor.Muted, lines.Lines[0].Color);
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(102)));
+        Assert.Equal(1, _lookups);
+    }
+
+    [Fact]
+    public void Review_changes_to_another_key_rebind_the_proven_snapshot_before_the_next_draw()
+    {
+        int reads = 0, installs = 0, removals = 0;
+        UiValueRegistration Install(UiTooltipLinesProvider fn, TooltipPlace place) =>
+            new(true, null, (ulong)++installs, _ => ++removals);
+        IReadOnlyList<SyncedItem> Read() { ++reads; return _sync.All(); }
+        void ChangeOtherKey(uint entity)
+        {
+            var update = new SyncUpdate { Prev = _seq, Seq = ++_seq };
+            var row = new SyncItemUpdate { Entity = entity, Item = Type, Holder = 10, Slot = 0 };
+            row.Values.Add((_key.Mod, "values", "{}"));
+            update.Items.Add(row);
+            foreach (var e in _sync.Apply(update)) _tooltip.Changed(e);
+        }
+
+        Receive(101, Data(null, "sample:step", null, null, null));
+        _tooltip.Tick(Read, Install);
+        ChangeOtherKey(102);
+        _tooltip.Tick(Read, Install);
+        Assert.Equal(1, reads); // unrelated copies cost nothing
+        ChangeOtherKey(101);
+        ChangeOtherKey(101);
+        _tooltip.Tick(Read, Install);
+        Assert.Equal((2, 1, 0), (reads, installs, removals));
+        Assert.Equal(["This item · Perk 2 replaced by Bright Step"], Text(_tooltip.Provide(default, View(101))));
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(102)));
+
+        _tooltip.Invalidate();
+        _tooltip.Tick(() => throw new KilnUnavailableException("saves.instance_data.sync", "offline"), Install);
+        Assert.Same(UiTooltipLines.None, _tooltip.Provide(default, View(101)));
+        Assert.Equal(1, removals);
+        _tooltip.Invalidate();
+        _tooltip.Tick(Read, Install);
+        Assert.Equal(2, installs);
+    }
 }

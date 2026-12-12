@@ -19,7 +19,7 @@ internal static partial class PerkKeepRuntime
             Events.On<ContentReadyEvent>(_ => client.Invalidate());
             Events.On<ContentChangedEvent>(e => { if (e.Kind is null) client.Invalidate(); });
             Ui.Screens.Changed += (_, _) => client.Invalidate();
-            ServiceTickAccess.Add("kiln item perk tooltips", _ => client.Tick());
+            ServiceTickAccess.Add("kiln item perk tooltips", _ => client.Tick(InstanceData.Synced, Ui.Tooltip.AddInstanceLines));
         }
         catch (Exception e)
         {
@@ -63,22 +63,23 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
     /// <summary>The channel reports moves, disconnects, destruction and restoration as well as edits.</summary>
     internal void Changed(InstanceDataSyncedEvent e)
     {
-        if (e.Mod == key.Mod && e.Key == key.Name) Invalidate();
+        // Every change replaces the item's immutable snapshot, including changes to other keys.
+        if ((e.Mod == key.Mod && e.Key == key.Name) || _entries.ContainsKey(e.Item.Entity)) Invalidate();
     }
 
     /// <summary>Coalesce all changes in one server message and bind the provider only when needed.</summary>
-    internal void Tick()
+    internal void Tick(Func<IReadOnlyList<SyncedItem>> read,
+        Func<UiTooltipLinesProvider, TooltipPlace, UiValueRegistration> register)
     {
         if (Interlocked.Exchange(ref _dirty, 0) == 0) return;
         try
         {
-            Refresh(InstanceData.Synced());
-            if (_entries.Count > 0 && _registration is null && Capabilities.Is(Ui.Values.TooltipCapability))
-                Register(Ui.Tooltip.AddInstanceLines);
+            Refresh(read());
+            Register(register); // The UI bridge checks the capability, refreshing stale service reports first.
         }
         catch (KilnUnavailableException)
         {
-            // A later screen or content change retries an unavailable service.
+            Refresh([]); // Release old snapshots. A later screen, content or sync change retries.
         }
     }
 
@@ -105,17 +106,17 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
             }
             catch (InvalidDataException) { continue; }
             if (data.Item != item.Item.Value || data.Slots is not { Length: Items.MaxEnhancements } slots ||
-                slots.Any(s => s is not null && string.IsNullOrWhiteSpace(s))) continue;
+                slots.Any(s => s is not null && (string.IsNullOrWhiteSpace(s) || s.Any(char.IsControl)))) continue;
             var lines = new List<TooltipLine>(Items.MaxEnhancements);
             for (var i = 0; i < slots.Length; i++)
             {
                 if (slots[i] is not { } name) continue; // inherit the type
-                if (name == "none")
+                if (name.Equals("none", StringComparison.OrdinalIgnoreCase))
                     lines.Add(new TooltipLine($"This item · Perk {i + 1} removed", TooltipColor.Muted));
                 else
                 {
                     var title = displayName(name);
-                    if (string.IsNullOrWhiteSpace(title) || title.Contains('\0') || System.Text.Encoding.UTF8.GetByteCount(title) > 4000)
+                    if (string.IsNullOrWhiteSpace(title) || title.Any(char.IsControl) || System.Text.Encoding.UTF8.GetByteCount(title) > 4000)
                         title = "Unknown perk";
                     lines.Add(new TooltipLine($"This item · Perk {i + 1} replaced by {title}"));
                 }
@@ -123,6 +124,14 @@ internal sealed class PerkTooltipClient(InstanceKey<PerkKeptData> key, Func<Enti
             if (lines.Count > 0) next[item.Entity] = new(item, new UiTooltipLines(true, null, lines.ToArray()));
         }
         _entries = next;
+        // Drop the instance provider when the last override goes away, including on disconnect.
+        // A later connection must earn its own registration by supplying real overrides again.
+        if (next.Count == 0)
+        {
+            var previous = _registration;
+            _registration = null;
+            previous?.Dispose();
+        }
     }
 
     /// <summary>Only the exact entity of the local inventory or open container, proved by the UI.
