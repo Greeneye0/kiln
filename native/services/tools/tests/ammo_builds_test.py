@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Issue 176: read-only qualification of the three shipped client selector contracts. No game execution."""
+"""Issues 176 and 265: read-only qualification of the shipped client selector contracts. No game execution."""
 import argparse
 import hashlib
 import json
@@ -189,9 +189,14 @@ class AmmoBuilds(unittest.TestCase):
                 self.assertEqual((cats["Generic"],cats["Virtual"]),(4,5))
                 # Runtime's unchanged item-registry adapters must match on each client, not only resolve a name.
                 for var,index in (("lookup",7),("map",8)):
-                    pattern = source.split('!qualify('+var+',"',1)[1].split('"',1)[0]
-                    rx,_,length = parse(pattern);rva=row[index]
+                    patterns = re.findall(r'!qualify_layout\(\s*' + var + r'\s*,\s*"([^"]+)"', source)
+                    self.assertEqual(len(patterns), 1, f"expected one read-only layout check for {var}")
+                    rx,_,length = parse(patterns[0]);rva=row[index]
                     self.assertIsNotNone(rx.fullmatch(image.img[rva:rva+length]),var)
+                # The original lookup must use the same map that startup validated, including on clients with Find.
+                call = row[7] + 21
+                self.assertEqual(image.img[call], 0xe8)
+                self.assertEqual(call + 5 + struct.unpack_from("<i", image.img, call+1)[0], row[8])
                 # ItemInfo is absent from these compact reflection exports; qualify its category and subtype
                 # against the selector's own catalog routing, rather than inventing reflected fields.
                 selector = image.img[row[1]:row[1]+0xac6]
