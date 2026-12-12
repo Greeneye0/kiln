@@ -352,6 +352,26 @@ public sealed partial class ServerCharacterTests : IDisposable
         Assert.Equal(new byte[] { 7, 6, 1 }, afterCrash.Upload);
     }
 
+    [Theory]
+    [InlineData("character")]
+    [InlineData("account")]
+    public void ServerOwnedStorage_ignores_even_a_paired_personal_offer_with_pending_items(string mode)
+    {
+        Open(mode);
+        var storage = InstanceHarness.Store.Storage;
+        var local = PlayerStorageDocument.Empty(ServerCharacters.DataKey(Hero).Id);
+        local.Capture("server", 1, PlayerStorageDocumentTests.Storages(2), new());
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(Hero), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = local.Write(32) };
+        var personal = PlayerStorageDocument.Empty(Hero.Id);
+        personal.Capture("matching", 2, new(), PlayerStorageDocumentTests.Storages(7));
+        var result = storage.Join(Hero, new EntityId(1), "matching", personal.Write(8), true, local: true)!;
+        Assert.Equal("server", result.Source);
+        Assert.False(result.Paired);
+        Assert.Equal(2, result.Pair["storages"]!["mod:bag"]!["records"]![0]!["s"]!.GetValue<int>());
+        Assert.Null(storage.Carried(Hero));
+    }
+
     [Fact]
     public void InventoryResetDropsServerStorageAndCannotReadTheOriginalPersonalBag()
     {

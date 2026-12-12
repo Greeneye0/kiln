@@ -6,7 +6,10 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-internal sealed record StorageChoice(JsonObject Pair, long Revision, bool Paired, string Source);
+internal sealed record StorageChoice(JsonObject Pair, long Revision, bool Paired, string Source)
+{
+    internal bool EmptyFallback => PlayerStorageDocument.IsEmptyFallback(Pair);
+}
 
 /// <summary>The Kiln-owned v1 storage value. Item bytes are authoritative; the mirror is for tools. Malformed entries
 /// are isolated with their original JSON, and unsupported future documents are never rewritten.</summary>
@@ -197,6 +200,8 @@ internal sealed class PlayerStorageDocument
         }
         pair["storages"] = CleanStorages(storages);
         pair["parked"] = CleanStorages(parked);
+        if (pair.ContainsKey("emptyFallback") && (!IsEmptyFallback(pair) || !EmptyBags(pair["storages"]!.AsObject(), pair["parked"]!.AsObject())))
+            pair.Remove("emptyFallback");
     }
 
     private JsonObject CleanStorages(JsonObject input)
@@ -358,21 +363,41 @@ internal sealed class PlayerStorageDocument
         foreach (var pair in Data["history"]!.AsArray().OfType<JsonObject>()) yield return (pair, Number(pair["revision"]));
     }
 
-    internal static StorageChoice? Choose(string witness, PlayerStorageDocument? server, PlayerStorageDocument? client, bool trustClient = true) =>
-        (server?.Candidates("server", witness) ?? []).Concat(trustClient ? client?.Candidates("client", witness) ?? [] : [])
-            .OrderByDescending(x => x.Paired).ThenByDescending(x => x.Revision).FirstOrDefault();
+    internal static bool IsEmptyFallback(JsonObject pair) => pair["emptyFallback"]?.GetValueKind() == JsonValueKind.True;
 
-    internal void Capture(string witness, uint worldRev, JsonObject storages, JsonObject parked)
+    internal static bool EmptyBags(JsonObject storages, JsonObject parked) =>
+        !storages.Concat(parked).Any(b => b.Value?["records"] is JsonArray { Count: > 0 });
+
+    private StorageChoice? Best(string source, string witness) => Candidates(source, witness)
+        .OrderByDescending(x => x.Paired).ThenByDescending(x => x.Revision).FirstOrDefault();
+
+    internal static StorageChoice? Choose(string witness, PlayerStorageDocument? server, PlayerStorageDocument? client, bool trustClient = true)
+    {
+        // Pick each side's normal winner first. Skipping a failed pair inside a document could import
+        // unrelated older history. An empty fallback on the wire cannot displace the destination's copy.
+        var here = server?.Best("server", witness);
+        var offer = trustClient ? client?.Best("client", witness) : null;
+        if (here is null) return offer;
+        if (offer is null || offer.EmptyFallback) return here;
+        if (here.Paired != offer.Paired) return offer.Paired ? offer : here;
+        // Only an exact match can supersede a higher-revision failed server copy.
+        if (here.EmptyFallback && offer.Paired) return offer;
+        return offer.Revision > here.Revision ? offer : here;
+    }
+
+    internal void Capture(string witness, uint worldRev, JsonObject storages, JsonObject parked, bool emptyFallback = false)
     {
         if (ReadOnly) throw new InvalidOperationException("future storage document is read-only");
         var old = Data["current"]!.AsObject();
-        var equal = JsonNode.DeepEquals(old["storages"], storages) && JsonNode.DeepEquals(old["parked"], parked);
+        var equal = IsEmptyFallback(old) == emptyFallback
+            && JsonNode.DeepEquals(old["storages"], storages) && JsonNode.DeepEquals(old["parked"], parked);
         if (Text(old["witness"]) == witness && equal && Number(old["worldRev"]) == worldRev) return;
         var revision = Entries().SelectMany(e => Pairs(e.Pair, e.Revision)).Select(p => p.Revision).Append(Revision).Max();
         var next = new JsonObject { ["witness"] = witness, ["worldRev"] = worldRev, ["storages"] = storages.DeepClone(), ["parked"] = parked.DeepClone() };
+        if (emptyFallback) next["emptyFallback"] = true;
         if (Text(old["witness"]).Length != 0)
         {
-            if (JsonNode.DeepEquals(old["storages"], storages) && JsonNode.DeepEquals(old["parked"], parked))
+            if (equal)
             {
                 var aliases = new JsonArray();
                 foreach (var p in Pairs(old, Revision).Distinct()) aliases.Add(Alias(p));

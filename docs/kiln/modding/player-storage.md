@@ -158,7 +158,8 @@ A `PlayerStorageParkReason.ReturnedOutsideKiln` hold means the server suspects t
 outside Kiln; an admin should release that copy through the orphan return path only if that suspicion is wrong.
 
 Do not implement a second save file for these item records. Kiln.Saves pairs storage with the character inventory from
-the same capture, and selects a matching pair at join before considering newer unmatched copies. When no witness
+the same capture. If a restore rejects every record, Kiln keeps the resulting empty carried copy from replacing
+the destination's storage. A deliberate unequip still travels. Among eligible copies a matching pair wins. When no witness
 matches, the newest copy is used and `PlayerStorageStatus.Paired` is false. Warn rather than promising exact restoration
 from a very old backup or an edited character. Histories are bounded (8 carried/32 server pairs, also 64 KiB/256 KiB).
 Save failures or timeouts can leave an older durable copy; readiness does not prove the latest save reached disk.

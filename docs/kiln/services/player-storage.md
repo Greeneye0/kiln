@@ -97,7 +97,8 @@ Unregistered, overflow, and filter parking may restore automatically when the ke
 and locked parking is held back; registration alone does not release it. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
-read-only. A missing item definition parks the record as `Unregistered` until the server can resolve it. Invalid
+read-only. A missing item definition parks the record as `Unregistered`. After a miss, the server retries that
+holder's parked records every 25 simulation steps. A new holder or an explicit unpark can retry immediately. Invalid
 counts or slots and failed decodes or rebuilds remain quarantined with their bytes.
 
 `Items.PlayerStorages.ReturnOrphans(player, fullKey, OrphanTarget.Backpack)` returns parked records into the backpack;
@@ -114,7 +115,10 @@ copy directly. The item record codec preserves the same item fields as the game'
 level, durability, liquid, appearance, upgrades, and gem options. Arbitrary mod `InstanceData` is **world-only**: do not
 promise that metadata travels to a different world with the item record.
 
-Each copy contains a witness of the character's captured inventory. At join, a matching witness wins over any
+Each copy contains a witness of the character's captured inventory. When a restore newly rejects every saved record
+into quarantine and leaves no live or parked items, Kiln marks the empty pair as `emptyFallback`. Such a carried pair
+cannot replace the destination's storage. The server does not search older carried history for a substitute.
+An ordinary empty save, including an unequip, still travels. Among eligible copies, a matching witness wins over any
 nonmatching copy; among matches the highest revision wins. If nothing matches, the newest revision wins and
 `PlayerStorageStatus.Paired` is false. This fallback cannot guarantee no duplication or loss after an old character
 backup outside retained history, or an offline edit combined with later storage moves. Surface the unpaired state
