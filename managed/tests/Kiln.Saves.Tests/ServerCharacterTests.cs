@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Text.Json;
+using Xunit;
+
+namespace Kiln;
+
+// Exercise the real world store and the upload/leave callbacks with a tiny fake two-field entity.
+// The format and the native client echo have separate tests in their own services.
+[Collection("instance data")]
+public sealed class ServerCharacterTests : IDisposable
+{
+    private static readonly CharacterKey Hero = InstanceHarness.Hero;
+    private static readonly CharacterKey Other = new(Hero.Account, Guid.NewGuid());
+    private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance;
+    private static readonly FieldInfo State = typeof(ServerCharacters).GetField("_status", Hidden)!;
+    private static readonly FieldInfo Options = typeof(ServerCharacters).GetField("_options", Hidden)!;
+    private readonly object? _oldState = State.GetValue(null), _oldOptions = Options.GetValue(null);
+    private readonly string _oldRoot = KilnPaths.Root;
+    private readonly InstanceHarness _world = new();
+    private readonly IServerCharacterCodec? _oldCodec = ServerCharacterParts.Codec;
+    private readonly Codec _codec = new();
+
+    private sealed class Codec : IServerCharacterCodec
+    {
+        internal bool Reject, FailCommit;
+        internal int Calls;
+        public CharacterBuild Build(CharacterKey key, byte[] current, byte[] original, IReadOnlyDictionary<CharacterPart, PartRule> rules)
+        {
+            Calls++;
+            var bytes = current.ToArray();
+            if (rules.ContainsKey(CharacterPart.Level)) bytes[0] = 1;
+            if (rules.ContainsKey(CharacterPart.Inventory)) bytes[1] = 0;
+            if (rules.ContainsKey(CharacterPart.Appearance)) bytes[2] = original[2];
+            return new(bytes, rules.Keys.Select(p => Reject && p == CharacterPart.Inventory
+                ? new CharacterPartResult(p, CharacterPartStatus.Unsupported, "bag unavailable")
+                : new CharacterPartResult(p, CharacterPartStatus.Applied)).ToArray(),
+                () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); },
+                rules.ContainsKey(CharacterPart.Spawn) ? 0u : null);
+        }
+
+        public IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene) =>
+            throw new NotSupportedException();
+        public void Validate(CharacterPart part, PartRule rule)
+        {
+            if (rule.Value is not { ValueKind: JsonValueKind.Object }) throw new InvalidDataException("Expected an object.");
+        }
+        public int? Level(byte[] current) => current[0];
+    }
+
+    public ServerCharacterTests()
+    {
+        ServerCharacterParts.Codec = _codec;
+        typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _world.Root);
+        State.SetValue(null, new ServerCharactersStatus(true, true, null));
+        Options.SetValue(null, new ServerCharacterOptions());
+    }
+
+    public void Dispose()
+    {
+        State.SetValue(null, _oldState);
+        Options.SetValue(null, _oldOptions);
+        typeof(KilnPaths).GetProperty("Root")!.SetValue(null, _oldRoot);
+        ServerCharacterParts.Codec = _oldCodec;
+        _world.Dispose();
+    }
+
+    private ServerCharacterManager Open(string key = "character", string mode = "persist")
+    {
+        var options = new ServerCharacterOptions { Key = key, Mode = mode };
+        Options.SetValue(null, options);
+        return new(_world.Root, options) { Connected = _ => true, Spawn = (_, _) => null };
+    }
+
+    [Fact]
+    public void SettingsAreOffByDefaultAndChoosePlayerThenRoleThenDefault()
+    {
+        Assert.False(ServerCharacterOptions.Parse("{}").Enabled);
+        var p = CharacterProfiles.Fresh();
+        foreach (var name in new[] { "member", "guest", "builder" }) CharacterProfiles.Save(p with { Name = name });
+        var settings = ServerCharacterOptions.Parse("""
+            {"enabled":true,"key":"account","mode":"everyJoin",
+             "profile":{"default":"fresh","players":{"11":"member","22":"guest"},"roles":{"Builders":"builder"}}}
+            """);
+        Assert.Equal("member", settings.Profile.Select(11, 22, ["Builders"]));
+        Assert.Equal("guest", settings.Profile.Select(10, 22, ["Builders"]));
+        Assert.Equal("builder", settings.Profile.Select(10, 12, ["Builders"]));
+        Assert.Equal("fresh", settings.Profile.Select(10, 12, []));
+        Assert.Equal("account", settings.Key);
+        Assert.Equal("everyJoin", settings.Mode);
+        ServerCharacters.SaveOptionsJson("""{"enabled":true}""");
+        Assert.True(ServerCharacterOptions.Parse(ServerCharacters.ReadOptionsJson()).Enabled);
+        Assert.Throws<InvalidDataException>(() => ServerCharacters.SaveOptionsJson("""{"key":"steam"}"""));
+        Assert.True(ServerCharacterOptions.Parse(ServerCharacters.ReadOptionsJson()).Enabled);
+    }
+
+    [Theory]
+    [InlineData("""{"enabled":true,"enabled":false}""")]
+    [InlineData("""{"enable":true}""")]
+    [InlineData("""{"mode":"always"}""")]
+    [InlineData("""{"profile":null}""")]
+    [InlineData("""{"profile":{"players":{"0":"fresh"}}}""")]
+    [InlineData("""{"profile":{"default":"../escape"}}""")]
+    [InlineData("""{"profile":{"roles":{"group":"nonexistent"}}}""")]
+    public void InvalidSettingsDoNotSilentlyEnableDefaults(string json)
+    {
+        var ex = Record.Exception(() => ServerCharacterOptions.Parse(json));
+        Assert.True(ex is InvalidDataException or JsonException, ex?.ToString() ?? "Invalid settings accepted.");
+    }
+
+    [Fact]
+    public void FreshResetsEverythingExceptAppearanceAndSavedProfilesAreDetached()
+    {
+        var p = CharacterProfiles.Load("fresh")!;
+        Assert.Equal(10, p.Parts.Count);
+        foreach (var (part, entry) in p.Parts)
+            Assert.Equal(part == CharacterPart.Appearance ? PartMode.Keep : PartMode.Reset, entry.Mode);
+        Assert.Throws<InvalidDataException>(() => CharacterProfiles.Save(p));
+        var custom = CharacterProfiles.Parse("""
+            {"name":"start","displayName":"Start","revision":4,
+             "parts":{"skills":"keep","level":{"set":{"level":2}},"modData":{"set":{"mod-a":"keep","mod-b":"reset"}}}}
+            """);
+        CharacterProfiles.Save(custom);
+        Assert.Equal(CharacterProfiles.Serialize(custom), CharacterProfiles.ReadJson("start"));
+        Assert.Equal(PartMode.Keep, custom.Parts[CharacterPart.Skills].Mode);
+        Assert.Equal(PartMode.Reset, custom.Parts[CharacterPart.Inventory].Mode);
+        Assert.Equal(2, custom.Parts[CharacterPart.Level].Value!.Value.GetProperty("level").GetInt32());
+        var rule = custom.Parts[CharacterPart.ModData];
+        Assert.True(ServerModData.NeedsOffer(rule));
+        Assert.True(ServerModData.Keeps(rule, "mod-a"));
+        Assert.False(ServerModData.Keeps(rule, "mod-b"));
+        Assert.False(ServerModData.Keeps(rule, "unlisted"));
+    }
+
+    [Theory]
+    [InlineData("""{"inventory":"clear"}""")]
+    [InlineData("""{"quests":{"set":null}}""")]
+    [InlineData("""{"level":{"set":1}}""")]
+    [InlineData("""{"skills":{"set":{},"reset":true}}""")]
+    [InlineData("""{"spwan":"reset"}""")]
+    [InlineData("""{"modData":{"set":{"invalid/mod":"keep"}}}""")]
+    [InlineData("""{"modData":{"set":{"some-mod":"skip"}}}""")]
+    public void IncorrectRulesIdentifyWhyTheyAreRefused(string parts)
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => CharacterProfiles.Parse(
+            """{"name":"test","displayName":"Test","revision":1,"parts":""" + parts + "}"));
+        Assert.NotEmpty(ex.Message);
+    }
+
+    [Fact]
+    public void AtomicOverwriteKeepsThePreviousSaveAndThreeReadableBackups()
+    {
+        var store = Open().Store;
+        void Write(byte level) => store.Write(Hero, "Hero", "fresh", 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 5, level, [level, 0, 255]);
+        for (byte i = 1; i <= 5; i++) Write(i);
+        var path = store.FileName(Hero);
+        for (int i = 1; i <= 3; ++i) Assert.Equal(5 - i, File.ReadAllBytes(path + "." + i)[^3]);
+        Assert.False(File.Exists(path + ".4"));
+        var previous = WorldStore.IoHook;
+        try
+        {
+            int rename = 0;
+            WorldStore.IoHook = op => { if (op == "rename" && ++rename == 2) throw new IOException("Interrupted write"); };
+            Assert.Throws<IOException>(() => Write(6));
+        }
+        finally { WorldStore.IoHook = previous; }
+        Assert.Equal(new byte[] { 5, 0, 255 }, store.Read(Hero)!.Upload);
+        File.WriteAllText(path + ".tmp-123", "incomplete");
+        var backup = new Dictionary<string, string>();
+        ServerCharacterStore.Backup(_world.Root, "test", backup.Add);
+        Assert.Equal(4, backup.Count);
+        Assert.Equal(Path.Combine("worlds", "test", "server-characters", Path.GetFileName(path)), backup[path]);
+        Assert.True(store.Delete(Hero));
+        Assert.Empty(store.List());
+        Assert.False(File.Exists(path + ".1"));
+    }
+
+    [Fact]
+    public void CorruptOrCrossAccountDataIsNeverOverwrittenOrReturned()
+    {
+        var manager = Open();
+        manager.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var store = manager.Store;
+        Assert.Throws<InvalidDataException>(() => store.Read(new CharacterKey(45, Hero.Id)));
+        var path = store.FileName(Hero);
+        var bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(() => store.Read(Hero));
+        Assert.Throws<InvalidDataException>(() => manager.Save(1, Hero, [2, 3, 1], false));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Empty(new ServerCharacterStore(Path.Combine(_world.Root, "another-world"), false).List());
+    }
+
+    [Fact]
+    public void ProgressSurvivesSavesLeaveAndRestartWithoutReadingTheReturnedUpload()
+    {
+        var manager = Open();
+        var initial = new byte[] { 30, 20, 5 };
+        using var created = Events.On<ServerCharacterCreatedEvent>(e => _world.Events.Add(e));
+        using var saved = Events.On<ServerCharacterSavedEvent>(e => _world.Events.Add(e));
+        Assert.Equal(new byte[] { 1, 0, 5 }, manager.Join(1, Hero, "Hero", null, initial));
+        Assert.Equal(new byte[] { 30, 20, 5 }, initial);
+        var result = Assert.Single(_world.Of<ServerCharacterCreatedEvent>());
+        Assert.Equal(10, result.Parts.Count);
+        Assert.All(result.Parts, p => Assert.Equal(CharacterPartStatus.Applied, p.Status));
+        manager.Save(1, Hero, [2, 1, 5], false);
+        manager.Save(1, Hero, [3, 5, 5], true, scene: 123);
+        Assert.Equal([false, true], _world.Of<ServerCharacterSavedEvent>().Select(e => e.Final));
+        Assert.False(manager.Delete(Hero));
+        Assert.Throws<InvalidDataException>(() => manager.Save(1, Other, [1, 2, 3], true));
+        var restart = Open();
+        Assert.Equal(new byte[] { 3, 5, 5 }, restart.Join(2, Hero, "Hero", null, [255, 255, 6]));
+        Assert.Equal(1, _codec.Calls);
+        Assert.Equal(123u, restart.Store.Read(Hero)!.Header.RespawnScene);
+        Assert.Equal(new byte[] { 1, 0, 7 }, restart.Join(3, Other, "Hero", null, [77, 99, 7]));
+        Assert.Equal(2, restart.Store.List().Count());
+    }
+
+    [Fact]
+    public void PendingPartialResetSurvivesSubsequentSavesAndOnlyChangesSelectedParts()
+    {
+        var manager = Open();
+        manager.Join(1, Hero, "Hero", null, [30, 7, 4]);
+        var result = manager.Schedule(Hero, null, [CharacterPart.Inventory]);
+        Assert.True(result.Ok && result.Pending);
+        Assert.Empty(result.Parts);
+        manager.Save(1, Hero, [10, 40, 6], true);
+        var pending = manager.Store.Read(Hero)!;
+        Assert.True(ServerCharacterManager.Info(pending).Pending);
+        Assert.Equal(new byte[] { 10, 40, 6 }, pending.Upload);
+        var restart = Open();
+        Assert.Equal(new byte[] { 10, 0, 6 }, restart.Join(2, Hero, "Hero", null, [255, 255, 5]));
+        Assert.Null(restart.Store.Read(Hero)!.Header.Pending);
+    }
+
+    [Fact]
+    public void UnsupportedFailedAndMissingSpawnCannotReplaceOrConsumeAQueuedSave()
+    {
+        var manager = Open();
+        manager.Join(1, Hero, "Hero", null, [6, 0, 9]);
+        manager.Save(1, Hero, [8, 2, 9], true);
+        manager.Schedule(Hero, null, []);
+        _codec.Reject = true;
+        Assert.Contains("Inventory=Unsupported", Assert.Throws<InvalidDataException>(() => Open().Join(2, Hero, "Hero", null, [3, 2, 7])).Message);
+        _codec.Reject = false;
+        var blocked = Open();
+        blocked.Spawn = (_, _) => "no spawn symbol";
+        Assert.Throws<NotSupportedException>(() => blocked.Join(2, Hero, "Hero", null, [3, 2, 7]));
+        _codec.FailCommit = true;
+        Assert.Throws<InvalidOperationException>(() => Open().Join(2, Hero, "Hero", null, [3, 2, 7]));
+        var remaining = manager.Store.Read(Hero)!;
+        Assert.NotNull(remaining.Header.Pending);
+        Assert.Equal(new byte[] { 8, 2, 9 }, remaining.Upload);
+        Assert.Throws<InvalidOperationException>(() => Open().Join(3, Other, "Other", null, [3, 2, 7]));
+        Assert.Null(manager.Store.Read(Other));
+    }
+
+    [Fact]
+    public void EveryJoinReappliesTheProfileAndAccountModeKeepsTheActualGuid()
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "Hero", null, [20, 9, 1]);
+        first.Save(1, Hero, [19, 5, 1], true);
+        Assert.Throws<InvalidOperationException>(() => first.Join(2, Other, "Other", null, [5, 2, 7]));
+        var second = Open("account");
+        Assert.Equal(new byte[] { 19, 5, 1 }, second.Join(2, Other, "Other", null, [5, 2, 7]));
+        second.Save(2, Other, [21, 6, 1], true);
+        Assert.Equal(Other, Assert.Single(second.Store.List()).Key);
+        var arena = Open("account", "everyJoin");
+        Assert.Equal(new byte[] { 1, 0, 8 }, arena.Join(3, Hero, "Hero", null, [90, 8, 8]));
+        Assert.Equal(Hero, Assert.Single(arena.Store.List()).Key);
+        Assert.Empty(Open().Store.List());
+    }
+
+    [Fact]
+    public void CarriedDataIsIsolatedWhenDisabledAndServerSessionsNeverPushEvenOnLeave()
+    {
+        var status = State.GetValue(null);
+        State.SetValue(null, new ServerCharactersStatus(false, false, null));
+        CharacterStore.Replace(Hero, new Dictionary<string, Dictionary<string, string>> { ["old"] = new() { ["points"] = "85" } });
+        var oldStorage = PlayerStorageStore.Scope(Hero);
+        State.SetValue(null, status);
+        Assert.Empty(CharacterStore.Snapshot(Hero));
+        Assert.NotEqual(oldStorage, PlayerStorageStore.Scope(Hero));
+        var manager = Open("account");
+        manager.Join(1, Hero, "Hero", null, [15, 2, 1]);
+        ServerModData.Apply(Hero, new PartRule(PartMode.Set, JsonSerializer.SerializeToElement(new { rewards = new { points = 7 } })));
+        Assert.Equal("7", CharacterStore.Snapshot(Other)["rewards"]["points"]);
+        Assert.Equal(7, ServerModData.Capture(Hero).Value!.Value.GetProperty("rewards").GetProperty("points").GetInt32());
+        var type = typeof(CharacterSync).GetNestedType("Session", Hidden)!;
+        var session = Activator.CreateInstance(type, Hidden, null, [Hero, new EntityId(1), "Hero"], null)!;
+        type.GetField("ServerOwned", Hidden)!.SetValue(session, true);
+        type.GetField("Speaks", Hidden)!.SetValue(session, true);
+        type.GetField("Local", Hidden)!.SetValue(session, true);
+        foreach (var final in new[] { false, true })
+            typeof(CharacterSync).GetMethod("Push", Hidden)!.Invoke(null, [session, final]);
+        Assert.Null(type.GetField("Sent", Hidden)!.GetValue(session));
+        Assert.False(File.Exists(CharacterSidecar.PathOf(Hero.Id)));
+        manager.Connected = _ => false;
+        Assert.True(manager.Delete(Hero));
+        Assert.Empty(CharacterStore.Snapshot(Other));
+        State.SetValue(null, new ServerCharactersStatus(false, false, null));
+        Assert.Equal("85", CharacterStore.Snapshot(Hero)["old"]["points"]);
+    }
+}
