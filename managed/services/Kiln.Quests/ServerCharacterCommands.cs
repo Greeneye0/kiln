@@ -32,6 +32,12 @@ internal static class ServerCharacterCommands
         }).Distinct().ToArray();
     }
 
+    internal static string ResetReply(CharacterKey key, ServerCharacterResult result)
+    {
+        if (!result.Ok) throw new CommandException(result.Reason ?? "Reset failed.");
+        return result.Pending ? $"ok {key.Text} Scheduled for the next join." : $"ok {key.Text}";
+    }
+
     private static void Run(CommandContext c, Action execute)
     {
         try { execute(); }
@@ -69,8 +75,7 @@ internal static class ServerCharacterCommands
             var key = Find(characters, c.Arg(1));
             // Scheduling is synchronous. The character is recreated from the durable request at upload.
             var result = ServerCharacters.Reset(key, Parts(c.Args.Skip(2))).GetAwaiter().GetResult();
-            if (!result.Ok) c.Fail(result.Reason ?? "Reset failed.");
-            c.Reply($"ok {key.Text} {result.Reason}");
+            c.Reply(ResetReply(key, result));
         }
         else if (op == "delete" && c.Count == 2)
         {

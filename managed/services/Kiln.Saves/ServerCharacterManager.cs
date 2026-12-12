@@ -87,7 +87,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         }
         var change = new CharacterChange(CharacterProfiles.Serialize(p), selected, requested != null);
         Store.Write(file.Key, h.Name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level, file.Upload, h.Definition, change, h.RespawnScene, h.Origins);
-        return new(true, true, [], "Scheduled for the next join.");
+        return new(true, true, []);
     }
 
     private CharacterProfile Select(CharacterKey key, Player? player)

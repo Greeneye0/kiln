@@ -18,6 +18,16 @@ public sealed class ServerCharacterCommandTests
     }
 
     [Fact]
+    public void ResetReplyUsesPendingForConfirmationAndReasonForFailure()
+    {
+        var key = new CharacterKey(23, Guid.NewGuid());
+        Assert.Equal($"ok {key.Text} Scheduled for the next join.", ServerCharacterCommands.ResetReply(key, new(true, true, [])));
+        Assert.Equal($"ok {key.Text}", ServerCharacterCommands.ResetReply(key, new(true, false, [])));
+        var error = Assert.Throws<CommandException>(() => ServerCharacterCommands.ResetReply(key, new(false, false, [], "Cannot reset.")));
+        Assert.Equal("Cannot reset.", error.Message);
+    }
+
+    [Fact]
     public void AmbiguousNamesDoNotPickACharacterForAResetOrDelete()
     {
         ServerCharacterInfo first = new(new(23, Guid.NewGuid()), "Hero", "fresh", 1, default, default, 0, 1, false);
