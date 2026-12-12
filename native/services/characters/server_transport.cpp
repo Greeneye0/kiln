@@ -31,6 +31,7 @@ Decoder decoder;
 using SessionPtr = std::shared_ptr<Session>;
 struct Binding {
     std::atomic<SessionPtr> session;
+    std::atomic<SessionPtr> plan; // login response only, never eligible for capture or echo
     std::atomic<uint32_t> waiting{0};
     std::atomic<const Replication*> expected{nullptr};
 
@@ -110,8 +111,10 @@ void start(uint8_t* save, uint32_t handle) {
     if (active.load()) {
         auto& b = bindings[index(handle)];
         b.session.store(nullptr); // also retires an interrupted connection with no final ack
+        b.plan.store(nullptr);
         b.expected.store(read<Replication*>(save, layout.slots + index(handle) * sizeof(void*)));
         b.waiting.store(handle);
+        report(KILN_LOG_INFO, handle, "login started, awaiting character upload.");
     }
     start_hook.call<void>(save, handle);
 }
@@ -159,6 +162,9 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     char storage[KILN_PLAYERS_NAME_MAX]{};
     KilnStr name{};
     if (auto why = identity(*s, name, storage)) return why;
+    const auto planned = b.plan.load();
+    if (planned && (!planned->owns(r) || planned->account != s->account || planned->id != s->id))
+        return "Upload refused, character identity changed after spawn selection.";
     if (!s->original.copy(r)) return "Unsupported character entity or knowledge span.";
     // The plain fallback must fit even when the outer upload was compressed.
     if (s->original.reply_size() > r.wire.capacity) return "Character too large for the full private reply.";
@@ -176,6 +182,8 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     if (!b.accepts(r) || !s->owns(r)) return "The connection changed while creating a character.";
     s->override_spawn = e.override_spawn != 0;
     s->scene = e.scene;
+    if (planned && (planned->override_spawn != s->override_spawn || planned->scene != s->scene))
+        return "Upload refused, profile spawn changed after the login response.";
     {
         ScopedInput input(r.wire, replacement);
         parse_hook.call<Result*>(result, &r);
@@ -183,6 +191,7 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     if (result->error || result->creator) return "The game refused the server-held character.";
     if (!b.accepts(r) || !s->owns(r)) return "The connection changed while creating a character.";
     b.session.store(std::move(s));
+    b.plan.store(nullptr);
     b.waiting.store(0);
     return nullptr;
 }
@@ -198,6 +207,7 @@ Result* parse(Result* result, Replication* r) {
         report(KILN_LOG_ERROR, handle, "Unbound or duplicate character upload refused.");
         return result;
     }
+    report(KILN_LOG_INFO, handle, "complete upload received, parsing before server character swap.");
     auto* parsed = parse_hook.call<Result*>(result, r);
     const char* why = "The game rejected the character upload.";
     if (!parsed->error) {
@@ -299,14 +309,53 @@ struct SpawnResult {
 using SpawnTransform = SpawnResult* (*)(SpawnResult*, uint8_t*, uint8_t*);
 using Scene = uint32_t (*)(void*, uint32_t);
 
+// State 1 must send a spawn position for the client to finish login and upload its save.
+// Plan only the spawn here. No character bytes or server save are available until ParseUpload.
+const char* plan_spawn(KilnCharacterDispatch dispatch, Binding& b, uint32_t handle, SessionPtr& s) {
+    if (!api->on_tick_thread()) return "Spawn selection refused outside the server tick thread.";
+    auto candidate = std::make_shared<Session>();
+    candidate->slot = reinterpret_cast<uintptr_t>(b.expected.load());
+    candidate->handle = handle;
+    char storage[KILN_PLAYERS_NAME_MAX]{};
+    KilnStr name{};
+    if (auto why = identity(*candidate, name, storage)) return why;
+    auto e = candidate->exchange({}, KILN_CHARACTER_PLAN_SPAWN);
+    e.name = name;
+    if (dispatch(&e) != 1) return "Profile spawn selection refused before upload.";
+    if (b.waiting.load() != handle || candidate->slot != reinterpret_cast<uintptr_t>(b.expected.load()))
+        return "The connection changed during spawn selection.";
+    candidate->override_spawn = e.override_spawn != 0;
+    candidate->scene = e.scene;
+    b.plan.store(candidate);
+    s = std::move(candidate);
+    report(KILN_LOG_INFO, handle, !s->override_spawn ? "pre-upload spawn selected from known_users." :
+        s->scene ? "pre-upload profile scene selected." : "pre-upload default start selected.");
+    return nullptr;
+}
+
 SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
-    if (!active.load()) return spawn_hook.call<SpawnResult*>(out, record, server);
-    const auto handle = read<uint32_t>(record);
+    auto dispatch = active.load();
+    if (!dispatch) return spawn_hook.call<SpawnResult*>(out, record, server);
+    auto handle = read<uint32_t>(record);
     auto& b = bindings[index(handle)];
     auto s = b.session.load();
+    if (!s && handle && b.waiting.load() == handle) {
+        s = b.plan.load();
+        if (!s) {
+            const char* why = "Unable to plan spawn before upload.";
+            try { why = plan_spawn(dispatch, b, handle, s); } catch (...) {}
+            if (why) {
+                report(KILN_LOG_ERROR, handle, why);
+                b.waiting.compare_exchange_strong(handle, 0);
+                *out = {};
+                out->status = 31;
+                return out;
+            }
+        }
+    }
     if (!s || s->handle != handle) {
         *out = {};
-        out->status = handle && b.waiting.load() == handle ? 1 : 31; // UpdatePlayers retries 1..3, rejects 31
+        out->status = 31;
         return out;
     }
     if (!s->override_spawn) return spawn_hook.call<SpawnResult*>(out, record, server);

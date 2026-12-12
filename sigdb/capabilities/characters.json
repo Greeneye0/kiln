@@ -54,32 +54,32 @@
         {
           "symbol": "characters/SendReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:376"
+          "at": "native/services/characters/server_transport.cpp:425"
         },
         {
           "symbol": "characters/WriteReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:377"
+          "at": "native/services/characters/server_transport.cpp:426"
         },
         {
           "symbol": "saves/PublishCharacters",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:378"
+          "at": "native/services/characters/server_transport.cpp:427"
         },
         {
           "symbol": "characters/StartUpload",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:379"
+          "at": "native/services/characters/server_transport.cpp:428"
         },
         {
           "symbol": "characters/SelectSpawn",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:380"
+          "at": "native/services/characters/server_transport.cpp:429"
         },
         {
           "symbol": "characters/ParseUpload",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:381"
+          "at": "native/services/characters/server_transport.cpp:430"
         }
       ],
       "writes": [
@@ -101,7 +101,7 @@
             "native/services/characters/server_wire.h:39-53 Save2 entity and complete knowledge spans",
             "native/services/characters/server_wire.h:61-65 parser result layout and refusal code"
           ],
-          "at": "native/services/characters/server_transport.cpp:151-218"
+          "at": "native/services/characters/server_transport.cpp:154-228"
         },
         {
           "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
@@ -119,7 +119,7 @@
           "literals": [
             "native/services/characters/server_wire.h:39-53 Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp:270-292"
+          "at": "native/services/characters/server_transport.cpp:280-302"
         },
         {
           "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
@@ -137,10 +137,10 @@
             "characters/gs.world"
           ],
           "literals": [
-            "native/services/characters/server_transport.cpp:295-298 Spawn result status and size",
-            "native/services/characters/server_transport.cpp:340 respawn point follows CharacterId by 32 bytes"
+            "native/services/characters/server_transport.cpp:305-308 Spawn result status and size",
+            "native/services/characters/server_transport.cpp:389 respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp:302-342"
+          "at": "native/services/characters/server_transport.cpp:314-391"
         }
       ],
       "api": [
@@ -149,9 +149,9 @@
         "kiln.characters.enable"
       ],
       "evidence": [
-        "native/services/characters/server_transport.cpp:67-94",
-        "native/services/characters/server_transport.cpp:359-393",
-        "docs/re/characters.md:153-225"
+        "native/services/characters/server_transport.cpp:68-95",
+        "native/services/characters/server_transport.cpp:408-442",
+        "docs/re/characters.md:153-236"
       ],
       "confidence": "checked",
       "note": "Dedicated servers only. Activation also requires a verified build and exact characters.server qualification. The read-only identity API stays independent of this opt-in transport."

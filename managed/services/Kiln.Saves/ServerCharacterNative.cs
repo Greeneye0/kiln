@@ -96,11 +96,20 @@ internal static unsafe class ServerCharacterNative
     {
         try
         {
-            if (call == null || call->Size < sizeof(Exchange) || call->Handle == 0 || call->Body == null ||
-                call->Length == 0 || call->Length > int.MaxValue || Volatile.Read(ref _handlers) is not { } handlers)
+            if (call == null || call->Size < sizeof(Exchange) || call->Handle == 0 ||
+                Volatile.Read(ref _handlers) is not { } handlers)
                 return 0;
             var key = new CharacterKey(call->Account, new Guid(new ReadOnlySpan<byte>(call->Id, 16)));
             if (key.Id == Guid.Empty || key.Account == 0) return 0;
+            if (call->Operation == 3)
+            {
+                if (call->Length != 0 || call->Replacement != null) return 0;
+                var scene = ServerCharacters.PlanSpawn(call->Handle, key, call->Name.ToString());
+                call->OverrideSpawn = scene.HasValue ? 1u : 0u;
+                call->Scene = scene.GetValueOrDefault();
+                return 1;
+            }
+            if (call->Body == null || call->Length == 0 || call->Length > int.MaxValue) return 0;
             var data = new ReadOnlySpan<byte>(call->Body, (int)call->Length).ToArray();
             if (call->Operation == 1)
             {
