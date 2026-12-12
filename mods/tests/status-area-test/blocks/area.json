@@ -1,0 +1,18 @@
+{
+  "statuses": {
+    "pulse-slow": {
+      "name": "Slowed", "kind": "debuff", "seconds": 2, "tags": ["slow"],
+      "modifies": { "move-speed": -0.33 }
+    },
+    "pulse": {
+      "name": "Test pulse", "kind": "buff", "seconds": 30, "tickEvery": 1,
+      "onTick": [
+        { "area": {
+          "radius": 5, "affects": "enemies",
+          "vfx": { "name": "game:VFX_Skill_Aura_SunFire_Impact", "parameters": { "radius": 5, "count": { "int": 150 } } },
+          "effects": [{ "damage": { "shroud": 15, "flat": true }, "flinch": "none", "applies": "pulse-slow" }]
+        } }
+      ]
+    }
+  }
+}

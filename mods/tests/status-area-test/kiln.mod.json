@@ -1,0 +1,11 @@
+{
+  "id": "status-area-test",
+  "name": "Status area lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2.57",
+  "entryAssembly": "StatusAreaTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "advanced": true,
+  "description": "Player-free dedicated lab. Tests repeated hits and a debuff around a moving status holder."
+}
