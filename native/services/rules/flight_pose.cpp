@@ -170,6 +170,18 @@ void state_body(StateTap::ModifyEvent& ev) {
 }
 
 // ---- the body and the lean, after the pass has written its state and its float inputs ----
+uint8_t* float_input(uint8_t* graph, uint32_t wanted) {
+    auto* in = graph + L.inputs;
+    for (int i = 0; i < kFloatInputs; ++i) {
+        auto* e = in + i * kFloatInputBytes;
+        uint32_t hash;
+        std::memcpy(&hash, e, sizeof hash);
+        if (hash == 0) break;  // the setter fills from the front: the rest is empty
+        if (hash == wanted) return e + sizeof hash;
+    }
+    return nullptr;
+}
+
 // Superman shows Diving: its locomotion states (underwater swimming) become the sky-dive. Superman and Hover (Swimming)
 // get the sideways part of the velocity on the lean yaw input. Walking and Falling (grounded, aiming) stay the game's.
 void body_fixup(uintptr_t fb, uint8_t shown, flight_math::Pose pose) {
@@ -190,24 +202,17 @@ void body_fixup(uintptr_t fb, uint8_t shown, flight_math::Pose pose) {
     if (!v || !xf) return;
     float q[4];
     std::memcpy(q, xf + L.rotation, sizeof q);
-    auto* in = gi + L.inputs;
-    for (int i = 0; i < kFloatInputs; ++i) {
-        auto* e = in + i * kFloatInputBytes;
-        uint32_t hash;
-        std::memcpy(&hash, e, sizeof hash);
-        if (hash == 0) break;  // the setter fills from the front: the rest is empty
-        if (hash != flight_math::kLeanYawInput) continue;
+    if (auto* yaw = float_input(gi, flight_math::kLeanYawInput)) {
         float game;
-        std::memcpy(&game, e + sizeof hash, sizeof game);
+        std::memcpy(&game, yaw, sizeof game);
         const float lean = flight_math::strafe_lean(v[0], v[2], q, game, superman ? flight_math::kSkyDiveLean : flight_math::kSwimLean);
-        std::memcpy(e + sizeof hash, &lean, sizeof lean);
+        std::memcpy(yaw, &lean, sizeof lean);
         S.lean.fetch_add(1, std::memory_order_relaxed);
-        break;
     }
 }
 
 // The game's idle transition handles the blend. Neither a play request nor a retrigger is needed. Inspect the
-// active id inputs only (never the previous frame) and keep all other inputs including the original lean intact.
+// active inputs only (never the previous frame) and keep the original lean intact.
 bool levitate(uint8_t* graph) {
     auto* ids = graph + L.inputs + L.ids;
     uint8_t* selector = nullptr;
@@ -221,6 +226,14 @@ bool levitate(uint8_t* graph) {
         selector = slot + offsetof(IdInput, value);
     }
     if (!selector) return false;
+    // Neutral pitch selects EmptyAdditivePose for the idle's upper body. This is a per-pass presentation copy
+    // of the look pitch. Never change ClientLocomotion, an actual aim, or a cast.
+    // kiln-game-value: kept: player graph's UpperBodyRangedAiming pitch input, docs/re/rules.md 10.2
+    constexpr uint32_t kPitchInput = 0x3c857884u;
+    if (auto* pitch = float_input(graph, kPitchInput)) {
+        constexpr float neutral = 0.0f;
+        std::memcpy(pitch, &neutral, sizeof neutral);
+    }
     const auto idle = static_cast<uint32_t>(L.air_idle);
     std::memcpy(selector, &flight_math::kWandIdleSet, sizeof flight_math::kWandIdleSet);
     std::memcpy(graph + L.state_id, &idle, sizeof idle);

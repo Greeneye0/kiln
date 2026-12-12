@@ -87,6 +87,10 @@ struct Character {
     float velocity[3]{5, 0, 0};
     float transform[10]{};
     uint32_t& state_id() { return graph[0x22c / 4]; }
+    void pitch(float value) {
+        graph[6] = 0x3c857884u;
+        std::memcpy(graph + 7, &value, sizeof value);
+    }
     explicit Character(uint32_t e) : id(e) {
         transform[9] = 1; // identity rotation
         graph[4] = flight_math::kLeanYawInput;
@@ -311,6 +315,7 @@ int main() {
         for (uint32_t id : {kDiveIdle, kDiveMove, kDiveSprint, kDiveSuffocating}) {
             const auto branch = a.shown(kBuildingFlying);
             a.state_id() = id;
+            a.pitch(id == kDiveIdle ? -57.0f : 80.0f);
             a.graph[kSelector + 1] = kStaff; // the game clears and refills the presentation inputs each pass
             uint32_t expected[sizeof a.graph / sizeof a.graph[0]];
             std::memcpy(expected, a.graph, sizeof expected);
@@ -319,10 +324,13 @@ int main() {
                   "Levitate: one upright airborne loop, independent of speed, with Flying mode");
             expected[0x22c / 4] = kAirIdle;
             expected[kSelector + 1] = kWand;
+            expected[7] = 0; // neutral presentation pitch selects the empty upper-body additive
             check(!std::memcmp(expected, a.graph, sizeof expected) && a.dyn[0x59] == kBuildingFlying,
-                  "Levitate changes only the state and presentation selector, leaving lean, progression, retriggers and physics alone");
+                  "Levitate keeps arms relaxed across camera pitches, leaving lean, progression, retriggers and physics alone");
         }
         a.graph[kSelector + 1] = kStaff;
+        a.pitch(28.0f);
+        const uint32_t game_pitch = a.graph[7];
         a.actor[0xd26] = true; // a high byte of the 32-bit action guard
         check(a.shown(kBuildingFlying) == kBuildingFlying && a.mode(kBuildingFlying) == kBuildingFlying &&
                   a.graph[kSelector + 1] == kStaff, "a cast or held action keeps the game's pass from the first tap");
@@ -334,22 +342,23 @@ int main() {
         a.shown(kBuildingFlying);
         a.state_id() = 0x14ba1e25u; // a cast or other action that owns the state
         const auto action_mode = a.mode(kBuildingFlying);
-        check(a.state_id() == 0x14ba1e25u && action_mode == kBuildingFlying && a.graph[kSelector + 1] == kStaff,
-              "Levitate preserves an action's state, equipment and mode");
+        check(a.state_id() == 0x14ba1e25u && action_mode == kBuildingFlying && a.graph[kSelector + 1] == kStaff && a.graph[7] == game_pitch,
+              "Levitate preserves an action's state, equipment, pitch and mode");
         a.actor[25] = true;
         check(a.shown(kBuildingFlying) == kFalling && a.mode(kBuildingFlying) == kFalling && a.ready(0) == 1 &&
-                  a.graph[kSelector + 1] == kStaff,
+                  a.graph[kSelector + 1] == kStaff && a.graph[7] == game_pitch,
               "Levitate yields to the game's airborne aim, charge and cast");
         a.actor[25] = false;
         a.actor[0] = true;
         check(a.shown(kBuildingFlying) == kWalking && a.mode(kBuildingFlying) == kWalking, "Levitate yields on ground contact");
         a.actor[0] = false;
+        a.graph[6] = 0; // missing pitch is not synthesized
         for (auto set : {0x72b9b21eu, 0xf60ba591u, 0x2e3f7ee8u, 0xb36ce9c0u, 0xb9dc0386u,
                          0xeb419a54u, kStaff, kWand, 0x5d873232u}) {
             a.shown(kBuildingFlying);
             a.state_id() = kDiveIdle;
             a.graph[kSelector + 1] = set;
-            check(a.mode(kBuildingFlying) == kFlying && a.graph[kSelector + 1] == kWand,
+            check(a.mode(kBuildingFlying) == kFlying && a.graph[kSelector + 1] == kWand && !a.graph[6] && a.graph[7] == game_pitch,
                   "a recognized equipment presentation uses the same airborne idle");
         }
         a.graph[kSelector] = 1;
@@ -367,13 +376,14 @@ int main() {
         check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive && a.graph[kSelector + 1] == kStaff,
               "a duplicate selector leaves both inputs alone and uses the default look");
         std::memset(a.graph + kSelector, 0, sizeof(uint32_t) * 8);
+        a.pitch(28.0f);
         for (auto key : {0u, kAnimationSetInput}) {
             a.shown(kBuildingFlying);
             a.state_id() = kDiveMove;
             a.graph[kSelector] = key;
             a.graph[kSelector + 1] = 0xdeadbeefu;
             check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive &&
-                      a.graph[kSelector] == key && a.graph[kSelector + 1] == 0xdeadbeefu,
+                      a.graph[kSelector] == key && a.graph[kSelector + 1] == 0xdeadbeefu && a.graph[7] == game_pitch,
                   "absent or unknown selector falls back to Superman without publishing a swimming stroke");
         }
         a.graph[kSelector + 1] = kStaff;
