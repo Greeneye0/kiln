@@ -188,8 +188,19 @@ To exercise this case, create a character and try joining the configured dedicat
 any world. Check for the refusal, save once in a local world, leave normally, then retry the same server.
 The lab bot sends creator choices and has no local file, so it cannot prove file preservation.
 
-**Spawn.** The spawn chooser runs while the record is joining. `0x7bffd1` retries results 1 through 3.
-Kiln waits for the upload decision there. Keeping spawn uses the game's existing lookup. Reset selects
+**Spawn precedes the upload on a real login.** On 27235125 the login initializes the Save2 slot at
+`0x7b6b28`. Record state 1 calls the chooser at `0x7ca82c`. Results 1 through 3 leave that update
+at `0x7ca83a`. On success the server stores the position at record `+0x100`, checks the surrounding
+area, sends the spawn response at `0x7ca951` and enters state 2 at `0x7ca95e`. See also the
+[lab bot state machine](labbot.md). Waiting inside the chooser for an upload blocked a real client
+in state 1 until login timed out, before the parser ran.
+
+Kiln therefore selects the profile and plans the spawn once for the login response. No character
+is created, saved or eligible for a reply at this point. After the upload, the server checks the slot,
+full handle, account, character GUID and planned spawn before binding the session. A caller that
+uploads first can still select the spawn during that upload.
+
+Keeping spawn uses the game's existing lookup. Reset selects
 the ordinary new-character branch of `0x7aded0` for this call only, restoring the login flag immediately.
 For a supplied scene Kiln checks the same ready bit as the chooser at `0x7adef2`. It retries while the
 world is loading. Once ready, the game's lookup `0x64efe0` finds the entity and `0x7aebf0` resolves the
