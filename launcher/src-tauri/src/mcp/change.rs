@@ -100,6 +100,13 @@ pub fn tools() -> Vec<ToolDef> {
             t.open_world = true;
             t
         },
+        change("server_deploy", "Install or update Kiln on a server",
+            "Installs or updates Kiln on a stopped server on this PC, as on the Servers page. Uses a local bundle from the \
+             Runtime page. A task (task_get).",
+            obj(json!({
+                "server_id": st("A server's id on this PC (servers_list)."),
+                "version": st("A Runtime page bundle's version. Omit it or leave it empty for the newest bundle with a server side."),
+            }), &["server_id"]), "server_deploy", |c, a| Box::pin(server_deploy(c, a))),
         change("server_mods_add", "Add mods to a server",
             "Puts Library mods on a server on this PC, as its Mods page's Add from library; mods already there are updated to the version \
              given. replace_by_hand and changes_characters need the player's yes: the launcher asks them. A task (task_get).",
@@ -385,6 +392,20 @@ async fn server_run(ctx: Arc<Ctx>, a: Value, what: server::ServerRun) -> Result<
 async fn server_update(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     let id = local_server(str_arg(&a, "server_id")?).await?;
     Ok(task(server::server_update_to(&ctx.sink(), id)))
+}
+
+async fn server_deploy(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
+    let id = local_server(str_arg(&a, "server_id")?).await?;
+    let version = match &a["version"] {
+        Value::Null => None,
+        Value::String(v) => Some(v.trim().to_string()).filter(|v| !v.is_empty()),
+        _ => return Err(Error::invalid("\"version\" must be a string.")),
+    };
+    let title = match &version {
+        Some(v) => format!("Installing Kiln {v} on {id}"),
+        None => format!("Installing the newest Kiln on {id}"),
+    };
+    Ok(task(server::server_deploy_to(&ctx.sink(), id, version, title)))
 }
 
 /// The server-mod consents the arguments ask for, and the mods a sync takes off (`removed`, by name): the player says yes

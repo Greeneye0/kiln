@@ -1,7 +1,7 @@
 //! The launcher's MCP server (crate::mcp, docs/kiln/launcher/mcp.md) end to end, in a process of its own: a scratch data
 //! folder, home, Steam root and config folders (set before anything reads them), a server folder known as a game with
 //! logs full of things a log must never hand out, a game client with saves, a library, a profile, local servers (one
-//! without its exe, one Steam updates, one to remove) and a rented one. The server runs on 127.0.0.1 as the launcher
+//! without its exe, one Steam updates, one to remove), a rented one and a remote one. The server runs on 127.0.0.1 as the launcher
 //! runs it; requests are plain HTTP/1.1 over a socket; `--mcp` runs as the real binary (on Windows as a GUI-subsystem
 //! copy, as the release exe is). Nothing here starts a game or a server, downloads anything or runs an .exe path on
 //! Linux; the scratch folder goes when the process ends.
@@ -121,7 +121,7 @@ fn fx() -> &'static Fx {
         put(&save.with_file_name("character0.ksd.backup-1"), "save-0");
         let c = kiln_manage::game::add_with(&data, &client, &[]).unwrap();
         // local servers (the Windows runner's records): lab, bare (no enshrouded_server.exe: a start stops there), doomed
-        // (server_remove deletes it); steamy (Steam updates it itself); and a rented one
+        // (server_remove deletes it); steamy (Steam updates it itself); and rented and remote servers
         let srv = home.join("Servers").join("lab");
         put(&srv.join("enshrouded_server.exe"), "MZ");
         put(&srv.join("logs/enshrouded_server.log"), &noisy_log(&home));
@@ -136,9 +136,11 @@ fn fx() -> &'static Fx {
         put(&steamy.join("enshrouded_server.exe"), "MZ");
         use kiln_manage::server::instance::{InstanceKind, ServerInstance, ServerRunner};
         for (id, runner, dir) in [("lab", ServerRunner::Windows, Some(srv.clone())), ("rented", ServerRunner::Rented, None),
-            ("bare", ServerRunner::Windows, Some(bare)), ("doomed", ServerRunner::Windows, Some(doomed)), ("steamy", ServerRunner::Steam, Some(steamy))] {
+            ("remote", ServerRunner::Remote, None), ("bare", ServerRunner::Windows, Some(bare)),
+            ("doomed", ServerRunner::Windows, Some(doomed)), ("steamy", ServerRunner::Steam, Some(steamy))] {
+            let kind = if runner == ServerRunner::Remote { InstanceKind::Remote } else { InstanceKind::Local };
             let i = ServerInstance {
-                id: id.into(), name: format!("{id} server"), kind: InstanceKind::Local, dir, port: 15636, query_port: 15637, wine: None,
+                id: id.into(), name: format!("{id} server"), kind, dir, port: 15636, query_port: 15637, wine: None,
                 policy: "ask".into(), source: "launcher".into(), remote: None, runner, prefix: None, backup_dir: None, kilnctl: None,
                 stop_timeout_s: 90,
             };
@@ -1122,7 +1124,7 @@ fn bridge_exe(f: &Fx) -> PathBuf {
 const READ: &[&str] = &["status", "profiles_list", "profile_get", "mods_list", "logs_list", "logs_read", "crash_reports", "diagnose",
     "servers_list", "server_status", "server_mods", "server_backups", "saves_list", "saves_backups", "package_inspect", "updates_check", "task_get"];
 const CHANGE: &[&str] = &["library_add", "profile_set_mods", "profile_activate", "package_install", "server_create",
-    "server_start", "server_stop", "server_restart", "server_update", "server_mods_add", "server_mods_sync", "server_backup_create"];
+    "server_start", "server_stop", "server_restart", "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create"];
 /// Change tools that ask as a destructive one when they would remove something (destructiveHint, `confirm`).
 const MAY_REMOVE: &[&str] = &["server_mods_sync"];
 const DESTRUCTIVE: &[&str] = &["server_remove", "server_backup_restore", "saves_restore", "saves_delete", "profile_delete", "library_remove",
@@ -1216,6 +1218,7 @@ fn every_change_tool_runs_the_buttons_code_and_is_logged() {
     failed("server_restart", json!({"server_id": "bare"}), "has no enshrouded_server.exe");
     failed("server_update", json!({"server_id": "steamy"}), "Steam updates this server itself");
     for (tool, args) in [("server_start", json!({"server_id": "rented"})), ("server_update", json!({"server_id": "rented"})),
+        ("server_deploy", json!({"server_id": "rented"})), ("server_deploy", json!({"server_id": "remote"})),
         ("server_mods_add", json!({"server_id": "rented", "mods": [{"id": "local-tweaks"}]}))] {
         let (text, err) = call(port, &token, tool, args);
         assert!(err && text.contains("remote or rented"), "{tool}: {text}");
@@ -1261,17 +1264,106 @@ fn every_change_tool_runs_the_buttons_code_and_is_logged() {
     let before = kiln_manage::server::backup::list(&kiln_manage::server::instance::get("lab").unwrap()).unwrap().len();
     done("server_backup_create", json!({"server_id": "lab"}));
     assert_eq!(kiln_manage::server::backup::list(&kiln_manage::server::instance::get("lab").unwrap()).unwrap().len(), before + 1);
+    // An empty version also starts a task. No bundle is available in this fixture.
+    failed("server_deploy", json!({"server_id": "lab", "version": ""}), "No runtime bundle with a server side");
 
     // the window hears what its buttons would make it hear: the tasks
     assert!(host.seen("kiln://task").len() >= tasks_before + 10, "{:?}", host.seen("kiln://task").len());
     // launcher.log: one line per call, a task's id with it
     let log = launcher_log(f);
     for tool in ["library_add", "profile_set_mods", "profile_activate", "server_create", "server_start", "server_stop", "server_restart",
-        "server_update", "server_mods_add", "server_mods_sync", "server_backup_create"] {
+        "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create"] {
         assert!(log.lines().any(|l| l.contains(&format!("mcp: tool {tool} {{")) && (l.contains(": started task ") || l.ends_with(": done"))),
             "no line for {tool}:\n{log}");
     }
     assert!(log.contains("library_add: the player was asked"), "{log}");
+    mcp::stop(None, false);
+}
+
+#[test]
+fn server_deploy_refuses_a_running_server_inside_the_task() {
+    let f = fx();
+    let _s = serial();
+    let (host, port, token) = on(f);
+    let _server = FakeGame::start(&f.lab, "enshrouded_server.exe");
+    let (answer, err) = call(port, &token, "server_deploy", json!({"server_id": "lab"}));
+    assert!(!err, "{answer}");
+    let t = finished(port, &token, &answer);
+    assert_eq!(t["kind"], "server_deploy");
+    assert_eq!(t["state"], "failed", "{t}");
+    assert_eq!(t["error"]["code"], "conflict", "{t}");
+    assert_eq!(t["error"]["message"], "Stop the server before installing Kiln.");
+    assert!(host.seen("kiln://task").iter().any(|e| e["id"] == t["id"] && e["state"] == "running"));
+    assert_eq!(asks(&host), 0);
+    mcp::stop(None, false);
+}
+
+/// Small local runtime zips with an inert proxy and a marker for the installed version.
+#[test]
+fn server_deploy_uses_the_newest_server_bundle_unless_pinned() {
+    use kiln_manage::bundle::{self, CreateOptions};
+    let f = fx();
+    let _s = serial();
+    let (host, port, token) = on(f);
+    let server = kiln_manage::server::instance::get("steamy").unwrap();
+    let dir = server.local_dir().unwrap();
+    let stage = f.root.join("deploy-stage");
+    let bundle = |kiln: &str, sides: &[&str]| {
+        put(&stage.join("kiln-runtime.json"), &json!({
+            "format": 1, "kiln": kiln, "abi": 2, "components": {"core": {"sides": sides}}
+        }).to_string());
+        put(&stage.join("core/kiln/kiln-core.dll"), kiln);
+        let proxy = kiln_manage::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], b"KilnProxy/2 0.2.0\0");
+        std::fs::write(stage.join("core/dinput8.dll"), proxy).unwrap();
+        let opts = CreateOptions { source_date_epoch: 1_793_880_000, git: "aaaaaaa".into() };
+        let zip = bundle::create(&stage, &f.root, &opts).unwrap();
+        bundle::import(&f.data, &zip).unwrap()
+    };
+    let old = bundle("0.2.0-dev.30.2", &["server"]);
+    let latest = bundle("0.2.0-dev.30.10", &["server", "client"]);
+    let client = bundle("0.2.0-dev.30.11", &["client"]);
+    let (answer, err) = call(port, &token, "server_deploy", json!({"server_id": "steamy", "version": 42}));
+    assert!(err && answer.contains("version"), "{answer}");
+    let deploy = |args: Value| {
+        let (answer, err) = call(port, &token, "server_deploy", args);
+        assert!(!err, "{answer}");
+        finished(port, &token, &answer)
+    };
+    for (args, expected) in [
+        (json!({"server_id": "steamy"}), &latest),
+        (json!({"server_id": "steamy", "version": old.version}), &old),
+        (json!({"server_id": "steamy", "version": ""}), &latest),
+    ] {
+        let t = deploy(args);
+        assert_eq!(t["state"], "done", "{t}");
+        assert_eq!(t["result"]["side"], "server", "{t}");
+        assert_eq!(t["result"]["runtime"]["version"], expected.version);
+        assert_eq!(kiln_manage::install::read_receipt(dir).unwrap().unwrap().runtime.version, expected.version);
+        assert_eq!(std::fs::read_to_string(dir.join("kiln/kiln-core.dll")).unwrap(), expected.kiln);
+    }
+    for v in ["missing", &client.version] {
+        let t = deploy(json!({"server_id": "steamy", "version": v}));
+        assert_eq!(t["state"], "failed", "{t}");
+        assert_eq!(t["error"]["code"], "not_found", "{t}");
+        let message = t["error"]["message"].as_str().unwrap();
+        assert!(message.contains(v) && message.contains("Runtime page"), "{t}");
+    }
+    // A stale server record can now point to a client folder. A dual-side bundle would install there too.
+    let stale = kiln_manage::server::instance::get("bare").unwrap();
+    let target = stale.local_dir().unwrap();
+    put(&target.join("enshrouded.exe"), "MZ client");
+    let t = deploy(json!({"server_id": "bare"}));
+    std::fs::remove_file(target.join("enshrouded.exe")).unwrap();
+    assert_eq!(t["state"], "failed", "{t}");
+    assert_eq!(t["error"]["code"], "invalid_argument", "{t}");
+    assert!(t["error"]["message"].as_str().unwrap().contains("enshrouded_server.exe"), "{t}");
+    assert!(kiln_manage::install::read_receipt(target).unwrap().is_none());
+    assert!(!target.join("dinput8.dll").exists());
+    assert!(!target.join("kiln/kiln-core.dll").exists());
+    assert_eq!(asks(&host), 0);
+    for b in [old, latest, client] {
+        std::fs::remove_file(b.file).unwrap();
+    }
     mcp::stop(None, false);
 }
 
@@ -1496,7 +1588,7 @@ fn profile_activate_is_refused_while_the_game_runs() {
     let _s = serial();
     let (_host, port, token) = on(f);
     let main = profile_id(f, "Main");
-    let mut game = FakeGame::start(f);
+    let mut game = FakeGame::start(&f.client, "enshrouded.exe");
     let (t, err) = call(port, &token, "profile_activate", json!({"profile_id": main, "game_id": f.client_id}));
     assert!(err && t.contains("game_running"), "{t}");
     game.end();
@@ -1505,8 +1597,8 @@ fn profile_activate_is_refused_while_the_game_runs() {
     mcp::stop(None, false);
 }
 
-/// The test binary as the client's game process: on Linux under the name `enshrouded.exe` (argv[0]) from the game's
-/// folder, as Wine runs it (nothing named .exe is executed); on Windows a copy of it as the folder's enshrouded.exe.
+/// The test binary as the client or server process. On Linux only argv[0] names the exe, as under Wine.
+/// On Windows the fixture's exe is temporarily a copy of the test binary.
 struct FakeGame {
     child: Option<std::process::Child>,
     restore: Option<(PathBuf, Vec<u8>)>,
@@ -1515,9 +1607,9 @@ struct FakeGame {
 const FAKE_GAME: &str = "KILN_MCP_TEST_FAKE_GAME";
 
 impl FakeGame {
-    fn start(f: &Fx) -> FakeGame {
+    fn start(dir: &Path, name: &str) -> FakeGame {
         let me = std::env::current_exe().unwrap();
-        let exe = f.client.join("enshrouded.exe");
+        let exe = dir.join(name);
         let mut restore = None;
         let mut cmd = if cfg!(windows) {
             restore = Some((exe.clone(), std::fs::read(&exe).unwrap()));
@@ -1526,18 +1618,19 @@ impl FakeGame {
         } else {
             let mut c = std::process::Command::new(&me);
             #[cfg(unix)]
-            std::os::unix::process::CommandExt::arg0(&mut c, "enshrouded.exe");
+            std::os::unix::process::CommandExt::arg0(&mut c, name);
             c
         };
-        let child = cmd.args(["--exact", "fake_game_process", "--nocapture", "--test-threads=1"]).env(FAKE_GAME, "1").current_dir(&f.client)
+        let child = cmd.args(["--exact", "fake_game_process", "--nocapture", "--test-threads=1"]).env(FAKE_GAME, "1").current_dir(dir)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
-        let g = kiln_manage::game::known(&f.data).unwrap().into_iter().find(|g| g.id == f.client_id).unwrap();
+        let pid = child.id();
+        let game = FakeGame { child: Some(child), restore };
         let until = Instant::now() + Duration::from_secs(20);
-        while kiln_manage::proc::find_game(&g).ok().flatten().is_none_or(|p| p.pid != child.id()) {
+        while kiln_manage::proc::find_exe(dir, name).ok().flatten().is_none_or(|p| p.pid != pid) {
             assert!(Instant::now() < until, "the fake game is not seen as the game");
             std::thread::sleep(Duration::from_millis(50));
         }
-        FakeGame { child: Some(child), restore }
+        game
     }
 
     fn end(&mut self) {
