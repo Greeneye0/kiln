@@ -37,6 +37,8 @@ internal static class HudLayouts
 
     public static void Load()
     {
+        lock (Gate)
+            if (_profile?.Directory == KilnPaths.Config) return;
         lock (Disk)
         {
             var directory = KilnPaths.Config;
@@ -132,17 +134,26 @@ internal static class HudLayouts
             using var file = File.OpenRead(p.FilePath);
             using var doc = JsonDocument.Parse(file);
             var root = doc.RootElement;
+            // TryGetProperty alone would accept a duplicate that masks a future version or another set of mods.
             if (root.ValueKind != JsonValueKind.Object ||
+                root.EnumerateObject().Count(p => p.NameEquals("version")) != 1 ||
+                root.EnumerateObject().Count(p => p.NameEquals("mods")) != 1 ||
                 !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
                 !version.TryGetInt32(out var number) || number != Version ||
                 !root.TryGetProperty("mods", out var mods) || mods.ValueKind != JsonValueKind.Object)
                 throw new JsonException("Unrecognized HUD layout format");
             foreach (var mod in mods.EnumerateObject())
             {
-                if (mod.Value.ValueKind != JsonValueKind.Object || !ValidId(mod.Name)) continue;
+                if (mod.Value.ValueKind != JsonValueKind.Object || Key(mod) is not { } owner) continue;
                 foreach (var panel in mod.Value.EnumerateObject())
-                    if (ValidId(panel.Name) && Parse(panel.Value) is { } layout)
-                        p.Entries[new(mod.Name, panel.Name)] = layout;
+                {
+                    try
+                    {
+                        if (Key(panel) is { } id && Parse(panel.Value) is { } layout)
+                            p.Entries[new(owner, id)] = layout;
+                    }
+                    catch (InvalidOperationException) { } // An invalid Unicode escape in a panel field.
+                }
             }
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
@@ -151,6 +162,17 @@ internal static class HudLayouts
             p.ReadOnly = true;
             UiEngine.Log(LogLevel.Warn, $"{p.FilePath}: {e.Message} (HUD layout edits will stay in memory this start)");
         }
+    }
+
+    // JsonDocument defers decoding escaped names until the property is read.
+    private static string? Key(JsonProperty property)
+    {
+        try
+        {
+            var name = property.Name;
+            return ValidId(name) ? name : null;
+        }
+        catch (InvalidOperationException) { return null; }
     }
 
     private static HudPanelLayout? Parse(JsonElement value)
