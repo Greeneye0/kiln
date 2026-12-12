@@ -115,6 +115,18 @@ public sealed class ProgressionCheckBuildTests : IDisposable
     }
 
     [Fact]
+    public void ScratchSkillErrorsNameTheCallingOperation()
+    {
+#pragma warning disable KILNX001 // Verify the existing diagnostics API's refusal as well as the server profile path.
+        var diagnostics = Assert.Throws<KilnUnavailableException>(() => Progression.Diagnostics.Simulate([]));
+#pragma warning restore KILNX001
+        Assert.StartsWith("Progression.Simulate:", diagnostics.Reason);
+        var profile = Assert.Throws<KilnUnavailableException>(() =>
+            Progression.ServerCharacterSkillCost(new Dictionary<uint, byte> { [1] = 1 }));
+        Assert.StartsWith("Progression.ServerCharacterSkillCost:", profile.Reason);
+    }
+
+    [Fact]
     public void Build_nodes_and_checks_have_the_standard_display_name_contract()
     {
         Answer(0, new Progression.NativePlanResult { Problem = 3, Node = 0x99 });

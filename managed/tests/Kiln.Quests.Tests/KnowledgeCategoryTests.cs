@@ -327,6 +327,18 @@ public sealed class KnowledgeCategoryTests : IDisposable
     }
 
     [Fact]
+    public void AQuestWithoutItsEntryCannotAuthorizeASelectiveReset()
+    {
+        Game();
+        _views.Value(KnowledgeCategorySources.JournalView, "game:journalregistry_33701b26", "quests",
+            new JsonArray(new JsonObject { ["entries"] = new JsonArray() }));
+        var report = Read(Sources());
+        Assert.Contains(report.Sources, s => s is { Name: "journal quests", Read: false } &&
+            s.Detail.Contains("entryId", StringComparison.Ordinal));
+        Assert.Throws<NotSupportedException>(() => ServerCharacterJournal.RequireJournal(report));
+    }
+
+    [Fact]
     public void An_unread_item_id_is_partial_not_ready()
     {
         Game();

@@ -155,6 +155,18 @@ public sealed class ServerCharacterJournalTests
     }
 
     [Fact]
+    public void ARegisteredQuestDoesNotUseAFallbackIndexForAnUnknownStep()
+    {
+        var journal = new ServerCharacterJournal
+        {
+            FindQuest = _ => new QuestDefinition { Id = "personal", ModId = "demo", Steps = [new() { Id = "find" }] },
+        };
+        var records = JsonSerializer.Deserialize<JsonElement>("""{"demo:personal":{"stepId":"removed","stepIndex":0}}""");
+        Assert.Throws<InvalidDataException>(() => journal.ValidateRecords(records));
+        journal.ValidateRecords(JsonSerializer.Deserialize<JsonElement>("""{"demo:personal":{"stepId":"find"}}"""));
+    }
+
+    [Fact]
     public void WorldBookResetClearsRecordsAndTrackingTogether()
     {
         var book = new QuestBook { Revision = 4, Tracked = "demo:shared", Quests = { ["demo:shared"] = new() } };
