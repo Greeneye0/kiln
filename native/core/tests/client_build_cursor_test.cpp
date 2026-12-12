@@ -36,7 +36,7 @@ __attribute__((no_sanitize("address", "thread", "undefined"))) void on_malloc(co
 }
 __attribute__((no_sanitize("address", "thread", "undefined"))) void on_free(const volatile void*) {}
 
-// The captures of clients 27054636, 27063612 and 27093864 (client 26430625: result 0x350, valid_at 0x378, material_at 0x374).
+// The captures of clients 27054636, 27063612, 27093864 and 27234833 (26430625 uses 0x350, 0x378 and 0x374).
 constexpr uint64_t kResult = 0x390, kValid = 0x28, kNormal = 0x18, kValidAt = 0x3b8, kMaterialAt = 0x3b4;
 
 bc::Layout layout() {
@@ -51,7 +51,7 @@ struct Frame {
     uintptr_t base() { return reinterpret_cast<uintptr_t>(b); }
     int64_t pos(int i) { int64_t v; std::memcpy(&v, b + kResult + 8 * i, 8); return v; }
     float normal(int i) { float v; std::memcpy(&v, b + kResult + kNormal + 4 * i, 4); return v; }
-    uint8_t material() { return b[kResult + kMaterialAt - kResult]; }
+    uint8_t material() { return b[kMaterialAt]; }
     uint8_t valid() { return b[kResult + kValid]; }
 };
 
@@ -148,6 +148,10 @@ void targets() {
     check(!bc::target_ok(t, f, n), "target: a NaN position is refused");
     t = target(2147483648.0, 0, 0);
     check(!bc::target_ok(t, f, n), "target: a position at 2^31 metres is refused (outside the fixed point)");
+    const double edge = std::nextafter(2147483648.0, 0.0);
+    t = target(edge, 0, -edge);
+    check(bc::target_ok(t, f, n) && f[0] == INT64_MAX - 1023 && f[2] == INT64_MIN + 1024,
+          "target: both representable doubles just inside the world range fit in 32.32");
     t = target(0, 0, 0, std::numeric_limits<float>::infinity(), 0, 0);
     check(!bc::target_ok(t, f, n), "target: an infinite normal is refused");
     t = target(0, 0, 0);
@@ -295,6 +299,9 @@ void surface_materials() {
     f.b[kMaterialAt] = 41;
     bc::apply(f.base(), kMem);
     check(f.valid() == 1 && f.material() == 41, "soil: a valid hit right at the target keeps its material");
+    f.b[kResult + 16] ^= 1;
+    bc::apply(f.base(), kMem);
+    check(f.material() == 0, "soil: a single fixed-point step in z is a different surface sample");
     f.b[kMaterialAt] = 42;
     f.b[kValidAt] = 0;
     bc::apply(f.base(), kMem);
@@ -358,6 +365,60 @@ void surface_materials() {
     f.b[kValidAt] = 0;
     bc::apply(f.base(), world_ends);
     check(f.valid() == 0 && f.material() == 47, "soil: losing the world during the hit read cancels the override");
+}
+
+void interrupted_soil_writes() {
+    // A real hit already carries valid=1 and a material for its old position.
+    auto t = target(12.25, 3, 4);
+    t.flags |= KILN_BUILD_CURSOR_TARGET_MATERIAL;
+    t.reserved = 63;
+    for (const auto fail_at : {kResult, kResult + kNormal, kMaterialAt}) {
+        fresh();
+        Frame f;
+        f.b[kMaterialAt] = 41;
+        f.b[kValidAt] = 1;
+        uint64_t s = 0;
+        bc::begin(env(), kMod, &s);
+        bc::set(env(), kMod, s, &t);
+        const bc::Memory fault{[](void* ctx, uintptr_t dst, const void* src, size_t n) {
+            return dst != reinterpret_cast<uintptr_t>(ctx) && fake_copy(nullptr, dst, src, n);
+        }, f.b + fail_at};
+        bc::apply(f.base(), fault);
+        check(!f.valid() && bc::stats().applied == 0 && status_of(kMod, s).end_reason == KILN_BUILD_CURSOR_END_FAULT,
+              "soil: a fault cannot publish a partially replaced hit", std::to_string(fail_at));
+    }
+    for (const uint8_t fail_value : {0, 1}) {
+        fresh();
+        Frame f;
+        f.b[kMaterialAt] = 41;
+        f.b[kValidAt] = 1;
+        uint64_t s = 0;
+        bc::begin(env(), kMod, &s);
+        bc::set(env(), kMod, s, &t);
+        struct Fail { uint8_t* at; uint8_t value; } fail{f.b + kValidAt, fail_value};
+        const bc::Memory fault{[](void* ctx, uintptr_t dst, const void* src, size_t n) {
+            auto& fail = *static_cast<Fail*>(ctx);
+            if (dst == reinterpret_cast<uintptr_t>(fail.at) && *static_cast<const uint8_t*>(src) == fail.value) return false;
+            return fake_copy(nullptr, dst, src, n);
+        }, &fail};
+        bc::apply(f.base(), fault);
+        check((fail_value ? !f.valid() : f.valid() && f.pos(0) == 0 && f.material() == 41) &&
+                  bc::stats().applied == 0 && status_of(kMod, s).end_reason == KILN_BUILD_CURSOR_END_FAULT,
+              "soil: a fault on the valid byte preserves the original hit or leaves a miss", std::to_string(fail_value));
+    }
+    fresh();
+    Frame f;
+    f.b[kValidAt] = 1;
+    uint64_t s = 0;
+    bc::begin(env(), kMod, &s);
+    bc::set(env(), kMod, s, &t);
+    const bc::Memory world_ends{[](void* ctx, uintptr_t dst, const void* src, size_t n) {
+        if (dst == reinterpret_cast<uintptr_t>(ctx)) bc::session_ended(kWorld);
+        return fake_copy(nullptr, dst, src, n);
+    }, f.b + kMaterialAt};
+    bc::apply(f.base(), world_ends);
+    check(!f.valid() && bc::stats().applied == 0 && status_of(kMod, s).end_reason == KILN_BUILD_CURSOR_END_WORLD,
+          "soil: ending the world during a material write prevents publication");
 }
 
 void ends() {
@@ -488,6 +549,7 @@ int main() {
     lazy_install();
     writes();
     surface_materials();
+    interrupted_soil_writes();
     ends();
     held_write();
     producer_allocates_nothing();

@@ -124,7 +124,9 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// Any thread. Since 0.2.0-dev.32.38.</summary>
     /// <param name="position">The target in world metres.</param>
     /// <param name="normal">The surface normal. Kiln normalises it.</param>
-    /// <param name="material">The voxel material sampled at this target. Zero explicitly means no material.
+    /// <param name="material">The voxel material byte sampled at this target. For a ground ray hit, use
+    /// <c>(byte)(surface.Voxel &amp; 0xff)</c>. The ray's separate <c>surface.Material</c> is a 32-bit ID.
+    /// Zero explicitly means no material.
     /// Null keeps the game's current valid hit material only at an exact position match and otherwise uses zero.</param>
     /// <returns>True if accepted. False if the session ended or the host refused the target, including an explicit
     /// material on an older host. A refusal can leave a previous target in place.</returns>
@@ -308,14 +310,21 @@ public static class BuildCursor
     /// <summary>The target's checks (SetTarget's exceptions); the normal made unit length.</summary>
     internal static void CheckTarget(WorldPosition position, Vector3 normal, out Vector3 unit)
     {
-        const double max = 2147483648.0;  // the game's 32.32 fixed point holds +-2^31 metres
-        foreach (var (v, name) in new[] { (position.X, "X"), (position.Y, "Y"), (position.Z, "Z") })
+        static void CheckCoordinate(double v, string name)
+        {
+            const double max = 2147483648.0;  // the game's 32.32 fixed point holds +-2^31 metres
             if (!double.IsFinite(v) || !(Math.Abs(v) < max))
                 throw new ArgumentOutOfRangeException(nameof(position), v, $"position.{name} must be finite and inside +-2^31 metres");
-        var length = normal.Length();
-        if (!float.IsFinite(length) || length < 1e-6f)
-            throw new ArgumentOutOfRangeException(nameof(normal), normal, "the normal must be finite and not zero");
-        unit = normal / length;
+        }
+        CheckCoordinate(position.X, nameof(position.X));
+        CheckCoordinate(position.Y, nameof(position.Y));
+        CheckCoordinate(position.Z, nameof(position.Z));
+        // Squaring a finite float can overflow in Vector3.Length().
+        double x = normal.X, y = normal.Y, z = normal.Z;
+        var length = Math.Sqrt(x * x + y * y + z * z);
+        if (!double.IsFinite(length) || length < 1e-6f)
+            throw new ArgumentOutOfRangeException(nameof(normal), normal, "the normal must be finite and at least 1e-6 long");
+        unit = new Vector3((float)(x / length), (float)(y / length), (float)(z / length));
     }
 
     /// <summary>The active session's end checks against the facts and the native session now (Kiln's client tick; a test
