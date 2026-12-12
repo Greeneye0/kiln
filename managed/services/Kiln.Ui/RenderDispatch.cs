@@ -109,7 +109,7 @@ internal static class RenderDispatch
     }
 
     /// <summary>Render thread, inside the overlay frame (UiEngine.Frame).</summary>
-    public static void Frame(UiDraw ui)
+    public static void Frame(UiDraw ui, GameScreen screen)
     {
         if (_started == 0) return;
         var subs = Handlers();
@@ -130,8 +130,8 @@ internal static class RenderDispatch
         ev.MenuOpen = f.MenuOpen != 0;
         ev.Capturing = f.Capturing != 0;
         ev.Camera = new RenderCamera(RenderNative.ReadCamera());
-        // one read of the game's screen for the whole frame: World hides over its menus, WorldOverMenus does not
-        ev.ScreenSnapshot = Ui.Screens.TryRead(out var screen) ? screen : null;
+        // The same sample that determined PlayHudOnly. Keep GameScreen.None when the screen was unknown.
+        ev.ScreenSnapshot = screen;
         Dispatch(ev, subs);
     }
 

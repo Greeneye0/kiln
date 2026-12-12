@@ -82,6 +82,16 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ClosingMenu(UiNative.Screen* screen)
+    {
+        if (!_covered) return 1;
+        _covered = false; // The game closes the menu immediately after the first sample.
+        screen->Available = 1;
+        screen->UiState = (byte)GameUiState.PreGame;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong BeginScope(ulong owner)
     {
         Order.Add($"begin {owner}");
@@ -117,6 +127,34 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
 
     private static HudPanelSnapshot Hints() =>
         Hud.Panels.Single(p => p.ModId == "materials" && p.Id == "hints");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Panels_render_handlers_and_play_only_lines_use_the_same_screen_sample(bool nativeFirst)
+    {
+        var mod = Mod("hints", 61);
+        var panel = Register(mod);
+        bool? play = null;
+        using var subscription = As(mod, () => Events.On<RenderFrameEvent>(e => play = e.PlayHudShown));
+        var calls = 0;
+        using var line = As(mod, () => Hud.Show("line", () => { calls++; return ""; }));
+        line.PlayHudOnly = true;
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &ClosingMenu;
+        if (nativeFirst)
+        {
+            _covered = true;
+            HudPanels.PlanFrame(new UiNative.Frame { Number = _number + 1, Width = 1920, Height = 1080, DpiScale = 1 });
+        }
+        Frame(covered: !nativeFirst);
+        Assert.False(panel.IsVisible);
+        Assert.False(play);
+        Assert.Equal(0, calls);
+        Frame();
+        Assert.True(panel.IsVisible);
+        Assert.True(play);
+        Assert.Equal(1, calls);
+    }
 
     [Fact]
     public void A_captured_editor_draws_over_the_owners_preview_even_when_play_hints_are_absent()
