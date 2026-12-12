@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace server_characters {
@@ -61,9 +62,29 @@ static_assert(offsetof(Replication, entity) == 24 && offsetof(Replication, mode)
 struct Result {
     uint8_t error, pad[3];
     uint32_t detail;
-    uint8_t creator;
-    void refuse() { error = 9; detail = 0; creator = 0; } // the parser's malformed-data result
+    uint8_t entity_flag;
+    void refuse() { error = 9; detail = 0; entity_flag = 0; } // the parser's malformed-data result
 };
+
+// The upload always contains isNewCharacter. The inversion that yields R.has_entity
+// moved from the caller into ParseUpload on 27235125. Preserve the raw result for the caller.
+enum class UploadResult { Unknown, IsNew, HasEntity };
+
+constexpr UploadResult upload_result(std::string_view sha) {
+    if (sha == "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3")
+        return UploadResult::HasEntity;
+    if (sha == "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f" ||
+        sha == "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" ||
+        sha == "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" ||
+        sha == "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956")
+        return UploadResult::IsNew;
+    return UploadResult::Unknown;
+}
+
+constexpr bool saved_entity(const Result& r, UploadResult format) {
+    return !r.error && ((format == UploadResult::IsNew && r.entity_flag == 0) ||
+                        (format == UploadResult::HasEntity && r.entity_flag == 1));
+}
 
 inline uint32_t word(const uint8_t* src) {
     uint32_t x;

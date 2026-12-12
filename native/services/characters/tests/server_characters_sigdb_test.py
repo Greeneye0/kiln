@@ -67,6 +67,17 @@ def verify(build, path, qualification, doc):
     # The parser fills the entity and both complete knowledge arrays. The reply
     # writer consumes the same fields when mode=2, rather than the dirty subsets.
     parse = syms[PREFIX + 'ParseUpload']['rva']
+    # The inversion moved into the parser on 27235125. Verify both sides of the return.
+    receive = syms[PREFIX + 'Reassemble']['rva']
+    if build == 27235125:
+        result = '44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08'
+        use = '88 45 9F'
+    else:
+        result = '0F B6 85 D8 00 01 00 41 88 47 08'
+        use = '0F 94 45 9F'
+    assert bytes.fromhex(result) in img[parse:parse + 1664], (build, 'parser result')
+    use += ' 8B 4D 9F F2 0F 11 87 44 01 00 00 89 8F 4C 01 00 00'
+    assert bytes.fromhex(use) in img[receive:receive + 1344], (build, 'has entity')
     for pattern in ['49 8B 55 18', '48 8B 96 A0 00 00 00', '48 8B 96 C8 00 00 00', '3D F8 2A 00 00']:
         assert bytes.fromhex(pattern) in img[parse:parse + 1584], (build, pattern)
     for pattern in ['48 8B 57 18', '48 8B 97 A0 00 00 00', '48 8B 97 C8 00 00 00']:

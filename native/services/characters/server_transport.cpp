@@ -28,6 +28,7 @@ struct Targets {
 } targets{};
 kiln::RawHook start_hook, parse_hook, publish_hook, write_hook, send_hook, spawn_hook;
 Decoder decoder;
+UploadResult result_format;
 using SessionPtr = std::shared_ptr<Session>;
 struct Binding {
     std::atomic<SessionPtr> session;
@@ -71,6 +72,8 @@ const char* qualify(bool identities) {
     if (api->build_info(&build) != KILN_OK) return "Cannot identify the dedicated server build.";
     if (auto why = refusal(build, identities, api->feature(str("characters.server")),
                            api->feature(str("qualified/characters.server")))) return why;
+    result_format = upload_result(build.exe_sha256);
+    if (result_format == UploadResult::Unknown) return "Unknown character parser result format on this server build.";
     if (!field("labbot/save2.slots", layout.slots) || !field("players/rec.stride", layout.stride) ||
         !field("players/rec.count", layout.count) || !field("players/rec.name", layout.name) ||
         !field("players/rec.account", layout.account) || !field("characters/rec.character", layout.character) ||
@@ -127,7 +130,8 @@ const char* identity(Session& s, KilnStr& name, char (&storage)[KILN_PLAYERS_NAM
         return "Upload refused, no live server player records.";
     const auto* record = reinterpret_cast<const uint8_t*>(status.server_players) + i * layout.stride;
     if (read<uint32_t>(record) != s.handle) return "Upload refused, the player slot changed.";
-    if (read<uint8_t>(record, layout.is_new)) return "Save this new character locally once before joining this server.";
+    if (read<uint8_t>(record, layout.is_new))
+        return "Login record marks a new character. Save it locally once before joining this server.";
     s.account = read<uint64_t>(record, layout.account);
     std::memcpy(s.id.data(), record + layout.character, s.id.size());
     if (!s.account || s.id == decltype(s.id){}) return "Upload refused, missing account or character identity.";
@@ -152,7 +156,8 @@ struct ScopedInput {
 };
 
 const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r) {
-    if (result->creator) return "Save this new character locally once before joining this server.";
+    if (!saved_entity(*result, result_format))
+        return "Parser reported a creator-only upload. Save the character locally once before joining this server.";
     if (!api->on_tick_thread()) return "Upload refused outside the server tick thread.";
     auto& b = bindings[index(r.handle)];
     if (!b.accepts(r)) return "Unbound or duplicate character upload refused.";
@@ -188,7 +193,7 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
         ScopedInput input(r.wire, replacement);
         parse_hook.call<Result*>(result, &r);
     }
-    if (result->error || result->creator) return "The game refused the server-held character.";
+    if (!saved_entity(*result, result_format)) return "The game refused the server-held character.";
     if (!b.accepts(r) || !s->owns(r)) return "The connection changed while creating a character.";
     b.session.store(std::move(s));
     b.plan.store(nullptr);

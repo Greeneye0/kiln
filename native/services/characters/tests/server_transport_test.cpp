@@ -20,6 +20,8 @@ KilnHooksApi hooks{};
 KilnPlayersApi players{};
 bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
 int plans, fail_install, installs, revokes, swaps, saves, sends, writes, parses;
+constexpr char current_sha[] = "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3";
+bool unknown_build, second_creator;
 bool fail_plan, keep_spawn, fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
 uint32_t wanted_scene;
 std::string last_log;
@@ -53,7 +55,8 @@ void game_start(uint8_t*, uint32_t handle) { slot = {}; slot.handle = handle; sl
 Result* game_parse(Result* out, Replication* r) {
     ++parses;
     *out = {};
-    out->creator = creator;
+    // 27235125 returns hasEntity for both parses, independent of the wire byte.
+    out->entity_flag = r->wire.data == upload.data() ? !creator : !second_creator;
     if (r->wire.data == upload.data()) {
         r->entity = {original.data(), original.size(), original.size()};
         r->ids = {ids.data(), 2, 2};
@@ -138,6 +141,7 @@ void setup() {
     host.size = sizeof host;
     host.log = [](KilnOwner, int32_t, KilnStr msg) { last_log = key(msg); };
     host.build_info = [](KilnBuildInfo* b) -> KilnResult {
+        if (!unknown_build) std::memcpy(b->exe_sha256, current_sha, sizeof current_sha);
         b->verified = verified;
         b->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
         b->hooks_enabled = 1;
@@ -205,6 +209,7 @@ void gates() {
     };
     verified = false; blocked("unverified"); verified = true;
     qualified = false; blocked("qualified"); qualified = true;
+    unknown_build = true; blocked("parser result"); unknown_build = false;
     feature = false; blocked("switch"); feature = true;
     server = false; blocked("dedicated"); server = true;
     missing = true; blocked("symbol"); missing = false;
@@ -238,7 +243,7 @@ void join(bool accepted, size_t capacity = replySize) {
     slot.wire = {upload.data(), upload.size(), capacity};
     CHECK(hook<game_parse>()(&result, &slot) == &result && (result.error == 0) == accepted);
     CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == capacity);
-    if (accepted) CHECK(slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
+    if (accepted) CHECK(result.entity_flag == 1 && slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
 }
 
 void login_before_upload() {
@@ -290,7 +295,9 @@ void login_before_upload() {
 
 void lifecycle() {
     creator = true; join(false); creator = false;
-    CHECK(!swaps && last_log.find("locally") != std::string::npos);
+    CHECK(!swaps && last_log.find("creator-only") != std::string::npos);
+    record[320] = 1; join(false); record[320] = 0;
+    CHECK(!swaps && last_log.find("Login record") != std::string::npos);
     tick = false; join(false); tick = true;
     CHECK(!swaps);
     join(false, replySize - 1);
@@ -298,6 +305,8 @@ void lifecycle() {
     refuse = true; join(false); refuse = false;
     invalid_swap = true; join(false); invalid_swap = false;
     fail_second = true; join(false); fail_second = false;
+    second_creator = true; join(false); second_creator = false;
+    CHECK(last_log.find("server-held") != std::string::npos);
     int prior = parses;
     hook<game_start>()(save.data(), Handle);
     slot.state = 2;
@@ -371,6 +380,21 @@ void lifecycle() {
 }
 
 void wire() {
+    const auto current = upload_result(current_sha);
+    CHECK(current == UploadResult::HasEntity && upload_result("") == UploadResult::Unknown);
+    Result saved{};
+    saved.entity_flag = 1;
+    CHECK(saved_entity(saved, current) && !saved_entity(Result{}, current));
+    for (auto sha : {"c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+                     "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+                     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                     "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"}) {
+        const auto old = upload_result(sha);
+        CHECK(old == UploadResult::IsNew && saved_entity(Result{}, old) && !saved_entity(saved, old));
+    }
+    CHECK(!saved_entity(saved, UploadResult::Unknown) && !saved_entity(Result{}, UploadResult::Unknown));
+    saved.error = 9;
+    CHECK(!saved_entity(saved, current));
     CHECK(canonical(replacement));
     for (size_t i = 0; i < replacement.size(); ++i) CHECK(!canonical(View(replacement).first(i)));
     Bytes bad = replacement;

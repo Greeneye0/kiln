@@ -181,6 +181,12 @@ input encoding, order of ids and values. The second parse uses the same game rea
 upload. The reader borrows the wire span at `+0x110` and copies into its own arrays. Kiln restores the
 receive span on return. The normal caller then processes the result and releases the message.
 
+The upload byte and the parser result at `+8` differ by build. On 26404334, 26430253,
+27054986 and 27094742, the parser returns `isNewCharacter` and the caller inverts it for
+`R+0x14c` (`hasEntity`). On 27235125 the parser itself does the inversion at `0x71b1a9` through
+`0x71b1b6` and the caller copies the result at `0x71a90b` through `0x71a919`. Kiln tests both reads
+using the measured meaning for that executable and preserves the game's return byte.
+
 The creator-only case has a distinct first byte after decompression, set to 1, and only 38 bytes of
 appearance choices. It has no saved entity to return. A snapshot after creation would already describe a
 played character. Kiln refuses this upload and logs the instruction to save the character locally once.
