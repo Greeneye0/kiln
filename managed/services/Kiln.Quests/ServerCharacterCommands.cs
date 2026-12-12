@@ -7,9 +7,10 @@ internal static class ServerCharacterCommands
 {
     internal static CharacterKey Find(IEnumerable<ServerCharacterInfo> characters, string text)
     {
-        var matches = characters.Where(c => c.Key.Text.Equals(text, StringComparison.OrdinalIgnoreCase) ||
-            Guid.TryParse(text, out var id) && c.Key.Id == id || c.Name.Equals(text, StringComparison.OrdinalIgnoreCase))
-            .Take(2).ToArray();
+        // A name can look exactly like someone else's key. Never let a name redirect a keyed action.
+        var matches = (CharacterKey.TryParse(text, out var key) ? characters.Where(c => c.Key == key) :
+            Guid.TryParse(text, out var id) ? characters.Where(c => c.Key.Id == id) :
+            characters.Where(c => c.Name.Equals(text, StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
         return matches.Length switch
         {
             1 => matches[0].Key,

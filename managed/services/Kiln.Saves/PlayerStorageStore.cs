@@ -229,7 +229,13 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         owner.EnsureOpen();
         if (character.IsNone || character.IsAccountOnly || owner.LoadDeferred) return null;
         _committed.Remove(character); // A travelling offer must never be overwritten by this world's old carried update.
-        if (ServerCharacters.Enabled) { clientJson = null; trustClient = false; }
+        if (ServerCharacters.Enabled)
+        {
+            clientJson = null;
+            trustClient = false;
+            // An account may have rejoined with both a different entity and a different local character.
+            foreach (var old in _visits.Keys.Where(k => k != character && Scope(k) == Scope(character)).ToArray()) _visits.Remove(old);
+        }
         var servers = new List<PlayerStorageDocument>();
         if (Read(character) is { } stored) servers.Add(stored);
         if (_committedServer.TryGetValue(character, out var durable) && durable is not null)
@@ -386,11 +392,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         next.Data["current"]!["source"] = visit.Local && current["source"]?.GetValue<string>() != "server" ? "local" : "server";
         var serverJson = next.Write(32, PlayerStorageDocument.ServerMaxBytes);
         string? clientJson = null;
-        try { clientJson = next.Write(8); }
-        catch (InvalidDataException e)
+        if (!ServerCharacters.Enabled)
         {
-            _carriedBlocked[generation] = $"character {character}: carried storage unchanged: {e.Message}";
-            Failed(_carriedBlocked[generation]);
+            try { clientJson = next.Write(8); }
+            catch (InvalidDataException e)
+            {
+                _carriedBlocked[generation] = $"character {character}: carried storage unchanged: {e.Message}";
+                Failed(_carriedBlocked[generation]);
+            }
         }
         var bundle = owner.GetBundleRaw(Scope(character), Mod);
         // Seed once, including a missing durable copy; a later failed stage must never seed itself as committed.

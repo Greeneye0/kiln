@@ -25,6 +25,8 @@ public sealed class ServerCharacterCommandTests
         Assert.Equal(first.Key, ServerCharacterCommands.Find([first], "hero"));
         Assert.Equal(second.Key, ServerCharacterCommands.Find([first, second], second.Key.Text));
         Assert.Equal(second.Key, ServerCharacterCommands.Find([first, second], second.Key.Id.ToString()));
+        Assert.Equal(second.Key, ServerCharacterCommands.Find([first with { Name = second.Key.Text }, second], second.Key.Text));
+        Assert.Equal(second.Key, ServerCharacterCommands.Find([first with { Name = second.Key.Id.ToString() }, second], second.Key.Id.ToString()));
         Assert.Throws<CommandException>(() => ServerCharacterCommands.Find([first, second], "Hero"));
         Assert.Throws<CommandException>(() => ServerCharacterCommands.Find([first, second], "Other"));
     }

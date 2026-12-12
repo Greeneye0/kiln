@@ -17,6 +17,7 @@
 // The newest revision wins; on a tie the server's copy stays. A vanilla client never answers: its data stays on the server.
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Kiln;
 
@@ -26,7 +27,11 @@ namespace Kiln;
 /// <param name="Imports">The server takes carried data from clients (<c>importProgress</c> in <c>characters.json</c>).</param>
 /// <param name="MaxBytes">The largest offer the server takes, in bytes of JSON values.</param>
 /// <param name="Revision">The server's revision of this character's carried data.</param>
-public sealed record CharHello(Guid Character, string? World, bool Imports, int MaxBytes, long Revision);
+public sealed record CharHello(Guid Character, string? World, bool Imports, int MaxBytes, long Revision)
+{
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string[]? ImportMods { get; init; }
+}
 
 /// <summary>Client to server: the character's carried data as the client's sidecar holds it.</summary>
 /// <param name="Character">The game's character id.</param>
@@ -91,7 +96,7 @@ internal static class CharacterSync
         public NetPeer? Peer;
         public bool Local, HelloSent, Speaks, Offered;
         public uint Handle;
-        public bool ServerOwned;
+        public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
         public readonly StorageOfferWindow StorageWindow = new(_ticks);
@@ -149,6 +154,16 @@ internal static class CharacterSync
             list.Add(new LiveCharacter(s.Key, s.Entity, s.Local ? null : s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null), false, s.Local));
         foreach (var s in LabSessions.Values) list.Add(new LiveCharacter(s.Key, EntityId.None, s.Local ? null : s.Peer, true, s.Local));
         return list;
+    }
+
+    // Independent of the ordinary offer. Reissuing a ModValues hello after definitions change
+    // must never re-open an import for the same character visit.
+    internal static PartRule? ValueImport(CharacterKey key, bool consume)
+    {
+        var session = Sessions.Values.FirstOrDefault(s => s.Key == key && s.ServerOwned && s.ProgressAllowed && !s.ValuesOffered);
+        if (session is null) return null;
+        if (consume) session.ValuesOffered = true;
+        return session.ImportRule;
     }
 
     /// <summary>Client side: the character the server said this player joined with (empty before its hello).</summary>
@@ -227,7 +242,11 @@ internal static class CharacterSync
     {
         s.HelloSent = true;
         // Even an untrusted copy may withhold stale server storage, but can never add records here.
-        _channel!.SendTo(s.Peer!, new CharHello(s.Key.Id, SavesRuntime.WorldId, s.ProgressAllowed || (!s.ServerOwned && SavesRuntime.Store.Storage.Native is not null), _settings.MaxImportBytes, CharacterStore.RevisionOf(s.Key)));
+        var imports = s.ProgressAllowed || (!s.ServerOwned && SavesRuntime.Store.Storage.Native is not null);
+        _channel!.SendTo(s.Peer!, new CharHello(s.Key.Id, SavesRuntime.WorldId, imports, _settings.MaxImportBytes, CharacterStore.RevisionOf(s.Key))
+        {
+            ImportMods = s.ServerOwned && imports ? ServerModData.OfferMods(s.ImportRule) : null,
+        });
     }
 
     private static void Close(Session s)
@@ -315,6 +334,7 @@ internal static class CharacterSync
     /// <summary>A hosted world closed: its save has run. The next world starts over.</summary>
     internal static void OnWorldClosing()
     {
+        ServerCharacters.OnWorldClosing();
         if (!_started) return;
         foreach (var s in Sessions.Values.Concat(LabSessions.Values)) Close(s);
         Sessions.Clear();
@@ -485,6 +505,8 @@ internal static class CharacterSync
             }
             foreach (var (k, json) in map)
             {
+                // ModValues separately validates and imports the explicitly permitted ledger entries.
+                if (s.ServerOwned && Array.IndexOf(CharacterStore.ReservedKeys, k) >= 0) continue;
                 keys++;
                 total += json.Length;
                 if (k.Length is 0 or > 200 || json.Length > _settings.MaxValueBytes || !IsJson(json))
@@ -646,9 +668,14 @@ internal static class CharacterSync
         }
         var file = CharacterSidecar.Load(m.Character);
         var mods = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.Ordinal);
+        var allowed = m.ImportMods?.ToHashSet(StringComparer.Ordinal);
+        long size = 0;
         foreach (var (mod, keys) in file.Mods)
+        {
+            if (allowed != null && !allowed.Contains(mod)) continue;
             mods[mod] = keys.ToDictionary(kv => kv.Key, kv => Parse(kv.Value), StringComparer.Ordinal);
-        var size = file.Mods.Sum(x => x.Value.Sum(y => (long)y.Value.Length));
+            size += keys.Values.Sum(v => (long)v.Length);
+        }
         if (size > m.MaxBytes)
         {
             // No answer: the server treats this client like a vanilla one and leaves the sidecar alone.

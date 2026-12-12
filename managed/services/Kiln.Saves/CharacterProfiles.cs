@@ -179,13 +179,14 @@ internal sealed class ServerCharacterOptions
         using var document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (document.RootElement.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False)
             return new();
-        return Parse(text);
+        return Parse(text, startup: true);
     }
 
-    internal static ServerCharacterOptions Parse(string text)
+    internal static ServerCharacterOptions Parse(string text, bool startup = false)
     {
         var config = JsonSerializer.Deserialize<ServerCharacterOptions>(text, CharacterProfiles.Json)
             ?? throw new InvalidDataException("Expected a server characters settings object.");
+        if (startup && !config.Enabled) return new();
         if (config.Key is not ("character" or "account")) throw new InvalidDataException("key must be 'character' or 'account'.");
         if (config.Mode is not ("persist" or "everyJoin")) throw new InvalidDataException("mode must be 'persist' or 'everyJoin'.");
         var profile = config.Profile;

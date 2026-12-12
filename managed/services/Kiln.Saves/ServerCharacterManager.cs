@@ -31,7 +31,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         throw new NotSupportedException("The server character codec is unavailable.");
 
     internal CharacterKey? SessionKey(uint handle, ulong account) =>
-        _visits.TryGetValue(handle, out var visit) && visit.Key.Account == account ? visit.Key : null;
+        _visits.TryGetValue(handle, out var visit) && visit.Key.Account == account && Connected(handle) ? visit.Key : null;
 
     internal PartRule? TakeImportRule(uint handle, CharacterKey key)
     {
@@ -115,7 +115,9 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         }
 
         bool recreate = file == null || pending?.Recreate == true || options.Mode == "everyJoin";
-        var profile = pending != null ? CharacterProfiles.Parse(pending.Profile) : Select(key, player);
+        // Every-join servers must still select today's profile. Only an explicit recreation overrides it.
+        var profile = pending != null && (!recreate || pending.Recreate)
+            ? CharacterProfiles.Parse(pending.Profile) : Select(key, player);
         if (recreate && Events.HasSubscribers<ServerCharacterCreatingEvent>())
             profile = Events.Post(new ServerCharacterCreatingEvent(key, name, player, profile)).Profile;
         profile = CharacterProfiles.Normalize(profile);
@@ -136,12 +138,16 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
                 throw new InvalidDataException($"Missing or duplicate {part} result.");
         if (build.Upload is not { Length: > 0 } bytes || results.Any(r => r.Status != CharacterPartStatus.Applied))
             throw new InvalidDataException("Profile rejected. " + Describe(results));
-        if (build.Spawn is { } point && Spawn(handle, point) is { } failure)
+        // An unrelated reset must preserve the account's spawn even when the local character changed.
+        // An explicit keep instead leaves this character's own known_users record in charge.
+        bool preserveSpawn = !recreate && !rules.ContainsKey(CharacterPart.Spawn);
+        var sceneToApply = preserveSpawn && options.Key == "account" ? file!.Header.RespawnScene : build.Spawn;
+        if (sceneToApply is { } point && Spawn(handle, point) is { } failure)
             throw new NotSupportedException($"Spawn=Unsupported ({failure})");
         var appliedAt = DateTimeOffset.UtcNow;
         var prior = file?.Header;
         var staged = Store.Write(key, name, profile.Name, profile.Revision, recreate ? appliedAt : prior!.Created, appliedAt,
-            recreate ? 0 : prior!.PlaySeconds, Codec.Level(bytes), bytes, CharacterProfiles.Serialize(profile), respawnScene: build.Spawn ?? prior?.RespawnScene);
+            recreate ? 0 : prior!.PlaySeconds, Codec.Level(bytes), bytes, CharacterProfiles.Serialize(profile), respawnScene: preserveSpawn ? prior!.RespawnScene : build.Spawn);
         try
         {
             build.Commit?.Invoke();

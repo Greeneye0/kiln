@@ -308,6 +308,8 @@ public sealed class ServerCharacterTests : IDisposable
     public void DisabledStartupIgnoresRemovedProfileButAnEnabledServerRefusesIt()
     {
         Assert.False(ServerCharacterOptions.AtStartup("""{"enabled":false,"profile":{"default":"gone"}}""").Enabled);
+        Assert.False(ServerCharacterOptions.AtStartup("""{"profile":{"default":"gone"}}""").Enabled);
+        Assert.Throws<JsonException>(() => ServerCharacterOptions.AtStartup("""{"enable":true}"""));
         Assert.Throws<InvalidDataException>(() => ServerCharacterOptions.AtStartup("""{"enabled":true,"profile":{"default":"gone"}}"""));
         Assert.Throws<JsonException>(() => ServerCharacterOptions.AtStartup("""{"enabled":true,"enabled":false}"""));
     }
@@ -378,7 +380,7 @@ public sealed class ServerCharacterTests : IDisposable
         type.GetField("ImportRule", Hidden)!.SetValue(session, rule);
         var offered = new Dictionary<string, Dictionary<string, string>>
         {
-            ["game"] = new() { ["points"] = "5" },
+            ["game"] = new() { ["points"] = "5", ["mod-values.carried.v1"] = "999" },
             ["prizes"] = new() { ["score"] = "99" },
             ["other"] = new() { ["score"] = "99" },
         };
@@ -386,6 +388,18 @@ public sealed class ServerCharacterTests : IDisposable
         Assert.True(result.Accepted);
         var carried = CharacterStore.Snapshot(Hero);
         Assert.Equal("5", carried["game"]["points"]);
+        Assert.False(carried["game"].ContainsKey("mod-values.carried.v1"));
+        var sessions = (System.Collections.IDictionary)typeof(CharacterSync).GetField("Sessions", Hidden)!.GetValue(null)!;
+        sessions.Add(1u, session);
+        try
+        {
+            Assert.Null(CharacterSync.ValueImport(Other, consume: true));
+            Assert.Equal(rule, CharacterSync.ValueImport(Hero, consume: false));
+            Assert.Equal(rule, CharacterSync.ValueImport(Hero, consume: true));
+            Assert.Null(CharacterSync.ValueImport(Hero, consume: true));
+            Assert.Null(CharacterSync.ValueImport(Hero, consume: false));
+        }
+        finally { sessions.Remove(1u); }
         Assert.Equal("23", carried["prizes"]["score"]);
         Assert.False(carried.ContainsKey("other"));
         Assert.Null(type.GetField("Sent", Hidden)!.GetValue(session));
@@ -398,5 +412,98 @@ public sealed class ServerCharacterTests : IDisposable
         Assert.Contains("ModData=Unsupported", Assert.Throws<InvalidDataException>(() =>
             Open().Join(3, Other, "Other", null, [3, 2, 1])).Message);
         Assert.Null(server.Store.Read(Other));
+    }
+
+    [Fact]
+    public void PendingPartialResetKeepsAccountSpawnAndOfflinePlayersLoseTheirSession()
+    {
+        var server = Open("account");
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        server.Save(1, Hero, [7, 6, 1], true, scene: 93);
+        server.Schedule(Hero, null, [CharacterPart.Inventory]);
+        var next = Open("account");
+        uint? spawn = null;
+        next.Spawn = (_, scene) => { spawn = scene; return null; };
+        Assert.Equal(new byte[] { 7, 0, 1 }, next.Join(2, Other, "Second", null, [33, 99, 2]));
+        Assert.Equal(93u, spawn);
+        Assert.Equal(Other, next.SessionKey(2, Other.Account));
+        next.Connected = _ => false;
+        Assert.Null(next.SessionKey(2, Other.Account));
+    }
+
+    [Fact]
+    public void EveryJoinWithPendingResetStillSelectsTheCurrentProfile()
+    {
+        var server = Open();
+        using (Events.On<ServerCharacterCreatingEvent>(e => e.Profile = e.Profile with { Name = "original" }))
+            server.Join(1, Hero, "First", null, [3, 2, 1]);
+        server.Schedule(Hero, null, [CharacterPart.Inventory]);
+        var arena = Open(mode: "everyJoin");
+        arena.Join(2, Hero, "Second", null, [4, 3, 2]);
+        Assert.Equal("fresh", arena.Store.Read(Hero)!.Header.Profile);
+    }
+
+    [Fact]
+    public void ResetAndCaptureUseAuthoritativeCarriedValuesAndPreserveWorldValues()
+    {
+        const string authority = "mod-values.carried-authority.v1";
+        const string projection = "mod-values.carried.v1";
+        const string world = "mod-values.world.v1";
+        var server = Open();
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        CharacterStore.WriteOwned(CharacterData.WorldPrefix, Hero, "vault", authority, """{"value":7}""");
+        CharacterStore.WriteOwned(CharacterData.CarriedPrefix, Hero, "vault", projection, """{"value":99}""");
+        CharacterStore.WriteOwned(CharacterData.CarriedPrefix, Hero, "stray", projection, """{"value":8}""");
+        CharacterStore.WriteOwned(CharacterData.WorldPrefix, Hero, "vault", world, """{"value":4}""");
+        CharacterStore.WriteOwned(CharacterData.WorldPrefix, Other, "vault", authority, """{"value":1}""");
+        var captured = ServerModData.Capture(Hero);
+        ServerModData.Apply(Hero, new(PartMode.Reset));
+        Assert.Null(CharacterStore.ReadOwned(CharacterData.WorldPrefix, Hero, "vault", authority));
+        Assert.Null(CharacterStore.ReadOwned(CharacterData.CarriedPrefix, Hero, "vault", projection));
+        Assert.Equal("""{"value":4}""", CharacterStore.ReadOwned(CharacterData.WorldPrefix, Hero, "vault", world));
+        Assert.Equal("""{"value":1}""", CharacterStore.ReadOwned(CharacterData.WorldPrefix, Other, "vault", authority));
+        ServerModData.Apply(Hero, captured);
+        Assert.Equal("""{"value":7}""", CharacterStore.ReadOwned(CharacterData.WorldPrefix, Hero, "vault", authority));
+        Assert.Equal("""{"value":7}""", CharacterStore.ReadOwned(CharacterData.CarriedPrefix, Hero, "vault", projection));
+        Assert.Null(CharacterStore.ReadOwned(CharacterData.WorldPrefix, Hero, "stray", authority));
+        Assert.Null(CharacterStore.ReadOwned(CharacterData.CarriedPrefix, Hero, "stray", projection));
+    }
+
+    [Fact]
+    public void MalformedPendingResetCannotSilentlyClearARequest()
+    {
+        var server = Open();
+        server.Join(1, Hero, "First", null, [3, 2, 1]);
+        server.Schedule(Hero, null, [CharacterPart.Inventory]);
+        var path = server.Store.FileName(Hero);
+        var bytes = File.ReadAllBytes(path);
+        int split = Array.IndexOf(bytes, (byte)'\n');
+        var header = System.Text.Json.Nodes.JsonNode.Parse(bytes.AsSpan(0, split))!;
+        header["pending"]!["parts"] = new System.Text.Json.Nodes.JsonArray(777);
+        File.WriteAllBytes(path, [.. JsonSerializer.SerializeToUtf8Bytes(header), .. bytes[split..]]);
+        Assert.Throws<InvalidDataException>(() => server.Store.Read(Hero));
+    }
+
+    [Fact]
+    public void OrdinaryCharacterHellosStayCompatibleAndExplicitKeepRoundTrips()
+    {
+        var hello = new CharHello(Hero.Id, null, true, 100, 0);
+        Assert.DoesNotContain("ImportMods", JsonSerializer.Serialize(hello));
+        var keep = hello with { ImportMods = ["fish"] };
+        Assert.Equal(["fish"], JsonSerializer.Deserialize<CharHello>(JsonSerializer.Serialize(keep))!.ImportMods);
+        var names = Enumerable.Range(0, 150).ToDictionary(i => new string('a', 120) + i, _ => "keep");
+        Assert.Throws<InvalidDataException>(() => ServerModData.Validate(new(PartMode.Set, JsonSerializer.SerializeToElement(names))));
+    }
+
+    [Fact]
+    public void SwitchingLocalCharactersRetiresThePreviousAccountStorageVisit()
+    {
+        Open("account");
+        var storage = InstanceHarness.Store.Storage;
+        storage.Join(Hero, new EntityId(1), "first", null, false);
+        Assert.NotNull(storage.Listing(new EntityId(1)));
+        storage.Join(Other, new EntityId(2), "next", null, false);
+        Assert.Null(storage.Listing(new EntityId(1)));
+        Assert.NotNull(storage.Listing(new EntityId(2)));
     }
 }
