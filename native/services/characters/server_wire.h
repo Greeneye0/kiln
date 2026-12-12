@@ -128,6 +128,9 @@ struct Snapshot {
         return body;
     }
 
+    // Outer compression byte, version, final, entity length, mode and entry count.
+    size_t reply_size() const { return 15 + entity.size() + ids.size() + values.size(); }
+
     // Only these four inputs are read by WriteReply. Never copy a real server payload or a dirty delta
     // into the private view. The worker still owns version, compression, checksum and chunking.
     Replication reply(uint8_t final_save) const {
