@@ -828,5 +828,5 @@ column exists. Client `0x10d3820` and server `0x83a1b0` initialize the control a
 null. An out-of-tile column or bad offset can take the zero-height exit (`0x10d3b67` / `0x83a4f7`)
 without populating either. A truncated control stream leaves the payload null. In both cases the
 reader reports unknown and releases the resource and lock. A four-byte zero-height header supplies
-valid empty spans. Only a failed Y seek in a valid column means air above the column. Compressed
-bytes must fit the column's payload span.
+valid empty spans. Only a failed Y seek in a valid column means air above the column. Both uniform
+and compressed reads require the cursor end to fit the column's payload span.

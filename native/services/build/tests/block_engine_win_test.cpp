@@ -45,13 +45,13 @@ int main(){
         auto* h=static_cast<uint8_t*>(hp);
         InterlockedIncrement(&lock_count);put(h,0,reinterpret_cast<uintptr_t>(&lock_count));put(h,8,uint32_t{1});
         put(h,0x10,uintptr_t{123});put(h,0x18,uint32_t{7});put(h,0x20,uintptr_t{456});h[0x90]=ready;
-        if(column_present)put(h,0x30,packed);
-        if(payload_present)put(h,0x50,Span{packed,payload_bytes});
+        if(column_present)put(h,0x30,Span{packed,found?1u:0u});
+        if(payload_present)put(h,0x50,Span{wrapped_source?reinterpret_cast<uint8_t*>(UINTPTR_MAX-7):packed,payload_bytes});
         return {KILN_OK,h};
     });
     auto f_seek=gf::build::baseColumnSeekBrick::set_fake(t,[](void* sp,uint32_t)->uint8_t{
         auto* h=static_cast<uint8_t*>(sp)-0x30;h[0x80]=uniform;put(h,0x68,&material);put(h,0x70,&fill);
-        put(h,0x50,wrapped_source?reinterpret_cast<uint8_t*>(UINTPTR_MAX-7):packed);put(h,0x60,uint32_t{16});put(h,0x88,uint32_t{16});return found;
+        put(h,0x60,found?16u:0u);put(h,0x88,uint32_t{16});return found;
     });
     auto f_dec=gf::build::baseBrickDecode::set_fake(t,[](void* res,void* outp,void*)->void*{
         auto* out=static_cast<Span*>(outp);auto* p=static_cast<uint16_t*>(out->data);
@@ -97,6 +97,9 @@ int main(){
     check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0 && lock_count==0,"above a valid empty column is air");found=true;
     uniform=false;payload_bytes=15;
     check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==6,"compressed end outside the column payload refused");
+    uniform=true;
+    check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==7,"uniform end outside the column payload refused");
+    uniform=false;
     payload_bytes=16;
     check(kb::block_base_brick(123,brick,voxels)==1 && voxels[511]==511,"compressed baked brick decode");
     decode_ok=false;check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0,"decoder failure unknown with balanced release");decode_ok=true;

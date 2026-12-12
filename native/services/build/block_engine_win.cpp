@@ -73,11 +73,15 @@ int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],
     int result=0;
     // A loaded tile can still lack this X/Z column. Require both initialized spans before
     // interpreting a failed Y seek as air. A valid zero-height column has non-null empty spans.
-    // kiln-game-value: sigdb build/base_column.seek and build/base_column.compressed (docs/re/build.md §16)
-    if(h[0x90] && field<uintptr_t>(h,0x20) && acq.value==h && field<uintptr_t>(h,0x30) && field<uintptr_t>(h,0x50)) {
+    const auto controls=field<BaseSpan>(h,0x30); // kiln-game-value: sigdb build/base_column.seek
+    const auto payload=field<BaseSpan>(h,0x50); // kiln-game-value: sigdb build/base_column.compressed
+    if(h[0x90] && field<uintptr_t>(h,0x20) && acq.value==h && controls.data && payload.data) { // kiln-game-value: sigdb build/base_column.ready and build/base_column.data
         const auto seek=gf::build::baseColumnSeekBrick::call(owner,h+0x30,static_cast<uint32_t>(brick[1]));
+        const auto end=field<uint32_t>(h,0x60);
         if(!seek.ok()) {
             result=seek.status==KILN_GF_ERR_FAULTED?-1:0;
+        }else if(end>payload.count || (seek.value && !controls.count)) {
+            result=0;
         }else if(!seek.value) {
             std::memset(out,0,512*sizeof *out);result=1;
         }else if(h[0x80]) {
@@ -85,10 +89,9 @@ int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],
             if(!seh_read_uniform(h,&m,&fill,&has_mat))result=-1;
             else if(has_mat){const auto v=KILN_VOXEL_MAKE(m,fill);for(size_t i=0;i<512;++i)out[i]=v;result=1;}
         }else {
-            const auto payload=field<BaseSpan>(h,0x50); // kiln-game-value: sigdb build/base_column.compressed
-            const auto end=field<uint32_t>(h,0x60),size=field<uint32_t>(h,0x88);
+            const auto size=field<uint32_t>(h,0x88);
             const auto address=reinterpret_cast<uintptr_t>(payload.data);
-            if(address && size && size<=end && end<=payload.count && address<=UINTPTR_MAX-end) {
+            if(size && size<=end && address<=UINTPTR_MAX-end) {
                 BaseSpan dst{out,512},src{reinterpret_cast<void*>(address+end-size),size};uint8_t decoded[8]{0xff};
                 const auto dec=gf::build::baseBrickDecode::call(owner,decoded,&dst,&src);
                 result=!dec.ok()?(dec.status==KILN_GF_ERR_FAULTED?-1:0):(dec.value==decoded && decoded[0]==0?1:0);
