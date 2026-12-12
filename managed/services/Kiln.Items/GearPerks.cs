@@ -157,6 +157,10 @@ public static unsafe partial class Items
         {
             var have = keeper.Of(item);
             if (have != null && have.Length != MaxEnhancements) return Failed("The saved perk choices cannot be read.");
+            // Even if a saved assignment is awaiting restoration, a five-null request leaves the copy alone.
+            if (changes == 0)
+                return new(GearStatus.Done, item, before, before, GearChanges.None, "", 0, false)
+                    { Kept = have != null && Array.Exists(have, static name => name != null) };
             desired = have == null ? new string?[MaxEnhancements] : (string?[])have.Clone();
             for (int i = 0; i < desired.Length; ++i)
             {

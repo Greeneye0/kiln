@@ -153,6 +153,18 @@ public sealed unsafe class IndividualPerkTests : IDisposable
     }
 
     [Fact]
+    public void AllNullLeavesPendingAssignmentsForTheKeeperToResolve()
+    {
+        _game.Values[First] = [null, "missing:perk", null, null, null];
+        var result = Apply(0, new string?[5]);
+        Assert.True(result.Ok && result.Kept);
+        Assert.Equal(GearChanges.None, result.Changed);
+        Assert.Equal(0, _writes);
+        Assert.Equal("missing:perk", _game.Values[First][1]);
+        Assert.False(Snapshot(First).Perks[1].IsOverridden);
+    }
+
+    [Fact]
     public void UnknownNameOrUnavailableBackendDoesNotPublishAPartialSelection()
     {
         var bad = Apply(3, ["game:frost", "missing:perk", null, null, null]);

@@ -36,6 +36,14 @@ public sealed class ItemPerksApiTests
     }
 
     [Fact]
+    public void DottedModAndBlockNamesRoundTripByIdentity()
+    {
+        const string name = "my.mod.sharpness.t5";
+        Assert.Equal("my.mod:sharpness.t5", PerkNames.Catalog.CloneName(name, BlockIds.Derive("my.mod", "perk", "sharpness.t5")));
+        Assert.Equal("my:mod.sharpness.t5", PerkNames.Catalog.CloneName(name, BlockIds.Derive("my", "perk", "mod.sharpness.t5")));
+    }
+
+    [Fact]
     public async Task InvalidSlotOrPartialArrayFailsBeforeTouchingGear()
     {
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Items.SetPerk(default, -1, "none"));

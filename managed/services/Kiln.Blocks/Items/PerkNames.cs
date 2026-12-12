@@ -64,7 +64,18 @@ internal static class PerkNames
             return new(name, entry.DisplayName, entry.Id);
         }
 
+        // The optional content registry can be absent while the world starts or tears down.
+        // An unresolved name leaves ordinary gear reads and client tooltips available.
+        private static bool Unavailable(Exception e) =>
+            e is KilnUnavailableException or ArgumentException or InvalidOperationException or NotSupportedException;
+
         public PerkIdentity? Find(string name)
+        {
+            try { return ByName(name); }
+            catch (Exception e) when (Unavailable(e)) { return null; }
+        }
+
+        private PerkIdentity? ByName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;
             if (name.Equals("none", StringComparison.OrdinalIgnoreCase)) return new("none", "None", 0);
@@ -93,14 +104,36 @@ internal static class PerkNames
 
         public PerkIdentity? Find(uint id)
         {
+            try { return ById(id); }
+            catch (Exception e) when (Unavailable(e)) { return null; }
+        }
+
+        private PerkIdentity? ById(uint id)
+        {
             if (id == 0) return new("none", "None", 0);
             if (!Content.GameDataAvailable) return null;
             Refresh();
             if (_gameNames.TryGetValue(id, out var key)) return Named(_byName[key], key);
             if (Content.Perks.Get(id) is not { IsClone: true } entry) return null;
-            var dot = entry.Name.IndexOf('.');
-            if (dot < 1) return Named(entry, entry.Guid.ToString());
-            return Named(entry, entry.Name[..dot] + ":" + entry.Name[(dot + 1)..]);
+            return Named(entry, CloneName(entry.Name, entry.Guid));
+        }
+
+        internal static string CloneName(string gameName, Guid guid)
+        {
+            // Both the mod id and the block name can contain periods. Check the identity at each
+            // boundary. A renamed block with Was keeps its original GUID on the registered handle.
+            for (int dot = gameName.IndexOf('.'); dot > 0 && dot < gameName.Length - 1; dot = gameName.IndexOf('.', dot + 1))
+            {
+                string mod = gameName[..dot], block = gameName[(dot + 1)..];
+                if (BlockIds.Derive(mod, "perk", block) == guid) return $"{mod}:{block}";
+            }
+            foreach (var mod in Blocks.AllMods)
+            {
+                if (!gameName.StartsWith(mod.Id + ".", StringComparison.Ordinal)) continue;
+                if (mod.Handles.TryGetValue(gameName[(mod.Id.Length + 1)..], out var handle) &&
+                    handle is BlockHandle<PerkBlock> perk && perk.Guid == guid) return perk.ToString();
+            }
+            return guid.ToString();
         }
     }
 }
