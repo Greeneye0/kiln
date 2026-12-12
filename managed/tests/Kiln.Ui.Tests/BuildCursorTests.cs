@@ -80,6 +80,17 @@ public sealed unsafe class BuildCursorTests : IDisposable
     }
 
     [Fact]
+    public void Ground_hit_uses_the_voxel_byte_with_a_finite_surface_normal()
+    {
+        using var session = Begin();
+        // A ray carries a 32-bit material ID as well as the packed voxel. Only the cell supplies the cursor byte.
+        var surface = new VoxelRayHit(new WorldPosition(11, 3, 12), 0.25, Material: 0x2f2607aa, Voxel: 0xff3f);
+        byte soil = (byte)(surface.Voxel & 0xff);
+        Assert.True(session.SetTarget(surface.Position, Vector3.UnitY * float.MaxValue, material: soil));
+        Assert.Equal((93ul, 7ul, surface.Position, Vector3.UnitY, (byte?)63), Assert.Single(_host.Sets));
+    }
+
+    [Fact]
     public void Material_uses_the_low_byte_and_the_presence_flag_even_for_zero()
     {
         var at = new WorldPosition(10, 3, 12);

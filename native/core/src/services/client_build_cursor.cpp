@@ -35,7 +35,7 @@ struct Target {
     uint64_t flags;    // SET and optional MATERIAL
     int64_t fixed[3];  // the position, 32.32
     float normal[3];
-    uint32_t material; // carried with the position and normal in the same snapshot
+    uint32_t material;  // carried with the position and normal in the same snapshot
 };
 static_assert(sizeof(Target) % 8 == 0, "copied as whole words");
 constexpr size_t kWords = sizeof(Target) / 8;
@@ -185,9 +185,8 @@ bool target_ok(const KilnBuildCursorTarget& t, int64_t fixed[3], float normal[3]
     for (int i = 0; i < 3; ++i) {
         const double p = t.position[i];
         if (!std::isfinite(p) || !(std::fabs(p) < kMaxMetres)) return false;
-        const double scaled = p * kFixedOne;
-        if (!(std::fabs(scaled) < 9.2233720368547748e18)) return false;  // inside int64 (2^63)
-        fixed[i] = static_cast<int64_t>(std::llround(scaled));
+        // Scaling by 2^32 is exact. The nearest in-range double is still 1024 fixed units from either limit.
+        fixed[i] = static_cast<int64_t>(std::llround(p * kFixedOne));
     }
     double len2 = 0;
     for (int i = 0; i < 3; ++i) {
@@ -300,26 +299,32 @@ void apply(uintptr_t frame, const Memory& m) {
     }
     if (t.session != id || !(t.flags & KILN_BUILD_CURSOR_TARGET_SET)) return;
     const uintptr_t r = frame + g_result.load(std::memory_order_relaxed);
+    const uintptr_t valid_at = r + g_valid.load(std::memory_order_relaxed);
     // Only the game's current, valid hit can supply an implicit material. Read its validity before
     // looking at the position, since the other bytes behind a miss need not be initialised.
     bool keep_material = false;
     if (!(t.flags & KILN_BUILD_CURSOR_TARGET_MATERIAL)) {
         uint8_t hit = 0;
         int64_t point[3];
-        const uintptr_t valid_at = r + g_valid.load(std::memory_order_relaxed);
         keep_material = read(m, valid_at, hit) && hit == 1 && read(m, r, point) &&
                         std::memcmp(point, t.fixed, sizeof point) == 0;
     }
-    if (g_active.load(std::memory_order_acquire) != id || g_live.load(std::memory_order_acquire) != live) return;
-    const uint8_t material = static_cast<uint8_t>(t.material), valid = 1;
-    if (!write(m, r, t.fixed, sizeof t.fixed) ||
-        !write(m, r + g_normal.load(std::memory_order_relaxed), t.normal, sizeof t.normal) ||
-        (!keep_material && !write(m, r + g_material.load(std::memory_order_relaxed), &material, 1)) ||
-        !write(m, r + g_valid.load(std::memory_order_relaxed), &valid, 1)) {
+    const auto active = [=] {
+        return g_active.load(std::memory_order_acquire) == id && g_live.load(std::memory_order_acquire) == live;
+    };
+    if (!active()) return;
+    const auto fault = [id] {
         g_faulted.store(id, std::memory_order_release);
         g_faults.fetch_add(1, std::memory_order_relaxed);
-        return;
-    }
+    };
+    // A real hit already has valid=1. Never leave its soil attached to a new position after a failed copy.
+    const uint8_t material = static_cast<uint8_t>(t.material), valid = 1, invalid = 0;
+    if (!write(m, valid_at, &invalid, 1)) return fault();
+    if (!write(m, r, t.fixed, sizeof t.fixed) ||
+        !write(m, r + g_normal.load(std::memory_order_relaxed), t.normal, sizeof t.normal) ||
+        (!keep_material && !write(m, r + g_material.load(std::memory_order_relaxed), &material, 1))) return fault();
+    if (!active()) return;
+    if (!write(m, valid_at, &valid, 1)) return fault();
     g_applied.fetch_add(1, std::memory_order_relaxed);
     g_session_applied.fetch_add(1, std::memory_order_relaxed);
 }

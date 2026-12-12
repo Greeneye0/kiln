@@ -447,14 +447,17 @@ Not yet observed in a running client.
   `0x297da6` on 27054636 and 27063612, `0x297ed6` on 27093864 and `0x297fc6` on 27234833). The instruction is
   `mov rcx, [rbp + disp32]`, 7 bytes, with no rip-relative operand or branch into it (relocatable by a mid hook).
   The result is complete there and nothing has read it yet. `rbp` is `client_cursor`'s frame (nonvolatile across
-  the call). With a session's target Kiln writes the position, the normal and set byte 1.
+  the call). After checking the original hit, Kiln clears the set byte before replacing a target's fields.
+  It sets the byte to 1 only after the position, normal and material are complete and the session is still
+  active. A fault partway through leaves a miss, so a moved target cannot inherit soil from the old hit.
 - **Hovered material since 0.2.0-dev.32.38.** Previously Kiln always wrote 0, so even a seedling on farm soil could
   fail the game's terrain-material check. The session now carries an optional material in the same snapshot as the
   position and normal. An explicit byte replaces the material, including 0 for none. Without one, Kiln first checks
   the original set byte for 1 and compares the three original 32.32 words with the target. Only an exact match
   preserves the game's material byte. A miss, failed read or moved target gets 0. This reads only the completed
   query in the current frame. A snapped row needs a sample at its new destination. The voxel ray in `kiln.queries`
-  runs on the server tick and cannot be called here.
+  runs on the server tick and cannot be called here. Use the low byte of the [raw voxel](queries.md#the-ray)
+  at hit +0x10. The separate 32-bit material at +0x0c was `0x2f2607aa` in a natural ground sample.
 - **Not verified without a live game:** how the ghost and the game's own verdicts ("too far", "not enough free
   space", surface angle, terrain material) look for a target in the air; what the server answers to a target past the
   player's reach without a Kiln.Rules waiver (it is the server's ordinary rule); whether a terrain tool that also reads

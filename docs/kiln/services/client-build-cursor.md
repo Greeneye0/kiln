@@ -20,18 +20,22 @@ cursor with a simulated host. Placement and planting on a live client still need
 
 ## C#
 
+Keep the session alive across cursor steps. In this example `session` is a field on the mod.
+Dispose it when the player leaves placement mode.
+
 ```csharp
 if (!BuildCursor.Available) return;                       // client.build_cursor: a game client, this build verified
-using var session = BuildCursor.Begin(new BuildCursorOptions
+if (session is { Active: true }) return;
+session = BuildCursor.Begin(new BuildCursorOptions
 {
     DisplayName = "Air placement",
     OnEnd = why => Log.Info($"building cursor ended: {why}"),   // GameMenu, Death, World, Fault ... (not Unloaded)
 });
 if (!session.Ok) { Log.Info(session.Reason!); return; }  // another session, a menu, dead, no world ...
 
-// 6 m in front of the camera, standing on a surface that faces up: the game's ghost and placement go there
-session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
-// ... every step the mod may move it; ClearTarget() gives the game its own hit back; Dispose() ends the session
+// Aim at a point in the air with an upward normal.
+if (!session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY))
+    session.ClearTarget();
 ```
 
 - `BuildCursor.Available`: the row `client.build_cursor` is on. Any thread; never throws.
@@ -42,7 +46,7 @@ session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
 - `BuildCursorSession.SetTarget(WorldPosition position, Vector3 normal)` applies from the next cursor step until the
   target changes, is cleared or the session ends. Kiln normalises the normal. Both overloads throw
   `ArgumentOutOfRangeException` for a nonfinite coordinate, one outside the open range ±2^31 m, or a nonfinite
-  normal or one too short to normalise.
+  normal or one shorter than 1e-6.
 - `SetTarget(WorldPosition position, Vector3 normal, byte? material)` adds the target surface's voxel material
   (since 0.2.0-dev.32.38). Both overloads return `false` when the session ends or the host refuses the target.
   A refusal can leave the previous target active.
@@ -53,8 +57,9 @@ session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
 
 ## Snapping seedlings to soil
 
-A seedling can require particular terrain materials. If a mod snaps its ghost to the next spot in a planting row
-and reports no material there, the game can say “Terrain material unsuited” even on farm soil.
+Seedlings, saplings and other items with `allowedVoxels` can require particular terrain materials. A moved
+target without a sample reports no soil. The game can refuse it with “Terrain material unsuited” even on farm soil.
+Before 0.2.0-dev.32.38 every override reported no soil. **For a snapped row, supply the new spot's material.**
 
 | What you pass | Material the game sees since 0.2.0-dev.32.38 |
 |---|---|
@@ -67,19 +72,33 @@ and reports no material there, the game can say “Terrain material unsuited” 
 **Never copy soil from the crosshair to a different point.** Even the next row can cross a material boundary.
 The cursor has no client-side voxel probe for an arbitrary snapped destination.
 
-**With a dedicated server**, the mod can sample the destination through [Queries](queries.md).
+**In a hosted world or on a dedicated server**, use [Queries](queries.md) on the server tick, outside a
+world program, wrap or system hook. Validate the requested point and realm first. For a flat bed at height
+`y`, probe at the snapped `x` and `z`. A roof counts as a hit, so check that the returned point is on the
+intended bed. Zero distance can mean the ray started inside a solid. The ray supplies no normal.
 
-1. On the server tick, outside a world program or system hook, validate the requested point and realm. For a flat
-   bed at height `y`, try `Queries.GroundBelow(new WorldPosition(x, y + 0.25, z), maxDown: 0.5, realm: realm)`
-   at the snapped `x` and `z`. Check `Capabilities.Is("queries.ground")` first.
-2. Accept a result only if `ray.Ok && ray.Hit is { Distance: > 0, Material: > 0 and <= byte.MaxValue } surface`
-   and `surface.Position` is on the intended bed. A roof counts as a hit. Zero distance can mean the ray started
-   inside a solid. The ray supplies no normal.
-3. Return `surface.Position` and `(byte)surface.Material` together through your mod's network channel, tagged with
-   the request ID. On the client, match the reply to the current target, cursor session and world before calling
-   `session.SetTarget(surfacePosition, Vector3.UnitY, material: soil)` on a flat bed.
-4. Clear the old target while awaiting a new sample. Discard stale replies, refresh after terrain changes and use
-   `session.ClearTarget()` on a miss, unavailable data or a refused set. An explicit material lasts with its target.
+```csharp
+static (WorldPosition Position, byte Material)? SampleBed(double x, double y, double z, byte realm)
+{
+    if (!Capabilities.Is("queries.ground")) return null;
+    var ray = Queries.GroundBelow(new WorldPosition(x, y + 0.25, z), maxDown: 0.5, realm: realm);
+    if (!ray.Ok || ray.Hit is not { Distance: > 0 } surface) return null;
+    byte soil = (byte)(surface.Voxel & 0xff);
+    if (soil == 0) return null;
+    return (surface.Position, soil);
+}
+```
+
+The cursor uses the low byte of the **packed voxel**, also available as `new Voxel(surface.Voxel).Material`
+with Kiln.Build. The ray's separate `surface.Material` is a 32-bit ID. Truncating it can pick an unrelated
+soil, and rejecting IDs above 255 can discard real ground hits.
+
+Clear the old target while awaiting a new sample. Send the position and byte together, tagged with the
+request ID, through the mod's network channel for a remote player. On the client, discard replies for an
+old request, session or world. For the current reply on a flat bed, call
+`session.SetTarget(sample.Position, Vector3.UnitY, material: sample.Material)`. An explicit material lasts
+with its target. Refresh it after terrain changes and call `session.ClearTarget()` on a miss, unavailable
+data or a refused set.
 
 ## What the game does with the target
 
