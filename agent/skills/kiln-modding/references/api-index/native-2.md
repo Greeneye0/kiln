@@ -262,7 +262,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_item_costs.h `KilnItemCostsApi.import_settled` @48 `0.2.54` — A world's saved list comes back: it replaces every entry this owner restored before (count 0: none is kept).
 
 ## services/kiln_items.h — service `kiln.items`
-### KilnItemsApi — 408 bytes
+### KilnItemsApi — 424 bytes
 - kiln_items.h `KilnItemsApi.give` @8 — Queues a give / take. *out_ticket (optional) = the request's ticket (never 0).
 - kiln_items.h `KilnItemsApi.take` @16
 - kiln_items.h `KilnItemsApi.cancel` @24 — Drops a request's callback (the transaction may still run if it already started).
@@ -313,8 +313,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
 - kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
 - kiln_items.h `KilnItemsApi.read_marked` @400 `0.2.40` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
-- kiln_items.h `KilnItemsApi.perk_slots_read` `0.2.57` — Since 0.2.0-dev.32.38, still v9.
-- kiln_items.h `KilnItemsApi.perk_slots_write` `0.2.57`
+- kiln_items.h `KilnItemsApi.perk_slots_read` @408 `0.2.57` — Since 0.2.0-dev.32.38, still v9.
+- kiln_items.h `KilnItemsApi.perk_slots_write` @416 `0.2.57`
 
 ## services/kiln_items_client.h — service `kiln.items.client`
 ### KilnItemsClientApi — 104 bytes

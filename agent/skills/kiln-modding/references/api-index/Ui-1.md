@@ -59,7 +59,8 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 - `Ended { get; } -> BuildCursorEnd` — Why it ended; `BuildCursorEnd.None` while active or when it never began.
 - `Ok { get; } -> bool` — The session began.
 - `Reason { get; } -> string?` — Why it did not begin; null when `BuildCursorSession.Ok`.
-- `SetTarget(WorldPosition position, Vector3 normal) -> bool` — Aims the game's building cursor at `position`, standing on a surface facing `normal` (any length but zero; Kiln...
+- `SetTarget(WorldPosition position, Vector3 normal) -> bool` — Aims the building cursor at `position` with surface normal `normal`.
+- `SetTarget(WorldPosition position, Vector3 normal, byte? material) -> bool` `0.2.57` — Aims the building cursor at a surface, including its voxel material for placements such as seedlings.
 - `Target { get; } -> WorldPosition?` — The target's world position while one is set; null otherwise (the game's own hit is used).
 - `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
 
