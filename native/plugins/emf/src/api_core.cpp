@@ -34,7 +34,7 @@ struct Layout {
     int64_t storage = -1, kind = -1, clock = -1, clock_period = -1;
     // entity map (keen hash map inside the storage); see docs/re/world.md "Entity map"
     int64_t ent = -1, ent_cap = -1, ent_values = -1, ent_bits = -1, ent_keys = -1;
-    bool map_ok = false;
+    bool map_ok = false, program_context = false;
     bool get_component = false, get_template = false, type_by_hash = false;
     int64_t type_size = -1;
 };
@@ -49,6 +49,7 @@ int64_t cst(const char* name) {
 void load_layout() {
     L.storage = cst("world.storage");
     L.kind = cst("storage.kind");
+    L.program_context = cst("world/ctx.index") == sizeof(uintptr_t);
     L.clock = cst("storage.clock");
     L.clock_period = cst("storage.clock_period");
     L.get_component = gf::world::getComponent::is_resolved();
@@ -160,6 +161,14 @@ uint32_t api_local_player() {
     return S.client->state(&st) == KILN_OK ? st.local_player : 0;
 }
 
+uint32_t live_client_session(EmfWorld* world) {
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    if (!world || !g_api->session || g_api->session(&s) != KILN_OK || !s.lifecycle ||
+        s.side != KILN_SIDE_CLIENT || s.worlds[KILN_WORLD_CLIENT] != reinterpret_cast<uintptr_t>(world)) return 0;
+    return s.sessions[KILN_WORLD_CLIENT];
+}
+
 // ---------------------------------------------------------------------------------------------- diff attribution
 // EMF mods write the component's memory in place (G5b, owner answer Q5, diff_attr.h): each world callback gets a Frame (one
 // per nesting depth, per thread, reused); get_component tracks what it hands out; the callback's end notes every change as
@@ -198,6 +207,8 @@ void diff_end(Mod* m, diff::Frame* f, diff::Frame* outer) {
     if (t_depth && t_frames[t_depth - 1].get() == f) --t_depth;
     if (!m) return;
     if (!f->empty()) {
+        // A retired slice's component addresses may already belong to another client world.
+        if (t_ctx.program_client_session && live_client_session(t_ctx.world) != t_ctx.program_client_session) return;
         uint64_t noted = 0, lost = 0;
         f->finish(diff_read, [&](const diff::Span& s) {
             const std::string src = "emf get_component " + component_name(s.entry->hash) + " e:" + std::to_string(s.entry->entity);
@@ -395,13 +406,31 @@ struct ProgramHook {
 };
 std::mutex g_program_hooks_mutex;
 std::vector<std::unique_ptr<ProgramHook>> g_program_hooks;
+
+// Same slice identity as kiln.world's slice_storage and slice_kind. The first word of ProgramContext is
+// its job, the job's first word is its storage. Prediction uses the same program table as the client,
+// so the program name or which worker runs it cannot tell us which world it may read.
+uint32_t program_client_session(void* ctx, EmfWorld* client) {
+    if (!ctx || !client) return 0;
+    const Layout& l = layout();
+    uint64_t job = 0, storage = 0;
+    uint8_t kind = 0;
+    if (!l.program_context || l.storage < 0 || l.kind < 0 ||
+        !seh_read_u64(reinterpret_cast<uintptr_t>(ctx), &job) || !job || !seh_read_u64(job, &storage) ||
+        !storage || storage != reinterpret_cast<uintptr_t>(client) + l.storage ||
+        !seh_read_u8(storage + l.kind, &kind) || kind != KILN_WORLD_CLIENT) return 0;
+    return live_client_session(client);
+}
+
 void run_program_hook(void* ctx, void* raw, bool after) {
     auto* hook = static_cast<ProgramHook*>(raw);
     if (hook->dead.load()) return;
     auto fn = after ? hook->after : hook->before;
     if (!fn) return;
     struct Call { EmfProgramCallback fn; void* ctx; void* user; } call{fn, ctx, hook->user};
-    ContextScope scope(hook->mod, nullptr, false);
+    EmfWorld* client = g_side == KILN_SIDE_CLIENT ? api_client_world() : nullptr;
+    const auto session = program_client_session(ctx, client);
+    ContextScope scope(hook->mod, session ? client : nullptr, false, nullptr, session);
     const uint64_t start = qpc_ns();
     if (!guarded(hook->mod, "a hook_program callback", [](void* raw) {
         auto* c = static_cast<Call*>(raw); c->fn(c->ctx, c->user);
@@ -481,17 +510,22 @@ const void* component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* 
     if (size) *size = 0;
     if (!w || !hash || !entity) return nullptr;
     const uintptr_t world = reinterpret_cast<uintptr_t>(w);
-    if (S.world && world == g_api->world(KILN_WORLD_SERVER)) {
+    // A worker may borrow only the exact live client world of this program slice. Do not broaden
+    // on_thread_of: scanning entities, posting changes and other world-thread APIs stay separate.
+    const uint32_t session = t_ctx.program_client_session;
+    if (session && (t_ctx.world != w || live_client_session(w) != session)) return nullptr;
+    if (!session && S.world && world == g_api->world(KILN_WORLD_SERVER)) {
         uint32_t sz = 0;
         const void* p = S.world->component(entity, hash, &sz);
         if (p && size) *size = sz;
         return p;
     }
-    // client / prediction worlds: the game's GetComponent on that world's thread
+    // Client / prediction world thread or a matched client job. Never cache a component beyond the callback.
     const Layout& l = layout();
-    if (!l.get_component || !on_thread_of(w)) return nullptr;
+    if (!l.get_component || (!session && !on_thread_of(w))) return nullptr;
     Slice s{};
     if (!gf::world::getComponent::call(g_owner, &s, w, hash, entity).ok() || !s.ptr) return nullptr;
+    if (session && live_client_session(w) != session) return nullptr;
     if (size) *size = s.size;
     return s.ptr;
 }
