@@ -123,6 +123,7 @@ internal static unsafe partial class UiEngine
         {
             HudLayouts.Load();  // preload the profile on startup, before a panel can be queried on the render thread
             HudReady = true;
+            UiHudNativePanels.Start();  // autostart also serves native clients with no managed drawing callbacks
         }
         PlayerLook.Start();  // the player's look of Kiln's UI (kiln.json "ui")
         UiLanguage.Start();  // the language of Kiln's own texts (kiln.json "ui.language"), handed to kiln.ui too
