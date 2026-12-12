@@ -536,7 +536,7 @@ internal sealed class PlayerStorageDocument
             {
                 // A ready (possibly empty) holder may coexist with explicitly held records of the same key.
                 // Never merge those held records into the usable payload just because the registration exists.
-                if (overflow["parkReason"] is not null)
+                if (overflow["parkReason"] is not null || ParkReason(overflow) >= 16)
                 {
                     waiting[key] = overflow.DeepClone();
                     overflow = new JsonObject { ["slots"] = live["slots"]!.DeepClone(), ["records"] = new JsonArray(), ["refs"] = new JsonObject() };
@@ -550,11 +550,22 @@ internal sealed class PlayerStorageDocument
                         if (!allRefs.ContainsKey(name)) allRefs[name] = value?.DeepClone();
                 merged["refs"] = allRefs;
             }
-            if (merged["parkReason"] is not null || !registrations.TryGetValue(key, out var slots))
+            // A missing definition leaves its original slot usable. After the player fills it, the live
+            // and parked bags can both name that slot. Bound them together if both must wait in v1.
+            void KeepParked(JsonObject bag)
             {
                 if (waiting[key] is JsonObject held)
-                    waiting[key] = MergeParked(key, quarantine, player, held, merged);
-                else waiting[key] = merged;
+                    waiting[key] = MergeParked(key, quarantine, player, held, bag);
+                else if (storages[key] is not null && parked[key] is JsonObject previous)
+                {
+                    bag["nativeParkReason"] = Math.Max(ParkReason(bag), ParkReason(previous));
+                    waiting[key] = MergeParked(key, quarantine, player, bag);
+                }
+                else waiting[key] = bag;
+            }
+            if (merged["parkReason"] is not null || ParkReason(merged) >= 16 || !registrations.TryGetValue(key, out var slots))
+            {
+                KeepParked(merged);
                 continue;
             }
             var usable = (JsonObject)merged.DeepClone();
@@ -582,12 +593,7 @@ internal sealed class PlayerStorageDocument
                     (Number(index) < slots ? usable : excess)["refs"]!.AsObject()[name] = index?.DeepClone();
             }
             active[key] = usable;
-            if (excess["records"]!.AsArray().Count != 0)
-            {
-                if (waiting[key] is JsonObject held)
-                    waiting[key] = MergeParked(key, quarantine, player, held, excess);
-                else waiting[key] = excess;
-            }
+            if (excess["records"]!.AsArray().Count != 0) KeepParked(excess);
         }
         return (active, waiting);
     }
