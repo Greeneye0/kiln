@@ -32,7 +32,12 @@ internal static class ModValuesWire
 
     internal static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
 
-    internal sealed record Hello(string Nonce, string World, string Character, string Status, int MaxStateBytes, int PartBytes);
+    internal sealed record Hello(string Nonce, string World, string Character, string Status, int MaxStateBytes, int PartBytes)
+    {
+        // No field on ordinary servers. A fresh or resumed server character needs no sidecar read.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string[]? ImportMods { get; init; }
+    }
 
     internal sealed record StatePart(string Nonce, string Transfer, string Seq, string BaseSeq, bool Full, int Part, int Parts, int TotalBytes,
         string Sha256, string PayloadB64);

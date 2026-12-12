@@ -135,6 +135,8 @@ internal static class ModValuesStream
 
     private static void Out(Session s, object m)
     {
+        if (m is ModValuesWire.Hello hello && ServerCharacters.Status.Requested)
+            m = hello with { ImportMods = ServerModData.OfferMods(CharacterSync.ValueImport(s.S.Character, consume: false)) };
         if (Send(s.Peer, m)) s.Frames++;
     }
 
@@ -159,6 +161,10 @@ internal static class ModValuesStream
         }
     }
 
+    // Older clients ignore the optional hello field. Apply the profile here too, before any event or merge.
+    internal static int FilterOffer(List<OfferEntry> entries, PartRule? rule) =>
+        entries.RemoveAll(e => rule == null || !ModValueKey.TryParse(e.Key, out var k) || !ServerModData.Keeps(rule, k.Mod));
+
     /// <summary>A client's carried offer: the server's import setting, CharacterImportingEvent (the reserved keys only)
     /// and ModValueImportingEvent first, then the ledger's maximum merge.</summary>
     internal static ImportSummary Import(CharacterKey c, byte[] doc)
@@ -170,16 +176,29 @@ internal static class ModValuesStream
         if (entries is null) return Refused("malformed", 0);
         if (_ledger is null || !ModValuesService.IsLive(c)) return Refused(ModValueReasons.CharacterUnavailable, entries.Count);
         if (!CharacterSettings.Load().ImportProgress) return Refused(ModValueReasons.ImportRefused, entries.Count);
+        var offered = entries.Count;
+        int denied = 0;
+        if (ServerCharacters.Status.Requested)
+        {
+            denied = FilterOffer(entries, CharacterSync.ValueImport(c, consume: true));
+            if (entries.Count == 0) return Refused(ModValueReasons.ImportRefused, offered);
+        }
         var keys = entries.Select(e => ModValueKey.TryParse(e.Key, out var k) ? k : default).Where(k => k.Mod is not null).ToList();
         if (Events.HasSubscribers<CharacterImportingEvent>())
         {
             var mods = keys.Select(k => k.Mod).Distinct(StringComparer.Ordinal)
                 .ToDictionary(m => m, _ => (IReadOnlyList<string>)[SavesValueStore.ProjectionKey], StringComparer.Ordinal);
             var ev = Events.Post(new CharacterImportingEvent(c, entity, sidecarRevision, CharacterStore.RevisionOf(c), mods));
-            if (ev.Canceled) return Refused(ModValueReasons.ImportRefused, entries.Count);
+            if (ev.Canceled) return Refused(ModValueReasons.ImportRefused, offered);
         }
-        if (new BusValueEvents().Importing(new ModValueImportingEvent(c, keys)) is not null) return Refused(ModValueReasons.ImportRefused, entries.Count);
+        if (new BusValueEvents().Importing(new ModValueImportingEvent(c, keys)) is not null) return Refused(ModValueReasons.ImportRefused, offered);
         var s = _ledger.Import(c, entries);
+        if (denied > 0)
+        {
+            var counts = new Dictionary<string, int>(s.ReasonCounts, StringComparer.Ordinal);
+            counts[ModValueReasons.ImportRefused] = counts.GetValueOrDefault(ModValueReasons.ImportRefused) + denied;
+            s = s with { Rejected = s.Rejected + denied, ReasonCounts = counts };
+        }
         ModValuesService.Log(LogLevel.Info, $"mod-values: carry offer of character {c}: applied {s.Applied}, unchanged {s.Unchanged}, rejected {s.Rejected}" +
                                             (s.ReasonCounts.Count > 0 ? $" ({string.Join(", ", s.ReasonCounts.Select(kv => $"{kv.Key} {kv.Value}"))})" : ""));
         return s;
@@ -206,9 +225,11 @@ internal static class ModValuesClient
         _server = server;
         _local = server is null;
         Stream.OnHello(h);
-        if (h.Status != ModValuesWire.Ready || !CharacterKey.TryParse(h.Character, out var c) || c.Id == Guid.Empty) return;
+        if (h.Status != ModValuesWire.Ready || h.ImportMods is { Length: 0 } ||
+            !CharacterKey.TryParse(h.Character, out var c) || c.Id == Guid.Empty) return;
+        var allowed = h.ImportMods?.ToHashSet(StringComparer.Ordinal);
         var sidecar = CharacterSidecar.Load(c.Id);
-        var projections = sidecar.Mods.Where(kv => kv.Value.ContainsKey(SavesValueStore.ProjectionKey))
+        var projections = sidecar.Mods.Where(kv => (allowed == null || allowed.Contains(kv.Key)) && kv.Value.ContainsKey(SavesValueStore.ProjectionKey))
             .ToDictionary(kv => kv.Key, kv => kv.Value[SavesValueStore.ProjectionKey], StringComparer.Ordinal);
         foreach (var part in Stream.Offer(sidecar.Revision, projections)) Reply(part);
     }

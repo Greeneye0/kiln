@@ -22,7 +22,7 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
 {
     internal const string Folder = "server-characters";
     internal const int Copies = 3;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false };
     private readonly string _directory = Path.Combine(worldRoot, Folder);
 
     internal CharacterKey Key(CharacterKey actual) => byAccount ? new(actual.Account, Guid.Empty) : actual;
@@ -45,6 +45,10 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
             string.IsNullOrWhiteSpace(h.Profile) || h.Name is null || h.Created == default || h.LastSaved == default ||
             !string.Equals(h.Sha256, Convert.ToHexStringLower(SHA256.HashData(upload)), StringComparison.Ordinal))
             throw new InvalidDataException("Unreadable server character or upload checksum mismatch. Restore a backup.");
+        if (h.Pending is { } change && (string.IsNullOrWhiteSpace(change.Profile) ||
+            change.Parts is not { Length: > 0 } || change.Parts.Any(p => !Enum.IsDefined(p)) ||
+            change.Parts.Distinct().Count() != change.Parts.Length))
+            throw new InvalidDataException("Unreadable pending server character request. Restore a backup.");
         return new(h, upload);
     }
 

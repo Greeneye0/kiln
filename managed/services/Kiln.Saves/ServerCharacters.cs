@@ -226,13 +226,15 @@ public static class ServerCharacters
         Manager().Save(handle, key, upload, final, player is null ? null : PlayerCharacters.RespawnSceneOf(player));
     }
 
+    internal static void OnWorldClosing() => _manager = null;
+
     internal static PartRule? TakeImportRule(uint handle, CharacterKey key) => _manager?.TakeImportRule(handle, key);
 
     internal static CharacterKey NeedKey(Player player)
     {
         Game.AssertTickThread();
         ArgumentNullException.ThrowIfNull(player);
-        if (player.Handle == 0 || _manager?.SessionKey(player.Handle, player.AccountId) is not { } key)
+        if (!Enabled || player.Handle == 0 || Manager().SessionKey(player.Handle, player.AccountId) is not { } key)
             throw new InvalidOperationException("Player has no active server character.");
         return key;
     }

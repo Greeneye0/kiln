@@ -511,6 +511,42 @@ internal static class CharacterStore
         }
     }
 
+    // A carried ModValue has two copies. The character scope holds its authoritative ledger.
+    // Its carried projection can contain unverified client values or be one world save behind.
+    internal const string ValueAuthority = "mod-values.carried-authority.v1";
+    internal const string ValueProjection = "mod-values.carried.v1";
+
+    internal static Dictionary<string, Dictionary<string, string>> CaptureServerCarried(CharacterKey key)
+    {
+        var carried = Snapshot(key);
+        foreach (var (owner, keys) in carried.ToArray())
+        {
+            keys.Remove(ValueProjection);
+            if (keys.Count == 0) carried.Remove(owner);
+        }
+        var store = SavesRuntime.Store;
+        foreach (var b in store.BundlesWithPrefix(Scope(CharacterData.WorldPrefix, key, "")))
+        {
+            if (!b.Keys.TryGetValue(ValueAuthority, out var slot) || store.JsonOf(b, slot, ValueAuthority) is not { } json) continue;
+            if (!carried.TryGetValue(b.Mod, out var keys)) carried[b.Mod] = keys = new(StringComparer.Ordinal);
+            keys[ValueProjection] = json;
+        }
+        return carried;
+    }
+
+    internal static void ReplaceServerCarried(CharacterKey key, IReadOnlyDictionary<string, Dictionary<string, string>> mods)
+    {
+        Replace(key, mods);
+        var store = SavesRuntime.Store;
+        var prefix = Scope(CharacterData.WorldPrefix, key, "");
+        foreach (var b in store.BundlesWithPrefix(prefix)) b.Keys.Remove(ValueAuthority);
+        // This method accepts only server-defined profile values, never an incoming sidecar.
+        foreach (var (mod, keys) in mods)
+            if (keys.TryGetValue(ValueProjection, out var json))
+                store.GetBundleRaw(prefix + mod, mod).Keys[ValueAuthority] = new WorldStore.Slot { Json = json };
+        SetRevision(key, 0);
+    }
+
     internal static void ClearServerData(CharacterKey key)
     {
         if (!ServerCharacters.Enabled) return;
@@ -562,7 +598,7 @@ internal static class CharacterStore
 
     /// <summary>Keys of CharacterData that belong to Kiln.ModValues' records: mods' own CharacterData calls neither see
     /// nor touch them.</summary>
-    internal static readonly string[] ReservedKeys = ["mod-values.world.v1", "mod-values.carried-authority.v1", "mod-values.carried.v1"];
+    internal static readonly string[] ReservedKeys = ["mod-values.world.v1", ValueAuthority, ValueProjection];
 
     /// <summary>A key a mod passes to CharacterData: <see cref="WorldStore.CheckKey"/>, and not one of the reserved keys.</summary>
     internal static string CheckModKey(string key)
