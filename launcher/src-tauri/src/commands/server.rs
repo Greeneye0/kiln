@@ -160,17 +160,35 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
 
 #[tauri::command]
 pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -> Result<TaskId, Error> {
-    Ok(spawn_task(&app, "server_deploy", format!("Installing Kiln {version} on {server_id}"), move |p| {
+    let title = format!("Installing Kiln {version} on {server_id}");
+    Ok(server_deploy_to(&Sink::from(&app), server_id, Some(version), title))
+}
+
+/// [`server_deploy`] whose events go to `sink` (the AI assistants' `server_deploy` runs it too). `None` for the version
+/// takes the newest runtime bundle with a server side, as the Servers list's update rule does (kilnUpdate.ts).
+pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, title: String) -> TaskId {
+    spawn_task_to(sink, "server_deploy", title, move |p| {
         let inst = instance::get(&server_id)?;
         if kiln_manage::server::run::pid(&inst).is_some() {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let d = dirs()?;
-        let bundle = kiln_manage::bundle::list(&d)?
-            .into_iter()
-            .find(|b| b.version == version)
-            .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?;
+        // runtime_list returns this same list, newest first (semver, build date, then creation time).
+        let mut bundles = kiln_manage::bundle::list(&d)?.into_iter()
+            .filter(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server));
+        let bundle = match version {
+            Some(version) => bundles
+                .find(|b| b.version == version)
+                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version} with a server side. Import one on the Runtime page.")))?,
+            None => bundles
+                .next()
+                .ok_or_else(|| Error::not_found("No runtime bundle with a server side. Import one on the Runtime page."))?,
+        };
         let game = kiln_manage::game::inspect(inst.local_dir()?)?;
+        // The recorded server folder may now hold only a client. A dual-side bundle could install there.
+        if game.kind != kiln_manage::game::GameKind::Server {
+            return Err(Error::invalid(format!("{} is a client folder. Choose a server folder containing enshrouded_server.exe.", game.path.display())));
+        }
         let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every
@@ -181,7 +199,7 @@ pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -
         let mut v = super::runtime::install_result(&receipt, &report)?;
         super::runtime::add_resumed(&mut v, resumed);
         Ok(v)
-    }))
+    })
 }
 
 #[tauri::command]
