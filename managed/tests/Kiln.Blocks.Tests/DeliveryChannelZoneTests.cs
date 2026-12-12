@@ -189,6 +189,33 @@ public sealed class DeliveryChannelZoneTests
     }
 
     [Fact]
+    public void GroundAim_refusal_signals_the_caster_and_the_zones_own_onFail_program()
+    {
+        var zone = GroundZone() with { OnFail = [new EffectBlock { Heal = 3 }] };
+        var vm = Zone(zone, [], onCast: [DigAt(40)]);
+        Assert.Equal([EffectActions.Kind.By, EffectActions.Kind.Fail], vm.EntitySignals.Select(s => s.Action.Kind));
+        var fail = vm.EntitySignals[1].Action.FailProgram;
+        Assert.NotEqual(Guid.Empty, fail);
+        Assert.Equal(fail.ToString(), (string?)vm.Low!.Json["programs"]![0]!["guid"]);
+        Assert.All(vm.EntitySignals, s => Assert.Equal(101u, s.Who));
+        Assert.Empty(vm.SignalledPlaces);
+        Assert.Empty(vm.Moves);
+    }
+
+    [Fact]
+    public void GroundAim_shares_a_place_teleport_but_a_teleport_to_aim_still_asks_for_combat_aim()
+    {
+        Vector3 floor = new(8, -3, 1), body = new(0, 2, 3);
+        var teleport = new EffectBlock { At = PlaceAt.Aim, AimRange = 40, Teleport = new TeleportBlock { To = TeleportTo.Place } };
+        var vm = Zone(GroundZone(), [], aim: body, floor: floor,
+            onCast: [teleport, teleport with { Teleport = new TeleportBlock { To = TeleportTo.Aim } }]);
+        Assert.Equal([40f], vm.GroundRanges);
+        Assert.Equal([40f], vm.AimRanges);
+        Assert.Equal([floor, body], vm.SignalledPlaces);
+        Assert.Equal([floor], vm.Moves);
+    }
+
+    [Fact]
     public void GroundAim_keeps_other_ranges_nested_effects_and_ordinary_zones_independent()
     {
         Vector3 floor = new(8, -3, 1), body = new(0, 2, 3);
@@ -679,6 +706,7 @@ public sealed class DeliveryChannelZoneTests
         public Vector3 CasterAt;
         public Vector3? AimAt, Floor;
         public int Signals;
+        public readonly List<(uint Who, EffectActions.Spec Action)> EntitySignals = [];
         public readonly List<Vector3> SignalledPlaces = [];
         public readonly List<float> GroundRanges = [], AimRanges = [];
         private static readonly uint ZoneGround = RunNatives.Fnv("kiln.ZoneGround");
@@ -842,6 +870,8 @@ public sealed class DeliveryChannelZoneTests
                 case 0x38b05baf: // kiln.Signal
                     Signals++;
                     if (Value(a[0]).Length == 56) SignalledPlaces.Add(Vec(a[0]));
+                    else if (Value(a[0]).Length == 4 && EffectActions.SpecOf((uint)Get(a[1])) is { } action)
+                        EntitySignals.Add(((uint)Get(a[0]), action));
                     break;
                 case var h when h == ZoneGround:
                     GroundRanges.Add(Float(a[1]));

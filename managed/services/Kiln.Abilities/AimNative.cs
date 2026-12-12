@@ -321,10 +321,11 @@ internal static class AimCache
             Register(ZoneGround.NativeName, ZoneGround.Call, ZoneGround.NativeArgs);
         }
         if (!_demand || _off || !ServerWorldLinks.Here) return;
+        var previousPreComplete = _zoneEntries != null;
         _zoneEntries = null;
         try
         {
-            Refresh(step);
+            Refresh(step, previousPreComplete);
         }
         catch (KilnUnavailableException e)
         {
@@ -346,7 +347,7 @@ internal static class AimCache
         }
     }
 
-    private static void Refresh(ulong step)
+    private static void Refresh(ulong step, bool previousPreComplete)
     {
         if (!Players.Available) return;
         var players = Players.All;
@@ -401,16 +402,24 @@ internal static class AimCache
         // a player who moved far since their entry was cast (a teleport, a respawn): their old point is no answer
         foreach (var kv in next.Where(kv => !cast.Contains(kv.Key)).ToList())
         {
-            if (Players.PositionOf(new EntityId(kv.Key)) is { } at)
-            {
-                if (Drifted(kv.Value, at)) next.Remove(kv.Key);
-            }
-            else if (kv.Value.Zone != null) next[kv.Key] = kv.Value with { Zone = null };
+            if (Retain(kv.Value, Players.PositionOf(new EntityId(kv.Key)), previousPreComplete) is { } kept) next[kv.Key] = kept;
+            else next.Remove(kv.Key);
         }
         foreach (var kv in Hot)
             if (now - kv.Value > 10 * HotMs) Hot.TryRemove(kv.Key, out _);
         _entries = next;
         if (zones) _zoneEntries = next;
+    }
+
+    // A player waiting for a turn keeps the previous sample only while it is still usable.
+    internal static AimEntry? Retain(AimEntry entry, WorldPosition? standing, bool previousPreComplete)
+    {
+        if (standing is { } at && Drifted(entry, at)) return null;
+        if (entry.Zone is not { } zone) return entry;
+        // The combat cache can survive an interrupted Pre. Its old floor cannot be republished.
+        if (!previousPreComplete || standing is not { } p) return entry with { Zone = null };
+        var kept = zone.WithinReach(p with { Y = p.Y + Players.ChestHeight });
+        return ReferenceEquals(kept, zone) ? entry : entry with { Zone = kept };
     }
 
     // One player's entry: the view ray at the longest range, the first creature before its surface, then the ground below the
@@ -442,7 +451,7 @@ internal static class AimCache
         ZoneGround? Floors()
         {
             if (probe is null) return null;
-            var floors = new Dictionary<float, WorldPosition>();
+            var floors = new Dictionary<float, ZoneGround.Anchor>();
             foreach (var range in ranges)
                 if (ZoneRanges.ContainsKey(range) && probe.Floor(who, aim, chest, groundSpell, ring, range) is { } point)
                     floors[range] = point;
