@@ -541,10 +541,22 @@ void case_join_then_host_loading() {
     stop(KILN_WORLD_CLIENT, fake::client_world, 1);
     fake::client_world = 0;
     fake::server_world = 0x40000, fake::server_session = 1;
-    fake::server_reg.obj[0] = 1;
+    const auto& host = kc::g_ws[KILN_WORLD_SERVER];
+    server_pre();
+    check(!host.ireg && !host.names_built, "an empty registry cannot publish an empty name index");
+    fake::server_reg.obj[1] = 0;
     fake::server_reg.put(42, fake::make_item(42, 0x42, "First_Loaded"));
     server_pre();
-    check(!fake::server_reg.get(item_id()), "no item registered while the map is loading");
+    check(!host.ireg && !host.names_built, "a nonempty map is insufficient before the registry starts");
+    fake::server_reg.obj[1] = 1;
+    fake::server_reg.obj[0] = 1;
+    server_pre();
+    check(!host.ireg && !host.names_built && !fake::server_reg.get(item_id()), "no index or item while loading");
+    stop(KILN_WORLD_SERVER, fake::server_world, 1);
+    check(!host.world && !host.ireg && host.names.empty(), "stopping a deferred host clears its world state");
+    ++fake::server_session;  // the allocator can reuse both addresses
+    server_pre();
+    check(host.session == 2 && !host.ireg && !host.names_built, "the next host also defers at the same addresses");
     fake::server_reg.put(fake::kBaseId, server_base);
     fake::server_reg.obj[0] = 0;
     server_pre();
