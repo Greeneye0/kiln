@@ -7,18 +7,23 @@ namespace Kiln;
 /// Kiln versions rebuild with just the windows and screens they know about.</summary>
 internal static class HudLayouts
 {
+    // Mod configs use <mod id>.json. A mod id cannot start with an underscore.
+    internal const string FileName = "_hud-layout.json";
     private const int Version = 1;
     private sealed class Profile(string directory)
     {
         internal readonly string Directory = directory;
-        internal readonly string FilePath = Path.Combine(directory, "hud-layout.json");
-        internal readonly Dictionary<HudPanelKey, HudPanelLayout> Entries = [];
-        internal bool ReadOnly, Dirty;
+        internal readonly string FilePath = Path.Combine(directory, FileName);
+        internal Dictionary<HudPanelKey, HudPanelLayout> Entries = [];
+        internal readonly Dictionary<HudPanelKey, HudPanelLayout?> Pending = [];
+        internal bool ReadOnly, SaveFailed;
         internal Timer? Worker;
     }
 
     // Only Load and Flush (startup, unload and the worker) take Disk. No file operations under Gate.
     private static readonly object Disk = new(), Gate = new();
+    // Only profiles with unsaved edits survive a switch. Accessed under Disk.
+    private static readonly Dictionary<string, Profile> Suspended = new(StringComparer.Ordinal);
     private static Profile? _profile;
     internal static TimeSpan Debounce = TimeSpan.FromSeconds(1);
 
@@ -39,15 +44,31 @@ internal static class HudLayouts
     {
         lock (Gate)
             if (_profile?.Directory == KilnPaths.Config) return;
+        string? saveWarning, loadWarning = null;
         lock (Disk)
         {
             var directory = KilnPaths.Config;
             if (_profile?.Directory == directory) return;
-            FlushLocked();
-            var next = new Profile(directory);
-            ReadFile(next);
-            lock (Gate) _profile = next;
+            saveWarning = FlushLocked();
+            if (!Suspended.Remove(directory, out var next))
+            {
+                next = new Profile(directory);
+                try { ReadFile(next); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+                {
+                    next.ReadOnly = true;
+                    loadWarning = ReadOnlyWarning(next, e);
+                }
+            }
+            lock (Gate)
+            {
+                if (_profile is { Pending.Count: > 0 } previous) Suspended[previous.Directory] = previous;
+                _profile = next;
+            }
         }
+        // A log listener may itself edit or load a profile. Publish state before calling out.
+        Warn(saveWarning);
+        Warn(loadWarning);
     }
 
     public static HudPanelLayout? Read(HudPanelKey key)
@@ -59,60 +80,98 @@ internal static class HudLayouts
     /// <summary>Called under the registry lock after checking ownership. Null removes a single override.</summary>
     public static void Write(IReadOnlyDictionary<HudPanelKey, HudPanelLayout?> changes)
     {
+        Profile? target;
+        lock (Gate) target = _profile;
         var batch = changes.ToArray();
         foreach (var (key, value) in batch)
             if (!ValidId(key.Mod) || !ValidId(key.Id) || value is { } layout && !HudLayout.Valid(layout))
                 throw new ArgumentException("Invalid panel key or HUD layout.", nameof(changes));
         lock (Gate)
         {
-            if (_profile is not { } p || p.Directory != KilnPaths.Config) return;
+            if (_profile is not { } p || p != target || p.Directory != KilnPaths.Config) return;
+            bool changed = false;
             foreach (var (key, value) in batch)
             {
-                if (value is not { } next)
-                    p.Dirty |= p.Entries.Remove(key);
-                else if (!p.Entries.TryGetValue(key, out var old) || old != next)
-                {
-                    p.Entries[key] = next;
-                    p.Dirty = true;
-                }
+                if (!Update(p.Entries, key, value)) continue;
+                p.Pending[key] = value;
+                changed = true;
             }
-            if (p.ReadOnly || !p.Dirty || p.Worker is not null) return;
+            if (p.ReadOnly || !changed || p.Worker is not null) return;
             // Don't keep a mod's execution context alive for the delayed write.
             using (ExecutionContext.SuppressFlow())
                 p.Worker = new Timer(static state =>
                 {
-                    lock (Disk)
-                        if (ReferenceEquals(state, _profile)) FlushLocked();
+                    string? warning;
+                    lock (Disk) warning = ReferenceEquals(state, _profile) ? FlushLocked() : null;
+                    Warn(warning);
                 }, p, Debounce, Timeout.InfiniteTimeSpan);
         }
     }
 
+    private static bool Update(Dictionary<HudPanelKey, HudPanelLayout> entries, HudPanelKey key, HudPanelLayout? value)
+    {
+        if (value is not { } next) return entries.Remove(key);
+        if (entries.TryGetValue(key, out var old) && old == next) return false;
+        entries[key] = next;
+        return true;
+    }
+
+    private static string ReadOnlyWarning(Profile p, Exception e) =>
+        $"{p.FilePath}: {e.Message} (HUD layout edits will stay in memory this start)";
+
+    private static void Warn(string? warning)
+    {
+        if (warning != null) UiEngine.Log(LogLevel.Warn, warning);
+    }
+
     public static void Flush()
     {
-        lock (Disk) FlushLocked();
+        string? warning;
+        lock (Disk) warning = FlushLocked();
+        Warn(warning);
     }
 
     // Serialize the snapshot along with the write. A delayed flush must never replace a later edit's file.
-    private static void FlushLocked()
+    private static string? FlushLocked()
     {
-        if (_profile is not { } p) return;
-        KeyValuePair<HudPanelKey, HudPanelLayout>[] snapshot;
+        if (_profile is not { } p) return null;
+        Dictionary<HudPanelKey, HudPanelLayout?> snapshot;
         lock (Gate)
         {
             p.Worker?.Dispose();
             p.Worker = null;
-            if (!p.Dirty || p.ReadOnly) return;
-            snapshot = [.. p.Entries];
-            p.Dirty = false;
+            if (p.Pending.Count == 0 || p.ReadOnly) return null;
+            snapshot = new(p.Pending);
         }
         try
         {
-            Replace(p, snapshot);
+            // Another writer may have replaced the file since startup. Apply only our edits (including
+            // resets) to the current version, and leave an unreadable or newer file untouched.
+            var current = new Profile(p.Directory);
+            bool exists = ReadFile(current);
+            foreach (var (key, value) in snapshot) Update(current.Entries, key, value);
+            Replace(current, exists);
+            lock (Gate)
+            {
+                // Edits made during I/O still win and already have their own worker.
+                foreach (var (key, value) in snapshot)
+                    if (p.Pending[key] == value) p.Pending.Remove(key);
+                foreach (var (key, value) in p.Pending) Update(current.Entries, key, value);
+                p.Entries = current.Entries;
+            }
+            p.SaveFailed = false;
+            return null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            lock (Gate) p.ReadOnly = true;
+            return ReadOnlyWarning(p, e);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            lock (Gate) p.Dirty = true;
-            UiEngine.Log(LogLevel.Warn, $"{p.FilePath}: {e.Message} (will retry saving HUD layouts on the next flush)");
+            if (p.SaveFailed) return null;
+            p.SaveFailed = true;
+            return $"{p.FilePath}: {e.Message} (will retry saving HUD layouts on the next flush)";
         }
     }
 
@@ -123,11 +182,12 @@ internal static class HudLayouts
         {
             _profile?.Worker?.Dispose();
             _profile = null;
+            Suspended.Clear();
             Debounce = TimeSpan.FromSeconds(1);
         }
     }
 
-    private static void ReadFile(Profile p)
+    private static bool ReadFile(Profile p)
     {
         try
         {
@@ -155,13 +215,9 @@ internal static class HudLayouts
                     catch (InvalidOperationException) { } // An invalid Unicode escape in a panel field.
                 }
             }
+            return true;
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
-        {
-            p.ReadOnly = true;
-            UiEngine.Log(LogLevel.Warn, $"{p.FilePath}: {e.Message} (HUD layout edits will stay in memory this start)");
-        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
     }
 
     // JsonDocument defers decoding escaped names until the property is read.
@@ -188,7 +244,7 @@ internal static class HudLayouts
         return HudLayout.Valid(layout) ? layout : null;
     }
 
-    private static void Replace(Profile profile, KeyValuePair<HudPanelKey, HudPanelLayout>[] entries)
+    private static void Replace(Profile profile, bool overwrite)
     {
         Directory.CreateDirectory(profile.Directory);
         string temp = profile.FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -200,7 +256,7 @@ internal static class HudLayouts
                 json.WriteStartObject();
                 json.WriteNumber("version", Version);
                 json.WriteStartObject("mods");
-                foreach (var mod in entries.GroupBy(entry => entry.Key.Mod).OrderBy(group => group.Key, StringComparer.Ordinal))
+                foreach (var mod in profile.Entries.GroupBy(entry => entry.Key.Mod).OrderBy(group => group.Key, StringComparer.Ordinal))
                 {
                     json.WriteStartObject(mod.Key);
                     foreach (var (key, layout) in mod.OrderBy(entry => entry.Key.Id, StringComparer.Ordinal))
@@ -218,7 +274,7 @@ internal static class HudLayouts
                 json.WriteEndObject();
                 json.WriteEndObject();
             }
-            File.Move(temp, profile.FilePath, overwrite: true);
+            File.Move(temp, profile.FilePath, overwrite);
         }
         finally
         {

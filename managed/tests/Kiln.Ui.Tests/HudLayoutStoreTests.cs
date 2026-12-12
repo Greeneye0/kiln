@@ -12,7 +12,7 @@ public sealed class HudLayoutStoreTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("kiln-hud-").FullName;
     private static readonly HudPanelKey A = new("mod", "panel"), B = new("Mod", "panel");
     private static readonly HudPanelLayout Layout = new(HudAnchor.BottomRight, -48, -72.25f, 1.75f, true);
-    private string FilePath => Path.Combine(_root, "hud-layout.json");
+    private string FilePath => Path.Combine(_root, HudLayouts.FileName);
 
     public HudLayoutStoreTests()
     {
@@ -34,6 +34,20 @@ public sealed class HudLayoutStoreTests : IDisposable
         KilnPaths.Config = _previous == Path.Combine(KilnPaths.Root, "config") ? null! : _previous;
         Backend.Current = _backend;
         Directory.Delete(_root, true);
+    }
+
+    [Fact]
+    public void The_hud_layout_mod_can_own_its_own_config_file()
+    {
+        string modConfig = Path.Combine(_root, "hud-layout.json");
+        const string config = """{"version":1,"mods":{},"customSetting":true}""";
+        File.WriteAllText(modConfig, config);
+        Restart();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        HudLayouts.Flush();
+        Restart();
+        Assert.Equal(config, File.ReadAllText(modConfig));
+        Assert.Equal(Layout, HudLayouts.Read(A));
     }
 
     [Fact]
@@ -77,6 +91,120 @@ public sealed class HudLayoutStoreTests : IDisposable
         HudLayouts.Load();
         Assert.Equal(Layout, HudLayouts.Read(B));
         Assert.Null(HudLayouts.Read(A));
+    }
+
+    [Fact]
+    public void A_failed_save_at_profile_switch_is_retried_only_for_the_original_profile()
+    {
+        Directory.CreateDirectory(FilePath);
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        KilnPaths.Config = Path.Combine(_root, "second");
+        HudLayouts.Load();
+        Assert.Null(HudLayouts.Read(A));
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [B] = Layout });
+        Directory.Delete(FilePath);
+        KilnPaths.Config = _root;
+        HudLayouts.Load();
+        Assert.Null(HudLayouts.Read(B));
+        Assert.Equal(Layout, HudLayouts.Read(A));
+        HudLayouts.Flush();
+        Restart();
+        Assert.Equal(Layout, HudLayouts.Read(A));
+        KilnPaths.Config = Path.Combine(_root, "second");
+        HudLayouts.Load();
+        Assert.Null(HudLayouts.Read(A));
+        Assert.Equal(Layout, HudLayouts.Read(B));
+    }
+
+    [Theory]
+    [InlineData(false, """{"version":2,"mods":{"future":{}}}""")]
+    [InlineData(true, """{"version":2,"mods":{"future":{}}}""")]
+    [InlineData(true, "{")]
+    public void A_delayed_flush_preserves_an_unreadable_replacement(bool existing, string replacement)
+    {
+        if (existing)
+        {
+            HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [B] = Layout });
+            HudLayouts.Flush();
+        }
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        File.WriteAllText(FilePath, replacement);
+        HudLayouts.Flush();
+        Assert.Equal(replacement, File.ReadAllText(FilePath));
+        Assert.Equal(Layout, HudLayouts.Read(A));
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = null });
+        HudLayouts.Flush();
+        Assert.Null(HudLayouts.Read(A));
+        Assert.Equal(replacement, File.ReadAllText(FilePath));
+        Assert.Single(Directory.GetFiles(_root));
+        File.Delete(FilePath);
+        Restart();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        HudLayouts.Flush();
+        Restart();
+        Assert.Equal(Layout, HudLayouts.Read(A));
+    }
+
+    [Fact]
+    public void A_delayed_save_keeps_other_panels_from_a_newer_compatible_file()
+    {
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        HudLayouts.Flush();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = null });
+        File.WriteAllText(FilePath, """
+            {"version":1,"mods":{
+              "mod":{"panel":{"anchor":"Center","offsetX":0,"offsetY":0,"scale":1,"hidden":false}},
+              "Mod":{"panel":{"anchor":"BottomRight","offsetX":-48,"offsetY":-72.25,"scale":1.75,"hidden":true}}
+            }}
+            """);
+        HudLayouts.Flush();
+        Restart();
+        Assert.Null(HudLayouts.Read(A));
+        Assert.Equal(Layout, HudLayouts.Read(B));
+    }
+
+    private sealed class CallbackBackend(Action warning) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            if (level == LogLevel.Warn) warning();
+        }
+    }
+
+    [Fact]
+    public void An_edit_reentering_from_a_load_warning_sees_the_new_profile()
+    {
+        File.WriteAllText(FilePath, "{");
+        Backend.Current = new CallbackBackend(() =>
+            HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout }));
+        Restart();
+        Assert.Equal(Layout, HudLayouts.Read(A));
+        Assert.Equal("{", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void A_reentrant_retry_warns_once_and_preserves_the_newest_edit()
+    {
+        int warnings = 0;
+        var latest = Layout with { OffsetX = -20 };
+        Backend.Current = new CallbackBackend(() =>
+        {
+            if (++warnings != 1) return;
+            HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = latest });
+            HudLayouts.Flush();
+        });
+        Directory.CreateDirectory(FilePath);
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        HudLayouts.Flush();
+        Assert.Equal(1, warnings);
+        Directory.Delete(FilePath);
+        HudLayouts.Flush();
+        Restart();
+        Assert.Equal(latest, HudLayouts.Read(A));
     }
 
     [Fact]
