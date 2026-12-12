@@ -15,6 +15,15 @@ internal static class QuestCommands
             Add("quests", QuestsCmd, CommandPermission.Everyone, "", "your quests: active, available, done");
             Add("quest", QuestCmd, CommandPermission.Everyone, "<id> | abandon <id> | start <id>", "one quest's steps; give up or start it");
             Add("talk", TalkCmd, CommandPermission.Everyone, "[number | end]", "talk to the quest NPC next to you; answer a conversation");
+            if (Mods.Side == ModSide.Server)
+            {
+                Add("chars", ServerCharacterCommands.Characters, CommandPermission.Admin,
+                    "list [--json] | reset <player> <part...|all> | delete <player>", "List server characters, reset on next join or delete an offline character");
+                Add("profile", ServerCharacterCommands.Profiles, CommandPermission.Admin,
+                    "list | capture <player> <name>", "List profiles or save a server character's last snapshot as a profile");
+                Add("world-quests", ServerCharacterCommands.World, CommandPermission.Admin,
+                    "reset", "Reset shared quests on this world for everyone");
+            }
             Add("questadmin", AdminCmd, CommandPermission.Admin,
                 "list | status | reload | state <who> [quest] | start|complete|fail|reset <who> <quest> | step <who> <quest> <step> | advance <who> <quest> | signal <name> [who] [amount]",
                 "Kiln quests: definitions, states, changes (who: world, a player, or synthetic:<name>)");
