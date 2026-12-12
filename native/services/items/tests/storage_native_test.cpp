@@ -180,7 +180,10 @@ uint32_t relocate_page = 0;
 std::vector<std::vector<uint8_t>> retired_pages;
 constexpr uint32_t late_item = 0xe4a53fe1;
 bool late_item_registered = false;
+unsigned late_item_lookups = 0;
 void* __fastcall lookup_item(uint32_t item, void*) {
+    if (item == late_item)
+        ++late_item_lookups;
     return item == 123 || (item == late_item && late_item_registered) ? item_bytes : nullptr;
 }
 void __fastcall reader(void* out, void* stream) {
@@ -888,12 +891,28 @@ void review_tests() {
         const auto handle = review_register(52, "late:bag", 1);
         const auto join = kitems::model.join(4, 99, {}, 12, 1);
         auto record = review_record(0, late_item, 1);
+        record.flags = record.data[7] = 63; // level, durability, liquid, appearance, upgrades and socket
+        for (auto size : option_sizes)
+            for (unsigned i = 0; i < size; ++i) {
+                record.data[record.length] = record.length;
+                ++record.length;
+            }
+        record.level = record.data[8];
         auto entry = review_entry("late:bag", KIS_ENTRY_LIVE, 1, 0, 0, 1);
         auto doc = review_doc(99, KIS_SOURCE_SERVER, &entry, 1, &record, 1);
         CHECK(kitems::restore(0, 4, join, &doc) == KILN_OK);
         kitems::model.applied(4, 5);
         kitems::post(nullptr, nullptr);
-        kitems::post(nullptr, nullptr);
+        const auto after_build = kitems::model.events.back().seq;
+        const auto logged = storage_logs.size();
+        for (int n = 0; n < 99; ++n) {
+            ++kitems::step;
+            kitems::post(nullptr, nullptr);
+        }
+        CHECK(late_item_lookups == 4); // initial lookup and one per 25 steps
+        CHECK(events_after(after_build, "late:bag", KIS_EVENT_PARKED, 5).empty());
+        CHECK(events_after(after_build, "late:bag", KIS_EVENT_RESTORED, 5).empty());
+        CHECK(storage_logs.size() == logged);
         CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.parked == 1 &&
               state.quarantined == 0 && state.stacks == 0);
         std::vector<Entry> frozen;
@@ -905,8 +924,11 @@ void review_tests() {
                    !std::memcmp(e.records[0].data, record.data, record.length);
         }) == 1);
         late_item_registered = true;
+        ++kitems::step;
         kitems::post(nullptr, nullptr);
+        ++kitems::step;
         kitems::post(nullptr, nullptr);
+        CHECK(events_after(after_build, "late:bag", KIS_EVENT_RESTORED, 5).size() == 1);
         CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.stacks == 1 &&
               state.parked == 0 && state.quarantined == 0);
     }

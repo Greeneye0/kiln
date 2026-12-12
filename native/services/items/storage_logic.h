@@ -233,6 +233,7 @@ struct Holder {
     std::vector<uint32_t> pages;
     std::array<uint16_t, 4> refs{KIS_REF_NONE, KIS_REF_NONE, KIS_REF_NONE, KIS_REF_NONE};
     uint32_t stacks = 0;
+    uint64_t retry_items_at = 0; // missing definition, local to this holder and join
 };
 inline uint64_t entries_hash(const std::vector<Entry>& entries) {
     std::vector<uint8_t> bytes;

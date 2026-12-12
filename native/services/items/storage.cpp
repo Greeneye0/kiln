@@ -1483,6 +1483,8 @@ void post_body() {
         if (!found)
             continue;
         if (q.unpark) {
+            if (auto h = found->holders.find(q.key); h != found->holders.end())
+                h->second.retry_items_at = 0;
             for (auto& e : found->entries)
                 if (q.key == e.row.key && e.row.kind == KIS_ENTRY_PARKED)
                     e.row.reason = KIS_PARK_UNREGISTERED;
@@ -1509,6 +1511,7 @@ void post_body() {
     for (const auto [slot, join] : building) {
         if (!begin_build(slot, join))
             continue;
+        bool regroup = false;
         // Keys, not map iterators: the owner of a key may retire (or a mod register) while a hint runs.
         std::vector<std::string> keys_now;
         for (const auto& [key, r] : model.registrations)
@@ -1552,13 +1555,17 @@ void post_body() {
                 model.mark_built(slot, key, created.entity, created.pages);
                 h = p.holders.find(key);
             }
+            // A definition can stay absent for the whole session. Retry this key's parked bag at most
+            // once per second after a miss, without delaying a new holder or an explicit unpark.
+            const bool waiting_for_item = step < h->second.retry_items_at;
             std::vector<Entry> kept;
             for (auto& e : p.entries) {
                 if (key != e.row.key || e.row.kind == KIS_ENTRY_QUARANTINE ||
-                    (e.row.kind == KIS_ENTRY_PARKED && e.row.reason >= KIS_PARK_HELD)) {
+                    (e.row.kind == KIS_ENTRY_PARKED && (e.row.reason >= KIS_PARK_HELD || waiting_for_item))) {
                     kept.push_back(std::move(e));
                     continue;
                 }
+                regroup = true;
                 for (auto record : e.records) {
                     uint32_t why = 0;
                     uint32_t kind = KIS_ENTRY_QUARANTINE;
@@ -1599,10 +1606,11 @@ void post_body() {
                         }
                     }
                     // The key can be registered before the item's definition. Both the traits lookup and
-                    // insert_record can miss it. Keep the bytes eligible for the next Post and the next world.
+                    // insert_record can miss it. Keep the bytes eligible for a later Post and the next world.
                     if (kind == KIS_ENTRY_QUARANTINE && why == KIS_QUARANTINE_UNKNOWN_ITEM) {
                         kind = KIS_ENTRY_PARKED;
                         why = KIS_PARK_UNREGISTERED;
+                        h->second.retry_items_at = step + 25;
                     }
                     auto part = entry_for(key, kind, e.row.slots, kind == KIS_ENTRY_PARKED ? why : 0);
                     if (kind == KIS_ENTRY_QUARANTINE)
@@ -1649,7 +1657,8 @@ void post_body() {
         }
         if (Player* found = joined(slot, join)) {
             found->build_pass_completed = true;
-            settle(*found);
+            if (regroup) // idle parked bags are already bounded, avoid copying all their records every Post
+                settle(*found);
         }
     }
     return_post(a, lock);
