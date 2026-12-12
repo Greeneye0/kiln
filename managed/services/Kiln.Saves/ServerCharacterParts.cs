@@ -80,6 +80,7 @@ internal sealed record CharacterBuild(byte[]? Upload, IReadOnlyList<CharacterPar
 
 internal interface IServerCharacterCodec
 {
+    uint? ResolveSpawn(PartRule rule);
     CharacterBuild Build(CharacterKey key, byte[] current, byte[] original, IReadOnlyDictionary<CharacterPart, PartRule> rules);
     IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene = null);
     void Validate(CharacterPart part, PartRule rule);

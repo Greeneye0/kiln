@@ -24,7 +24,14 @@ public sealed class ServerCharacterTests : IDisposable
     private sealed class Codec : IServerCharacterCodec
     {
         internal bool Reject, FailCommit;
-        internal int Calls;
+        internal int Calls, Commits;
+        internal uint Scene = 37;
+        public uint? ResolveSpawn(PartRule rule) => rule.Mode switch
+        {
+            PartMode.Keep => null,
+            PartMode.Reset => 0,
+            _ => Scene,
+        };
         public CharacterBuild Build(CharacterKey key, byte[] current, byte[] original, IReadOnlyDictionary<CharacterPart, PartRule> rules)
         {
             Calls++;
@@ -35,8 +42,8 @@ public sealed class ServerCharacterTests : IDisposable
             return new(bytes, rules.Keys.Select(p => Reject && p == CharacterPart.Inventory
                 ? new CharacterPartResult(p, CharacterPartStatus.Unsupported, "bag unavailable")
                 : new CharacterPartResult(p, CharacterPartStatus.Applied)).ToArray(),
-                () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); },
-                rules.ContainsKey(CharacterPart.Spawn) ? 0u : null);
+                () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); Commits++; },
+                rules.TryGetValue(CharacterPart.Spawn, out var spawn) ? ResolveSpawn(spawn) : null);
         }
 
         public IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene) =>
@@ -521,5 +528,93 @@ public sealed class ServerCharacterTests : IDisposable
         Assert.Equal("guest", server.Store.Read(Hero)!.Header.Profile);
         Assert.Throws<InvalidOperationException>(() =>
             server.Join(2, new CharacterKey(Hero.Account + 1, Other.Id), "Second", null, [3, 2, 1]));
+    }
+
+    [Fact]
+    public void EarlySpawnChoosesFreshOnlyOnceAndWaitsForTheRealUploadToCommit()
+    {
+        var server = Open();
+        var created = 0;
+        var selecting = 0;
+        using var choosing = Events.On<ServerCharacterCreatingEvent>(e =>
+        {
+            selecting++;
+            e.Profile = e.Profile with { Name = "picked" };
+        });
+        using var after = Events.On<ServerCharacterCreatedEvent>(_ => created++);
+        CharacterStore.Replace(Hero, new Dictionary<string, Dictionary<string, string>> { ["old"] = new() { ["points"] = "8" } });
+        uint? applied = null;
+        server.Spawn = (_, scene) => { applied = scene; return null; };
+        Assert.Equal(0u, server.PlanSpawn(1, Hero, "Hero", null));
+        Assert.Equal(0u, server.PlanSpawn(1, Hero, "Hero", null));
+        Assert.Throws<InvalidDataException>(() => server.Join(1, Hero, "Hero", null, []));
+        Assert.Null(server.Store.Read(Hero));
+        Assert.Null(server.SessionKey(1, Hero.Account));
+        Assert.Null(applied);
+        Assert.Equal("8", CharacterStore.Snapshot(Hero)["old"]["points"]);
+        Assert.Equal((1, 0, 0, 0), (selecting, created, _codec.Calls, _codec.Commits));
+        Assert.Equal(new byte[] { 1, 0, 4 }, server.Join(1, Hero, "Hero", null, [13, 8, 4]));
+        Assert.Equal(0u, applied);
+        Assert.Equal("picked", server.Store.Read(Hero)!.Header.Profile);
+        Assert.Empty(CharacterStore.Snapshot(Hero));
+        Assert.Equal((1, 1, 1, 1), (selecting, created, _codec.Calls, _codec.Commits));
+    }
+
+    [Fact]
+    public void EarlySpawnRejectsAnIdentityOrSceneChangeWithoutWriting()
+    {
+        var server = Open();
+        var profile = CharacterProfiles.Parse("""
+            {"name":"camp","displayName":"Camp","revision":1,"parts":{"spawn":{"set":{"kind":"base","x":1,"y":2,"z":3}}}}
+            """);
+        using var choose = Events.On<ServerCharacterCreatingEvent>(e => e.Profile = profile);
+        Assert.Equal(37u, server.PlanSpawn(1, Hero, "Hero", null));
+        Assert.Throws<InvalidOperationException>(() => server.PlanSpawn(1, Other, "Other", null));
+        Assert.Throws<InvalidOperationException>(() => server.Join(1, Other, "Other", null, [13, 8, 4]));
+        Assert.Null(server.Store.Read(Other));
+        Assert.Equal(37u, server.PlanSpawn(2, Hero, "Hero", null));
+        _codec.Scene = 38;
+        Assert.Throws<InvalidOperationException>(() => server.Join(2, Hero, "Hero", null, [13, 8, 4]));
+        Assert.Null(server.Store.Read(Hero));
+        Assert.Equal(0, _codec.Commits);
+    }
+
+    [Fact]
+    public void EarlySpawnResumesAccountAndPreservesSceneThroughAnUnrelatedReset()
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "First", null, [3, 2, 1]);
+        first.Save(1, Hero, [7, 6, 1], true, scene: 93);
+        int selecting = 0;
+        using var choose = Events.On<ServerCharacterCreatingEvent>(_ => selecting++);
+        var server = Open("account");
+        Assert.Equal(93u, server.PlanSpawn(2, Other, "Other", null));
+        Assert.Equal(Hero, server.Store.Read(Other)!.Key);
+        Assert.False(server.Delete(Hero));
+        Assert.Throws<InvalidOperationException>(() => server.PlanSpawn(3, Hero, "First", null));
+        server.Schedule(Hero, null, [CharacterPart.Inventory]);
+        Assert.Throws<InvalidOperationException>(() => server.Join(2, Other, "Other", null, [1, 8, 3]));
+        Assert.NotNull(server.Store.Read(Hero)!.Header.Pending);
+        Assert.Equal(93u, server.PlanSpawn(4, Other, "Other", null));
+        Assert.Equal(new byte[] { 7, 0, 1 }, server.Join(4, Other, "Other", null, [1, 8, 3]));
+        Assert.Equal(93u, server.Store.Read(Other)!.Header.RespawnScene);
+        Assert.Equal(0, selecting);
+    }
+
+    [Fact]
+    public void EarlySpawnKeepsWorldChoiceAndDiscardsADisconnectedPlan()
+    {
+        var server = Open();
+        var profile = CharacterProfiles.Parse("""
+            {"name":"keep","displayName":"Keep","revision":1,"parts":{"spawn":"keep"}}
+            """);
+        using (Events.On<ServerCharacterCreatingEvent>(e => e.Profile = profile))
+            Assert.Null(server.PlanSpawn(1, Hero, "Hero", null));
+        server.Connected = h => h != 1;
+        Assert.Equal(0u, server.PlanSpawn(2, Hero, "Hero", null));
+        server.Join(2, Hero, "Hero", null, [5, 5, 5]);
+        var resumed = Open();
+        Assert.Null(resumed.PlanSpawn(3, Hero, "Hero", null));
+        Assert.Equal(new byte[] { 1, 0, 5 }, resumed.Join(3, Hero, "Hero", null, [6, 6, 6]));
     }
 }

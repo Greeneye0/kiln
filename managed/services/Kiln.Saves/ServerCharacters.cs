@@ -205,6 +205,11 @@ public static class ServerCharacters
         return false;
     }
 
+    // The game can require a spawn decision to finish login before the client sends its body.
+    // The interop boundary rejects this login if either the selection or the world lookup fails.
+    internal static uint? PlanSpawn(uint handle, CharacterKey key, string name) =>
+        Manager().PlanSpawn(handle, key, name, Connection(handle, key.Account, name));
+
     private static byte[]? Swap(uint handle, CharacterKey key, string name, byte[] original)
     {
         try

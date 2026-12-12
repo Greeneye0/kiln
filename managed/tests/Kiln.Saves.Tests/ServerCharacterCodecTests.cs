@@ -63,6 +63,17 @@ public sealed class ServerCharacterCodecTests
     };
 
     [Fact]
+    public void EarlySpawnResolvesProfilesWithoutACharacterBody()
+    {
+        var codec = Codec();
+        Assert.Null(codec.ResolveSpawn(Keep));
+        Assert.Equal(0u, codec.ResolveSpawn(Reset));
+        Assert.Equal(0u, codec.ResolveSpawn(Set("""{"kind":"start"}""")));
+        Assert.Equal(37u, codec.ResolveSpawn(Set("""{"kind":"base","x":1,"y":2,"z":3}""")));
+        Assert.Throws<NotSupportedException>(() => codec.ResolveSpawn(Set("""{"kind":"base","x":1,"y":2,"z":7}""")));
+    }
+
+    [Fact]
     public void ByteExactWireAndCaptureRestoresAllNineParts()
     {
         var bytes = Progressed().Write();

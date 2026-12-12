@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -15,6 +16,10 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         internal readonly long Start = Stopwatch.GetTimestamp();
         internal long Counted;
     }
+
+    private sealed record Selection(CharacterProfile? Profile, bool Recreate);
+    private sealed record SpawnPlan(CharacterKey Key, string Header, Selection Selection, uint? Scene, long Start);
+    private readonly Dictionary<uint, SpawnPlan> _plans = [];
 
     internal string Root => root;
     internal ServerCharacterStore Store { get; } = new(root, options.Key == "account");
@@ -43,6 +48,13 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
 
     private bool InUse(CharacterKey key)
     {
+        foreach (var (handle, plan) in _plans.ToArray())
+        {
+            var same = Store.Key(plan.Key) == Store.Key(key);
+            if (!same && Stopwatch.GetElapsedTime(plan.Start) < TimeSpan.FromSeconds(2)) continue;
+            if (!Connected(handle)) _plans.Remove(handle);
+            else if (same) return true;
+        }
         foreach (var (handle, visit) in _visits.ToArray())
         {
             var same = Store.Key(visit.Key) == Store.Key(key);
@@ -94,20 +106,65 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         return CharacterProfiles.Need(choice);
     }
 
-    internal byte[] Join(uint handle, CharacterKey key, string name, Player? player, byte[] original)
+    private Selection SelectForJoin(CharacterKey key, string name, Player? player, CharacterFile? file)
+    {
+        var pending = file?.Header.Pending;
+        if (file != null && pending == null && options.Mode == "persist") return new(null, false);
+        bool recreate = file == null || pending?.Recreate == true || options.Mode == "everyJoin";
+        // Every-join servers must still select today's profile. Only an explicit recreation overrides it.
+        var profile = pending != null && (!recreate || pending.Recreate)
+            ? CharacterProfiles.Parse(pending.Profile) : Select(key, player);
+        if (recreate && Events.HasSubscribers<ServerCharacterCreatingEvent>())
+            profile = Events.Post(new ServerCharacterCreatingEvent(key, name, player, profile)).Profile;
+        return new(CharacterProfiles.Normalize(profile), recreate);
+    }
+
+    private CharacterFile? CheckJoin(uint handle, CharacterKey key)
     {
         if (handle == 0 || key.Account == 0 || key.Id == Guid.Empty) throw new InvalidDataException("Missing player identity.");
         if (InUse(key) || _visits.ContainsKey(handle)) throw new InvalidOperationException("Server character already connected.");
-        var file = Store.Read(key);
-        var pending = file?.Header.Pending;
-        if (file != null && pending == null && options.Mode == "persist")
+        return Store.Read(key);
+    }
+
+    // SelectSpawn can run repeatedly while the login response is pending. Freeze only the selection,
+    // never a visit, a client upload, or a modification to the character or its sidecars.
+    internal uint? PlanSpawn(uint handle, CharacterKey key, string name, Player? player)
+    {
+        if (_plans.TryGetValue(handle, out var known))
+            return known.Key == key ? known.Scene : throw new InvalidOperationException("Character changed during login.");
+        var file = CheckJoin(handle, key);
+        var choice = SelectForJoin(key, name, player, file);
+        var scene = choice.Profile != null && (choice.Recreate || file!.Header.Pending!.Parts.Contains(CharacterPart.Spawn))
+            ? Codec.ResolveSpawn(choice.Profile.Parts[CharacterPart.Spawn])
+            : options.Key == "account" ? file?.Header.RespawnScene : null;
+        _plans.Add(handle, new(key, JsonSerializer.Serialize(file?.Header), choice, scene, Stopwatch.GetTimestamp()));
+        return scene;
+    }
+
+    private void ApplySpawn(uint handle, SpawnPlan? plan, uint? scene)
+    {
+        if (plan != null && plan.Scene != scene) throw new InvalidOperationException("Spawn changed during login. Rejoin to retry.");
+        if (scene is { } point && Spawn(handle, point) is { } failure)
+            throw new NotSupportedException($"Spawn=Unsupported ({failure})");
+    }
+
+    internal byte[] Join(uint handle, CharacterKey key, string name, Player? player, byte[] original)
+    {
+        if (original.Length == 0) throw new InvalidDataException("Missing character upload.");
+        _plans.Remove(handle, out var plan);
+        var file = CheckJoin(handle, key);
+        // Include the pending request and the upload checksum. A change while waiting for the client
+        // must never consume a different request under the spawn selected for the previous one.
+        if (plan != null && (plan.Key != key || plan.Header != JsonSerializer.Serialize(file?.Header)))
+            throw new InvalidOperationException("Character changed during login. Rejoin to retry.");
+        var (profile, recreate) = plan?.Selection ?? SelectForJoin(key, name, player, file);
+        if (profile == null)
         {
             // The account may have selected a different character since its last save. The
             // world indexes spawn by character ID and our header must retain the actual ID
             // even if the process stops before the first world save of this session.
-            var h = file.Header;
-            if (options.Key == "account" && h.RespawnScene is { } scene && Spawn(handle, scene) is { } unavailable)
-                throw new NotSupportedException($"Spawn=Unsupported ({unavailable})");
+            var h = file!.Header;
+            ApplySpawn(handle, plan, options.Key == "account" ? h.RespawnScene : null);
             if (file.Key != key || h.Name != name)
                 Store.Write(key, name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level,
                     file.Upload, h.Definition, respawnScene: h.RespawnScene);
@@ -116,13 +173,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
             return file.Upload;
         }
 
-        bool recreate = file == null || pending?.Recreate == true || options.Mode == "everyJoin";
-        // Every-join servers must still select today's profile. Only an explicit recreation overrides it.
-        var profile = pending != null && (!recreate || pending.Recreate)
-            ? CharacterProfiles.Parse(pending.Profile) : Select(key, player);
-        if (recreate && Events.HasSubscribers<ServerCharacterCreatingEvent>())
-            profile = Events.Post(new ServerCharacterCreatingEvent(key, name, player, profile)).Profile;
-        profile = CharacterProfiles.Normalize(profile);
+        var pending = file?.Header.Pending;
         var rules = profile.Parts.Where(r => recreate || pending!.Parts.Contains(r.Key)).ToDictionary();
         rules.Remove(CharacterPart.ModData, out var data);
         var build = rules.Count == 0 ? new CharacterBuild(file!.Upload, []) :
@@ -144,8 +195,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         // An explicit keep instead leaves this character's own known_users record in charge.
         bool preserveSpawn = !recreate && !rules.ContainsKey(CharacterPart.Spawn);
         var sceneToApply = preserveSpawn && options.Key == "account" ? file!.Header.RespawnScene : build.Spawn;
-        if (sceneToApply is { } point && Spawn(handle, point) is { } failure)
-            throw new NotSupportedException($"Spawn=Unsupported ({failure})");
+        ApplySpawn(handle, plan, sceneToApply);
         var appliedAt = DateTimeOffset.UtcNow;
         var prior = file?.Header;
         var staged = Store.Write(key, name, profile.Name, profile.Revision, recreate ? appliedAt : prior!.Created, appliedAt,
