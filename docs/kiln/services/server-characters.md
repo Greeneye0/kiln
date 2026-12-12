@@ -186,6 +186,10 @@ void ChooseProfile(ServerCharacterCreatingEvent e)
 }
 ```
 
+Kiln can raise `ServerCharacterCreatingEvent` before the save arrives because the game needs the spawn point
+to finish login. Use `e.Key` at this stage. If the player cancels the login, there may be no matching
+`ServerCharacterCreatedEvent`. Wait for that event before recording a successful creation.
+
 Read `ServerCharacters.Enabled` and `ServerCharacters.Status` for the active setting and refusal reason. On the tick
 thread use `Get`, `List`, `Reset`, `Recreate`, `Delete` and `ResetWorldQuests`. A successful reset or recreation reports
 `Pending` until the next join, so a late world save cannot undo it. `ServerCharacterCreatedEvent` reports the applied

@@ -42,7 +42,8 @@ public sealed record ServerCharacter(Player Player, ServerCharacterInfo Info)
 /// <param name="Reason">Why the request failed or when it takes effect.</param>
 public sealed record ServerCharacterResult(bool Ok, bool Pending, IReadOnlyList<CharacterPartResult> Parts, string? Reason = null);
 
-/// <summary>Before building a character. A handler may replace the selected profile or change its rules.</summary>
+/// <summary>Choose a profile or change its rules during login. This can run before the client uploads its save.
+/// A canceled login can end without a matching <see cref="ServerCharacterCreatedEvent"/>.</summary>
 [ServerOnly]
 public sealed class ServerCharacterCreatingEvent : KilnEvent
 {
