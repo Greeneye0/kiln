@@ -116,7 +116,6 @@
     "native/services/rules/flight_pose.cpp:119-140": "void state_body(StateTap",
     "native/services/rules/flight_pose.cpp:136": "ev.state = shown;",
     "native/services/rules/flight_pose.cpp:181-189": "void mode_body(ModeTap",
-    "native/services/rules/flight_pose.cpp:187": "ev.state = t_shown;",
     "native/services/rules/flight_pose.cpp:193-204": "void ranged_body(RangedTap",
     "native/services/rules/flight_pose.cpp:202": "ev.grounded = 1;",
     "native/services/rules/flight_pose.cpp:233-266": "uint32_t install(const",

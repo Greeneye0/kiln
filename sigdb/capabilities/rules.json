@@ -925,6 +925,20 @@
             "native/services/rules/flight_math.h:32 LocomotionState Flying=3"
           ],
           "at": "native/services/rules/flight_pose.cpp:245"
+        },
+        {
+          "what": "Neutral pitch on the idle presentation layer while the player is free of actions and aiming",
+          "via": [
+            "rules/FlightPoseMode"
+          ],
+          "constants": [
+            "rules/anim.graph_input",
+            "rules/anim.inputs"
+          ],
+          "literals": [
+            "native/services/rules/flight_pose.cpp:232 UpperBodyRangedAiming input with the neutral pose at zero"
+          ],
+          "at": "native/services/rules/flight_pose.cpp:235"
         }
       ],
       "api": [
@@ -995,7 +1009,7 @@
           "constants": [
             "rules/anim.dynloco"
           ],
-          "at": "native/services/rules/flight_pose.cpp:187"
+          "at": "native/services/rules/flight_pose.cpp:265"
         }
       ],
       "api": [
