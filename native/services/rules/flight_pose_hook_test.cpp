@@ -9,6 +9,7 @@
 #include "flight_pose.cpp"
 #include "fake_gf.h"
 #include "game_bits.h"
+#include "services/kiln_caps.h"
 
 #include <cstdlib>
 #include <thread>
@@ -45,7 +46,18 @@ bool KILN_CALL feature(KilnStr n) {
     const std::string_view name(n.ptr, n.len);
     return feat_on && name != "rules.off_in_test" && (levitate_on || name != "rules.flight_levitate");
 }
-const void* KILN_CALL service(KilnStr, uint32_t) { return nullptr; }
+// The managed rules handshake uses the effective capability, even when the original sigdb feature resolved.
+KilnCapsApi caps{};
+uint32_t lowered = KILN_CAP_REASON_NONE;
+KilnResult KILN_CALL cap_report(KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr detail) {
+    if (!owner || std::string_view(name.ptr, name.len) != "rules.flight_levitate" ||
+        state != KILN_CAP_UNAVAILABLE || !detail.len) return KILN_ERR_INVALID_ARGUMENT;
+    lowered = reason;
+    return KILN_OK;
+}
+const void* KILN_CALL service(KilnStr name, uint32_t version) {
+    return version == KILN_CAPS_VERSION && std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &caps : nullptr;
+}
 KilnResult KILN_CALL symbol(KilnStr n, uintptr_t* out) {
     const std::string_view s(n.ptr, n.len);
     *out = s == "world/CurrentEntityId" ? 0x1000 : s == "combat/ActorStateTest" ? 0x1100 : s == "rules/FlightPoseState" ? 0x1600
@@ -300,8 +312,12 @@ int main() {
 
     // install: fail soft
     std::string off;
-    check(p::install(&api, 0, false, off) == 0 && off.find("character flight is off") != std::string::npos && !p::g_subs.state,
+    caps.header = {sizeof caps, KILN_CAPS_VERSION};
+    caps.report = &cap_report;
+    check(p::install(&api, 1, false, off) == 0 && off.find("character flight is off") != std::string::npos && !p::g_subs.state,
           "without character flight's hooks nothing is placed (no flight is Kiln's)");
+    check(lowered == KILN_CAP_REASON_POLICY, "a disabled character flight also withholds Levitate");
+    lowered = KILN_CAP_REASON_NONE;
     off.clear();
     check(p::install(&api, 0, true, off) == (KILN_RULES_HOOK_FLIGHT_POSE | KILN_RULES_HOOK_FLIGHT_RANGED) && off.empty() &&
               p::g_subs.state && p::g_subs.mode && p::g_subs.ranged,
@@ -436,7 +452,8 @@ int main() {
         levitate_on = false;
         rebuild_gf();
         off.clear();
-        p::install(&api, 0, true, off);
+        p::install(&api, 1, true, off);
+        check(lowered == KILN_CAP_REASON_NONE, "an absent sigdb feature keeps its original reason");
         a.shown(kBuildingFlying);
         a.state_id() = kDiveMove;
         check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive, "unqualified Levitate keeps the old Superman fallback");
@@ -444,8 +461,10 @@ int main() {
         ids_const = 0x220;
         rebuild_gf();
         off.clear();
-        p::install(&api, 0, true, off);
+        p::install(&api, 1, true, off);
         check(!p::L.levitate && p::L.body, "an id array overlapping the animation state disables only Levitate");
+        check(lowered == KILN_CAP_REASON_FAULTED, "a rejected layout cannot advertise Levitate to the other world");
+        lowered = KILN_CAP_REASON_NONE;
         ids_const = 0x158;
     }
     feat_on = false;
@@ -458,9 +477,10 @@ int main() {
     rebuild_gf();
     g_gf.fail_target = 0x1700;  // the mode link cannot be placed
     off.clear();
-    check(p::install(&api, 0, true, off) == KILN_RULES_HOOK_FLIGHT_RANGED && !p::g_subs.state && !p::g_subs.mode &&
+    check(p::install(&api, 1, true, off) == KILN_RULES_HOOK_FLIGHT_RANGED && !p::g_subs.state && !p::g_subs.mode &&
               off.find("hook failed") != std::string::npos,
           "the look's links go in both or neither (a state without its mode is not placed)");
+    check(lowered == KILN_CAP_REASON_FAULTED, "a failed pose hook withdraws the measured Levitate capability");
     rebuild_gf();  // a fresh core: a hook the last install placed is not placed again
     g_gf.fail_target = 0x1600;  // the state link fails after mode was subscribed
     off.clear();
@@ -470,10 +490,12 @@ int main() {
     rebuild_gf();
     g_gf.fail_target = 0x1800;
     off.clear();
+    lowered = KILN_CAP_REASON_NONE;
     {
-        const uint32_t got = p::install(&api, 0, true, off);
+        const uint32_t got = p::install(&api, 1, true, off);
         std::printf("     install with the ranged link failing: hooks 0x%x, off \"%s\"\n", got, off.c_str());
         check(got == KILN_RULES_HOOK_FLIGHT_POSE && !p::g_subs.ranged, "a ranged link that fails leaves the look in");
+        check(lowered == KILN_CAP_REASON_NONE, "a failed ranged hook leaves Levitate available");
     }
     g_gf.fail_target = 0;
     rebuild_gf();

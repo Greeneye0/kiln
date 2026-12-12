@@ -1174,12 +1174,13 @@ and the game animates it with its own clips:
 | **`Superman`** (the default) | the game's sky-dive body: tilted forward, arms out (its long fall) | the same body; it banks into sideways movement |
 | `Hover` | upright, treading the air (the game's swimming idle) | a swim stroke; the body leans into sideways movement |
 | `None` | Kiln leaves animation to the game or another mod | the last pose stays until an action or mod changes it |
-| `Levitate` (since 0.2.0-dev.32.38) | upright and relaxed, as during a staff charge | holds the same upright pose without swimming |
+| `Levitate` (since 0.2.0-dev.32.38) | upright with relaxed arms, using the airborne wand idle | holds the same upright pose without swimming |
 
 Set `FlightPose = FlightPose.Levitate` on the flying player's `PlayerRules` (JSON `"flightPose": "Levitate"`).
-Kiln plays the game's airborne wand animation without equipping an item, aiming or casting. A pose grants no flight
-and leaves Creative defaults alone. If the animation graph's equipment selector is missing, unknown or duplicated,
-that animation pass falls back to the `Superman` sky-dive. Real actions and aiming keep their own animations.
+Kiln plays the idle without equipping an item, aiming or casting. Looking up and down keeps the character's arms
+relaxed. A pose grants no flight and leaves Creative defaults alone. If the animation graph's equipment selector
+is missing, unknown or duplicated, that animation pass falls back to the `Superman` sky-dive. Real actions and
+aiming keep their own animations.
 
 The server and the flier's game both need dev.32.38 or later with `rules.flight_levitate` and the flight and pose hooks.
 The client confirms support in the existing `kiln:rules` message 2. Until then, both worlds use `Superman` for that
@@ -1209,19 +1210,19 @@ Whatever the pose:
   later for the flier's view. Other players need no Kiln installation to see the replicated animation.
 - The building spark and Creative Mode's own flight keep the game's look: only flights Kiln started are touched.
 
-How (kiln.rules `flight_pose.cpp`, features `rules.flight_pose` and `rules.flight_ranged`, hook bits
-`KILN_RULES_HOOK_FLIGHT_POSE` and `KILN_RULES_HOOK_FLIGHT_RANGED`, `RulesStatus.FlightPose` and
-`RulesStatus.FlightRangedWeapons`; docs/re/rules.md section 10): a mid hook in `locomotion_animation` right after it
-reads the locomotion state shows it Diving (`Superman`), Swimming (`Hover`), Walking (Grounded) or Falling (a ranged
-weapon in use) for a character in Kiln's flight; a second one before the call that makes the graph's locomotion-mode
-input gives it the same state (feet IK off, the dive variants) and, after the pass has written its state and its float
-inputs, swaps Superman's dive states for the sky-dive and adds the sideways lean (the pass's
-`ServerAnimationGraphInput`, `Velocity` and `CurrentTransform`; probes `@rules/FlightPoseState.graph` and `.motion`); a
-third, in the ranged weapon's readiness test, answers "on the ground". The physics stay `BuildingFlying`. The pose travels in the player's rules (`KILN_RULES_FLIGHT_POSE_*`,
-two bits of the flags both worlds get); a game without them shows `Superman`. A build where a site does not resolve
-turns that part off on its own (the flight itself stays): the log says "character flight's look (rules.flight_pose)"
-or "... ranged weapon (rules.flight_ranged)" under "off on this build". Counters: `KilnRulesCreative.flight_poses`,
-`flight_ranged`.
+The physics stay `BuildingFlying`. Two hooks in `locomotion_animation` control the look. The first selects the game's
+Diving branch for `Superman` or `Levitate`, Swimming for `Hover`, Walking on the ground and Falling during ranged aim.
+The second matches the same character and sets the graph's locomotion mode. It swaps the dive states for the
+sky-dive and adds sideways lean for `Superman`. For `Levitate` it selects the airborne idle, wand animation set and
+Flying mode. It sets only the idle animation's copy of the look pitch to zero. The game rebuilds those inputs each
+pass. A separate hook in the ranged weapon's readiness test answers "on the ground".
+
+The two pose bits in `KILN_RULES_FLIGHT_POSE_*` travel with the player's rules. `RulesStatus.FlightPose`
+(`rules.flight_pose`, `KILN_RULES_HOOK_FLIGHT_POSE`) and `RulesStatus.FlightRangedWeapons` (`rules.flight_ranged`,
+`KILN_RULES_HOOK_FLIGHT_RANGED`) report the installed hooks independently. After world startup, check
+`Capabilities.Is("rules.flight_levitate")` as well for the upright idle on this machine. A failed pose hook or an
+unrecognized graph layout disables that capability. See `flight_pose.cpp`, [the animation evidence](../../re/rules.md)
+and the `KilnRulesCreative.flight_poses` and `flight_ranged` counters.
 
 Still for a real connection (manual test): how well the owner's prediction agrees with the server's look, and the
 camera.
@@ -1493,7 +1494,8 @@ the same works for an admin who joins with Kiln.
     8. A second player watching (Kiln or not): the same pose and actions; nothing frozen.
     9. Check that `"flightPose": "Hover"` shows the swimming idle and strokes. With `"None"` the last pose stays.
     10. Set `"flightPose": "Levitate"` for one player. Verify upright hovering while still and moving, without a
-        swim stroke, spell charge or cast. Check that aim, actions, landing and ending flight restore the expected
+        swim stroke, spell charge or cast. Look up and down and check that the arms stay relaxed.
+        Check that aim, actions, landing and ending flight restore the expected
         animations. Compare the flier's view with a second player's view and verify the second player's own pose
         stays unchanged. Reconnect with dev.32.37 and check for the default pose on both sides.
 
