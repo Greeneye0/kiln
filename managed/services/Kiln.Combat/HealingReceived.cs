@@ -55,8 +55,9 @@ public static partial class Attributes
     /// <c>EquipBonus.Of(Attributes.HealingReceived)</c>, code with <see cref="ModAttribute.Add"/>, and it adds up with
     /// <see cref="Combat.AddHealingReceived"/>'s shares (<see cref="Combat.HealingReceivedOf"/>). It is defined the first time
     /// anything names it (this property, <c>Stat.HealingReceived</c>, a data file's <c>"healing-received"</c>); from then on
-    /// Kiln scales heals by it. Needs <c>combat.mod_attributes</c> for the game's grants to reach it. Since
-    /// 0.2.0-dev.32.37.</summary>
+    /// Kiln scales heals by it. Needs <c>combat.mod_attributes</c> for the game's grants to reach it. Since 0.2.0-dev.32.37.
+    /// Since 0.2.0-dev.32.38 Kiln hides this shared attribute in the Backpack's Attributes (mods) panel even while a bonus
+    /// is active. Item tooltips still show the bonus.</summary>
     public static ModAttribute HealingReceived => HealingReceivedRuntime.Define();
 }
 
@@ -112,6 +113,7 @@ internal static class HealingReceivedRuntime
                 DisplayName = "Healing Received",
                 Description = "Changes the heals you receive: +25% is a quarter more, -50% half. Natural regeneration is not a heal.",
                 Format = AttributeFormat.Share,
+                Shown = false,
                 Min = -1,
             });
         }

@@ -22,12 +22,7 @@ internal static class ModAttributePanel
             try
             {
                 if (!Client.Available || !Client.IsClient) return;
-                _panel = Ui.Inventory.AddPanel(Title, Draw, new InventoryPanelOptions
-                {
-                    Screens = InventoryScreens.Backpack,
-                    Width = 260,
-                    When = static _ => AnyShown(),
-                });
+                _panel = AddPanel();
             }
             catch (Exception e)
             {
@@ -35,6 +30,13 @@ internal static class ModAttributePanel
             }
         }
     }
+
+    internal static IDisposable AddPanel() => Ui.Inventory.AddPanel(Title, Draw, new InventoryPanelOptions
+    {
+        Screens = InventoryScreens.Backpack,
+        Width = 260,
+        When = static _ => AnyShown(),
+    });
 
     private static bool AnyShown()
     {

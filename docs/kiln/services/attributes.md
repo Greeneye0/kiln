@@ -424,12 +424,12 @@ Events.On<ModAttributeChangedEvent>(e =>
 ```
 
 ### Display
-- **The Kiln Attributes panel** (Kiln clients): the game's Attributes screen draws a fixed set of rows from a fixed struct, so
-  Kiln shows the local player's mod attributes in a panel in the game's look, docked beside the backpack and character slots
-  (`Ui.Inventory.AddPanel`): each shown attribute's name, its value in its format, its description and mod on hover. Only
-  while at least one shown mod attribute is defined. `Shown = false` leaves one out. A shown attribute has its row at its
-  default too, with nothing granting it ("Healing Received +0%"), as the game's Attributes screen lists its own rows whatever
-  their value; zero always has its number in every format ("0", "+0%", "0%", "0 s"), and the value is never cut by a long name.
+- **Attributes (mods)** opens beside the Backpack on Kiln clients when at least one mod attribute has `Shown = true`
+  (the default for `Attributes.Define`). Each row shows the name and formatted value, with the description and mod on
+  hover. Visible rows include default values such as "Spell Echo 0%". Zero always has its number in every format
+  ("0", "+0%", "0%", "0 s"), and a long name never cuts off the value. Use `Shown = false` to leave a row out.
+  Since 0.2.0-dev.32.38 Kiln sets this on its shared [Healing Received](combat.md#healing-received-since-020-dev3237)
+  attribute, so a status or item that changes healing alone leaves the panel closed.
 - **Item tooltips**: any item with a mod attribute bonus, the game's and mods', shows a line per bonus after its stats
   ("+15% Spell Echo", "+3 Rage", "+20% Rage (base)" for a Multiplier slot) on a Kiln client, from the bonuses the world that
   runs has: a host its own, a joined client its server's, named as the server names them (an attribute of a server-side mod

@@ -149,6 +149,58 @@ public sealed unsafe class InventoryScreenTests : IDisposable
     }
 
     [Fact]
+    public void SharedHealingReceivedAloneLeavesTheBackpackPanelClosed()
+    {
+        using var panel = ModAttributePanel.AddPanel();
+        UiInventoryScreens.ScreenChanged(Screen(HudScreen.Backpack));
+        var player = new EntityId(1);
+        var mod = HostAccess.CreateContext(new ModInfo("spells", "Spells", "1.0", "."), 93, ".");
+        var previous = HostAccess.Current;
+        var joined = ModAttributeRegistry.IsJoinedClient;
+        var subscribes = HealingReceivedRuntime.Subscribes;
+        ModAttributeRegistry.ResetForTests();
+        try
+        {
+            ModAttributeRegistry.IsJoinedClient = static () => true;
+            HealingReceivedRuntime.Subscribes = false;
+            HostAccess.Current = mod;
+            var shared = Attributes.HealingReceived;
+            Assert.Same(shared, Attributes.FindMod("kiln:healing-received"));
+            Assert.True(shared.Replicated);
+            Assert.Empty(UiInventoryScreens.Showing());
+            Assert.Empty(ModAttributePanel.Rows(player));
+
+            // A status halves healing. Its replicated value still applies without opening a window.
+            ModAttributeRegistry.ApplyRemote([(player.Value, shared.Id.Value, -0.5f)]);
+            var heal = new EntityHealEvent(new CombatNative.Event
+            {
+                Kind = CombatNative.Heal, Target = player.Value, Amount = 20, HealthBefore = 10, HealthMax = 500, Cause = (byte)HealCause.Hit,
+            });
+            HealingReceivedRuntime.Apply(heal);
+            Assert.Equal(10, heal.Amount);
+            Assert.Empty(UiInventoryScreens.Showing());
+            Assert.Empty(ModAttributePanel.Rows(player));
+
+            // A mod can still opt in with the same name, even at its default value.
+            Attributes.Define("healing-received", new() { Shown = true, Format = AttributeFormat.Share });
+            Assert.Equal([ModAttributePanel.Title], UiInventoryScreens.Showing());
+            var row = Assert.Single(ModAttributePanel.Rows(player));
+            Assert.Equal("Healing Received", row.Name);
+            Assert.Equal("+0%", row.Value);
+            Assert.Equal("(spells)", row.Hover);
+        }
+        finally
+        {
+            HostAccess.Current = previous;
+            mod.Retire();
+            HealingReceivedRuntime.Subscribes = subscribes;
+            ModAttributeRegistry.IsJoinedClient = joined;
+            ModAttributeRegistry.ForgetRemote();
+        }
+        Assert.Empty(UiInventoryScreens.Showing());
+    }
+
+    [Fact]
     public void AddPanelNeedsTheRowAndScreenViewAndShowsOnItsScreens()
     {
         Use(new FakeInventory.Backend(["ui.slots.inspect", "ui.slots.click"]));
