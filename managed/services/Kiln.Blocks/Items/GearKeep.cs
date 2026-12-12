@@ -75,9 +75,11 @@ internal static class GearKeepRuntime
         try
         {
             Items.RegisterKeeper(new Keeper());
-            PerkKeepRuntime.Start();
             _tick = ServiceTickAccess.Add("kiln gear values", Tick);
             if (Client.IsClient) Ui.Screens.Changed += (_, _) => RegisterTooltip();
+            // A backup restored on a different install may have gear records but no local marker.
+            Events.On<InstanceDataRestoredEvent>(e => { if (e.Mod == DataMod) MarkUsed(); });
+            PerkKeepRuntime.Start();
         }
         catch (Exception e)
         {

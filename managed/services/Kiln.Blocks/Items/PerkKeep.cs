@@ -56,15 +56,17 @@ internal static partial class PerkKeepRuntime
 
     // InstanceData.All enumerates attached, stamped copies only. Unresolved or ambiguous records
     // remain parked in Kiln.Saves. Missing catalogs or temporarily unavailable tables retry next pass.
-    internal static void Restore()
+    internal static void Restore() => Restore(Items.ReapplyPerks);
+
+    internal static void Restore(Func<ItemInstanceRef, string?[], bool> apply)
     {
         try
         {
             foreach (var (item, data) in InstanceData.All(Key))
                 if (Matches(item, data))
-                    Items.ReapplyPerks(item, data.Slots);
+                    apply(item, data.Slots);
         }
-        catch (KilnUnavailableException)
+        catch (Exception e) when (e is KilnUnavailableException or InvalidDataException)
         {
             // The next gear pass tries again.
         }
