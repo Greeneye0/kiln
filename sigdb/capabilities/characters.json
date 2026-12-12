@@ -54,32 +54,32 @@
         {
           "symbol": "characters/SendReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:425"
+          "at": "native/services/characters/server_transport.cpp:430"
         },
         {
           "symbol": "characters/WriteReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:426"
+          "at": "native/services/characters/server_transport.cpp:431"
         },
         {
           "symbol": "saves/PublishCharacters",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:427"
+          "at": "native/services/characters/server_transport.cpp:432"
         },
         {
           "symbol": "characters/StartUpload",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:428"
+          "at": "native/services/characters/server_transport.cpp:433"
         },
         {
           "symbol": "characters/SelectSpawn",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:429"
+          "at": "native/services/characters/server_transport.cpp:434"
         },
         {
           "symbol": "characters/ParseUpload",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:430"
+          "at": "native/services/characters/server_transport.cpp:435"
         }
       ],
       "writes": [
@@ -98,10 +98,10 @@
             "characters/rec.character"
           ],
           "literals": [
-            "native/services/characters/server_wire.h:39-53 Save2 entity and complete knowledge spans",
-            "native/services/characters/server_wire.h:61-65 parser result layout and refusal code"
+            "native/services/characters/server_wire.h:40-54 Save2 entity and complete knowledge spans",
+            "native/services/characters/server_wire.h:62-66 parser result layout and refusal code"
           ],
-          "at": "native/services/characters/server_transport.cpp:154-228"
+          "at": "native/services/characters/server_transport.cpp:158-232"
         },
         {
           "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
@@ -117,9 +117,9 @@
             "labbot/save.final"
           ],
           "literals": [
-            "native/services/characters/server_wire.h:39-53 Save2 entity, generation, full-map flag and knowledge spans"
+            "native/services/characters/server_wire.h:40-54 Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp:280-302"
+          "at": "native/services/characters/server_transport.cpp:285-307"
         },
         {
           "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
@@ -137,10 +137,10 @@
             "characters/gs.world"
           ],
           "literals": [
-            "native/services/characters/server_transport.cpp:305-308 Spawn result status and size",
-            "native/services/characters/server_transport.cpp:389 respawn point follows CharacterId by 32 bytes"
+            "native/services/characters/server_transport.cpp:310-313 Spawn result status and size",
+            "native/services/characters/server_transport.cpp:394 respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp:314-391"
+          "at": "native/services/characters/server_transport.cpp:319-396"
         }
       ],
       "api": [
@@ -149,8 +149,8 @@
         "kiln.characters.enable"
       ],
       "evidence": [
-        "native/services/characters/server_transport.cpp:68-95",
-        "native/services/characters/server_transport.cpp:408-442",
+        "native/services/characters/server_transport.cpp:69-96",
+        "native/services/characters/server_transport.cpp:413-447",
         "docs/re/characters.md:153-236"
       ],
       "confidence": "checked",
