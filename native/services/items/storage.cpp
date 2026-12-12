@@ -1598,6 +1598,12 @@ void post_body() {
                             }
                         }
                     }
+                    // The key can be registered before the item's definition. Both the traits lookup and
+                    // insert_record can miss it. Keep the bytes eligible for the next Post and the next world.
+                    if (kind == KIS_ENTRY_QUARANTINE && why == KIS_QUARANTINE_UNKNOWN_ITEM) {
+                        kind = KIS_ENTRY_PARKED;
+                        why = KIS_PARK_UNREGISTERED;
+                    }
                     auto part = entry_for(key, kind, e.row.slots, kind == KIS_ENTRY_PARKED ? why : 0);
                     if (kind == KIS_ENTRY_QUARANTINE)
                         record.reason = static_cast<uint8_t>(why);

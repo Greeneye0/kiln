@@ -178,7 +178,11 @@ Result8* __fastcall convert(Result8* out, void* r, const void* stack, uint8_t sl
 uint8_t item_bytes[0x800]{};
 uint32_t relocate_page = 0;
 std::vector<std::vector<uint8_t>> retired_pages;
-void* __fastcall lookup_item(uint32_t item, void*) { return item == 123 ? item_bytes : nullptr; }
+constexpr uint32_t late_item = 0xe4a53fe1;
+bool late_item_registered = false;
+void* __fastcall lookup_item(uint32_t item, void*) {
+    return item == 123 || (item == late_item && late_item_registered) ? item_bytes : nullptr;
+}
 void __fastcall reader(void* out, void* stream) {
     auto b = *static_cast<uint64_t**>(stream);
     Record r;
@@ -876,6 +880,36 @@ void review_tests() {
     kitems::storage_program(access);
     std::memcpy(&selected, components[{4, kHashSlotSelection}].data() + 14 * 8, 8);
     CHECK(selected == 0 && kitems::model.players.at(3).holders.at("life:two").refs[KIS_REF_ARROW] == KIS_REF_NONE);
+
+    // A hosted server can register the storage before the mod item. Keep its exact bytes through repeated
+    // Posts and a capture, then rebuild it once when the item becomes available.
+    {
+        review_player(5);
+        const auto handle = review_register(52, "late:bag", 1);
+        const auto join = kitems::model.join(4, 99, {}, 12, 1);
+        auto record = review_record(0, late_item, 1);
+        auto entry = review_entry("late:bag", KIS_ENTRY_LIVE, 1, 0, 0, 1);
+        auto doc = review_doc(99, KIS_SOURCE_SERVER, &entry, 1, &record, 1);
+        CHECK(kitems::restore(0, 4, join, &doc) == KILN_OK);
+        kitems::model.applied(4, 5);
+        kitems::post(nullptr, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.parked == 1 &&
+              state.quarantined == 0 && state.stacks == 0);
+        std::vector<Entry> frozen;
+        EntityRef ref{5, 0, 0, 0, game_world(), nullptr};
+        CHECK(kitems::freeze(kitems::model.players.at(4), nullptr, kitems::bindings.data(), &ref, &frozen));
+        CHECK(std::count_if(frozen.begin(), frozen.end(), [&](const Entry& e) {
+            return !std::strcmp(e.row.key, "late:bag") && e.row.kind == KIS_ENTRY_PARKED &&
+                   e.row.reason < KIS_PARK_HELD && e.records.size() == 1 && e.records[0].length == record.length &&
+                   !std::memcmp(e.records[0].data, record.data, record.length);
+        }) == 1);
+        late_item_registered = true;
+        kitems::post(nullptr, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.stacks == 1 &&
+              state.parked == 0 && state.quarantined == 0);
+    }
 
     // 7. A character read at a join that does not parse: storage goes off (a layout mismatch, with a caps reason) and
     //    the slot's previous character keeps nothing a new occupant of the slot could use or pair.

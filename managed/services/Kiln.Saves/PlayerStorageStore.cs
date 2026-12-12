@@ -155,7 +155,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         {
             var reason = bag?["parkReason"]?.GetValue<string>() ?? PlayerStorageDocument.ParkReason(bag!.AsObject()) switch
             {
-                2 => "more items than slots", 3 => "the storage's filter refuses them", _ => "its mod is not loaded",
+                2 => "more items than slots", 3 => "the storage's filter refuses them", _ => "storage or item not registered",
             };
             lines.Add($"  {key}: {bag?["records"]?.AsArray().Count ?? 0} stack(s) parked ({reason}); release: /{PlayerStorageCommand.Name} release {visit.Token} {key}");
         }

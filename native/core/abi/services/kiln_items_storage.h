@@ -155,7 +155,7 @@ enum {
  * with no free cell it goes unchanged to the key's quarantine with KIS_QUARANTINE_PARKED_FULL. A park never lowers a
  * reason; only unpark() releases held records. */
 enum {
-    KIS_PARK_UNREGISTERED = 1, /* no loaded mod registered the key (or its owner went away while the player was on) */
+    KIS_PARK_UNREGISTERED = 1, /* the storage key or an item definition is not registered in this world */
     KIS_PARK_OVERFLOW = 2,     /* the slot is beyond the registration's slot count, or the cell was taken */
     KIS_PARK_FILTER = 3,       /* the registration's filter does not take the item */
     KIS_PARK_HELD = 16,        /* first held reason */

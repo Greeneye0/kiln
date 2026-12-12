@@ -152,16 +152,80 @@ public sealed unsafe class PlayerStorageNativeTests : IDisposable
     }
 
     [Fact]
+    public void Dedicated_to_solo_to_dedicated_retries_the_exact_unresolved_record()
+    {
+        const string key = "belt-lantern:lantern";
+        const uint item = 0xe4a53fe1;
+        var memory = (StorageFakeMemory)_fake.World;
+        memory.Items[2] = new StorageFakeItem(1, ItemCategory.Materials);
+        memory.Items[item] = new StorageFakeItem(1, ItemCategory.Materials);
+        Register(key, 1);
+        Join();
+        var lantern = new StorageFakeRecord(0, item, 1, Level: 5);
+        _fake.Put(1, key, lantern);
+        Capture(20299, 0xabc);
+        InstanceHarness.Store.Commit(20299, 21000, SaveReason.PlayerLeft);
+        InstanceHarness.Written();
+        var dedicated = Store.Read(Character)!.Write(32);
+        var carried = Store.Carried(Character)!;
+        Assert.NotNull(carried);
+
+        void SwitchTo(string serverCopy, ulong witness, string? offer, bool local)
+        {
+            _fake.Leave(0);
+            Store.Clear();
+            var root = local ? Path.Combine(_h.Root, "solo") : _h.Root;
+            Directory.CreateDirectory(Path.Combine(root, "manifests"));
+            Directory.CreateDirectory(Path.Combine(root, "blobs"));
+            InstanceHarness.OpenFolder(root, local ? "solo" : "instances-unit");
+            InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(Character), PlayerStorageStore.Mod)
+                .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = serverCopy };
+            _fake.JoinRead(0, Character.Account, Character.Id, witness);
+            _fake.JoinApply(0, 1);
+            var player = new EntityId(1);
+            var choice = Store.Join(Character, player, Store.Native!.WitnessOf(player)!, offer, true, local)!;
+            Assert.Equal(local ? "server" : "client", choice.Source);
+            Assert.Equal(!local, choice.Paired);
+            _fake.Step();
+        }
+
+        // The solo world already had this item, at a higher storage revision. Neither witness matches.
+        var solo = PlayerStorageDocument.Read(dedicated, Character.Id);
+        solo.Data["revision"] = 4973L;
+        memory.Items.Remove(item);
+        SwitchTo(solo.Write(32), 0xdef, carried, true);
+        Assert.Empty(_fake.Contents(0, key).Live);
+        Assert.Equal(lantern.Bytes, Assert.Single(_fake.Contents(0, key).Parked).Record.Bytes);
+        Capture(10, 0x100);
+        Capture(11, 0x101);
+        InstanceHarness.Store.Commit(11, 1100, SaveReason.PlayerLeft);
+        InstanceHarness.Written();
+        var offer = Store.Carried(Character)!;
+        var saved = PlayerStorageDocument.Read(offer, Character.Id);
+        Assert.Empty(saved.Data["quarantine"]!.AsArray());
+        var pending = Assert.Single(saved.Data["current"]!["parked"]![key]!["records"]!.AsArray());
+        Assert.Equal(Convert.ToBase64String(lantern.Bytes), pending!["b64"]!.GetValue<string>());
+
+        memory.Items[item] = new StorageFakeItem(1, ItemCategory.Materials);
+        SwitchTo(dedicated, 0x101, offer, false);
+        Assert.Equal(lantern.Bytes, Assert.Single(_fake.Contents(0, key).Live).Bytes);
+        Assert.Empty(_fake.Contents(0, key).Parked);
+    }
+
+    [Fact]
     public void TestKit_validation_quarantine_keeps_game_bytes_and_reason()
     {
         Register();
         var memory = (StorageFakeMemory)_fake.World;
-        memory.Items[2] = new StorageFakeItem(1, ItemCategory.Materials);
-        Join(PlayerStorageDocumentTests.Doc("xxh3:0000000000000123", 1).Write(8)); // item1 unknown in this catalog
+        memory.Items[1] = new StorageFakeItem(1, ItemCategory.Materials);
+        var doc = PlayerStorageDocumentTests.Doc("xxh3:0000000000000123", 1);
+        var bytes = new StorageFakeRecord(0, 1, 2).Bytes;
+        doc.Data["current"]!["storages"]!["mod:bag"]!["records"]![0]!["b64"] = Convert.ToBase64String(bytes);
+        Join(doc.Write(8));
         Capture(1, 0x456);
         var entry = Assert.Single(Store.Read(Character)!.Data["quarantine"]!.AsArray());
-        Assert.Contains("unknown item", entry!["reason"]!.GetValue<string>());
-        Assert.Equal(PlayerStorageDocumentTests.Record()["b64"]!.GetValue<string>(), entry["record"]!.GetValue<string>());
+        Assert.Contains("invalid stack count", entry!["reason"]!.GetValue<string>());
+        Assert.Equal(Convert.ToBase64String(bytes), entry["record"]!.GetValue<string>());
     }
     [Theory]
     [InlineData("requested", StorageNative.ParkRequested)]

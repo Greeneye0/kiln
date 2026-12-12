@@ -77,9 +77,9 @@ oversized result is refused. Items added later are not automatically included.
 `StorageDeath.FollowGame` follows the backpack's death setting. No usable tombstone means items stay in storage; Kiln
 never creates an extra grave just for it. `PlayerStorageDeathEvent` reports the actual moved stacks and destination.
 
-A filter or slot-count change never deletes saved records: rejects and overflow wait parked. Bad/unknown records are
-quarantined. Each key has only one parked bag (64 records). When live records join an existing held bag, held records
-and their reason take priority; joining records get free slot numbers, and excess is preserved in quarantine as
+Rejected items, overflow and records with missing item definitions wait parked. Invalid records go to quarantine.
+Each key has one parked bag (64 records). When live records join a held bag, held records and their reason take
+priority. Joining records get free slot numbers. Kiln preserves excess records in quarantine as
 `parked storage full`, not deleted. See the [persistence limits](../services/player-storage.md#saving-travel-removal-and-trust).
 `PlayerStorageParkedEvent` and `PlayerStorageStatus` explain the outcome. Parking does not authorize
 silently retargeting a saved ammo selection after rebuilding; the public storage object has no selection setter: select

@@ -208,7 +208,7 @@ public enum PlayerStorageSource
 /// <summary>Why a storage's items wait parked. Since 0.2.0-dev.30.7 (mod API 0.2.16).</summary>
 public enum PlayerStorageParkReason
 {
-    /// <summary>No loaded mod registered the key (the mod is off). They come back when it registers again.</summary>
+    /// <summary>The storage key or item definition is missing. The records wait for registration.</summary>
     Unregistered = 1,
     /// <summary>More items than the registration has slots (it got smaller), or the slot was taken. They come back when
     /// there is room.</summary>
@@ -234,7 +234,7 @@ public enum PlayerStorageParkReason
 /// <param name="Source">The copy it was restored from.</param>
 /// <param name="Stacks">Stacks in the storage now.</param>
 /// <param name="Parked">Records of this key waiting parked.</param>
-/// <param name="Quarantined">Records of this key Kiln could not use (an unknown item, a bad count or slot); kept, never
+/// <param name="Quarantined">Records of this key Kiln could not use (a bad count, slot or encoding); kept, never
 /// deleted.</param>
 /// <param name="Revision">The restored copy's revision.</param>
 public sealed record PlayerStorageStatus(PlayerStorageState State, bool Paired, PlayerStorageSource Source, int Stacks, int Parked,

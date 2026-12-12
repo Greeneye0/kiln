@@ -70,8 +70,8 @@ not player state, time, or inventory contents. Items added later are not added t
 compiled result, contradictory restrictions, or a list larger than 1024 is rejected. A deferred compilation failure is
 logged and the registration stays unusable; it does not create an unfiltered storage.
 
-The native check applies to every add into storage, including other mods' gives and moves. At restore, an item that no
-longer passes the filter is parked, not discarded. Invalid/unknown records are quarantined separately.
+The native check applies to every add into storage, including other mods' gives and moves. At restore, items that
+no longer pass the filter or lack a definition wait parked. Invalid records go to quarantine.
 
 ## Status, events, and parked items
 
@@ -97,7 +97,8 @@ Unregistered, overflow, and filter parking may restore automatically when the ke
 and locked parking is held back; registration alone does not release it. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
-read-only. Unknown items, invalid counts/slots, and failed decodes/rebuilds remain quarantined, with their bytes.
+read-only. A missing item definition parks the record as `Unregistered` until the server can resolve it. Invalid
+counts or slots and failed decodes or rebuilds remain quarantined with their bytes.
 
 `Items.PlayerStorages.ReturnOrphans(player, fullKey, OrphanTarget.Backpack)` returns parked records into the backpack;
 `OrphanTarget.Into(container)` targets another inventory owner. It never silently consumes the live storage's contents.
