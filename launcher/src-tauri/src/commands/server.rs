@@ -185,6 +185,10 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
                 .ok_or_else(|| Error::not_found("No runtime bundle with a server side. Import one on the Runtime page."))?,
         };
         let game = kiln_manage::game::inspect(inst.local_dir()?)?;
+        // The recorded server folder may now hold only a client. A dual-side bundle could install there.
+        if game.kind != kiln_manage::game::GameKind::Server {
+            return Err(Error::invalid(format!("{} is a client folder. Choose a server folder containing enshrouded_server.exe.", game.path.display())));
+        }
         let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every

@@ -1308,9 +1308,9 @@ fn server_deploy_uses_the_newest_server_bundle_unless_pinned() {
     let server = kiln_manage::server::instance::get("steamy").unwrap();
     let dir = server.local_dir().unwrap();
     let stage = f.root.join("deploy-stage");
-    let bundle = |kiln: &str, side: &str| {
+    let bundle = |kiln: &str, sides: &[&str]| {
         put(&stage.join("kiln-runtime.json"), &json!({
-            "format": 1, "kiln": kiln, "abi": 2, "components": {"core": {"sides": [side]}}
+            "format": 1, "kiln": kiln, "abi": 2, "components": {"core": {"sides": sides}}
         }).to_string());
         put(&stage.join("core/kiln/kiln-core.dll"), kiln);
         let proxy = kiln_manage::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], b"KilnProxy/2 0.2.0\0");
@@ -1319,9 +1319,9 @@ fn server_deploy_uses_the_newest_server_bundle_unless_pinned() {
         let zip = bundle::create(&stage, &f.root, &opts).unwrap();
         bundle::import(&f.data, &zip).unwrap()
     };
-    let old = bundle("0.2.0-dev.30.2", "server");
-    let latest = bundle("0.2.0-dev.30.10", "server");
-    let client = bundle("0.2.0-dev.30.11", "client");
+    let old = bundle("0.2.0-dev.30.2", &["server"]);
+    let latest = bundle("0.2.0-dev.30.10", &["server", "client"]);
+    let client = bundle("0.2.0-dev.30.11", &["client"]);
     let (answer, err) = call(port, &token, "server_deploy", json!({"server_id": "steamy", "version": 42}));
     assert!(err && answer.contains("version"), "{answer}");
     let deploy = |args: Value| {
@@ -1336,6 +1336,7 @@ fn server_deploy_uses_the_newest_server_bundle_unless_pinned() {
     ] {
         let t = deploy(args);
         assert_eq!(t["state"], "done", "{t}");
+        assert_eq!(t["result"]["side"], "server", "{t}");
         assert_eq!(t["result"]["runtime"]["version"], expected.version);
         assert_eq!(kiln_manage::install::read_receipt(dir).unwrap().unwrap().runtime.version, expected.version);
         assert_eq!(std::fs::read_to_string(dir.join("kiln/kiln-core.dll")).unwrap(), expected.kiln);
@@ -1347,6 +1348,18 @@ fn server_deploy_uses_the_newest_server_bundle_unless_pinned() {
         let message = t["error"]["message"].as_str().unwrap();
         assert!(message.contains(v) && message.contains("Runtime page"), "{t}");
     }
+    // A stale server record can now point to a client folder. A dual-side bundle would install there too.
+    let stale = kiln_manage::server::instance::get("bare").unwrap();
+    let target = stale.local_dir().unwrap();
+    put(&target.join("enshrouded.exe"), "MZ client");
+    let t = deploy(json!({"server_id": "bare"}));
+    std::fs::remove_file(target.join("enshrouded.exe")).unwrap();
+    assert_eq!(t["state"], "failed", "{t}");
+    assert_eq!(t["error"]["code"], "invalid_argument", "{t}");
+    assert!(t["error"]["message"].as_str().unwrap().contains("enshrouded_server.exe"), "{t}");
+    assert!(kiln_manage::install::read_receipt(target).unwrap().is_none());
+    assert!(!target.join("dinput8.dll").exists());
+    assert!(!target.join("kiln/kiln-core.dll").exists());
     assert_eq!(asks(&host), 0);
     for b in [old, latest, client] {
         std::fs::remove_file(b.file).unwrap();
