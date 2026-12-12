@@ -1,0 +1,11 @@
+{
+  "id": "server-characters-test",
+  "name": "Server character lab observations",
+  "version": "0.1.0",
+  "apiVersion": "0.2.57",
+  "license": "MIT",
+  "entryAssembly": "ServerCharactersTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Dedicated lab only. Console commands to read a single real player's progress and exercise a save."
+}
