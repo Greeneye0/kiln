@@ -48,3 +48,5 @@ A `keep` rule trusts that part of the player's upload at creation, including edi
 Use `reset` or a profile's named `set` values for anything that must start under server control.
 The built-in `fresh` keeps appearance and resets all other parts. Carried mod data stays on the server.
 Fog of war and played voice lines belong to the local client and are outside the profile.
+The game can upgrade an old local save before uploading it. The server returns the uploaded state.
+Avoid promising that the entire local file stays byte-identical.

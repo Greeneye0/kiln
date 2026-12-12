@@ -263,6 +263,28 @@ re-encodes the received data. Only before/after hashes on a real client can esta
 `player_character` and `player_knowledge`. Report `fogofwar` and `voiceover` separately, as neither
 travels through this exchange.
 
+**Vanilla client test, 12 December 2026.** On dedicated 27235125 with a stock 27234833 client under
+Proton, a saved level 20 character uploaded revision 6 and 1,161 knowledge pairs. All ten parts of
+`fresh` applied. The game showed level 1, no gear and zero quests. An earlier experiment that omitted
+the full channel 10 update left seven active and thirteen completed local quests visible. The full update
+cleared them. The game can still show a locally tracked title with an undiscovered page. Lore and tutorial
+counts are separate from personal quest progress.
+
+After granting 17 XP, two Health Potions and a visible personal quest step, the server saved at world
+revision 11. All three survived a normal leave, a rejoin and a dedicated restart. A second character on
+the same account got a separate fresh record. `everyJoin` recreated the first character. On both
+current-format characters the closed-game SHA-256 comparisons matched for `player_character`,
+`player_knowledge` and `fogofwar`. The `character_data` and `voiceover` blocks changed.
+
+**Older saves.** A revision 5 character with 58 knowledge pairs on disk uploaded revision 6 and 54
+pairs even on a join deliberately refused before replacement. All five disk blocks stayed unchanged
+on that refusal. On a successful visit the vanilla client wrote its upgraded representation, including
+with server characters off. The server cannot detect the older disk revision in that upload.
+On client 27234833 the accepted-save handler commits at `0x87c449` before checking the final flag at
+`0x87c45c`. An upload acknowledgement alone never completes the final wait. The game's disabled-save
+mode skips the request that triggers the server's final capture. The dedicated server can then retire
+the player before saving their last changes. Kiln keeps the normal request and acknowledgement.
+
 ## 5. Quests: what is per world, what is per character **[data] [save]**
 
 188 quests with their steps' `knowledgeRequirement` and `completionRequirement`. Of the requirements that name an object directly (the rest, 556, are `Extern` named queries):

@@ -37,6 +37,12 @@ client. The client can finish its normal exit and save its own character. Kiln n
 the player's file or writes server progress into the client's Kiln sidecar. With the feature off the normal game
 and [character data](character-data.md) paths apply. The server keeps any existing server saves for later.
 
+**Older local saves can change format.** The game can upgrade a character and remove obsolete knowledge
+before it sends the first upload. Kiln can only return the version it received. Back up older saves and load
+and save them once locally with the current game first. The game also updates local metadata such as the
+last played time. The vanilla client can display a previously tracked quest title even after its progress
+is cleared. Check the active and completed quest lists for the character's actual progress.
+
 The client alone owns the map fog and voiceover blocks. Vanilla clients continue to use their local exploration
 and voiceover history. These blocks can change through normal play. A future Kiln client could keep a separate fog
 file per server. The server cannot isolate those blocks in an upload.

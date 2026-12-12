@@ -6704,8 +6704,7 @@
         {
           "title": "Give everyone a fresh start",
           "text": "The fresh profile keeps your appearance and starts you at level 1 with an empty personal journal, no skills and no items or equipment. Choose a character or an account to save progress under, or start over on every visit.",
-          "area": "servers",
-          "gamePending": true
+          "area": "servers"
         },
         {
           "title": "Set up profiles in the launcher",
@@ -6722,6 +6721,26 @@
           "title": "Choose a profile when a character is created",
           "text": "Mod API 0.2.57 lets mods choose starting rules for each player, capture profiles and request resets. Carried mod data stays with the server character.",
           "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Keep EMF windows and hotkeys working",
+          "text": "Window updates keep clicks on the right world. Selected buttons leave their neighbors clickable. Chat and the Kiln menu take priority over mod hotkeys. Client programs can read their components, and required EML content packs appear in the join list.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Run Shroudlink 0.9.0 mods",
+          "text": "The updated Shroudlink plugin from bjck supports SDK versions 1 through 15. Individual features check for support on the running build.",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "Supply the soil at a snapped building cursor",
+          "text": "A mod can pass the sampled voxel material to SetTarget so the game can check where seedlings may grow.",
+          "area": "api",
+          "kind": "fix",
           "gamePending": true
         },
         {
