@@ -7,6 +7,7 @@ See `docs/kiln/services/server-characters.md` for the complete JSON and the supp
 ## Choose a starting profile
 
 Configure `kiln/config/server-characters.json` on the dedicated server. The feature defaults to off.
+The player must have saved that character at least once. A newly made character that has never been played only sends creation choices.
 With `persist`, a profile sets the starting state once. A returning player loads the character
 that the server saved for that world. With `everyJoin`, the profile runs again each time.
 
@@ -39,7 +40,7 @@ The handler leaves the configured choice in place if the profile is missing. Use
   profile and call `CharacterProfiles.Save(profile)` when you want to keep it.
 - Use `ServerCharacters.Reset(player, CharacterPart.Quests)` to reapply the profile's quest rule.
   To force a new journal, that rule must be `reset`. Use `Recreate` for a whole profile. Await each
-  result and check each part. Surface the reason for `Unsupported` or `Failed` to the admin.
+  result and check each part. A result with `Pending` set takes effect on the next join. Surface the reason for `Unsupported` or `Failed` to the admin.
 - Reserve `ResetWorldQuests()` for an explicit world-wide admin action. A shared objective can
   still appear complete on a freshly created character.
 

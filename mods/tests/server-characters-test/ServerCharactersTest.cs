@@ -64,10 +64,11 @@ public sealed class ServerCharactersTestMod : Mod
         try
         {
             var p = Solo();
+            var id = p.CharacterId;
             void CheckPlayer()
             {
                 var now = Solo();
-                if (!ServerCharacters.Enabled || now.Handle != p.Handle || now.CharacterId != p.CharacterId ||
+                if (!ServerCharacters.Enabled || now.Handle != p.Handle || now.CharacterId != id ||
                     now.Entity != p.Entity || ServerCharacters.Get(now) is null)
                     throw new InvalidOperationException("Expected the same active server character.");
             }
@@ -76,7 +77,7 @@ public sealed class ServerCharactersTestMod : Mod
             Snapshot(p);
             // Choose a genuine step whose visibility depends solely on a player Bool. Leave world progress untouched.
             var step = Journal.States(p.Entity).SelectMany(q => q.Steps).First(s =>
-                s.Visible == false && s.Step.Visible == KnowledgeQuery.IsSet(s.Step.Visible.Id) &&
+                s.Visible == false && s.Step.Visible is { Type: KnowledgeQueryType.SimpleBool, Compare: KnowledgeCompare.Equals, CompareValue: 1 } &&
                 Knowledge.Info(s.Step.Visible.Id) is { IsPlayer: true, IsWorld: false } &&
                 !Knowledge.For(p).Has(s.Step.Visible.Id));
             var xp = await Progression.AddExperience(p.Entity, 17);
