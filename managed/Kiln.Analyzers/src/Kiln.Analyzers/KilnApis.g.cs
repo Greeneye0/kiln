@@ -254,6 +254,7 @@ internal static partial class KilnApis
         "M:Kiln.CharacterData.Set``1(Kiln.CharacterKey,System.String,``0)", // CharacterData.Set<T>(CharacterKey, string, T): via CharacterStore.Set<T>(string, CharacterKey, string, T, string)
         "M:Kiln.CharacterData.TryGet``1(Kiln.CharacterKey,System.String,``0@)", // CharacterData.TryGet<T>(CharacterKey, string, out T?): via CharacterStore.TryGet<T>(string, CharacterKey, string, string, out T?)
         "M:Kiln.CharacterData.get_Characters", // CharacterData.Characters.get: via CharacterStore.Characters(string, string)
+        "M:Kiln.CharacterProfiles.Capture(Kiln.Player,System.String)", // CharacterProfiles.Capture(Player, string): via CharacterProfiles.Capture(CharacterKey, string)
         "M:Kiln.CharacterProgress.get_Quests", // CharacterProgress.Quests.get: via Quests.Of(EntityId)
         "M:Kiln.Chat.Broadcast(System.String)", // Chat.Broadcast(string): Services.RequireTickThread
         "M:Kiln.Chat.BroadcastRich(Kiln.ChatText)", // Chat.BroadcastRich(ChatText): Services.RequireTickThread
@@ -906,6 +907,12 @@ internal static partial class KilnApis
         "M:Kiln.Selectors.Entities(Kiln.CommandSource,System.String)", // Selectors.Entities(CommandSource, string): via Selectors.Select(CommandSource, string)
         "M:Kiln.Selectors.Players(Kiln.CommandSource,System.String)", // Selectors.Players(CommandSource, string): via Selectors.Select(CommandSource, string)
         "M:Kiln.Selectors.Select(Kiln.CommandSource,System.String)", // Selectors.Select(CommandSource, string): Services.RequireTickThread
+        "M:Kiln.ServerCharacters.Delete(Kiln.CharacterKey)", // ServerCharacters.Delete(CharacterKey): via ServerCharacters.Manager()
+        "M:Kiln.ServerCharacters.Get(Kiln.Player)", // ServerCharacters.Get(Player): Game.AssertTickThread
+        "M:Kiln.ServerCharacters.List", // ServerCharacters.List(): via ServerCharacters.Manager()
+        "M:Kiln.ServerCharacters.Recreate(Kiln.Player,Kiln.CharacterProfile)", // ServerCharacters.Recreate(Player, CharacterProfile): via ServerCharacters.NeedKey(Player)
+        "M:Kiln.ServerCharacters.Reset(Kiln.Player,Kiln.CharacterPart[])", // ServerCharacters.Reset(Player, params CharacterPart[]): via ServerCharacters.NeedKey(Player)
+        "M:Kiln.ServerCharacters.ResetWorldQuests", // ServerCharacters.ResetWorldQuests(): Game.AssertTickThread
         "M:Kiln.ServerUi.CanShow(Kiln.EntityId)", // ServerUi.CanShow(EntityId): Services.RequireTickThread
         "M:Kiln.ServerUi.Hint(Kiln.EntityId,System.String,System.String)", // ServerUi.Hint(EntityId, string, string): Services.RequireTickThread
         "M:Kiln.ServerUi.Refresh(System.String,System.Nullable{Kiln.EntityId})", // ServerUi.Refresh(string, EntityId?): Services.RequireTickThread
@@ -1192,9 +1199,12 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunProgram(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunProgram(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.AbilityCast.Impact(System.String,System.Nullable{Kiln.WorldPosition},Kiln.ImpactConfigs)", // AbilityCast.Impact(string, WorldPosition?, ImpactConfigs?)
+        "M:Kiln.CharacterProfiles.Capture(Kiln.Player,System.String)", // CharacterProfiles.Capture(Player, string)
         "M:Kiln.Creatures.Spawn(System.String,Kiln.WorldPosition,System.Single,Kiln.CreatureSpawnOptions)", // Creatures.Spawn(string, WorldPosition, float, CreatureSpawnOptions?)
         "M:Kiln.LootTableHandle.Drop(Kiln.WorldPosition,System.Random)", // LootTableHandle.Drop(WorldPosition, Random?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
+        "M:Kiln.ServerCharacters.Recreate(Kiln.Player,Kiln.CharacterProfile)", // ServerCharacters.Recreate(Player, CharacterProfile)
+        "M:Kiln.ServerCharacters.Reset(Kiln.Player,Kiln.CharacterPart[])", // ServerCharacters.Reset(Player, params CharacterPart[])
         "M:Kiln.Spawn.Entity(System.Guid,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.Entity(Guid, WorldPosition, float, SpawnOptions?)
         "M:Kiln.Spawn.Entity(System.String,Kiln.WorldPosition,System.Single,Kiln.SpawnOptions)", // Spawn.Entity(string, WorldPosition, float, SpawnOptions?)
         "M:Kiln.Spawn.Group(System.String,Kiln.WorldPosition,System.Int32,System.Double,Kiln.SpawnOptions)", // Spawn.Group(string, WorldPosition, int, double, SpawnOptions?)

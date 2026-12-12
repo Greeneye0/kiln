@@ -74,6 +74,31 @@
 - `Text { get; } -> string` — The text used in storage scopes: "\<account hex>.\<id>".
 - `static TryParse(string? text, out CharacterKey key) -> bool` — Reads `CharacterKey.Text` back.
 
+## CharacterPart `0.2.57` — One independently configurable part of a server character.
+enum: Quests, Knowledge, Level, Skills, Inventory, Equipment, Buffs, Appearance, Spawn, ModData
+
+## CharacterPartResult `0.2.57` — The outcome of applying one rule.
+- `CharacterPartResult(CharacterPart Part, CharacterPartStatus Status, string? Reason = null)`
+- `Part { get; init; } -> CharacterPart` — Which rule was evaluated.
+- `Reason { get; init; } -> string?` — The reason for failure or lack of support.
+- `Status { get; init; } -> CharacterPartStatus` — Whether this rule was applied.
+
+## CharacterPartStatus `0.2.57` — How the server handled one requested part.
+enum: Applied, Unsupported, Failed
+
+## CharacterProfile `0.2.57` — Starting rules applied when a server character is created.
+- `CharacterProfile(string Name, string DisplayName, int Revision, IReadOnlyDictionary<CharacterPart, PartRule> Parts)`
+- `DisplayName { get; init; } -> string` — Label for administrators.
+- `Name { get; init; } -> string` — Stable file name without the extension.
+- `Parts { get; init; } -> IReadOnlyDictionary<CharacterPart, PartRule>` — Starting rules.
+- `Revision { get; init; } -> int` — Positive revision recorded on creation.
+
+## CharacterProfiles `0.2.57` — Named starting states in `kiln/config/character-profiles`.
+- `static Capture(Player player, string name) -> Task<CharacterProfile>` — Captures all parts of the latest server save as set rules.
+- `static List() -> IReadOnlyList<string>` — Lists profile names, including the built-in fresh profile.
+- `static Load(string name) -> CharacterProfile?` — Loads and validates a profile by name, or returns null if it does not exist.
+- `static Save(CharacterProfile profile) -> void` — Checks and atomically saves a profile.
+
 ## CharacterSettings — `kiln/config/characters.json` (server): what a server takes from clients.
 - `ImportProgress { get; init; } -> bool` — Take carried progress from clients, and send it back.
 - `MaxCharactersPerAccount { get; init; } -> int` — Characters one account may bring to this world.
@@ -344,6 +369,14 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 ## ParkedState — Whether a `ParkedInstance` still waits for its item or is set aside.
 enum: Waiting, SetAside
 
+## PartMode `0.2.57` — Where a starting value comes from.
+enum: Keep, Reset, Set
+
+## PartRule `0.2.57` — A starting rule.
+- `PartRule(PartMode Mode, Json.JsonElement? Value = null)`
+- `Mode { get; init; } -> PartMode` — Choose which value to use.
+- `Value { get; init; } -> Json.JsonElement?` — The payload of a set rule, otherwise null.
+
 ## Persist — Where the values of an `InstanceKey` are kept.
 enum: World, Carried, Session
 
@@ -410,6 +443,62 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `WorldId { get; init; } -> string?` — The world's GUID text (null before a new world's first save).
 - `Written { get; init; } -> long` — Successful world writes this session.
 
+## ServerCharacter `0.2.57` — The server's saved character for a connected player.
+- `ServerCharacter(Player Player, ServerCharacterInfo Info)`
+- `DisplayName { get; } -> string` — Player label for an admin display.
+- `Info { get; init; } -> ServerCharacterInfo` — Saved information.
+- `Player { get; init; } -> Player` — This connection.
+
+## ServerCharacterCreatedEvent `0.2.57` — A profile has been applied and the new server character was stored.
+- `Info { get; } -> ServerCharacterInfo` — The new record.
+- `Parts { get; } -> IReadOnlyList<CharacterPartResult>` — The rules that were applied.
+
+## ServerCharacterCreatingEvent `0.2.57` — Before building a character.
+- `Key { get; } -> CharacterKey` — Identity supplied by the dedicated server.
+- `Name { get; } -> string` — The player's login name.
+- `Player { get; } -> Player?` — The joining connection if already in the roster.
+- `Profile { get; set; } -> CharacterProfile` — The proposed profile.
+
+## ServerCharacterInfo `0.2.57` — A server character's most recent durable save.
+- `ServerCharacterInfo(CharacterKey Key, string Name, string Profile, int Revision, DateTimeOffset Created, DateTimeOffset LastSaved, long PlaySeconds, int? Level, bool Pending)`
+- `Created { get; init; } -> DateTimeOffset` — Creation time in UTC.
+- `DisplayName { get; } -> string` — Player label, falling back to the character key.
+- `Key { get; init; } -> CharacterKey` — Account and character that last played this save.
+- `LastSaved { get; init; } -> DateTimeOffset` — Last successful server save in UTC.
+- `Level { get; init; } -> int?` — Level when known.
+- `Name { get; init; } -> string` — Player name from login.
+- `Pending { get; init; } -> bool` — A reset or recreation is scheduled for next join.
+- `PlaySeconds { get; init; } -> long` — Whole seconds played here.
+- `Profile { get; init; } -> string` — Profile used at creation.
+- `Revision { get; init; } -> int` — Revision used at creation.
+
+## ServerCharacterResult `0.2.57` — An immediate result or durable request for the next join.
+- `ServerCharacterResult(bool Ok, bool Pending, IReadOnlyList<CharacterPartResult> Parts, string? Reason = null)`
+- `Ok { get; init; } -> bool` — The change succeeded or was scheduled successfully.
+- `Parts { get; init; } -> IReadOnlyList<CharacterPartResult>` — Results of rules evaluated now.
+- `Pending { get; init; } -> bool` — True until the next join can build a new character before the game reads it.
+- `Reason { get; init; } -> string?` — Why the request failed or when it takes effect.
+
+## ServerCharacters `0.2.57` — Dedicated-server characters.
+- `static Delete(CharacterKey key) -> bool` — Delete an offline server character and its rolling copies.
+- `static Enabled { get; } -> bool` — True when this dedicated server has enabled all required hooks.
+- `static Get(Player player) -> ServerCharacter?` — The connected player's server character, or null if there is no saved record for this session.
+- `static List() -> IReadOnlyList<ServerCharacterInfo>` — Lists saved characters on this world for the configured key type.
+- `static Recreate(Player player, CharacterProfile profile) -> Task<ServerCharacterResult>` — Schedule a complete rebuild from a specific profile on the next join.
+- `static Reset(Player player, params CharacterPart[] parts) -> Task<ServerCharacterResult>` — Reapply the specified profile rules at the next join.
+- `static ResetWorldQuests() -> Task<WorldQuestResetResult>` — Reset shared quest progress on the entire world.
+- `static Status { get; } -> ServerCharactersStatus` — The current configuration and transport verdict.
+
+## ServerCharacterSavedEvent `0.2.57` — The dedicated server has stored a character snapshot from a world or leave save.
+- `Final { get; } -> bool` — True for the final save requested on leave.
+- `Info { get; } -> ServerCharacterInfo` — The updated record.
+
+## ServerCharactersStatus `0.2.57` — Whether this dedicated server requested and activated server characters.
+- `ServerCharactersStatus(bool Requested, bool Enabled, string? Reason)`
+- `Enabled { get; init; } -> bool` — The complete transport and profile service are active.
+- `Reason { get; init; } -> string?` — When unavailable, the setting, missing gate or other reason.
+- `Requested { get; init; } -> bool` — The setting requested server characters, or the settings file could not be read safely.
+
 ## SyncedItem `0.2.2` — One item as this game knows it from the server, with the values the server sent for it: the copies of what the server keeps with `InstanceData`.
 - `Entity { get; } -> EntityId` — The item entity's id on the server.
 - `FlatSlot { get; } -> int` — The flat slot in the holder, as Kiln.Items numbers it on the server: 0 to 255 are the backpack and action bar slots...
@@ -437,6 +526,12 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `Revision { get; } -> uint` — The world file's revision at load.
 - `WorldFile { get; } -> string?` — The world file's path; null when it is not known.
 - `WorldId { get; } -> string?` — The world's GUID as text; null before a new world's first save.
+
+## WorldQuestResetResult `0.2.57` — The outcome of explicitly clearing the world's shared quest progress.
+- `WorldQuestResetResult(bool Ok, int Cleared, string? Reason = null)`
+- `Cleared { get; init; } -> int` — Number of records cleared.
+- `Ok { get; init; } -> bool` — True when the operation completed.
+- `Reason { get; init; } -> string?` — What stopped the reset, if anything.
 
 ## WorldSavedEvent — Fired on the tick thread at the start of the step after the game finished writing the world file (or failed to).
 - `Duration { get; } -> TimeSpan` — From the game accepting the request to the file being complete.

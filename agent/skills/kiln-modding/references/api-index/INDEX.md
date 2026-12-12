@@ -1,8 +1,9 @@
-# Kiln mod API index (mod API 0.2.56)
+# Kiln mod API index (mod API 0.2.57)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
 - Type: `## Name `mod API` — first sentence of its XML doc`. Member: `- `signature` `mod API` — first sentence`. A member shows a mod API only when it differs from its type's; no mark at all: mod API 0.2.1 or older; `upcoming`: in no stable release yet (the MDK of the mod API above does not have it; a beta's may), the release that ships it gives it its mod API. `enum:` lists a whole enum's values. A property is one line (`{ get; init; }`).
+- This copy is the release form for mod API 0.2.57 (`api_index.py --release-api 0.2.57`, as release.sh runs it): an entry in no earlier release carries 0.2.57, the release it ships in, instead of `upcoming`.
 - Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are listed under the static class that declares them, written on their receiver.
 - Left out: experimental API (`[Experimental("KILNX0nn")]`: lab and test members, API not proven in a client yet), compiler-made record members, overrides of object's members, a parameterless constructor without a doc. Not here: the game's own types (`Kiln.Ecs`, generated: docs/kiln/typegen.md).
 - What each mod API number is: references/versions.md. Prose, rules and examples: the guides of the table. `docs/kiln/` pages are in the repository.
@@ -43,7 +44,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Registry | `Registry` | Kiln's registries (items, recipes, loot, drops, balance, arsenals, creatures, perks, skills, stations, abilities, buffs, difficulty, world, limits, lootRules, randomLoot, impacts, storage, materials, terrainMaterials, spawns, movement, difficultyPresets, difficultyUi, fog, mapZoom, intro, mapMarkerLooks, knowledge, gameFunctions) as typed entries over Kiln-owned field names | - | `modding/registries/README.md` | 0 | 0 | no public API (lab members only) |
 | Kiln.Replication | (Kiln's own) | Replication lab; a mod does not list it | - | - | 31 | 187 | [Replication.md](Replication.md) (21 KB) |
 | Kiln.Rules | `Rules` | What players may do and what it costs: rules, NoClip, creative mode | [api-events.md](../api-events.md) | `services/rules.md` | 48 | 484 | [Rules.md](Rules.md) (58 KB) |
-| Kiln.Saves | `Saves` | Save events and persistent mod data: world, player, entity, item instance, character | [api-items.md](../api-items.md) | `services/saves.md`, `services/character-data.md` | 58 | 372 | [Saves.md](Saves.md) (41 KB) |
+| Kiln.Saves | `Saves` | Save events and persistent mod data: world, player, entity, item instance, character | [api-items.md](../api-items.md), [api-server-characters.md](../api-server-characters.md) | `services/saves.md`, `services/character-data.md`, `services/server-characters.md` | 74 | 448 | [Saves.md](Saves.md) (48 KB) |
 | Kiln.Settings | `Settings` | The server's game settings, live | [api-world.md](../api-world.md) | `services/settings.md` | 7 | 72 | [Settings.md](Settings.md) (8 KB) |
 | Kiln.Sigs | `Sigs` | The generated typed-hook classes; needs Hooks | [api-hooks.md](../api-hooks.md) | `services/hooks.md`, `hooks.md` | 57 | 213 | [Sigs.md](Sigs.md) (32 KB) |
 | Kiln.Skills | `Skills` | The game's skill tree for mods, talent trees, attributes | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/skills.md`, `services/progression.md` | 44 | 395 | [Skills.md](Skills.md) (47 KB) |
