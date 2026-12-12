@@ -33,10 +33,16 @@ TEST_CASE("load_world: startup requires the client, exact qualification and read
         ++constants;
         return KILN_ERR_NOT_FOUND;
     };
+    api.session = [](KilnSessionInfo*) -> KilnResult { return KILN_OK; };
+    KilnClientApi client{};
+    client.header = {sizeof client, KILN_CLIENT_VERSION};
+    client.state = [](KilnClientState* state) -> KilnResult {
+        state->flags = KILN_CLIENT_LOCAL_PLAYER;  // support is known, but there is no player in the menu
+        return KILN_OK;
+    };
     GameMenuParams p;
+    p.client = &client;
     p.api = &api;
-    p.any_world_running = [] { return false; };
-    p.world_ready = [] { return false; };
     GameMenuResult expected = GameMenuResult::NotQualified;
     int lookups = 0;
     SUBCASE("short host table") { api.size = offsetof(KilnApi, side); }
@@ -46,7 +52,23 @@ TEST_CASE("load_world: startup requires the client, exact qualification and read
     }
     SUBCASE("unqualified client") { api.feature = [](KilnStr) { return false; }; }
     SUBCASE("no local player source") {
-        p.world_ready = {};
+        p.client = nullptr;
+        expected = GameMenuResult::Refused;
+    }
+    SUBCASE("missing session source") {
+        api.session = nullptr;
+        expected = GameMenuResult::Refused;
+    }
+    SUBCASE("short client service table") {
+        client.header.size = offsetof(KilnClientApi, state);
+        expected = GameMenuResult::Refused;
+    }
+    SUBCASE("local player observation unavailable") {
+        client.state = [](KilnClientState*) -> KilnResult { return KILN_OK; };
+        expected = GameMenuResult::Refused;
+    }
+    SUBCASE("session failed") {
+        client.state = [](KilnClientState*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
         expected = GameMenuResult::Refused;
     }
     SUBCASE("missing build constant") {

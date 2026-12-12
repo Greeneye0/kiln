@@ -133,7 +133,16 @@ GameMenuResult game_menu_start(const GameMenuParams& p, GameMenu* out, std::stri
         if (why) *why = "Kiln does not qualify this game build for it";
         return GameMenuResult::NotQualified;
     }
-    if (!p.world_ready || !p.any_world_running) return no("the bridge gave no way to tell whether a world runs");
+    if (!api_has(api, offsetof(KilnApi, session) + sizeof(api->session)) || !api->session)
+        return no("Kiln cannot report the current session");
+    const KilnClientApi* client = p.client;
+    // The state table can exist without the build supporting local player observation. In the menu the player ID
+    // is normally zero, so check support here and require an actual player only when reporting success.
+    KilnClientState initial{};
+    initial.size = sizeof initial;
+    if (!client || client->header.size < offsetof(KilnClientApi, state) + sizeof(client->state) || !client->state ||
+        client->state(&initial) != KILN_OK || !(initial.flags & KILN_CLIENT_LOCAL_PLAYER))
+        return no("Kiln cannot report the local player");
 
     // 1. every number from sigdb
     const ConstantFn constants = [api](const std::string& name) { return constant(api, name); };
@@ -228,8 +237,22 @@ GameMenuResult game_menu_start(const GameMenuParams& p, GameMenu* out, std::stri
         if (!game::call_post_start(s_start.entry, ui, &queued)) return Post::Fault;
         return queued ? Post::Queued : Post::Full;
     };
-    d.world_ready = p.world_ready;
-    d.any_world_running = p.any_world_running;
+    d.any_world_running = [api] {
+        KilnSessionInfo si{};
+        si.size = sizeof si;
+        return api->session(&si) != KILN_OK || si.state != KILN_SESSION_NONE;  // only post from a known idle session
+    };
+    d.world_ready = [api, client] {
+        KilnSessionInfo si{};
+        si.size = sizeof si;
+        if (api->session(&si) != KILN_OK || si.state != KILN_SESSION_HOST ||
+            !si.worlds[KILN_WORLD_SERVER] || !si.steps[KILN_WORLD_SERVER])
+            return false;
+        KilnClientState cs{};
+        cs.size = sizeof cs;
+        return client->state(&cs) == KILN_OK && cs.session == KILN_SESSION_HOST &&
+               (cs.flags & KILN_CLIENT_LOCAL_PLAYER) && cs.local_player != 0;
+    };
     d.log = [log](const std::string& s) { log(KILN_LOG_INFO, "dev bridge: " + s); };
     d.now_ms = nullptr;  // MenuStart's own monotonic clock
     MenuStart* menu = new MenuStart(std::move(d));

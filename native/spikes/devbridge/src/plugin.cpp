@@ -230,27 +230,17 @@ bool write_file_atomic(const std::wstring& path, const std::string& bytes, bool 
 
 // ---- what the game says (Kiln's any-thread calls only) ----
 
-bool world_running_or(bool unknown) {
+bool world_running() {
     KilnSessionInfo si{};
     si.size = sizeof si;
-    return g_api->session(&si) == KILN_OK ? si.state != KILN_SESSION_NONE : unknown;
+    return g_api->session(&si) == KILN_OK && si.state != KILN_SESSION_NONE;
 }
-
-bool world_running() { return world_running_or(false); }
 
 uint32_t local_player() {
     KilnClientState cs{};
     cs.size = sizeof cs;
     if (!g_client || g_client->state(&cs) != KILN_OK || !(cs.flags & KILN_CLIENT_LOCAL_PLAYER)) return 0;
     return cs.local_player;
-}
-
-// The world load_world started is ready: this game hosts it, its server world steps and the local player is in it.
-bool hosted_world_ready() {
-    KilnSessionInfo si{};
-    si.size = sizeof si;
-    if (g_api->session(&si) != KILN_OK || si.state != KILN_SESSION_HOST) return false;
-    return si.worlds[KILN_WORLD_SERVER] != 0 && si.steps[KILN_WORLD_SERVER] > 0 && local_player() != 0;
 }
 
 bool player_exists() {
@@ -1020,8 +1010,7 @@ void start_bridge() {
         gp.api = g_api;
         gp.owner = g_owner;
         gp.log = [](int level, const std::string& text) { say(level, text); };
-        if (g_client) gp.world_ready = hosted_world_ready;
-        gp.any_world_running = [] { return world_running_or(true); };  // require a known idle session before posting
+        gp.client = g_client;
         std::string why;
         switch (game_menu_start(gp, &g_game_menu, &why)) {
             case GameMenuResult::Started:
