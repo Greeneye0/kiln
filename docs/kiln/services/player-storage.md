@@ -97,8 +97,9 @@ Unregistered, overflow, and filter parking may restore automatically when the ke
 and locked parking is held back; registration alone does not release it. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
-read-only. A missing item definition parks the record as `Unregistered`. After a miss, the server retries that
-holder's parked records every 25 simulation steps. A new holder or an explicit unpark can retry immediately. Invalid
+read-only. A missing item definition parks the record as `Unregistered`. The server retries once after 25
+simulation steps, then checks the registry size every 25 steps. A size change or room for overflow in the same
+bag triggers another attempt. A new holder or an explicit unpark can retry immediately. Invalid
 counts or slots and failed decodes or rebuilds remain quarantined with their bytes.
 
 `Items.PlayerStorages.ReturnOrphans(player, fullKey, OrphanTarget.Backpack)` returns parked records into the backpack;

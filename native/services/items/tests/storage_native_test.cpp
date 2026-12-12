@@ -180,10 +180,11 @@ uint32_t relocate_page = 0;
 std::vector<std::vector<uint8_t>> retired_pages;
 constexpr uint32_t late_item = 0xe4a53fe1;
 bool late_item_registered = false;
-unsigned late_item_lookups = 0;
+unsigned late_item_lookups = 0, registry_reads = 0;
+unsigned refuse_lookup = 0;
 void* __fastcall lookup_item(uint32_t item, void*) {
-    if (item == late_item)
-        ++late_item_lookups;
+    if (item == late_item && ++late_item_lookups == refuse_lookup)
+        return nullptr;
     return item == 123 || (item == late_item && late_item_registered) ? item_bytes : nullptr;
 }
 void __fastcall reader(void* out, void* stream) {
@@ -217,6 +218,12 @@ void __fastcall writer(void* stream, const void* rec) {
 } // namespace
 namespace kitems {
 Engine E;
+bool registry_count(void* registry, uint32_t* count, unsigned long*) {
+    CHECK(registry == fake_registry);
+    ++registry_reads;
+    *count = late_item_registered ? 2 : 1;
+    return true;
+}
 KilnApi fake_api{};
 const KilnApi* items_api() { return &fake_api; }
 KilnOwner items_owner() { return 7; }
@@ -659,6 +666,7 @@ void review_tests() {
     kitems::death_before_wrap = 1;
     kitems::death_after_wrap = 2;
     Access access{};
+    access.items = fake_registry;
     access.storage = game_storage();
     access.ctx = reinterpret_cast<void*>(2);
     access.job = reinterpret_cast<void*>(3);
@@ -909,7 +917,8 @@ void review_tests() {
             ++kitems::step;
             kitems::post(nullptr, nullptr);
         }
-        CHECK(late_item_lookups == 4); // initial lookup and one per 25 steps
+        CHECK(late_item_lookups == 2); // one confirmation, then wait for a change in registry size
+        CHECK(registry_reads > 0 && registry_reads <= 4);
         CHECK(events_after(after_build, "late:bag", KIS_EVENT_PARKED, 5).empty());
         CHECK(events_after(after_build, "late:bag", KIS_EVENT_RESTORED, 5).empty());
         CHECK(storage_logs.size() == logged);
@@ -923,14 +932,49 @@ void review_tests() {
                    e.row.reason < KIS_PARK_HELD && e.records.size() == 1 && e.records[0].length == record.length &&
                    !std::memcmp(e.records[0].data, record.data, record.length);
         }) == 1);
+        // Traits now resolve, but the insert's second lookup can miss. Retry once even if the count
+        // stays constant. No event, record loss or duplicate restore between the two attempts.
         late_item_registered = true;
+        refuse_lookup = late_item_lookups + 2;
         ++kitems::step;
+        kitems::post(nullptr, nullptr);
+        CHECK(late_item_lookups == refuse_lookup);
+        CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.parked == 1 &&
+              state.quarantined == 0 && state.stacks == 0);
+        CHECK(events_after(after_build, "late:bag", KIS_EVENT_PARKED, 5).empty());
+        CHECK(events_after(after_build, "late:bag", KIS_EVENT_RESTORED, 5).empty());
+        kitems::step += 25;
         kitems::post(nullptr, nullptr);
         ++kitems::step;
         kitems::post(nullptr, nullptr);
         CHECK(events_after(after_build, "late:bag", KIS_EVENT_RESTORED, 5).size() == 1);
         CHECK(kitems::state(52, handle, 5, &state) == KILN_OK && state.stacks == 1 &&
               state.parked == 0 && state.quarantined == 0);
+    }
+
+    // Several missing rows produce one accurate event. Structurally invalid records never enter a retry.
+    {
+        review_player(6);
+        late_item_registered = false;
+        const auto handle = review_register(53, "late:many", 4);
+        const auto join = kitems::model.join(5, 100, {}, 13, 1);
+        KilnStorageRecord records[]{review_record(0, late_item, 1), review_record(1, late_item, 2),
+                                    review_record(2, late_item, 0), review_record(3, 0, 1)};
+        auto entry = review_entry("late:many", KIS_ENTRY_LIVE, 4, 0, 0, 4);
+        auto doc = review_doc(100, KIS_SOURCE_SERVER, &entry, 1, records, 4);
+        CHECK(kitems::restore(0, 5, join, &doc) == KILN_OK);
+        kitems::model.applied(5, 6);
+        const auto before_build = kitems::model.last_event();
+        kitems::post(nullptr, nullptr);
+        const auto parked = events_after(before_build, "late:many", KIS_EVENT_PARKED, 6);
+        CHECK(parked.size() == 1 && parked[0].stacks == 2 && parked[0].items == 3 &&
+              parked[0].reason == KIS_PARK_UNREGISTERED);
+        CHECK(kitems::state(53, handle, 6, &state) == KILN_OK && state.parked == 2 && state.quarantined == 2);
+        late_item_registered = true;
+        CHECK(kitems::unpark(0, 6, {"late:many", 9}) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::state(53, handle, 6, &state) == KILN_OK && state.parked == 0 && state.stacks == 2 &&
+              state.quarantined == 2);
     }
 
     // 7. A character read at a join that does not parse: storage goes off (a layout mismatch, with a caps reason) and

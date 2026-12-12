@@ -1484,7 +1484,7 @@ void post_body() {
             continue;
         if (q.unpark) {
             if (auto h = found->holders.find(q.key); h != found->holders.end())
-                h->second.retry_items_at = 0;
+                h->second.missing = {};
             for (auto& e : found->entries)
                 if (q.key == e.row.key && e.row.kind == KIS_ENTRY_PARKED)
                     e.row.reason = KIS_PARK_UNREGISTERED;
@@ -1505,6 +1505,17 @@ void post_body() {
         if (!had_holder && !q.retired)
             model.event(KIS_EVENT_PARKED, &p, q.key, 0, parked_reason(p, q.key, q.reason));
     }
+    // Sample once per Post at most, only when a holder is due. An unreadable map counts as zero
+    // until a readable registry appears. No pointers or counts survive the holder's lifetime.
+    std::optional<uint32_t> registry_size;
+    const auto item_count = [&] {
+        if (!registry_size) {
+            uint32_t count = 0;
+            unsigned long code = 0;
+            registry_size = a.items && registry_count(a.items, &count, &code) ? count : 0;
+        }
+        return *registry_size;
+    };
     std::vector<std::pair<uint32_t, uint64_t>> building;
     for (const auto& [slot, p] : model.players)
         building.emplace_back(slot, p.witness.join);
@@ -1555,14 +1566,21 @@ void post_body() {
                 model.mark_built(slot, key, created.entity, created.pages);
                 h = p.holders.find(key);
             }
-            // A definition can stay absent for the whole session. Retry this key's parked bag at most
-            // once per second after a miss, without delaying a new holder or an explicit unpark.
-            const bool waiting_for_item = step < h->second.retry_items_at;
-            std::vector<Entry> kept;
-            for (auto& e : p.entries) {
-                if (key != e.row.key || e.row.kind == KIS_ENTRY_QUARANTINE ||
-                    (e.row.kind == KIS_ENTRY_PARKED && (e.row.reason >= KIS_PARK_HELD || waiting_for_item))) {
-                    kept.push_back(std::move(e));
+            auto& missing = h->second.missing;
+            const auto eligible = [&](const Entry& e) {
+                return key == e.row.key && (e.row.kind == KIS_ENTRY_LIVE ||
+                                            (e.row.kind == KIS_ENTRY_PARKED && e.row.reason < KIS_PARK_HELD));
+            };
+            // Leave the vector and its records in place while idle, including when visiting other keys.
+            std::vector<Entry> pending;
+            if (!missing.waiting(step, h->second.stacks < r.slots, item_count) &&
+                std::any_of(p.entries.begin(), p.entries.end(), eligible))
+                pending.swap(p.entries);
+            bool missed = false, overflow = false;
+            uint32_t newly_missing = 0, missing_items = 0;
+            for (auto& e : pending) {
+                if (!eligible(e)) {
+                    p.entries.push_back(std::move(e));
                     continue;
                 }
                 regroup = true;
@@ -1576,9 +1594,13 @@ void post_body() {
                         why = KIS_QUARANTINE_DECODE;
                     else if (record.slot >= e.row.slots)
                         why = KIS_QUARANTINE_SLOT;
+                    else if (!record.count)
+                        why = KIS_QUARANTINE_COUNT;
+                    else if (!record.item)
+                        why = KIS_QUARANTINE_DECODE;
                     else if (!item_traits(a.items, record.item, &info))
                         why = KIS_QUARANTINE_UNKNOWN_ITEM;
-                    else if (!record.count || record.count > info.max_stack || (info.pide && record.count != 1))
+                    else if (record.count > info.max_stack || (info.pide && record.count != 1))
                         why = KIS_QUARANTINE_COUNT;
                     else if (!r.filter.allows(record.item, info.category, info.equip, info.pide)) {
                         why = KIS_PARK_FILTER;
@@ -1610,18 +1632,27 @@ void post_body() {
                     if (kind == KIS_ENTRY_QUARANTINE && why == KIS_QUARANTINE_UNKNOWN_ITEM) {
                         kind = KIS_ENTRY_PARKED;
                         why = KIS_PARK_UNREGISTERED;
-                        h->second.retry_items_at = step + 25;
+                        missed = true;
                     }
+                    overflow |= kind == KIS_ENTRY_PARKED && why == KIS_PARK_OVERFLOW;
                     auto part = entry_for(key, kind, e.row.slots, kind == KIS_ENTRY_PARKED ? why : 0);
                     if (kind == KIS_ENTRY_QUARANTINE)
                         record.reason = static_cast<uint8_t>(why);
                     part.records.push_back(record);
-                    kept.push_back(std::move(part));
-                    // one event when a record changes kind, or first finds its reason after the key registered
-                    if (e.row.kind != kind ||
-                        (e.row.reason == KIS_PARK_UNREGISTERED && why != KIS_PARK_UNREGISTERED))
+                    p.entries.push_back(std::move(part));
+                    // Missing definitions can affect an entire bag. Report the transition once per key,
+                    // with the actual number of stacks, and stay quiet on subsequent misses.
+                    if (kind == KIS_ENTRY_PARKED && why == KIS_PARK_UNREGISTERED) {
+                        if (e.row.kind == KIS_ENTRY_LIVE) {
+                            ++newly_missing;
+                            missing_items += record.count;
+                        }
+                    } else if (e.row.kind != kind || e.row.reason == KIS_PARK_UNREGISTERED) {
                         model.event(kind == KIS_ENTRY_PARKED ? KIS_EVENT_PARKED : KIS_EVENT_QUARANTINED, &p, key, 0,
                                     why);
+                        model.events.back().stacks = 1;
+                        model.events.back().items = record.count;
+                    }
                 }
                 if (e.row.kind == KIS_ENTRY_LIVE)
                     for (unsigned ref = 0; ref < 4; ++ref)
@@ -1632,7 +1663,16 @@ void post_body() {
                                 refs.push_back({slot, p.witness.join, key, equipment[ref], e.row.refs[ref], true});
                         }
             }
-            p.entries = std::move(kept);
+            if (newly_missing) {
+                model.event(KIS_EVENT_PARKED, &p, key, 0, KIS_PARK_UNREGISTERED);
+                model.events.back().stacks = newly_missing;
+                model.events.back().items = missing_items;
+            }
+            if (missed) {
+                missing.check_at = step + 25;
+                missing.overflow = overflow;
+            } else if (!pending.empty())
+                missing = {};
             h->second.stacks = 0;
             for (auto page : h->second.pages) {
                 uint32_t cells[24]{};

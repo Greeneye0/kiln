@@ -424,6 +424,26 @@ int main(int argc, char** argv) {
     uint8_t safe[64]{};
     CHECK(forbidden_action(safe, malformed, [](uint32_t) { return false; }));
     parked_bound_tests();
+    {
+        MissingItems wait;
+        unsigned probes = 0;
+        uint32_t size = 1;
+        auto count = [&] { ++probes; return size; };
+        CHECK(!wait.waiting(1, true, count)); // a new holder
+        wait.check_at = 26;
+        CHECK(wait.waiting(25, true, count) && !probes);
+        CHECK(!wait.waiting(26, true, count) && probes == 1);
+        CHECK(wait.waiting(51, true, count) && probes == 2);
+        wait.overflow = true;
+        CHECK(wait.waiting(76, false, count));
+        CHECK(!wait.waiting(101, true, count)); // mixed bag with room now
+        ++size;
+        CHECK(!wait.waiting(126, false, count)); // registry gained an item
+        CHECK(!wait.waiting(151, false, count)); // one confirmation at this size too
+        CHECK(wait.waiting(176, false, count));
+        wait = {}; // unpark
+        CHECK(!wait.waiting(177, false, count));
+    }
     left_capture_tests();
     capture_range_tests();
     std::printf("storage logic: %d checks, %d failed\n", checks, failed);
