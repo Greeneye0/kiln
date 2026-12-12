@@ -256,10 +256,8 @@ int main(int argc,char** argv) {
     // Expanded build, ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo reads and never hooks: "foreign"
     // (another module's detour over both, bytes unchanged, already in place when Kiln qualifies) starts ammo; "foreign-mismatch"
     // (the same, and the file's bytes no longer fit the layout) and "unknown" (live bytes unreadable) refuse it.
-    // Qualified build: "brush-query-foreign" (a detour on tools/BrushQuery, which Kiln only reads) keeps every presentation
-    // hook; "brush-site-foreign" (another module's change inside the frame the brush tap patches) refuses the brush tap only;
-    // "entry-foreign" (a detour on the entries of TerrainConfigLookup, MaterialPreview and RootIdentity, which Kiln hooks)
-    // refuses those three: their strict proof is unchanged.
+    // Qualified build: a change to either the call site or the callee receiving Kiln's prefilled brush rows must
+    // prevent the brush tap. A change to the lookup, preview and identity entries refuses those three hooks.
     const std::string scenario=argc>2?argv[2]:"";
     const bool ammo_refused=scenario=="foreign-mismatch"||scenario=="unknown";
     if(!scenario.empty())CHECK(expanded?(scenario=="foreign"||scenario=="foreign-late"||ammo_refused):(scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"));
@@ -309,15 +307,17 @@ int main(int argc,char** argv) {
         CHECK(rows.at(name).state==(ammo_refused?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE));
         CHECK(rows.at(name).reason==(ammo_refused?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
     }
-    // Which presentation hooks the scenario leaves on a qualified build: the entry hooks (lookup, preview, identity) keep their
-    // strict proof, the brush tap its strict proof of the frame it patches, and only the read-only BrushQuery layout proof lets
-    // another module's detour pass.
-    const bool entries_on=scenario!="entry-foreign",brush_on=scenario!="brush-site-foreign";
+    const bool entries_on=scenario!="entry-foreign";
+    const bool brush_on=scenario!="brush-site-foreign"&&scenario!="brush-query-foreign";
     for(const char* name:{"tools.material_lookup","tools.preview","tools.identity"})
         CHECK(rows.at(name).reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:entries_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
     CHECK(rows.at("tools.brush_families").reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:brush_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
     CHECK(rows.at("tools.material_picker").reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
-    if(!brush_on)CHECK(rows.at("tools.brush_families").text.starts_with("symbol tools/BrushQueryFrame: changed by "));
+    if(!brush_on) {
+        const auto& brush=rows.at("tools.brush_families");
+        CHECK(brush.state==KILN_CAP_UNAVAILABLE);
+        CHECK(brush.text.starts_with(scenario=="brush-site-foreign"?"symbol tools/BrushQueryFrame: changed by ":"symbol tools/BrushQuery: changed by "));
+    }
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)==!expanded);
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)==(!expanded&&entries_on));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW)==(!expanded&&entries_on));

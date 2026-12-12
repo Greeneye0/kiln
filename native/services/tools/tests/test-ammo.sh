@@ -22,7 +22,7 @@ sha=9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c
 for scenario in foreign foreign-late foreign-mismatch unknown; do
     "$out/service_presentation_lifecycle" "$sha" "$scenario"
 done
-# The same detour on the qualified build's presentation hooks: only what Kiln reads and never hooks (tools/BrushQuery) passes it.
+# On a qualified build, the brush call site and its live callee both stay strict, as do all three entry hooks.
 for scenario in brush-query-foreign brush-site-foreign entry-foreign; do
     "$out/service_presentation_lifecycle" - "$scenario"
 done

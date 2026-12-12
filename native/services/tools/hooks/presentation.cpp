@@ -479,13 +479,12 @@ bool install_brush_frame() {
     uintptr_t query=0;
     constexpr char site_symbol[]="tools/BrushQueryFrame",query_symbol[]="tools/BrushQuery";
     const uintptr_t site=gf_api?bq::tap_queryFrame::address(gf_api):0;
-    // The tap sits on the call inside tools/BrushQueryFrame, whose bytes the frame writes depend on: qualify refuses another
-    // module's change there. tools/BrushQuery itself, the callee, is only read (its original prologue and that the call lands
-    // on it); Kiln never hooks, patches or calls it, so a foreign detour on it is not a reason to refuse (qualify_layout).
+    // A successful tap lets the game call BrushQuery with our tags and up to 16 rows already in the inline array.
+    // It relies on the callee appending nothing and sorting those rows (patch_brush_frame). Check both live ranges.
     if(site<7||
        api->symbol({query_symbol,sizeof query_symbol-1},&query)!=KILN_OK||!query||
-       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,"tools/BrushQueryFrame",site-7,"0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74")||
-       !qualify_layout(query,"4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00"))return false;
+       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,site_symbol,site-7,"0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74")||
+       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,query_symbol,query,"4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00"))return false;
     uint8_t call[5]{};int32_t relative=0;
     if(hooks->read_original(site,call,sizeof call)!=KILN_OK||call[0]!=0xe8)return false;
     std::memcpy(&relative,call+1,4);
