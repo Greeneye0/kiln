@@ -6723,6 +6723,12 @@
           "text": "Mod API 0.2.57 lets mods choose starting rules for each player, capture profiles and request resets. Carried mod data stays with the server character.",
           "area": "api",
           "gamePending": true
+        },
+        {
+          "title": "Change the perks on one item",
+          "text": "Server mods can choose a different perk for one copy of an item. Kiln clients show which slots changed.",
+          "area": "api",
+          "gamePending": true
         }
       ]
     },

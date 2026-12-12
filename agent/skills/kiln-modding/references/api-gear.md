@@ -46,6 +46,26 @@ Events.On<GearRarityChangedEvent>(e => Log.Info($"{e.Item}: {e.From} -> {e.To} (
   tooltip; a Kiln client shows power and armour scaled (`ui.tooltip.values`). A client showing a new rarity without
   re-joining is not yet confirmed in a real game.
 
+### Perks on an existing item (dev.32.38+, mod API 0.2.57)
+
+Use a stamped `ItemInstanceRef` on the server tick thread. This example assumes the mod has registered
+`mymod:sharpness-t5`. The mod decides which perk to assign and when. Other copies of the type keep their perks.
+
+```csharp
+GearResult changed = await Items.SetPerk(item, slot: 2, "mymod:sharpness-t5");
+if (!changed.Ok) { Log.Info($"Perk unchanged {changed.Reason}"); return; }
+PerkRef? current = Items.GearOf(item)?.Perks[2].Perk;
+```
+
+Indices run from 0 through 4. Supply a game perk name, a registered `PerkBlock` reference or `"none"` to suppress
+the slot. `await Items.SetPerk(item, 2, null)` restores the type's perk. A batch uses exactly five entries.
+In `await Items.SetPerks(item, [null, null, "none", null, null])`, the four nulls **keep the current choices**.
+The write leaves the rarity, level and unlock count alone. The game still decides when a slot is active.
+
+The `PerkRef` extensions live in `Kiln.Blocks` under `namespace Kiln`. A Kiln client labels changed slots
+after the item's stats. Vanilla clients can still see the type's perks. Check the server result before assuming
+a change took effect.
+
 ### Upgrading rarity and rolling it (dev.30+)
 `Items.UpgradeRarity` raises one item by one step of a rule and pays for it, all or nothing: the next enhancement slot
 (locked, as above), the cost out of the player's inventories (or a chest), a server-rolled chance. The rule is a C# record
