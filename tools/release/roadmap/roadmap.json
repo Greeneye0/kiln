@@ -6742,6 +6742,20 @@
           "gamePending": true
         },
         {
+          "title": "See shields and status effects",
+          "text": "Small shields stay visible even at full health. Looping visuals follow the target of a custom buff or debuff. Healing Received no longer opens a panel over the backpack automatically.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Practice on training dummies",
+          "text": "Dummies survive simultaneous hits and refill after the damage lands. Ordinary creatures still take lethal damage.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Supply the soil at a snapped building cursor",
           "text": "A mod can pass the sampled voxel material to SetTargetWithMaterial so the game can check where seedlings may grow.",
           "area": "api",
