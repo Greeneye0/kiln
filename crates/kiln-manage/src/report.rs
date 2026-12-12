@@ -2022,7 +2022,7 @@ fn ran_off_from_own(reason: &str) -> bool {
 }
 
 /// The plugin stood aside for the engine's own loader (EML `aside`, ShroudForge `self-hosted`, `steppedAside`).
-fn stood_aside(state: &serde_json::Value) -> bool {
+pub(crate) fn stood_aside(state: &serde_json::Value) -> bool {
     state.get("steppedAside").and_then(|v| v.as_bool()) == Some(true)
         || engine_headline(state).is_some_and(|w| {
             let w = w.to_ascii_lowercase();

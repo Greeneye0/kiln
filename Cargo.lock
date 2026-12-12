@@ -2633,6 +2633,7 @@ dependencies = [
  "sevenz-rust2",
  "sfi-package",
  "sfi-policy",
+ "sha1",
  "sha2 0.11.1",
  "shlex",
  "tokio",
