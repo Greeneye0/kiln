@@ -12,13 +12,18 @@ namespace Kiln;
 
 internal static class HealthFloors
 {
-    private sealed record Floor(int Min, bool Refill, EventSubscription Hurt, EntityRef Ref);
+    private sealed record Floor(int Min, bool Refill, EntityRef Ref, EventSubscription Hurt,
+        EventSubscription? Damaged, EventSubscription? Dying)
+    {
+        // The native listener builds the whole batch before any of its hits apply. Tick thread only.
+        public ulong Batch;
+        public int Spent;
+    }
 
     private const int CheckSteps = 30;  // about 1.2 s on a dedicated server: floors are few, the check cheap
 
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, Floor> Floors = new();
-    private static readonly HashSet<uint> Refills = new(), Stale = new();
     private static IDisposable? _tick, _deaths, _destroyed, _stopping;
     private static int _tickGeneration = -1;
     private static ulong _steps;
@@ -32,7 +37,7 @@ internal static class HealthFloors
     }
 
     /// <summary>A refilling floor puts the health back once a hit leaves it at half its maximum or less (or at the floor).</summary>
-    internal static bool NeedsRefill(int healthAfter, int max, int min) => healthAfter <= min || (max > 0 && healthAfter * 2 <= max);
+    internal static bool NeedsRefill(int healthAfter, int max, int min) => healthAfter <= min || (max > 0 && healthAfter <= max / 2);
 
     /// <summary><c>max-health</c>'s value: a number, or <c>xN</c> (N times the creature's own maximum).</summary>
     internal static int MaxHealthTarget(string value, int natural)
@@ -54,18 +59,53 @@ internal static class HealthFloors
         lock (Gate) return Floors.TryGetValue(e.Value, out var f) ? (f.Min, f.Refill) : null;
     }
 
-    internal static void Set(EntityId e, int min, bool refill)
+    internal static void Set(EntityId e, int min, bool refill) => Set(e, min, refill, default);
+
+    // A training dummy also survives lethal health changes that have no pending hit. Check before spawning a group.
+    internal static void RequireDummy()
+    {
+        if (!Combat.EnsureListener() || Combat.Status is not { Health: true, Hits: true })
+            throw new CommandException("a training dummy requires combat health and hit events");
+        DeathDecisions.Ensure();
+        if (EventProducers.Off(typeof(EntityDyingEvent)) is { } off) throw new CommandException(off.Message);
+    }
+
+    internal static void SetDummy(EntityRef body)
+    {
+        if (!body.HasSerial) throw new InvalidOperationException($"no spawn serial for dummy {body.Id}");
+        Set(body.Id, 1, refill: true, body);
+    }
+
+    private static void Set(EntityId e, int min, bool refill, EntityRef body)
     {
         if (e.IsNone) throw new ArgumentException("no entity");
         if (e.IsPlayer) throw new ArgumentException($"{e} is a player: a health floor is for creatures");
-        Clear(e);
+        // This command runs as Kiln. A capability-row startup or a catch-all listener may have loaded Combat
+        // without starting its native listener, and a command has no mod context to trigger Combat.Used.
+        if (!Combat.EnsureListener()) throw new InvalidOperationException("combat hit events are unavailable");
+        var dummy = !body.IsNone;
+        var identity = dummy ? body : RefOf(e);
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own: the mod that registered /creature unloading does not take it away
+        EventSubscription? hurt = null, damaged = null, dying = null;
         try
         {
-            var sub = Events.On<EntityHurtEvent>(OnHurt, EventFilter.ForEntity(e), EventPriority.Lowest);
-            lock (Gate) Floors[e.Value] = new Floor(min, refill, sub, RefOf(e));
+            var filter = EventFilter.ForEntity(e);
+            // ForEntity also selects attacks BY the creature. Only process its own target once, even when two
+            // floored creatures are involved in a single hit.
+            if (dummy) dying = Events.On<EntityDyingEvent>(OnDying, filter, EventPriority.Lowest, receiveCanceled: true);
+            hurt = Events.On<EntityHurtEvent>(h => { if (h.Target == e) OnHurt(h); }, filter, EventPriority.Lowest);
+            if (refill) damaged = Events.On<EntityDamagedEvent>(h => { if (h.Target == e) OnDamaged(h); }, filter, EventPriority.Lowest);
             EnsureHooks();
+            Clear(e);
+            lock (Gate) Floors[e.Value] = new Floor(min, refill, identity, hurt, damaged, dying);
+        }
+        catch
+        {
+            hurt?.Dispose();
+            damaged?.Dispose();
+            dying?.Dispose();
+            throw;
         }
         finally { ModContext.CurrentMod = outer; }
     }
@@ -79,21 +119,29 @@ internal static class HealthFloors
     }
 
     /// <summary>Whether the id still names the creature the floor was set on.</summary>
-    private static bool Same(EntityId e, EntityRef r)
+    private static Floor? Live(EntityId e)
     {
-        try { return r.HasSerial ? r.IsAlive : World.Exists(e); }
-        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return true; }
+        Floor? f;
+        lock (Gate) if (!Floors.TryGetValue(e.Value, out f)) return null;
+        try
+        {
+            if (f.Ref.HasSerial ? f.Ref.IsAlive : World.Exists(e)) return f;
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException)
+        {
+            return null; // identity temporarily unavailable: no writes or decisions until it can be checked
+        }
+        Clear(e);
+        return null;
     }
 
     internal static bool Clear(EntityId e)
     {
         Floor? f;
-        lock (Gate)
-        {
-            if (!Floors.Remove(e.Value, out f)) return false;
-            Refills.Remove(e.Value);
-        }
+        lock (Gate) if (!Floors.Remove(e.Value, out f)) return false;
         f.Hurt.Dispose();
+        f.Damaged?.Dispose();
+        f.Dying?.Dispose();
         return true;
     }
 
@@ -126,17 +174,45 @@ internal static class HealthFloors
 
     private static void OnHurt(EntityHurtEvent h)
     {
-        Floor? f;
-        lock (Gate) if (!Floors.TryGetValue(h.Target.Value, out f)) return;
-        if (!Same(h.Target, f.Ref))
+        if (Live(h.Target) is not { } f) return;
+        if (f.Batch != Combat.HitBatch)
         {
-            lock (Gate) Stale.Add(h.Target.Value);  // another entity has the id now: the floor goes at the next step, never applies to it
-            return;
+            f.Batch = Combat.HitBatch;
+            f.Spent = 0;
         }
-        var amount = Clamp(h.HealthBefore, h.Amount, f.Min);
+        // The preceding batch's damage events run first. A refill there can already have changed the value
+        // the native listener copied into this batch's HealthBefore.
+        var health = Combat.GetHealth(h.Target);
+        var before = health?.Current ?? h.HealthBefore;
+        if (f.Dying != null && health is { } now) before = RefillIfLow(h.Target, f, now);
+        if (before < 0) return;
+        var amount = Clamp(Math.Max(0, before - f.Spent), h.Amount, f.Min);
+        f.Spent += amount;
         if (amount != h.Amount) h.Amount = amount;
-        if (f.Refill && h.HealthBefore >= 0 && NeedsRefill(h.HealthBefore - amount, h.HealthMax, f.Min))
-            lock (Gate) Refills.Add(h.Target.Value);
+    }
+
+    private static void OnDamaged(EntityDamagedEvent h)
+    {
+        // Refill from the actual loss. A pending hit may still be canceled, merged, or delayed by the conclusion.
+        if (h.Amount <= 0 || Live(h.Target) is not { Refill: true } f) return;
+        if (Combat.GetHealth(h.Target) is { } now) RefillIfLow(h.Target, f, now);
+    }
+
+    private static int RefillIfLow(EntityId e, Floor f, Health now)
+    {
+        if (now.Dead || now.Current <= 0 || now.Current >= now.Max || !NeedsRefill(now.Current, now.Max, f.Min))
+            return now.Current;
+        try { return Combat.SetHealth(e, now.Max); }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return now.Current; }
+    }
+
+    private static void OnDying(EntityDyingEvent d)
+    {
+        // A direct health loss (e.g. a burn), or damage changed after our handler, may still reach the game's
+        // death boundary. Only /creature dummy holds this decision. An ordinary min-health floor protects hits only.
+        if (Live(d.Entity) is not { Dying: not null }) return;
+        d.SurvivalHealth = d.MaximumHealth > 0 ? d.MaximumHealth : 1;
+        d.Cancel();
     }
 
     private static void EnsureHooks()
@@ -169,48 +245,25 @@ internal static class HealthFloors
             if (Floors.Count > 0) return;
             off = [_tick, _deaths, _destroyed, _stopping];
             _tick = _deaths = _destroyed = _stopping = null;
-            Refills.Clear();
-            Stale.Clear();
         }
         foreach (var d in off) d?.Dispose();
     }
 
     private static void Pump()
     {
-        uint[] refill, stale;
-        uint[] check = [];
-        bool none;
-        lock (Gate) none = Floors.Count == 0;
-        if (none)
-        {
-            ReleaseHooks();  // the last floor went (reset, death, despawn): the tick and the handlers go with it
-            return;
-        }
+        uint[] check;
         lock (Gate)
         {
-            refill = [.. Refills];
-            stale = [.. Stale];
-            Refills.Clear();
-            Stale.Clear();
-            if (++_steps % CheckSteps == 0) check = [.. Floors.Keys];
+            if (Floors.Count > 0 && ++_steps % CheckSteps != 0) return;
+            check = [.. Floors.Keys];
         }
-        foreach (var id in stale) Clear(new EntityId(id));
-        foreach (var id in refill)
-        {
-            var e = new EntityId(id);
-            try
-            {
-                if (Combat.GetHealth(e) is { Dead: false, Max: > 0 } h) Combat.SetHealth(e, h.Max);
-            }
-            catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { }
-        }
-        // a creature gone from the world (despawned, unloaded, died another way, its id taken by another) lets go of its handler
         foreach (var id in check)
         {
-            Floor? f;
-            lock (Gate) if (!Floors.TryGetValue(id, out f)) continue;
-            if (!Same(new EntityId(id), f.Ref)) Clear(new EntityId(id));
+            var e = new EntityId(id);
+            // A non-hit loss has no damage event. Recover a low dummy even if it is no longer being hit.
+            if (Live(e) is { Dying: not null } f && Combat.GetHealth(e) is { } now) RefillIfLow(e, f, now);
         }
+        ReleaseHooks();
     }
 }
 

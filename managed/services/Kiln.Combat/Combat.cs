@@ -581,6 +581,10 @@ public static unsafe partial class Combat
     private static int _ownerResolverFaults;
     private static readonly HashSet<ulong> CanceledHits = new();
 
+    // All pending hits released by this Pre, including synchronous Combat.Damage calls before the next Pre, spend
+    // the same health. The held event's Step is when it was made, and synchronous hits have no Step.
+    internal static ulong HitBatch { get; private set; }
+
     /// <summary>Optional internal hook for resolving the owning player of summon/totem hits
     /// (<c>(attacker, source, impactId) -&gt; owner</c>). Returning <see cref="EntityId.None"/> falls back to
     /// <c>attacker</c> when it is a player; exceptions are caught and fall back the same way.</summary>
@@ -623,6 +627,7 @@ public static unsafe partial class Combat
                 }
                 return 0;
             }
+            HitBatch++;  // the native listener runs once each Pre, even for an empty batch
             CanceledHits.Clear();
             if (count > 0 && GemBatchPreDispatch is { } gemPre && GemHasPendingKilnHits?.Invoke() == true)
             {
