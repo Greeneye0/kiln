@@ -148,8 +148,10 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         Assert.Null(got[0].Previous);
     }
 
-    [Fact]
-    public void SharedHealingReceivedAloneLeavesTheBackpackPanelClosed()
+    [Theory]
+    [InlineData(-0.5f, 10, "-50% Healing Received")]
+    [InlineData(0.25f, 25, "+25% Healing Received")]
+    public void SharedHealingReceivedAloneLeavesTheBackpackPanelClosed(float share, int expectedHeal, string tooltip)
     {
         using var panel = ModAttributePanel.AddPanel();
         UiInventoryScreens.ScreenChanged(Screen(HudScreen.Backpack));
@@ -158,7 +160,8 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         var previous = HostAccess.Current;
         var joined = ModAttributeRegistry.IsJoinedClient;
         var subscribes = HealingReceivedRuntime.Subscribes;
-        ModAttributeRegistry.ResetForTests();
+        IReadOnlyList<string> afterRetire;
+        ResetAttributes();
         try
         {
             ModAttributeRegistry.IsJoinedClient = static () => true;
@@ -170,14 +173,19 @@ public sealed unsafe class InventoryScreenTests : IDisposable
             Assert.Empty(UiInventoryScreens.Showing());
             Assert.Empty(ModAttributePanel.Rows(player));
 
-            // A status halves healing. Its replicated value still applies without opening a window.
-            ModAttributeRegistry.ApplyRemote([(player.Value, shared.Id.Value, -0.5f)]);
+            // A status still changes healing without opening a window.
+            ModAttributeRegistry.ApplyRemote([(player.Value, shared.Id.Value, share)]);
             var heal = new EntityHealEvent(new CombatNative.Event
             {
                 Kind = CombatNative.Heal, Target = player.Value, Amount = 20, HealthBefore = 10, HealthMax = 500, Cause = (byte)HealCause.Hit,
             });
             HealingReceivedRuntime.Apply(heal);
-            Assert.Equal(10, heal.Amount);
+            Assert.Equal(expectedHeal, heal.Amount);
+
+            // An item granting the same bonus still names it on its tooltip.
+            var item = new ItemId(1);
+            ModAttributeItems.ApplyRemote(1, 1, 0, [(item.Value, shared.Id.Value, share)]);
+            Assert.Equal(tooltip, Assert.Single(ModAttributeItemLines.LinesFor(item).Lines).Text.ToString());
             Assert.Empty(UiInventoryScreens.Showing());
             Assert.Empty(ModAttributePanel.Rows(player));
 
@@ -193,11 +201,21 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         {
             HostAccess.Current = previous;
             mod.Retire();
+            afterRetire = UiInventoryScreens.Showing();
             HealingReceivedRuntime.Subscribes = subscribes;
             ModAttributeRegistry.IsJoinedClient = joined;
-            ModAttributeRegistry.ForgetRemote();
+            ResetAttributes();
         }
-        Assert.Empty(UiInventoryScreens.Showing());
+        Assert.Empty(afterRetire);
+
+        static void ResetAttributes()
+        {
+            HealingReceivedRuntime.ResetDefinitionForTests();
+            ModAttributeRegistry.ResetForTests();
+            ModAttributeRelay.ResetForTests();
+            ModAttributeItems.ForgetRemote();
+            ModAttributeItemLines.ResetForTests();
+        }
     }
 
     [Fact]

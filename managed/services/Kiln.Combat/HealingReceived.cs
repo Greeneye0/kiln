@@ -123,6 +123,12 @@ internal static class HealingReceivedRuntime
         return a;
     }
 
+    /// <summary>Tests with subscriptions disabled must drop the cached definition when resetting the registry.</summary>
+    internal static void ResetDefinitionForTests()
+    {
+        lock (Gate) _attribute = null;
+    }
+
     /// <summary>True once the attribute is defined.</summary>
     internal static bool Defined
     {
