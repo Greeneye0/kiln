@@ -28,8 +28,8 @@ use crate::{hooks, plugins};
 pub const PLUGIN_ID: &str = "kiln-shroudlink";
 pub const PLUGIN_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+kiln.1");
 
-const KILN_OK: i32 = 0;
-const KILN_ERR_UNAVAILABLE: i32 = 3;
+pub(crate) const KILN_OK: i32 = 0;
+pub(crate) const KILN_ERR_UNAVAILABLE: i32 = 3;
 const LOG_ERROR: i32 = 1;
 const LOG_WARN: i32 = 2;
 const LOG_INFO: i32 = 3;
@@ -46,18 +46,18 @@ pub const ENGINE: &str = "shroudlink";
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KilnStr {
-    ptr: *const u8,
-    len: usize,
+    pub(crate) ptr: *const u8,
+    pub(crate) len: usize,
 }
 
 impl KilnStr {
-    fn of(s: &str) -> Self {
+    pub(crate) fn of(s: &str) -> Self {
         Self { ptr: s.as_ptr(), len: s.len() }
     }
-    fn lit(s: &'static str) -> Self {
+    pub(crate) fn lit(s: &'static str) -> Self {
         Self::of(s)
     }
-    unsafe fn text(self) -> String {
+    pub(crate) unsafe fn text(self) -> String {
         if self.ptr.is_null() || self.len == 0 {
             return String::new();
         }
@@ -65,7 +65,7 @@ impl KilnStr {
     }
 }
 
-type Fp = *const c_void;
+pub(crate) type Fp = *const c_void;
 /// `KilnApi.constant`: a layout constant of Kiln's sigdb for the running game build (kiln_api.h)
 type ConstantFn = unsafe extern "C" fn(KilnStr, *mut i64) -> i32;
 /// `KilnApi.symbol`: the absolute address of a sigdb symbol for the running game build (kiln_api.h)
@@ -82,18 +82,18 @@ pub struct KilnApi {
     path: Option<unsafe extern "C" fn(i32, *mut u8, usize, *mut usize) -> i32>,
     owner_create: Fp,
     owner_revoke: Fp,
-    subscribe_tick: Fp,
-    unsubscribe: Fp,
-    post: Fp,
-    on_tick_thread: Fp,
+    pub(crate) subscribe_tick: Option<unsafe extern "C" fn(u64, i32, crate::kiln_svc::TickFn, *mut c_void, *mut u64) -> i32>,
+    pub(crate) unsubscribe: Option<unsafe extern "C" fn(u64) -> i32>,
+    pub(crate) post: Option<unsafe extern "C" fn(u64, unsafe extern "C" fn(*mut c_void), *mut c_void) -> i32>,
+    pub(crate) on_tick_thread: Option<unsafe extern "C" fn() -> bool>,
     tick_info: Fp,
     subscribe_log: Fp,
     symbol: Option<SymbolFn>,
-    constant: Option<ConstantFn>,
-    service: Option<unsafe extern "C" fn(KilnStr, u32) -> *const c_void>,
+    pub(crate) constant: Option<ConstantFn>,
+    pub(crate) service: Option<unsafe extern "C" fn(KilnStr, u32) -> *const c_void>,
     register_service: Fp,
-    server_world: Fp,
-    singleton: Fp,
+    pub(crate) server_world: Option<unsafe extern "C" fn() -> usize>,
+    pub(crate) singleton: Option<unsafe extern "C" fn(usize, KilnStr) -> usize>,
     side: Option<unsafe extern "C" fn() -> u32>,
 }
 
@@ -108,9 +108,9 @@ pub struct KilnPluginInfo {
 }
 
 #[repr(C)]
-struct KilnServiceHeader {
-    size: u32,
-    version: u32,
+pub(crate) struct KilnServiceHeader {
+    pub(crate) size: u32,
+    pub(crate) version: u32,
 }
 
 #[repr(C)]
@@ -140,7 +140,12 @@ struct KilnEmlApi {
 static API: AtomicPtr<KilnApi> = AtomicPtr::new(std::ptr::null_mut());
 static OWNER: AtomicU64 = AtomicU64::new(0);
 
-fn api() -> Option<&'static KilnApi> {
+/// kiln: the owner Kiln gave this plugin (kiln_plugin_main), 0 before.
+pub(crate) fn owner() -> u64 {
+    OWNER.load(Ordering::Relaxed)
+}
+
+pub(crate) fn api() -> Option<&'static KilnApi> {
     unsafe { API.load(Ordering::Acquire).as_ref() }
 }
 
@@ -154,7 +159,7 @@ struct KilnItemsApi {
     before: [Fp; 17],
     container_name: Option<unsafe extern "C" fn(u32, *mut u8, u32, *mut u32) -> i32>,
 }
-const KILN_ERR_NOT_FOUND: i32 = 2;
+pub(crate) const KILN_ERR_NOT_FOUND: i32 = 2;
 static ITEMS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static NAMES_SAID: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -816,7 +821,7 @@ unsafe fn info_usable(info: *mut KilnPluginInfo) -> bool {
     !info.is_null() && *info.cast::<u32>() as usize >= std::mem::size_of::<KilnPluginInfo>()
 }
 
-unsafe fn service_usable(table: *const KilnServiceHeader, size: usize) -> bool {
+pub(crate) unsafe fn service_usable(table: *const KilnServiceHeader, size: usize) -> bool {
     !table.is_null() && *table.cast::<u32>() as usize >= size && (*table).version >= 1
 }
 

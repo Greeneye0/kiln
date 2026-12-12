@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln-shroudlink: the hook points of shroudlink v0.8.0's server core (native/plugins/shroudlink/upstream/server/src/hooks.rs POINTS and ALTERNATIVES; shroudlink's reverse engineering, bjck/shroudlink, MIT), since 0.2.0-dev.32.16 sigdb names so sigport carries them across game updates (before, hooks.rs compiled in the signatures for Kiln's build too). Each name is its hook point's signature, unchanged, then the other builds' code Kiln found for it (init_ctx: server 27054986's reordered constructor), in the order hooks.rs tried them. Shared with the client: shroudlink also runs in the game client's singleplayer host. No feature lists these names: shroudlink turns off only its own feature whose hook point is missing ('<name>: Kiln's sigdb has no shroudlink/<name> on this game build' in shroudlink_hooks.txt), as before (native/plugins/shroudlink/tests/shroudlink_hooks_sigdb_test.py).",
+  "comment": "kiln-shroudlink: the hook points of shroudlink v0.8.0's server core, and v0.9.0's attribute points attr_lookup, attr_set_u32, attr_set_f32 (native/plugins/shroudlink/upstream/server/src/hooks.rs POINTS and ALTERNATIVES; shroudlink's reverse engineering, bjck/shroudlink, MIT), since 0.2.0-dev.32.16 sigdb names so sigport carries them across game updates (before, hooks.rs compiled in the signatures for Kiln's build too). Each name is its hook point's signature, unchanged, then the other builds' code Kiln found for it (init_ctx: server 27054986's reordered constructor), in the order hooks.rs tried them. Shared with the client: shroudlink also runs in the game client's singleplayer host. No feature lists these names: shroudlink turns off only its own feature whose hook point is missing ('<name>: Kiln's sigdb has no shroudlink/<name> on this game build' in shroudlink_hooks.txt), as before (native/plugins/shroudlink/tests/shroudlink_hooks_sigdb_test.py). shroudlink 0.9.0's loot boost adds loot_slot and loot_gen_init (upstream's signatures) and two probes inside them that capture the shroudlink/loot.* constants (the generator state's rarity weights, the rolled slot's level, count and rarity); kiln-shroudlink checks each constant itself (kiln_loot.rs), so they are no feature input either.",
   "symbols": {
     "shroudlink/set_string": {
       "comment": "FUN_140909660(out, strings, oldId, &text): stores a rename sent by a client (the client exe has a second function with the first 12 bytes, hence the longer pattern) (shroudlink feature channel)",
@@ -81,14 +81,62 @@
         { "pattern": "40 53 55 57 41 54 41 56 48 83 EC 60" }
       ]
     },
+    "shroudlink/attr_lookup": {
+      "comment": "FUN_140986f90(out, attrId, registry): an attribute's entry in impact::AttributeRegistry, the code combat/AttrFind names (kiln-shroudlink checks they agree and calls neither) (shroudlink feature attributes)",
+      "find": [
+        { "pattern": "89 54 24 10 53 48 83 EC 20 48 8B D9 48 8D 54 24 38 49 8D 48 68" }
+      ]
+    },
+    "shroudlink/attr_set_u32": {
+      "comment": "FUN_140197fa0(comp, registry, u32 value, attrId): the game's u32 attribute setter: AttrFind, the store into the initialised component's slot, then the group's u32 recompute (players/AttrRecompute) (shroudlink feature attributes)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 41 8B F0 48 8B FA 4C 8B C2 48 8B D9 41 8B D1 48 8D 4C 24 20 E8 ?? ?? ?? ?? 0F B6 4C 24 20 84 C9 74 ?? 33 C0 84 C9 75 ?? EB ?? 48 8B 44 24 28 0F B7 40 0C 0F B7 D0 48 85 DB 74 ?? F6 43 06 01 74 ?? 0F B7 4B 04 48 03 CB 89 34 91" }
+      ]
+    },
+    "shroudlink/attr_set_f32": {
+      "comment": "FUN_140111ef0(comp, registry, f32 value, attrId): the game's float attribute setter: AttrFind, the store, then the group's float recompute (preview/AttrRecalc) (shroudlink feature attributes)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 57 48 83 EC 40 48 8B FA 0F 29 74 24 30 48 8B D9 4C 8B C2 41 8B D1 48 8D 4C 24 20 0F 28 F2 E8 ?? ?? ?? ?? 0F B6 4C 24 20 84 C9 74 ?? 33 C0 84 C9 75 ?? EB ?? 48 8B 44 24 28 0F B7 40 0C 0F B7 D0 48 85 DB 74 ?? F6 43 06 01 74 ?? 0F B7 4B 04 48 03 CB F3 0F 11 34 91" }
+      ]
+    },
+    "shroudlink/loot_slot": {
+      "comment": "FUN_140166180(slot, item, gen, rarity): one rolled slot; the same function as content/LootStackBuilder (shroudlink feature loot, shroudlink 0.9.0)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30 4D 8B 58 10" }
+      ]
+    },
+    "shroudlink/loot_gen_init": {
+      "comment": "FUN_140166d60(out, gen, lootSys, defaults, req): the generator state of every loot roll (the container fill and the single-slot roll of destruction loot and pickup spawners); Kiln's 'shared context builder' (shroudlink feature loot, shroudlink 0.9.0)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 48 8B 7C 24 60" }
+      ]
+    },
     "shroudlink/init_ctx": {
       "comment": "FUN_14003aba0(ctx): zeroes an inventory context (shroudlink feature world_context)",
       "find": [
         { "pattern": "33 D2 33 C0 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48 89 81 80 00 00 00" },
         { "pattern": "33 D2 48 8D 81 18 01 00 00 88 91 8C 00 00 00 88 91 B0 00 00 00 48 89 91 E0 00 00 00 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78" }
       ]
+    },
+    "@shroudlink/loot_gen_init.weights": {
+      "comment": "The builder stores the five world-wide rarity weights (the getter's float for rarity dl = 0..4) into the generator state one after another; captures where the first and the last go. The rarity indices are literals, so a reordered or longer list refuses.",
+      "find": [
+        { "scope": { "symbol": "shroudlink/loot_gen_init", "size": 256 }, "pattern": "33 D2 49 8B 48 18 E8 ?? ?? ?? ?? 48 8B 4D 18 B2 01 F3 0F 11 83 {shroudlink/loot.gen.weights:d32} E8 ?? ?? ?? ?? 48 8B 4D 18 B2 02 F3 0F 11 83 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 4D 18 B2 03 F3 0F 11 83 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 4D 18 B2 04 F3 0F 11 83 ?? ?? ?? ?? E8 ?? ?? ?? ?? F3 0F 11 83 {shroudlink/loot.gen.weights_last:d32}" }
+      ]
+    },
+    "@shroudlink/loot_slot.level": {
+      "comment": "The rolled slot's commit (r14 = slot): item id +0 (u32), then level (u16), count (u16) and rarity (u8), each captured.",
+      "find": [
+        { "scope": { "symbol": "shroudlink/loot_slot", "size": 768 }, "pattern": "41 8B 04 24 41 89 06 66 45 89 6E {shroudlink/loot.slot.level:d8} 66 41 89 7E {shroudlink/loot.slot.count:d8} 41 88 6E {shroudlink/loot.slot.rarity:d8}" }
+      ]
     }
   },
-  "constants": {},
+  "constants": {
+    "shroudlink/loot.gen.weights": { "comment": "offset of the first of the generator state's five f32 rarity weights (common..legendary); 0x3ec on 26083076..27235125" },
+    "shroudlink/loot.gen.weights_last": { "comment": "offset of the fifth; shroudlink requires weights + 4 * (keen::ItemRarity values - 1)" },
+    "shroudlink/loot.slot.level": { "comment": "offset of a rolled slot's u16 level; 8 on 26083076..27235125" },
+    "shroudlink/loot.slot.count": { "comment": "offset of a rolled slot's u16 count (log only); 4 on 26083076..27235125" },
+    "shroudlink/loot.slot.rarity": { "comment": "offset of a rolled slot's u8 rarity (log only); 6 on 26083076..27235125" }
+  },
   "features": {}
 }

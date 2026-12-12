@@ -1,9 +1,33 @@
 # shroudlink mods on Kiln (kiln-shroudlink)
 
-Kiln runs unmodified mods for **shroudlink** 0.8.0 (MIT, [bjck/shroudlink](https://github.com/bjck/shroudlink),
+Kiln runs unmodified mods for **shroudlink** 0.9.0 (MIT, [bjck/shroudlink](https://github.com/bjck/shroudlink),
 Nexus 278) on a dedicated server: chestsort, assistants, storage, meter, gemforge (Nexus 279-283), and any mod built
-on its Rust SDK (`shroudlink-sdk`, mod ABI v1-v8). You do not need shroudlink's `steam_api64.dll` proxy, so a Steam
+on its Rust SDK (`shroudlink-sdk`, mod ABI v1-v15). You do not need shroudlink's `steam_api64.dll` proxy, so a Steam
 file check or game update no longer removes the framework.
+
+## What Kiln's build does with 0.9.0's new functions
+
+shroudlink 0.9.0 added attributes, loot boosts, extra updrafts, death guards, component fields by name and raising game
+events (`HostApi` v9-v15). Upstream binds them with byte patterns, struct offsets and a reflection table compiled into
+the core; Kiln's build has its own modules for them (`upstream/server/src/kiln_*.rs`), which take every game value from
+Kiln's sigdb, kiln.types or a Kiln service:
+
+- attributes (`kiln_attributes.rs`): read through kiln.attributes, written with the game's own setters (sigdb
+  `shroudlink/attr_set_u32`, `shroudlink/attr_set_f32`) and, for s32 groups, `combat/AttrAdd` at its sigdb
+  address (kiln.gate.functions lets plugins call only advanced-tier functions); they need kiln-combat with
+  `combat.health` on and answer only on the server world's tick thread;
+- loot boosts (`kiln_loot.rs`): upstream's two hooks at sigdb addresses, the offsets captured by sigdb per build;
+- extra updrafts (`kiln_movement.rs`): a kiln.world Before stage on the game program `player_control_action_sequence`,
+  every offset and enum value from kiln.types; no hook point;
+- death guards (`kiln_death.rs`): kiln.decisions' native death guard and a Pre restore through kiln.combat (the saved
+  entity is at health 0 for one step); a guard covers an entity whose Actor is not Dead (`keen::actor::StateFlag`
+  from kiln.types), as a blow can land after the game's death check in a step;
+- fields by name and raised events (`kiln_fields.rs`, `game_events.rs`): kiln.types.
+
+A feature whose sigdb names, Kiln service or reflected layout is missing on the running build is off alone, with the
+reason in `kiln/state/shroudlink.json` and `shroudlink_hooks.txt`; its functions then answer as upstream's do with the
+feature off (false, 0, nothing changed). Of shroudlink's own mods only Ascension uses them; chestsort, assistants,
+storage, meter and gemforge run as before. `player_account` and `pay_items` (v9, v14) are in Kiln's build.
 
 ## How it works
 
@@ -227,7 +251,7 @@ self-test (`shroudlink_selftest` marker) on a Kiln lab server, build 26430253, 2
 
 The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. **New** marks what this work added.
 
-### Host functions (`HostApi`, ABI 8)
+### Host functions (`HostApi`, ABI 15)
 
 | shroudlink API | Kiln implementation | Kiln C# equivalent | Status / tested |
 |---|---|---|---|
@@ -254,8 +278,16 @@ The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. *
 | `give_items(entity, item, count)` | upstream | `Items.Give` | full; lab "give_items: 5 plant fibre created" |
 | `remove_items(entity, slot, count)` | upstream | `Items.TakeSlot` / `Take` | full; lab "remove_items: 2 removed" |
 | `world_chest_name(entity)` | upstream | `Items.ContainerName(entity)` | full; lab "world chest_name: the test chest is \"Ores\"" |
+| `player_account(player)` (v9) | upstream (the addon reports its SteamID64) | `PlayerCharacter.AccountOf(player)` | full; untested in lab (needs a player with the 0.9.0 addon) |
+| `pay_items(player, item, count)` (v14) | upstream (items feature) | `Items.Take` | full; untested in lab |
+| `attribute` / `set_attribute` (v9) | kiln.attributes `read`; writes through the game's u32/float setters (sigdb `shroudlink/attr_set_u32`, `_f32`) and `combat/AttrAdd` (s32, at its sigdb address); a player's Level and Experience are refused as upstream | `Attributes.Get` / `Attributes.Set` (Kiln.Combat) | full; lab self-test (u32, s32, f32 on an NPC, player Level refused); in game on 27235125: Ascension's attribute points and Paragon nodes wrote Strength_Base, Endurance_Base, Health_Max_Adder (s32), glider stamina, tool damage and health regeneration (f32) |
+| `set_loot_boost` (v9) | upstream's two loot hooks at addresses and offsets from Kiln's sigdb (`shroudlink/loot_*`), the rarity count from kiln.types (`kiln_loot.rs`) | `Content.OnRoll` for the level only (no rarity weights, containers only) | full; host tests; lab self-test sets and clears; in game Treasure hunter sets the rarity weights; untested with a roll |
+| `set_movement`, `set_updraft_recharge` (v10, v12) | Kiln's port (`kiln_movement.rs`): a kiln.world Before stage on `player_control_action_sequence`, layout from kiln.types; recharge measured in time; extra jumps logged, not applied (as upstream) | none yet | on when kiln.types has the layout and kiln.world v4 wraps; lab self-test; in game the stage reached the player and took Updraft boost and Endless updraft; the extra updrafts not flown yet |
+| `read_field`, `write_field`, `field_offset` (v11) | Kiln's own `kiln_fields.rs`: upstream's paths and answers, the layouts from kiln.types (the running build's reflection) instead of `component_fields.tsv` | `Reflected.Component(entity, name)[path]` (checked against the running build) | full; host tests, all 12,859 rows of upstream's table on 27235125 (`tests/shroudlink_fields_types_test.py`); lab self-test reads, writes and locates fields |
+| `set_death_guard`, `death_guard` (v13) | kiln.decisions' native death guard + a Pre restore through kiln.combat (`kiln_death.rs`); the saved entity is at health 0 for one step | `EntityDyingEvent` (Kiln.Combat; `SurvivalHealth`) | full; host tests; lab self-test arms and removes a guard; in game Ascension's Cheat death saved a player from a 70 m fall with 535 of 1784 health |
+| `raise_event` (v15) | upstream's queue; the event type and size from kiln.types, posted by kiln.types (`event_post_by`) where upstream appends to the game's queue | `GameEvents.Post(type, fields)` | full; host tests; lab self-test: TestEvent1 queued, then posted by kiln.types |
 
-### What a mod exports (`ModDecl` v1-v8)
+### What a mod exports (`ModDecl` v1-v15)
 
 | shroudlink API | Kiln implementation | Kiln C# equivalent | Status / tested |
 |---|---|---|---|
@@ -304,7 +336,7 @@ without a Kiln C# equivalent.
 
 ## Tests
 
-- `native/plugins/shroudlink/build.sh --test` (with `SHROUDLINK_SRC=<clone of v0.8.0>` to build the example mod):
+- `native/plugins/shroudlink/build.sh --test` (with `SHROUDLINK_SRC=<clone of v0.9.0>` to build the example mod):
   upstream's host tests plus Kiln's (profile rules, roots, EML detection, loading a real mod from a profile root).
   The example-DLL tests can silently skip if `hello_mod.dll` is absent beside the test executable's `deps` folder;
   check `--nocapture` output for `skipped: build hello_mod first`, especially with a separate Cargo build directory.

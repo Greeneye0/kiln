@@ -7,3 +7,6 @@
 *.ico binary
 *.ksd binary
 *.bin binary
+
+# shroudlink's generated reflection table (vendored, upstream's standalone build only): collapsed in GitHub diffs
+native/plugins/shroudlink/upstream/server/src/component_fields.tsv linguist-generated=true

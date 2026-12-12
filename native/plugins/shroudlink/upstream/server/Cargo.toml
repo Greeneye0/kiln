@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 
 [features]
 # kiln: build as the Kiln plugin kiln-shroudlink.dll (src/kiln.rs) instead of the steam_api64.dll proxy
-kiln = []
+kiln = ["chestsort-common/kiln"]
 
 [dependencies]
 chestsort-common = { path = "../common" }
