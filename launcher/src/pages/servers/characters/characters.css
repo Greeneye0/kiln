@@ -1,0 +1,32 @@
+/* The Servers sheet and its profile dialog. Preserve room for the tree and the icon picker on small displays. */
+.kc-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.kc-flex, .kc-character, .kc-range, .kc-part { display: flex; align-items: center; gap: 12px; }
+.kc-flex, .kc-character { flex-wrap: wrap; }
+.kc-flex > :is(.k-select, .k-field, .k-hint) { flex: 1 1 136px; min-width: 0; }
+.kc-flex:has(> .k-field) { align-items: flex-end; }
+.kc-character, .kc-part { justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--k-line); }
+.kc-character strong, .kc-names { overflow-wrap: anywhere; }
+.kc-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr)); }
+.kc-editor { display: grid; grid-template-columns: minmax(304px, 34%) minmax(0, 1fr); gap: 20px; align-items: start; }
+.kc-well { padding: 16px; background-color: var(--k-bg-2); border-radius: 10px; }
+.kc-well .kc-well { background-color: var(--k-bg-1); }
+.kc-part { padding: 9px 10px; }
+.kc-part-name { flex: 1; text-align: left; color: var(--k-text-1); background: none; border: none; font: inherit; cursor: pointer; padding: 4px 0; }
+.kc-active { background-color: var(--k-bg-2); box-shadow: inset 2px 0 var(--k-ember-400); }
+.kc-part-name:hover, .kc-active .kc-part-name { color: var(--k-gold-400); }
+.kc-part > .k-select { max-width: 50%; }
+.kc-part .k-seg { gap: 10px; }
+.kc-range { min-height: 30px; }
+.kc-range .k-num { min-width: 36px; text-align: right; }
+.kc-skills { display: flex; height: clamp(390px, 56vh, 620px); }
+.kc-catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(114px, 1fr)); gap: 6px; max-height: 300px; overflow: auto; }
+.kc-catalog button { border: 1px solid var(--k-line); background: var(--k-bg-1); color: var(--k-text-1); font: inherit;
+  padding: 8px; display: flex; gap: 5px; flex-direction: column; align-items: center; border-radius: 8px; cursor: pointer; }
+.kc-catalog button span:last-child { font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.kc-catalog button:hover { border-color: var(--k-line-hot); color: var(--k-text-0); }
+.kc-catalog button[aria-pressed=true] { border-color: var(--k-ember-400); color: var(--k-gold-400); }
+.kc-names { max-height: 340px; overflow: auto; margin: 0; }
+@media (max-width: 860px) {
+  .kc-editor { grid-template-columns: minmax(0, 1fr); }
+  .kc-part { padding-block: 6px; }
+}

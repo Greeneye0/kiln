@@ -32,6 +32,7 @@ export const SERVER_SECTIONS: ServerSection[] = [
   ] },
   { id: "players", get label() { return t("shell.serverNav.players"); }, tabs: [
     item("shell.serverNav.players", "admin/players"),
+    item("shell.serverNav.serverCharacters", "characters"),
     item("shell.serverNav.permissions", "admin/permissions"),
     item("shell.serverNav.combat", "admin/combat"),
   ] },

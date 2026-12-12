@@ -2304,7 +2304,11 @@ const handlers: Record<string, Handler> = {
     return doc(file, dest.get(file)!);
   },
   config_write: (a) => {
-    const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`);
+    const target = a.target as ConfigTarget;
+    const folder = configFolder(target);
+    if ("server" in target && !folder.has(S(a.file)) && /^(server-characters|character-profiles\/[a-z0-9_-]+)\.json$/.test(S(a.file)))
+      folder.set(S(a.file), { text: "{}\n", values: {}, schema: null, mod: null, kind: "kiln", modified: null });
+    const f = folder.get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`);
     let values: Json;
     try { values = JSON.parse(S(a.text)); } catch { reject("parse", "Not valid JSON."); }
     Object.assign(f, { values: values!, text: S(a.text), modified: now() });

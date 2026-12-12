@@ -35,6 +35,7 @@ const ServerModsPage = lazy(() => import("./pages/servers/ServerModsPage"));
 const ServerConfigsPage = lazy(() => import("./pages/servers/ServerConfigsPage"));
 const ServerBackupsPage = lazy(() => import("./pages/servers/ServerBackupsPage"));
 const ServerLogsPage = lazy(() => import("./pages/servers/ServerLogsPage"));
+const ServerCharactersPage = lazy(() => import("./pages/servers/ServerCharactersPage"));
 const ServerModpackPage = lazy(() => import("./pages/servers/ServerModpackPage"));
 const ServerTicksPage = lazy(() => import("./pages/servers/ServerTicksPage"));
 const AdminRoutes = lazy(() => import("./admin").then((m) => ({ default: m.AdminRoutes })));
@@ -105,6 +106,7 @@ export default function App() {
           <Route path="backups" element={<ServerBackupsPage />} />
           <Route path="logs" element={<ServerLogsPage />} />
           <Route path="ticks" element={<ServerTicksPage />} />
+          <Route path="characters" element={<ServerCharactersPage />} />
           <Route path="modpack" element={<ServerModpackPage />} />
           <Route path="admin/*" element={<AdminRoutes />} />
         </Route>
