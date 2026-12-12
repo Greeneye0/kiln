@@ -3,6 +3,7 @@
   "area": "emf",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/emf.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
+    "managed/services/Kiln.Ui/EmfSettingsService.cs:60": "try { _found = Of(Services",
     "native/core/src/api.cpp:184-187": "return reg::post(owner",
     "native/core/src/boot.cpp:1050-1054": "if (!tick::install())",
     "native/core/src/log.cpp:220-225": "bool install_game_listener",
@@ -14,6 +15,8 @@
     "native/plugins/emf/src/api_net_client.cpp:175-208": "// A matching short signature",
     "native/plugins/emf/src/api_net_client.cpp:182-203": "g_api->constant(kstr(\"emf/chat_add",
     "native/plugins/emf/src/api_net_client.cpp:209": "auto flush_sub = gf::",
+    "native/plugins/emf/src/plugin.cpp:406": "api->register_service(",
+    "native/plugins/emf/src/settings.cpp:843": "return g_api->session",
     "native/services/abilities/abilities.cpp:4047-4051": {"text": "if (feat(\"abilities.attributes", "offset": 1},
     "native/services/creatures/creatures.cpp:127-133": "if (feat(\"creatures.commands",
     "native/services/decisions/component_changes.cpp:170": "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED",
