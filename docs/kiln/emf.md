@@ -16,10 +16,19 @@ From 0.2.0-dev.32.38, `window_update` keeps the event destination chosen by `win
 opened on the client still receives clicks and close events when the player visits someone else's world.
 A selected button uses its normal width, so the next button on the same line stays clickable.
 
-While a player types in HUD or Social chat, uses Kiln's menu, or has the radial wheel open, a hosted EMF
-mod's direct `GetAsyncKeyState` import reports keys up. The adapter covers the loaded client mod DLL.
-It leaves the game and other DLLs alone. Calls resolved dynamically or made from a separate helper DLL
-do not pass through this adapter. A key held past closing the wheel becomes visible again immediately.
+Kiln automatically pauses EMF shortcuts that use a direct `GetAsyncKeyState` import while Kiln's menu has
+the keyboard. You can type in the search box or edit a text setting in either the in-game overlay or Kiln's
+page on the main menu. The whole menu is covered, even between fields. No setting or mod update is needed.
+Thanks to IVSKI, author of [Holster](https://www.nexusmods.com/enshrouded/mods/454), for reporting this.
+
+The same protection applies while a radial wheel is open or a HUD or Social chat field has focus, even
+when the field is empty. Chat requires a game build where Kiln can detect that focus. Opening an ordinary
+mod window alone leaves shortcuts active. The game's fallback Mods entry also leaves them active.
+
+While shortcuts are paused, the direct `GetAsyncKeyState` import in each client mod DLL loaded by `kiln-emf`
+returns zero (key up). A key still held when focus returns to the game reads as down immediately. The game
+and other DLLs keep their own input. Calls from helper DLLs, dynamically resolved functions and other input
+APIs fall outside this protection.
 
 ## Install a mod
 
