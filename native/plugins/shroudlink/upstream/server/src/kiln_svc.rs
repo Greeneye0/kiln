@@ -56,11 +56,16 @@ pub(crate) fn constant(name: &str) -> Result<i64, String> {
     }
 }
 
-/// A service table of at least `size` bytes (version `version` or later asked for), or None.
-pub(crate) fn service<T>(name: &'static str, version: u32, size: usize) -> Option<&'static T> {
-    let service = api()?.service?;
-    let t = unsafe { service(KilnStr::lit(name), version) } as *const KilnServiceHeader;
-    unsafe { service_usable(t, size).then(|| &*(t as *const T)) }
+/// Form a Rust reference only to a prefix the service actually supplies. Appended callbacks
+/// have their own longer mirror and are resolved separately from the required prefix.
+pub(crate) fn service<T>(name: &'static str, version: u32) -> Option<&'static T> {
+    let lookup = api()?.service?;
+    unsafe { service_table(lookup(KilnStr::lit(name), version).cast(), version) }
+}
+
+unsafe fn service_table<T>(table: *const KilnServiceHeader, version: u32) -> Option<&'static T> {
+    let size = std::mem::size_of::<T>().max(std::mem::size_of::<KilnServiceHeader>());
+    (service_usable(table, size) && (*table).version >= version).then(|| &*table.cast::<T>())
 }
 
 /// Whether the calling thread is the server world's tick thread (where Kiln's tick-only services answer).
@@ -115,11 +120,28 @@ pub(crate) mod kind {
     pub const GUID: u8 = 29;
 }
 
-/// kiln_types.h KilnTypesApi v1, in order through `event_post_by` (appended: check `header.size`).
+/// kiln: kiln_types.h KilnTypesStatus (Kiln's ABI)
 #[repr(C)]
-pub(crate) struct KilnTypesFull {
+struct TypesStatus {
+    size: u32,
+    types: u8,
+    systems: u8,
+    events: u8,
+    profiling: u8,
+    type_count: u32,
+    component_count: u32,
+    event_type_count: u32,
+    system_count: u32,
+    systems_off: u32,
+    profile_seconds: f64,
+    detail: crate::kiln::KilnStr,
+}
+
+/// kiln_types.h KilnTypesApi v1, in order through the original event_post.
+#[repr(C)]
+struct KilnTypesV1 {
     pub header: KilnServiceHeader,
-    pub status: Fp,
+    status: Option<unsafe extern "C" fn(*mut TypesStatus) -> i32>,
     pub type_count: Fp,
     pub type_at: Fp,
     pub type_by_hash: Option<unsafe extern "C" fn(u32) -> *const c_void>,
@@ -133,11 +155,16 @@ pub(crate) struct KilnTypesFull {
     pub event_type_at: Option<unsafe extern "C" fn(u32) -> *const c_void>,
     pub systems: [Fp; 6], // system_count, system_info, system_find, system_set_enabled, profile, event_each
     pub event_post: Option<unsafe extern "C" fn(usize, u32, *const c_void, u32) -> i32>,
-    pub appended: [Fp; 7], // system_release_owner .. ecs_registry
-    pub event_post_by: Option<unsafe extern "C" fn(u64, usize, u32, *const c_void, u32) -> i32>,
 }
-/// The table up to `event_post`, which every kiln.types v1 has.
-const TYPES_V1: usize = std::mem::offset_of!(KilnTypesFull, appended);
+
+type EventPostBy = unsafe extern "C" fn(u64, usize, u32, *const c_void, u32) -> i32;
+
+#[repr(C)]
+struct KilnTypesFull {
+    prefix: KilnTypesV1,
+    appended: [Fp; 7], // system_release_owner .. ecs_registry
+    event_post_by: Option<EventPostBy>,
+}
 
 /// kiln_types.h KilnTypeInfo
 #[repr(C)]
@@ -192,27 +219,39 @@ const MAX_CHAIN: usize = 64;
 const MAX_PATH: usize = 512;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Types(&'static KilnTypesFull);
+pub(crate) struct Types(&'static KilnTypesV1, Option<EventPostBy>);
 unsafe impl Send for Types {}
 unsafe impl Sync for Types {}
 
-static TYPES: OnceLock<usize> = OnceLock::new();
-
-/// kiln.types v1 with every function the ports call, or None (then fields, enums and raised events are off).
+/// kiln.types v1. Event posting is optional and cannot disable field or enum lookups.
 pub(crate) fn types() -> Option<Types> {
-    let table = *TYPES.get_or_init(|| {
-        let Some(t) = service::<KilnTypesFull>("kiln.types", 1, TYPES_V1) else { return 0 };
+    static TYPES: OnceLock<Option<Types>> = OnceLock::new();
+    *TYPES.get_or_init(|| {
+        let t = service::<KilnTypesV1>("kiln.types", 1)?;
         let complete = t.type_by_hash.is_some() && t.type_by_name.is_some() && t.type_info.is_some() && t.type_field.is_some() && t.type_enum.is_some()
-            && t.component_type_count.is_some() && t.component_type_at.is_some() && t.event_type_count.is_some() && t.event_type_at.is_some();
-        if complete { t as *const _ as usize } else { 0 }
-    });
-    unsafe { (table as *const KilnTypesFull).as_ref().map(Types) }
+            && t.component_type_count.is_some() && t.component_type_at.is_some();
+        let by = service::<KilnTypesFull>("kiln.types", 1).and_then(|full| full.event_post_by);
+        complete.then_some(Types(t, by))
+    })
 }
 
 impl Types {
-    #[cfg(test)]
-    pub(crate) fn of(table: &'static KilnTypesFull) -> Self {
-        Self(table)
+    /// The event stream capability is fixed when kiln.types initializes, independently of reflection.
+    pub(crate) fn posting(&self) -> Result<u32, String> {
+        if self.0.event_type_count.is_none() || self.0.event_type_at.is_none() {
+            return Err("kiln.types has no event type list".into());
+        }
+        if self.1.is_none() && self.0.event_post.is_none() {
+            return Err("kiln.types has no event posting callback".into());
+        }
+        let status = self.0.status.ok_or("kiln.types has no status")?;
+        let mut s: TypesStatus = unsafe { std::mem::zeroed() };
+        s.size = std::mem::size_of::<TypesStatus>() as u32;
+        match unsafe { status(&mut s) } {
+            KILN_OK if s.events != 0 && s.event_type_count != 0 => Ok(s.event_type_count),
+            KILN_OK => Err(format!("kiln.types found no event streams ({})", unsafe { s.detail.text() })),
+            rc => Err(format!("kiln.types has no status ({})", result_text(rc))),
+        }
     }
 
     pub(crate) fn by_name(&self, name: &str) -> Option<TypeRef> {
@@ -280,7 +319,9 @@ impl Types {
                 let (n, ft, off) = self.field(t, i)?;
                 if n == name {
                     let node = self.resolved(self.node(ft, owner.offset.checked_add(off)?)?)?;
-                    return Some(node);
+                    // A nested field must fit its own struct, including when inherited from a base.
+                    let extent = owner.size.min(self.info(t)?.type_size);
+                    return (off.checked_add(u64::from(node.size))? <= u64::from(extent)).then_some(node);
                 }
             }
         }
@@ -296,13 +337,16 @@ impl Types {
         let top = self.resolved(self.node(root, 0)?)?;
         let mut n = top;
         for segment in path.split('.') {
-            let (name, mut rest) = segment.split_once('[').map_or((segment, ""), |(a, b)| (a, b));
+            let (name, mut rest) = segment.split_at(segment.find('[').unwrap_or(segment.len()));
             if !valid_name(name) || n.kind != kind::STRUCT {
                 return None;
             }
             n = self.member(n, name)?;
             while !rest.is_empty() {
-                let (index, after) = rest.split_once(']')?;
+                let (index, after) = rest.strip_prefix('[')?.split_once(']')?;
+                if index.len() > 1 && index.starts_with('0') {
+                    return None; // upstream's table only contains the canonical decimal index
+                }
                 let index: u32 = index.parse().ok().filter(|_| index.bytes().all(|b| b.is_ascii_digit()))?;
                 if n.kind != kind::STATIC_ARRAY || n.count == 0 || n.count > MAX_ARRAY || index >= n.count {
                     return None;
@@ -313,11 +357,7 @@ impl Types {
                     return None;
                 }
                 n = self.resolved(Node { offset: start, ..element })?;
-                rest = match after.strip_prefix('[') {
-                    Some(next) => next,
-                    None if after.is_empty() => "",
-                    None => return None,
-                };
+                rest = after;
             }
             if n.offset.checked_add(n.size as u64)? > top.size as u64 {
                 return None;
@@ -375,12 +415,9 @@ impl Types {
 
     /// Queues an event into the server world's stream (tick thread): Kiln's result code.
     pub(crate) fn post(&self, world: usize, hash: u32, data: &[u8]) -> i32 {
-        let by = std::mem::offset_of!(KilnTypesFull, event_post_by);
         unsafe {
-            if self.0.header.size as usize >= by + std::mem::size_of::<Fp>() {
-                if let Some(f) = self.0.event_post_by {
-                    return f(owner(), world, hash, data.as_ptr().cast(), data.len() as u32);
-                }
+            if let Some(f) = self.1 {
+                return f(owner(), world, hash, data.as_ptr().cast(), data.len() as u32);
             }
             match self.0.event_post {
                 Some(f) => f(world, hash, data.as_ptr().cast(), data.len() as u32),
@@ -485,6 +522,11 @@ pub(crate) mod fake {
     unsafe extern "C" fn component_at(i: u32) -> *const c_void {
         COMPONENTS.with(|c| c.borrow().get(i as usize).map_or(std::ptr::null(), |&t| handle(t)))
     }
+    unsafe extern "C" fn status(out: *mut TypesStatus) -> i32 {
+        (*out).events = u8::from(event_count() != 0);
+        (*out).event_type_count = event_count();
+        KILN_OK
+    }
     unsafe extern "C" fn event_count() -> u32 {
         EVENTS.with(|c| c.borrow().len() as u32)
     }
@@ -502,9 +544,9 @@ pub(crate) mod fake {
     /// Installs `types` for this thread and returns a kiln.types view over them (a v1 table without event_post_by).
     pub fn install(types: Vec<FakeType>) -> Types {
         TYPES.with(|v| *v.borrow_mut() = types);
-        let table = Box::leak(Box::new(KilnTypesFull {
-            header: KilnServiceHeader { size: TYPES_V1 as u32, version: 1 },
-            status: std::ptr::null(),
+        let table = Box::leak(Box::new(KilnTypesV1 {
+            header: KilnServiceHeader { size: std::mem::size_of::<KilnTypesV1>() as u32, version: 1 },
+            status: Some(status),
             type_count: std::ptr::null(),
             type_at: std::ptr::null(),
             type_by_hash: Some(by_hash),
@@ -518,10 +560,8 @@ pub(crate) mod fake {
             event_type_at: Some(event_at),
             systems: [std::ptr::null(); 6],
             event_post: Some(post),
-            appended: [std::ptr::null(); 7],
-            event_post_by: None,
         }));
-        Types::of(table)
+        Types(table, None)
     }
 }
 
@@ -550,6 +590,51 @@ mod tests {
         let mut flags = ty("Flags", 4, kind::ENUM);
         flags.values = vec![("Zero", 0), ("Jump", 10)];
         install(vec![base, root, ty("u32", 4, kind::U32), ty("u16", 2, kind::U16), inner, list, big, ty("f32", 4, kind::F32), alias, ty("u8", 1, kind::U8), flags])
+    }
+
+    #[test]
+    fn field_paths_require_complete_indices_and_stay_inside_each_parent() {
+        let t = layout();
+        let root = t.by_name("Root").unwrap();
+        for bad in ["a[", "inner[.x", "list[1][.y", "list[01].x", "list[1].x["] {
+            assert!(t.walk(root, bad).is_none(), "{bad}");
+        }
+        super::fake::TYPES.with(|types| types.borrow_mut()[4].fields[1].2 = 8);
+        assert!(t.walk(root, "inner.y").is_none(), "inside Root but beyond Inner");
+        assert!(t.walk(root, "list[1].y").is_none(), "inside list but beyond this element");
+    }
+
+    #[test]
+    fn services_accept_only_complete_prefixes_of_the_requested_version() {
+        let t = layout();
+        let table = std::ptr::from_ref(t.0).cast::<KilnServiceHeader>();
+        unsafe {
+            assert!(service_table::<KilnTypesV1>(table, 1).is_some());
+            assert!(service_table::<KilnTypesFull>(table, 1).is_none(), "legacy table ends at event_post");
+            assert!(service_table::<KilnTypesV1>(table, 2).is_none(), "old version");
+            assert!(service_table::<KilnTypesV1>(std::ptr::null(), 1).is_none());
+        }
+        assert!(t.posting().is_err_and(|why| why.contains("no event streams")));
+        assert!(t.by_name("Root").is_some(), "reflection is still available");
+        EVENTS.with(|events| events.borrow_mut().push(0));
+        assert_eq!(t.posting(), Ok(1));
+    }
+
+    #[test]
+    fn event_post_by_uses_the_appended_slot_only_when_present() {
+        unsafe extern "C" fn by_owner(who: u64, _: usize, _: u32, _: *const c_void, _: u32) -> i32 {
+            if who == owner() { KILN_OK } else { KILN_ERR_INVALID_ARGUMENT }
+        }
+        // kiln-game-value: not a game value: kiln_types.h callback offsets in kiln-abi/src/layout.rs
+        assert_eq!(std::mem::offset_of!(KilnTypesFull, event_post_by), 216);
+        let mut table: KilnTypesFull = unsafe { std::mem::zeroed() };
+        table.prefix.header = KilnServiceHeader { size: std::mem::size_of::<KilnTypesFull>() as u32, version: 1 };
+        table.event_post_by = Some(by_owner);
+        let table = Box::leak(Box::new(table));
+        let raw = std::ptr::from_ref(table).cast::<KilnServiceHeader>();
+        let by = unsafe { service_table::<KilnTypesFull>(raw, 1) }.and_then(|t| t.event_post_by);
+        let t = Types(&table.prefix, by);
+        assert_eq!(t.post(0, 1, &[1]), KILN_OK, "only the owner callback is present");
     }
 
     #[test]

@@ -24,10 +24,21 @@ Kiln's sigdb, kiln.types or a Kiln service:
   from kiln.types), as a blow can land after the game's death check in a step;
 - fields by name and raised events (`kiln_fields.rs`, `game_events.rs`): kiln.types.
 
-A feature whose sigdb names, Kiln service or reflected layout is missing on the running build is off alone, with the
-reason in `kiln/state/shroudlink.json` and `shroudlink_hooks.txt`; its functions then answer as upstream's do with the
-feature off (false, 0, nothing changed). Of shroudlink's own mods only Ascension uses them; chestsort, assistants,
-storage, meter and gemforge run as before. `player_account` and `pay_items` (v9, v14) are in Kiln's build.
+A missing binding disables the features that depend on it. The server records the reasons in
+`kiln/state/shroudlink.json` and `shroudlink_hooks.txt`, including failures when the world starts.
+A disabled function returns false or zero and leaves the game unchanged.
+
+- Live component reads and writes need the inventory helpers and a world context. Attributes, payments and death
+  guards also need these. Mods can still look up a field offset from the reflected layout alone.
+- The server can receive game events even if Kiln cannot post them. In that case `featuresOff` lists
+  `raise_event` separately and the function returns false. A true result means the event is queued. Kiln checks
+  the payload and the world's event stream at dispatch. The server logs any rejection and retries a full queue
+  for up to eight dispatches.
+- The death guard table holds 1,024 entities. Arming another guard when full returns false. A guard is consumed
+  only after the server restores positive health. Mods can update or remove an existing guard even when full.
+
+Of shroudlink's own mods only Ascension uses the new functions. Chestsort, assistants, storage, meter and gemforge
+run as before. Kiln also supports `player_account` and `pay_items` (v9, v14).
 
 ## How it works
 

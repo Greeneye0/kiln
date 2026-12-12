@@ -343,6 +343,10 @@ pub(crate) fn recharge_flags(l: &Layout, state: u8, f: u16, extra: u32, recharge
 /// The player's pointers must be live components of `l`'s layout (the actor may be null).
 pub(crate) unsafe fn updraft_rule(l: &Layout, p: &mut Player, jump_held: Option<bool>, extra: u32, recharge: Option<Duration>, s: &mut EntityState, gap: Duration) -> Result<(), Unmarked> {
     let state: u8 = p.read(Part::Locomotion, l.state);
+    if state <= l.last_state && !l.airborne(state) {
+        // A new glide may use a different skill or have no updraft follow-up at all.
+        s.opportunity = None;
+    }
     let before: u16 = p.read(Part::Locomotion, l.flags);
     let mut f = updraft_flags(l, state, before, jump_held, extra).unwrap_or(before);
     let (recharged, progress) = recharge_flags(l, state, f, extra, recharge, s.progress, gap);
@@ -645,7 +649,7 @@ impl World {
 static WORLD: OnceLock<Option<World>> = OnceLock::new();
 
 fn world() -> Option<&'static World> {
-    WORLD.get_or_init(|| kiln_svc::service::<KilnWorldApi>("kiln.world", WORLD_VERSION, std::mem::size_of::<KilnWorldApi>()).and_then(World::of)).as_ref()
+    WORLD.get_or_init(|| kiln_svc::service::<KilnWorldApi>("kiln.world", WORLD_VERSION).and_then(World::of)).as_ref()
 }
 
 // ---- the stage ---------------------------------------------------------------------------------------------------------
@@ -812,12 +816,27 @@ unsafe fn follow(w: &World, wrap: &mut Wrap) -> Result<(), String> {
     }
 }
 
-unsafe fn make_wrap(w: &World, wrap: &mut Wrap) -> Result<(), String> {
-    let index = (w.find)(KILN_WORLD_SERVER, KilnStr::lit(PROGRAM));
-    if index < 0 {
-        return Ok(()); // the server world's program directory is not read yet
+// A negative lookup can mean either that the directory is still loading or the program is absent.
+// Once the first entry is visible, retry the lookup to cover publication between calls.
+fn program_index(find: impl Fn() -> i32, directory_ready: impl FnOnce() -> bool) -> Result<Option<i32>, String> {
+    let index = find();
+    if index >= 0 {
+        return Ok(Some(index));
     }
+    if !directory_ready() {
+        return Ok(None);
+    }
+    let index = find();
+    (index >= 0).then_some(Some(index)).ok_or_else(|| format!("the server world's program directory has no {PROGRAM}"))
+}
+
+unsafe fn make_wrap(w: &World, wrap: &mut Wrap) -> Result<(), String> {
     let mut info: GameProgramInfo = std::mem::zeroed();
+    info.size = std::mem::size_of::<GameProgramInfo>() as u32;
+    let Some(index) = program_index(
+        || (w.find)(KILN_WORLD_SERVER, KilnStr::lit(PROGRAM)),
+        || (w.info)(KILN_WORLD_SERVER, 0, &mut info) == KILN_OK,
+    )? else { return Ok(()) };
     info.size = std::mem::size_of::<GameProgramInfo>() as u32;
     if (w.info)(KILN_WORLD_SERVER, index, &mut info) != KILN_OK {
         return Ok(());
@@ -1161,6 +1180,24 @@ mod tests {
         actor[l.follow_ups + l.fu_triggered] = 1;
         rule(&l, &mut lo, Some(&mut actor), Some(true), 2, None, s, Duration::ZERO);
         assert_eq!(actor[l.follow_ups + l.fu_triggered], 0);
+    }
+
+    #[test]
+    fn missing_program_only_waits_while_directory_is_unavailable() {
+        assert_eq!(program_index(|| -1, || false), Ok(None));
+        assert!(program_index(|| -1, || true).is_err_and(|why| why.contains(PROGRAM)));
+        assert_eq!(program_index(|| 4, || panic!()), Ok(Some(4)));
+        let index = std::cell::Cell::new(-1);
+        assert_eq!(program_index(|| index.get(), || { index.set(3); true }), Ok(Some(3)));
+    }
+
+    #[test]
+    fn landing_drops_the_previous_glides_follow_up() {
+        let l = layout(false);
+        let mut s = EntityState { opportunity: Some(vec![1; l.fu_size]), ..Default::default() };
+        let mut lo = loco(&l, 0, 1 << USED_SHIFT);
+        rule(&l, &mut lo, None, Some(false), 2, None, &mut s, Duration::ZERO);
+        assert!(s.opportunity.is_none(), "a later glide must learn its own follow-up");
     }
 
     #[test]

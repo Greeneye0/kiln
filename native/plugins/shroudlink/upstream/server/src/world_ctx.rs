@@ -41,6 +41,12 @@ static DESCRIPTOR_COPY: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static ON_READY: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
 pub fn install() -> Result<(), String> {
+    // kiln: every world-context callback, including field access, relies on events::game().
+    // A failed inventory lookup leaves it uninitialized even if all three context hooks resolved.
+    #[cfg(feature = "kiln")]
+    if let Some(why) = hooks::problem(hooks::Feature::Inventory) {
+        return Err(format!("needs the inventory feature: {why}"));
+    }
     unsafe {
         let boot = GenericDetour::<SystemFn>::new(std::mem::transmute::<usize, SystemFn>(hooks::address("boot_system")?), boot_hook).map_err(|e| e.to_string())?;
         let build = GenericDetour::<BuildCtxFn>::new(std::mem::transmute::<usize, BuildCtxFn>(hooks::address("build_ctx")?), build_hook).map_err(|e| e.to_string())?;

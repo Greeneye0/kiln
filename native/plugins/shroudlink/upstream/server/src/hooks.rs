@@ -251,6 +251,14 @@ pub fn available(feature: Feature) -> bool {
 pub fn disable(feature: Feature, reason: String) {
     log!("feature '{}' off: {reason}", feature.name());
     registry().disabled.insert(feature, reason);
+    // kiln: movement and death can first fail after startup, when the world becomes available.
+    #[cfg(feature = "kiln")]
+    if crate::shroudlink_core_ready() {
+        if let Some(module) = Module::main() {
+            report(&module);
+        }
+        crate::kiln::write_state();
+    }
 }
 
 pub const FEATURES: &[Feature] = &[Feature::Channel, Feature::Inventory, Feature::MoveAll, Feature::GameEvents, Feature::WorldContext, Feature::Buffs, Feature::Items, Feature::Attributes, Feature::Loot, Feature::Movement, Feature::Death];
@@ -275,6 +283,10 @@ pub fn report(module: &Module) {
                 let _ = writeln!(text, "OFF {}: {why}", feature.name());
             }
         }
+    }
+    #[cfg(feature = "kiln")]
+    if let Some(why) = crate::game_events::raise_problem() {
+        let _ = writeln!(text, "OFF raise_event: {why}");
     }
     let r = registry();
     for p in POINTS {
@@ -332,9 +344,22 @@ mod tests {
     fn items_refuse_before_resolving_writes_when_inventory_helpers_are_off() {
         // kiln: writes still use events::game(), which exists only after inventory setup. Resolved write hook points
         // alone are not enough; fail on this dependency before even consulting ItemInfo metadata.
-        let found = POINTS.iter().map(|p| (p.name, Ok(1usize))).collect();
+        let found = POINTS.iter().map(|p| {
+            let address = if p.name == "boot_system" { Err("test has no world".into()) } else { Ok(1usize) };
+            (p.name, address)
+        }).collect();
         let disabled = BTreeMap::from([(Feature::Inventory, "quick_stack unavailable".into())]);
         assert!(REGISTRY.set(std::sync::Mutex::new(Registry { found, disabled })).is_ok());
+        #[cfg(feature = "kiln")]
+        {
+            let why = crate::world_ctx::install().expect_err("must not publish a context without events::game()");
+            assert!(why.contains("needs the inventory feature"), "{why}");
+            disable(Feature::WorldContext, why);
+            let why = crate::death::install().expect_err("death needs the Actor field");
+            assert!(why.contains("needs the world_context feature"), "{why}");
+            assert!(available(Feature::Loot) && available(Feature::GameEvents), "unrelated features stay on");
+            assert!(crate::game_events::raise_problem().is_some(), "receiving events does not imply posting works");
+        }
         let result = crate::items::install();
         assert!(result.as_ref().is_err_and(|why| why.contains("needs the inventory feature")), "{result:?}");
     }

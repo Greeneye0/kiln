@@ -127,7 +127,7 @@ static POSTS: Mutex<std::collections::BTreeMap<u32, u32>> = Mutex::new(std::coll
 /// build); kiln.types posts the event at the next dispatch (`post_raised`), checking it against the world's streams.
 #[cfg(feature = "kiln")]
 pub unsafe extern "C" fn api_raise_event(hash: u32, data: *const u8, len: usize) -> bool {
-    if HOOK.get().is_none() || data.is_null() || len == 0 || len >= MAX_PAYLOAD {
+    if !HOOK.get().is_some_and(|h| h.is_enabled()) || data.is_null() || len == 0 || len >= MAX_PAYLOAD || raise_status().is_err() {
         return false;
     }
     let Some(types) = crate::kiln_svc::types() else { return false };
@@ -208,7 +208,7 @@ pub fn posted(hash: u32) -> u32 {
 
 #[cfg(not(feature = "kiln"))]
 pub unsafe extern "C" fn api_raise_event(hash: u32, data: *const u8, len: usize) -> bool {
-    if HOOK.get().is_none() || data.is_null() || len >= MAX_PAYLOAD {
+    if !HOOK.get().is_some_and(|h| h.is_enabled()) || data.is_null() || len >= MAX_PAYLOAD {
         return false;
     }
     let known = shroudlink_sdk::events::EVENT_TYPES.iter().find(|e| e.0 == hash);
@@ -288,52 +288,31 @@ pub fn install() -> Result<(), String> {
         let disp = *((target + COUNT_DISP_AT) as *const u32) as usize;
         let _ = COUNT_OFFSET.set(disp);
         let hook = GenericDetour::<DispatchFn>::new(std::mem::transmute::<usize, DispatchFn>(target), dispatch_hook).map_err(|e| e.to_string())?;
-        hook.enable().map_err(|e| e.to_string())?;
-        let _ = HOOK.set(hook);
+        // kiln: publish the trampoline before another thread can enter dispatch_hook.
+        HOOK.get_or_init(|| hook).enable().map_err(|e| e.to_string())?;
         log!("game events: dispatcher hooked, queues at scheduler +{:#x}", disp - 8);
     }
     #[cfg(feature = "kiln")]
-    log!("game events: {}", raise_status());
+    match raise_status() {
+        Ok(n) => log!("game events: raise_event posts through kiln.types ({n} event types)"),
+        Err(why) => log!("game events: raise_event is off: {why}"),
+    }
     Ok(())
 }
 
-/// kiln: kiln_types.h KilnTypesStatus (Kiln's ABI)
+/// kiln: a successful hook still receives game events when the posting service is off.
 #[cfg(feature = "kiln")]
-#[repr(C)]
-struct TypesStatus {
-    size: u32,
-    types: u8,
-    systems: u8,
-    events: u8,
-    profiling: u8,
-    type_count: u32,
-    component_count: u32,
-    event_type_count: u32,
-    system_count: u32,
-    systems_off: u32,
-    profile_seconds: f64,
-    detail: crate::kiln::KilnStr,
+fn raise_status() -> &'static Result<u32, String> {
+    static STATUS: OnceLock<Result<u32, String>> = OnceLock::new();
+    STATUS.get_or_init(|| crate::kiln_svc::types().ok_or_else(|| "Kiln has no kiln.types".to_string())?.posting())
 }
 
-/// kiln: whether raise_event can post on this Kiln (kiln.types found the game's event streams), in words.
 #[cfg(feature = "kiln")]
-fn raise_status() -> String {
-    use crate::kiln_svc::{service, types, KilnTypesFull};
-    let table = service::<KilnTypesFull>("kiln.types", 1, std::mem::offset_of!(KilnTypesFull, type_count));
-    let (Some(table), Some(_)) = (table, types()) else { return "raise_event refuses every event: Kiln has no kiln.types".into() };
-    if table.status.is_null() {
-        return "raise_event refuses every event: kiln.types has no status".into();
+pub(crate) fn raise_problem() -> Option<&'static str> {
+    if !hooks::available(hooks::Feature::GameEvents) {
+        return None; // the entire feature already has a reason
     }
-    unsafe {
-        let status: unsafe extern "C" fn(*mut TypesStatus) -> i32 = std::mem::transmute(table.status);
-        let mut s: TypesStatus = std::mem::zeroed();
-        s.size = std::mem::size_of::<TypesStatus>() as u32;
-        match status(&mut s) {
-            crate::kiln::KILN_OK if s.events != 0 => format!("raise_event posts through kiln.types ({} event types)", s.event_type_count),
-            crate::kiln::KILN_OK => format!("raise_event: kiln.types found no event streams, every raised event is dropped ({})", s.detail.text()),
-            rc => format!("raise_event: kiln.types has no status ({})", crate::kiln_svc::result_text(rc)),
-        }
-    }
+    raise_status().as_ref().err().map(String::as_str)
 }
 
 #[cfg(test)]
