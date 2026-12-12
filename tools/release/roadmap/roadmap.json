@@ -6736,6 +6736,25 @@
           "gamePending": true
         },
         {
+          "title": "Find EMF shortcuts on the Keys page",
+          "text": "Choose one keyboard key for a loaded EMF mod’s shortcut or restore its default. Kiln flags clashes unless the mod marks the key as shared. By matenm (#252).",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "Change EMF settings while paused",
+          "text": "With the bundled kiln-emf, edit settings and keys for all loaded EMF mods in a world you host, even while paused in solo play. Elsewhere, client-only mods stay editable and the rest are locked. By matenm (#255).",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Start a local world from a test script",
+          "text": "On client build 27234833 only, load_world can start an offline session with a local character and world. Developers build and enable kiln-devbridge from source. Neither the player download nor the SDK includes it. By matenm (#250).",
+          "area": "tools",
+          "gamePending": true
+        },
+        {
           "title": "Type in Kiln’s menu without triggering EMF shortcuts",
           "text": "Kiln pauses shortcuts while you type in its main menu, in-game menu or supported chat fields, and while you use the radial wheel. This covers EMF client DLLs that import GetAsyncKeyState directly. Reported by IVSKI, author of Holster.",
           "area": "compat",
