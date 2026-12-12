@@ -105,16 +105,24 @@ internal sealed class PageKeys : IKilnPage
     // ---- the model ----
 
     // EMF's key rows are read (and allocated) at most every EmfRowsMs, so the tab bar's dot (AttentionDot, every frame) allocates
-    // nothing in a steady state; a change made on this page reads them again at once
+    // nothing in a steady state; a change made on this page reads them again at once, and so does a change in kiln-emf's settings
+    // (its generation, a lock-free read; 0 and never moving without kiln.emf.settings)
     internal const long EmfRowsMs = 250;
     private IReadOnlyList<EmfKeyRow> _emfRows = [];
     private long _emfRowsAt = long.MinValue;
+    private uint _emfGeneration;
+    private int _emfRevision;
 
     private IReadOnlyList<EmfKeyRow> EmfRows()
     {
         var now = Environment.TickCount64;
-        if (_emfRowsAt != long.MinValue && now - _emfRowsAt < EmfRowsMs && !Capture.Armed) return _emfRows;  // listening: read each frame, a row that locks ends it
+        var generation = EmfSettingsStore.Generation;
+        var revision = EmfSettingsStore.Revision;
+        if (_emfRowsAt != long.MinValue && now - _emfRowsAt < EmfRowsMs && generation == _emfGeneration
+            && revision == _emfRevision && !Capture.Armed) return _emfRows;  // listening: read each frame, a row that locks ends it
         _emfRowsAt = now;
+        _emfGeneration = generation;
+        _emfRevision = revision;
         return _emfRows = EmfKeyRows.Collect();
     }
 

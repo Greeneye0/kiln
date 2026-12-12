@@ -531,7 +531,12 @@
       "why_line": "este valor não pode ser enviado como comando",
       "why_write": "não foi possível gravar o arquivo de comandos ({why})",
       "why_link": "o emf/commands.txt do jogo é um link ou uma pasta",
-      "why_queued": "o jogo ainda não pegou os comandos anteriores"
+      "why_queued": "o jogo ainda não pegou os comandos anteriores",
+      "why_unknown_mod": "esse mod não está carregado",
+      "why_no_setting": "o mod não tem essa configuração",
+      "why_argument": "o pedido não era válido",
+      "why_switch_key": "o interruptor do mod é definido na página Mods",
+      "why_other": "recusado pelo kiln-emf ({why})"
     },
     "switch": {
       "next": "Ativar ou desativar vale no próximo início do jogo.",

@@ -170,7 +170,7 @@ internal static class EmfKeyRows
             {
                 if (EmfSettingsStore.Get(id) is not { } m || !m.Defs.Any(d => d.EmfType == "keybind")) continue;
                 var shown = EmfSettingsStore.Shown(m);
-                var locked = EmfSettingsStore.LockedNow();
+                var locked = EmfSettingsStore.LockedFor(m);
                 foreach (var d in m.Defs)
                     if (d.EmfType == "keybind")
                         rows.Add(new EmfKeyRow(m.Id, m.Name, d.Key, d.Label, shown.TryGetValue(d.Key, out var v) ? v : d.Default, d.Default, d.Shared,

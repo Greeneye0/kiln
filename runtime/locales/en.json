@@ -927,7 +927,12 @@
       "why_line": "this value cannot be sent as a command",
       "why_write": "the command file could not be written ({why})",
       "why_link": "the game's emf/commands.txt is a link or a folder",
-      "why_queued": "the game has not taken the earlier commands yet"
+      "why_queued": "the game has not taken the earlier commands yet",
+      "why_unknown_mod": "that mod is not loaded",
+      "why_no_setting": "the mod has no such setting",
+      "why_argument": "the request was not valid",
+      "why_switch_key": "the mod's switch is set on the Mods page",
+      "why_other": "refused by kiln-emf ({why})"
     },
     "switch": {
       "next": "Switching it on or off takes effect at the next game start.",

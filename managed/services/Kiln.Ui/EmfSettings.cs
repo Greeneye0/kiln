@@ -2,12 +2,15 @@
 // EMF mods' own settings on the Kiln menu's Settings page (docs/kiln/emf.md "Settings", docs/kiln/kiln-menu.md "Settings").
 // kiln-emf writes what each loaded EMF mod declares to <configDir>/.schema/emf/<id>.json (native/plugins/emf/src/settings.cpp
 // settings_write_schema; docs/kiln/launcher/contracts.md 5.5) and keeps the values in <configDir>/emf/<id>.ini. This file
-// reads both into the form's fields (EmfSchema, EmfSettingFields) and answers a change the one way kiln-emf takes one while
-// the game runs: its console command `set <mod> <key> <value>`, appended to <game>/emf/commands.txt (commands.cpp; taken
-// every 500 ms while a server world steps, that is a world this player hosts). kiln-emf writes the ini itself after a
-// successful set; nothing here edits it. Until then the value just sent shows (EmfSettingsStore).
-// Threads: the page asks on the render thread and never reads a file there: the schema and the ini are read on a worker at
-// most once a second per mod (as EmfSwitchUi does); a change appends one short line to commands.txt on the calling thread.
+// reads both into the form's fields (EmfSchema, EmfSettingFields). A change goes one of two ways while the game runs.
+// With kiln-emf's private service "kiln.emf.settings" (EmfSettingsService.cs): `set` on the writer thread, the answer's code
+// in the player's words, and the values read from kiln-emf itself whenever the service's generation moves (no ini file, no
+// pending value that times out: only what is being sent shows in place of the value). Without it (an older kiln-emf): its
+// console command `set <mod> <key> <value>`, appended to <game>/emf/commands.txt (commands.cpp; taken every 500 ms while a
+// server world steps, that is a world this player hosts); kiln-emf writes the ini itself after a successful set, and until
+// then the value just sent shows (EmfSettingsStore).
+// Threads: the page asks on the render thread and never reads a file there: the schema (and without the service the ini) is
+// read on a worker at most once a second per mod (as EmfSwitchUi does); a change is sent by one writer thread.
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -70,10 +73,11 @@ internal sealed record EmfSettingDef
 
 /// <summary>One EMF mod's settings: what its schema declares and the values its ini has (stored form, any key's case).</summary>
 internal sealed record EmfModSettings(string Id, string Name, IReadOnlyList<EmfSettingDef> Defs, IReadOnlyDictionary<string, string> Values,
-    long ReadAtMs);
+    long ReadAtMs, string Kind = "", uint Gen = 0);
 
-/// <summary>A schema file read: the mod's name and its settings (never `enabled`: the Mods page owns that switch).</summary>
-internal sealed record EmfSchema(string Name, IReadOnlyList<EmfSettingDef> Defs)
+/// <summary>A schema file read: the mod's name and its settings (never `enabled`: the Mods page owns that switch). Kind: the file's
+/// "kind" ("client", "server" or "common": the mod's side, "common" for both and for none given).</summary>
+internal sealed record EmfSchema(string Name, IReadOnlyList<EmfSettingDef> Defs, string Kind = "")
 {
     public const int MaxBytes = 1 << 20;
 
@@ -101,7 +105,7 @@ internal sealed record EmfSchema(string Name, IReadOnlyList<EmfSettingDef> Defs)
                 if (e.ValueKind != JsonValueKind.Object || Def(id, e) is not { } d || !seen.Add(d.Key)) continue;
                 defs.Add(d);
             }
-            return new EmfSchema(Str(root, "name") is { Length: > 0 } name ? name : id, defs);
+            return new EmfSchema(Str(root, "name") is { Length: > 0 } name ? name : id, defs, Str(root, "kind")?.ToLowerInvariant() ?? "");
         }
         catch (Exception)  // a half-written or odd file is no schema: the mod has no settings to show
         {
@@ -191,8 +195,9 @@ internal static class EmfSettingRules
         double.TryParse(s?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
 
     /// <summary>The value the form's picker gives (bool, double, string) in stored form; false and the reason (plain words)
-    /// when kiln-emf would refuse it or it cannot be sent as a command line.</summary>
-    public static bool TryStore(EmfSettingDef d, object? value, out string stored, out string why)
+    /// when kiln-emf would refuse it or it cannot be sent as a command line. <paramref name="viaCommand"/> false: the value goes
+    /// to kiln.emf.settings, which takes a text as it is (quotes, runs of spaces) and checks it itself.</summary>
+    public static bool TryStore(EmfSettingDef d, object? value, out string stored, out string why, bool viaCommand = true)
     {
         (stored, why) = ("", "");
         // a line break would start a second command (a number's parser would shrug it off as white space)
@@ -219,6 +224,11 @@ internal static class EmfSettingRules
         }
         if (d.IsNumber) return TryNumber(d, value is string t ? (object?)Number(t) : value, out stored, out why);
         if (value is not string text) return Refuse(out why, "why_text");
+        if (!viaCommand)
+        {
+            (stored, why) = (text, "");
+            return true;
+        }
         return TryText(d, text, out stored, out why);
     }
 
@@ -307,7 +317,8 @@ internal static class EmfSettingFields
             {
                 Key = d.Key, Label = d.Label, Description = d.Help, Section = d.Group, Kind = kind,
                 Value = Shown(d, kind, raw), Default = Shown(d, kind, d.Default), RequiresRestart = d.RequiresRestart,
-                Locked = locked, Who = SettingWho.Host, Error = errorOf?.Invoke(d.Key), RawId = "emf/" + m.Id + ".ini · " + d.Key,
+                Locked = locked, Who = m.Kind == "client" && locked is null ? SettingWho.Player : SettingWho.Host,
+                Error = errorOf?.Invoke(d.Key), RawId = "emf/" + m.Id + ".ini · " + d.Key,
             };
             fields.Add(kind switch
             {
@@ -527,6 +538,9 @@ internal static class EmfSettingsStore
     internal static Func<bool> Hosting = HostingNow;
     internal static Func<long> Clock = static () => Environment.TickCount64;
     internal static IEmfSettingsChannel Channel = new EmfCommandFile(static () => GameDir());
+    /// <summary>kiln-emf's kiln.emf.settings, or null (an older kiln-emf): then a change goes through <see cref="Channel"/> and the
+    /// values are the ini's. Asked on every use (a miss is remembered for a few seconds, a table found for good).</summary>
+    internal static Func<IEmfSettingsService?> Service = EmfSettingsNative.Find;
     /// <summary>Runs the read a page's ask starts (a worker; a test holds it to run it, or not, where it says).</summary>
     internal static Action<Action> Background = static work => _ = Task.Run(work);
 
@@ -538,12 +552,23 @@ internal static class EmfSettingsStore
         public Dictionary<string, string> Values = new(StringComparer.OrdinalIgnoreCase);
         public long ReadAtMs;
         public bool Seen, Reading;
+        // with the service: the generation the values were read at, and the schema they were read for (a new schema reads again)
+        public uint Gen;
+        public bool FromService;
+        public EmfSchema? ValuesSchema;
     }
 
     private static readonly object Lock = new();
     private static readonly Dictionary<string, Entry> Entries = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, (string Stored, long SetAtMs, long UntilMs)> Pending = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string> Errors = new(StringComparer.OrdinalIgnoreCase);
+    // with the service: what is being sent per key (until kiln-emf has answered), so a slider does not jump back meanwhile
+    private static readonly Dictionary<string, (string Stored, long Id, bool Answered, uint AnsweredGen)> InFlight = new(StringComparer.OrdinalIgnoreCase);
+    private static long _jobs;
+    // A generation starts a read. Its completion and the writer's replies can change the visible rows
+    // without another generation, including refusals that leave the native store unchanged.
+    private static int _revision;
+    internal static int Revision => Volatile.Read(ref _revision);
     private static (long Version, ModRef[] Refs) _refs = (-1, []);
     private static bool _waiting;  // the channel's last answer: a command still waits to be taken (a page opened again asks before the read is done)
     private static long _sent;  // counts the sends that set _waiting: a read that began before the last one has an older answer
@@ -586,6 +611,7 @@ internal static class EmfSettingsStore
             Entries.Clear();
             Pending.Clear();
             Errors.Clear();
+            InFlight.Clear();
             _refs = (-1, []);
             _waiting = false;
             _sent = 0;
@@ -597,6 +623,8 @@ internal static class EmfSettingsStore
         Hosting = HostingNow;
         Clock = static () => Environment.TickCount64;
         Channel = new EmfCommandFile(static () => GameDir());
+        Service = EmfSettingsNative.Find;
+        EmfSettingsNative.ResetForTests();
         SubmitInline = false;
     }
 
@@ -620,10 +648,12 @@ internal static class EmfSettingsStore
         if (mod is not { } r0) return null;
         Entry e;
         var start = false;
+        var svc = ServiceNow();
+        var gen = svc?.Generation ?? 0;  // a lock-free read: a change in the game starts the read at once, not within a second
         lock (Lock)
         {
             if (!Entries.TryGetValue(r0.Id, out e!)) Entries[r0.Id] = e = new Entry();
-            if (!e.Reading && (!e.Seen || Clock() - e.ReadAtMs > ReadEveryMs)) start = e.Reading = true;
+            if (!e.Reading && (!e.Seen || Clock() - e.ReadAtMs > ReadEveryMs || svc is not null && (!e.FromService || e.Gen != gen))) start = e.Reading = true;
         }
         if (start) Background(() => Read(r0));
         lock (Lock) return e.Current;
@@ -660,18 +690,36 @@ internal static class EmfSettingsStore
         }
         EmfSchema? schema = null;
         Dictionary<string, string>? values = null;
+        var svc = ServiceNow();
+        var gen = svc?.Generation ?? 0;  // before the values: a change made while they are read moves it past this, and the next ask reads again
+        var fromService = svc is not null;
         try
         {
             schema = SchemaOf(mod, e);
             if (schema is { Defs.Count: > 0 })
             {
-                try { values = EmfIni.ReadValues(mod.ConfigDir, mod.Id) ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
-                catch (Exception) { }  // a link, UTF-16, a large or busy file: the values read last (the defaults at first)
+                if (svc is not null)
+                {
+                    bool same;
+                    lock (Lock) same = e.FromService && e.Gen == gen && ReferenceEquals(e.ValuesSchema, schema);
+                    // the values kiln-emf holds, read again only when its generation (or the schema) moved: no ini file
+                    if (!same)
+                    {
+                        values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var d in schema.Defs)
+                            if (svc.TryGet(mod.Id, d.Key, out var v)) values[d.Key] = v;
+                    }
+                }
+                else
+                {
+                    try { values = EmfIni.ReadValues(mod.ConfigDir, mod.Id) ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
+                    catch (Exception) { }  // a link, UTF-16, a large or busy file: the values read last (the defaults at first)
+                }
             }
         }
         catch (Exception) { schema = null; }
         var waiting = false;
-        try { waiting = Channel.Waiting(); }
+        try { waiting = svc is null && Channel.Waiting(); }
         catch (Exception) { }
         finally
         {
@@ -683,12 +731,22 @@ internal static class EmfSettingsStore
                 if (waiting)
                     foreach (var k in Pending.Keys.ToArray())
                         Pending[k] = Pending[k] with { UntilMs = Clock() + PendingMs };
+                var changed = values is not null || !ReferenceEquals(e.Schema, schema);
                 e.Schema = schema;
                 if (values is not null) e.Values = values;
+                e.FromService = fromService;
+                if (fromService)
+                {
+                    e.Gen = gen;
+                    e.ValuesSchema = schema;
+                }
                 e.ReadAtMs = started;
                 e.Seen = true;
                 e.Reading = false;
-                e.Current = schema is { Defs.Count: > 0 } ? new EmfModSettings(mod.Id, schema.Name == mod.Id && mod.Name.Length > 0 ? mod.Name : schema.Name, schema.Defs, e.Values, e.ReadAtMs) : null;
+                e.Current = schema is { Defs.Count: > 0 }
+                    ? new EmfModSettings(mod.Id, schema.Name == mod.Id && mod.Name.Length > 0 ? mod.Name : schema.Name, schema.Defs, e.Values, e.ReadAtMs, schema.Kind, e.Gen)
+                    : null;
+                if (changed) Interlocked.Increment(ref _revision);
             }
         }
     }
@@ -719,21 +777,31 @@ internal static class EmfSettingsStore
         var schema = EmfSchema.Parse(mod.Id, bytes);
         // a schema written before kiln-emf knew "shared" has none: mod.json says (read with the schema, not each second)
         if (schema is not null && schema.Defs.Any(d => d.EmfType == "keybind" && !d.Shared) && EmfKeys.SharedInManifest(mod.Folder) is { Count: > 0 } shared)
-            schema = new EmfSchema(schema.Name, schema.Defs.Select(d => d.EmfType == "keybind" && shared.Contains(d.Key) ? d with { Shared = true } : d).ToArray());
+            schema = schema with { Defs = schema.Defs.Select(d => d.EmfType == "keybind" && shared.Contains(d.Key) ? d with { Shared = true } : d).ToArray() };
         lock (Lock) e.Stamp = schema is null ? null : stamp;
         return schema;
     }
 
-    /// <summary>The values to show: the ini's, with a change just sent in place of the old value until the ini shows it (read
-    /// after the change) or <see cref="PendingMs"/> are over.</summary>
+    /// <summary>The values to show. With the service: kiln-emf's own values, and a change that is being sent in place of the old
+    /// value until kiln-emf has answered and the values were read at its new generation (no time limit: nothing is guessed).
+    /// Without it: the ini's, with a change just sent in place of the old value until the ini shows it (read after the change)
+    /// or <see cref="PendingMs"/> are over.</summary>
     public static Dictionary<string, string> Shown(EmfModSettings m)
     {
         var shown = new Dictionary<string, string>(m.Values, StringComparer.OrdinalIgnoreCase);
         var now = Clock();
+        var service = ServiceNow() is not null;
         lock (Lock)
             foreach (var d in m.Defs)
             {
                 var k = KeyOf(m.Id, d.Key);
+                if (service)
+                {
+                    if (!InFlight.TryGetValue(k, out var f)) continue;
+                    if (f.Answered && (int)(m.Gen - f.AnsweredGen) >= 0) InFlight.Remove(k);
+                    else shown[d.Key] = f.Stored;
+                    continue;
+                }
                 if (!Pending.TryGetValue(k, out var p)) continue;
                 var ini = m.Values.TryGetValue(d.Key, out var v) ? v : d.Default;
                 if (now >= p.UntilMs && !_waiting || m.ReadAtMs > p.SetAtMs && EmfSettingRules.Same(d, ini, p.Stored)) Pending.Remove(k);
@@ -751,23 +819,56 @@ internal static class EmfSettingsStore
     /// <summary>Why the mod's settings cannot be changed now; null: they can (a server world steps here).</summary>
     public static string? LockedNow() => Hosting() ? null : KilnText.T("emf.settings.locked");
 
-    /// <summary>Takes the refusals off the fields (the form is locked: what was refused before no longer says anything).</summary>
-    internal static void ClearErrors()
+    /// <summary>Why <paramref name="m"/>'s settings cannot be changed now; null: they can. As kiln-emf decides it (kiln.emf.settings
+    /// answers locked by the mod's side): where a server world runs here (a hosted world, a dedicated server) every mod's; elsewhere
+    /// (the main menu, a guest) only a client mod's, and only with the service (the command file is taken only while a server world
+    /// steps). kiln-emf has the last word: this is what the form shows before it is asked.</summary>
+    public static string? LockedFor(EmfModSettings? m) =>
+        Hosting() || m is { Kind: "client" } && ServiceNow() is not null ? null : KilnText.T("emf.settings.locked");
+
+    private static IEmfSettingsService? ServiceNow()
     {
-        lock (Lock) Errors.Clear();
+        try { return Service(); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>kiln-emf's generation of its settings, 0 without the service. Any thread, no lock: a page that caches what it read
+    /// asks this every frame to know when to read again.</summary>
+    public static uint Generation => ServiceNow()?.Generation ?? 0;
+
+    /// <summary>Takes the refusals off the fields (the form is locked: what was refused before no longer says anything).</summary>
+    internal static void ClearErrors(string modId)
+    {
+        lock (Lock)
+        {
+            if (Errors.Count == 0) return;
+            var prefix = modId + "/";
+            var before = Errors.Count;
+            foreach (var k in Errors.Keys)
+                if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) Errors.Remove(k);
+            if (before != Errors.Count) Interlocked.Increment(ref _revision);
+        }
     }
 
     /// <summary>Tests: send on the calling thread (the page's changes go to the writer thread).</summary>
     internal static bool SubmitInline;
 
-    private static readonly System.Collections.Concurrent.BlockingCollection<(string Mod, string Key, string Stored, long SetAtMs)> Outbox = new();
+    // Svc: the service this change goes to (null: the command file); Def: for the words of a refusal
+    private readonly record struct Job(string Mod, string Key, string Stored, long SetAtMs, EmfSettingDef Def, IEmfSettingsService? Svc, long Id);
+
+    private static readonly System.Collections.Concurrent.BlockingCollection<Job> Outbox = new();
     private static int _writer;
     private static int _queued;  // changes handed to the writer thread and not sent yet (the one being sent too)
     private static readonly object SentLock = new();
 
     private static void Refused(string k, string why)
     {
-        lock (Lock) Errors[k] = KilnText.T("emf.settings.not_changed", ("why", why));
+        var error = KilnText.T("emf.settings.not_changed", ("why", why));
+        lock (Lock)
+        {
+            Errors[k] = error;
+            Interlocked.Increment(ref _revision);
+        }
     }
 
     /// <summary>A change of <paramref name="d"/> from the form: checked now (False and the reason on the field when refused), then
@@ -777,23 +878,31 @@ internal static class EmfSettingsStore
     {
         var k = KeyOf(m.Id, d.Key);
         string why;
-        if (LockedNow() is { } locked) why = locked;
-        else if (EmfSettingRules.TryStore(d, value, out var stored, out why))
+        var svc = ServiceNow();
+        // with the service kiln-emf decides what is locked (Send maps its answer); the command file is taken only in a hosted world
+        if (svc is null && LockedNow() is { } locked) why = locked;
+        else if (EmfSettingRules.TryStore(d, value, out var stored, out why, viaCommand: svc is null))
         {
             var now = Clock();
+            var inline = SubmitInline;
+            Job job;
             lock (Lock)
             {
-                Pending[k] = (stored, now, now + PendingMs);
+                var id = ++_jobs;
+                job = new Job(m.Id, d.Key, stored, now, d, svc, id);
+                if (svc is null) Pending[k] = (stored, now, now + PendingMs);
+                else InFlight[k] = (stored, id, false, 0);
                 Errors.Remove(k);
+                Interlocked.Increment(ref _revision);
+                // Keep the unbounded queue in the same order as the edits, even across callers.
+                if (!inline)
+                {
+                    Interlocked.Increment(ref _queued);
+                    Outbox.Add(job);
+                }
             }
-            var job = (m.Id, d.Key, stored, now);
-            if (SubmitInline) Send(job);
-            else
-            {
-                Interlocked.Increment(ref _queued);
-                Outbox.Add(job);
-                if (Interlocked.Exchange(ref _writer, 1) == 0) new Thread(Writer) { IsBackground = true, Name = "kiln emf settings" }.Start();
-            }
+            if (inline) Send(job);
+            else if (Interlocked.Exchange(ref _writer, 1) == 0) new Thread(Writer) { IsBackground = true, Name = "kiln emf settings" }.Start();
             return true;
         }
         Refused(k, why);
@@ -816,8 +925,46 @@ internal static class EmfSettingsStore
         }
     }
 
-    private static void Send((string Mod, string Key, string Stored, long SetAtMs) job)
+    // a change to the service: its answer's code is the player's text, a success waits for the values at the new generation
+    private static void SendToService(Job job)
     {
+        var k = KeyOf(job.Mod, job.Key);
+        int code;
+        var why = "";
+        try { code = job.Svc!.Set(job.Mod, job.Key, job.Stored, out why); }
+        catch (Exception x)  // the one writer must not end
+        {
+            (code, why) = (-1, x.Message);
+        }
+        uint at = 0;
+        string? error = null;
+        if (code == EmfSettingsNative.Ok)
+        {
+            try { at = job.Svc!.Generation; }
+            catch (Exception) { }
+        }
+        else error = KilnText.T("emf.settings.not_changed", ("why", EmfSettingsRefusal.Text(code, job.Def, why)));
+        lock (Lock)
+        {
+            if (!InFlight.TryGetValue(k, out var f) || f.Id != job.Id) return;
+            // Change cleared the old error. Any error now belongs to a newer edit rejected locally.
+            if (error is null) InFlight[k] = f with { Answered = true, AnsweredGen = at };
+            else
+            {
+                InFlight.Remove(k);
+                Errors.TryAdd(k, error);
+            }
+            Interlocked.Increment(ref _revision);
+        }
+    }
+
+    private static void Send(Job job)
+    {
+        if (job.Svc is not null)
+        {
+            SendToService(job);
+            return;
+        }
         var k = KeyOf(job.Mod, job.Key);
         string why;
         try
@@ -860,8 +1007,8 @@ internal sealed class EmfSettingsSource(string modId) : ISettingsSource
     public SettingsOwner Owner()
     {
         var m = EmfSettingsStore.Get(modId);
-        var locked = EmfSettingsStore.LockedNow();
-        if (locked is not null) EmfSettingsStore.ClearErrors();
+        var locked = EmfSettingsStore.LockedFor(m);
+        if (locked is not null) EmfSettingsStore.ClearErrors(modId);
         var fields = m is null ? [] : EmfSettingFields.Of(m, EmfSettingsStore.Shown(m), locked, key => EmfSettingsStore.ErrorOf(modId, key));
         return new SettingsOwner(SettingsOwners.IdOf(modId), m?.Name ?? SettingsOwners.ModName(modId), SettingsOwnerKind.Mod, fields, modId,
             Order: SettingsOwners.LoadOrder(modId));

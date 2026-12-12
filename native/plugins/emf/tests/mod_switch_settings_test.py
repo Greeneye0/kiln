@@ -12,6 +12,7 @@ def part(start, end):
 code = r'''
 #include <atomic>
 #include <cassert>
+#include "settings_service.h"
 #include <chrono>
 #include <cctype>
 #include <cstdio>
@@ -52,16 +53,16 @@ bool read_file(const std::filesystem::path& p, std::string* s) {
 bool write_file_atomic(const std::filesystem::path& p, const std::string& s) { std::lock_guard lock(files_mutex); files[p] = s; return true; }
 std::map<std::filesystem::path, int> mtimes;  // fake last write times
 bool file_newer(const std::filesystem::path& a, const std::filesystem::path& b) { return files.count(a) && files.count(b) && mtimes[a] > mtimes[b]; }
-constexpr int KILN_LOG_WARN = 1, KILN_LOG_INFO = 2;
 void logf(int, const char*, ...) {}
 bool defer_io = false;
 std::vector<std::function<void()>> jobs;
 void io_post(const char*, std::function<void()> job) { if (defer_io) jobs.push_back(std::move(job)); else job(); }
 ''' + part("using Section =", "// ---------------------------------------------------------------------------------------------- values") + part("bool parse_bool(", "// Checks / normalizes") + part("Store* store_of(", "const SettingDef* def_of(") + part("Store& make_store(", "// Adds or replaces") + r'''
 const SettingDef* def_of(const Store*, std::string_view) { return nullptr; }
-bool normalize(const SettingDef&, std::string_view, bool, std::string*, std::string*) { return false; }
+bool normalize(const SettingDef&, std::string_view, bool, std::string*, std::string*, int32_t* = nullptr) { return false; }
+std::atomic<uint32_t> g_generation{0};
 void queue_change(const std::string&, const std::string&) {}
-''' + part("bool set_locked(", "bool api_setting_set(") + part("bool settings_enabled(", "// docs/kiln/launcher") + r'''
+''' + part("bool set_store(", "bool api_setting_set(") + part("bool settings_enabled(", "// docs/kiln/launcher") + r'''
 int main(int argc, char** argv) {
     assert(argc == 2);
     P.config = std::filesystem::path(argv[1]) / "lock-fixture/config";
@@ -230,5 +231,5 @@ int main(int argc, char** argv) {
 '''
 f = out / "mod_switch_settings_test.cpp"
 f.write_text(code)
-subprocess.run(["g++", "-std=c++20", "-pthread", "-Wall", "-Wextra", "-I" + str(src), str(f), "-o", str(out / "mod_switch_settings_test")], check=True)
+subprocess.run(["g++", "-std=c++20", "-pthread", "-Wall", "-Wextra", "-I" + str(src), "-I" + str(src / ".." / ".." / ".." / "core" / "abi"), str(f), "-o", str(out / "mod_switch_settings_test")], check=True)
 subprocess.run([str(out / "mod_switch_settings_test"), str(out.resolve())], check=True)

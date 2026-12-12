@@ -531,7 +531,12 @@
       "why_line": "cette valeur ne peut pas être envoyée comme commande",
       "why_write": "le fichier de commandes n'a pas pu être écrit ({why})",
       "why_link": "emf/commands.txt du jeu est un lien ou un dossier",
-      "why_queued": "le jeu n'a pas encore pris les commandes précédentes"
+      "why_queued": "le jeu n'a pas encore pris les commandes précédentes",
+      "why_unknown_mod": "ce mod n'est pas chargé",
+      "why_no_setting": "le mod n'a pas ce réglage",
+      "why_argument": "la demande n'était pas valide",
+      "why_switch_key": "l'interrupteur du mod se règle sur la page Mods",
+      "why_other": "refusé par kiln-emf ({why})"
     },
     "switch": {
       "next": "L'activer ou le désactiver prend effet au prochain lancement du jeu.",

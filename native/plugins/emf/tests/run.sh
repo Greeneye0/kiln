@@ -80,6 +80,16 @@ conf test_api_attributes "$here/../src/api_attributes.cpp" "$here/../src/api_lev
 # becomes gmtime_r; the production file has one unused helper, set_in)
 conf test_api_settings "-Dgmtime_s(t,s)=gmtime_r(s,t)" -I"$here/../../../third_party" -Wno-unused-function \
     "$here/../src/settings.cpp" "$out/conformance_util_text.o"
+# kiln.emf.settings v1 (src/settings_service.h, kiln-emf's private table for Kiln.Ui): settings.cpp through the table over
+# temporary ini files, a fake session() for the hosted-world lock. Under ASan and UBSan, then under TSan for the threads case
+# (TSan needs no address randomization on some kernels: setarch -R when the tool is there)
+g++ "${conf_flags[@]}" "${conf_inc[@]}" "-Dgmtime_s(t,s)=gmtime_r(s,t)" -Wno-unused-function -I"$here/../../../third_party"     "$here/settings_service_test.cpp" "$here/../src/settings.cpp" "$out/conformance_util_text.o" "$out/conformance_doctest_main.o"     -Wl,--gc-sections -o "$out/settings_service_test"
+"$out/settings_service_test"
+tsan_flags=(-std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread -ffunction-sections -fdata-sections)
+g++ "${tsan_flags[@]}" "${conf_inc[@]}" -c "$here/conformance/doctest_main.cpp" -o "$out/tsan_doctest_main.o"
+g++ "${tsan_flags[@]}" "${conf_inc[@]}" -c "$here/../src/util_text.cpp" -o "$out/tsan_util_text.o"
+g++ "${tsan_flags[@]}" "${conf_inc[@]}" "-Dgmtime_s(t,s)=gmtime_r(s,t)" -Wno-unused-function -I"$here/../../../third_party"     "$here/settings_service_test.cpp" "$here/../src/settings.cpp" "$out/tsan_util_text.o" "$out/tsan_doctest_main.o"     -Wl,--gc-sections -o "$out/settings_service_test_tsan"
+if command -v setarch >/dev/null; then setarch "$(uname -m)" -R "$out/settings_service_test_tsan"; else "$out/settings_service_test_tsan"; fi
 # the v20 teleport cases: api_game.cpp's teleport through fill_game() over a fake kiln.world
 conf test_api_teleport "$here/../src/api_game.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
 # the v15 command_sender cases: commands.cpp's chat and commands.txt paths over a fake kiln.chat

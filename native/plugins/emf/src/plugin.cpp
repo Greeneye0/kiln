@@ -19,6 +19,7 @@
 #include "../../../core/src/emf_loader.h"
 #include "mod_cost.h"
 #include "nlohmann/json.hpp"
+#include "settings_service.h"
 #include "slow_parts.h"
 
 #include <map>
@@ -214,6 +215,7 @@ void KILN_CALL on_ready(void*) {
     diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
     settings_bounds_on_ready();  // the packages' widened settings bounds as their difficulty layers, before the stage (G5b)
     load_mods(table);
+    settings_service_sync(true);
 
     size_t loaded = 0;
     for (const auto& m : g_mods) loaded += m->status == EMF_MOD_LOADED;
@@ -237,6 +239,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    settings_service_sync(false);
     environment_hits_shutdown();
     doors_shutdown();
     hit_rules_shutdown();
@@ -397,5 +400,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{kPluginVersion, std::strlen(kPluginVersion)};
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(void*)) info->on_ready = &on_ready;
     info->on_unload = &on_unload;
+    // the menu's way to its settings (a private table; without it Kiln.Ui writes emf/commands.txt)
+    if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
+        api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE), settings_service());
     return KILN_OK;
 }

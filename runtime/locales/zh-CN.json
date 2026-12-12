@@ -524,7 +524,12 @@
       "why_line": "此值无法作为命令发送",
       "why_write": "无法写入命令文件（{why}）",
       "why_link": "游戏的 emf/commands.txt 是链接或文件夹",
-      "why_queued": "游戏尚未取走之前的命令"
+      "why_queued": "游戏尚未取走之前的命令",
+      "why_unknown_mod": "该模组未加载",
+      "why_no_setting": "该模组没有这个设置",
+      "why_argument": "请求无效",
+      "why_switch_key": "模组的开关请在“模组”页面设置",
+      "why_other": "被 kiln-emf 拒绝（{why}）"
     },
     "switch": {
       "next": "开启或关闭将在下次启动游戏时生效。",

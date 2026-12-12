@@ -105,12 +105,16 @@ Open one to change its settings:
   When you host or play alone they are yours to change.
 - Some mods add their own buttons under their settings (for example "Apply to lanterns").
 - **EMF mods** that have settings are listed here too, with the settings they declare (switches, sliders, choices, and
-  keys, colours and texts as text fields; the mod's **Enabled** switch stays on the Mods page). Only mods kiln-emf loaded in this game session are listed; a switched-off mod's settings are edited in the launcher. Kiln sends each change
-  to the running game as EMF's `set <mod> <key> <value>` command, so the game applies and saves it a moment later; until
-  then the value you set stays on screen. In a world you play alone the pause menu stops the world, so the change is applied when you close the menu; it stays on screen until then. This works only in a world you host (or play alone): in the main menu, while a
-  world loads, and in someone else's world the settings show but are locked, and say so. Change them in a world you host,
-  or in the launcher. A key is typed as a key name (for example `F3`), not pressed. A value EMF would refuse (out of
-  range, not one of the choices) is refused here with the reason. A setting that EMF says applies at the next start says so
+  keys, colours and texts as text fields; the mod's **Enabled** switch stays on the Mods page). Only mods kiln-emf loaded in this game session are listed; a switched-off mod's settings are edited in the launcher. Kiln hands each change
+  to kiln-emf, which stores it immediately and queues a save, even while you have a solo game paused. A mod that listens for
+  changes receives them on the next world step. The value stays on screen until kiln-emf answers. A refusal (out of range, not one of the choices, no such
+  setting, locked) is shown under the setting in your language. The values shown are kiln-emf's own, so a change a mod
+  makes shows up too. In a world you host (or play alone) every EMF mod's settings can be changed. In the main menu, while a
+  world loads and in someone else's world only a mod that runs on your side only (side `client` in its mod.json) can be
+  changed; the other mods' settings show but are locked, and say so. Change them in a world you host, or in the launcher.
+  With an older kiln-emf that has no such service, Kiln sends EMF's `set <mod> <key> <value>` command as before: the game
+  applies it a moment later (when you close the pause menu, in a world you play alone), and only in a world you host. A key
+  is typed as a key name (for example `F3`), not pressed. A value EMF would refuse is refused here first, with the reason. A setting that EMF says applies at the next start says so
   under its name.
 
 **Settings > Kiln**:
@@ -153,7 +157,7 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 - **EMF mods' keys**: each `keybind` setting of an EMF mod that kiln-emf has loaded in this game session is a row in a
   group named after the mod, keyboard only (the Controller column says so). It is one plain key: **Ctrl**, **Shift** and
   **Alt** with it, a mouse button and a controller button are refused with a note, and it cannot be unbound (the mod
-  needs a key). A change works as on the mod's **Settings** page, only in a world you host (elsewhere the row shows its
+  needs a key). A change works as on the mod's **Settings** page, in a world you host (elsewhere only a mod that runs on your side only can be changed; otherwise the row shows its
   key and says why it is locked), and **Reset** puts the mod's default back. A key can clash with another mod's key or
   a Kiln binding on the same key; a mod's key is named in that line like any other owner's (the mod's name is the owner); a key its mod marks
   `"shared": true` never counts as a clash and is not named by the others. A value in the mod's

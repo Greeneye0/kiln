@@ -533,7 +533,12 @@
       "why_line": "este valor no se puede enviar como comando",
       "why_write": "no se pudo escribir el archivo de comandos ({why})",
       "why_link": "emf/commands.txt del juego es un enlace o una carpeta",
-      "why_queued": "el juego aún no ha tomado los comandos anteriores"
+      "why_queued": "el juego aún no ha tomado los comandos anteriores",
+      "why_unknown_mod": "ese mod no está cargado",
+      "why_no_setting": "el mod no tiene esa opción",
+      "why_argument": "la solicitud no era válida",
+      "why_switch_key": "el interruptor del mod se cambia en la página Mods",
+      "why_other": "kiln-emf lo rechazó ({why})"
     },
     "switch": {
       "next": "Activarlo o desactivarlo surte efecto en el siguiente inicio del juego.",

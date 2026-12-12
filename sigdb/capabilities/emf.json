@@ -122,6 +122,27 @@
       "confidence": "guess",
       "note": "ECS events emitted into the job's event buffer"
     },
+    "kiln.emf.settings": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "emf",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "tick"
+        ]
+      },
+      "evidence": [
+        "native/plugins/emf/src/plugin.cpp:402",
+        "native/plugins/emf/src/settings.cpp:843",
+        "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
+      ],
+      "confidence": "checked",
+      "note": "Private menu service for kiln-emf's own settings. On a client the core session reports a live local host for server-side edits. Client-only settings remain available without a world."
+    },
     "log.mirror": {
       "kind": "sigdb-feature",
       "sides": [

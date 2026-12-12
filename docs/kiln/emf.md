@@ -70,14 +70,25 @@ Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re
 - **In the Kiln menu** (Settings): a mod with at least one setting besides `enabled` has a page there, but only while kiln-emf has loaded the mod in this game session (a switched-off mod's
   settings are edited in the launcher). Kiln reads
   the schema file above for what to show (a `bool` is a switch, a number with `min` and `max` a slider, a `choice` or
-  `select` a drop-down, a `keybind`, `color` or `text` a text field: a key is typed as a key name) and the ini for the
-  values. A change is checked as EMF checks it, then appended as `set <mod> <key> <value>` to `<game>/emf/commands.txt`,
-  the file kiln-emf takes while a server world steps. It therefore applies, and kiln-emf writes the ini, a moment after
-  the change (the page shows the new value meanwhile), and only in a world you host. Elsewhere (main menu, loading, a
-  world someone else hosts) the page shows the values and locks them. Kiln does not edit the ini there: kiln-emf does
-  not reload it while the game runs and would write its own values over it. A `keybind` setting also has a row on the
-  **Keys** page ([Kiln menu](kiln-menu.md#keys)): one plain keyboard key (no Ctrl, Shift or Alt, no mouse or controller
-  button), changed through the same command; the Settings page's text field stays.
+  `select` a drop-down, a `keybind`, `color` or `text` a text field: a key is typed as a key name) and asks kiln-emf for the
+  values through its private service `kiln.emf.settings` (a table of `set`, `get` and `generation` that only Kiln's menu
+  uses, outside `EmfApi`). kiln-emf checks each change sent with `set` and stores it immediately, even while paused.
+  It queues the ini write on its disk thread and tells the mod's `on_setting_changed` watchers at the next world step.
+  If world steps are paused, that notification waits until play resumes. The page reads the values again whenever kiln-emf's generation moves, so
+  a change a mod makes with `setting_set` or a command shows at once too, and no ini file is read or polled. While a
+  change is being sent the page shows the value you set. kiln-emf decides what is locked, by the mod's `side` in
+  `mod.json`: where a server world runs in this game (a world you host or play alone, a dedicated server) every mod's
+  settings can be changed; elsewhere (main menu, loading, a world someone else hosts) only a mod with side `"client"`
+  can, and the settings of a `server` or `both` mod (or one with no side) show their values and are locked. A
+  refusal comes back as a code (no such mod or setting, not a number, below the minimum, locked, ...) and the page says
+  it in the game's language; `enabled` is never set here (the Mods page owns the switch). A text is sent as it is:
+  quotes and runs of spaces stay. A kiln-emf without the service (an older build) is used as before: the change is
+  appended as `set <mod> <key> <value>` to `<game>/emf/commands.txt`, the file kiln-emf takes while a server world steps,
+  so it applies a moment after the change and only in a world you host (the page shows the new value meanwhile, and
+  reads the values from the ini). Kiln never edits the ini itself: kiln-emf does not reload it while the game runs and
+  would write its own values over it. A `keybind` setting also has a row on the **Keys** page
+  ([Kiln menu](kiln-menu.md#keys)): one plain keyboard key (no Ctrl, Shift or Alt, no mouse or controller button),
+  changed the same way; the Settings page's text field stays.
 
 ### Which mods load
 - **Switch:** `enabled` in the ini decides. Without a value, `mod.json`'s `"enabled"` decides (default on) for a mod

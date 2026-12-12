@@ -533,7 +533,12 @@
       "why_line": "dieser Wert lässt sich nicht als Befehl senden",
       "why_write": "die Befehlsdatei konnte nicht geschrieben werden ({why})",
       "why_link": "emf/commands.txt des Spiels ist ein Link oder ein Ordner",
-      "why_queued": "das Spiel hat die früheren Befehle noch nicht übernommen"
+      "why_queued": "das Spiel hat die früheren Befehle noch nicht übernommen",
+      "why_unknown_mod": "diese Mod ist nicht geladen",
+      "why_no_setting": "die Mod hat keine solche Einstellung",
+      "why_argument": "die Anfrage war ungültig",
+      "why_switch_key": "der Schalter der Mod wird auf der Seite Mods gesetzt",
+      "why_other": "von kiln-emf abgelehnt ({why})"
     },
     "switch": {
       "next": "Das Ein- oder Ausschalten wirkt ab dem nächsten Spielstart.",

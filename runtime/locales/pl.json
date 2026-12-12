@@ -938,7 +938,12 @@
       "why_line": "tej wartości nie można wysłać jako polecenia",
       "why_write": "nie udało się zapisać pliku poleceń ({why})",
       "why_link": "emf/commands.txt gry jest linkiem albo folderem",
-      "why_queued": "gra nie pobrała jeszcze wcześniejszych poleceń"
+      "why_queued": "gra nie pobrała jeszcze wcześniejszych poleceń",
+      "why_unknown_mod": "ten mod nie jest wczytany",
+      "why_no_setting": "mod nie ma takiego ustawienia",
+      "why_argument": "żądanie było nieprawidłowe",
+      "why_switch_key": "przełącznik moda ustawia się na stronie Mody",
+      "why_other": "odrzucone przez kiln-emf ({why})"
     },
     "switch": {
       "next": "Włączenie lub wyłączenie zadziała przy następnym uruchomieniu gry.",

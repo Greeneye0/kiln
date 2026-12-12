@@ -12,6 +12,7 @@ def part(start, end):
 code = r'''
 #include <algorithm>
 #include <atomic>
+#include "settings_service.h"
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -29,7 +30,6 @@ code = r'''
 using json = nlohmann::json;
 constexpr const char* kPluginId = "kiln-emf";
 constexpr const char* kPluginVersion = "0.1.0";
-constexpr int KILN_LOG_WARN = 1;
 struct Mod { std::string id, name, version, side; bool enabled_default = true; };
 struct { std::filesystem::path config = "config"; } P;
 std::string lower(std::string_view v) { std::string r(v); for (char& c : r) c = std::tolower(static_cast<unsigned char>(c)); return r; }
@@ -100,5 +100,5 @@ int main() {
 '''
 f = out / "settings_schema_test.cpp"
 f.write_text(code)
-subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Wno-unused-function", "-I" + str(src), "-I" + str(third), str(f), "-o", str(out / "settings_schema_test")], check=True)
+subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Wno-unused-function", "-I" + str(src), "-I" + str(src / ".." / ".." / ".." / "core" / "abi"), "-I" + str(third), str(f), "-o", str(out / "settings_schema_test")], check=True)
 subprocess.run([str(out / "settings_schema_test")], check=True)
