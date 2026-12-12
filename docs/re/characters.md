@@ -1,6 +1,6 @@
 # Characters: how the game tells them apart and keeps their progress (svn 1287369)
 
-Research for `docs/kiln/services/character-data.md`. Builds: dedicated server Steam 26430253 (`f0d824be…`, image base
+Research for [character data](../kiln/services/character-data.md) and [server characters](../kiln/services/server-characters.md). Builds: dedicated server Steam 26430253 (`f0d824be…`, image base
 0x140000000, RVAs below), client 26430625 (`5d9ef2f1…`, RVAs in brackets), both svn 1287369. Sources:
 
 - **Saves**: read-only copies of the LOCAL set (`character0.ksd`, `character1.ksd`, `world0..2.ksd`, `global.ksd`, the rolling
@@ -131,7 +131,7 @@ ack received, 6 cancelled), `+0x18` entity blob, `+0x98` knowledge, `+0x100` has
 2. **Upload**: the client sends the character (string "CharacterSaveGameMessage" [`0x15215e8`]; "SyncCharacterSaveGame" [state in `0x849ff0`];
    "[client] Send Character Failed", "[save2] Sending savegame to server timed out."). Server: player channel, dispatcher case → `0x7144a0`
    → `0x713f60`: message byte 1 = a chunk `{u32 hash, u32 total, u32 offset, u16 len, bytes}`, reassembled; FNV-1a-32 over the whole must equal `hash`.
-3. **Parse** `0x714540`: `u8 compressed`, then `u8`, `u32` size + the entity blob (into `R+0x18`), `u32` size (≤ 0x157c4 = 88,004) + a sub-stream: `u32
+3. **Parse** `0x714540`: `u8 compressed`, then `u8 isNewCharacter`, `u32` size + the entity blob (into `R+0x18`), `u32` size (≤ 0x157c4 = 88,004) + a sub-stream: `u32
    n` (< 0x2af9 = 11,001), `n` ids, `n` values (`R+0xa0`, `+0xc8`). Validation `0x73d760`: "too many entities" (0x40000), "too many family pages" (0x6a5), "too many knowledge
    pages" (0x2800), "too many inventory pages" (0x10000).
 4. **Knowledge loads** into the slot's block; `0x9a1960` drops every id that the static player map lacks, once (`0x99fdb0`; `quests.md` section 4). That is what
@@ -139,16 +139,83 @@ ack received, 6 cancelled), `+0x18` entity blob, `+0x98` knowledge, `+0x100` has
 5. **At each world save** `0x7c3aa0`: for each of the 16 slots `0x9a2fb0(out, 0x702430(save2, slot), knowledge, slot)` ("[server] Failed to save PlayerKnowledge for %k") writes
    the slot's knowledge into the slot's save buffer; state 5 of the save machine calls `0x73b750`, which for each slot with a save `setPlayerSave`s it into `R`. So
    the character goes back about every 30 s. The player's entity data comes from the ECS snapshot (`player_character`).
-6. **Back**: `0x73ad80`: state 3 sends chunks of 700 B `{u8 0, u32 version, u32 hash, bool final, u32 total, u32 offset, u16 len, bytes}`; state 4 waits for the ack (message
+6. **Back**: `0x73ad80`: state 3 sends chunks of 700 B `{u8 0, u32 version, u32 hash, bool fullKnowledge, u32 total, u32 offset, u16 len, bytes}`; state 4 waits for the ack (message
    byte 0, flags byte: 1 resend, 2 final request, 4 + u32 version the ack) with a 5 s timeout.
 7. **Leaving**: the client's message with flag 2 → `0x7bdb20`: record state 3 → 4, and `requestServerSave`. "[save2] Server sent final client save for %k." then "[save2] Received
    final savegame ack from %k". The client waits for it: "[client] Server did not send an updated Character Save Game upon Exit".
 
 Those are the points a Kiln transport mirrors: an offer at join, updates at each world save (including the one a leaving player causes, while the client still waits).
 
-**The server holds no character between sessions.** Nothing about a character but `known_users` reaches the world file. The blocks of a world, at most these 12:
+**A vanilla server holds no character between sessions.** Nothing about a character but `known_users` reaches the world file. The blocks of a world, at most these 12:
 `world_metadata`, `game_settings`, `base00`, `entity_chunk00`, `snapping`, `miscellaneous`, `world_knowledge`, `custom_strings`, `weather`, `logic`,
 `chunk_persistent_data`, `known_users` **[save]** (world1; the lab's dedicated world has no `custom_strings`). (Third-party server tools keep copies by hooking `setPlayerSave`: the save editor's "guardian" mode.)
+
+### Server-held characters **[dis]**
+
+The dedicated transport is opt-in. It needs `characters.server`, a verified executable and the
+`qualified/characters.server` measurement. All six hooks install before the transport accepts a character.
+A missing symbol, mismatched layout or failed install refuses activation. The standalone client sigdb file is
+empty, including for hosted worlds. The [service guide](../kiln/services/server-characters.md) covers the
+world store and profile choices.
+
+**Join.** On server 26430253 the login reset at `0x70cfd0` retires the previous binding for that slot.
+`0x714225` compares the assembled FNV hash and `0x71423f` calls the reader with the result pointer and R.
+The game's first read expands the outer stream. The transport takes a private copy of the original entity
+(`R+0x18`) and both parallel arrays (`+0xa0`, `+0xc8`) before the game filters knowledge. A connection
+is identified by its full generation-bearing handle and replication object. The live record supplies
+the account and GUID, checked against that handle. The platform name comes from the login record.
+
+The uncompressed upload passed to the profile codec and saved in the world store uses little endian fields.
+
+```text
+u8 0, u8 0, u32 entityBytes, entity, u32 (4 + 8*n), u32 n, u32 ids[n], u32 values[n]
+entity = "S2BH", u32 2, u8 9, u8 0, u32 characterRevision, player_character payload
+```
+
+There are two compression choices. The client builds the entity at [`0xdf93aa`] with [`0xe37100`].
+On the server, the spawn reader at `0x723690` checks the S2BH header, kind 9 and character revision,
+then chooses the plain or zstd reader using byte 9. For the managed copy only, a compressed entity is
+expanded with the game's bounded one-shot zstd decoder (`0x412770`). The private original preserves the
+input encoding, order of ids and values. The second parse uses the same game reader on the server-held
+upload. The reader borrows the wire span at `+0x110` and copies into its own arrays. Kiln restores the
+receive span on return. The normal caller then processes the result and releases the message.
+
+The creator-only case has a distinct first byte after decompression, set to 1, and only 38 bytes of
+appearance choices. It has no saved entity to return. A snapshot after creation would already describe a
+played character. Kiln refuses this upload and logs the instruction to save the character locally once.
+To exercise this case, create a character and try joining the configured dedicated server before entering
+any world. Check for the refusal, save once in a local world, leave normally, then retry the same server.
+The lab bot sends creator choices and has no local file, so it cannot prove file preservation.
+
+**Spawn.** The spawn chooser runs while the record is joining. `0x7bffd1` retries results 1 through 3.
+Kiln waits for the upload decision there. Keeping spawn uses the game's existing lookup. Reset selects
+the ordinary new-character branch of `0x7aded0` for this call only, restoring the login flag immediately.
+For a supplied scene, the game's lookup `0x64efe0` finds the entity and `0x7aebf0` resolves the transform.
+An unavailable scene fails the join.
+
+**Save and reply.** `0x73ba82` advances the slot generation and `0x73baa6` copies its complete knowledge.
+`0x73bb0c` consumes the final request into `R+0x14`. After publication the tick thread captures each
+changed generation into the world store. Even if persistence fails, the only permitted reply is the
+private original. Uploads and replies have different envelopes. The reply writer at `0x6fcee0` consumes
+the following fields inside the outer compression envelope.
+
+```text
+u32 version, u8 final, u32 entityBytes, entity, u8 knowledgeMode, u32 n, u32 ids[n], u32 values[n]
+```
+
+On the worker, both calls (`0x70e92b`, `0x70e9c1` for the uncompressed fallback) use the private
+entity and arrays with mode 2 for a complete map. The worker keeps the game's outbound version and
+final flag. It computes FNV over the new envelope and enters state 3 at `0x70ea83`. The chunk sender
+reads the outer full-map flag from `+0xf8` and sends only versions bound to an encoded private reply.
+The final flag at `+0xf9` is separate. A matching acknowledgement in state 4 advances a final send to
+state 5 at `0x714471`. No client code or local file is patched.
+
+**Evidence limits.** `native/services/characters/tests/server_characters_sigdb_test.py` checks the dedicated
+executables 26404334, 26430253, 27054986, 27094742 and 27235125. The host test exercises the actual
+handlers against simulated game callbacks. Both checks stop at the network boundary. Client storage
+re-encodes the received data. Only before/after hashes on a real client can establish byte equality of
+`player_character` and `player_knowledge`. Report `fogofwar` and `voiceover` separately, as neither
+travels through this exchange.
 
 ## 5. Quests: what is per world, what is per character **[data] [save]**
 
