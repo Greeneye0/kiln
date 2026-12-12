@@ -353,11 +353,11 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Rarity { get; init; } -> ItemRarity?` — The item's rarity; null for the game's default (the item's own rarity, or Common for an item with `generateRarity` set).
 - `Unlocked { get; init; } -> int?` — Upgrades (perks) unlocked at creation, as the workbench's upgrade does it: each raises the level by 1.
 
-## GearChangedEvent `0.2.12` — An item's enhancement slots, unlocked enhancements, level or (a repair) durability changed: posted for every such change, before `GearRarityChangedEvent` and...
+## GearChangedEvent `0.2.12` — An item's enhancement slots, unlocked enhancements, perk choices, level or repaired durability changed.
 - `Changed { get; } -> GearChanges` — What changed between `GearEvent.Before` and `GearEvent.After`.
 
 ## GearChanges `0.2.12` — What a gear write changed (`GearResult.Changed`).
-enum: None, Enhancements, Level, Durability, DurabilityRefresh, DurabilityMax
+enum: None, Enhancements, Level, Durability, DurabilityRefresh, DurabilityMax, Perks `0.2.57`
 
 ## GearChangeSource `0.2.12` — What wrote a gear change (`GearEvent.Source`).
 enum: Code, Upgrade, Game
@@ -366,7 +366,7 @@ enum: Code, Upgrade, Game
 - `From { get; } -> int` — Unlocked before.
 - `To { get; } -> int` — Unlocked now.
 
-## GearEvent `0.2.12` — Base of the gear events: an item's enhancement slots (so its rarity), its unlocked enhancements or its level changed in place (`Items.SetRarity`...
+## GearEvent `0.2.12` — Base of the gear events.
 - `After { get; } -> GearState` — The item after it.
 - `Before { get; } -> GearState` — The item before the change.
 - `Item { get; } -> ItemInstanceRef` — The item.
@@ -422,14 +422,14 @@ enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dro
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
 
-## GearResult `0.2.12` — What `Items.SetRarity`, `Items.SetEnhancements` or `Items.SetLevel` did.
+## GearResult `0.2.12` — The result of a gear write.
 - `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
-- `After { get; init; } -> GearState?` — The item after it (a dry run: what it would be; a refusal: as before); null as `GearResult.Before`.
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
 - `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
 - `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
 - `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
 - `Item { get; init; } -> ItemInstanceRef` — The item.
-- `Kept { get; init; } -> bool` — A value the game does not keep through a load (a level outside the type's range with `GearWriteOptions.AnyLevel`, a...
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
 - `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
 - `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
 - `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
@@ -661,3 +661,6 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `IsSavedSlot { get; } -> bool` — True when `ItemLocation.FlatSlot` is the slot number of the game's save record.
 - `Link { get; init; } -> int` — The inventory setup's link (0-15; an inventory nested in a Virtual link: the outer link); -1 when not placed.
 - `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
+
+## ItemMoveCause — How Kiln learned that a followed item moved (`ItemMovedEvent.Cause`).
+enum: Transaction, Transfer, Observed

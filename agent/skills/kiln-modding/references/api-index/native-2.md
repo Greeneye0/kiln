@@ -2,13 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_eml.h — service `kiln.eml`
-### KilnEmlApi — 40 bytes
-- kiln_eml.h `KilnEmlApi.add_mod` @8 `0.2.0` — Adds one EML mod folder (with mod.json) or .zip to this start's run, from an engine plugin that owns the...
-- kiln_eml.h `KilnEmlApi.phase` @16 `0.2.0` — KILN_EML_*
-- kiln_eml.h `KilnEmlApi.state_json` @24 `0.2.0` — The run's result as JSON, the same text as \<game>/kiln/state/eml.json (format 1: mods[] with id, version...
-- kiln_eml.h `KilnEmlApi.stand_aside` @32 `0.2.0` — v2: reserve the startup data writer for a runtime that runs EML itself.
-
 ## services/kiln_eml_archive.h — service `kiln.eml.archive`
 ### KilnEmlArchiveApiV1 — 152 bytes
 - kiln_eml_archive.h `KilnEmlArchiveApiV1.acquire` @8 `0.2.12` — Four-slot OFFSETS remain 8/16/24/32 (40-byte extent), NOT old call ABI.
@@ -320,6 +313,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
 - kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
 - kiln_items.h `KilnItemsApi.read_marked` @400 `0.2.40` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
+- kiln_items.h `KilnItemsApi.perk_slots_read` `0.2.57` — Since 0.2.0-dev.32.38, still v9.
+- kiln_items.h `KilnItemsApi.perk_slots_write` `0.2.57`
 
 ## services/kiln_items_client.h — service `kiln.items.client`
 ### KilnItemsClientApi — 104 bytes

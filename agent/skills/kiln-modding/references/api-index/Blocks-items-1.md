@@ -323,6 +323,12 @@ enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, 
 - `static readonly WateringCan -> ItemKind` — The game's watering can: filled at a lake or a well, poured on crops and soil.
 - `static readonly WaterPouch -> ItemKind` — The game's water pouch: filled at a lake or a well, a sip at a time to drink.
 
+## ItemPerksApi `0.2.57` — Named perk choices on one existing item.
+Extension members (C# 14): call them on the receiver (`Items.X`, `PerkSlot.X`), not on `ItemPerksApi`.
+- `PerkSlot.Perk { get; } -> PerkRef?`
+- `Items.SetPerk(ItemInstanceRef item, int slot, PerkRef? perk) -> Task<GearResult>` — Change one perk of this gear copy and keep it through saves.
+- `Items.SetPerks(ItemInstanceRef item, IReadOnlyList<PerkRef?> perks) -> Task<GearResult>` — Change several perks on one gear copy in a single write.
+
 ## ItemSource `0.2.12` — Which creations of an item a `RarityRollBlock` rolls.
 enum: None, Craft, Loot, Give
 

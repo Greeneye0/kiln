@@ -626,6 +626,7 @@ internal static partial class KilnApis
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.RarityUpgradeRule,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,System.String,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, string, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
         "M:Kiln.Items.ValuesOf(Kiln.ItemInstanceRef)", // Items.ValuesOf(ItemInstanceRef): Services.RequireTickThread
+        "M:Kiln.Items.get_PerkWriteAvailable", // Items.PerkWriteAvailable.get: Services.RequireTickThread
         "M:Kiln.Journal.Find(System.String)", // Journal.Find(string): via Journal.Find(uint)
         "M:Kiln.Journal.Find(System.UInt32)", // Journal.Find(uint): via Journal.Quests()
         "M:Kiln.Journal.Quests", // Journal.Quests(): Services.RequireTickThread
@@ -1286,6 +1287,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.MoveMarksAvailable=kiln.items", // Can("kiln.items")
         "P:Kiln.Items.MovesAvailable=items.move", // Can("items.move")
         "P:Kiln.Items.MovesWithinAvailable=items.move", // Can("items.move")
+        "P:Kiln.Items.PerkWriteAvailable=items.gear,items.gear.read,kiln.items", // t != null: Services.Get("kiln.items"); Can("items.gear"); via Kiln.Items.GearReadAvailable
         "P:Kiln.Items.PickupMovesAvailable=items.move.pickup", // Can("items.move.pickup")
         "P:Kiln.Items.PowerAvailable=items.gear.power,kiln.items", // Can("items.gear.power"); V8Scales != null: Services.Get("kiln.items")
         "P:Kiln.Items.ReceivedEventsAvailable=items.received", // Can("items.received")

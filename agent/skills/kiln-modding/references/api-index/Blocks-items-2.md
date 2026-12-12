@@ -68,6 +68,7 @@ enum: Primary, Heavy, Block, Parried
 ## PerkRef — A perk in an enhancement slot: a game perk's name or GUID (`GamePerks`), `item:<name>` (that item's perk in the same slot), or `none`, or a `PerkBlock` by handle or name.
 - `PerkRef()`
 - `PerkRef(string? Value)`
+- `DisplayName { get; } -> string` `0.2.57` — The perk's display name or a readable label derived from its name.
 - `static implicit operator PerkRef(BlockHandle<PerkBlock> handle) -> PerkRef` — The perk that `Blocks.Define` returned.
 - `static implicit operator PerkRef(string? value) -> PerkRef` — A perk by name: a `GamePerks` constant or GUID, `item:<name>`, `none`, or a `PerkBlock`'s block name.
 - `Value { get; init; } -> string?` — The perk as written; null or empty: none given.

@@ -1,8 +1,5 @@
 # Items (Kiln.Items): part 2 of 2
 
-## ItemMoveCause — How Kiln learned that a followed item moved (`ItemMovedEvent.Cause`).
-enum: Transaction, Transfer, Observed
-
 ## ItemMovedEvent — A followed item moved: another holder or another slot.
 - `Cause { get; } -> ItemMoveCause` — How Kiln learned it.
 - `From { get; } -> ItemLocation` — Where it was when Kiln saw it last.
@@ -61,6 +58,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static MovesAvailable { get; } -> bool` — True when moves work right now (capability `items.move`, and the kiln_items program runs in the server world)...
 - `static MovesWithinAvailable { get; } -> bool` `0.2.39` — True when `Items.MoveWithin` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static MoveWithin(EntityId owner, InventorySlot expected, InventorySlot destination, int count, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` `0.2.39` — Moves `count` items from one slot of an owner's inventories to another slot of the same owner, as a player's drag...
+- `static PerkWriteAvailable { get; } -> bool` `0.2.57` — True when gear reads, the dedicated server's perk effects, the perk registry and item data are ready.
 - `static PickupMovesAvailable { get; } -> bool` `0.2.39` — True when `MoveOptions.AsPickup` works right now: moves work (`Items.MovesAvailable`) and this runtime's kiln.items...
 - `static PlanSet(EntityId player, EquipmentSet set) -> EquipmentSetPlanResult` `0.2.4` — Checks `set` against a snapshot of `player`'s inventory taken now and returns the plan: the game's equip and unequip...
 - `static PowerAvailable { get; } -> bool` `0.2.12` — True when `Items.SetPower` can act (capability `items.gear.power`).
@@ -270,6 +268,7 @@ enum: None, DryRun, Equipped, ActionBar, Silent, AsPickup `0.2.39`
 - `PerkSlot(int Index, bool Available, bool Unlocked, bool TypeHasSlot)`
 - `Available { get; init; } -> bool` — The item has this slot now (its rarity reaches it): the player can unlock it at the workbench.
 - `Index { get; init; } -> int` — 0 to 4: the slot of the rarity with this value (0 Common ..
+- `IsOverridden { get; init; } -> bool` `0.2.57` — True when this copy has its own perk or explicitly suppresses the type's perk in this slot.
 - `TypeHasSlot { get; init; } -> bool` — The item's type has a perk up to this slot (the slot is at or below the type's last filled perk slot; a rare gap...
 - `Unlocked { get; init; } -> bool` — The slot is unlocked: its perk acts, and it counts one level.
 
