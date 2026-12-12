@@ -136,6 +136,10 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 
     private int _amount;
 
+    // A creature floor reserves its share of the remaining health at Lowest. A later handler may give
+    // points back by reducing or canceling this hit, but cannot spend the other pending hits' shares.
+    internal int? FloorReservation { get; set; }
+
     internal PendingHitEvent(in CombatNative.Event e)
     {
         Target = new EntityId(e.Target);
@@ -184,11 +188,12 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
     public EntityId Source { get; }
 
     /// <summary>Health points the hit changes, as a positive number. Handlers may change it (0 = a hit without
-    /// effect: the target still reacts). Negative values count as 0.</summary>
+    /// effect: the target still reacts). Negative values count as 0. Once a creature health floor has reserved
+    /// damage for this hit, later handlers can lower it or cancel it but cannot increase it beyond that reservation.</summary>
     public int Amount
     {
         get => _amount;
-        set => _amount = Math.Max(0, value);
+        set => _amount = Math.Clamp(value, 0, FloorReservation ?? int.MaxValue);
     }
 
     /// <summary>The amount the engine (or the Combat call) produced, before any handler.</summary>

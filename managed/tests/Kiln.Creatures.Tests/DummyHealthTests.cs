@@ -69,6 +69,89 @@ public sealed class DummyHealthTests : IDisposable
     }
 
     [Fact]
+    public void Late_cancellation_and_reduction_return_points_to_the_same_batch()
+    {
+        Ready();
+        using var late = Events.On<EntityHurtEvent>(h =>
+        {
+            if (h.OriginalAmount == 260) h.Cancel();
+            if (h.OriginalAmount == 60) h.Amount = 10;
+        }, EventFilter.ForEntity(_dummy), EventPriority.Lowest);
+        _kit.Combat.Hit(_dummy, 260);
+        _kit.Combat.Hit(_dummy, 60);
+        _kit.Combat.Hit(_dummy, 390);
+        _kit.Step(2);
+        Assert.Equal([10, 88], _kit.Combat.Hits.Where(h => h.State == FakeHitState.Applied).Select(h => h.Amount));
+        Assert.Equal(99, _kit.Combat.Health(_dummy)!.Current);
+        Assert.Empty(_deaths);
+    }
+
+    [Fact]
+    public void An_ordinary_refilling_floor_recovers_from_a_zero_hit_but_not_a_cancellation()
+    {
+        Ready();
+        var other = Enemy();
+        _kit.Run(() => HealthFloors.Set(other, 25, refill: true));
+        _kit.Combat.SetHealth(other, 25, 99);
+        using (Events.On<EntityHurtEvent>(h => h.Cancel(), EventFilter.ForEntity(other), EventPriority.Lowest))
+        {
+            _kit.Combat.Hit(other, 390);
+            _kit.Step(2);
+            Assert.Equal(25, _kit.Combat.Health(other)!.Current);
+        }
+        _kit.Combat.Hit(other, 390);
+        _kit.Step(2);
+        Assert.Equal(99, _kit.Combat.Health(other)!.Current);
+        Assert.Empty(_deaths);
+    }
+
+    [Fact]
+    public void A_replacement_dummy_armed_inside_a_death_handler_keeps_its_guard()
+    {
+        Ready();
+        using var respawn = Events.On<EntityDeathEvent>(d =>
+        {
+            if (d.Victim != _dummy) return;
+            _serials.Current++;
+            _kit.Combat.SetHealth(_dummy, 99, 99);
+            Arm();
+        });
+        _kit.Run(() => Events.Post(new EntityDeathEvent(new CombatNative.Event { Target = _dummy.Value })));
+        Assert.Equal((1, true), HealthFloors.Of(_dummy));
+        _kit.Step();
+        Assert.Equal([_dummy.Value], _kit.Decisions.Model.InterestOf(N.KindDeath).Ids);
+    }
+
+    [Fact]
+    public void A_kill_on_a_low_dummy_is_still_limited_after_the_refill()
+    {
+        Ready();
+        _kit.Combat.SetHealth(_dummy, 1, 99);
+        _kit.Run(() => { _ = Combat.Kill(_dummy); });
+        _kit.Step(2);
+        Assert.Empty(_deaths);
+        Assert.True(_kit.Combat.Health(_dummy) is { Dead: false, Current: 98 });
+    }
+
+    [Fact]
+    public void A_late_increase_stays_within_the_floor_without_limiting_an_ordinary_target()
+    {
+        Ready();
+        var ordinary = Enemy();
+        using var late = Events.On<EntityHurtEvent>(h => h.Amount = 390, EventPriority.Lowest);
+        _kit.Run(() =>
+        {
+            var held = new DamageOptions { AsGameHit = true };
+            _ = Combat.Damage(_dummy, 260, options: held);
+            _ = Combat.Damage(ordinary, 10, _dummy, held); // the dummy's entity filter also sees this outgoing hit
+        });
+        _kit.Step(2);
+        Assert.Equal([98, 390], _kit.Combat.Hits.Select(h => h.Amount));
+        Assert.Equal([ordinary], _deaths);
+        Assert.Equal(99, _kit.Combat.Health(_dummy)!.Current);
+    }
+
+    [Fact]
     public void Four_dummies_take_back_to_back_high_hits_and_refill_after_the_hits_land()
     {
         EntityId[] dummies = [_dummy, Enemy(), Enemy(), Enemy()];
