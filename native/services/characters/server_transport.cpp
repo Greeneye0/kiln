@@ -21,7 +21,7 @@ std::atomic<KilnCharacterDispatch> active{};
 std::atomic<const char*> unavailable{"Server character transport has not started."};
 
 struct Layout {
-    size_t slots, stride, count, name, account, character, is_new, spawn, world;
+    size_t slots, stride, count, name, account, character, is_new, spawn, state, flags, world;
 } layout{};
 struct Targets {
     uintptr_t start, parse, publish, write, send, spawn, scene, transform, decode;
@@ -32,6 +32,11 @@ using SessionPtr = std::shared_ptr<Session>;
 struct Binding {
     std::atomic<SessionPtr> session;
     std::atomic<uint32_t> waiting{0};
+    std::atomic<const Replication*> expected{nullptr};
+
+    bool accepts(const Replication& r) const {
+        return r.handle && waiting.load() == r.handle && expected.load() == &r && r.state == 2;
+    }
 };
 std::array<Binding, KILN_PLAYERS_MAX_SLOTS> bindings;
 
@@ -69,6 +74,7 @@ const char* qualify(bool identities) {
         !field("players/rec.count", layout.count) || !field("players/rec.name", layout.name) ||
         !field("players/rec.account", layout.account) || !field("characters/rec.character", layout.character) ||
         !field("characters/rec.is_new", layout.is_new) || !field("characters/rec.spawn", layout.spawn) ||
+        !field("characters/gs.state", layout.state) || !field("characters/state.flags", layout.flags) ||
         !field("characters/gs.world", layout.world) || !layout.count || layout.count > bindings.size() ||
         layout.name + sizeof(KilnStr) > layout.stride || layout.account + 8 > layout.stride ||
         layout.character + 36 > layout.stride || layout.is_new >= layout.stride || layout.spawn + 4 > layout.stride ||
@@ -104,6 +110,7 @@ void start(uint8_t* save, uint32_t handle) {
     if (active.load()) {
         auto& b = bindings[index(handle)];
         b.session.store(nullptr); // also retires an interrupted connection with no final ack
+        b.expected.store(read<Replication*>(save, layout.slots + index(handle) * sizeof(void*)));
         b.waiting.store(handle);
     }
     start_hook.call<void>(save, handle);
@@ -145,7 +152,7 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     if (result->creator) return "Save this new character locally once before joining this server.";
     if (!api->on_tick_thread()) return "Upload refused outside the server tick thread.";
     auto& b = bindings[index(r.handle)];
-    if (!r.handle || b.waiting.load() != r.handle || r.state != 2) return "Unbound or duplicate character upload refused.";
+    if (!b.accepts(r)) return "Unbound or duplicate character upload refused.";
     auto s = std::make_shared<Session>();
     s->slot = reinterpret_cast<uintptr_t>(&r);
     s->handle = r.handle;
@@ -153,6 +160,8 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     KilnStr name{};
     if (auto why = identity(*s, name, storage)) return why;
     if (!s->original.copy(r)) return "Unsupported character entity or knowledge span.";
+    // The plain fallback must fit even when the outer upload was compressed.
+    if (s->original.reply_size() > r.wire.capacity) return "Character too large for the full private reply.";
     const auto original = s->original.upload(decoder);
     if (original.empty()) return "Unable to expand the character entity.";
     Bytes replacement(MaxBody);
@@ -164,6 +173,7 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
     if (!size || size > replacement.size()) return "The server profile refused this upload.";
     replacement.resize(size);
     if (!canonical(replacement)) return "Invalid server-held character. Upload refused.";
+    if (!b.accepts(r) || !s->owns(r)) return "The connection changed while creating a character.";
     s->override_spawn = e.override_spawn != 0;
     s->scene = e.scene;
     {
@@ -171,7 +181,7 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
         parse_hook.call<Result*>(result, &r);
     }
     if (result->error || result->creator) return "The game refused the server-held character.";
-    if (b.waiting.load() != s->handle || !s->owns(r)) return "The connection changed while creating a character.";
+    if (!b.accepts(r) || !s->owns(r)) return "The connection changed while creating a character.";
     b.session.store(std::move(s));
     b.waiting.store(0);
     return nullptr;
@@ -179,8 +189,16 @@ const char* swap(KilnCharacterDispatch dispatch, Result* result, Replication& r)
 
 Result* parse(Result* result, Replication* r) {
     auto dispatch = active.load();
+    if (!dispatch) return parse_hook.call<Result*>(result, r);
+    auto handle = r->handle;
+    auto& b = bindings[index(handle)];
+    // Parsing writes directly into R. Reject late or duplicate calls before overwriting a live slot.
+    if (!b.accepts(*r)) {
+        result->refuse();
+        report(KILN_LOG_ERROR, handle, "Unbound or duplicate character upload refused.");
+        return result;
+    }
     auto* parsed = parse_hook.call<Result*>(result, r);
-    if (!dispatch) return parsed;
     const char* why = "The game rejected the character upload.";
     if (!parsed->error) {
         try {
@@ -194,8 +212,8 @@ Result* parse(Result* result, Replication* r) {
         }
         parsed->refuse();
     }
-    bindings[index(r->handle)].waiting.store(0);
-    report(KILN_LOG_ERROR, r->handle, why);
+    report(KILN_LOG_ERROR, handle, why);
+    b.waiting.compare_exchange_strong(handle, 0);
     return parsed;
 }
 
@@ -288,7 +306,7 @@ SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
     auto s = b.session.load();
     if (!s || s->handle != handle) {
         *out = {};
-        out->status = b.waiting.load() == handle ? 1 : 31; // UpdatePlayers retries 1..3, rejects 31
+        out->status = handle && b.waiting.load() == handle ? 1 : 31; // UpdatePlayers retries 1..3, rejects 31
         return out;
     }
     if (!s->override_spawn) return spawn_hook.call<SpawnResult*>(out, record, server);
@@ -303,7 +321,15 @@ SpawnResult* spawn(SpawnResult* out, uint8_t* record, uint8_t* server) {
         record[layout.is_new] = 1;
         return spawn_hook.call<SpawnResult*>(out, record, server);
     }
-    const auto entity = reinterpret_cast<Scene>(targets.scene)(read<void*>(server, layout.world), s->scene);
+    // A supplied scene bypasses SelectSpawn. Respect the readiness test in its prologue.
+    const auto* state = read<const uint8_t*>(server, layout.state);
+    auto* world = read<void*>(server, layout.world);
+    if (!state || !(state[layout.flags] & 2) || !world) {
+        *out = {};
+        out->status = 1;
+        return out;
+    }
+    const auto entity = reinterpret_cast<Scene>(targets.scene)(world, s->scene);
     if (!entity) {
         *out = {};
         out->status = 31;

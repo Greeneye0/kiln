@@ -55,7 +55,7 @@
     },
     "characters/SelectSpawn": {
       "find": [
-        { "pattern": "40 55 53 56 57 41 56 48 8D 6C 24 D0 48 81 EC 30 01 00 00 49 8B 40 20 33 FF 49 8B F0 4C 8B F2 48 8B D9 F6 40 70 02" }
+        { "pattern": "40 55 53 56 57 41 56 48 8D 6C 24 D0 48 81 EC 30 01 00 00 49 8B 40 {characters/gs.state:d8} 33 FF 49 8B F0 4C 8B F2 48 8B D9 F6 40 {characters/state.flags:d8} 02" }
       ]
     },
     "@characters/DefaultSpawn": {
@@ -77,12 +77,14 @@
   "constants": {
     "characters/rec.is_new": { "min_votes": 1 },
     "characters/rec.spawn": { "min_votes": 1 },
+    "characters/gs.state": { "min_votes": 1 },
+    "characters/state.flags": { "min_votes": 1 },
     "characters/gs.world": { "min_votes": 1 }
   },
   "features": {
     "characters.server": {
       "symbols": ["characters/StartUpload", "labbot/Save2Receive", "characters/Reassemble", "@characters/VerifiedUpload", "characters/ParseUpload", "@characters/FinalRequest", "@characters/FinalAck", "saves/PublishCharacters", "@characters/MarkFinal", "characters/WriteReply", "@characters/ReplyFields", "characters/SendReply", "characters/DecodeEntity", "characters/SelectSpawn", "@characters/DefaultSpawn", "@characters/Scene", "characters/SpawnScene", "@characters/SpawnTransform", "characters/SpawnTransform"],
-      "constants": ["labbot/save2.slots", "labbot/save.handle", "labbot/save.state", "labbot/save.version", "labbot/save.final", "labbot/save.upload", "players/rec.count", "players/rec.stride", "players/rec.name", "players/rec.account", "characters/rec.character", "characters/rec.is_new", "characters/rec.spawn", "characters/gs.world"],
+      "constants": ["labbot/save2.slots", "labbot/save.handle", "labbot/save.state", "labbot/save.version", "labbot/save.final", "labbot/save.upload", "players/rec.count", "players/rec.stride", "players/rec.name", "players/rec.account", "characters/rec.character", "characters/rec.is_new", "characters/rec.spawn", "characters/gs.state", "characters/state.flags", "characters/gs.world"],
       "qualification": {
         "side": "server",
         "level": "static",

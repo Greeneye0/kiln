@@ -30,6 +30,8 @@ Replication slot{};
 Bytes original = {'S','2','B','H',2,0,0,0,9,1,6,0,0,0,'z',1,2,3};
 Bytes held = {'S','2','B','H',2,0,0,0,9,0,6,0,0,0,9,10,11};
 Bytes ids = {4,0,0,0, 3,0,0,0}, values = {8,0,0,0, 9,0,0,0};
+const Bytes originalEntity = original, originalIds = ids, originalValues = values;
+const size_t replySize = 15 + original.size() + ids.size() + values.size();
 Bytes upload, replacement, echoed;
 std::map<std::string, uintptr_t> symbols;
 std::map<uintptr_t, void*> handlers;
@@ -78,7 +80,8 @@ void game_write(Replication* r, void*, uint32_t version) {
     ++writes;
     CHECK(r != &slot && r->mode == 2 && r->final_save == final && version == slot.version);
     CHECK(r->ids.count == 2 && r->values.count == 2);
-    CHECK(!std::memcmp(r->ids.data, ids.data(), ids.size()) && !std::memcmp(r->values.data, values.data(), values.size()));
+    CHECK(!std::memcmp(r->ids.data, originalIds.data(), originalIds.size()) &&
+          !std::memcmp(r->values.data, originalValues.data(), originalValues.size()));
     echoed.assign(r->entity.data, r->entity.data + r->entity.count);
 }
 
@@ -86,7 +89,10 @@ void game_send(Replication* r, void*, void*) { ++sends; CHECK(r == &slot); }
 
 struct Spawn { uint8_t status; uint8_t rest[63]; };
 Spawn* game_spawn(Spawn* result, uint8_t* p, uint8_t*) { result->status = p[320] == 1 ? 0 : 6; return result; }
-uint32_t game_scene(void*, uint32_t scene) { return scene == 31 ? 5 : 0; }
+uint32_t game_scene(void* world, uint32_t scene) {
+    CHECK(world == &slot);
+    return scene == 31 ? 5 : 0;
+}
 Spawn* game_transform(Spawn* result, uint8_t* p, uint8_t*) {
     CHECK(word(p + 20) == 5 && word(p + 112) == 31);
     result->status = 0;
@@ -162,12 +168,14 @@ void setup() {
         static const std::map<std::string, int> fields{
             {"labbot/save2.slots", 8}, {"players/rec.count", 1}, {"players/rec.stride", 328}, {"players/rec.name", 32},
             {"players/rec.account", 72}, {"characters/rec.character", 80}, {"characters/rec.is_new", 320},
-            {"characters/rec.spawn", 20}, {"characters/gs.world", 8}, {"labbot/save.handle", 8}, {"labbot/save.state", 12},
+            {"characters/rec.spawn", 20}, {"characters/gs.state", 16}, {"characters/state.flags", 24},
+            {"characters/gs.world", 8}, {"labbot/save.handle", 8}, {"labbot/save.state", 12},
             {"labbot/save.version", 260}, {"labbot/save.final", 249}, {"labbot/save.upload", 272}};
         *dst = fields.at(key(name));
         return KILN_OK;
     };
     put(save.data(), 8, &slot);
+    put(save.data(), 16, save.data());
     put(record.data(), 0, Handle);
     put(record.data(), 32, KilnStr{"player", 6});
     put(record.data(), 72, uint64_t{33});
@@ -200,15 +208,15 @@ void gates() {
     CHECK(availability(&message, &enabled) == KILN_OK && enabled);
 }
 
-void join(bool accepted) {
+void join(bool accepted, size_t capacity = replySize) {
     Result result{};
     hook<game_start>()(save.data(), Handle);
     Spawn location{};
     CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 1);
     slot.state = 2;
-    slot.wire = {upload.data(), upload.size(), upload.size() + 5};
+    slot.wire = {upload.data(), upload.size(), capacity};
     CHECK(hook<game_parse>()(&result, &slot) == &result && (result.error == 0) == accepted);
-    CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == upload.size() + 5);
+    CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == capacity);
     if (accepted) CHECK(slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
 }
 
@@ -217,12 +225,26 @@ void lifecycle() {
     CHECK(!swaps && last_log.find("locally") != std::string::npos);
     tick = false; join(false); tick = true;
     CHECK(!swaps);
+    join(false, replySize - 1);
+    CHECK(!swaps && last_log.find("reply") != std::string::npos);
     refuse = true; join(false); refuse = false;
     invalid_swap = true; join(false); invalid_swap = false;
     fail_second = true; join(false); fail_second = false;
     int prior = parses;
-    join(true);
-    CHECK(parses == prior + 2);
+    hook<game_start>()(save.data(), Handle);
+    slot.state = 2;
+    slot.wire = {upload.data(), upload.size(), replySize};
+    Result result{};
+    auto other = slot;
+    CHECK(hook<game_parse>()(&result, &other)->error && parses == prior); // right handle, wrong slot
+    other.handle += 64;
+    CHECK(hook<game_parse>()(&result, &other)->error && parses == prior); // late generation
+    CHECK(!hook<game_parse>()(&result, &slot)->error && parses == prior + 2);
+    CHECK(hook<game_parse>()(&result, &slot)->error && parses == prior + 2 && slot.entity.data == held.data());
+    // Reuse every game buffer before the worker runs. The echo must still carry the untouched upload.
+    original.back() ^= 1;
+    ids[0] ^= 1;
+    values[0] ^= 1;
     Spawn location{};
     CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 0 && !record[320]);
     uint8_t status = 0;
@@ -239,7 +261,9 @@ void lifecycle() {
         hook<game_send>()(&slot, nullptr, nullptr);
         CHECK(sends == (i - 1) * 2); // no payload for a version not encoded with the original
         hook<game_write>()(&slot, nullptr, i);
-        CHECK(writes == i && echoed == original && slot.full && slot.entity.data == held.data());
+        CHECK(writes == 2 * i - 1 && echoed == originalEntity && slot.full && slot.entity.data == held.data());
+        hook<game_write>()(&slot, nullptr, i); // compression fallback
+        CHECK(writes == 2 * i && echoed == originalEntity && slot.full);
         hook<game_send>()(&slot, nullptr, nullptr);
         hook<game_send>()(&slot, nullptr, nullptr);
         CHECK(sends == i * 2);
@@ -256,8 +280,16 @@ void lifecycle() {
     slot.state = 3;
     hook<game_write>()(&slot, nullptr, 2);
     hook<game_send>()(&slot, nullptr, nullptr);
-    CHECK(sends == 5 && writes == 2);
+    CHECK(sends == 5 && writes == 4);
+    original = originalEntity;
+    ids = originalIds;
+    values = originalValues;
     wanted_scene = 31; join(true);
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 1);
+    save[24] = 2;
+    put(save.data(), 8, static_cast<Replication*>(nullptr));
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 1);
+    put(save.data(), 8, &slot);
     CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 0);
     wanted_scene = 34; join(true);
     CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 31);

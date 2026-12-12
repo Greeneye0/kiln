@@ -30,7 +30,8 @@ FIELDS = {'labbot/save.handle': 8, 'labbot/save.state': 12, 'labbot/save.version
           'labbot/save.final': 0xf9, 'labbot/save.upload': 0x110, 'players/rec.stride': 0x148,
           'players/rec.count': 16, 'players/rec.account': 0x48, 'players/rec.name': 0x20,
           'characters/rec.character': 0x50, 'characters/rec.is_new': 0x140,
-          'characters/rec.spawn': 0x14, 'characters/gs.world': 0x1d0}
+          'characters/rec.spawn': 0x14, 'characters/gs.state': 0x20, 'characters/state.flags': 0x70,
+          'characters/gs.world': 0x1d0}
 
 
 def verify(build, path, qualification, doc):
@@ -55,6 +56,9 @@ def verify(build, path, qualification, doc):
     call = lambda pos: pos + 5 + struct.unpack_from('<i', img, pos + 1)[0]
     calls = [pos for pos in range(worker, worker + 640) if img[pos] == 0xe8 and call(pos) == writer]
     assert len(calls) == 2, (build, calls)
+    assert bytes.fromhex('48 8B 83 20 01 00 00') in img[worker:calls[0]], build  # outbound capacity
+    for pos in calls:
+        assert bytes.fromhex('44 8B 83 04 01 00 00') in img[pos - 24:pos], (build, pos)  # slot version
     tail = img[calls[-1]:calls[-1] + 224]
     assert bytes.fromhex('69 C1 93 01 00 01') in tail and bytes.fromhex('C6 43 0C 03') in tail, build
     ack = img.find(bytes.fromhex('8B 45 77 39 87 04 01 00 00'), syms[PREFIX + 'Reassemble']['rva'])
