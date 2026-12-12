@@ -63,6 +63,57 @@ struct Box {
     float h() const { return y1 - y0; }
 };
 
+// Original skin geometry and the display are in pixels. Offset units keep the original scale, even after fitting.
+// This is the active-look counterpart of HudLayout.Plan in Kiln.Ui.
+inline bool arrange(KilnUiChromeHudLayout& l, Box original, float scale, float width, float height) {
+    l.original = l.rect = {original.x0, original.y0, original.w(), original.h()};
+    l.base_scale = l.applied_scale = scale;
+    if (!(l.flags & KILN_UI_HUD_PLACED) || l.anchor >= KILN_UI_ANCHOR_COUNT || !(l.scale > 0 && std::isfinite(l.scale)) ||
+        !std::isfinite(l.offset_x) || !std::isfinite(l.offset_y) || !(width > 0 && height > 0 && original.w() > 0 && original.h() > 0))
+        return false;
+    const float ratio = std::min({std::clamp(l.scale, 0.5f, 2.0f), width / original.w(), height / original.h()});
+    l.applied_scale = scale * ratio;
+    l.rect.width = std::min(width, original.w() * ratio);
+    l.rect.height = std::min(height, original.h() * ratio);
+    auto axis = [scale](float room, float pivot, float offset) {
+        return static_cast<float>(std::clamp(room * pivot + static_cast<double>(scale) * offset, 0.0, static_cast<double>(room)));
+    };
+    l.rect.x = axis(width - l.rect.width, (l.anchor % 3) * 0.5f, l.offset_x);
+    l.rect.y = axis(height - l.rect.height, (l.anchor / 3) * 0.5f, l.offset_y);
+    return true;
+}
+
+// A notice in overlay pixels, including its animated displacement. Stay in its own stack where possible. A panel
+// spanning that column can push it sideways. If the whole view is occupied keep the original reachable position.
+inline Box avoid_panels(Box notice, const std::vector<Box>& boxes, Box view, float gap, bool up) {
+    if (boxes.empty()) return notice;
+    auto find = [&](bool vertical, bool positive) {
+        float at = vertical ? notice.y0 : notice.x0;
+        const float start = vertical ? view.y0 : view.x0;
+        const float end = vertical ? view.y1 - notice.h() : view.x1 - notice.w();
+        // Moving one way clears at least one obstacle per pass, including in reverse input order.
+        for (size_t pass = 0; pass <= boxes.size() && at >= start && at <= end; ++pass) {
+            float next = at;
+            const float left = vertical ? notice.x0 : at, top = vertical ? at : notice.y0;
+            for (const auto& b : boxes) {
+                if (!(b.w() > 0 && b.h() > 0 && std::isfinite(b.w()) && std::isfinite(b.h())) ||
+                    b.x1 <= left || b.x0 >= left + notice.w() || b.y1 <= top || b.y0 >= top + notice.h()) continue;
+                next = positive ? std::max(next, (vertical ? b.y1 : b.x1) + gap)
+                                : std::min(next, (vertical ? b.y0 - notice.h() : b.x0 - notice.w()) - gap);
+            }
+            if (next == at) return at;
+            at = next;
+        }
+        return NAN;
+    };
+    const float y = find(true, !up);
+    if (std::isfinite(y)) return {notice.x0, y, notice.x1, y + notice.h()};
+    float x = find(false, true);
+    const float left = find(false, false);
+    if (std::isfinite(left) && (!std::isfinite(x) || notice.x0 - left < x - notice.x0)) x = left;
+    return std::isfinite(x) ? Box{x, notice.y0, x + notice.w(), notice.y1} : notice;
+}
+
 // ---- the scale switch ----
 
 // The scale the game look is built at: the game's UI scale (kiln.ui.theme's, the player's Kiln size included) when the

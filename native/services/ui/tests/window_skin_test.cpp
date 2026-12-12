@@ -205,6 +205,54 @@ static void places() {
     }
 }
 
+static void panels() {
+    CHECK(sizeof(KilnUiChromeApi) == 80 && offsetof(KilnUiChromeApi, toasts_avoiding) == 64);
+    CHECK(offsetof(KilnUiChromeApi, hud_layout) == 72);
+    CHECK(sizeof(KilnUiChromeHudLayout) == 64 && offsetof(KilnUiChromeHudLayout, rect) == 24);
+    // The game's measured top left, active player scale and viewport origin survive a default layout.
+    const auto a = skin::anchor(KILN_UI_ANCHOR_TOP_LEFT, 1920, 1080, 72);
+    const skin::Box original{80 + a.x * 1.5f, 60 + a.y * 1.5f, 80 + (a.x + 200) * 1.5f, 60 + (a.y + 40) * 1.5f};
+    KilnUiChromeHudLayout l{};
+    l.size = sizeof(l);
+    CHECK(!skin::arrange(l, original, 1.5f, 3200, 1800));
+    CHECK(l.rect.x == 188 && l.rect.y == 411 && l.rect.width == 300 && l.rect.height == 60);
+    CHECK(l.applied_scale == 1.5f && l.base_scale == 1.5f);
+    l.flags = KILN_UI_HUD_PLACED;
+    l.anchor = KILN_UI_ANCHOR_BOTTOM_RIGHT;
+    l.offset_x = -24, l.offset_y = -20, l.scale = 2;
+    CHECK(skin::arrange(l, original, 1.5f, 3200, 1800));
+    CHECK(l.applied_scale == 3 && l.base_scale == 1.5f && l.original.x == 188 && l.original.y == 411);
+    CHECK(l.rect.x == 2564 && l.rect.y == 1650 && l.rect.width == 600 && l.rect.height == 120);
+    l.anchor = KILN_UI_ANCHOR_CENTER;
+    l.offset_x = l.offset_y = 0;
+    CHECK(skin::arrange(l, original, 1.5f, 3200, 1800));
+    CHECK(l.rect.x == 1300 && l.rect.y == 840);
+    // Tiny view: fit uniformly below minimum. Bad layouts leave normal rendering intact.
+    l.offset_y = 1e36f;
+    CHECK(skin::arrange(l, original, 1.5f, 120, 80));
+    CHECK(near(l.applied_scale, 0.6f) && near(l.rect.width, 120) && near(l.rect.height, 24) && near(l.rect.y, 56));
+    l.offset_y = NAN;
+    CHECK(!skin::arrange(l, original, 1.5f, 120, 80) && l.rect.x == 188 && l.applied_scale == 1.5f);
+    l.offset_y = 0, l.scale = 0;
+    CHECK(!skin::arrange(l, original, 1.5f, 120, 80) && l.rect.width == 300);
+    // Obstacles and animated notice bounds are already in overlay pixels. Only a true overlap moves the notice.
+    const skin::Box view{30, 60, 830, 360};
+    const skin::Box toast{50, 150, 170, 180};
+    auto clear = [&](std::vector<skin::Box> boxes, bool up = false) {
+        return skin::avoid_panels(toast, boxes, view, 8, up);
+    };
+    CHECK(clear({{170, 80, 230, 250}, {20, 140, NAN, 260}}).y0 == 150);
+    CHECK(clear({{165, 174, 184, 186}}).y0 == 194);  // a sliver at the far corner
+    CHECK(clear({{35, 190, 155, 211}, {165, 174, 184, 186}}).y0 == 219);  // reverse obstacle order
+    CHECK(clear({{165, 174, 184, 186}}, true).y1 == 166);
+    const auto slide = clear({{30, 60, 200, 360}});
+    CHECK(slide.x0 == 208 && slide.y0 == 150 && slide.w() == 120 && slide.h() == 30);
+    const auto left = skin::avoid_panels({680, 160, 800, 190}, {{675, 60, 830, 360}}, view, 8, true);
+    CHECK(left.x1 == 667 && left.y0 == 160);
+    CHECK(clear({{30, 60, 830, 360}}).x0 == 50);  // nowhere fits, still reachable
+    CHECK(clear({}).x0 == 50 && clear({}).y0 == 150);  // remove in the same frame
+}
+
 static void stacking() {
     // plate 10: four 106-unit toasts 11 apart, the newest (Error) at the bottom edge, the oldest (Information) on top
     skin::Place p = skin::place(KILN_UI_PLACE_STACK, 1920, 1080, 72);
@@ -439,6 +487,7 @@ int main() {
     stagger();
     places();
     stacking();
+    panels();
     sizes();
     wrap();
     toast_lines();

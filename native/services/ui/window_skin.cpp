@@ -384,6 +384,7 @@ std::string_view view(const KilnStr& k, size_t cap) {
 // ---- HUD boxes of this frame (hud writes, toasts reads), canvas units ----
 int g_hud_frame = -1;
 Box g_hud[KILN_UI_ANCHOR_COUNT];
+Box g_placed[KILN_UI_ANCHOR_COUNT];  // an arranged group in screen pixels, no longer tied to its original column
 
 // The canvas of Kiln's game look now: its origin in pixels and pixels per unit.
 struct Canvas {
@@ -405,16 +406,18 @@ void hud_frame() {
     if (g_hud_frame == ImGui::GetFrameCount()) return;
     g_hud_frame = ImGui::GetFrameCount();
     for (Box& b : g_hud) b = Box{};
+    for (Box& b : g_placed) b = Box{};
 }
 
-void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n) {
+void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n, KilnUiChromeHudLayout* layout) {
+    if (layout && layout->size < sizeof(*layout)) return;
     if (!in_frame() || !ImGui::GetCurrentContext() || !lines || !n) return;
     hud_frame();
     if (anchor >= KILN_UI_ANCHOR_COUNT) anchor = KILN_UI_ANCHOR_TOP_LEFT;
     n = std::min<uint32_t>(n, 32);
     const KilnUiTokens t = theme_tokens_now();
-    const Canvas cv = canvas();
-    const float s = cv.s;
+    Canvas cv = canvas();
+    float s = cv.s;
     constexpr size_t kLineBytes = 512;  // a line is one row: no more of a mod's text is measured than a screen shows
     constexpr const char* kDot = "\xC2\xB7";
     const float dot_w = text_w(KILN_TEXT_STYLE_UI_CONTROL, kDot, units::kHudText, s) / s;
@@ -431,10 +434,22 @@ void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n)
         wmax = std::max(wmax, parts[i].width);
     }
     const float bw = 2 + 2 * units::kHudPadX + wmax, bh = skin::hud_height(n, t.text_scale);
-    const skin::Anchor a = skin::anchor(anchor, cv.w, cv.h, t.metrics[KILN_UI_METRIC_OUTER_INSET]);
-    const Box u{a.x - a.ax * bw, a.y - a.ay * bh, a.x - a.ax * bw + bw, a.y - a.ay * bh + bh};
-    g_hud[anchor] = u;
-    const Box b{cv.x + u.x0 * s, cv.y + u.y0 * s, cv.x + u.x1 * s, cv.y + u.y1 * s};
+    skin::Anchor a = skin::anchor(anchor, cv.w, cv.h, t.metrics[KILN_UI_METRIC_OUTER_INSET]);
+    Box u{a.x - a.ax * bw, a.y - a.ay * bh, a.x - a.ax * bw + bw, a.y - a.ay * bh + bh};
+    Box b{cv.x + u.x0 * s, cv.y + u.y0 * s, cv.x + u.x1 * s, cv.y + u.y1 * s};
+    g_hud[anchor] = g_placed[anchor] = {};
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const bool placed = layout && skin::arrange(*layout, b, s, display.x, display.y);
+    if (layout && (layout->flags & KILN_UI_HUD_HIDDEN)) return;
+    if (placed) {
+        // Draw the same line parts relative to the placed top left. Only the group's unit scale changes.
+        const auto& r = layout->rect;
+        g_placed[anchor] = b = {r.x, r.y, r.x + r.width, r.y + r.height};
+        cv.x = r.x, cv.y = r.y;
+        s = layout->applied_scale;
+        u = {0, 0, bw, bh};
+        a.ax = (layout->anchor % 3) * 0.5f;
+    } else g_hud[anchor] = u;
     ImDrawList* d = ImGui::GetBackgroundDrawList();  // the play view's: under Kiln's windows and menu
     d->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), u32(t.colors[KILN_UI_TOKEN_TOAST]));
     d->AddRect(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), u32(t.colors[KILN_UI_TOKEN_DIVIDER]), 0, 0, std::max(1.0f, s));
@@ -459,6 +474,10 @@ void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n)
         }
         y += line + units::kHudLineGap;
     }
+}
+
+void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n) {
+    c_hud_layout(anchor, lines, n, nullptr);
 }
 
 // ---- notices ----
@@ -616,7 +635,7 @@ const Laid& laid_for(const KilnUiChromeToast& e, float s, const KilnUiTokens& t)
     return c.laid;
 }
 
-uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
+uint32_t KILN_CALL c_toasts_avoiding(KilnUiChromeToast* list, uint32_t n, const KilnUiRect* panels, uint32_t count) {
     if (!list || !n) return 0;
     for (uint32_t i = 0; i < n; ++i)
         if (list[i].size < sizeof(KilnUiChromeToast)) return 0;
@@ -625,6 +644,21 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
     const KilnUiTokens t = theme_tokens_now();
     const Canvas cv = canvas();
     const float s = cv.s;
+    // Only these notices borrow the panels. Resolve the actual animated rectangle, including for hit testing.
+    std::vector<Box> obstacles;
+    for (uint32_t i = 0; panels && i < count; ++i) {
+        const auto& p = panels[i];
+        if (p.width > 0 && p.height > 0 && std::isfinite(p.x + p.width) && std::isfinite(p.y + p.height))
+            obstacles.push_back({p.x, p.y, p.x + p.width, p.y + p.height});
+    }
+    for (const auto& b : g_placed)
+        if (b.h() > 0) obstacles.push_back(b);
+    if (!obstacles.empty()) {
+        // A sideways move may encounter an unmoved HUD box in the next column.
+        for (const auto& b : g_hud)
+            if (b.h() > 0) obstacles.push_back({cv.x + b.x0 * s, cv.y + b.y0 * s, cv.x + b.x1 * s, cv.y + b.y1 * s});
+    }
+    const Box view{cv.x, cv.y, cv.x + cv.w * s, cv.y + cv.h * s};
     skin::stagger(list, n, t.motion[KILN_UI_MOTION_NOTICE_IN_MS]);
     std::vector<skin::Phase> ph(n);
     uint32_t left = 0;
@@ -674,18 +708,28 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
             h.push_back(laid.back()->h);
         }
         skin::stack(h.data(), idx.size(), place, units::kToastGap, top.data(), shown.get());
-        for (size_t k = 0; k < idx.size(); ++k) {
+        // Give newer notices first choice of the available space. Keep the legacy draw order when no panel moved.
+        for (size_t j = 0; j < idx.size(); ++j) {
+            const size_t k = obstacles.empty() ? j : idx.size() - 1 - j;
             if (!shown[k]) continue;
             const KilnUiChromeToast& e = list[idx[k]];
             const skin::Phase& p = ph[idx[k]];
             const float x0 = place.x - place.ax * laid[k]->w, y0 = top[k] + p.shift;
-            const Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k]->w) * s, cv.y + (y0 + laid[k]->h) * s};
+            Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k]->w) * s, cv.y + (y0 + laid[k]->h) * s};
+            if (!obstacles.empty()) {
+                b = skin::avoid_panels(b, obstacles, view, units::kToastGap * s, place.up);
+                obstacles.push_back(b);
+            }
             if (pl == KILN_UI_PLACE_TOP_CENTER) draw_notice(d, e, *laid[k], b, p.alpha, t, s);
             else draw_toast(d, e, *laid[k], b, p.alpha, t, s);
             if (skin::toast_clicked(e.flags, p.state, b, pressed, io.MousePos.x, io.MousePos.y)) list[idx[k]].flags |= KILN_UI_TOAST_CLICKED;
         }
     }
     return left;
+}
+
+uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
+    return c_toasts_avoiding(list, n, nullptr, 0);
 }
 
 KilnResult KILN_CALL c_set_options(const KilnUiChromeOptions* o) {
@@ -711,7 +755,7 @@ void KILN_CALL c_push_classic(uint32_t style) {
 
 const KilnUiChromeApi kTable = {
     {sizeof(KilnUiChromeApi), KILN_UI_CHROME_VERSION}, &c_begin, &c_end, &c_toasts, &c_hud, &c_set_options, &c_scale_here,
-    &c_push_classic,
+    &c_push_classic, &c_toasts_avoiding, &c_hud_layout,
 };
 
 }  // namespace

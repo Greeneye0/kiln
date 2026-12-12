@@ -24,6 +24,7 @@
 #ifndef KILN_UI_CHROME_H
 #define KILN_UI_CHROME_H
 #include "../kiln_api.h"
+#include "kiln_ui_values.h"  /* KilnUiRect */
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -137,6 +138,22 @@ typedef struct KilnUiChromeOptions {
     uint32_t reserved[6];
 } KilnUiChromeOptions;          /* 32 bytes */
 
+/* hud_layout: one shared group of HUD lines. Zero flags preserve the original skin and measured anchor. */
+enum {
+    KILN_UI_HUD_PLACED = 1u,   /* use the viewport anchor, offsets and multiplier below */
+    KILN_UI_HUD_HIDDEN = 2u,   /* measure only, leaving no obstacle for toasts */
+};
+typedef struct KilnUiChromeHudLayout {
+    uint32_t size;               /* sizeof(KilnUiChromeHudLayout) */
+    uint32_t flags;              /* KILN_UI_HUD_* */
+    uint32_t anchor;             /* KILN_UI_ANCHOR_* on the overlay, also the pivot on the box */
+    float offset_x, offset_y;    /* right and down in the original look's units */
+    float scale;                 /* positive multiplier, clamped to 0.5..2 before fitting to the display */
+    KilnUiRect rect, original;   /* out: actual and unmodified bounds in overlay pixels */
+    float applied_scale;         /* out: pixels per unit of the drawn group, including fitting */
+    float base_scale;            /* out: pixels per unit of the original look */
+} KilnUiChromeHudLayout;
+
 typedef struct KilnUiChromeApi {
     KilnServiceHeader header; /* { sizeof(KilnUiChromeApi), KILN_UI_CHROME_VERSION } */
 
@@ -169,9 +186,21 @@ typedef struct KilnUiChromeApi {
      *   KILN_UI_STYLE_PLAYER the player's look with it (the player's own theme or Kiln's look stay theirs). Popped with
      *   kiln.ui's pop_style. Inside a frame callback. */
     void(KILN_CALL* push_classic)(uint32_t style);
+
+    /* Optional v1 suffix. As toasts, avoiding the visible panel rectangles in overlay pixels for just this call.
+     *   The borrowed array is not retained. A column blocked from end to end can move sideways. If nothing fits,
+     *   the newest notice remains visible. An empty list of panels has the original behavior. */
+    uint32_t(KILN_CALL* toasts_avoiding)(KilnUiChromeToast* list, uint32_t count, const KilnUiRect* panels, uint32_t panel_count);
+    /* As hud, measuring this frame's group and optionally placing it. The first argument identifies the original
+     *   anchor even after a move. Clear the output fields before calling. A zero applied_scale means no measurement.
+     *   A malformed placement leaves the original geometry in effect. Inside a frame callback. */
+    void(KILN_CALL* hud_layout)(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t count, KilnUiChromeHudLayout* layout);
 } KilnUiChromeApi;
 
 #ifdef __cplusplus
+static_assert(sizeof(KilnUiChromeHudLayout) == 64, "KilnUiChromeHudLayout is 64 bytes");
+static_assert(offsetof(KilnUiChromeHudLayout, rect) == 24, "KilnUiChromeHudLayout output offset");
+static_assert(offsetof(KilnUiChromeApi, toasts_avoiding) == 64, "kiln.ui.chrome v1 prefix");
 static_assert(sizeof(KilnUiChromeWindow) == 56, "KilnUiChromeWindow is 56 bytes");
 static_assert(sizeof(KilnUiChromeToast) == 96, "KilnUiChromeToast is 96 bytes");
 static_assert(offsetof(KilnUiChromeToast, flags) == 84, "KilnUiChromeToast.flags is where reserved[0] was");
