@@ -312,6 +312,9 @@ double m = Combat.HealingReceivedOf(player.Entity);                        // 1 
 - **Order.** Kiln's own `EntityHealEvent` handler runs before every mod's handler, also their `EventPriority.Highest`
   ones, whoever subscribed first (Kiln subscribes it ahead of every mod's handler): every mod handler sees the scaled `Amount`
   (`OriginalAmount` keeps the heal as it came) and can still change or cancel it.
+- Since 0.2.0-dev.32.38, `kiln:healing-received` stays hidden in **Attributes (mods)**, even while a modifier is active.
+  Using it alone leaves the Backpack panel closed. Kiln still replicates the attribute to clients, shows bonuses on
+  item tooltips and applies the same healing multiplier.
 - **Cost.** The attribute is defined the first time anything names it (`Attributes.HealingReceived`,
   `Stat.HealingReceived`, a data file's key); from then on, or while a share exists, Kiln's heal handler is subscribed,
   and like any heal handler it holds every entity hit for one step. A server where nothing names it pays nothing.

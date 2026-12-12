@@ -148,6 +148,76 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         Assert.Null(got[0].Previous);
     }
 
+    [Theory]
+    [InlineData(-0.5f, 10, "-50% Healing Received")]
+    [InlineData(0.25f, 25, "+25% Healing Received")]
+    public void SharedHealingReceivedAloneLeavesTheBackpackPanelClosed(float share, int expectedHeal, string tooltip)
+    {
+        using var panel = ModAttributePanel.AddPanel();
+        UiInventoryScreens.ScreenChanged(Screen(HudScreen.Backpack));
+        var player = new EntityId(1);
+        var mod = HostAccess.CreateContext(new ModInfo("spells", "Spells", "1.0", "."), 93, ".");
+        var previous = HostAccess.Current;
+        var joined = ModAttributeRegistry.IsJoinedClient;
+        var subscribes = HealingReceivedRuntime.Subscribes;
+        IReadOnlyList<string> afterRetire;
+        ResetAttributes();
+        try
+        {
+            ModAttributeRegistry.IsJoinedClient = static () => true;
+            HealingReceivedRuntime.Subscribes = false;
+            HostAccess.Current = mod;
+            var shared = Attributes.HealingReceived;
+            Assert.Same(shared, Attributes.FindMod("kiln:healing-received"));
+            Assert.True(shared.Replicated);
+            Assert.Empty(UiInventoryScreens.Showing());
+            Assert.Empty(ModAttributePanel.Rows(player));
+
+            // A status still changes healing without opening a window.
+            ModAttributeRegistry.ApplyRemote([(player.Value, shared.Id.Value, share)]);
+            var heal = new EntityHealEvent(new CombatNative.Event
+            {
+                Kind = CombatNative.Heal, Target = player.Value, Amount = 20, HealthBefore = 10, HealthMax = 500, Cause = (byte)HealCause.Hit,
+            });
+            HealingReceivedRuntime.Apply(heal);
+            Assert.Equal(expectedHeal, heal.Amount);
+
+            // An item granting the same bonus still names it on its tooltip.
+            var item = new ItemId(1);
+            ModAttributeItems.ApplyRemote(1, 1, 0, [(item.Value, shared.Id.Value, share)]);
+            Assert.Equal(tooltip, Assert.Single(ModAttributeItemLines.LinesFor(item).Lines).Text.ToString());
+            Assert.Empty(UiInventoryScreens.Showing());
+            Assert.Empty(ModAttributePanel.Rows(player));
+
+            // A mod can still opt in with the same name, even at its default value.
+            Attributes.Define("healing-received", new() { Shown = true, Format = AttributeFormat.Share });
+            Assert.Equal([ModAttributePanel.Title], UiInventoryScreens.Showing());
+            var row = Assert.Single(ModAttributePanel.Rows(player));
+            Assert.Equal("Healing Received", row.Name);
+            Assert.Equal("+0%", row.Value);
+            Assert.Equal("(spells)", row.Hover);
+        }
+        finally
+        {
+            HostAccess.Current = previous;
+            mod.Retire();
+            afterRetire = UiInventoryScreens.Showing();
+            HealingReceivedRuntime.Subscribes = subscribes;
+            ModAttributeRegistry.IsJoinedClient = joined;
+            ResetAttributes();
+        }
+        Assert.Empty(afterRetire);
+
+        static void ResetAttributes()
+        {
+            HealingReceivedRuntime.ResetDefinitionForTests();
+            ModAttributeRegistry.ResetForTests();
+            ModAttributeRelay.ResetForTests();
+            ModAttributeItems.ForgetRemote();
+            ModAttributeItemLines.ResetForTests();
+        }
+    }
+
     [Fact]
     public void AddPanelNeedsTheRowAndScreenViewAndShowsOnItsScreens()
     {
