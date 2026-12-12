@@ -53,6 +53,10 @@ struct CallbackLifetime {
 
 // The kiln.ui callback running on this thread (null outside one): unsubscribe does not wait from inside a callback.
 extern thread_local CallbackLifetime* t_callback;
+inline thread_local const KilnUiFrame* t_in_frame = nullptr;
+inline const KilnUiFrame* hud_frame_for(KilnOwner owner) {
+    return t_callback && t_callback->frame_owner == owner ? t_in_frame : nullptr;
+}
 
 // ---- owner_retire.cpp (bugs-1206): what an owner registered with kiln.ui and kiln.render goes when it is revoked ----
 // kiln-ui's owner-retiring observer (kiln.hooks subscribe_owner_retiring: the path every Kiln service takes for a revoked

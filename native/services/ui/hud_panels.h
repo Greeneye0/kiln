@@ -8,6 +8,7 @@
 
 namespace kui {
 bool owner_gone(KilnOwner owner);
+bool overlay_draws();
 const KilnUiFrame* hud_frame_for(KilnOwner owner);
 
 namespace panels {
@@ -37,10 +38,11 @@ inline KilnResult KILN_CALL attach(const Provider* p) {
     return KILN_OK;
 }
 
-inline KilnResult check(KilnOwner owner) {
+inline KilnResult check(KilnOwner owner, bool needs_overlay = true) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     if (!ready.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
-    return owner_gone(owner) ? KILN_ERR_REVOKED : KILN_OK;
+    if (owner_gone(owner)) return KILN_ERR_REVOKED;
+    return needs_overlay && !overlay_draws() ? KILN_ERR_UNAVAILABLE : KILN_OK;
 }
 
 inline KilnResult KILN_CALL add(KilnOwner owner, KilnStr id, const KilnHudPanelOptions* options, KilnHandle* out) {
@@ -69,7 +71,7 @@ inline KilnResult KILN_CALL read(KilnOwner owner, KilnHandle h, KilnHudPanelLayo
 
 inline KilnResult KILN_CALL release(KilnOwner owner, KilnHandle h) {
     if (!h) return KILN_ERR_INVALID_ARGUMENT;
-    if (auto rc = check(owner)) return rc;
+    if (auto rc = check(owner, false)) return rc;  // handles outlive a permanent overlay failure
     return bound.release(owner, h);
 }
 
