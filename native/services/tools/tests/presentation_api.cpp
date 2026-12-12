@@ -121,6 +121,16 @@ static void ammo_draw_call(SelectorGroup* group) {
     if(!(call.flags & KILN_GF_CALL_CANCELLED) && ammo_draw_game) ammo_draw_game(group);
 }
 static KilnHooksApi fake_hooks{};
+static KilnHooksInternalApi diagnostics{};
+static std::string difference;
+static uintptr_t diagnostic_address;
+static size_t diagnostic_size;
+static KilnResult KILN_CALL describe_difference(uintptr_t at,size_t size,char* note,size_t capacity) {
+    diagnostic_address=at;diagnostic_size=size;
+    if(difference.empty())return KILN_ERR_NOT_FOUND;
+    std::snprintf(note,capacity,"%s",difference.c_str());
+    return KILN_OK;
+}
 static KilnGateFunctionsApi fake_gf_api{};
 static KilnOwner revoked_owner{};
 static bool statuses_closed{};
@@ -133,6 +143,7 @@ static KilnResult KILN_CALL report_cap(KilnOwner,KilnStr name,uint32_t state,uin
 static const void* KILN_CALL service(KilnStr name,uint32_t) {
     const std::string id(name.ptr,name.len);
     if(id==KILN_HOOKS_SERVICE)return &fake_hooks;
+    if(id==KILN_HOOKS_INTERNAL_SERVICE)return &diagnostics;
     if(id==KILN_GATE_FUNCTIONS_SERVICE)return &fake_gf_api;
     if(id==KILN_CAPS_SERVICE)return &fake_caps;
     return nullptr;
@@ -173,6 +184,14 @@ static KilnResult KILN_CALL original_bytes(uintptr_t,void* out,size_t size) {
 }
 static KilnResult KILN_CALL code_state(uintptr_t,size_t,uint32_t* state,uint64_t* generation) {*state=qualification_state;*generation=1;return KILN_OK;}
 static KilnResult KILN_CALL code_state_fails(uintptr_t,size_t,uint32_t*,uint64_t*) {return KILN_ERR_UNAVAILABLE;}
+// The full map may also contain changes unrelated to the first refused byte.
+static std::string fake_map;
+static uintptr_t KILN_CALL fake_image_base() {return 0x140000000u;}
+static KilnResult KILN_CALL fake_map_json(char* buf,size_t cap,size_t* len) {
+    if(len)*len=fake_map.size();
+    if(!buf||cap<fake_map.size()+1)return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf,fake_map.c_str(),fake_map.size()+1);return KILN_OK;
+}
 static uint32_t hash_guid(const uint8_t* guid) {return fnv(guid,16);}
 static KilnToolFamilyDef definition(uint8_t last=1) {
     static KilnToolPoolMaterial materials[]={{1257792166u,8,16,0}};
@@ -282,7 +301,66 @@ int main() {
     fake_hooks.code_state=nullptr;CHECK(!qualify_layout(1,"55 48 ?? E5"));fake_hooks.code_state=&code_state;
     fake_hooks.read_original=nullptr;CHECK(!qualify_layout(1,"55 48 ?? E5"));fake_hooks.read_original=&original_bytes;
     qualification_state=KILN_CODE_ORIGINAL;
-    fake_hooks.read_original=nullptr;CHECK(!qualify(1,"55 48 ?? E5"));
+    fake_hooks.read_original=nullptr;CHECK(!qualify(1,"55 48 ?? E5"));fake_hooks.read_original=&original_bytes;
+    // kiln#265: when another module's change over the live code is all that refuses a hook's proof, the row says "conflict" and
+    // names the module from the same diagnostic as sigdb.
+    using kt::module_of;
+    CHECK(module_of("jmp to find.dll+0x26230 [greeneye/find/find.dll]")=="find.dll [greeneye/find/find.dll]");
+    CHECK(module_of("jmp to a relay at 0x1234 for other.dll+0x10 [mods/other.dll]")=="other.dll [mods/other.dll]");
+    CHECK(module_of("call redirected to a relay at 0xbeef for Find (Items).dll+0x20")=="Find (Items).dll");
+    CHECK(module_of("call redirected to enshwick.dll+0x10")=="enshwick.dll"&&module_of("jmp to 0x5590240")=="code outside any module");
+    CHECK(module_of("bytes changed in place").empty()&&module_of("").empty()&&module_of("jmp to ").empty());
+    const uintptr_t image=0x140000000u;
+    diagnostics.header={sizeof diagnostics,KILN_HOOKS_INTERNAL_VERSION};
+    diagnostics.describe_code_conflict=&describe_difference;
+    clear_conflicts();
+    qualification_state=KILN_CODE_FOREIGN;
+    // The first change was in place. A different redirect inside the same range and an older symbol observation
+    // in the hook map are both poor evidence for identifying this one.
+    fake_hooks.map_json=&fake_map_json;fake_hooks.image_base=&fake_image_base;
+    fake_map=R"({"codePatches":{"rows":[{"rva":"0xeb52ef","size":5,"by":"jmp to unrelated.dll+0x10"}]},
+        "foreign":[{"symbol":"x/Y","rva":"0xeb52ec","module":"old.dll","path":"mods/old.dll"}]})";
+    difference=" (first unrecognised difference at RVA 0xeb52ec: file [55 ] live [90 ], bytes changed in place)";
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52ec,"55  48 ?? E5 "));
+    CHECK(diagnostic_address==image+0xeb52ec&&diagnostic_size==4);
+    CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP).find("changed by another module ")!=std::string::npos);
+    difference.clear(); // no longer stable
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52ec,"55 48 ?? E5"));
+    CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP).find("changed by another module ")!=std::string::npos);
+    difference=" (first unrecognised difference at RVA 0xeb52f0: file [55 ] live [e9 ], jmp to find.dll+0x26230 [greeneye/find/find.dll])";
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",image+0xeb52f0,"55 48 ?? E5"));
+    CHECK(conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP)=="symbol tools/TerrainConfigLookup: changed by find.dll [greeneye/find/find.dll] (hooked or patched by someone else); Kiln does not put its own hook over it");
+    CHECK(module_of(R"(jmp to find.dll+0x12 [C:\Users\player\mods\find.dll])")=="find.dll");
+    CHECK(module_of("jmp to find.dll+0x12 [/home/player/mods/find.dll]")=="find.dll");
+    CHECK(module_of(R"(jmp to find.dll+0x12 [\\server\share\find.dll])")=="find.dll");
+    CHECK(module_of("jmp to mod+0x1.dll+0x12 [mods/mod+0x1.dll]")=="mod+0x1.dll [mods/mod+0x1.dll]");
+    // not a conflict: the file's bytes do not fit, the live code could not be read, or the code is the file's or Kiln's own
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",image+0xeb52f0,"55 48 88 E5")&&conflict_of(KILN_TOOL_HOOK_PREVIEW).empty());
+    qualification_state=KILN_CODE_UNKNOWN;
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",image+0xeb52f0,"55 48 ?? E5")&&conflict_of(KILN_TOOL_HOOK_PREVIEW).empty());
+    qualification_state=KILN_CODE_MANAGED;
+    CHECK(qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",image+0xeb52f0,"55 48 ?? E5")&&conflict_of(KILN_TOOL_HOOK_PREVIEW).empty());
+    // the rows of the refused hook, and only those, say conflict with that text; the others keep their own reason
+    fake.build_info=&client_build;parent_owner=66;fake_caps.report=&report_cap;reported_online=true;reported_side=KILN_SIDE_CLIENT;reported_hooks=true;
+    for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
+    kiln_tools_report_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,0);report_caps();
+    CHECK(capabilities["tools.material_lookup"].state==KILN_CAP_UNAVAILABLE&&capabilities["tools.material_lookup"].reason==KILN_CAP_REASON_CONFLICT);
+    CHECK(capabilities["tools.material_lookup"].text==conflict_of(KILN_TOOL_HOOK_MATERIAL_LOOKUP)&&capabilities["tools.preview"].state==KILN_CAP_AVAILABLE);
+    kiln_tools_report_hook(KILN_TOOL_HOOK_PREVIEW,0);report_caps();
+    CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_SYMBOL_MISSING&&capabilities["tools.preview"].text.find("hook was refused")!=std::string::npos);
+    // a service that is off for another reason says that reason first: no hooks, no game, wrong side
+    reported_hooks=false;report_caps();CHECK(capabilities["tools.material_lookup"].reason==KILN_CAP_REASON_POLICY);reported_hooks=true;
+    reported_side=KILN_SIDE_SERVER;report_caps();CHECK(capabilities["tools.preview"].reason==KILN_CAP_REASON_WRONG_SIDE);reported_side=KILN_SIDE_CLIENT;
+    // the status table says the same
+    kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY,0);
+    clear_conflicts();qualification_state=KILN_CODE_FOREIGN;
+    CHECK(!qualify_hook(KILN_TOOL_HOOK_IDENTITY,"tools/RootIdentity",image+0xeb52f0,"55 48 ?? E5"));
+    KilnToolPresentationStatus conflict_status{};conflict_status.size=sizeof conflict_status;
+    CHECK(kiln_tools_presentation_status(&conflict_status)==KILN_OK&&conflict_status.reason==KILN_CAP_REASON_CONFLICT&&!conflict_status.identity);
+    report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_CONFLICT&&capabilities["tools.identity"].text.find("tools/RootIdentity")!=std::string::npos);
+    clear_conflicts();CHECK(conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()&&conflict_of(KILN_TOOL_HOOK_COUNT).empty());
+    report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_SYMBOL_MISSING);
+    fake_caps.report=nullptr;qualification_state=KILN_CODE_ORIGINAL;
     std::cout<<"presentation API: "<<checks<<" checks passed\n";
     return 0;
 }

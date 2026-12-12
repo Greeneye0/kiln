@@ -351,6 +351,7 @@ pub fn reason_fix(code: &str) -> &'static str {
         "offline" => "no game in this process (Kiln.TestKit, a tool): use the TestKit's fakes; in a game the row is decided",
         "session" => "it waits for the world: ask again after `ServerStartedEvent` (a client: in `Client.Tick`), or subscribe to `CapabilityChangedEvent`",
         "unknown" => "no row of this name: check the spelling (kiln_capabilities with a query)",
+        "conflict" => "check `Capabilities.Is(name)` before using the feature. Look for the game function and module in the reason text or on the launcher's Conflicts page. If a module is named, try disabling its mod and restarting the game.",
         _ => "a code this Kiln has no name for (`other-<n>`): treat it as unavailable and update the tools",
     }
 }

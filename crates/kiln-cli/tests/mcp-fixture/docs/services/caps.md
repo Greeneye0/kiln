@@ -8,6 +8,7 @@
 | `service-missing` | the service is not here |
 | `wrong-side` | server only on a client, or client only on a server |
 | `session` | waits for the session |
+| `conflict` | another module changed code the feature needs |
 
 ## Rows added in 0.2.0-dev.31.30 / mod API 0.2.28 (action speed)
 

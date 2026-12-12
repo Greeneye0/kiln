@@ -30,6 +30,8 @@ internal enum CapReason
     Session = 9,
     /// <summary>No row of this name (only <see cref="ICapabilityRegistry.Get"/> returns it).</summary>
     Unknown = 10,
+    /// <summary>Another module hooked or patched code the ability needs (since 0.2.0-dev.32.38).</summary>
+    Conflict = 11,
 }
 
 /// <summary>One row (SHAPE.md <c>Capability</c>).</summary>

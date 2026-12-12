@@ -5,6 +5,8 @@
 #include "kiln_tools_policy.h"
 #include "game_functions/tools.g.h"
 #include "kiln_hook.hpp"
+#include "services/kiln_caps.h"
+#include "../../../core/src/hooks_protect_internal.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -240,6 +242,22 @@ KilnResult KILN_CALL code_state(uintptr_t target, size_t, uint32_t* state, uint6
     *state = target == bad_state_target ? KILN_CODE_FOREIGN : live_state; *generation = 1; return KILN_OK;
 }
 KilnHooksApi hooks{};
+KilnCapsApi caps{};
+KilnHooksInternalApi diagnostics{};
+uint32_t cap_reason = 0;
+std::string cap_text;
+KilnResult KILN_CALL cap_report(KilnOwner, KilnStr name, uint32_t, uint32_t reason, KilnStr text) {
+    if (std::string_view(name.ptr, name.len) == "build.paid_terrain") {
+        cap_reason = reason;
+        cap_text.assign(text.ptr, text.len);
+    }
+    return KILN_OK;
+}
+KilnResult KILN_CALL describe(uintptr_t address, size_t size, char* out, size_t capacity) {
+    if (address != bad_state_target || (size != 164 && size != 176)) return KILN_ERR_NOT_FOUND;
+    std::snprintf(out, capacity, " (first unrecognised difference at RVA 0x100: file [48 ] live [e9 ], jmp to find.dll+0x10 [greeneye/find/find.dll])");
+    return KILN_OK;
+}
 KilnGateFunctionsApi gf_api{};
 bool KILN_CALL feature(KilnStr) { return mapped; }
 KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
@@ -249,6 +267,8 @@ KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string_view n(name.ptr, name.len);
     if (n == KILN_HOOKS_SERVICE) return &hooks;
+    if (n == KILN_CAPS_SERVICE) return &caps;
+    if (n == KILN_HOOKS_INTERNAL_SERVICE) return &diagnostics;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
     return nullptr;
 }
@@ -303,6 +323,8 @@ int main() {
         }
     }
     hooks.header = {sizeof hooks, 2};
+    caps.header = {sizeof caps, KILN_CAPS_VERSION}; caps.report = &cap_report;
+    diagnostics.header = {sizeof diagnostics, KILN_HOOKS_INTERNAL_VERSION}; diagnostics.describe_code_conflict = &describe;
     hooks.read_original = &read_original; hooks.code_state = &code_state; hooks.revoke_owner = &revoke_owner;
     gf_api.header = {sizeof gf_api, KILN_GATE_FUNCTIONS_VERSION};
     gf_api.info = &gf_info; gf_api.subscribe = &gf_subscribe; gf_api.unsubscribe = &gf_unsubscribe;
@@ -311,8 +333,10 @@ int main() {
     api.owner_create = &owner_create; api.owner_revoke = &owner_revoke;
     live_state = KILN_CODE_FOREIGN;
     check(!kiln_tools_payment_install(&api, 1) && !reported, "foreign payment code refuses installation");
+    check(cap_reason == KILN_CAP_REASON_CONFLICT && cap_text.starts_with("symbol tools/TerrainCostBuild: changed by another module "), "unknown destination still reports a conflict");
     live_state = KILN_CODE_UNKNOWN;
     check(!kiln_tools_payment_install(&api, 1) && !reported, "unknown payment code refuses installation");
+    check(cap_reason == KILN_CAP_REASON_SYMBOL_MISSING, "unknown code is not a conflict");
     live_state = KILN_CODE_ORIGINAL; wrong_original = true;
     check(!kiln_tools_payment_install(&api, 1) && !reported, "wrong original prologue refuses installation");
     wrong_original = false; refuse_original = true;
@@ -330,6 +354,10 @@ int main() {
                         reinterpret_cast<uintptr_t>(&append)}) {
         bad_state_target = target;
         check(!kiln_tools_payment_install(&api, 1) && !reported, "each payment seam refuses foreign code independently");
+        const char* symbol = target == reinterpret_cast<uintptr_t>(&vanilla_builder) ? "tools/TerrainCostBuild" :
+                             target == reinterpret_cast<uintptr_t>(&vanilla_wrapper) ? "tools/TerrainCostScale" : "tools/MaterialListAppend";
+        check(cap_reason == KILN_CAP_REASON_CONFLICT && cap_text.starts_with(std::string("symbol ") + symbol +
+              ": changed by find.dll [greeneye/find/find.dll] "), "payment conflict names the refused symbol and module");
     }
     bad_state_target = 0; bad_original_target = reinterpret_cast<uintptr_t>(&vanilla_wrapper);
     check(!kiln_tools_payment_install(&api, 1) && !reported, "wrapper original prologue mismatch refuses");

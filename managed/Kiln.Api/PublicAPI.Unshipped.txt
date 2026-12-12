@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.CapabilityReason.Conflict = 11 -> Kiln.CapabilityReason

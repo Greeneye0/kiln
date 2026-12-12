@@ -1,10 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { useGame, useGameStatus, usePoll } from "../api/hooks";
+import { useGame, useGameStatus, useLaunchState, usePoll } from "../api/hooks";
 import { useLanguage, useT } from "../i18n";
 import { Banner, Button, Card, EmptyState, Page, PageHeader, Skeleton, StatusPill, Toggle, WellInput, errorText } from "../ui";
 import { readRegistryReport, registryReplayOpt, registryReplayOptIns, registryRollback, type RegistryRollback } from "./api";
 import { parseRegistryReport, reportFreshness, type RegistryField, type RegistryRefusal, type RegistryReplayRow, type RegistryReport } from "./report";
+import { CapabilityConflictsCard } from "./CapabilityConflictsCard";
+import { capabilityConflicts } from "./capabilityConflicts";
 import "./registry.css";
 
 export default function RegistryConflictsPage() {
@@ -21,6 +23,10 @@ function RegistryFor({ gameId }: { gameId: string }) {
   const t = useT();
   const language = useLanguage();
   const status = useGameStatus(gameId);
+  // launch_state pairs capabilities with the running game. Registry edits have their own, independent report.
+  const launch = useLaunchState(gameId);
+  // A failed refresh leaves the last success cached, including while React Query retries.
+  const caps = launch.isSuccess && !launch.failureCount && !launch.data.stale ? launch.data.capabilities : null;
   // the parser's labels are in the current language: a language change parses again
   const query = useQuery({ queryKey: ["registry_report_read", gameId, language], retry: false, refetchInterval: usePoll(10_000), queryFn: async () => {
     const text = await readRegistryReport(gameId);
@@ -37,8 +43,9 @@ function RegistryFor({ gameId }: { gameId: string }) {
     <PageHeader title={t("registry.title")} sub={t("registry.sub")}
       actions={<>
         <Toggle checked={ids} onChange={setIds} label={t("registry.showIds")} />
-        <Button loading={query.isFetching} onClick={() => { void query.refetch(); void status.refetch(); }}>{t("registry.refresh")}</Button>
+        <Button loading={query.isFetching} onClick={() => { void query.refetch(); void status.refetch(); void launch.refetch(); }}>{t("registry.refresh")}</Button>
       </>} />
+    <CapabilityConflictsCard rows={capabilityConflicts(caps)} written={caps?.written} />
     {query.isLoading ? <Skeleton /> : query.error ? <EmptyState title={t("registry.unavailable")} hint={errorText(query.error)} />
       : !r ? <EmptyState title={t("registry.missing")} hint={t("registry.missingHint")} />
       : <>

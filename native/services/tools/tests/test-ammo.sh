@@ -18,7 +18,12 @@ for sha in 9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c 20f1
 done
 # kiln#265: another module's detour over ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo only reads, no longer
 # keeps ammo off while the file's bytes still fit; bytes that no longer fit, or unreadable live code, still do.
-sha=9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c
-for scenario in foreign foreign-mismatch unknown; do
+# Use the reported 27234833 build identity with the fixture's expanded layout and qualification flags.
+sha=598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6
+for scenario in foreign foreign-late foreign-mismatch unknown foreign-wrong-target foreign-call-unreadable; do
     "$out/service_presentation_lifecycle" "$sha" "$scenario"
+done
+# On a qualified build, the brush call site and its live callee both stay strict, as do all three entry hooks.
+for scenario in brush-query-foreign brush-site-foreign entry-foreign; do
+    "$out/service_presentation_lifecycle" - "$scenario"
 done
