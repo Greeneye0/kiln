@@ -17,13 +17,18 @@ namespace {
 using namespace kitems;
 using Slots = KilnItemsPerkSlots;
 int checks;
-#define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
+#define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
 
 KilnApi host{};
 KilnHooksApi hooks{};
 bool tick = true, verified = true, qualified = true, enabled = true, server = true, missing = false, gear = true;
 uint64_t epoch = 1;
 uint32_t stamp = 14;
+bool invalidate_during_lookup = false, switch_world_during_lookup = false, item_layout_matches = true;
+bool attributes = true, items = true, hooks_enabled = true;
+uint32_t perk_offset = 0x65c;
+uint8_t available = 5, unlocked = 4;
+uintptr_t world = 100;
 uintptr_t reg = 10;
 int installs, revokes;
 uintptr_t fail_site;
@@ -37,6 +42,14 @@ struct Link {
 };
 Link sites[4]{};
 const void* find(uint32_t id, uintptr_t world_registry) {
+    if (switch_world_during_lookup) {
+        switch_world_during_lookup = false;
+        ++world; // registry pointer reused across worlds
+    }
+    if (invalidate_during_lookup) {
+        invalidate_during_lookup = false;
+        ++stamp; // item destroyed or replaced after the initial read
+    }
     return world_registry == reg && (id == Modded || (id >= 41 && id <= 50)) ? &host : nullptr;
 }
 
@@ -47,14 +60,14 @@ void setup() {
     host.on_tick_thread = [] { return tick; };
     host.build_info = [](KilnBuildInfo* b) -> KilnResult {
         b->verified = verified;
-        b->hooks_enabled = 1;
+        b->hooks_enabled = hooks_enabled;
         b->side = server ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
         return KILN_OK;
     };
     host.constant = [](KilnStr n, int64_t* dst) -> KilnResult {
         const std::map<std::string, int64_t> offsets = {{"items/ArmorSlot.pide", 0x6c}, {"items/PerkSlots.item", 8},
-            {"items/PerkSlots.pide", 12}, {"items/PerkSlots.registry", 0x78}, {"items/PerkSlots.ids", 0x65c},
-            {"items/PerkSlots.delta", 0x644}};
+            {"items/PerkSlots.pide", 12}, {"items/PerkSlots.registry", 0x78}, {"items/PerkSlots.ids", perk_offset},
+            {"items/PerkSlots.delta", perk_offset - 24}};
         *dst = offsets.at(key(n));
         return KILN_OK;
     };
@@ -65,7 +78,12 @@ void setup() {
         *out = symbols.at(key(n));
         return KILN_OK;
     };
-    host.singleton = [](uintptr_t world, KilnStr n) -> uintptr_t { return world == 100 && key(n) == "PerkRegistry" ? reg : 0; };
+    host.singleton = [](uintptr_t w, KilnStr n) -> uintptr_t {
+        if (!w || w != world) return 0;
+        if (key(n) == "g38_items::ItemRegistry") return items ? 20 : 0;
+        if (key(n) == "impact::AttributeRegistry") return attributes ? 30 : 0;
+        return key(n) == "PerkRegistry" ? reg : 0;
+    };
     host.service = [](KilnStr n, uint32_t) -> const void* { return key(n) == KILN_HOOKS_SERVICE ? &hooks : nullptr; };
     hooks.header = {sizeof hooks, 2};
     hooks.mid2_checked = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn, void* user, KilnHandle* h,
@@ -115,12 +133,13 @@ void items_log(int, const char*, ...) {}
 uint32_t instances_peek(uint32_t e) { return e == Entity || e == Other ? stamp : 0; }
 uint64_t instances_epoch() { return epoch; }
 bool instances_on() { return true; }
-uintptr_t items_server_world() { return 100; }
+uintptr_t items_server_world() { return world; }
+bool gear_perk_layout(uint32_t offset) { return item_layout_matches && offset == perk_offset; }
 KilnResult gear_read_with_defaults(KilnEntity e, uint32_t s, KilnItemsGearState* out, uint32_t* ids) {
     if (instances_peek(e) != s) return KILN_ERR_NOT_FOUND;
     out->flags = gear ? KILN_ITEMS_GEAR_HAS_PERKS : 0;
-    out->available = 5;
-    out->unlocked = 4;
+    out->available = available;
+    out->unlocked = unlocked;
     out->item = Type;
     std::memcpy(ids, base, sizeof base);
     return KILN_OK;
@@ -129,16 +148,49 @@ KilnResult gear_read_with_defaults(KilnEntity e, uint32_t s, KilnItemsGearState*
 
 int main() {
     setup();
-    for (auto* flag : {&verified, &qualified, &enabled, &server, &missing}) {
+    for (auto* flag : {&verified, &qualified, &enabled, &server, &missing, &hooks_enabled}) {
         *flag = !*flag;
         perks_resolve(&host, 1);
         CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
         *flag = !*flag;
     }
+    perk_offset = 0x658;
+    perks_resolve(&host, 1);
+    CHECK(perk_slots_write(7, nullptr) == KILN_OK && read().mask == 0 && !installs);
+    perk_offset = 0x65c;
     perks_resolve(&host, 1);
     CHECK(perk_slots_write(7, nullptr) == KILN_OK && !installs);
+    tick = false;
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_WRONG_THREAD);
+    tick = true;
+    world = 0;
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
+    world = 100;
+    reg = 0;
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
+    reg = 10;
+    for (auto* flag : {&item_layout_matches, &attributes, &items}) {
+        *flag = false;
+        CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE && !installs);
+        *flag = true;
+    }
+    hooks.header.size = offsetof(KilnHooksApi, mid2_checked);
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE && !installs);
+    hooks.header.size = sizeof hooks;
+    auto checked = hooks.mid2_checked;
+    hooks.mid2_checked = nullptr;
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE && !installs);
+    hooks.mid2_checked = checked;
+    Slots short_buffer{};
+    short_buffer.size = sizeof(short_buffer) - 1;
+    CHECK(perk_slots_read(Entity, stamp, &short_buffer) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(perk_slots_write(7, &short_buffer) == KILN_ERR_INVALID_ARGUMENT);
     auto a = read();
     CHECK(a.stamp == stamp && a.item == Type && a.entity == Entity && a.mask == 0 && !std::memcmp(a.ids, base, sizeof base));
+    struct { Slots slots; uint32_t tail; } extended{{}, 0xdea1beef};
+    extended.slots.size = sizeof extended;
+    CHECK(perk_slots_read(Entity, stamp, &extended.slots) == KILN_OK && extended.slots.size == sizeof extended &&
+          extended.tail == 0xdea1beef);
     a.mask = 0x20;
     CHECK(perk_slots_write(7, &a) == KILN_ERR_INVALID_ARGUMENT);
     a.mask = 0x17;
@@ -157,7 +209,13 @@ int main() {
     CHECK(perk_slots_write(7, &bad) == KILN_ERR_NOT_FOUND);
     tick = false;
     CHECK(perk_slots_write(7, &a) == KILN_ERR_WRONG_THREAD);
+    CHECK(perk_slots_read(Entity, stamp, &bad) == KILN_ERR_WRONG_THREAD);
     tick = true;
+    available = 6;
+    CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE);
+    available = 2;
+    CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE);
+    available = 5;
     gear = false;
     CHECK(perk_slots_write(7, &a) == KILN_ERR_NOT_FOUND);
     gear = true;
@@ -165,6 +223,10 @@ int main() {
     CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE && revokes == 2 && !sites[Armor].fn && !sites[Damage].fn);
     CHECK(read().mask == 0);
     fail_site = 0;
+    CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
+    CHECK(perk_slots_write(7, &a) == KILN_ERR_UNAVAILABLE && installs == 3);
+    perks_world_reset();
+    CHECK(perk_slots_write(7, nullptr) == KILN_OK);
     CHECK(perk_slots_write(7, &a) == KILN_OK && installs == 6);
     auto snap = read();
     CHECK(snap.mask == a.mask && snap.ids[0] == Modded && snap.ids[1] == 0 && snap.ids[3] == base[3] && snap.ids[4] == 48);
@@ -216,10 +278,27 @@ int main() {
     a.stamp = stamp;
     CHECK(perk_slots_write(0, &a) == KILN_OK);
     ++epoch;
+    CHECK(run(Equip, Entity, 0).rbx == 41 && read().mask == 0);
     perks_pre();
     CHECK(read().mask == 0 && run(Armor, Entity, 0).rcx == 41);
     CHECK(perk_slots_write(0, &a) == KILN_OK);
-    perks_world_reset();
+    invalidate_during_lookup = true;
+    CHECK(perk_slots_write(7, &a) == KILN_ERR_NOT_FOUND);
     CHECK(read().mask == 0 && run(Damage, Entity, 0).rcx == 41);
+    a.stamp = stamp;
+    CHECK(perk_slots_write(7, &a) == KILN_OK);
+    reg = 11;
+    CHECK(read().mask == 0 && run(Damage, Entity, 0, Type, reg).rcx == 41);
+    CHECK(perk_slots_write(7, &a) == KILN_OK);
+    CHECK(run(Damage, Entity, 0, Type, reg).rcx == Modded && run(Damage, Entity, 0).rcx == 41);
+    clear.stamp = stamp;
+    clear.ids[0] = 50;
+    clear.mask = 1;
+    switch_world_during_lookup = true;
+    CHECK(perk_slots_write(7, &clear) == KILN_ERR_UNAVAILABLE);
+    --world;
+    CHECK(read().ids[0] == Modded);
+    perks_world_reset();
+    CHECK(read().mask == 0 && run(Damage, Entity, 0, Type, reg).rcx == 41);
     std::printf("PASS %d perk checks with the production API, consumers and concurrent readers\n", checks);
 }

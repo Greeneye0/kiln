@@ -1938,4 +1938,8 @@ KilnResult gear_status(KilnItemsGearStatus* out) {
     return KILN_OK;
 }
 
+bool gear_perk_layout(uint32_t offset) {
+    return F.sym && F.layout && E.read_ok && F.info_perk_ids == offset;
+}
+
 }  // namespace kitems
