@@ -46,8 +46,13 @@ internal static class HudLayout
         var fit = Math.Min(viewport.Width / (double)options.Width, viewport.Height / (double)options.Height);
         var scale = (float)Math.Min(fit, unit * layout.Scale);
         if (!float.IsFinite(scale) || scale <= 0) return default;
-        var w = Math.Min(viewport.Width, options.Width * scale);
-        var h = Math.Min(viewport.Height, options.Height * scale);
+        // Mods draw with Scale. If rounding the fit up would spill over an edge, reduce the common
+        // multiplier by one float step instead of clipping just one dimension of their rectangle.
+        if (options.Width * scale > viewport.Width || options.Height * scale > viewport.Height)
+            scale = MathF.BitDecrement(scale);
+        var w = options.Width * scale;
+        var h = options.Height * scale;
+        if (w <= 0 || h <= 0) return default;
         var (ax, ay) = Anchor(layout.Anchor);
         var x = (float)Math.Clamp(viewport.Width * ax + unit * layout.OffsetX - (options.PivotX ?? ax) * w, 0, viewport.Width - w);
         var y = (float)Math.Clamp(viewport.Height * ay + unit * layout.OffsetY - (options.PivotY ?? ay) * h, 0, viewport.Height - h);
