@@ -80,15 +80,17 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
 
     private CharacterProfile Select(CharacterKey key, Player? player)
     {
-        IEnumerable<string> roles = [];
-        if (options.Profile.Roles.Count != 0)
+        // Look up roles only if no player override matched. The login may precede the roster scan.
+        IEnumerable<string> Roles()
         {
+            if (options.Profile.Roles.Count == 0) yield break;
             if (player == null) throw new InvalidOperationException("Player role not available during login.");
-            var subject = PermissionSubject.ForPlayer(player);
-            roles = Permissions.GroupsOf(subject);
-            if (Permissions.UserGroupOf(subject) is { } userGroup) roles = roles.Prepend(userGroup);
+            // The slot's previous occupant may still be in the entity lookup. Use only this connection's facts.
+            var subject = PermissionSubject.ForPlayer(player) with { Entity = EntityId.None };
+            if (Permissions.UserGroupOf(subject) is { } userGroup) yield return userGroup;
+            foreach (var group in Permissions.GroupsOf(subject)) yield return group;
         }
-        var choice = options.Profile.Select(key.Account, player?.SteamId ?? 0, roles);
+        var choice = options.Profile.Select(key.Account, player?.SteamId ?? 0, Roles());
         return CharacterProfiles.Need(choice);
     }
 
@@ -159,8 +161,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         {
             // Do not resume an uncommitted creation, or lose the previously queued reset.
             if (file == null) Store.Delete(key);
-            else Store.Write(file.Key, prior!.Name, prior.Profile, prior.Revision, prior.Created, prior.LastSaved,
-                prior.PlaySeconds, prior.Level, file.Upload, prior.Definition, prior.Pending, prior.RespawnScene);
+            else Store.RestorePrevious(file);
             throw;
         }
         _visits.Add(handle, new(key, name, data != null && ServerModData.NeedsOffer(data) ? data : null));
