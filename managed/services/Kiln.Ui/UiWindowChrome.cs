@@ -89,6 +89,26 @@ internal static unsafe class ChromeNative
         public delegate* unmanaged[Cdecl]<uint, void> PushClassic;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct HudLayout
+    {
+        public uint Size, Flags, Anchor;
+        public float OffsetX, OffsetY, Scale;
+        public UiRect Rect, Original;
+        public float AppliedScale, BaseScale;
+    }
+
+    public const uint HudPlaced = 1, HudHidden = 2;
+
+    // Keep Find() on the original v1 prefix. Check each appended pointer against the actual table size before reading it.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Extended
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<Toast*, uint, UiRect*, uint, uint> ToastsAvoiding;
+        public delegate* unmanaged[Cdecl]<uint, Line*, uint, HudLayout*, void> HudLayout;
+    }
+
     private static Lazy<nint> _table = new(Find);
 
     private static nint Find()

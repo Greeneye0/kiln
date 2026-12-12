@@ -113,7 +113,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
         FakeUiTable.Table->Base.Base.Base.PushStyle = &PushStyle;  // kiln.ui's push_style, recorded
         FakeUiTable.Table->Base.PushFontSize = &PushFontSize;
         FakeUiTable.Table->Base.PopFontSize = &PopFontSize;
-        _table = (ChromeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ChromeNative.Table));
+        _table = (ChromeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ChromeNative.Extended));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(ChromeNative.Table), Version = 1 };
         _table->Begin = &Begin;
         _table->End = &End;
@@ -164,6 +164,10 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(32, (int)Marshal.OffsetOf<ChromeNative.Line>(nameof(ChromeNative.Line.Value)));
         Assert.Equal(32, sizeof(ChromeNative.Options));
         Assert.Equal(8 + 7 * 8, sizeof(ChromeNative.Table));
+        Assert.Equal(80, sizeof(ChromeNative.Extended));
+        Assert.Equal(64, sizeof(ChromeNative.HudLayout));
+        Assert.Equal(16, sizeof(UiRect));
+        Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.HudLayout>(nameof(ChromeNative.HudLayout.Rect)));
         Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.Window>(nameof(ChromeNative.Window.Mark)));
         Assert.Equal(16, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.Id)));
         Assert.Equal(72, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.AgeMs)));
@@ -615,6 +619,134 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal("Warning", UiToastsLook.CaptionOf(ToastKind.Warning, ChromeNative.PlaceTopLeft));
         Assert.Equal("Error", UiToastsLook.CaptionOf(ToastKind.Error, ChromeNative.PlaceStack));
         Assert.Equal("Server notice", UiToastsLook.CaptionOf(ToastKind.Warning, ChromeNative.PlaceTopCenter));
+    }
+
+    private static readonly List<UiRect> Obstacles = [];
+    private static ChromeNative.HudLayout _layout;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint Avoid(ChromeNative.Toast* list, uint n, UiRect* boxes, uint count)
+    {
+        for (var i = 0; i < count; ++i) Obstacles.Add(boxes[i]);
+        list->DelayMs = 45;
+        list->Flags |= ChromeNative.ToastClicked;
+        list[1].State = ChromeNative.Done;
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Layout(uint anchor, ChromeNative.Line* lines, uint count, ChromeNative.HudLayout* layout)
+    {
+        _layout = *layout;
+        HudLines.Add((anchor, lines->Text.ToString(), count));
+        layout->Rect = new(100, 200, 300, 100);
+        layout->Original = new(72, 234, 150, 50);
+        layout->BaseScale = 1.25f;
+        layout->AppliedScale = 2.5f;
+    }
+
+    [Fact]
+    public void Hud_panel_calls_check_each_optional_slot_and_keep_legacy_tables()
+    {
+        var now = DateTime.UtcNow;
+        ToastItem[] items = [new("first", ToastKind.Info, 2, HudAnchor.TopLeft, now, true),
+            new("second", ToastKind.Success, 3, HudAnchor.TopLeft, now)];
+        UiRect[] boxes = [new(5, 6, 78, 90), new(900, 15, 20, 135)];
+        Obstacles.Clear();
+        var ext = (ChromeNative.Extended*)_table;
+        ext->ToastsAvoiding = &Avoid;
+        ext->HudLayout = &Layout;
+        // Short table with trap slots: the old prefix remains usable, neither suffix is callable yet.
+        Assert.True(ChromeNative.Available);
+        var layout = new HudPanelLayout(HudAnchor.BottomRight, -14, -8, 2);
+        HudRow[] rows = [new("A", Color.White), new("B", Color.White)];
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Equal(2, HudLines.Count);
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout with { Hidden = true }));
+        Assert.Equal(2, HudLines.Count);
+        Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
+        Assert.Empty(Obstacles);
+        // A partially extended table can avoid rectangles without a layout entry.
+        _table->Header.Size += 8;
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
+        Assert.Equal(boxes, Obstacles);
+        Assert.Equal(45, items[0].DelayMs);
+        Assert.Equal(now, items[0].DismissedAt);
+        Obstacles.Clear();
+        Seen.Clear();
+        UiToastsLook.Draw(items, now, []);  // removed immediately, no retained obstacles
+        Assert.Empty(Obstacles);
+        Assert.Equal(2, Seen.Count);
+        // Both slots present: a single operation reports the original and current measured boxes.
+        _table->Header.Size += 8;
+        var box = UiHudLook.Draw(HudAnchor.TopLeft, rows, layout);
+        Assert.Equal(new HudBox(new(100, 200, 300, 100), new(72, 234, 150, 50), 2.5f, 1.25f), box);
+        Assert.Equal((0u, "A", 2u), HudLines[^1]);
+        Assert.Equal((64u, 1u, 8u, -14f, -8f, 2f),
+            (_layout.Size, _layout.Flags, _layout.Anchor, _layout.OffsetX, _layout.OffsetY, _layout.Scale));
+        UiHudLook.Draw(HudAnchor.TopLeft, rows, layout with { Hidden = true });
+        Assert.Equal(3u, _layout.Flags);
+        UiHudLook.Draw(HudAnchor.TopLeft, rows);
+        Assert.Equal(0u, _layout.Flags);
+    }
+
+    [Fact]
+    public void Hud_panel_avoidance_clears_both_edges_and_has_no_frame_history()
+    {
+        static (float, float) At(UiRect[] boxes, bool top = true) =>
+            UiToastsLook.ClearPanels(boxes, 20, top ? 90 : 150, 120, 30, 8, top, 800, 300);
+        Assert.Equal((20f, 90f), At([new(140, 80, 110, 100), new(25, 60, float.NaN, 300)]));
+        Assert.Equal((20f, 168f), At([new(22, 132, 98, 28), new(135, 110, 12, 20)]));
+        Assert.Equal((20f, 124f), At([new(135, 132, 12, 20)], false));
+        Assert.Equal((158f, 90f), At([new(0, 0, 150, 300)]));
+        Assert.Equal((20f, 90f), At([]));
+        Assert.Equal((20f, 90f), At([new(0, 0, 800, 300)]));  // no free space: keep the notice reachable
+    }
+
+    private static readonly List<(float X, float Y, float Size)> DrawnRows = [];
+    private static readonly List<UiRect> DrawnRects = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void TextSize(NativeStr text, float size, float* w, float* h)
+    {
+        *w = 10;
+        *h = 20;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void RecordText(float x, float y, uint color, float size, NativeStr text) => DrawnRows.Add((x, y, size));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void RecordRect(float x, float y, float right, float bottom, uint color, float rounding, int filled) =>
+        DrawnRects.Add(new UiRect(x, y, right - x, bottom - y));
+
+    [Fact]
+    public void Hud_panel_fallback_scales_the_whole_measured_group_at_the_active_look_scale()
+    {
+        var ui = new UiDraw { Frame = new UiNative.Frame { Width = 900, Height = 600, DpiScale = 1 } };
+        _scale = 2;
+        UiNative.T->DrawText = &RecordText;
+        UiNative.T->DrawRect = &RecordRect;
+        UiNative.T->TextSize = &TextSize;
+        DrawnRects.Clear();
+        DrawnRows.Clear();
+        HudBox Draw(HudPanelLayout? layout) => UiHudLook.DrawFallback(ui, HudAnchor.TopLeft,
+            [("first", Color.White, 100, 20), ("second", Color.White, 60, 20)], layout);
+        var original = Draw(null);
+        Assert.Equal(new UiRect(20, 80, 120, 58), original.Rect);
+        Assert.Equal(original.Rect, Assert.Single(DrawnRects));
+        Assert.Equal((30f, 85f, 0f), DrawnRows[0]);
+        Assert.Equal((30f, 109f, 0f), DrawnRows[1]);
+        var layout = new HudPanelLayout(HudAnchor.BottomRight, -15, -10, 1.5f);
+        var moved = Draw(layout);
+        Assert.Equal(new HudBox(new(690, 493, 180, 87), original.Rect, 3, 2), moved);
+        Assert.Equal(moved.Rect, DrawnRects[^1]);
+        Assert.Equal((705f, 500.5f, 30f), DrawnRows[2]);
+        Assert.Equal((765f, 536.5f, 30f), DrawnRows[3]);
+        Assert.Equal(moved, Draw(layout with { Hidden = true }));
+        Assert.Equal(2, DrawnRects.Count);
+        Assert.Equal(4, DrawnRows.Count);
     }
 
     [Fact]

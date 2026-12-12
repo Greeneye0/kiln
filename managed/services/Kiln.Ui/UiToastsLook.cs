@@ -104,7 +104,7 @@ internal static unsafe class UiToastsLook
 
     /// <summary>Draws <paramref name="items"/> (oldest first; render thread) and keeps each one's stagger. Returns the ones
     /// that are gone (the caller drops them).</summary>
-    internal static List<ToastItem> Draw(IReadOnlyList<ToastItem> items, DateTime now)
+    internal static List<ToastItem> Draw(IReadOnlyList<ToastItem> items, DateTime now, IReadOnlyList<UiRect>? panels = null)
     {
         var done = new List<ToastItem>();
         var t = ChromeNative.T;
@@ -144,7 +144,14 @@ internal static unsafe class UiToastsLook
                     Flags = it.Dismiss && it.DismissedAt is null ? ChromeNative.ToastDismiss : 0,
                 };
             }
-            t->Toasts(list, (uint)n);
+            var ext = (ChromeNative.Extended*)t;
+            if (panels is { Count: > 0 } && t->Header.Size >= sizeof(ChromeNative.Table) + sizeof(nint) && ext->ToastsAvoiding != null)
+            {
+                // Borrow this frame's pixels for the call. No registrations or pointers survive a toast pass.
+                var boxes = panels as UiRect[] ?? panels.ToArray();
+                fixed (UiRect* rects = boxes) ext->ToastsAvoiding(list, (uint)n, rects, (uint)boxes.Length);
+            }
+            else t->Toasts(list, (uint)n);
         }
         for (var i = 0; i < n; i++)
         {
@@ -153,6 +160,47 @@ internal static unsafe class UiToastsLook
             if (list[i].State == ChromeNative.Done) done.Add(items[i]);
         }
         return done;
+    }
+
+    // Fallback stacks grow down from y (top) or up from y (bottom). Try the stack direction first, then slide
+    // sideways along the same edge if a panel blocks the column. A completely occupied view still shows the notice.
+    internal static (float X, float Y) ClearPanels(IReadOnlyList<UiRect> panels, float x, float y, float width, float height,
+        float gap, bool top, float viewWidth, float viewHeight)
+    {
+        if (panels.Count == 0) return (x, y);
+        var origin = top ? y : y - height;
+        float Find(bool vertical, bool positive)
+        {
+            var at = vertical ? origin : x;
+            var end = vertical ? viewHeight - height : viewWidth - width;
+            // Each move clears at least one obstacle permanently in this direction.
+            for (var pass = 0; pass <= panels.Count && at >= 0 && at <= end; ++pass)
+            {
+                var next = at;
+                var left = vertical ? x : at;
+                var upper = vertical ? at : origin;
+                for (var i = 0; i < panels.Count; ++i)
+                {
+                    var b = panels[i];
+                    var right = b.X + b.Width;
+                    var bottom = b.Y + b.Height;
+                    if (!(b.Width > 0 && b.Height > 0 && float.IsFinite(right) && float.IsFinite(bottom)) ||
+                        right <= left || b.X >= left + width || bottom <= upper || b.Y >= upper + height) continue;
+                    next = positive ? Math.Max(next, (vertical ? bottom : right) + gap)
+                        : Math.Min(next, (vertical ? b.Y - height : b.X - width) - gap);
+                }
+                if (next == at) return at;
+                at = next;
+            }
+            return float.NaN;
+        }
+
+        var shifted = Find(true, top);
+        if (float.IsFinite(shifted)) return (x, top ? shifted : shifted + height);
+        var right = Find(false, true);
+        var left = Find(false, false);
+        if (float.IsFinite(left) && (!float.IsFinite(right) || x - left < right - x)) return (left, y);
+        return (float.IsFinite(right) ? right : x, y);
     }
 
     // `s` as UTF-8 at `at` in the pinned `text` (`buf` its address), moving `at` past it
