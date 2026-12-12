@@ -71,7 +71,12 @@
       "type": "object", "additionalProperties": false, "required": ["values"],
       "properties": {
         "values": { "$ref": "#/$defs/values" },
-        "records": { "type": "object", "additionalProperties": { "type": "object" } }
+        "records": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[^:]+:[^:]+$" },
+          "additionalProperties": { "type": "object" },
+          "description": "Player quest records keyed by mod:quest. Shared world quests are separate."
+        }
       }
     },
     "knowledge": {
@@ -118,9 +123,12 @@
         "liquid": { "$ref": "#/$defs/uint" },
         "maxLiquid": { "$ref": "#/$defs/uint" },
         "appearance": { "type": "string", "pattern": "^[0-9a-fA-F]{8}$" },
-        "maxUpgrades": { "$ref": "#/$defs/byte" },
-        "upgrades": { "$ref": "#/$defs/byte" },
-        "perks": { "type": "array", "maxItems": 0, "description": "Each gear type defines its perks. Use upgrades to unlock them." },
+        "maxUpgrades": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "upgrades": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "perks": {
+          "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/name" },
+          "description": "The first unlocked perks in this item's registered order. Both upgrade counts default to the list length."
+        },
         "socket": {
           "type": "object", "additionalProperties": false, "required": ["name", "level"],
           "properties": { "name": { "type": "string" }, "level": { "$ref": "#/$defs/byte" } }
@@ -194,6 +202,7 @@
     },
     "modData": {
       "type": "object",
+      "description": "Only listed mods marked keep may import carried data. The keep list must fit in 15 KiB of JSON.",
       "propertyNames": { "pattern": "^[a-zA-Z0-9._:-]{1,128}$" },
       "additionalProperties": {
         "oneOf": [

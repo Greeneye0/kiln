@@ -11,6 +11,11 @@ and a mod value changes no game formula by itself (apply its effect through the 
 and character sheet do not show them: a mod shows them in its own window or HUD line, or on an item through
 `Ui.Tooltip.AddLines` (the sample does all three).
 
+With [server characters](server-characters.md), carried counters and experience stay on that server.
+Only a profile's explicit `modData` keep choices allow an initial client offer. A new sync stream cannot
+reopen the import after it was processed. Resetting these values clears the carried ledger and its copy.
+World-only balances are separate.
+
 ## Defining values
 In C# (`ModValueOptions`) or in `mod-values/*.json` ([schema](../modding/schemas/kiln-mod-values.md), lint KL350-KL356):
 
@@ -57,8 +62,9 @@ thread, row `stats.own`.
 - Only the defining mod writes its values (`AccessDenied` otherwise, whatever the read policy). A key is a name, never a
   permission.
 - Writes need the character in game (`CharacterUnavailable` otherwise); reads also work for offline characters.
-- An account-only key (a build without the game's character id) is `CharacterUnavailable`: values are never shared by
-  the characters of one account.
+- Passing an account-only key (a build without the game's character ID) returns `CharacterUnavailable`. When
+  server characters use `"key": "account"`, pass the current character key as usual. Each of the account's
+  local characters plays the same server character and sees its values.
 - Results follow the one error rule: `Ok = false` and a reason from `ModValueReasons` (`InsufficientFunds`,
   `BoundExceeded`, `StaleRevision`, `NotReady`, `Undefined`, `DefinitionRetired`, `MigrationRequired`,
   `NonMonotonic`, `EpochRequired`, `Budget`) and nothing changed; a bad argument (a negative `Spend`, `Spend` on a
