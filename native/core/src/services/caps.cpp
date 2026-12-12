@@ -1487,8 +1487,10 @@ bool service_dll_other_side(const std::filesystem::path& file, std::string_view 
         const std::string dll = u8(file.filename());
         std::vector<std::pair<std::string, std::string>> rows = {
             {name, dll + " " + serves_text(sides) + " (its manifest): not started " + on_side_text(side)}};
+        // Match api.cpp's internal_name: the manifest names every table but only public tables have capability rows.
+        constexpr std::string_view internal = "kiln.internal.";
         for (const std::string& s : services)
-            if (s != name && !in_core_service(s) &&
+            if (s != name && !(s.size() > internal.size() && s.starts_with(internal)) && !in_core_service(s) &&
                 std::none_of(rows.begin(), rows.end(), [&](const auto& r) { return r.first == s; }))
                 rows.push_back({s, s + " comes from " + dll + ", which " + serves_text(sides) + ": not here " +
                                        on_side_text(side)});
