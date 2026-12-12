@@ -231,6 +231,30 @@ class ValueTests(unittest.TestCase):
 
 
 class LintTests(unittest.TestCase):
+    def test_zone_ground_requires_both_inputs_and_both_outputs(self):
+        native = CAT.native("kiln.ZoneGround")
+        self.assertIsNotNone(native)
+        self.assertEqual(native.hash, 0x7652785e)
+        self.assertEqual(native.hash, catalog.fnv1a32(native.name))
+        self.assertEqual((native.origin, native.argc, native.suspends), ("kiln", 4, False))
+        self.assertEqual([(a.name, a.types, a.dir) for a in native.args], [
+            ("entity", ["ecs.EntityId"], "in"), ("range", ["float32"], "in"),
+            ("point", ["WorldTransform"], "out"), ("position", ["float3"], "out"),
+        ])
+        head = (".kimp 1\nprogram 0d1c2b3a-4f5e-4a6b-8c7d-9e0f1a2b3c58\nvar $e ecs.EntityId\n"
+                "var $r float32\nvar $point WorldTransform\nvar $pos float3\ncode:\n")
+
+        def check(args):
+            src = head + f"        ecall kiln.ZoneGround({', '.join(args)})\n        pop\n        halt\n"
+            return [f.code for f in lint.lint(asm.assemble(src, CAT), CAT).errors]
+
+        args = ["$e", "$r", "$point", "$pos"]
+        self.assertEqual(check(args), [])
+        for i in range(4):
+            with self.subTest(disconnected=i):
+                self.assertIn("E_ARGTYPE", check(args[:i] + ["_"] + args[i + 1:]))
+        self.assertIn("E_ARGTYPE", check(["$e", "$r", "$pos", "$point"]))
+
     def test_sample_clean(self):
         rep = lint.lint(asm.assemble(SRC, CAT), CAT)
         self.assertTrue(rep.ok, [str(f) for f in rep.findings])

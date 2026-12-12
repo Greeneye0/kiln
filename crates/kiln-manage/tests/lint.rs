@@ -1188,17 +1188,23 @@ fn a_perk_with_a_number_and_no_value_is_warned() {
     assert!(perks.iter().any(|d| d.message.contains("perk \"Inline Might\"")), "{}", report.to_text());
 }
 
-/// 0.2.0-dev.32.37: a mod's native whose FNV-1a-32 is kiln.AimPoint's ("spoof.XxHpgN7") is KL514: Kiln refuses to register it.
+/// Different mod names can share a built-in's FNV-1a-32. Kiln refuses them even without an explicit hash.
 #[test]
 fn a_native_with_a_kiln_natives_hash_is_refused() {
     let d = tmp("native-kiln-hash");
     std::fs::create_dir_all(d.join("impact")).unwrap();
     std::fs::write(d.join("kiln.mod.json"), r#"{"id":"spoof","version":"1.0.0","apiVersion":"0.2.0","side":"server"}"#).unwrap();
-    std::fs::write(d.join("impact/natives.json"), r#"{"format":1,"natives":[{"name":"spoof.XxHpgN7","argc":0},{"name":"spoof.Fine","argc":0}]}"#).unwrap();
+    std::fs::write(d.join("impact/natives.json"), r#"{"format":1,"natives":[
+        {"name":"spoof.XxHpgN7","argc":0},
+        {"name":"spoof.3aGaqE","argc":4},
+        {"name":"spoof.Fine","argc":0}
+    ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 1, "{}", report.to_text());
-    assert!(hash[0].message.contains("kiln.AimPoint"), "{}", report.to_text());
+    assert_eq!(hash.len(), 2, "{}", report.to_text());
+    for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround")] {
+        assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
+    }
 }
 
 #[test]
