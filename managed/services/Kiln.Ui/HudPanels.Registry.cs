@@ -10,6 +10,7 @@ internal static class HudPanels
     internal static readonly object Gate = new();
     private static readonly Dictionary<HudPanelKey, HudPanel> Entries = [];
     private static readonly Dictionary<HudPanel, HudPanelLayout?> Changes = [];
+    private static readonly Dictionary<ModContext, int> RunningPreviews = new(ReferenceEqualityComparer.Instance);
     private static HudArrangement? _editor;
     private static UiViewport _viewport;
     private static ulong? _frame;
@@ -107,6 +108,22 @@ internal static class HudPanels
             panel.Saved = null;
             Changes.Remove(panel);
         }
+    }
+
+    // The host can defer retirement for other work. Release the draft now and let the host poll for
+    // previews already inside the owner, including one that disposed its own panel. Never wait here.
+    internal static string? UnloadStarting(ModContext owner)
+    {
+        bool closed;
+        int running;
+        lock (Gate)
+        {
+            closed = _editor?.Owner == owner;
+            if (closed) Close();
+            running = RunningPreviews.GetValueOrDefault(owner);
+        }
+        if (closed) UiEngine.Recount();
+        return running == 0 ? null : $"{running} HUD preview callback(s) still running (Kiln.Ui)";
     }
 
     internal static void Retire(ModContext owner)
@@ -278,13 +295,22 @@ internal static class HudPanels
         }
         foreach (var p in pending)
         {
+            var owner = p.Owner!;
             lock (Gate)
+            {
                 if (!p.Live || p.PreviewFor == null || p.PreviewFor != _editor || !_editor.Owner.Alive || _editor.Owner.Unloading) continue;
+                RunningPreviews[owner] = RunningPreviews.GetValueOrDefault(owner) + 1;
+            }
             var depth = ui.LookDepth;
             var start = Stopwatch.GetTimestamp();
             bool ok;
-            try { ok = UiModCalls.Invoke(p.Owner, p.Options.Preview!, ui, $"HUD preview '{p.Id}'"); }
-            finally { ui.RestoreLooks(depth); }
+            try { ok = UiModCalls.Invoke(owner, p.Options.Preview!, ui, $"HUD preview '{p.Id}'"); }
+            finally
+            {
+                lock (Gate)
+                    if (--RunningPreviews[owner] == 0) RunningPreviews.Remove(owner);
+                ui.RestoreLooks(depth);
+            }
             // The editor can close in a screen callback before the toast pass. Pixels already drawn
             // still occupy this frame even though the lease and its drafts have gone away.
             if (ok) lock (Gate) p.PreviewDrawn = true;
@@ -306,7 +332,7 @@ internal static class HudPanels
     {
         var mask = 0;
         foreach (var line in lines)
-            if (!line.Disposed && line.Owner is not { Alive: false } && Enum.IsDefined(line.Anchor))
+            if (!line.Disposed && line.Owner is not { Alive: false } and not { Unloading: true } && Enum.IsDefined(line.Anchor))
                 mask |= 1 << (int)line.Anchor;
         lock (Gate)
         {
