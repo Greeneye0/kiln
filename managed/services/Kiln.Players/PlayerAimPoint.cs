@@ -5,7 +5,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>What <see cref="Players.AimPoint"/> found along a player's view.</summary>
+/// <summary>What <see cref="Players.AimPoint"/> or <see cref="Players.GroundAimPoint"/> found along a player's view.</summary>
 public enum AimTargetKind
 {
     /// <summary>The view ray met a voxel surface (terrain or a building) within the range: the point is on it.</summary>
@@ -17,8 +17,9 @@ public enum AimTargetKind
     /// the ray's end, in the air.</summary>
     Air = 2,
     /// <summary>The ground ring the player's game shows for the spell in hand (a spell with <c>cast.aim</c> ground): the
-    /// point the player's game marks, as the server judged it. Since 0.2.0-dev.32.37. When the ring is on a creature,
-    /// <see cref="AimTarget.Entity"/> says which.</summary>
+    /// point the player's game marks, as the server judged it. Since 0.2.0-dev.32.37. On a creature,
+    /// <see cref="Players.AimPoint"/> can name it in <see cref="AimTarget.Entity"/>.
+    /// <see cref="Players.GroundAimPoint"/> keeps the ring without selecting the creature.</summary>
     Reticle = 3,
     /// <summary>The view ray met a creature or another player before any surface (or the ground ring lay behind them): the
     /// point is where it met their body, or where they stand while the player holds a ground-aimed spell
@@ -27,7 +28,8 @@ public enum AimTargetKind
     Entity = 4,
 }
 
-/// <summary>The point a player aims at (<see cref="Players.AimPoint"/>). Since 0.2.0-dev.32.37.</summary>
+/// <summary>The point a player aims at for combat (<see cref="Players.AimPoint"/>) or placement
+/// (<see cref="Players.GroundAimPoint"/>). Since 0.2.0-dev.32.37.</summary>
 /// <param name="Position">The point, in world metres.</param>
 /// <param name="Kind">The aim is on a surface, the ground, a ground ring or an entity, or ends in the air.</param>
 /// <param name="Distance">Metres from the player's chest (1.5 m above where the player stands) to <paramref name="Position"/>.</param>
@@ -39,8 +41,9 @@ public sealed record AimTarget(WorldPosition Position, AimTargetKind Kind, doubl
     /// creature (<see cref="AimTargetKind.Air"/> is not).</summary>
     public bool OnGround => Kind != AimTargetKind.Air;
 
-    /// <summary>The creature or other player the aim is on (<see cref="AimTargetKind.Entity"/>, or a
-    /// <see cref="AimTargetKind.Reticle"/> ring on one); <see cref="EntityId.None"/> when it is on no one. Since 0.2.0-dev.32.37.</summary>
+    /// <summary>The creature or other player selected by <see cref="Players.AimPoint"/> for a body hit or a ring
+    /// on that body. <see cref="EntityId.None"/> when no one was selected, including every
+    /// <see cref="Players.GroundAimPoint"/> result. Since 0.2.0-dev.32.37.</summary>
     public EntityId Entity { get; init; }
 
     /// <summary>Where the view ray met <see cref="Entity"/>'s body (its hit shape, about); null without one. Since 0.2.0-dev.32.37.</summary>
@@ -77,10 +80,10 @@ public sealed record AimTarget(WorldPosition Position, AimTargetKind Kind, doubl
 
 public static partial class Players
 {
-    /// <summary>The default reach of <see cref="AimPoint"/>, in metres.</summary>
+    /// <summary>The default reach of <see cref="AimPoint"/> and <see cref="GroundAimPoint"/>, in metres.</summary>
     public const double DefaultAimRange = 50;
 
-    /// <summary>The longest reach <see cref="AimPoint"/> takes, in metres.</summary>
+    /// <summary>The longest reach accepted by <see cref="AimPoint"/> and <see cref="GroundAimPoint"/>, in metres.</summary>
     public const double MaxAimRange = 200;
 
     /// <summary>Height of the chest above where a player stands: where <see cref="AimPoint"/> measures from.</summary>
@@ -127,13 +130,14 @@ public static partial class Players
         ReadAimPoint(player, maxRange, includeEntities: true);
 
     /// <summary>Where a player aims for placement, ignoring creatures and other players. Since 0.2.0-dev.32.38.
-    /// While holding a ground-aimed spell, a ring accepted by the server within the range plus 2 m is returned
-    /// unchanged. Otherwise use the same voxel ray as <see cref="AimPoint"/>, then look for ground up to 100 m
-    /// below its end. The result never names an entity. Server tick thread.</summary>
+    /// When the player holds a ground-aimed spell, returns the server-accepted ring unchanged within the range
+    /// plus 2 m. Otherwise follows the same voxel ray as <see cref="AimPoint"/>. If that ray misses, looks for
+    /// ground up to 100 m below its end. The result never names an entity. Server tick thread.</summary>
     /// <param name="player">The player whose view to read.</param>
     /// <param name="maxRange">View range in metres, greater than zero and at most <see cref="MaxAimRange"/>.</param>
     /// <returns>The ring, a surface, the ground below the ray, or <see cref="AimTargetKind.Air"/> at its end.
-    /// Returns null for a missing player or camera, or a refused query. Check footing separately before teleporting.</returns>
+    /// Returns null for a missing player or camera, or a refused query, including a ray too short to represent
+    /// at game precision. Check footing separately before teleporting.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The range is outside the allowed interval.</exception>
     /// <exception cref="KilnUnavailableException">A required player read or voxel query is unavailable.</exception>
     /// <exception cref="InvalidOperationException">Called off the tick thread or during a world update.</exception>
@@ -186,17 +190,25 @@ internal sealed record AimQueries(
             return AimMath.WithRing(ring, body, start, aim, chest);
         }
         var end = AimMath.Along(start, aim.Direction, maxRange);
-        var ray = Raycast(start, end);
-        if (!ray.Ok) return null;
-        // a creature or another player before the surface (or within the range when there is none) is the aim
-        if (includeEntities && FirstBody(player, start, aim.Direction, ray.Hit?.Distance ?? maxRange) is { } met)
-            return AimMath.OnEntity(met, groundSpell, aim, chest);
-        if (ray.Hit is { } hit) return new AimTarget(hit.Position, AimTargetKind.Surface, AimMath.Distance(chest, hit.Position), aim, chest);
-        var ground = Below(end);
-        if (!ground.Ok) return null;
-        return ground.Hit is { } g
-            ? new AimTarget(g.Position, AimTargetKind.Ground, AimMath.Distance(chest, g.Position), aim, chest)
-            : new AimTarget(end, AimTargetKind.Air, AimMath.Distance(chest, end), aim, chest);
+        try
+        {
+            var ray = Raycast(start, end);
+            if (!ray.Ok) return null;
+            if (includeEntities && FirstBody(player, start, aim.Direction, ray.Hit?.Distance ?? maxRange) is { } met)
+                return AimMath.OnEntity(met, groundSpell, aim, chest);
+            if (ray.Hit is { } hit) return new AimTarget(hit.Position, AimTargetKind.Surface, AimMath.Distance(chest, hit.Position), aim, chest);
+            var ground = Below(end);
+            if (!ground.Ok) return null;
+            return ground.Hit is { } g
+                ? new AimTarget(g.Position, AimTargetKind.Ground, AimMath.Distance(chest, g.Position), aim, chest)
+                : new AimTarget(end, AimTargetKind.Air, AimMath.Distance(chest, end), aim, chest);
+        }
+        catch (ArgumentException) when (!includeEntities)
+        {
+            // A valid reach can round to a zero-length ray in the game's floats. Placement treats that as
+            // a refused query. Preserve the existing combat API's exception behavior.
+            return null;
+        }
     }
 }
 

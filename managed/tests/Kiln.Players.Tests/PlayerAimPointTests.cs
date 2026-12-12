@@ -107,6 +107,33 @@ public sealed class PlayerAimPointTests
     }
 
     [Fact]
+    public void Ground_aim_handles_a_reach_that_rounds_away_at_game_precision()
+    {
+        var player = new EntityId(1);
+        var chest = new WorldPosition(0, 10, 4096);
+        var aim = Aim(chest, Vector3.UnitZ);
+        const double reach = 0.0001;
+        Assert.Equal((float)chest.Z, (float)(chest.Z + reach));
+
+        // Use the real query. Kiln.Queries rejects a segment without length before it needs a game.
+        AimTarget? Trace(bool combat) => AimQueries.World.Resolve(player, aim, chest, reach, false, null, combat);
+        Assert.Throws<ArgumentException>(() => Trace(combat: true));
+        Assert.Null(Trace(combat: false));
+        var ring = chest with { Z = chest.Z + 1 };
+        Assert.Equal(ring, AimQueries.World.Resolve(player, aim, chest, reach, true, ring, includeEntities: false)?.Position);
+    }
+
+    [Fact]
+    public void Ground_aim_keeps_query_capability_errors_distinct_from_a_refused_ray()
+    {
+        var chest = new WorldPosition(0, 10, 4096);
+        var failure = Assert.Throws<KilnUnavailableException>(() =>
+            AimQueries.World.Resolve(new EntityId(1), Aim(chest, Vector3.UnitZ), chest, Players.DefaultAimRange,
+                false, null, includeEntities: false));
+        Assert.Equal("queries.voxel_ray", failure.Capability);
+    }
+
+    [Fact]
     public void Ground_aim_distinguishes_a_floor_clear_air_and_refused_rays()
     {
         var chest = new WorldPosition(0, 10, 0);
