@@ -13,6 +13,7 @@ pub const KILN_CAP_GATE_TEXT: &[u8] = b"game test pending: \0";
 pub const KILN_CAP_NAME_MAX: u32 = 96;
 pub const KILN_CAP_OWNER_MAX: u32 = 1024;
 pub const KILN_CAP_PENDING: i32 = 2;
+pub const KILN_CAP_REASON_CONFLICT: i32 = 11;
 pub const KILN_CAP_REASON_FAULTED: i32 = 7;
 pub const KILN_CAP_REASON_NEEDS_KILN_CLIENT: i32 = 5;
 pub const KILN_CAP_REASON_NONE: i32 = 0;
