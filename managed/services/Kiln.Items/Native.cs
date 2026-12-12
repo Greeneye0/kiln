@@ -978,4 +978,20 @@ internal static unsafe class ItemsNative
         public delegate* unmanaged[Cdecl]<uint, Inventory*, Slot*, ulong*, uint, uint*, int> ReadMarked;
     }
 
+    // Appended to v9 after read_marked. Override bits distinguish a suppressed slot (id zero)
+    // from a slot inherited from the type. Reads contain the effective ids in all five slots.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PerkSlots
+    {
+        public uint Size, Entity, Stamp, Item, Mask;
+        public fixed uint Ids[5];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableWithPerkSlots
+    {
+        public TableWithReadMarked Base;
+        public delegate* unmanaged[Cdecl]<uint, uint, PerkSlots*, int> ReadPerkSlots;
+        public delegate* unmanaged[Cdecl]<ulong, PerkSlots*, int> WritePerkSlots;
+    }
 }

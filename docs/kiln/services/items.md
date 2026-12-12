@@ -1579,6 +1579,41 @@ Events.On<GearEnhancedEvent>(e => Log.Info($"{e.Item}: unlocked {e.From} -> {e.T
   `HarnessItems.SetPerkSlots(item, n)` sets a type's filled perk slots, `HarnessItems.SetGear(ref, ...)` plays the game's
   own change ([unit-tests.md](../modding/unit-tests.md)).
 
+## Choosing perks for a single item (since 0.2.0-dev.32.38)
+
+On the dedicated server's tick thread, use a stamped `ItemInstanceRef` for the exact copy you want to change.
+It can come from a drop, a chest or inventory slot's `Ref`, a give result's `Changes[i].Ref`, or `Items.Held(player)`.
+Other copies of the same item keep their own perks. The game still controls whether a slot is available and unlocked.
+Assigning a perk leaves rarity, level and unlocks alone.
+
+Import `Kiln` with the SDK's C# 14 compiler. Kiln.Blocks supplies the extension members so they accept the same
+`PerkRef` and `BlockHandle<PerkBlock>` as an item definition. Slot indices run from 0 to 4.
+
+| Call | What it does |
+| --- | --- |
+| `GearResult result = await Items.SetPerk(item, slot: 2, "mymod:sharpness-t5");` | Assigns a named perk block to the third slot. You can also pass the block handle directly. |
+| `await Items.SetPerks(item, ["game:perk_damage_ice", null, "none", null, null]);` | Sets the first slot to a game perk and suppresses the third. Supply exactly five entries. Each null leaves that slot as it is. |
+| `await Items.SetPerk(item, 2, null);` | Removes this copy's override and restores the item type's third slot. |
+| `PerkRef? p = Items.GearOf(item)?.Perks[2].Perk;` | Reads the assigned or inherited perk. Use `p?.DisplayName` for its label. |
+
+A game perk can be a `GamePerks` constant, a name from the `perks` registry or its GUID. The value `"none"`
+explicitly suppresses a perk. An empty inherited slot or an unavailable perk read gives null. Check
+`PerkSlot.IsOverridden` to tell an assignment from an inherited perk, and `Available` and `Unlocked` for the slot's state.
+
+Check `Items.PerkWriteAvailable` and each result's `Ok` and `Reason`. A stale item, an unknown perk or a missing
+server feature can prevent a write. Kiln resolves every requested name before changing any slot, reads back the
+result and restores the previous choices if saving the assignment fails. A successful change raises
+`GearChangedEvent` with `GearChanges.Perks`. A true `GearResult.Kept` means the copy still has overrides.
+Kiln saves the names in `InstanceData` under `kiln-gear:perk-overrides` and reapplies them after a restart once it
+identifies the same copy. An ambiguous match stays pending.
+
+On a Kiln client, the item's ordinary enhancement rows remain. After the stats, the tooltip can add
+“This item · Perk 3 replaced by Bright Step” or “This item · Perk 3 removed”. Positions 1 through 5 match API
+indices 0 through 4. These labels describe assignments, including locked slots. `Ui.Tooltip.AddInstanceLines`
+uses synced data only when the client can identify the exact item in the local inventory or open container.
+Inherited slots, recipes, stale or unconfirmed copies and vanilla clients get no extra lines. An unresolved
+name shows “Unknown perk”. If the game cannot draw these lines, Kiln uses the Item details window for a confirmed copy.
+
 ## Upgrading rarity (v8, since 0.2.0-dev.30)
 
 `Items.UpgradeRarity` raises an item's rarity by one step of a rule, paid for: the item gets its next enhancement slot in

@@ -63,7 +63,10 @@ public static unsafe partial class Items
         Services.RequireTickThread("Items.GearOf");
         var stamp = StampOf(item, nameof(item));
         var t = RequireGearRead("Items.GearOf");
-        return ReadGear(t, item, stamp, "Items.GearOf");
+        var gear = ReadGear(t, item, stamp, "Items.GearOf");
+        if (gear is not { HasEnhancementSlots: true } || PerkCatalog is not { } catalog ||
+            !ReadPerks(PerkTable(T), gear.Item, stamp, out var slots)) return gear;
+        return WithPerks(gear, slots, catalog);
     }
 
     /// <summary>The item's rarity now (the game's itemRarityOf: its enhancement slots - 1, or its type's rarity when it has

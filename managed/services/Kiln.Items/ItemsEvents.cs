@@ -144,6 +144,9 @@ internal static class GearEvents
         var c = GearChanges.None;
         if (before.Enhancements != after.Enhancements || before.Unlocked != after.Unlocked) c |= GearChanges.Enhancements;
         if (before.Level != after.Level) c |= GearChanges.Level;
+        for (int i = 0; i < Math.Min(before.Perks.Count, after.Perks.Count); ++i)
+            if (before.Perks[i].PerkName != after.Perks[i].PerkName || before.Perks[i].IsOverridden != after.Perks[i].IsOverridden)
+                c |= GearChanges.Perks;
         if (before.Durability != after.Durability) c |= GearChanges.Durability;
         return c;
     }

@@ -12,7 +12,14 @@ namespace Kiln;
 /// <param name="TypeHasSlot">The item's type has a perk up to this slot (the slot is at or below the type's last filled
 /// perk slot; a rare gap below it is not told apart). A rarity whose slot this is false for is refused
 /// (<see cref="GearStatus.NoSlot"/>) unless <see cref="GearWriteOptions.AllowEmptySlot"/> is set.</param>
-public sealed record PerkSlot(int Index, bool Available, bool Unlocked, bool TypeHasSlot);
+public sealed record PerkSlot(int Index, bool Available, bool Unlocked, bool TypeHasSlot)
+{
+    // The PerkRef-valued accessor is in Kiln.Blocks alongside the existing PerkRef type.
+    internal string? PerkName { get; init; }
+
+    /// <summary>True when this copy has its own perk or explicitly suppresses the type's perk in this slot.</summary>
+    public bool IsOverridden { get; init; }
+}
 
 /// <summary>
 /// One item's rarity, enhancements, level and durability as the server's world has them now (<see cref="Items.GearOf"/>).
@@ -136,6 +143,9 @@ public enum GearChanges
 
     /// <summary>The max durability (<see cref="Items.SetDurabilityMax"/>).</summary>
     DurabilityMax = 16,
+
+    /// <summary>One or more of this copy's perk choices changed, independently of the unlocked count.</summary>
+    Perks = 32,
 }
 
 /// <summary>What happens to an item's durability when its rarity, enhancements or level change.</summary>
@@ -183,7 +193,7 @@ public sealed record GearWriteOptions
 /// <summary>What wrote a gear change (<see cref="GearEvent.Source"/>).</summary>
 public enum GearChangeSource
 {
-    /// <summary>A mod's <see cref="Items.SetRarity"/>, <see cref="Items.SetEnhancements"/> or <see cref="Items.SetLevel"/>.</summary>
+    /// <summary>A mod changed the rarity, enhancements, level, durability or individual perks of the gear.</summary>
     Code = 0,
 
     /// <summary>An upgrade action (a rarity upgrade at a station, or its code path).</summary>
@@ -194,9 +204,8 @@ public enum GearChangeSource
     Game = 2,
 }
 
-/// <summary>What <see cref="Items.SetRarity"/>, <see cref="Items.SetEnhancements"/> or <see cref="Items.SetLevel"/> did.
-/// <see cref="Ok"/> when the write was made (a dry run: would be), also when nothing needed a change; otherwise
-/// <see cref="Reason"/> says why and nothing changed.</summary>
+/// <summary>The result of a gear write. <see cref="Ok"/> includes dry runs and calls that needed no change.
+/// On failure, check <see cref="Reason"/>. An unconfirmed rollback leaves <see cref="After"/> null.</summary>
 /// <param name="Status">The outcome.</param>
 /// <param name="Item">The item.</param>
 /// <param name="Before">The item before the write; null when it never ran or the item was not found.</param>
@@ -220,10 +229,10 @@ public sealed record GearResult(
     /// <summary>True when the write was made (a dry run: would be).</summary>
     public bool Ok => Status == GearStatus.Done;
 
-    /// <summary>A value the game does not keep through a load (a level outside the type's range with
-    /// <see cref="GearWriteOptions.AnyLevel"/>, a max durability from <see cref="Items.SetDurabilityMax"/>) is kept with the
-    /// item by Kiln, which writes it again after each load. False when nothing needed keeping, and when Kiln could not keep
-    /// it (item data off): the value then lasts until the world loads again.</summary>
+    /// <summary>Kiln keeps a value with this item and reapplies it after a load. This covers an out-of-range level with
+    /// <see cref="GearWriteOptions.AnyLevel"/>, max durability from <see cref="Items.SetDurabilityMax"/> or individual
+    /// perk overrides. When item data is off, level or durability can last only until the next load. Individual perk
+    /// changes require item data and report a failure if Kiln cannot save them.</summary>
     public bool Kept { get; init; }
 
     /// <summary>Why it did not happen; null when <see cref="Ok"/>.</summary>
