@@ -110,16 +110,19 @@ internal sealed class ServerCharacterWire
             Require(index == null || index < bag.Main.Length + bag.Extra.Length, "Inventory reference outside saved records.");
     }
 
-    internal static ServerCharacterWire Read(byte[] upload)
+    internal static ServerCharacterWire Read(byte[] upload, bool headerOnly = false, bool appearance = true)
     {
         using var r = new BinaryReader(new MemoryStream(upload, false));
         Require(r.ReadByte() == 0, "Expected a decompressed character.");
         var creator = r.ReadByte();
         var entitySize = r.ReadUInt32();
-        Require(entitySize <= upload.Length - 6, "Invalid player_character length.");
+        Require(entitySize <= upload.Length - 10, "Invalid player_character length.");
         var result = new ServerCharacterWire();
         if (creator == 1 && entitySize == 38)
+        {
+            if (headerOnly && !appearance) return result;
             result.Appearance = Take(r, 38);
+        }
         else
         {
             Require(creator == 0, "Invalid creator record.");
@@ -128,7 +131,10 @@ internal sealed class ServerCharacterWire
             result.Version = r.ReadInt32();
             if (result.Version is not (5 or 6))
                 throw new NotSupportedException($"Unsupported player_character revision {result.Version}.");
+            Require(entitySize >= 14 + 38, "Truncated player_character header.");
+            if (headerOnly && !appearance) return result;
             result.Appearance = Take(r, 38);
+            if (headerOnly) return result;
             for (var i = 0; i < result.Attributes.Length; i++) result.Attributes[i] = r.ReadSingle();
             result.Level = r.ReadInt32();
             result.Xp = r.ReadUInt32();

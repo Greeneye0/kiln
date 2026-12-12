@@ -36,7 +36,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     internal Func<int> PointsPerLevel { get; init; } = () => Progression.Status?.SkillPointsPerLevel ??
         throw new NotSupportedException("The level skill point table is unavailable.");
     internal Func<IReadOnlyList<SkillNode>> SkillTree { get; init; } = () => Progression.Tree;
-    internal Func<SkillNode, string> SkillName { get; init; } = node => node.DisplayNameIn("en");
+    internal Func<SkillNode, string> SkillName { get; init; } = EnglishSkillName;
     internal Func<IReadOnlyList<ItemInfo>> Catalog { get; init; } = () => Items.All;
 
     internal static readonly JsonSerializerOptions Json = new()
@@ -100,7 +100,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 {
                     if (skill == null) throw new InvalidDataException("Missing skill node.");
                     CheckName(skill.Name);
-                    Require(names.Add(skill.Name) && skill.Level is > 0 and <= 255, "Duplicate skill or invalid node level.");
+                    Require(names.Add(skill.Name) && skill.Level is >= 0 and <= 255, "Duplicate skill or invalid node level.");
                 }
                 break;
             case CharacterPart.Inventory:
@@ -136,16 +136,22 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 
     public CharacterBuild Build(CharacterKey key, byte[] current, byte[] original, IReadOnlyDictionary<CharacterPart, PartRule> rules)
     {
-        // Decode separate objects even when the two buffers are the same. A keep rule reads the
-        // immutable original, never the result of a previous rule.
         var results = new Dictionary<CharacterPart, CharacterPartResult>();
         static CharacterPartResult Error(CharacterPart part, Exception e) => new(part,
             e is NotSupportedException ? CharacterPartStatus.Unsupported : CharacterPartStatus.Failed, e.Message);
         ServerCharacterWire target, source;
         try
         {
-            target = ServerCharacterWire.Read(current);
-            source = rules.Values.Any(rule => rule.Mode == PartMode.Keep) ? ServerCharacterWire.Read(original) : new();
+            // A complete creation always starts blank. In particular fresh reads only the
+            // revision and 38 creator bytes, even if the client supplied edited progress.
+            var create = ReferenceEquals(current, original) &&
+                CharacterProfiles.Names.Values.All(p => p == CharacterPart.ModData || rules.ContainsKey(p));
+            bool Keep(CharacterPart part) => rules.GetValueOrDefault(part)?.Mode == PartMode.Keep;
+            bool headerOnly = !rules.Keys.Any(p => p is not (CharacterPart.Appearance or CharacterPart.Spawn) && Keep(p));
+            source = create || !headerOnly || Keep(CharacterPart.Appearance)
+                ? ServerCharacterWire.Read(original, headerOnly, Keep(CharacterPart.Appearance))
+                : new();
+            target = create ? new() { Version = source.Version } : ServerCharacterWire.Read(current);
         }
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
@@ -223,6 +229,17 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         {
             try { ApplySkills(target, Read<BuildValue>(skills)); }
             catch (Exception e) { results[CharacterPart.Skills] = Error(CharacterPart.Skills, e); }
+        }
+        else if (target.Skills.Count > 0 && results.Values.All(r => r.Status == CharacterPartStatus.Applied))
+        {
+            // The game silently resets an over-budget tree on login. A partial reset must
+            // preserve the other parts or fail, including when only the point budget changed.
+            var budget = rules.Keys.Where(p => p is CharacterPart.Skills or CharacterPart.Level or CharacterPart.Knowledge or CharacterPart.Quests);
+            if (budget.Any())
+            {
+                try { CheckSavedSkills(target); }
+                catch (Exception e) { foreach (var part in budget) results[part] = Error(part, e); }
+            }
         }
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])

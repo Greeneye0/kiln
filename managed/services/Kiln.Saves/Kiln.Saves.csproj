@@ -39,4 +39,8 @@
          references only Kiln.Api, so there is no cycle. -->
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Profiles and the launcher use the same English skill names even on a server without localization data. -->
+    <EmbeddedResource Include="../../../launcher/src/editor/data/skills.json" LogicalName="Kiln.Saves.SkillNames.json" Link="SkillNames.json" />
+  </ItemGroup>
 </Project>
