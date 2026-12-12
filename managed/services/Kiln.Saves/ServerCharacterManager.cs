@@ -86,7 +86,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
             selected = selected.Union(previous.Parts).ToArray();
         }
         var change = new CharacterChange(CharacterProfiles.Serialize(p), selected, requested != null);
-        Store.Write(file.Key, h.Name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level, file.Upload, h.Definition, change, h.RespawnScene);
+        Store.Write(file.Key, h.Name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level, file.Upload, h.Definition, change, h.RespawnScene, h.Origins);
         return new(true, true, [], "Scheduled for the next join.");
     }
 
@@ -167,7 +167,8 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
             ApplySpawn(handle, plan, options.Key == "account" ? h.RespawnScene : null);
             if (file.Key != key || h.Name != name)
                 Store.Write(key, name, h.Profile, h.Revision, h.Created, h.LastSaved, h.PlaySeconds, h.Level,
-                    file.Upload, h.Definition, respawnScene: h.RespawnScene);
+                    file.Upload, h.Definition, respawnScene: h.RespawnScene, origins: h.Origins);
+            SavesRuntime.Store.Instances.EnterServerCharacter(key, h.Origins);
             _visits.Add(handle, new(key, name, null));
             SavesRuntime.Log(LogLevel.Info, $"server-characters: resumed {key.Text}, level {file.Header.Level}.");
             return file.Upload;
@@ -198,14 +199,19 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         ApplySpawn(handle, plan, sceneToApply);
         var appliedAt = DateTimeOffset.UtcNow;
         var prior = file?.Header;
+        var origins = new ItemOrigins(
+            recreate || rules.ContainsKey(CharacterPart.Inventory) ? Guid.NewGuid() : prior!.Origins.Inventory,
+            recreate || rules.ContainsKey(CharacterPart.Equipment) ? Guid.NewGuid() : prior!.Origins.Equipment);
         var staged = Store.Write(key, name, profile.Name, profile.Revision, recreate ? appliedAt : prior!.Created, appliedAt,
-            recreate ? 0 : prior!.PlaySeconds, Codec.Level(bytes), bytes, CharacterProfiles.Serialize(profile), respawnScene: preserveSpawn ? prior!.RespawnScene : build.Spawn);
+            recreate ? 0 : prior!.PlaySeconds, Codec.Level(bytes), bytes, CharacterProfiles.Serialize(profile), respawnScene: preserveSpawn ? prior!.RespawnScene : build.Spawn,
+            origins: origins);
         try
         {
             build.Commit?.Invoke();
             if (data != null) ServerModData.Apply(key, data);
             if (rules.ContainsKey(CharacterPart.Inventory))
                 SavesRuntime.Store.Storage.ResetServerCharacter(key);
+            SavesRuntime.Store.Instances.EnterServerCharacter(key, origins);
         }
         catch
         {
@@ -230,7 +236,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         var h = Store.Read(key)?.Header ?? throw new InvalidDataException("Server character disappeared during play.");
         var elapsed = (long)Stopwatch.GetElapsedTime(visit.Start).TotalSeconds;
         var file = Store.Write(key, visit.Name, h.Profile, h.Revision, h.Created, DateTimeOffset.UtcNow,
-            checked(h.PlaySeconds + elapsed - visit.Counted), Codec.Level(upload), upload, h.Definition, h.Pending, scene ?? h.RespawnScene);
+            checked(h.PlaySeconds + elapsed - visit.Counted), Codec.Level(upload), upload, h.Definition, h.Pending, scene ?? h.RespawnScene, h.Origins);
         visit.Counted = elapsed;
         if (Events.HasSubscribers<ServerCharacterSavedEvent>()) Events.Post(new ServerCharacterSavedEvent(Info(file), final));
         if (final) SavesRuntime.Log(LogLevel.Info, $"server-characters: final save {key.Text}, level {file.Header.Level}.");

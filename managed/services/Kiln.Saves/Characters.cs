@@ -554,6 +554,7 @@ internal static class CharacterStore
         foreach (var prefix in new[] { CharacterData.WorldPrefix, CharacterData.CarriedPrefix, MetaPrefix })
             foreach (var bundle in store.BundlesWithPrefix(Scope(prefix, key, "")).ToArray()) bundle.Keys.Clear();
         store.Storage.ResetServerCharacter(key);
+        store.Instances.EnterServerCharacter(key, null);
     }
 
     /// <summary>How many characters of this account carry data in this world (the import cap).</summary>

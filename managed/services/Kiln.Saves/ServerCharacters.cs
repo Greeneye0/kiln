@@ -160,8 +160,10 @@ public static class ServerCharacters
         }
     }
 
+    internal static bool ByAccount => Enabled && _options.Key == "account";
+
     internal static CharacterKey DataKey(CharacterKey key) =>
-        Enabled && _options.Key == "account" ? new CharacterKey(key.Account, Guid.Empty) : key;
+        ByAccount ? new CharacterKey(key.Account, Guid.Empty) : key;
 
     private static ServerCharacterManager Manager()
     {
