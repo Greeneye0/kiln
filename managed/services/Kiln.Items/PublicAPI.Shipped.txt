@@ -569,6 +569,7 @@ Kiln.GearChanges.DurabilityRefresh = 8 -> Kiln.GearChanges
 Kiln.GearChanges.Enhancements = 1 -> Kiln.GearChanges
 Kiln.GearChanges.Level = 2 -> Kiln.GearChanges
 Kiln.GearChanges.None = 0 -> Kiln.GearChanges
+Kiln.GearChanges.Perks = 32 -> Kiln.GearChanges
 Kiln.GearEnhancedEvent
 Kiln.GearEnhancedEvent.From.get -> int
 Kiln.GearEnhancedEvent.To.get -> int
@@ -1303,6 +1304,8 @@ Kiln.PerkSlot.Deconstruct(out int Index, out bool Available, out bool Unlocked, 
 Kiln.PerkSlot.Equals(Kiln.PerkSlot? other) -> bool
 Kiln.PerkSlot.Index.get -> int
 Kiln.PerkSlot.Index.init -> void
+Kiln.PerkSlot.IsOverridden.get -> bool
+Kiln.PerkSlot.IsOverridden.init -> void
 Kiln.PerkSlot.PerkSlot(int Index, bool Available, bool Unlocked, bool TypeHasSlot) -> void
 Kiln.PerkSlot.TypeHasSlot.get -> bool
 Kiln.PerkSlot.TypeHasSlot.init -> void
@@ -2160,6 +2163,7 @@ static Kiln.Items.MoveMarksAvailable.get -> bool
 static Kiln.Items.MoveWithin(Kiln.EntityId owner, Kiln.InventorySlot! expected, Kiln.InventorySlot! destination, int count, Kiln.MoveOptions options = Kiln.MoveOptions.None) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 static Kiln.Items.MovesAvailable.get -> bool
 static Kiln.Items.MovesWithinAvailable.get -> bool
+static Kiln.Items.PerkWriteAvailable.get -> bool
 static Kiln.Items.PickupMovesAvailable.get -> bool
 static Kiln.Items.PlanSet(Kiln.EntityId player, Kiln.EquipmentSet! set) -> Kiln.EquipmentSetPlanResult!
 static Kiln.Items.PlayerStorages.Of(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerStorageInfo!>!

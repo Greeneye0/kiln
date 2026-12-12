@@ -1781,6 +1781,7 @@ static Kiln.Players.Find(Kiln.EntityId entity) -> Kiln.Player?
 static Kiln.Players.Find(string! name) -> Kiln.Player?
 static Kiln.Players.FindBySteamId(ulong steamId) -> Kiln.Player?
 static Kiln.Players.FindPerson(Kiln.PlayerRef person) -> Kiln.Player?
+static Kiln.Players.GroundAimPoint(Kiln.EntityId player, double maxRange = 50) -> Kiln.AimTarget?
 static Kiln.Players.InGameplayAvailable.get -> bool
 static Kiln.Players.IsInvisible(Kiln.EntityId player) -> bool
 static Kiln.Players.IsPlayer(Kiln.EntityId entity) -> bool

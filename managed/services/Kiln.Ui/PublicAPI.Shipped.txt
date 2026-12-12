@@ -71,6 +71,7 @@ Kiln.BuildCursorSession.Ended.get -> Kiln.BuildCursorEnd
 Kiln.BuildCursorSession.Ok.get -> bool
 Kiln.BuildCursorSession.Reason.get -> string?
 Kiln.BuildCursorSession.SetTarget(Kiln.WorldPosition position, System.Numerics.Vector3 normal) -> bool
+Kiln.BuildCursorSession.SetTargetWithMaterial(Kiln.WorldPosition position, System.Numerics.Vector3 normal, byte? material) -> bool
 Kiln.BuildCursorSession.Target.get -> Kiln.WorldPosition?
 Kiln.BuildCursorSession.TargetNormal.get -> System.Numerics.Vector3?
 Kiln.Color (forwarded, contained in Kiln.Api)
@@ -545,6 +546,17 @@ Kiln.HudAnchor.MiddleRight = 5 -> Kiln.HudAnchor
 Kiln.HudAnchor.TopCenter = 1 -> Kiln.HudAnchor
 Kiln.HudAnchor.TopLeft = 0 -> Kiln.HudAnchor
 Kiln.HudAnchor.TopRight = 2 -> Kiln.HudAnchor
+Kiln.HudArrangement
+Kiln.HudArrangement.Apply() -> bool
+Kiln.HudArrangement.Cancel() -> bool
+Kiln.HudArrangement.Dispose() -> void
+Kiln.HudArrangement.IsActive.get -> bool
+Kiln.HudArrangement.MoveTo(Kiln.HudPanelSnapshot! panel, float x, float y) -> bool
+Kiln.HudArrangement.Reset(Kiln.HudPanelSnapshot! panel) -> bool
+Kiln.HudArrangement.ResetAll() -> bool
+Kiln.HudArrangement.Resize(Kiln.HudPanelSnapshot! panel, float scale) -> bool
+Kiln.HudArrangement.SetHidden(Kiln.HudPanelSnapshot! panel, bool hidden) -> bool
+Kiln.HudArrangement.SetLayout(Kiln.HudPanelSnapshot! panel, Kiln.HudPanelLayout layout) -> bool
 Kiln.HudLine
 Kiln.HudLine.Anchor.get -> Kiln.HudAnchor
 Kiln.HudLine.Anchor.set -> void
@@ -558,6 +570,86 @@ Kiln.HudLine.Provider.get -> System.Func<string!>?
 Kiln.HudLine.Provider.set -> void
 Kiln.HudLine.Text.get -> string!
 Kiln.HudLine.Text.set -> void
+Kiln.HudPanel
+Kiln.HudPanel.Available.get -> bool
+Kiln.HudPanel.Dispose() -> void
+Kiln.HudPanel.Id.get -> string!
+Kiln.HudPanel.IsArranging.get -> bool
+Kiln.HudPanel.IsVisible.get -> bool
+Kiln.HudPanel.Placement.get -> Kiln.UiPlacement?
+Kiln.HudPanel.Rect.get -> Kiln.UiRect
+Kiln.HudPanel.Reset() -> void
+Kiln.HudPanel.Scale.get -> float
+Kiln.HudPanel.Visible.get -> bool
+Kiln.HudPanel.Visible.set -> void
+Kiln.HudPanelLayout
+Kiln.HudPanelLayout.Anchor.get -> Kiln.HudAnchor
+Kiln.HudPanelLayout.Anchor.init -> void
+Kiln.HudPanelLayout.Deconstruct(out Kiln.HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void
+Kiln.HudPanelLayout.Equals(Kiln.HudPanelLayout other) -> bool
+Kiln.HudPanelLayout.Hidden.get -> bool
+Kiln.HudPanelLayout.Hidden.init -> void
+Kiln.HudPanelLayout.HudPanelLayout() -> void
+Kiln.HudPanelLayout.HudPanelLayout(Kiln.HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false) -> void
+Kiln.HudPanelLayout.OffsetX.get -> float
+Kiln.HudPanelLayout.OffsetX.init -> void
+Kiln.HudPanelLayout.OffsetY.get -> float
+Kiln.HudPanelLayout.OffsetY.init -> void
+Kiln.HudPanelLayout.Scale.get -> float
+Kiln.HudPanelLayout.Scale.init -> void
+Kiln.HudPanelOptions
+Kiln.HudPanelOptions.<Clone>$() -> Kiln.HudPanelOptions!
+Kiln.HudPanelOptions.Anchor.get -> Kiln.HudAnchor
+Kiln.HudPanelOptions.Anchor.init -> void
+Kiln.HudPanelOptions.Equals(Kiln.HudPanelOptions? other) -> bool
+Kiln.HudPanelOptions.Height.get -> float
+Kiln.HudPanelOptions.Height.init -> void
+Kiln.HudPanelOptions.HudPanelOptions() -> void
+Kiln.HudPanelOptions.MaxScale.get -> float
+Kiln.HudPanelOptions.MaxScale.init -> void
+Kiln.HudPanelOptions.MinScale.get -> float
+Kiln.HudPanelOptions.MinScale.init -> void
+Kiln.HudPanelOptions.OffsetX.get -> float
+Kiln.HudPanelOptions.OffsetX.init -> void
+Kiln.HudPanelOptions.OffsetY.get -> float
+Kiln.HudPanelOptions.OffsetY.init -> void
+Kiln.HudPanelOptions.PivotX.get -> float?
+Kiln.HudPanelOptions.PivotX.init -> void
+Kiln.HudPanelOptions.PivotY.get -> float?
+Kiln.HudPanelOptions.PivotY.init -> void
+Kiln.HudPanelOptions.PlayHudOnly.get -> bool
+Kiln.HudPanelOptions.PlayHudOnly.init -> void
+Kiln.HudPanelOptions.Preview.get -> System.Action<Kiln.UiDraw!>?
+Kiln.HudPanelOptions.Preview.init -> void
+Kiln.HudPanelOptions.Resizable.get -> bool
+Kiln.HudPanelOptions.Resizable.init -> void
+Kiln.HudPanelOptions.Title.get -> string?
+Kiln.HudPanelOptions.Title.init -> void
+Kiln.HudPanelOptions.Units.get -> Kiln.HudPanelUnits
+Kiln.HudPanelOptions.Units.init -> void
+Kiln.HudPanelOptions.Width.get -> float
+Kiln.HudPanelOptions.Width.init -> void
+Kiln.HudPanelSnapshot
+Kiln.HudPanelSnapshot.Defaults.get -> Kiln.HudPanelLayout
+Kiln.HudPanelSnapshot.HasPreview.get -> bool
+Kiln.HudPanelSnapshot.Id.get -> string!
+Kiln.HudPanelSnapshot.IsPreview.get -> bool
+Kiln.HudPanelSnapshot.IsVisible.get -> bool
+Kiln.HudPanelSnapshot.Layout.get -> Kiln.HudPanelLayout
+Kiln.HudPanelSnapshot.LineGroup.get -> Kiln.HudAnchor?
+Kiln.HudPanelSnapshot.MaxScale.get -> float
+Kiln.HudPanelSnapshot.MinScale.get -> float
+Kiln.HudPanelSnapshot.ModId.get -> string!
+Kiln.HudPanelSnapshot.ModName.get -> string!
+Kiln.HudPanelSnapshot.Placement.get -> Kiln.UiPlacement?
+Kiln.HudPanelSnapshot.Rect.get -> Kiln.UiRect
+Kiln.HudPanelSnapshot.Resizable.get -> bool
+Kiln.HudPanelSnapshot.Scale.get -> float
+Kiln.HudPanelSnapshot.Title.get -> string!
+Kiln.HudPanelSnapshot.Units.get -> Kiln.HudPanelUnits?
+Kiln.HudPanelUnits
+Kiln.HudPanelUnits.Canvas1080 = 1 -> Kiln.HudPanelUnits
+Kiln.HudPanelUnits.UiPixels = 0 -> Kiln.HudPanelUnits
 Kiln.HudScreen
 Kiln.HudScreen.AltarDeactivate = 15 -> Kiln.HudScreen
 Kiln.HudScreen.AltarItemPickup = 17 -> Kiln.HudScreen
@@ -3353,6 +3445,10 @@ override Kiln.GemForgeCandidatesSnapshot.Equals(object? obj) -> bool
 override Kiln.GemForgeCandidatesSnapshot.GetHashCode() -> int
 override Kiln.GemForgeCandidatesSnapshot.ToString() -> string!
 override Kiln.GpuFrameClock.GetHashCode() -> int
+override Kiln.HudPanelLayout.GetHashCode() -> int
+override Kiln.HudPanelOptions.Equals(object? obj) -> bool
+override Kiln.HudPanelOptions.GetHashCode() -> int
+override Kiln.HudPanelOptions.ToString() -> string!
 override Kiln.InventoryPanelOptions.Equals(object? obj) -> bool
 override Kiln.InventoryPanelOptions.GetHashCode() -> int
 override Kiln.InventoryPanelOptions.ToString() -> string!
@@ -3491,11 +3587,20 @@ static Kiln.GemForgeCandidatesSnapshot.operator !=(Kiln.GemForgeCandidatesSnapsh
 static Kiln.GemForgeCandidatesSnapshot.operator ==(Kiln.GemForgeCandidatesSnapshot? left, Kiln.GemForgeCandidatesSnapshot? right) -> bool
 static Kiln.GpuFrameClock.operator !=(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
 static Kiln.GpuFrameClock.operator ==(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
+static Kiln.Hud.Available.get -> bool
+static Kiln.Hud.BeginArrangement() -> Kiln.HudArrangement?
+static Kiln.Hud.IsArranging.get -> bool
+static Kiln.Hud.Panel(string! id, Kiln.HudPanelOptions! options) -> Kiln.HudPanel!
+static Kiln.Hud.Panels.get -> System.Collections.Generic.IReadOnlyList<Kiln.HudPanelSnapshot!>!
 static Kiln.Hud.Remove(Kiln.HudLine! line) -> void
 static Kiln.Hud.Remove(string! id) -> void
 static Kiln.Hud.Show(string! id, System.Func<string!>! text, Kiln.HudAnchor anchor = Kiln.HudAnchor.TopLeft, Kiln.Color? color = null) -> Kiln.HudLine!
 static Kiln.Hud.Show(string! id, string! text = "", Kiln.HudAnchor anchor = Kiln.HudAnchor.TopLeft, Kiln.Color? color = null) -> Kiln.HudLine!
 static Kiln.Hud.Toast(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 4) -> void
+static Kiln.HudPanelLayout.operator !=(Kiln.HudPanelLayout left, Kiln.HudPanelLayout right) -> bool
+static Kiln.HudPanelLayout.operator ==(Kiln.HudPanelLayout left, Kiln.HudPanelLayout right) -> bool
+static Kiln.HudPanelOptions.operator !=(Kiln.HudPanelOptions? left, Kiln.HudPanelOptions? right) -> bool
+static Kiln.HudPanelOptions.operator ==(Kiln.HudPanelOptions? left, Kiln.HudPanelOptions? right) -> bool
 static Kiln.InventoryPanelOptions.operator !=(Kiln.InventoryPanelOptions? left, Kiln.InventoryPanelOptions? right) -> bool
 static Kiln.InventoryPanelOptions.operator ==(Kiln.InventoryPanelOptions? left, Kiln.InventoryPanelOptions? right) -> bool
 static Kiln.InventoryScreen.Of(Kiln.GameScreen screen) -> Kiln.InventoryScreen?
@@ -3855,6 +3960,8 @@ virtual Kiln.UiTooltipValuesProvider.Invoke(in Kiln.UiValueContext context, in K
 ~override Kiln.GameScreen.ToString() -> string
 ~override Kiln.GpuFrameClock.Equals(object obj) -> bool
 ~override Kiln.GpuFrameClock.ToString() -> string
+~override Kiln.HudPanelLayout.Equals(object obj) -> bool
+~override Kiln.HudPanelLayout.ToString() -> string
 ~override Kiln.InventoryScreen.Equals(object obj) -> bool
 ~override Kiln.InventoryScreen.ToString() -> string
 ~override Kiln.KeyChord.Equals(object obj) -> bool

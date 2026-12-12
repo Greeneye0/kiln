@@ -2377,6 +2377,10 @@ Kiln.ItemKind.<Clone>$() -> Kiln.ItemKind!
 Kiln.ItemKind.Equals(Kiln.ItemKind? other) -> bool
 Kiln.ItemKind.Key.get -> string!
 Kiln.ItemKind.Starter.get -> string!
+Kiln.ItemPerksApi
+Kiln.ItemPerksApi.extension(Kiln.Items!)
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!)
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).Perk.get -> Kiln.PerkRef?
 Kiln.ItemRef
 Kiln.ItemRef.Deconstruct(out string! Value) -> void
 Kiln.ItemRef.Equals(Kiln.ItemRef other) -> bool
@@ -3407,6 +3411,7 @@ Kiln.PerkBlock.Was.get -> string?
 Kiln.PerkBlock.Was.init -> void
 Kiln.PerkRef
 Kiln.PerkRef.Deconstruct(out string? Value) -> void
+Kiln.PerkRef.DisplayName.get -> string!
 Kiln.PerkRef.Equals(Kiln.PerkRef other) -> bool
 Kiln.PerkRef.PerkRef() -> void
 Kiln.PerkRef.PerkRef(string? Value) -> void
@@ -6587,6 +6592,8 @@ Kiln.ZoneBlock.Effects.init -> void
 Kiln.ZoneBlock.Equals(Kiln.ZoneBlock? other) -> bool
 Kiln.ZoneBlock.FollowsCaster.get -> bool
 Kiln.ZoneBlock.FollowsCaster.init -> void
+Kiln.ZoneBlock.GroundAim.get -> bool
+Kiln.ZoneBlock.GroundAim.init -> void
 Kiln.ZoneBlock.Inner.get -> float
 Kiln.ZoneBlock.Inner.init -> void
 Kiln.ZoneBlock.Length.get -> float
@@ -8164,6 +8171,7 @@ static Kiln.Blocks.MovesStatus(Kiln.BlockHandle<Kiln.WeaponBlock!>! weapon) -> K
 static Kiln.Blocks.RegisterKind<T>(Kiln.BlockKindDescriptor! descriptor, Kiln.IBlockKind<T!>! compiler) -> Kiln.BlockKindResult!
 static Kiln.Blocks.Report() -> System.Collections.Generic.IReadOnlyDictionary<string!, (System.Collections.Generic.IReadOnlyList<string!>! Blocks, System.Collections.Generic.IReadOnlyList<string!>! Errors)>!
 static Kiln.Blocks.StatusOn(Kiln.EntityId entity, Kiln.BlockHandle! status) -> Kiln.StatusHold?
+static Kiln.Blocks.UseGroundAim(string! name) -> bool
 static Kiln.Blocks.Warnings(string? mod = null) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.BlueprintBlock.operator !=(Kiln.BlueprintBlock? left, Kiln.BlueprintBlock? right) -> bool
 static Kiln.BlueprintBlock.operator ==(Kiln.BlueprintBlock? left, Kiln.BlueprintBlock? right) -> bool
@@ -8402,6 +8410,11 @@ static Kiln.ItemBlock.operator !=(Kiln.ItemBlock? left, Kiln.ItemBlock? right) -
 static Kiln.ItemBlock.operator ==(Kiln.ItemBlock? left, Kiln.ItemBlock? right) -> bool
 static Kiln.ItemKind.operator !=(Kiln.ItemKind? left, Kiln.ItemKind? right) -> bool
 static Kiln.ItemKind.operator ==(Kiln.ItemKind? left, Kiln.ItemKind? right) -> bool
+static Kiln.ItemPerksApi.SetPerk(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef? perk) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.SetPerks(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyList<Kiln.PerkRef?>! perks) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerk(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef? perk) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerks(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyList<Kiln.PerkRef?>! perks) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.get_Perk(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
 static Kiln.ItemRef.implicit operator Kiln.ItemRef(Kiln.BlockHandle! handle) -> Kiln.ItemRef
 static Kiln.ItemRef.implicit operator Kiln.ItemRef(string! value) -> Kiln.ItemRef
 static Kiln.ItemRef.operator !=(Kiln.ItemRef left, Kiln.ItemRef right) -> bool

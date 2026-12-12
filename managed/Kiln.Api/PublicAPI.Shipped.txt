@@ -193,6 +193,7 @@ Kiln.CapabilityChangedEvent.Current.get -> Kiln.Capability
 Kiln.CapabilityChangedEvent.Name.get -> string!
 Kiln.CapabilityChangedEvent.Previous.get -> Kiln.Capability
 Kiln.CapabilityReason
+Kiln.CapabilityReason.Conflict = 11 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Faulted = 7 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.NeedsKilnClient = 5 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.None = 0 -> Kiln.CapabilityReason

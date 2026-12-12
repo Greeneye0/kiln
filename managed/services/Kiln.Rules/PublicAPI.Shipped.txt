@@ -210,6 +210,7 @@ Kiln.EffectiveRules.Water.get -> Kiln.WaterRule?
 Kiln.EffectiveRules.Water.init -> void
 Kiln.FlightPose
 Kiln.FlightPose.Hover = 1 -> Kiln.FlightPose
+Kiln.FlightPose.Levitate = 3 -> Kiln.FlightPose
 Kiln.FlightPose.None = 2 -> Kiln.FlightPose
 Kiln.FlightPose.Superman = 0 -> Kiln.FlightPose
 Kiln.GlideBoostRule
