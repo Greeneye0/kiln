@@ -158,6 +158,9 @@ internal sealed class SummonTable(ISummonWorld world)
 
     private readonly object _gate = new();
     private readonly Dictionary<uint, Entry> _bySummon = new();
+    // The spawn step can report Dead before the game initializes a new actor's health. Keep its identity
+    // and cap slot immediately, but inspect health one server tick later, independent of the sweep clock.
+    private readonly Dictionary<uint, Entry> _initializing = new();
     private readonly Dictionary<(uint Owner, string Group), List<Entry>> _groups = new();
     private readonly List<Reservation> _reserved = new();
     private readonly ConcurrentDictionary<uint, SummonRule> _rules = new();
@@ -229,6 +232,18 @@ internal sealed class SummonTable(ISummonWorld world)
     /// <see cref="SweepMs"/>.</summary>
     internal void Tick()
     {
+        Entry[]? ready = null;
+        lock (_gate)
+        {
+            if (_initializing.Count != 0)
+            {
+                ready = _initializing.Values.ToArray();
+                _initializing.Clear();
+            }
+        }
+        if (ready != null)
+            foreach (var e in ready) CheckHealth(e);
+
         HashSet<(EntityId, string, int)>? trim = null;
         while (_queued.TryDequeue(out var q))
         {
@@ -245,7 +260,11 @@ internal sealed class SummonTable(ISummonWorld world)
                     if (x.Count > 1) _reserved[i] = x with { Count = x.Count - 1 };
                     else _reserved.RemoveAt(i);
                 }
-                if (track) Add(q.Summon, q.Owner, rule!.Group, rule.DespawnWith, rule.Lifetime, rule.Mod, stamp, rule.NoLoot);
+                if (track)
+                {
+                    Add(q.Summon, q.Owner, rule!.Group, rule.DespawnWith, rule.Lifetime, rule.Mod, stamp, rule.NoLoot);
+                    _initializing.Add(q.Summon.Value, _bySummon[q.Summon.Value]);
+                }
             }
             if (!track) continue;
             try
@@ -379,28 +398,37 @@ internal sealed class SummonTable(ISummonWorld world)
         var owners = new Dictionary<uint, bool>();
         foreach (var e in all)
         {
-            if (Gone(e))
-            {
-                Forget(e);
-                continue;
-            }
-            if (_world.Dead(e.Summon))
-            {
-                Forget(e);
-                if (e.NoLoot) OnNoLootDied?.Invoke(e.Summon);
-                continue;
-            }
+            if (!CheckHealth(e)) continue;
             if (e.ExpiresMs is { } t && now >= t)
             {
                 Forget(e);
                 Kill(e);
                 continue;
             }
-            if (!owners.TryGetValue(e.Owner.Value, out var gone)) owners[e.Owner.Value] = gone = !_world.Exists(e.Owner) || _world.Dead(e.Owner);
+            if (!owners.TryGetValue(e.Owner.Value, out var gone)) owners[e.Owner.Value] = gone = !_world.Exists(e.Owner) || Dead(e.Owner);
             if (!gone) continue;
             Forget(e);
             if (e.DespawnWith == SummonDespawn.Caster) Kill(e);
         }
+    }
+
+    private bool Dead(EntityId id)
+    {
+        // A new summon can itself be the caster of another summon.
+        lock (_gate) if (_initializing.ContainsKey(id.Value)) return false;
+        return _world.Dead(id);
+    }
+
+    private bool CheckHealth(Entry e)
+    {
+        if (Gone(e))
+        {
+            Forget(e);
+            return false;
+        }
+        if (!Dead(e.Summon)) return true;
+        if (Forget(e) && e.NoLoot) OnNoLootDied?.Invoke(e.Summon);
+        return false;
     }
 
     private int End(Func<Entry, bool> which, bool keepNever)
@@ -424,16 +452,21 @@ internal sealed class SummonTable(ISummonWorld world)
     // Destroys the summon if it is still the entity that was tracked (an id the game gave to another entity since is left alone).
     private bool Kill(Entry e) => !Gone(e) && _world.Destroy(e.Summon);
 
-    private void Forget(Entry e)
+    private bool Forget(Entry e)
     {
         lock (_gate)
-            if (_bySummon.TryGetValue(e.Summon.Value, out var cur) && ReferenceEquals(cur, e)) Unlink(e);
+        {
+            if (!_bySummon.TryGetValue(e.Summon.Value, out var cur) || !ReferenceEquals(cur, e)) return false;
+            Unlink(e);
+            return true;
+        }
     }
 
     // _gate held
     private void Unlink(Entry e)
     {
         _bySummon.Remove(e.Summon.Value);
+        _initializing.Remove(e.Summon.Value);
         var key = (e.Owner.Value, e.Group);
         if (_groups.TryGetValue(key, out var list) && list.Remove(e) && list.Count == 0) _groups.Remove(key);
     }

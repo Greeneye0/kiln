@@ -286,6 +286,87 @@ public sealed class SummonTableTests
     }
 
     [Fact]
+    public void A_program_pair_keeps_its_owner_while_the_game_initializes_health_on_a_sweep_tick()
+    {
+        var died = new List<EntityId>();
+        _t.OnNoLootDied = died.Add;
+        var rule = _t.AddRule(new SummonRule("mod:wolves", 2, 2, SummonOverflow.Refuse, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        Assert.True(_t.Room(7, _caster, rule));
+        var pair = new[] { _w.Add(8743, dead: true), _w.Add(8744, dead: true) };
+        foreach (var wolf in pair) _t.Queue(wolf, _caster, rule, 7);
+        Sweep();
+        Assert.Equal(pair, _t.Of(_caster, "mod:wolves"));
+        Assert.False(_t.Room(8, _caster, rule));
+        foreach (var wolf in pair)
+        {
+            Assert.Equal(_caster, _t.OwnerOf(wolf));
+            _w.Live[wolf.Value] = _w.Live[wolf.Value] with { Dead = false };
+        }
+        _t.Tick();
+        Sweep();
+        Assert.Empty(died);
+        Assert.Equal(2, _t.Despawn(_caster, null));
+        Assert.Equal([8743u, 8744u], _w.Destroyed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_program_summon_still_dead_next_tick_frees_its_cap_and_reports_loot_once(bool due)
+    {
+        var died = new List<EntityId>();
+        _t.OnNoLootDied = died.Add;
+        if (!due) _t.Tick();
+        var rule = _t.AddRule(new SummonRule("mod:ally", 1, 1, SummonOverflow.Refuse, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        var ally = _w.Add(5000, dead: true);
+        _t.Queue(ally, _caster, rule, 7);
+        _t.Tick();
+        Assert.Empty(died);
+        _t.Tick(); // same millisecond, one game step later
+        Assert.Equal([ally], died);
+        Assert.True(_t.Room(8, _caster, rule));
+        Sweep();
+        Assert.Single(died);
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
+    public void A_new_summon_can_be_a_caster_without_losing_its_own_summons()
+    {
+        var rule = Rule();
+        var parent = _w.Add(5000, dead: true);
+        _t.Queue(parent, _caster, rule, 7);
+        _t.Queue(_w.Add(5001), parent, rule, 8);
+        Sweep();
+        Assert.Equal(1, _t.Count(parent, null));
+        _w.Live[5000] = _w.Live[5000] with { Dead = false };
+        Sweep();
+        Assert.Empty(_w.Destroyed);
+        _w.Live[5000] = _w.Live[5000] with { Dead = true };
+        Sweep();
+        Assert.Equal([5001u], _w.Destroyed);
+    }
+
+    [Fact]
+    public void A_replacement_does_not_inherit_a_queued_summons_first_health_check()
+    {
+        var died = new List<EntityId>();
+        _t.OnNoLootDied = died.Add;
+        var rule = _t.AddRule(new SummonRule("mod:ally", 1, null, SummonOverflow.ReplaceOldest, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        _t.Queue(_w.Add(5000, dead: true), _caster, rule, 7);
+        _t.Queue(_w.Add(5001, dead: true), _caster, rule, 7);
+        _t.Tick();
+        _w.Add(5000, dead: true); // same id, different stamp
+        var other = _w.Add(2);
+        _t.Track(_w.Add(5001, dead: true), other, "private", SummonDespawn.Caster, null, null);
+        _t.Tick();
+        Assert.Empty(died);
+        Assert.Equal(0, _t.Count(_caster, null));
+        Assert.Equal(1, _t.Count(other, null));
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
     public void A_NoLoot_summon_found_dead_goes_to_the_drops_hook_once()
     {
         var died = new List<EntityId>();
