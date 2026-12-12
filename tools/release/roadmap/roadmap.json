@@ -6730,9 +6730,29 @@
         },
         {
           "title": "Use EMF mods across worlds",
-          "text": "Window updates keep clicks on the right world. Selected buttons leave their neighbors clickable. Chat and the Kiln menu take priority over mod hotkeys. Client programs can read their components, and required EML content packs appear in the join list.",
+          "text": "Updated windows send clicks to the world where they opened. Selected buttons leave their neighbors clickable. EMF client programs can read components in the current world. Kiln reports loaded EML packs and their versions to servers that require them.",
           "area": "compat",
           "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Type in Kiln’s menu without triggering EMF shortcuts",
+          "text": "Kiln pauses shortcuts while you type in its main menu, in-game menu or supported chat fields, and while you use the radial wheel. This covers EMF client DLLs that import GetAsyncKeyState directly. Reported by IVSKI, author of Holster.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Use Grimoire with Find",
+          "text": "You can see and select Grimoire’s spells even when Find loads first. Reported by Fuzen (#265).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "See blocked features in the launcher",
+          "text": "While the game is running, open Conflicts to see which features Kiln disabled for this launch because another module changed game code they need.",
+          "area": "launcher",
           "gamePending": true
         },
         {
@@ -6753,6 +6773,24 @@
           "text": "Dummies survive simultaneous hits and refill after the damage lands. Ordinary creatures still take lethal damage.",
           "area": "servers",
           "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Keep summoned creatures with their caster",
+          "text": "Spells keep control of new summons while the game sets their health, so the caster can dismiss them reliably.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "Aim at the floor behind a creature",
+          "text": "Mods can use Players.GroundAimPoint to follow the checked ground ring or aim past creatures and players. Players.AimPoint still targets creatures in combat.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Place stationary zones on the floor",
+          "text": "ZoneBlock.GroundAim puts a zone’s hits and visuals on the same floor. If no floor is in reach, Kiln skips the zone and runs its optional OnFail effects. Mods can use Blocks.UseGroundAim in OnLoad for a JSON spell or ability.",
+          "area": "api",
           "gamePending": true
         },
         {
