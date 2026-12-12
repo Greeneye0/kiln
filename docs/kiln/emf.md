@@ -10,6 +10,17 @@ DLL mods and EMF's Lua mods; you do not need EMF's own `dinput8.dll` or `emf_cor
 
 Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re/emf-compat.md).
 
+## Mod windows and keyboard shortcuts
+
+From 0.2.0-dev.32.38, `window_update` keeps the event destination chosen by `window_open`. A window
+opened on the client still receives clicks and close events when the player visits someone else's world.
+A selected button uses its normal width, so the next button on the same line stays clickable.
+
+While a player types in HUD or Social chat, uses Kiln's menu, or has the radial wheel open, a hosted EMF
+mod's direct `GetAsyncKeyState` import reports keys up. The adapter covers the loaded client mod DLL.
+It leaves the game and other DLLs alone. Calls resolved dynamically or made from a separate helper DLL
+do not pass through this adapter. A key held past closing the wheel becomes visible again immediately.
+
 ## Install a mod
 
 1. Install Kiln as usual. `tools/deploy-server.sh` copies `kiln-emf.dll` to `kiln/plugins/`.
@@ -511,7 +522,8 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
   drawn transform. Check terrain queries and no-drops breaks with the guided block-family check below.
 - The mod check on join: join a server that runs EMF 0.6.8 with `[net] mods_check=refuse` and a mod with a channel,
   with the same mods in your own game. You stay connected after 60 s; `kiln.log` has `EMF mods check: against the
-  server's mods: same mods`. With a mod missing on your side that the server requires, one note names it.
+  server's mods: same mods`. Include a required EML content pack. Repeat with a mismatched pack version
+  and with the pack missing. Both should fail the server's normal check.
 - A system line (`chat_tell_ex` with `EMF_CHAT_SYSTEM`, a Lua `emf.tell(..., {system = true})`) shows as its text
   alone, also on a server with text chat off.
 - The clock shows the time of day in the bottom-right corner (`hud_set` through `kiln.ui`, client and

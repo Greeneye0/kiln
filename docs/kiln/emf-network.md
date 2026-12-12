@@ -42,9 +42,13 @@ connection that still delivered lines while a new world runs from the new one. W
 
 EMF's core channel `emf/mods`, with EMF's own code (`native/plugins/emf/src/net/mods_check*.h`):
 
-- **A Kiln game that joined a server** sends the list of its running EMF mods when the server has the channel, one
-  exchange per session (while no answer comes it is sent again every 5 s: six sends at most, the first and five more): `e emf 0.6.20-kiln`, then one line per mod, `kind id version`, the kind from the mod's `mod.json`
-  `side` (`b` both, `s` server, `l` client, `u` none). The server answers with its list. When the game lacks a mod
+- **A Kiln game that joined a server** sends its list over this channel once per session. It retries every
+  five seconds until a reply arrives, up to six sends in total. The first line is `e emf 0.6.20-kiln`.
+  Kiln then reports each EML content pack as `c id version` using the current process's completed EML load,
+  including verified cache hits. A disabled pack, a failed load or a folder on disk alone never counts.
+  Loaded DLL and script mods follow with their declared side (`b` both, `s` server, `l` client, `u` unspecified).
+  The first entry for an ID wins, so a DLL cannot hide a content version mismatch.
+  The server answers with its list. When the game lacks a mod
   the server's players must have (the server's `c` content and `b` mods, by id and version), the player gets one
   note per session ("Missing mods for this server ...: ... Install the same versions in the Kiln launcher.") and
   `kiln.log` has the difference (`EMF mods check: against the server's mods: ...`).
@@ -55,9 +59,6 @@ EMF's core channel `emf/mods`, with EMF's own code (`native/plugins/emf/src/net/
   own, so an EMF game can tell its player what is missing.
 
 Limits:
-- Kiln's list has no content entries (`c`: the EML content mods a game's data was built with; on Kiln that is
-  kiln-eml's work). A server whose list has content mods sees them as missing from a Kiln game, although the game may
-  have the same content: the player gets the note, and a server set to refuse refuses the join.
 - A Kiln server greets only when one of its mods has a channel: the core's channel alone does not make it greet
   (EMF greets then when it has mods players must match). It never refuses a join; `mods_check`, `mods_required` and
   `mods_info` are not read.

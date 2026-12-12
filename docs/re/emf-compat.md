@@ -183,6 +183,10 @@ point.
     `0x027ac564`, Health `0xdc101091`, PlayerState `0x6ff967bb`, NetworkHealth `0x216eb5f9`.
   - `get_component` on the server world = `kiln.world.component`. On other worlds it calls the game's
     `GetComponent(Slice*, world, hash, entity)` under SEH, on that world's thread.
+    A `hook_program` worker can read a client component only for its own live client world and session.
+    The callback scope ends when the hook returns. It grants no additional access to templates, scans
+    or another world. The host fixture in `native/plugins/emf/tests/program_component_test.cpp`
+    exercises this path when client and server steps run on different threads.
   - `get_template_component` = `GetTemplateComponent(world, hash, entity)`. The size comes from `TypeByHash(hash)`
     +0x40 (probe: ActiveNpcState 456 bytes, the size EMF's header has).
   - `NpcCommon` is template-only, so `get_component` returns null for it, exactly as in EMF.
