@@ -24,6 +24,8 @@ namespace kui {
 // Snapshots hold this state, not a bare callback. Unsubscribe cancels queued calls and waits for an in-flight call
 // before the plugin may unload. A callback may unsubscribe itself (the gate is recursive).
 struct CallbackLifetime {
+    // Set once on a frame subscription only, for the optional panel reader. No work on frame dispatch.
+    KilnOwner frame_owner = 0;
     // A recursive gate alone cannot distinguish self-unsubscribe from a nested callback canceling an outer one.
     // Keep the invocation stack so the latter cannot claim that the still-running outer call has drained.
     struct Invocation {
@@ -59,7 +61,7 @@ extern thread_local CallbackLifetime* t_callback;
 // under the subscription's gate; game-UI snapshots check owner_gone before each call). From then on what the owner asks
 // for is refused (KILN_ERR_REVOKED): each subscribe asks owner_gone under its list's mutex, and the observer marks it gone before
 // it takes those mutexes, so a subscribe that races the revoke is either refused or removed by it. Owners are never reused.
-void owner_retire_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the services are registered
+bool owner_retire_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the services are registered
 void KILN_CALL owner_retiring(KilnOwner retiring, void* user);   // the observer (the window-input harness calls it)
 struct GoneOwners {
     std::mutex mu;

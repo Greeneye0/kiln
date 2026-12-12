@@ -30,6 +30,7 @@
 #include "game_functions/ui.g.h"
 #include "image_budget.h"
 #include "ui.h"
+#include "hud_panels.h"
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
@@ -96,7 +97,7 @@ kui::IniFile g_ini(
         return MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     });
 bool g_imgui = false;
-thread_local bool t_in_frame = false;
+thread_local const KilnUiFrame* t_in_frame = nullptr;
 
 struct FrameSub : CallbackLifetime {
     KilnHandle handle;
@@ -293,7 +294,10 @@ void overlay_turned_off(int level, const char* reason, const char* detail) {
 }
 
 bool imgui_ready() { return g_imgui; }
-bool in_frame() { return t_in_frame; }
+bool in_frame() { return t_in_frame != nullptr; }
+const KilnUiFrame* hud_frame_for(KilnOwner owner) {
+    return t_callback && t_callback->frame_owner == owner ? t_in_frame : nullptr;
+}
 
 bool imgui_create(HWND hwnd, float dpi) {
     if (g_imgui) return true;
@@ -389,7 +393,7 @@ bool build_frame(float width, float height, float dpi) {
         std::lock_guard<std::mutex> lk(g_sub_mu);
         subs = g_frame_subs;
     }
-    t_in_frame = true;
+    t_in_frame = &f;
     for (const auto& s : subs) {
         std::lock_guard call(s->gate);
         if (!s->active.load(std::memory_order_acquire)) continue;
@@ -414,7 +418,7 @@ bool build_frame(float width, float height, float dpi) {
     kui_draw::v3_frame_end();  // font sizes, colours and spacings a callback left pushed
     style_frame_end();
     imerr::scopes_clear();  // a scope begun and never ended (draw_scope_begin with no draw_scope_end)
-    t_in_frame = false;
+    t_in_frame = nullptr;
     ImGui::Render();
     g_text_input = io.WantTextInput;
     g_want_mouse = io.WantCaptureMouse;
@@ -451,6 +455,7 @@ bool dispatch_key(const KilnUiKey& key, bool mouse) {
 }
 
 void frame_owner_retired(KilnOwner owner) {
+    panels::owner_retired(owner);  // never cross into the managed registry under g_sub_mu
     std::lock_guard<std::mutex> lk(g_sub_mu);
     retire_owner_subs(g_frame_subs, owner);
 }
@@ -488,7 +493,7 @@ KilnResult KILN_CALL t_subscribe_frame(KilnOwner owner, KilnUiFrameFn fn, void* 
     const KilnHandle h = next_handle();
     auto sub = std::make_shared<FrameSub>();
     sub->handle = h;
-    sub->owner = owner;
+    sub->frame_owner = sub->owner = owner;
     sub->fn = fn;
     sub->user = user;
     g_frame_subs.push_back(std::move(sub));
@@ -997,7 +1002,8 @@ void start_drawn(const char* what) {
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
-        KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\"]}";
+        KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
+        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1046,7 +1052,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     } catch (...) {
     }
     gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
-    owner_retire_attach(api, owner);  // bugs-1206: a revoked owner's kiln.ui and kiln.render registrations go (owner_retire.cpp)
+    const bool owner_cleanup = owner_retire_attach(api, owner);
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
@@ -1109,6 +1115,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // Kiln-owned native game images for kiln.map's layers (kiln#184; Kiln-internal, kiln_native_image.h, native_images.cpp)
     api->register_service(owner, KilnStr{KILN_NATIVE_IMAGE_SERVICE, sizeof(KILN_NATIVE_IMAGE_SERVICE) - 1}, native_images::table());
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
+    // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
+    // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.
+    if (result == KILN_OK && owner_cleanup && overlay_drawing_on() &&
+        api->register_service(owner, KilnStr{"kiln.internal.ui.hudpanels", sizeof("kiln.internal.ui.hudpanels") - 1},
+                              &panels::host) == KILN_OK)
+        api->register_service(owner, KilnStr{KILN_UI_HUDPANELS_SERVICE, sizeof(KILN_UI_HUDPANELS_SERVICE) - 1}, &panels::api);
     if (!overlay_drawing_on()) report_drawing_off(g_overlay_reason);
     return result;
 }

@@ -356,6 +356,24 @@ void registry_host_view() {
     check(api_service_managed_host(name, 1) == nullptr, "its owner revoked: gone");
 }
 
+void hud_panel_host_view() {
+    using namespace kiln;
+    constexpr char key[] = "kiln.internal.ui.hudpanels";
+    const KilnStr name{key, sizeof(key) - 1};
+    const KilnServiceHeader table{16, 1};
+    const auto before = caps::published;
+    alive.insert(12);
+    service_owner_add(12);
+    check(!api_service_managed_host(name, 1), "no HUD bridge before publication");
+    check(api_register_service(12, name, &table) == KILN_ERR_INVALID_ARGUMENT, "no plugin publication with a service owner");
+    check(api_register_service_services(12, name, &table) == KILN_OK, "a Kiln service publishes the private HUD bridge");
+    check(api_service_managed_host(name, 1) == &table && !api_service_managed_host(name, 2), "the host sees the supported HUD bridge");
+    check(!api_service(name, 1) && !api_service(name, 0), "plugins cannot bind the HUD layout provider");
+    check(before == caps::published, "the HUD bridge stays out of the capability report");
+    alive.erase(12);
+    check(!api_service_managed_host(name, 1), "a revoked HUD bridge is unavailable");
+}
+
 // kiln.internal.tickstats (since 0.2.0-dev.32.9): the services' view only. kiln.internal.tickstats.host (since
 // 0.2.0-dev.32.17): the managed host's view (Kiln.Host names its slowest handler of a step for worst.hostSlow) and, since
 // 0.2.0-dev.32.25, the services' (kiln.content names a slow part of its Pre); never the plugins'. Nobody publishes either name.
@@ -394,6 +412,7 @@ int main() {
     internal_owners_views();
     internal_gate_views();
     registry_host_view();
+    hud_panel_host_view();
     managed_host_view();
     launch_views();
     internal_launch_views();

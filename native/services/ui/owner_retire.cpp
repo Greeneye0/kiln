@@ -26,14 +26,15 @@ void KILN_CALL owner_retiring(KilnOwner retiring, void*) {
     outline_clear(retiring);  // kiln.render's outlines (the Gate learns of the owner's end itself)
 }
 
-void owner_retire_attach(const KilnApi* api, KilnOwner owner) {
-    if (!api || !api->service) return;
+bool owner_retire_attach(const KilnApi* api, KilnOwner owner) {
+    if (!api || !api->service) return false;
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
     KilnHandle h = 0;
     if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
         hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(owner, &owner_retiring, nullptr, &h) == KILN_OK)
-        return;
+        return true;
     logf(KILN_LOG_WARN, "ui: kiln.hooks owner cleanup is missing: a revoked owner's kiln.ui callbacks stay until it unsubscribes");
+    return false;
 }
 
 }  // namespace kui

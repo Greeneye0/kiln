@@ -2761,6 +2761,18 @@ void record_qualifications(const std::filesystem::path& dir, const std::filesyst
     t_paths.sigdb.clear();
 }
 
+void manifest_private_tables() {
+    using namespace kiln;
+    const uint32_t side = test_image.side;
+    test_image.side = KILN_SIDE_SERVER;
+    const auto ui = R"({"format":1,"sides":["client"],"services":["kiln.ui.hudpanels","kiln.internal.ui.hudpanels"]})";
+    CHECK(caps::service_dll_other_side("kiln-ui.dll", ui) &&
+              is("kiln.ui.hudpanels", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE),
+          "manifest: a public HUD service appears on the other side");
+    CHECK(get("kiln.internal.ui.hudpanels").rc == KILN_ERR_NOT_FOUND, "manifest: the private HUD provider stays private");
+    test_image.side = side;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) return 2;
     const std::filesystem::path dir = argv[1];
@@ -2771,6 +2783,7 @@ int main(int argc, char** argv) {
     subscribers();
     reentrant_read_strings();
     core_rows(dir);
+    manifest_private_tables();
     fragment_rows(dir);
     client_gate(dir);
     record_holds(dir);
