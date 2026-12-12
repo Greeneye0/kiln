@@ -80,6 +80,7 @@ internal static unsafe partial class UiEngine
 {
     private static readonly object Lock = new();
     private static int _started;
+    internal static volatile bool HudReady;
     private static UiWindow[] _windows = [];
     private static UiScreen[] _screens = [];
     private static readonly List<UiImage> Images = new();
@@ -118,6 +119,11 @@ internal static unsafe partial class UiEngine
             return;
         }
         if (UiNative.DrawingOffReason is { } reason) Log(LogLevel.Info, reason);
+        else
+        {
+            HudLayouts.Load();  // preload the profile on startup, before a panel can be queried on the render thread
+            HudReady = true;
+        }
         PlayerLook.Start();  // the player's look of Kiln's UI (kiln.json "ui")
         UiLanguage.Start();  // the language of Kiln's own texts (kiln.json "ui.language"), handed to kiln.ui too
         GraphicsTools.Start();  // Kiln's own graphics tools (kiln.json "graphics"), handed to kiln.ui (0.2.0-dev.29.18)
@@ -322,6 +328,7 @@ internal static unsafe partial class UiEngine
         {
             l.Disposed = true;
             _hud = _hud.Where(x => x != l).ToArray();
+            HudPanels.SyncLines(_hud);
         }
         Recount();
     }
@@ -426,10 +433,12 @@ internal static unsafe partial class UiEngine
 
     public static void Retire(ModContext mod)
     {
+        HudPanels.Retire(mod);
         lock (Lock)
         {
             _windows = _windows.Where(w => !ReferenceEquals(w.Owner, mod)).ToArray();
             _hud = _hud.Where(h => !ReferenceEquals(h.Owner, mod)).ToArray();
+            HudPanels.SyncLines(_hud);
             _configPages = _configPages.Where(p => !ReferenceEquals(p.Owner, mod)).ToArray();
             foreach (var s in _screens.Where(s => ReferenceEquals(s.Owner, mod))) s.Disposed = true;
             _screens = _screens.Where(s => !ReferenceEquals(s.Owner, mod)).ToArray();
@@ -484,6 +493,7 @@ internal static unsafe partial class UiEngine
         FrameHandlers.RemoveOwnedBy(mod);
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
+        HudLayouts.Flush();
         PlayerLook.FlushSave();  // nor a change of Settings > Kiln or Graphics that waits for its half second (kiln.json)
         GraphicsTools.FlushSave();
     }
@@ -502,6 +512,7 @@ internal static unsafe partial class UiEngine
         capture = CaptureWanted();
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
+        if (HudPanels.Arranging) demand++;
         demand += SfiSafetyNotice.Demand;
         // kiln.screen's backdrop, asked for by Kiln.Ui: one more frame after the last window or the menu closes, which lets go of it
         // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)
@@ -550,7 +561,10 @@ internal static unsafe partial class UiEngine
         UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
+        HudPanels.Plan(new(f.Width, f.Height, f.DpiScale), f.Number,
+            HudPanels.NeedsScreen && Ui.Screens.TryRead(out var screen) && screen.CoversWorld);
         RenderDispatch.Frame(ui);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        HudPanels.DrawPreviews(ui);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
@@ -611,6 +625,15 @@ internal static unsafe partial class UiEngine
         {
             UiNative.ChatHoverFrameEnd(); // the chat panels' mouse capture, decided once for the frame (UiNative.ChatHover)
         }
+        // During arrangement the editor's screen can use the measured line boxes and draw over them.
+        var earlyLines = HudPanels.Arranging;
+        if (earlyLines)
+        {
+            var looks = ui.LookDepth;
+            ui.PushStyleRaw(UiStyle.Player);
+            try { DrawHud(ui, hud); }
+            finally { ui.RestoreLooks(looks); }
+        }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
         foreach (var (h, owner) in FrameHandlers.Snapshot())
@@ -623,7 +646,7 @@ internal static unsafe partial class UiEngine
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
         {
-            DrawHud(ui, hud);
+            if (!earlyLines) DrawHud(ui, hud);
             DrawToasts(ui);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
@@ -892,12 +915,11 @@ internal static unsafe partial class UiEngine
 
     private static void DrawHud(UiDraw ui, HudLine[] hud)
     {
+        HudPanels.SyncLines(hud);
         var playHudOnly = false;
         foreach (var h in hud) playHudOnly |= h.PlayHudOnly;
         if (playHudOnly) hud = HudShown(hud, Ui.Screens.TryRead(out var screen) ? screen : null);  // one read per frame
         if (hud.Length == 0) return;
-        var pad = 10 * ui.Scale;
-        var lineGap = 2 * ui.Scale;
         var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
         foreach (var group in hud.GroupBy(h => h.Anchor))
         {
@@ -932,34 +954,17 @@ internal static unsafe partial class UiEngine
                 var (tw, th) = ui.MeasureText(text);
                 lines.Add((text, h.Color, tw, th));
             }
+            var layout = HudPanels.LineLayout(group.Key);
             if (rows != null)
             {
-                if (rows.Count > 0) UiHudLook.Draw(group.Key, rows);
+                if (rows.Count > 0 && UiHudLook.Draw(group.Key, rows, layout) is { } box)
+                    HudPanels.LineDrawn(group.Key, box);
                 continue;
             }
             if (lines.Count == 0) continue;
-            var boxW = lines.Max(l => l.W) + pad;
-            var boxH = lines.Sum(l => l.H + lineGap) + pad * 0.5f;
-            var (ax, ay) = Anchor(group.Key);
-            var x0 = ax switch { 0 => pad, 1 => (ui.Width - boxW) / 2, _ => ui.Width - boxW - pad };
-            var y0 = ay switch { 0 => pad * 4, 1 => (ui.Height - boxH) / 2, _ => ui.Height - boxH - pad * 4 };
-            ui.DrawRect(x0, y0, x0 + boxW, y0 + boxH, GameColors.Night.WithAlpha(110), 4 * ui.Scale);  // the player's look
-            var y = y0 + pad * 0.25f;
-            foreach (var l in lines)
-            {
-                var x = ax switch { 0 => x0 + pad / 2, 1 => x0 + (boxW - l.W) / 2, _ => x0 + boxW - l.W - pad / 2 };
-                ui.DrawText(x, y, l.Text, l.Color);
-                y += l.H + lineGap;
-            }
+            HudPanels.LineDrawn(group.Key, UiHudLook.DrawFallback(ui, group.Key, lines, layout));
         }
     }
-
-    private static (int, int) Anchor(HudAnchor a) => a switch
-    {
-        HudAnchor.TopLeft => (0, 0), HudAnchor.TopCenter => (1, 0), HudAnchor.TopRight => (2, 0),
-        HudAnchor.MiddleLeft => (0, 1), HudAnchor.Center => (1, 1), HudAnchor.MiddleRight => (2, 1),
-        HudAnchor.BottomLeft => (0, 2), HudAnchor.BottomCenter => (1, 2), _ => (2, 2),
-    };
 
     private static ScreenKind ScreenNow()
     {
@@ -977,7 +982,7 @@ internal static unsafe partial class UiEngine
             // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
             lock (Toasts) list = Toasts.ToList();
             if (list.Count == 0) return;
-            var gone = UiToastsLook.Draw(list, now);
+            var gone = UiToastsLook.Draw(list, now, HudPanels.Boxes(includeLines: false));
             if (gone.Count == 0) return;
             lock (Toasts) Toasts.RemoveAll(gone.Contains);
             Recount();
@@ -993,6 +998,7 @@ internal static unsafe partial class UiEngine
         if (changed) Recount();
         if (list.Count == 0) return;
         var s = ui.Scale;
+        var panels = HudPanels.Boxes(includeLines: true);
         // each place its own stack, the newest nearest its edge (newest first): a bottom stack grows up, a top one down
         var ys = new Dictionary<HudAnchor, float>();
         foreach (var t in Enumerable.Reverse(list))
@@ -1012,6 +1018,7 @@ internal static unsafe partial class UiEngine
                 HudAnchor.TopCenter => (ui.Width - width) / 2,
                 _ => ui.Width - 20 * s - width,
             };
+            (x0, y) = UiToastsLook.ClearPanels(panels, x0, y, width, h + 12 * s, 8 * s, top, ui.Width, ui.Height);
             var x1 = x0 + width;
             // a top stack grows down from its edge, a bottom stack up from its own
             float y0, y1;
