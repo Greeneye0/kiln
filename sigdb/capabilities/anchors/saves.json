@@ -7,7 +7,7 @@
     "managed/services/Kiln.Saves/InstanceData.cs:118-121": "internal const string CarriedCapability",
     "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42": "internal static bool",
     "managed/services/Kiln.Saves/PlayerStorageNative.cs:312": "var code = _table->Restore",
-    "managed/services/Kiln.Saves/PlayerStorageStore.cs:58-69": "SavesRuntime.Log(LogLevel.Error",
+    "managed/services/Kiln.Saves/PlayerStorageStore.cs:63-74": "SavesRuntime.Log(LogLevel.Error",
     "native/services/saves/saves.cpp:188": "if (!in || !in.read(",
     "native/services/saves/saves.cpp:442-450": "uint32_t classify(uintptr_t",
     "native/services/saves/saves.cpp:452-551": "struct RequestCtx {",
