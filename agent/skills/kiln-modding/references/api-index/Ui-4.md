@@ -1,5 +1,34 @@
 # Ui (Kiln.Ui): part 4 of 4
 
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.
+
+## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
+- `UiItemDetailLine(string Text, float? Value)`
+- `Text { get; init; } -> string` — The line's text, in the language at capture time.
+- `Value { get; init; } -> float?` — The computed stat number of a stat's first text row; null otherwise.
+
+## UiItemDetailResult `0.2.14` — Ok when a game panel was captured.
+- `UiItemDetailResult(bool Ok, string? Reason, UiItemDetailSnapshot? Snapshot)`
+- `Ok { get; init; } -> bool` — True when a panel was captured.
+- `Reason { get; init; } -> string?` — Why not; null when `UiItemDetailResult.Ok`.
+- `Snapshot { get; init; } -> UiItemDetailSnapshot?` — The captured panel; null when not `UiItemDetailResult.Ok`.
+
 ## UiItemDetailSnapshot `0.2.14` — An owned copy of the last completed panel for this item/variant.
 - `UiItemDetailSnapshot(ItemId Item, EntityId Entity, int Level, ItemRarity? Rarity, ulong Session, ulong Frame, ulong CaptureMs, IReadOnlyList<UiItemDetailLine> Lines)`
 - `CaptureMs { get; init; } -> ulong` — When it was captured, on the `Environment.TickCount64` clock.

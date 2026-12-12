@@ -190,3 +190,91 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
         }
     }
 }
+
+namespace DocSnippets.docs_ui_36
+{
+    using Kiln;
+#line 3225 "docs/kiln/ui.md"
+
+
+public sealed class FrameRateHud : Mod
+{
+    private HudPanel? _panel;
+
+    public override void OnLoad()
+    {
+        if (!Hud.Available) return;
+        _panel = Hud.Panel("fps", new HudPanelOptions
+        {
+            Title = "Frame rate", Width = 120, Height = 32,
+            Units = HudPanelUnits.Canvas1080, Anchor = HudAnchor.Center,
+            PivotX = 0, OffsetX = 360, OffsetY = 180,
+            PlayHudOnly = true, Preview = Preview
+        });
+
+        Events.On<RenderFrameEvent>(frame =>
+        {
+            if (_panel is not { } panel) return;
+            panel.Visible = !frame.MenuOpen && !frame.Capturing;
+            if (!panel.IsVisible) return;
+            var r = panel.Rect;
+            frame.Draw.Text(r.X, r.Y, $"{frame.Fps:F0} fps", size: 24 * panel.Scale);
+        });
+    }
+
+    private void Preview(UiDraw ui)
+    {
+        if (_panel is not { } panel) return;
+        var r = panel.Rect;
+        ui.DrawText(UiLayer.Background, r.X, r.Y, "60 fps", Color.White, 24 * panel.Scale);
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_ui_37
+{
+    using Kiln;
+#line 3315 "docs/kiln/ui.md"
+
+
+public sealed class PanelAdjuster : Mod
+{
+    public override void OnLoad()
+    {
+        if (!Hud.Available) return;
+        HudArrangement? edit = null;
+        var screen = Ui.Screen("HUD layout", ui =>
+        {
+            if (edit is not { IsActive: true } session) return;
+            foreach (var p in Hud.Panels)
+            {
+                using var owner = ui.Id(p.ModId);
+                using var item = ui.Id(p.Id);
+                ui.Text($"{p.ModName} / {p.Title}");
+                var r = p.Rect;
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    ui.DrawRect(UiLayer.Foreground, r.X, r.Y, r.X + r.Width, r.Y + r.Height,
+                        Color.Orange, thickness: 2);
+                    if (ui.Button("Move right") && !session.MoveTo(p, r.X + 16, r.Y))
+                        ui.Text("Panel unavailable");
+                    ui.SameLine();
+                }
+                if (ui.Button("Reset") && !session.Reset(p)) ui.Text("Panel unavailable");
+            }
+            if (ui.Button("Apply") && session.Apply()) ui.CloseScreen();
+            if (ui.Button("Cancel")) ui.CloseScreen();
+        }, new UiScreenOptions { DimBackground = false, Width = 360, Height = 300 });
+
+        screen.Opened += () =>
+        {
+            edit = Hud.BeginArrangement();
+            if (edit is null) screen.Close();
+        };
+        screen.Closed += () => { edit?.Dispose(); edit = null; };
+        KeyBindings.Register("panel-adjuster.open", "None", screen.Open, "Adjust HUD panels");
+    }
+}
+#line default
+}

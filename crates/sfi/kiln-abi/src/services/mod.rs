@@ -118,6 +118,7 @@ pub mod kiln_ui_entity_check;
 pub mod kiln_ui_entity_screens;
 pub mod kiln_ui_gamehud;
 pub mod kiln_ui_hudline;
+pub mod kiln_ui_hudpanels;
 pub mod kiln_ui_input;
 pub mod kiln_ui_inventory;
 pub mod kiln_ui_item_detail;

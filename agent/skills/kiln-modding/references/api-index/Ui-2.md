@@ -1,5 +1,62 @@
 # Ui (Kiln.Ui): part 2 of 4
 
+## KeyBinding — One registered key binding (Forge: a KeyMapping).
+- `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
+- `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
+- `Default { get; } -> KeyChord` — The key the binding was registered with.
+- `Description { get; } -> string` — What the key does, as the Keys page shows it.
+- `Dispose() -> void` — Removes the binding.
+- `Enabled { get; set; } -> bool` — False: the binding does not fire.
+- `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
+- `IsDown { get; } -> bool` — Held right now (Forge: isDown()).
+- `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`).
+- `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
+- `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
+- `OnRelease { get; set; } -> Action?` — Runs on key release.
+- `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
+- `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
+
+## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
+- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
+- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
+- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
+- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
+- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
+- `static Reset(string id) -> void` — Puts `id` back on its default key and saves keybinds.json.
+
+## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
+- `KeyChord()`
+- `KeyChord(uint VirtualKey, KeyMods Mods)`
+- `IsNone { get; } -> bool` — True for `KeyChord.None`: no key.
+- `IsPad { get; } -> bool` `0.2.14` — A game controller's button (with the pad's shoulder buttons or triggers held): "Pad:LB+A".
+- `Mods { get; init; } -> KeyMods` — The modifiers held with it.
+- `static readonly None -> KeyChord` — No key (the default value); written "None".
+- `static Parse(string text) -> KeyChord` — Parses "Ctrl+Shift+F8" like `KeyChord.TryParse`.
+- `static TryParse(string? text, out KeyChord chord) -> bool` — Parses "Ctrl+Shift+F8"; false for an unknown key name.
+- `VirtualKey { get; init; } -> uint` — The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.
+
+## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
+- `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...
+- `static PressCode(uint virtualKey, uint scanCode) -> uint` — The code a binding stores for a press of `virtualKey` with `scanCode`, as the Kiln menu's Keys page saves it: a...
+
+## KeyListener `0.2.11` — A listener made by `KeyInput.Listen`.
+- `Disown(uint virtualKey = 0, int controller = 0) -> int` `0.2.22` — Gives up the press of `virtualKey` (0: every press the listener owns), without a call: its repeats and release reach...
+- `Dispose() -> void` — Stops the listener: once it returns, no new press reaches it.
+- `Mouse { get; } -> bool` — It gets the mouse inputs of `KeyListenFlags.Mouse` as well.
+- `Ok { get; } -> bool` — True when the listener gets presses.
+- `Own { get; } -> bool` `0.2.22` — It owns the presses it keeps (`KeyListenFlags.Own`).
+- `Owns(uint virtualKey, int controller = 0) -> bool` `0.2.22` — It owns the press of `virtualKey` (on `controller`, for a controller's button) now: pressed, kept, not yet released.
+- `Pad { get; } -> bool` `0.2.14` — It gets a game controller's buttons (`KeyListenFlags.Pad`) as well.
+- `Pointer { get; } -> bool` `0.2.22` — It gets the left and right mouse buttons (`KeyListenFlags.Pointer`).
+- `Reason { get; } -> string?` — Why it gets none (no Kiln overlay here: a dedicated server, or kiln-ui.dll did not load); null when `KeyListener.Ok`.
+
+## KeyListenFlags `0.2.11` — What a key listener gets besides keyboard keys.
+enum: None, Mouse, Pad `0.2.14`, Own `0.2.22`, Pointer `0.2.22`
+
+## KeyMods — Modifier keys of a binding.
+enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`
+
 ## KeyOwnEnd `0.2.22` — Why a press a listener owned (`KeyListenFlags.Own`) ended without its release (`KeyPress.Ended`).
 enum: None, Focus, World, Lost
 

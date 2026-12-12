@@ -377,7 +377,12 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it (only while `Available`: it is 0...
 - `Submitted { get; init; } -> long` — The last frame the game handed to the GPU.
 
-## Hud — Text on the game's screen and short pop-up messages (Forge: GUI overlays, toasts).
+## Hud — HUD lines, self-drawn panels, layout editing and short pop-up messages.
+- `static Available { get; } -> bool` `0.2.57` — Whether this client can arrange panels.
+- `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
+- `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
+- `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
+- `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
 - `static Remove(HudLine line) -> void` — Removes `line` from the screen.
 - `static Remove(string id) -> void` — Removes the line with `id`, if there is one.
 - `static Show(string id, Func<string> text, HudAnchor anchor = HudAnchor.TopLeft, Color? color = null) -> HudLine` — A line whose text is computed every frame (render thread).
@@ -387,6 +392,18 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 ## HudAnchor — Where HUD text sits.
 enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight
 
+## HudArrangement `0.2.57` — One mod's exclusive layout preview.
+- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
+- `Cancel() -> bool` — Discard pending edits and end the lease.
+- `Dispose() -> void` — Cancel an unfinished lease.
+- `IsActive { get; } -> bool` — Whether the lease is still active.
+- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
+- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
+- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
+- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
+- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
+- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
+
 ## HudLine — A HUD line created by `Hud.Show`.
 - `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
 - `Color { get; set; } -> Color` — The text colour.
@@ -395,6 +412,69 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
 - `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
 - `Text { get; set; } -> string` — Text shown (any thread).
+
+## HudPanel `0.2.57` — A panel the registering mod draws itself.
+- `Available { get; } -> bool` — False for an inert, removed or retired handle.
+- `Dispose() -> void` — Unregister this handle.
+- `Id { get; } -> string` — The local registration id.
+- `IsArranging { get; } -> bool` — An editor is arranging panels.
+- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
+- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
+- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
+- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
+- `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
+## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
+- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
+- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
+- `MaxScale { get; init; } -> float` — Largest player scale.
+- `MinScale { get; init; } -> float` — Smallest player scale.
+- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
+- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
+- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
+- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
+- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
+- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
+- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
+- `Title { get; init; } -> string?` — Label for a layout editor.
+- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
+- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
+
+## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
+- `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
+- `HasPreview { get; } -> bool` — Whether a preview callback is available to Kiln.
+- `Id { get; } -> string` — Stable local id.
+- `IsPreview { get; } -> bool` — Whether Kiln selected a preview instead of ordinary drawing this frame.
+- `IsVisible { get; } -> bool` — Whether the normal renderer should draw the panel this frame.
+- `Layout { get; } -> HudPanelLayout` — The current authored layout including pending edits, before fitting to the display.
+- `LineGroup { get; } -> HudAnchor?` — The original anchor of a shared HUD-line box, or null for a self-drawn panel.
+- `MaxScale { get; } -> float` — Maximum user multiplier.
+- `MinScale { get; } -> float` — Minimum user multiplier.
+- `ModId { get; } -> string` — Stable owner id.
+- `ModName { get; } -> string` — The owner's display name.
+- `Placement { get; } -> UiPlacement?` — Last placement in window units, or null if unmeasured.
+- `Rect { get; } -> UiRect` — Measured display pixels.
+- `Resizable { get; } -> bool` — Whether the editor may change the scale.
+- `Scale { get; } -> float` — Effective display pixels per unit, or zero if unmeasured.
+- `Title { get; } -> string` — Editor label, falling back to the panel id.
+- `Units { get; } -> HudPanelUnits?` — Panel units.
+
+## HudPanelUnits `0.2.57` — The units of a HUD panel's dimensions and offsets.
+enum: UiPixels, Canvas1080
 
 ## HudScreen — keen::HudScreenType (reflected enum of client 26404966): the screen open in game.
 enum: Invalid, InGame, SystemMenu, SettingsMenu, InGameMenu, Map, Journal, Character, PlayerCrafting, Backpack, SkillTree, SkillTreeRespec, FlameAltar, AltarUpgrade, FlameUpgrade, AltarDeactivate, AltarReskill, AltarItemPickup, LoreReading, Signpost, LogicEditor, ReadOnlyLootChest, StorageChest, Collection, FeedingStation, StationBasedCrafting, NpcDialog, NpcCrafting, FactoryCrafting, BlueprintMultiTool, BlueprintMultiToolMaterialCatalog, OvergrowthMultiTool, DecayMultiTool, ScrewdriverMultiToolBuildingMode, ScrewdriverMultiToolGraphManager, ScrewdriverMultiToolEntityConfig, TerraformingSideMenu, NpcSummonerMenu, UserFeedback, TwitchDrops, RedeemCommerceProducts, CommerceProductChest, ItemTinting, TextChat, Social, ShroudForge, CharacterCustomization, Rename, TakeScreenshot, InfoPopup, NewCommerceUnlock, NoUi, TechGallery, YcPlayground
@@ -432,60 +512,3 @@ enum: Backpack, Chest
 
 ## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
 enum: Backpack, Chest, All
-
-## KeyBinding — One registered key binding (Forge: a KeyMapping).
-- `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
-- `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
-- `Default { get; } -> KeyChord` — The key the binding was registered with.
-- `Description { get; } -> string` — What the key does, as the Keys page shows it.
-- `Dispose() -> void` — Removes the binding.
-- `Enabled { get; set; } -> bool` — False: the binding does not fire.
-- `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
-- `IsDown { get; } -> bool` — Held right now (Forge: isDown()).
-- `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`).
-- `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
-- `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
-- `OnRelease { get; set; } -> Action?` — Runs on key release.
-- `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
-- `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
-
-## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
-- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
-- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
-- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
-- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
-- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
-- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
-- `static Reset(string id) -> void` — Puts `id` back on its default key and saves keybinds.json.
-
-## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
-- `KeyChord()`
-- `KeyChord(uint VirtualKey, KeyMods Mods)`
-- `IsNone { get; } -> bool` — True for `KeyChord.None`: no key.
-- `IsPad { get; } -> bool` `0.2.14` — A game controller's button (with the pad's shoulder buttons or triggers held): "Pad:LB+A".
-- `Mods { get; init; } -> KeyMods` — The modifiers held with it.
-- `static readonly None -> KeyChord` — No key (the default value); written "None".
-- `static Parse(string text) -> KeyChord` — Parses "Ctrl+Shift+F8" like `KeyChord.TryParse`.
-- `static TryParse(string? text, out KeyChord chord) -> bool` — Parses "Ctrl+Shift+F8"; false for an unknown key name.
-- `VirtualKey { get; init; } -> uint` — The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.
-
-## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
-- `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...
-- `static PressCode(uint virtualKey, uint scanCode) -> uint` — The code a binding stores for a press of `virtualKey` with `scanCode`, as the Kiln menu's Keys page saves it: a...
-
-## KeyListener `0.2.11` — A listener made by `KeyInput.Listen`.
-- `Disown(uint virtualKey = 0, int controller = 0) -> int` `0.2.22` — Gives up the press of `virtualKey` (0: every press the listener owns), without a call: its repeats and release reach...
-- `Dispose() -> void` — Stops the listener: once it returns, no new press reaches it.
-- `Mouse { get; } -> bool` — It gets the mouse inputs of `KeyListenFlags.Mouse` as well.
-- `Ok { get; } -> bool` — True when the listener gets presses.
-- `Own { get; } -> bool` `0.2.22` — It owns the presses it keeps (`KeyListenFlags.Own`).
-- `Owns(uint virtualKey, int controller = 0) -> bool` `0.2.22` — It owns the press of `virtualKey` (on `controller`, for a controller's button) now: pressed, kept, not yet released.
-- `Pad { get; } -> bool` `0.2.14` — It gets a game controller's buttons (`KeyListenFlags.Pad`) as well.
-- `Pointer { get; } -> bool` `0.2.22` — It gets the left and right mouse buttons (`KeyListenFlags.Pointer`).
-- `Reason { get; } -> string?` — Why it gets none (no Kiln overlay here: a dedicated server, or kiln-ui.dll did not load); null when `KeyListener.Ok`.
-
-## KeyListenFlags `0.2.11` — What a key listener gets besides keyboard keys.
-enum: None, Mouse, Pad `0.2.14`, Own `0.2.22`, Pointer `0.2.22`
-
-## KeyMods — Modifier keys of a binding.
-enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`

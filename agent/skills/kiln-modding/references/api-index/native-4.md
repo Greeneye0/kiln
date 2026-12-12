@@ -177,7 +177,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
 
 ## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
-### KilnUiChromeApi — 64 bytes
+### KilnUiChromeApi — 80 bytes
 - kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `0.2.35` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
 - kiln_ui_chrome.h `KilnUiChromeApi.end` @16 `0.2.35` — end: the frame over the window, then ImGui's End.
 - kiln_ui_chrome.h `KilnUiChromeApi.toasts` @24 `0.2.35` — toasts: draws this frame's notices ('list' oldest first) at their places, newest nearest the place's edge...
@@ -185,6 +185,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_chrome.h `KilnUiChromeApi.set_options` @40 `0.2.35` — set_options: the player's choices (KilnUiChromeOptions).
 - kiln_ui_chrome.h `KilnUiChromeApi.scale_here` @48 `0.2.35` — scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now...
 - kiln_ui_chrome.h `KilnUiChromeApi.push_classic` @56 `0.2.35` — push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before...
+- kiln_ui_chrome.h `KilnUiChromeApi.toasts_avoiding` @64 `0.2.57` — Optional v1 suffix.
+- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout` @72 `0.2.57` — As hud, measuring this frame's group and optionally placing it.
 
 ## services/kiln_ui_confirm.h — service `kiln.ui.confirm`
 ### KilnUiConfirmApi — 32 bytes
@@ -242,6 +244,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudline.h `KilnUiHudLineApi.prepare` @8 `0.2.32` — Installs the hooks of 'kinds' (KILN_UI_HUDLINE_*) that are not in yet, once each (call it on the tick or...
 - kiln_ui_hudline.h `KilnUiHudLineApi.post_line` @16 `0.2.32` — A line shown 'tenths' tenths of a second (10..300) from its first draw.
 - kiln_ui_hudline.h `KilnUiHudLineApi.post_banner` @24 `0.2.32` — A banner (one line: a '\n' becomes a space).
+
+## services/kiln_ui_hudpanels.h — service `kiln.ui.hudpanels`
+### KilnUiHudPanelsApi — 40 bytes
+- kiln_ui_hudpanels.h `KilnUiHudPanelsApi.register_panel` @8 `0.2.57` — Any thread.
+- kiln_ui_hudpanels.h `KilnUiHudPanelsApi.set_visible` @16 `0.2.57` — Any thread.
+- kiln_ui_hudpanels.h `KilnUiHudPanelsApi.read` @24 `0.2.57` — Only in this owner's kiln.ui frame callback.
+- kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
 ### KilnUiInputApi — 96 bytes
