@@ -5,11 +5,11 @@
 // not have Kiln. Callbacks are bounded, guarded and delivered only on the destination world's Post thread.
 //
 // The mod check on join (EMF 0.6.3, the core channel emf/mods; net/mods_check*.h are EMF's): a joined game sends the
-// list of its EMF mods once per session to a server that has the channel, the server logs the differences and answers
+// list of its applied content and running EMF mods to a server that has the channel. The server logs differences and answers
 // with its own list, and the game tells its player once when it lacks a mod the server's players must have. An EMF
 // server set to refuse (mods_check=refuse) kicks a game that sends no list, so a Kiln client has to answer.
 // Not here yet: a Kiln server greets players only when one of its mods has a channel (the core's channel alone does
-// not make it greet), it never refuses a join, and the list has no content mods (the EML content kiln-eml applies).
+// not make it greet), and it never refuses a join.
 #include <intrin.h>
 #include <algorithm>
 #include <array>
@@ -23,6 +23,8 @@
 #include "net_bridge.h"
 #include "net/mods_check_service.h"
 #include "net/net_service.h"
+#include "nlohmann/json.hpp"
+#include "services/kiln_eml.h"
 
 namespace kemf {
 namespace {
@@ -175,11 +177,36 @@ bool enqueue(uint64_t serial, uint32_t handle, uint64_t account, const std::vect
 }
 
 std::shared_ptr<wire::NetService> service();
-// This game's list for the mod check: EMF itself first, then every EMF mod that runs here (loaded, or a script handed
-// to the Lua host) by its mod.json side. An id or version the list cannot carry is left out, as EMF does.
+// Only kiln.eml's result in this process tells us which packs actually ran. A folder, the selected
+// profile or a previous launch's state file cannot establish that. A verified cache hit also says loaded.
+void append_content(std::vector<emf::core::ModEntry>& out, std::set<std::string>& seen) {
+    if (!g_api || !g_api->service) return;
+    const auto* eml = static_cast<const KilnEmlApi*>(g_api->service(kstr(KILN_EML_SERVICE), 1));
+    if (!eml || eml->header.version < 1 || eml->header.size < offsetof(KilnEmlApi, state_json) + sizeof(eml->state_json) ||
+        !eml->phase || !eml->state_json || eml->phase() != KILN_EML_DONE) return;
+    size_t length = 0, got = 0;
+    const auto rc = eml->state_json(nullptr, 0, &length);
+    // Same maximum snapshot as kiln.content's reader of the v1 table.
+    if ((rc != KILN_ERR_BUFFER_TOO_SMALL && rc != KILN_OK) || !length || length > (size_t{16} << 20)) return;
+    std::string text(length, '\0');
+    if (eml->state_json(text.data(), length, &got) != KILN_OK || got != length || eml->phase() != KILN_EML_DONE) return;
+    const auto state = nlohmann::json::parse(text, nullptr, false);
+    if (!state.contains("format") || state["format"] != 1 || !state.contains("phase") || state["phase"] != "done" ||
+        !state.contains("mods") || !state["mods"].is_array()) return;
+    for (const auto& row : state["mods"]) {
+        if (!row.contains("state") || row["state"] != "loaded" || !row.contains("id") || !row["id"].is_string() ||
+            !row.contains("version") || !row["version"].is_string()) continue;
+        const auto& id = row["id"].get_ref<const std::string&>();
+        const auto& version = row["version"].get_ref<const std::string&>();
+        if (emf::core::valid_list_id(id) && emf::core::valid_list_version(version) && seen.insert(id).second)
+            out.push_back({'c', id, version});
+    }
+}
+// As in EMF's this_games_mods, applied content wins a repeated id before any loaded DLL or script.
 std::vector<emf::core::ModEntry> mods_list() {
     std::vector<emf::core::ModEntry> out{{'e', "emf", kEmfVersionHere}};
     std::set<std::string> seen{"emf"};
+    append_content(out, seen);
     std::lock_guard lock(g_mods_mutex);
     for (const auto &m : g_mods) {
         if (m->status != EMF_MOD_LOADED && m->status != EMF_MOD_SCRIPT)

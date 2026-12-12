@@ -7,6 +7,7 @@
 #include "net/net_service.h"
 #include "game_functions/net.g.h"
 #include "services/game_functions_core.h"
+#include "services/kiln_eml.h"
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -99,6 +100,13 @@ static std::array<uint8_t, 0xA0 * 7> infos{};
 static std::vector<std::string> server_lines;
 static std::vector<uint32_t> server_recipients;
 static bool subscribed = false;
+static std::string eml_state;
+static uint32_t eml_phase = KILN_EML_DONE;
+static KilnEmlApi eml{};
+static const void *service_for_test(KilnStr name, uint32_t version) {
+    if (sv(name) != KILN_EML_SERVICE || version > eml.header.version) return nullptr;
+    return &eml;
+}
 static std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf_core;
 static std::array<uint8_t, 0x40> game_server{};
 static std::array<uint8_t, 0x200> chat_system{};
@@ -226,6 +234,7 @@ static void init() {
     std::memcpy(infos.data() + 6 * 0xA0, &id, 4);
     std::memcpy(infos.data() + 6 * 0xA0 + 8, &a, 8);
     static KilnApi k{};
+    k.service = service_for_test;
     k.singleton = singleton;
     k.symbol = symbol;
     k.constant = constant;
@@ -858,11 +867,28 @@ static void mods_check_as_client() {
     net_after_step(wc, EMF_WORLD_CLIENT);
     CHECK(notes.size() == 2);
 
-    // A server whose list this game matches: no note.
+    // A server whose list this game matches: no note. The pack is EML content, not an EMF DLL.
     net_world_stopping(EMF_WORLD_CLIENT);
     net_world_started(EMF_WORLD_CLIENT);
     listed("needed", "2.0.0", "both", EMF_MOD_LOADED);
-    listed("pack", "1.0.0", "both", EMF_MOD_LOADED); // same id and version: the kind of the game's own entry is not compared
+    eml.header = {offsetof(KilnEmlApi, stand_aside), 1};
+    eml.phase = [] { return eml_phase; };
+    eml.state_json = [](char *dst, size_t cap, size_t *size) -> KilnResult {
+        *size = eml_state.size();
+        if (!dst || cap < *size) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(dst, eml_state.data(), *size);
+        return KILN_OK;
+    };
+    eml_state = R"({"format":1,"phase":"done","cached":true,"mods":[
+        {"state":"disabled","id":"pack","version":"0.1.0"},
+        {"state":"loaded","id":"pack","name":"Pack Display Name","version":"1.0.0"},
+        {"state":"duplicate","id":"pack","version":"2.0.0"},
+        {"state":"loaded","id":"bad id","version":"1.0.0"},
+        {"state":"loaded","id":"malformed","version":null},
+        {"state":"loaded","id":"embedded","version":"1.0\nq"},
+        {"state":"failed","id":"broken","version":"2.0"},
+        {"state":"skipped","id":"missing","version":"1.0.0"},
+        {"state":"own-loader","id":"unverified","version":"1.0.0"}]})";
     srv.server_tick({});
     srv.server_tick({{71, 123}});
     now += 10001;
@@ -872,10 +898,48 @@ static void mods_check_as_client() {
     to_kiln();
     tick();
     CHECK(to_server() >= 1 && lists.size() == 3);
+    CHECK(lists.back().starts_with("e emf 0.6.20-kiln\nc pack 1.0.0\nb shared "));
+    const auto with_content = emf::core::decode_mods(lists.back(), &why);
+    CHECK(with_content && with_content->size() == 6 && emf::core::compare_mods(server_mods, *with_content).missing.empty());
     to_kiln();
     net_after_step(wc, EMF_WORLD_CLIENT);
     CHECK(notes.size() == 2 && logged_with("mods check: against the server's mods: same mods") == 1);
 
+    // Use the actual client wire again. A missing pack or a different loaded version must still fail comparison.
+    auto next_list = [&] {
+        net_world_stopping(EMF_WORLD_CLIENT);
+        net_world_started(EMF_WORLD_CLIENT);
+        srv.server_tick({});
+        srv.server_tick({{71, 123}});
+        now += 10001;
+        srv.server_tick({{71, 123}});
+        to_kiln();
+        CHECK(to_server() == 1);
+        to_kiln();
+        tick();
+        const auto before = lists.size();
+        CHECK(to_server() >= 1 && lists.size() == before + 1);
+        to_kiln();
+        net_after_step(wc, EMF_WORLD_CLIENT);
+        return emf::core::decode_mods(lists.back(), &why).value_or(std::vector<emf::core::ModEntry>{});
+    };
+    eml.header = {sizeof eml, KILN_EML_VERSION};
+    eml_state = R"({"format":1,"phase":"done","mods":[{"state":"loaded","id":"pack","version":"1.0.1"}]})";
+    listed("pack", "1.0.0", "both", EMF_MOD_LOADED); // EML takes precedence over the running mod's same ID
+    const auto mismatch = next_list();
+    const auto diff = emf::core::compare_mods(server_mods, mismatch);
+    CHECK(mismatch.size() == 6 && mismatch[1].kind == 'c' && diff.missing.size() == 1 &&
+          diff.missing[0].first.id == "pack" && diff.missing[0].second == "1.0.1");
+    CHECK(notes.size() == 3 && notes.back().find("pack 1.0.0 (you: 1.0.1)") != std::string::npos);
+    g_mods.pop_back();
+    for (auto phase : {KILN_EML_ASIDE, KILN_EML_FAILED, KILN_EML_RUNNING}) {
+        eml_phase = phase;
+        CHECK(emf::core::compare_mods(server_mods, next_list()).missing.size() == 1);
+    }
+    eml_phase = KILN_EML_DONE;
+    eml_state = "{bad";
+    CHECK(emf::core::compare_mods(server_mods, next_list()).missing.size() == 1);
+    eml = {};
     g_mods.clear();
     no_server_world = false;
     net_world_stopping(EMF_WORLD_CLIENT);
