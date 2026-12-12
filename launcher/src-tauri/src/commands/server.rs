@@ -160,16 +160,30 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
 
 #[tauri::command]
 pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -> Result<TaskId, Error> {
-    Ok(spawn_task(&app, "server_deploy", format!("Installing Kiln {version} on {server_id}"), move |p| {
+    let title = format!("Installing Kiln {version} on {server_id}");
+    Ok(server_deploy_to(&Sink::from(&app), server_id, Some(version), title))
+}
+
+/// [`server_deploy`] whose events go to `sink` (the AI assistants' `server_deploy` runs it too). `None` for the version
+/// takes the newest runtime bundle with a server side, as the Servers list's update rule does (kilnUpdate.ts).
+pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, title: String) -> TaskId {
+    spawn_task_to(sink, "server_deploy", title, move |p| {
         let inst = instance::get(&server_id)?;
         if kiln_manage::server::run::pid(&inst).is_some() {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let d = dirs()?;
-        let bundle = kiln_manage::bundle::list(&d)?
-            .into_iter()
-            .find(|b| b.version == version)
-            .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?;
+        let bundles = kiln_manage::bundle::list(&d)?;
+        let bundle = match version {
+            Some(version) => bundles
+                .into_iter()
+                .find(|b| b.version == version)
+                .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?,
+            None => bundles
+                .into_iter()
+                .find(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server))
+                .ok_or_else(|| Error::not_found("No runtime bundle with a server side: import one on the Runtime page."))?,
+        };
         let game = kiln_manage::game::inspect(inst.local_dir()?)?;
         let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
@@ -181,7 +195,7 @@ pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -
         let mut v = super::runtime::install_result(&receipt, &report)?;
         super::runtime::add_resumed(&mut v, resumed);
         Ok(v)
-    }))
+    })
 }
 
 #[tauri::command]

@@ -1122,7 +1122,7 @@ fn bridge_exe(f: &Fx) -> PathBuf {
 const READ: &[&str] = &["status", "profiles_list", "profile_get", "mods_list", "logs_list", "logs_read", "crash_reports", "diagnose",
     "servers_list", "server_status", "server_mods", "server_backups", "saves_list", "saves_backups", "package_inspect", "updates_check", "task_get"];
 const CHANGE: &[&str] = &["library_add", "profile_set_mods", "profile_activate", "package_install", "server_create",
-    "server_start", "server_stop", "server_restart", "server_update", "server_mods_add", "server_mods_sync", "server_backup_create"];
+    "server_start", "server_stop", "server_restart", "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create"];
 /// Change tools that ask as a destructive one when they would remove something (destructiveHint, `confirm`).
 const MAY_REMOVE: &[&str] = &["server_mods_sync"];
 const DESTRUCTIVE: &[&str] = &["server_remove", "server_backup_restore", "saves_restore", "saves_delete", "profile_delete", "library_remove",
@@ -1261,13 +1261,15 @@ fn every_change_tool_runs_the_buttons_code_and_is_logged() {
     let before = kiln_manage::server::backup::list(&kiln_manage::server::instance::get("lab").unwrap()).unwrap().len();
     done("server_backup_create", json!({"server_id": "lab"}));
     assert_eq!(kiln_manage::server::backup::list(&kiln_manage::server::instance::get("lab").unwrap()).unwrap().len(), before + 1);
+    // server_deploy: the fixture has no runtime bundle, so its task fails with the not-found (the bundle must be on this PC)
+    failed("server_deploy", json!({"server_id": "lab"}), "No runtime bundle");
 
     // the window hears what its buttons would make it hear: the tasks
     assert!(host.seen("kiln://task").len() >= tasks_before + 10, "{:?}", host.seen("kiln://task").len());
     // launcher.log: one line per call, a task's id with it
     let log = launcher_log(f);
     for tool in ["library_add", "profile_set_mods", "profile_activate", "server_create", "server_start", "server_stop", "server_restart",
-        "server_update", "server_mods_add", "server_mods_sync", "server_backup_create"] {
+        "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create"] {
         assert!(log.lines().any(|l| l.contains(&format!("mcp: tool {tool} {{")) && (l.contains(": started task ") || l.ends_with(": done"))),
             "no line for {tool}:\n{log}");
     }

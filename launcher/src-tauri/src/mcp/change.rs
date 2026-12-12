@@ -100,6 +100,14 @@ pub fn tools() -> Vec<ToolDef> {
             t.open_world = true;
             t
         },
+        change("server_deploy", "Install or update Kiln on a server",
+            "Installs or updates Kiln on a stopped server on this PC, as its Servers page's install/update Kiln: `version` is a \
+             runtime bundle's version (the Runtime page's); without it the newest bundle with a server side. The bundle must be on \
+             this PC already. A task (task_get).",
+            obj(json!({
+                "server_id": st("The server (servers_list)."),
+                "version": st("The Kiln version to install (a Runtime page bundle); absent or empty: the newest bundle with a server side."),
+            }), &["server_id"]), "server_deploy", |c, a| Box::pin(server_deploy(c, a))),
         change("server_mods_add", "Add mods to a server",
             "Puts Library mods on a server on this PC, as its Mods page's Add from library; mods already there are updated to the version \
              given. replace_by_hand and changes_characters need the player's yes: the launcher asks them. A task (task_get).",
@@ -385,6 +393,16 @@ async fn server_run(ctx: Arc<Ctx>, a: Value, what: server::ServerRun) -> Result<
 async fn server_update(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     let id = local_server(str_arg(&a, "server_id")?).await?;
     Ok(task(server::server_update_to(&ctx.sink(), id)))
+}
+
+async fn server_deploy(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
+    let id = local_server(str_arg(&a, "server_id")?).await?;
+    let version = opt_str(&a, "version")?.filter(|v| !v.is_empty());
+    let title = match &version {
+        Some(v) => format!("Installing Kiln {v} on {id}"),
+        None => format!("Installing the newest Kiln on {id}"),
+    };
+    Ok(task(server::server_deploy_to(&ctx.sink(), id, version, title)))
 }
 
 /// The server-mod consents the arguments ask for, and the mods a sync takes off (`removed`, by name): the player says yes

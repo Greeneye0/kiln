@@ -108,6 +108,7 @@ assistant says.
 | `server_create` | A new server on this PC (`name`, `dir`: a new or empty folder, `port`, `id`), as the new-server wizard: without `port` and `id` the wizard's (the first free port from 15637, an id from the name); SteamCMD downloads its files. A task (its answer names the id and port) | no |
 | `server_start`, `server_stop`, `server_restart` | As the server's buttons. A task | no |
 | `server_update` | The server's game files through SteamCMD, as Update (a server Steam runs updates itself). A task | no |
+| `server_deploy` | Installs or updates Kiln on a stopped server on this PC (`server_id`, `version`: a Runtime page bundle's version; without it the newest bundle with a server side), as the Servers page's install/update Kiln. A task | no |
 | `server_mods_add` | Library mods onto a server (`mods`), as Add from library. A task | when `replace_by_hand` or `changes_characters` is given |
 | `server_mods_sync` | Makes a server's mods exactly a list (`mods`, `keep` for mods put there by hand), as a pack's server step; the rest goes into the launcher's backups. A task | when it takes any mod off the server (then it also needs `confirm: true`, as a removal does), and when `skill_costs`, `changes_characters` or `replace_by_hand` is given |
 | `server_backup_create` | Backs up a server's world, as Back up now. A task | no |
