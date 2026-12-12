@@ -11,7 +11,7 @@ internal static class PerkNames
 
     [ModuleInitializer]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2255", Justification = "Register the name bridge without a reverse dependency on Blocks.")]
-    internal static void Register() => Items.PerkCatalog = Live;
+    internal static void Register() => GearPerkBindings.Catalog = Live;
 
     internal static bool TryResolve(string stableName, out uint perkId, out string displayName)
     {

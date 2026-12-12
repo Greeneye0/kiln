@@ -107,6 +107,9 @@ public sealed class HitsRef : IEnumerable<EffectRef>
 [JsonConverter(typeof(PerkRefConverter))]
 public readonly record struct PerkRef(string? Value)
 {
+    /// <summary>The perk's display name or a readable label derived from its name. An empty reference displays as None.</summary>
+    public string DisplayName => PerkNames.Display(Value);
+
     /// <summary>A perk by name: a <c>GamePerks</c> constant or GUID, <c>item:&lt;name&gt;</c>, <c>none</c>, or a <see cref="PerkBlock"/>'s block name.</summary>
     public static implicit operator PerkRef(string? value) => new(value);
     /// <summary>The perk that <see cref="Blocks.Define{T}"/> returned.</summary>

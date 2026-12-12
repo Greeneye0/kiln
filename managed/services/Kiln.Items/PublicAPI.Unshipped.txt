@@ -1,1 +1,5 @@
 #nullable enable
+Kiln.GearChanges.Perks = 32 -> Kiln.GearChanges
+Kiln.PerkSlot.IsOverridden.get -> bool
+Kiln.PerkSlot.IsOverridden.init -> void
+static Kiln.Items.PerkWriteAvailable.get -> bool
