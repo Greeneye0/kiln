@@ -44,8 +44,10 @@ file per server. The server cannot isolate those blocks in an upload.
 ## Options
 
 The [settings schema](../../../schema/server-characters.schema.json) describes the JSON. Apply changes with a server restart.
-Use strict JSON and the exact spelling below. Invalid settings, a missing profile or incomplete transport support
-produce a refusal and a reason in the server log. The server will not quietly let a player use a local character instead.
+Use strict JSON and the exact spelling below. When enabled, invalid settings, a missing profile or an unsupported
+server build cause a refusal with a reason in the server log. Check for the enabled message before admitting players.
+If startup fails, stop the server and correct the reported problem. Setting `enabled` to `false` lets the server start
+even if a previously selected profile has been removed.
 
 ```json
 {
@@ -64,17 +66,23 @@ produce a refusal and a reason in the server log. The server will not quietly le
 |---|---|
 | `enabled` | Defaults to `false`. Requires a dedicated server build with all the character hooks verified and enabled. |
 | `profile.default` | Starting profile, normally `fresh`. |
-| `profile.players` | Optional map from decimal account or Steam IDs to names. Account wins, then Steam ID. |
+| `profile.players` | Optional map from decimal account or Steam IDs to names. Account wins, then Steam ID when available at login. |
 | `profile.roles` | Optional overrides by server user group, then Kiln permission groups. The first match applies after player overrides. |
 | `key` | `character` by default. One save per world and CharacterId, bound to the account. `account` shares one save across that account's characters on this world. Switching key types selects a separate set of saves. |
 | `mode` | `persist` by default. Create once, then play that save. `everyJoin` creates again at each login, useful for arenas. |
+
+The game can upload a character before Kiln knows its Steam ID. Use the game account ID for a reliable player
+override. If the configuration uses roles, no player override matches and the login record is unavailable, Kiln
+refuses the join. It never borrows another connection's role from a reused player slot.
 
 ## Profile files
 
 Save this example as `kiln/config/character-profiles/builder.json`. The [profile schema](../../../schema/character-profile.schema.json)
 lists the fields. Names use 1 to 64 lowercase ASCII letters, digits, hyphens or underscores. Use a valid file name.
-`fresh` is built in and cannot be overwritten. Increase `revision` when changing a profile. Existing characters
-remember their original rules and revision. A changed file applies to new creations.
+`fresh` is built in and cannot be overwritten. Increase `revision` when changing a profile. In `persist` mode,
+characters remember their original rules and revision. A changed file applies to new creations. In `everyJoin`
+mode, even a character with a pending partial reset starts from the currently selected profile. An explicit
+`Recreate` supplies the profile for that join.
 
 ```json
 {
@@ -110,8 +118,8 @@ Use names from the server's catalog. Raw game IDs, missing names and ambiguous e
 
 | Part | Value inside `set` |
 |---|---|
-| `quests` | `values` maps journal knowledge names to values. Includes the entry and every player object mentioned by step requirements, following named queries. Optional `records` maps qualified Kiln quest names to their saved records. |
-| `knowledge` | `values` maps other player knowledge names to values, including recipes, lore and NPC knowledge. Use `full: true` for the entire map including the journal. |
+| `quests` | `values` maps journal knowledge names to values. Includes the entry and every player object mentioned by step requirements, following named queries. Optional `records` maps Kiln player quest names such as `my-mod:my-quest` to their saved records. World quests are separate. |
+| `knowledge` | `values` maps other player knowledge names to values, including recipes, lore and NPC knowledge. Use `"full": true` for the entire map including the journal. Avoid conflicting quest rules. Resetting only `knowledge` preserves the journal. |
 | `level` | `level` and `xp` within that level. The server checks its progression table. |
 | `skills` | `nodes` with English `name` and `level`. A name can end in `@x,y` to distinguish nodes. Optional `unspent` must agree with points earned from level and knowledge minus points spent. |
 | `inventory` | `main`, `extra`, page counts and `actionbar` as in the example. Optional `references` maps `rangedWeapon`, `arrow`, `spell` and `fishingBait` to zero-based item indices in main then extra. |
@@ -121,20 +129,36 @@ Use names from the server's catalog. Raw game IDs, missing names and ambiguous e
 | `spawn` | `kind` is `start`, or `base` or `savePoint` with `x`, `y`, `z` matching one loaded point on this world. Keep uses the world's choice for that player. |
 | `modData` | Map mod names to `keep`, `reset` or a captured object of stored keys and values. Unlisted mods reset. |
 
-Items use the exact catalog `name`, optional `count`, bag `slot`, gear `level`, durability, liquid amount, appearance,
-socket and upgrade counts. Each item type defines its perks. Choose the number available and unlocked with
-`maxUpgrades` and `upgrades`. Arbitrary perk lists are unsupported. The server rejects unsupported or failed rules
-with a reason. Successful creations report `Applied` per part. A failed candidate cannot replace a saved character.
+Items use the exact catalog `name`. Optional fields include `count`, bag `slot`, gear `level` and four bytes of
+`appearance` in hex. Give both the current and maximum amounts for durability or liquid. A socket has a
+`name` and `level`. An empty name with level 0 means an open socket.
 
-Kiln stores [carried mod data](character-data.md) in a separate world scope. A `keep` rule for this data permits
-a first-visit offer from a Kiln client through `kiln:character`, filtered by mod and the existing import settings in
-`characters.json`. No local data is available from a vanilla client. Client storage offers cannot override server
-storage. A returning player does not get another import in `persist` mode.
+Each item type defines an ordered list of perks. Set the number available and unlocked with `maxUpgrades`
+and `upgrades` (0 through 5). Optional `perks` lists the first unlocked perks by name in their original order.
+If only the names are supplied, both counts default to the length of that list. If both counts are supplied,
+`upgrades` must equal the number of names and cannot exceed `maxUpgrades`. The server refuses arbitrary
+replacement perks or a different order.
+
+Successful creations report `Applied` per part. Kiln logs `Unsupported` or `Failed` with a reason if it cannot
+build the character. A rejected candidate leaves the previous save and pending request in place.
+
+Kiln stores [carried mod data](character-data.md) separately for server characters. When a `keep` rule applies
+to mod data, a Kiln client can offer that data once through `kiln:character` and carried counters and XP once
+through `kiln:mod-values`. Both channels enforce the same per-mod choices. The list of names marked `keep`
+must fit in 15 KiB of JSON. The server also enforces `importProgress` in `characters.json` and each value's
+own import policy. A vanilla client has no Kiln sidecar to offer. The rule enables the offer, so an `Applied`
+result for `modData` cannot confirm that the client had any data or completed the transfer.
+
+In `persist` mode the server refuses local imports on normal return visits. Explicitly resetting `modData` reapplies
+its profile rule on the next join, including any `keep` choices. A reset clears both the server ledger for
+carried values and its copy for transport. World-only values, including currency, remain. Server storage
+always ignores client copies. Resetting inventory clears server storage for that character too.
 
 ## Admin commands
 
 Use the console or prefix these with `/` in chat as an admin. A player can be named by their full name, quoted if
-necessary, or by the key from `chars list`. Use the key when two players have the same name.
+necessary, or by the key from `chars list`. Use the key when two players have the same name. Keys and character
+IDs take precedence over names. For a reset, each selected `keep` rule reads the character used on the next join.
 
 | Command | Effect |
 |---|---|
@@ -176,5 +200,10 @@ profile definition, pending changes, respawn scene and checksum. The rest is the
 containing the entity and player knowledge. Atomic replacement keeps three rolling copies, `.1` through `.3`. Kiln
 world backups include those files and the world's mod data. To recover an unreadable character, stop the server and
 restore a known good backup. Kiln refuses to overwrite a character with a checksum or account mismatch.
+
+A staged restore replaces the files in the backup. It leaves other files in place, including characters created
+after that backup. Review `chars list` before reopening the server if you need an exact rollback. The three
+rolling copies contain the game upload and header only. Restore a matching world backup to recover the
+corresponding Kiln quest records, carried data and server storage as well.
 
 See [character saves](../../re/characters.md), [quests](quests.md) and [knowledge](knowledge.md).

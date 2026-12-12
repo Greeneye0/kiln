@@ -1,6 +1,9 @@
 # Character data: per-character mod data, and what travels with a character
 
-With [server characters](server-characters.md), carried data stays on that server and never updates the player's local sidecar.
+With [server characters](server-characters.md), carried data stays on that server and never updates the player's
+local sidecar. Both the character and mod-value channels honor the profile's per-mod import choices. The
+server ignores client storage copies and uses its own storage. The usual travel and storage rules below apply
+when server characters are off.
 
 Mods keep data per character, the way the game does: a world keeps its own record of each character, and a character brings its
 own progress with it. Evidence for everything below: [`docs/re/characters.md`](../../re/characters.md).
