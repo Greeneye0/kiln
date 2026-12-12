@@ -2609,7 +2609,7 @@
       "writes": [
         {
           "what": "per-bar tick spacing written into the game's bar while the game draws it (put back right after), and the HUD's focus-full event posted on request",
-          "at": "native/core/abi/services/kiln_ui_playerbars.h:102"
+          "at": "native/core/abi/services/kiln_ui_playerbars.h:103"
         }
       ],
       "api": [
@@ -2628,7 +2628,7 @@
         "KilnUiPlayerBarsApi.focus_full_cue"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_playerbars.h:44",
+        "native/core/abi/services/kiln_ui_playerbars.h:45",
         "native/core/src/services/ui_values_service.cpp:1065"
       ],
       "confidence": "checked",
@@ -2659,12 +2659,12 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:513"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:512"
         },
         {
           "symbol": "ui/ResourceBar",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:529"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:528"
         }
       ],
       "writes": [
@@ -2673,7 +2673,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:341"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:338"
         }
       ],
       "api": [
@@ -2687,7 +2687,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-player-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:135"
+        "native/core/src/services/ui_native_playerbars.cpp:134"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients (native/services/ui/tests/ui_playerbars_sigdb_test.py); not yet seen in a running game."
@@ -2710,7 +2710,7 @@
           "via": [
             "ui/HudEventPost"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:249"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:248"
         }
       ],
       "api": [
@@ -2746,7 +2746,7 @@
           "via": [
             "ui/ResourceBar"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:298"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:296"
         }
       ],
       "api": [
@@ -2757,7 +2757,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:187"
+        "native/core/src/services/ui_native_playerbars.cpp:186"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."
@@ -2780,12 +2780,12 @@
         {
           "symbol": "ui/DrawCachedHealthWidget",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:466"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:465"
         },
         {
           "symbol": "ui/OverheadBarFill",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_playerbars.cpp:472"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:471"
         }
       ],
       "writes": [
@@ -2794,7 +2794,7 @@
           "via": [
             "ui/OverheadBarFill"
           ],
-          "at": "native/core/src/services/ui_native_playerbars.cpp:455"
+          "at": "native/core/src/services/ui_native_playerbars.cpp:454"
         }
       ],
       "api": [
@@ -2804,7 +2804,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-shield-bars.json:1",
-        "native/core/src/services/ui_native_playerbars.cpp:196"
+        "native/core/src/services/ui_native_playerbars.cpp:195"
       ],
       "confidence": "checked",
       "note": "Static analysis of 5 clients; the segment is not yet seen in a running game."

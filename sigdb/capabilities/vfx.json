@@ -188,8 +188,8 @@
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:262",
         "native/services/vfx/game.cpp:551-554",
-        "native/services/vfx/core.cpp:319-325",
-        "native/services/vfx/core.cpp:709-729"
+        "native/services/vfx/core.cpp:323-329",
+        "native/services/vfx/core.cpp:713-733"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },

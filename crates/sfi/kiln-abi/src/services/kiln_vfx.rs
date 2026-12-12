@@ -21,6 +21,7 @@ pub const KILN_VFX_FAILED: i32 = 4;
 pub const KILN_VFX_HAS_GUARD: i32 = 1;
 pub const KILN_VFX_HAS_MOVE: i32 = 32;
 pub const KILN_VFX_HAS_PLAY: i32 = 2;
+pub const KILN_VFX_HAS_STRICT_ATTACH: i32 = 64;
 pub const KILN_VFX_INFO_ATTACHED: i32 = 1;
 pub const KILN_VFX_INFO_UNMATCHED: i32 = 2;
 pub const KILN_VFX_NONE: i32 = 0;
