@@ -285,6 +285,13 @@ public static partial class Blocks
 
     private static ModBlocks CallerMod()
     {
+        var mod = CallerLedger();
+        BlocksStartup.ReadData(mod);
+        return mod;
+    }
+
+    private static ModBlocks CallerLedger()
+    {
         var id = BlocksBridge.CallerModId ?? throw new InvalidOperationException("Blocks.Define must be called from mod code");
         BlocksStartup.Touch();
         var m = ModFor(id, BlocksBridge.CallerOwner);
@@ -296,7 +303,6 @@ public static partial class Blocks
             m.Owner = owner;
         }
         m.OwnedByMod = true;
-        BlocksStartup.ReadData(m);
         return m;
     }
 

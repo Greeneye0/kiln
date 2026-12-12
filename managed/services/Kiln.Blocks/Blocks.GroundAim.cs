@@ -23,24 +23,40 @@ public static partial class Blocks
     public static bool UseGroundAim(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (!OnTickThread() || BootFrame.Current != null || KindTransaction.Current != null ||
+        Services.RequireTickThread("Blocks.UseGroundAim");
+        if (BootFrame.Current != null || KindTransaction.Current != null ||
             ModContext.CurrentMod is not { Alive: true, Unloading: false } caller ||
             ModContext.FindLive(caller.Info) != caller)
             throw new InvalidOperationException("Blocks.UseGroundAim must be called from a live mod on the tick thread");
         var id = caller.Info.Id;
         if (!Compiler.ValidName(name) || BootGeneration.Committed(id).Any(d => d.Key == name)) return false;
 
-        // A late request must not transfer a service-owned, already compiled ledger to the caller.
-        // In OnLoad the published mod snapshot still says Pending and has no live owner.
+        // During OnLoad the snapshot is Pending and may also list a failed source with this id first.
+        // Read the caller's directory and never take over a service's already active ledger.
         var load = Mods.Get(id);
-        if (load == null || (load.Info is { } info && ModContext.FindLive(info) is { } live && live != caller))
-            return false;
+        if (load is { IsLoaded: true })
+        {
+            if (load.Info == null || ModContext.FindLive(load.Info) != caller) return false;
+        }
+        else
+            load = Mods.All.FirstOrDefault(m => m.Id == id && m.State == ModState.Pending && m.Directory == caller.Info.Directory);
+        if (load == null || load.Directory.Length == 0 || load.Directory != caller.Info.Directory) return false;
         BlocksStartup.FollowLoad(load, caller.Owner);
-        if (Mods_.TryGetValue(id, out var existing) && existing.DataLoaded &&
-            (!existing.OwnedByMod || existing.Owner == caller.Owner)) return false;
-        var mod = CallerMod();
-        if (mod.Data is not { } data || mod.Handles.ContainsKey(name) || mod.Compiling.Contains(name) ||
-            !mod.Pending.ContainsKey(name)) return false;
+        if (Mods_.TryGetValue(id, out var existing) && !existing.OwnedByMod &&
+            (existing.DataLoaded || existing.Data != null || !existing.Handles.IsEmpty)) return false;
+        var mod = CallerLedger();
+        if (mod.DataLoaded) return false;
+        if (mod.Data == null) BlockJson.Read(mod, caller.Info.Directory, duringRegistration: true);
+        var data = mod.Data!;
+
+        // A miss also read the files. A later Find can cache handles before retirement in either case.
+        if (!data.WatchingGroundAimOwner)
+        {
+            data.WatchingGroundAimOwner = true;
+            var owner = caller.Owner;
+            caller.Retiring += () => BlocksStartup.Retired(mod, owner);
+        }
+        if (mod.Handles.ContainsKey(name) || mod.Compiling.Contains(name) || !mod.Pending.ContainsKey(name)) return false;
 
         BlockJson.DataEntry? target = null;
         foreach (var entry in data.Entries)
@@ -49,38 +65,30 @@ public static partial class Blocks
             if (target != null) return false;
             target = entry;
         }
-        if (target == null || !SelectGroundAim(target)) return false;
-
-        // Another load with the same id may call Find before the next data pass observes the unload.
-        // Drop both pending selections and cached handles as the owning load retires.
-        if (!data.WatchingGroundAimOwner)
-        {
-            data.WatchingGroundAimOwner = true;
-            var owner = caller.Owner;
-            caller.Retiring += () =>
-            {
-                if (mod.OwnedByMod && mod.Owner == owner) BlockJson.Unloaded(mod);
-            };
-        }
-        return true;
+        return target != null && SelectGroundAim(target);
     }
 
     private static bool SelectGroundAim(BlockJson.DataEntry entry)
     {
         try
         {
-            if (entry.Section == "spells" && entry.Value.Deserialize<SpellBlock>(BlockJson.SharedOptions) is
-                { Delivery: ZoneBlock { CanGroundAim: true } zone } spell)
-                entry.Make = (m, key, _) => Compiler.Define(m, key, spell with { Delivery = zone with { GroundAim = true } });
-            else if (entry.Section == "abilities" && entry.Value.Deserialize<AbilityBlock>(BlockJson.SharedOptions) is
-                { Delivery: ZoneBlock { CanGroundAim: true } area } ability)
-                entry.Make = (m, key, _) => Compiler.Define(m, key, ability with { Delivery = area with { GroundAim = true } });
+            // As in the ordinary reader, each staging or retry gets fresh nested lists and inline blocks.
+            if (entry.Section == "spells" && Spell(entry.Value) != null)
+                entry.Make = static (m, key, json) => Compiler.Define(m, key, Spell(json)!);
+            else if (entry.Section == "abilities" && Ability(entry.Value) != null)
+                entry.Make = static (m, key, json) => Compiler.Define(m, key, Ability(json)!);
             else return false;
             return true;
         }
-        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             return false; // Keep the original reader so the data pass reports the file and field.
         }
+
+        static SpellBlock? Spell(JsonElement json) => json.Deserialize<SpellBlock>(BlockJson.SharedOptions) is
+            { Delivery: ZoneBlock { CanGroundAim: true } zone } spell ? spell with { Delivery = zone with { GroundAim = true } } : null;
+
+        static AbilityBlock? Ability(JsonElement json) => json.Deserialize<AbilityBlock>(BlockJson.SharedOptions) is
+            { Delivery: ZoneBlock { CanGroundAim: true } zone } ability ? ability with { Delivery = zone with { GroundAim = true } } : null;
     }
 }
