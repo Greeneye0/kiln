@@ -19,7 +19,7 @@ internal static unsafe class ServerCharacterNative
         internal nuint Length;
         internal byte* Replacement;
         internal nuint Capacity;
-        internal uint Operation, Final;
+        internal uint Operation, Final, OverrideSpawn, Scene;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -78,6 +78,19 @@ internal static unsafe class ServerCharacterNative
         }
     }
 
+    [ThreadStatic] private static Exchange* _joining;
+
+    /// <summary>Choose the default start (zero) or a resolved spawn scene during this character's creation.
+    /// No call leaves the world's known_users choice intact. The choice is discarded if swap rejects the upload.</summary>
+    internal static string? SetSpawn(uint handle, uint scene)
+    {
+        var joining = _joining;
+        if (joining == null || joining->Handle != handle) return "Spawn can only be selected during this character's upload.";
+        joining->Scene = scene;
+        joining->OverrideSpawn = 1;
+        return null;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nuint Dispatch(Exchange* call)
     {
@@ -92,7 +105,11 @@ internal static unsafe class ServerCharacterNative
             if (call->Operation == 1)
             {
                 if (call->Replacement == null) return 0;
-                var result = handlers.Swap(call->Handle, key, call->Name.ToString(), data);
+                var previous = _joining;
+                _joining = call;
+                byte[]? result;
+                try { result = handlers.Swap(call->Handle, key, call->Name.ToString(), data); }
+                finally { _joining = previous; }
                 if (result is not { Length: > 0 } || (nuint)result.Length > call->Capacity) return 0;
                 result.AsSpan().CopyTo(new Span<byte>(call->Replacement, result.Length));
                 return (nuint)result.Length;
