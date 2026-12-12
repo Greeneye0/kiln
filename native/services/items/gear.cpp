@@ -299,7 +299,7 @@ struct Blocks {
 };
 
 // The gear of one item entity; false: no item entity (no ItemState) or its item is not in the registry.
-bool read_state(const Reader& r, KilnEntity e, KilnItemsGearState* s, Blocks* b) {
+bool read_state(const Reader& r, KilnEntity e, KilnItemsGearState* s, Blocks* b, uint32_t* defaults = nullptr) {
     *s = KilnItemsGearState{};
     *b = Blocks{};
     b->state = comp(r, 0, e, kItemStateSize);
@@ -315,6 +315,7 @@ bool read_state(const Reader& r, KilnEntity e, KilnItemsGearState* s, Blocks* b)
     s->type_rarity = info[F.info_rarity];
     uint32_t ids[gear::kPerkSlots];
     std::memcpy(ids, info + F.info_perk_ids, sizeof ids);
+    if (defaults) std::memcpy(defaults, ids, sizeof ids);
     s->max_available = gear::max_available(ids);
     s->type_level_min = rd<uint32_t>(info, F.info_levels);
     s->type_level_max = rd<uint32_t>(info, F.info_levels + 4);
@@ -1850,16 +1851,21 @@ struct ReadCall {
     Reader reader;
     KilnEntity entity;
     KilnItemsGearState* out;
+    uint32_t* defaults;
     bool found;
 };
 void read_impl(void* p) {
     auto* c = static_cast<ReadCall*>(p);
     Blocks b;
-    c->found = read_state(c->reader, c->entity, c->out, &b);
+    c->found = read_state(c->reader, c->entity, c->out, &b, c->defaults);
 }
 }  // namespace
 
 KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out) {
+    return gear_read_with_defaults(entity, stamp, out, nullptr);
+}
+
+KilnResult gear_read_with_defaults(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out, uint32_t* defaults) {
     if (!out || entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     *out = KilnItemsGearState{};
     if (!F.sym || !F.layout || !E.read_ok) return KILN_ERR_UNAVAILABLE;
@@ -1872,6 +1878,7 @@ KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out)
     if (!c.reader.attributes || !c.reader.items) return KILN_ERR_UNAVAILABLE;
     c.entity = entity;
     c.out = out;
+    c.defaults = defaults;
     unsigned long code = 0;
     if (!guard(&read_impl, &c, &code)) {
         LOGE("reading entity %u's gear faulted (0x%08lx)", entity, code);

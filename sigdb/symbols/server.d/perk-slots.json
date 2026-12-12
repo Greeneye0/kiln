@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Per-instance RPG perks on dedicated servers. The two damage and armour hooks steer the lookup argument, the equipment hook steers the ID before the cache comparison. The three rel32 captures must agree. See docs/re/items.md and native/services/items/tests/perk_slots_sigdb_test.py.",
+  "symbols": {
+    "items/PerkArmor": {
+      "find": [
+        {
+          "scope": { "symbol": "items/ArmorSlot", "size": 512 },
+          "pattern": "33 DB 48 89 AC 24 B8 00 00 00 0F B6 68 01 44 2B F5 48 85 ED 74 43 48 81 C7 {items/PerkSlots.ids:d32} 48 8B 56 48 8B 0F E8 {items/PerkRegistryFind:rel32} 48 85 C0 74 20 48 8D 90 94 00 00 00",
+          "offset": 35
+        }
+      ],
+      "site": {
+        "reads": { "rbx": ["xor ebx, ebx"], "rdx": ["mov rdx, qword [rsi+?]"], "[rsp+{items/ArmorSlot.pide}]": ["mov r9d, dword [rsp+{items/ArmorSlot.pide}]"] },
+        "writes": { "rcx": ["use: call rel"] }
+      }
+    },
+    "items/PerkDamage": {
+      "find": [
+        {
+          "pattern": "41 8B 4F {items/PerkSlots.item:d8} E8 ?? ?? ?? ?? 48 85 C0 0F 84 CD 00 00 00 41 8B DC 41 38 5E 01 0F 86 C0 00 00 00 48 8D B8 {items/PerkSlots.ids:d32} 0F 1F 40 00 0F 1F 84 00 00 00 00 00 48 8B 96 B8 00 00 00 8B 0F E8 {items/PerkRegistryFind:rel32} 48 85 C0 0F 84 81 00 00 00 44 38 A0 90 00 00 00",
+          "offset": 59
+        }
+      ],
+      "site": {
+        "reads": { "rbx": ["mov ebx, r12d"], "r15": ["mov r15, rcx"], "rdx": ["mov rdx, qword [rsi+?]"] },
+        "writes": { "rcx": ["use: call rel"] }
+      }
+    },
+    "items/PerkEquip": {
+      "find": [
+        {
+          "pattern": "4C 8B E1 48 8D 79 18 4D 8B E8 B9 {items/PerkSlots.delta:d32} 45 33 C0 4D 8B F9 49 2B CC 45 8B F0 48 89 4D F0 0F 1F 84 00 00 00 00 00 49 8B 5D 18 0F B6 72 01 48 03 D9 8B 1C 3B 4C 3B F6 73 09 85 DB 74 2B 3B 5F 14 74 26 83 3F 00 74 14 8B 0F 49 8B D7 E8 ?? ?? ?? ?? 84 C0 74 0A 45 33 C0 44 89 07 44 89 47 14 4C 3B F6 0F 83 1C 03 00 00 89 5F 14 85 DB 0F 84 11 03 00 00 83 3F 00 0F 85 08 03 00 00 49 8B 57 {items/PerkSlots.registry:d8} 8B CB E8 {items/PerkRegistryFind:rel32}",
+          "offset": 53
+        }
+      ],
+      "site": {
+        "reads": { "r13": ["mov r13, r8"], "r14": ["mov r14d, r8d"], "r15": ["mov r15, r9"], "rsi": ["movzx esi, byte [rdx+?]"] },
+        "writes": { "rbx": ["use: test ebx, ebx"], "rsi": ["use: cmp r14, rsi"] }
+      }
+    },
+    "@items/PerkDamageEntity": {
+      "find": [
+        { "pattern": "0F 10 80 ?? ?? 00 00 8B 59 {items/PerkSlots.pide:d8} 49 8B 09 0F 11 45 97 49 89 7B 10" }
+      ]
+    }
+  },
+  "constants": {
+    "items/PerkSlots.ids": { "min_votes": 2 },
+    "items/PerkSlots.delta": { "min_votes": 1 },
+    "items/PerkSlots.item": { "min_votes": 1 },
+    "items/PerkSlots.pide": { "min_votes": 1 },
+    "items/PerkSlots.registry": { "min_votes": 1 }
+  },
+  "features": {
+    "items.gear.perks": {
+      "symbols": ["items/ArmorSlot", "items/PerkArmor", "items/PerkEquip", "items/PerkDamage", "@items/PerkDamageEntity", "items/PerkRegistryFind"],
+      "constants": ["items/ArmorSlot.pide", "items/PerkSlots.ids", "items/PerkSlots.delta", "items/PerkSlots.item", "items/PerkSlots.pide", "items/PerkSlots.registry"],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          { "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f", "steam_build": 26404334, "constants": { "items/PerkSlots.ids": 1624 } },
+          { "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": { "items/PerkSlots.ids": 1624 } },
+          { "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": { "items/PerkSlots.ids": 1628 } },
+          { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "items/PerkSlots.ids": 1628 } },
+          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "items/PerkSlots.ids": 1628 } }
+        ],
+        "runtime_requirement": "Require verified dedicated server, items.gear.perks and qualified/items.gear.perks. Check the impact cache, item entity, registry, and both downstream lookup arguments before adding a build."
+      }
+    }
+  }
+}

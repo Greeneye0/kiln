@@ -38,6 +38,7 @@
 #include "gate_items_front.h"  // the Gate: the old API front-ends tell it what they did (lane G8)
 #include "gate_items_live.h"   // the Gate: itemState and inventoryState (lane G8)
 #include "scale.h"
+#include "perks.h"
 #include "gems.h"
 #include "stations.h"
 #include "client_items.h"
@@ -128,7 +129,8 @@ static_assert(offsetof(KilnItemsApi, container_rename) == 368 && offsetof(KilnIt
 // 0.2.0-dev.32 (the Gate, lane G8): gear_scale_by appended (a table before it ends at 392)
 static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 // 0.2.0-dev.32.12 (take-unchanged): read_marked appended (a table before it ends at 400)
-static_assert(offsetof(KilnItemsApi, read_marked) == 400 && sizeof(KilnItemsApi) == 408);
+static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
+              offsetof(KilnItemsApi, perk_slots_write) == 416 && sizeof(KilnItemsApi) == 424);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -1209,6 +1211,7 @@ void drop_world(const char* why) {
     gear_world_closed();      // v8: waiting gear writes end as dropped
     kiln::gate_items_live::world_closed();  // the Gate's item binders (lane G8)
     rename_world_closed();    // v9: waiting renames end as dropped
+    perks_world_reset();
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
     int expected = KILN_ITEMS_PROGRAM_RUNNING;
@@ -1266,6 +1269,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines
     rename_pre(tick->step);    // v9: container renames through the game's rename, results
+    perks_pre();
     scale_pre();               // v8 (P7): the stamps were forgotten (the id counter went down): so are the scales
     xfer_deliver();
     selftest_pre(tick->step);
@@ -2017,6 +2021,7 @@ const KilnItemsApi kTable = {
     &t_give_equip,
     &t_gear_scale_by,
     &t_read_marked,  // 0.2.0-dev.32.12 (take-unchanged)
+    &perk_slots_read, &perk_slots_write,
 };
 
 // ============================================================================================= self-test =======
@@ -2559,6 +2564,7 @@ void resolve() {
     client_items_resolve();     // kiln.items.client (0.2.0-dev.32.13): client-world reads, the local player's moves
     dyes_resolve();      // registered sources in the tinting screen and Tint's own transaction
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
+    perks_resolve(g_api, g_owner);
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
 }
 
