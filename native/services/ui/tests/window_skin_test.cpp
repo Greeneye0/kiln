@@ -249,6 +249,20 @@ static void panels() {
     CHECK(slide.x0 == 208 && slide.y0 == 150 && slide.w() == 120 && slide.h() == 30);
     const auto left = skin::avoid_panels({680, 160, 800, 190}, {{675, 60, 830, 360}}, view, 8, true);
     CHECK(left.x1 == 667 && left.y0 == 160);
+    // A tall ordinary HUD group can put the stack's start beyond the edge of its viewport.
+    // Clamp the original notice first so the sideways search stays on screen and keeps the viewport origin.
+    const auto high = skin::avoid_panels({50, -40, 170, -10}, {{30, 60, 200, 360}}, view, 8, true);
+    CHECK(high.x0 == 208 && high.y0 == 60 && high.w() == 120 && high.h() == 30);
+    const auto low = skin::avoid_panels({50, 380, 170, 410}, {{30, 60, 200, 360}}, view, 8, false);
+    CHECK(low.x0 == 208 && low.y0 == 330);
+    const auto full = skin::avoid_panels({780, 380, 900, 410}, {{30, 60, 830, 360}}, view, 8, false);
+    CHECK(full.x0 == 710 && full.y0 == 330);
+    // Older notices start from their own stack position and move around the displaced newest one.
+    std::vector<skin::Box> boxes{{30, 110, 180, 360}};
+    boxes.push_back(skin::avoid_panels({50, 210, 170, 240}, boxes, view, 8, true));
+    CHECK(boxes.back().x0 == 50 && boxes.back().y0 == 72);
+    const auto older = skin::avoid_panels({50, 172, 170, 202}, boxes, view, 8, true);
+    CHECK(older.x0 == 188 && older.y0 == 172);
     CHECK(clear({{30, 60, 830, 360}}).x0 == 50);  // nowhere fits, still reachable
     CHECK(clear({}).x0 == 50 && clear({}).y0 == 150);  // remove in the same frame
 }

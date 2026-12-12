@@ -789,6 +789,31 @@ public sealed unsafe class WindowChromeTests : IDisposable
     }
 
     [Fact]
+    public void Hud_panel_fallback_skips_a_missing_viewport_and_fits_a_multiline_group_on_restore()
+    {
+        var ui = new UiDraw { Frame = new UiNative.Frame { Width = 0, Height = 200, DpiScale = 1 } };
+        UiNative.T->DrawText = &RecordText;
+        UiNative.T->DrawRect = &RecordRect;
+        UiNative.T->TextSize = &TextSize;
+        DrawnRects.Clear();
+        DrawnRows.Clear();
+        HudBox Draw(bool hidden) => UiHudLook.DrawFallback(ui, HudAnchor.TopLeft,
+            [("first\nsecond", Color.White, 390, 40)], new(HudAnchor.BottomRight, 0, 0, 2, hidden));
+        Assert.Equal(default, Draw(true));
+        Assert.Empty(DrawnRects);
+        Assert.Empty(DrawnRows);
+        ui.Frame = new UiNative.Frame { Width = 100, Height = 200, DpiScale = 1 };
+        var hidden = Draw(true);
+        Assert.Empty(DrawnRects);
+        Assert.Empty(DrawnRows);
+        Assert.Equal(new UiRect(0, 188.25f, 100, 11.75f), hidden.Rect);
+        Assert.Equal(.25f, hidden.Scale);
+        Assert.Equal(hidden, Draw(false));
+        Assert.Equal(hidden.Rect, Assert.Single(DrawnRects));
+        Assert.Equal((1.25f, 188.875f, 5f), Assert.Single(DrawnRows));
+    }
+
+    [Fact]
     public void Toasts_go_to_kiln_ui_with_their_time_and_keep_their_stagger()
     {
         var now = new DateTime(2026, 11, 30, 18, 0, 0, DateTimeKind.Utc);
