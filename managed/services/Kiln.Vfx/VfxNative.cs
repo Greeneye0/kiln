@@ -16,7 +16,7 @@ internal static unsafe partial class VfxNative
     public const uint At = 1, On = 2, Verify = 4, TestFx = 8, TestCreate = 16, WaitGuid = 32;
 
     // KilnVfxStatus.flags
-    public const uint HasGuard = 1, HasPlay = 2, Controller = 4, SystemReady = 8, Sim = 16, HasMove = 32;
+    public const uint HasGuard = 1, HasPlay = 2, Controller = 4, SystemReady = 8, Sim = 16, HasMove = 32, HasStrictAttach = 64;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Vec3

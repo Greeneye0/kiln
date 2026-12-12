@@ -236,4 +236,130 @@ public sealed class StatusVfxTests
         Assert.Throws<NetFormatException>(() => Read([1, 0]));
         Assert.Throws<NetFormatException>(() => Read([255, 255]));
     }
+
+    [Fact]
+    public void One_failed_attachment_cannot_block_other_holders_or_cleanup()
+    {
+        var (mod, _) = WithAura("aura-fault");
+        using var view = new Viewer(mod.Id);
+        view.Watch();
+        Compiler.Lower(mod, "halo", new StatusBlock { Name = "Halo", Seconds = 12, Vfx = "aura" }).Low.RunAfterCommitForTests();
+        var tag = StatusControls.TagOf(mod.Id, "halo");
+        Signal(tag, new EntityId(1));
+        Signal(tag, new EntityId(2));
+        var entries = Viewer.Active();
+        var play = StatusAuras.Play;
+        StatusAuras.Play = (a, e) => e.Key.Holder.Value == 1 ? throw new InvalidOperationException("not ready") : play(a, e);
+        StatusAuras.Apply(entries, 1);
+        Assert.Equal(new EntityId(2), Assert.Single(view.Shown).Entry.Key.Holder);
+        StatusAuras.Play = play;
+        StatusAuras.Apply(entries, 1);
+        Assert.Equal(2, view.Shown.Count);
+
+        var stop = StatusAuras.Stop;
+        StatusAuras.Stop = h => { if (h.Value == 1) throw new InvalidOperationException("not ready"); stop(h); };
+        StatusAuras.Apply([], 1);
+        Assert.Equal([2u], view.Stopped);
+        StatusAuras.Stop = stop;
+        StatusAuras.Apply([], 1);
+        Assert.Equal([2u, 1u], view.Stopped);
+    }
+
+    [Fact]
+    public void One_snapshot_cannot_request_two_instances_of_the_same_status_on_one_holder()
+    {
+        var holder = new EntityId(7);
+        var buff = Guid.NewGuid();
+        var w = new NetWriter();
+        w.UInt16(2);
+        for (int i = 1; i <= 2; i++) w.Entity(holder).Guid(buff).Int64(i).Position(new WorldPosition(1, 2, 3));
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var reader = new NetReader(w.WrittenSpan);
+            StatusAuras.Decode(ref reader);
+        });
+    }
+
+    [Fact]
+    public void A_joiner_retries_a_late_holder_without_extending_the_snapshot_or_crossing_sessions()
+    {
+        var (mod, _) = WithAura("aura-late");
+        using var view = new Viewer(mod.Id);
+        view.Watch();
+        Compiler.Lower(mod, "ward", new StatusBlock { Name = "Ward", Seconds = 12, Vfx = "aura" }).Low.RunAfterCommitForTests();
+        Signal(StatusControls.TagOf(mod.Id, "ward"), new EntityId(2002));
+        var entries = Viewer.Active();
+        var play = StatusAuras.Play;
+        StatusAuras.Play = (_, _) => VfxHandle.None;
+        StatusAuras.Receive(entries, 5, 1000);
+        Assert.Empty(view.Shown);
+        StatusAuras.Play = play;
+        StatusAuras.RemoteTick(5, 1250);
+        StatusAuras.RemoteTick(5, 1500);
+        Assert.Single(view.Shown);
+        StatusAuras.RemoteTick(5, 21001);
+        Assert.Equal([1u], view.Stopped);
+        StatusAuras.Receive(entries, 5, 22000);
+        StatusAuras.RemoteTick(6, 22250);
+        StatusAuras.RemoteTick(6, 22500);
+        Assert.Equal(2, view.Shown.Count);
+        Assert.Equal([1u, 2u], view.Stopped);
+    }
+
+    [Fact]
+    public void A_failed_stop_cannot_duplicate_a_loop_on_recast()
+    {
+        var (mod, _) = WithAura("aura-recast");
+        using var view = new Viewer(mod.Id);
+        view.Watch();
+        Compiler.Lower(mod, "ward", new StatusBlock { Name = "Ward", Seconds = 12, Vfx = "aura" }).Low.RunAfterCommitForTests();
+        var tag = StatusControls.TagOf(mod.Id, "ward");
+        var holder = new EntityId(2001);
+        Signal(tag, holder);
+        Viewer.Draw();
+        Signal(tag, holder, end: true);
+        Signal(tag, holder, 2);
+        var stop = StatusAuras.Stop;
+        StatusAuras.Stop = _ => throw new InvalidOperationException("not ready");
+        Viewer.Draw();
+        Assert.Single(view.Shown);
+        StatusAuras.Stop = stop;
+        Viewer.Draw();
+        Assert.Equal([1u], view.Stopped);
+        Assert.Equal(2, view.Shown.Count);
+    }
+
+    [Fact]
+    public void A_small_peer_budget_prefers_installed_optional_mods_and_keeps_unannounced_definitions_eligible()
+    {
+        var (mod, _) = WithAura("aura-installed");
+        using var view = new Viewer(mod.Id);
+        view.Watch();
+        Compiler.Lower(mod, "ward", new StatusBlock { Name = "Ward", Seconds = 12, Vfx = "aura" }).Low.RunAfterCommitForTests();
+        Signal(StatusControls.TagOf(mod.Id, "ward"), new EntityId(2001));
+        var ours = Assert.Single(Viewer.Active());
+        var missing = new StatusAuras.Entry(new(new EntityId(2002), Guid.NewGuid(), 2), new WorldPosition());
+        var installed = new NetRemoteMod(mod.Id, "1.0", ModSide.Both);
+        Assert.Equal(ours, Assert.Single(StatusAuras.Visible([missing, ours], new WorldPosition(), 1, [installed])));
+        Assert.Equal(ours, Assert.Single(StatusAuras.Visible([ours], new WorldPosition(), 1, [])));
+        Assert.Equal(19, StatusAuras.Limit(6658, "1024"));
+        Assert.Equal(19, StatusAuras.Limit(1024, "6658"));
+        Assert.Equal(19, StatusAuras.Limit(6658, null));
+        Assert.Equal(19, StatusAuras.Limit(6658, "bogus"));
+        Assert.Equal(0, StatusAuras.Limit(6658, "53"));
+        Assert.Equal(128, StatusAuras.Limit(6658, "6658"));
+    }
+
+    [Fact]
+    public void Only_strict_attachments_need_the_new_native_status_bit()
+    {
+        const uint old = VfxNative.HasPlay | VfxNative.HasGuard;
+        const uint strict = VfxNative.On | VfxNative.Verify;
+        Assert.Equal(64u, VfxNative.HasStrictAttach);
+        Assert.True(VfxCore.CanPlay(VfxNative.On, old));
+        Assert.True(VfxCore.CanPlay(strict | VfxNative.At, old));
+        Assert.False(VfxCore.CanPlay(strict, old));
+        Assert.True(VfxCore.CanPlay(strict, old | VfxNative.HasStrictAttach));
+        Assert.False(VfxCore.CanPlay(strict, VfxNative.HasStrictAttach));
+    }
 }

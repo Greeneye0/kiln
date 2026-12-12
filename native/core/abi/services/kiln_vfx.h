@@ -128,6 +128,7 @@ enum {
     KILN_VFX_SYSTEM = 8u,     /* the VFX system's map holds entries */
     KILN_VFX_SIM = 16u,       /* simulated game (kiln/config/vfx.json "sim", labs and tests only) */
     KILN_VFX_HAS_MOVE = 32u,  /* move can reach the game (feature vfx.move: VfxSetTransform), since 0.2.0-dev.32.12 */
+    KILN_VFX_HAS_STRICT_ATTACH = 64u, /* ON | VERIFY without AT refuses an unmatched entity (since 0.2.0-dev.32.38) */
 };
 
 typedef struct KilnVfxStatus {

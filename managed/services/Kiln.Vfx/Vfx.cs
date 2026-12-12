@@ -695,15 +695,23 @@ internal static unsafe class VfxCore
     static VfxCore() => VfxStartup.Ensure();
 
     /// <summary>Client playback works: the guard is on and play reaches the game.</summary>
-    public static bool LocalAvailable
+    public static bool LocalAvailable => CanPlay(0, LocalFlags());
+
+    private static uint LocalFlags()
     {
-        get
-        {
-            var t = VfxNative.T;
-            if (t == null) return false;
-            var s = new VfxNative.Status { Size = (uint)sizeof(VfxNative.Status) };
-            return t->GetStatus(&s) == VfxNative.Ok && (s.Flags & VfxNative.HasGuard) != 0 && (s.Flags & VfxNative.HasPlay) != 0;
-        }
+        var t = VfxNative.T;
+        if (t == null) return 0;
+        var s = new VfxNative.Status { Size = (uint)sizeof(VfxNative.Status) };
+        return t->GetStatus(&s) == VfxNative.Ok ? s.Flags : 0;
+    }
+
+    // An older v1 table silently falls back to a stationary play even without AT. Never queue a persistent loop there.
+    internal static bool CanPlay(uint flags, uint available)
+    {
+        var required = VfxNative.HasPlay | VfxNative.HasGuard;
+        if ((flags & (VfxNative.On | VfxNative.Verify | VfxNative.At)) == (VfxNative.On | VfxNative.Verify))
+            required |= VfxNative.HasStrictAttach;
+        return (available & required) == required;
     }
 
     private static bool Simulated
@@ -782,8 +790,10 @@ internal static unsafe class VfxCore
         long lifetimeNs, VfxParams? parameters, float verifyRadius = 0)
     {
         var t = VfxNative.T;
-        if (t == null || !LocalAvailable)
+        var available = LocalFlags();
+        if (t == null || !CanPlay(flags, available))
         {
+            if (CanPlay(0, available)) return VfxHandle.None;  // table predates strict attachment
             if (Interlocked.Exchange(ref _warnedOff, 1) == 0)
                 VfxLog.Warn("kiln.vfx is not available here (service off, or its signatures did not resolve on this game build): nothing plays");
             return VfxHandle.None;

@@ -20,7 +20,7 @@ namespace Kiln;
 internal static class StatusControls
 {
     /// <summary>The custom loop attached to each holder of a status.</summary>
-    internal sealed record Aura(VfxId Id, Slot Slot, Offset Offset, VfxParams? Parameters);
+    internal sealed record Aura(VfxId Id, Slot Slot, Offset Offset, VfxParams? Parameters, string Mod, string VfxMod);
 
     /// <summary>What one status asks of the runtime.</summary>
     /// <param name="Mod">The mod.</param>
@@ -234,12 +234,14 @@ internal static class StatusControls
 
     private static void OnTick(ulong step)
     {
-        if (!ServerSide || step % 10 != 6) return;
+        if (!ServerSide || (step % 10 != 6 && Volatile.Read(ref _signals) != null)) return;
         // from the service's own tick, so that the subscriptions are the service's
         List<IDisposable> off = [];
         bool prune;
         lock (Gate)
         {
+            // Subscribe on the first server tick. A short status can start and end between periodic checks.
+            if (step % 10 != 6 && Specs.Count == 0) return;
             if (Specs.Count == 0)
             {
                 // nothing loaded asks for it: no handler stays, and no hit is held for a shield that isn't there
