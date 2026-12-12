@@ -19,6 +19,9 @@ namespace Kiln;
 
 internal static class StatusControls
 {
+    /// <summary>The custom loop attached to each holder of a status.</summary>
+    internal sealed record Aura(VfxId Id, Slot Slot, Offset Offset, VfxParams? Parameters);
+
     /// <summary>What one status asks of the runtime.</summary>
     /// <param name="Mod">The mod.</param>
     /// <param name="Status">The status block's name.</param>
@@ -45,6 +48,7 @@ internal static class StatusControls
         public StunImmunity Immune { get; init; }
         /// <summary>Diminishing returns (since 0.2.0-dev.32.37).</summary>
         public StunDiminish? Diminish { get; init; }
+        public Aura? Aura { get; init; }
     }
 
     /// <summary>One holder of one status, while it lasts.</summary>
@@ -57,6 +61,8 @@ internal static class StatusControls
         public ulong Since;
         /// <summary>A break asked the game to take it off.</summary>
         public bool Breaking;
+        /// <summary>A replaced status may shut down after its successor started.</summary>
+        public uint Impact;
     }
 
     /// <summary>The signal tags of statuses: <c>0xB113....</c> (<see cref="SignalTags.Status"/>; 0xB10E until the 32.37 merge, which overlapped the
@@ -72,6 +78,7 @@ internal static class StatusControls
     private static readonly object Gate = new();
     private static readonly Dictionary<string, uint> Tags = new(StringComparer.Ordinal);
     private static readonly Dictionary<uint, Spec> Specs = new();
+    private static readonly Dictionary<Guid, Aura> Auras = new();
     /// <summary>Who holds which status, by holder (0.2.0-dev.32.37: per holder, so a hit, a death and a holder's check look at that holder's
     /// statuses only; a list of (entity, status) pairs made every one of them a walk over every holder of every status).</summary>
     private static readonly Dictionary<uint, Dictionary<uint, Held>> Holders = new();
@@ -83,7 +90,7 @@ internal static class StatusControls
     private static readonly Dictionary<(uint Entity, uint Tag), long> Ends = new();
     private static long _order;
     private static bool _leaseWatch;
-    private static IDisposable? _tick, _signals, _hurt, _deaths, _left, _actions, _dealt, _stopping;
+    private static IDisposable? _tick, _auraTick, _signals, _hurt, _deaths, _left, _actions, _dealt, _stopping;
     /// <summary>The Combat.Shelter hold of each player holder of a status with <c>shelter</c>.</summary>
     private static readonly Dictionary<(uint Entity, uint Tag), IDisposable> Shelters = new();
 
@@ -137,8 +144,15 @@ internal static class StatusControls
     {
         lock (Gate)
         {
+            if (Specs.TryGetValue(tag, out var old) && old.Aura != null) Auras.Remove(old.Buff);
             Specs[tag] = spec;
             _tick ??= BlocksBridge.AddTick("kiln blocks statuses", OnTick);
+            if (spec.Aura != null)
+            {
+                Auras[spec.Buff] = spec.Aura;
+                // A visual or transport failure cannot interrupt gameplay subscriptions or control cleanup.
+                _auraTick ??= BlocksBridge.AddTick("kiln status auras", StatusAuras.Tick);
+            }
         }
     }
 
@@ -150,7 +164,11 @@ internal static class StatusControls
         lock (Gate)
         {
             var gone = Specs.Where(x => x.Value.Mod == mod).ToDictionary(x => x.Key, x => x.Value);
-            foreach (var t in gone.Keys) Specs.Remove(t);
+            foreach (var (t, spec) in gone)
+            {
+                Specs.Remove(t);
+                if (spec.Aura != null) Auras.Remove(spec.Buff);
+            }
             var entities = new HashSet<uint>();
             foreach (var (entity, mine) in Holders)
                 foreach (var (t, spec) in gone)
@@ -167,6 +185,27 @@ internal static class StatusControls
         }
         foreach (var l in release) Release(l);
         EndExtras(ends);
+        StatusAuras.ForgetMissing();
+    }
+
+    internal static Aura? AuraOf(Guid buff)
+    {
+        lock (Gate) return Auras.GetValueOrDefault(buff);
+    }
+
+    // The signal tag can differ on two machines if two mods clash. A buff GUID is stable on both.
+    internal static List<StatusAuras.Key> ActiveAuras()
+    {
+        List<StatusAuras.Key> active = [];
+        lock (Gate)
+        {
+            if (Auras.Count == 0) return active;
+            foreach (var (entity, mine) in Holders)
+                foreach (var (tag, held) in mine)
+                    if (Specs.TryGetValue(tag, out var spec) && spec.Aura != null)
+                        active.Add(new StatusAuras.Key(new EntityId(entity), spec.Buff, held.Order));
+        }
+        return active;
     }
 
     /// <summary>For tests: what the runtime holds for an entity's status.</summary>
@@ -298,6 +337,7 @@ internal static class StatusControls
             Stuns.Clear();
         }
         foreach (var id in holders) Drop(new EntityId(id));
+        StatusAuras.Clear();
     }
 
     /// <summary>A holder died, left or is gone: its pools and its hold end with it.</summary>
@@ -381,6 +421,7 @@ internal static class StatusControls
             if (!Specs.TryGetValue(tag, out spec)) return;
             if (ended)
             {
+                if (spec.Aura != null && HeldOf(holder, tag)?.Impact != e.Impact.ImpactId) return;
                 RemoveHeld(holder.Value, tag);
                 Ends.Remove((holder.Value, tag));
                 // one stun of several ending leaves the hold to the others
@@ -392,6 +433,7 @@ internal static class StatusControls
                 if (!Holders.TryGetValue(holder.Value, out var mine)) Holders[holder.Value] = mine = [];
                 if (!mine.TryGetValue(tag, out var held))
                     mine[tag] = held = new Held { Order = ++_order };
+                held.Impact = e.Impact.ImpactId;
                 held.Pool = spec.Absorb ?? 0;
                 held.Since = ServiceTick.Step;
                 held.Breaking = false;

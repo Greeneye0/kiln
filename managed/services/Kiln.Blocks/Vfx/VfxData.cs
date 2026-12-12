@@ -136,9 +136,7 @@ internal static class VfxData
             // what its carrier's id follows from: the same however the reference was written
             var text = v.Mod == ctx.Mod.Id ? v.Name : $"{v.Mod}:{v.Name}";
             // Every Kiln VFX has the same parameters, so their block is known here, on a server too. Tint and size are its color and size.
-            var values = new Dictionary<string, VfxValue>(r.Parameters ?? []);
-            if (r.Tint is { } tintText) values["color"] = tintText;
-            if (r.Size is { } kilnSize) values["size"] = kilnSize;
+            var values = BlockValues(r);
             var play = values.Count > 0 ? VfxParameterBlock.Of(values, (field, why) => new BlockError(ctx.Block, field == "color" && r.Tint != null ? $"{path}.tint"
                 : field == "size" && r.Size != null ? $"{path}.size" : $"{path}.parameters.{field}", why)) : null;
             return new VfxTarget(text, v.Guid, null, v.Block, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path) { Play = play, Loop = r.Loop };
@@ -154,6 +152,15 @@ internal static class VfxData
         if (v.X != 0) into[$"{path}.x"] = v.X;
         if (v.Y != 0) into[$"{path}.y"] = v.Y;
         if (v.Z != 0) into[$"{path}.z"] = v.Z;
+    }
+
+    // Both the start block in game data and PlayOn use the same named values, including the shorthand overrides.
+    internal static Dictionary<string, VfxValue> BlockValues(VfxRef r)
+    {
+        var values = new Dictionary<string, VfxValue>(r.Parameters ?? []);
+        if (r.Tint is { } tint) values["color"] = tint;
+        if (r.Size is { } size) values["size"] = size;
+        return values;
     }
 
     /// <summary>The block a target writes when its VFX's GUID is known now: a Kiln VFX's, or a game VFX's laid out by its layout. Null: none, or not known until content is ready.</summary>

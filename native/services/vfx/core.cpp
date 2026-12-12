@@ -233,15 +233,19 @@ void start(Game& game, const Frame& f, Entry& e) {
     bool attach = (e.flags & KILN_VFX_ON) != 0;
     KilnVec3 entity_at{};
     if (attach && (e.flags & KILN_VFX_VERIFY)) {
-        if (!game.entity_position(f, e.entity, &entity_at)) {
-            attach = false;
+        const bool present = game.entity_position(f, e.entity, &entity_at);
+        if (!present || !(dist(entity_at, e.position) <= e.verify_radius)) {
             e.info_flags |= KILN_VFX_INFO_UNMATCHED;
-            vlog(KILN_LOG_INFO, "vfx: #%u entity %u is not in the client world: playing at the given position", e.id, e.entity);
-        } else if (dist(entity_at, e.position) > e.verify_radius) {
+            if (!(e.flags & KILN_VFX_AT)) {  // a status aura has no position fallback
+                finish(e, KILN_VFX_FAILED, KILN_VFX_END_ENTITY_GONE);
+                return;
+            }
             attach = false;
-            e.info_flags |= KILN_VFX_INFO_UNMATCHED;
-            vlog(KILN_LOG_INFO, "vfx: #%u entity %u is %.1f m from the expected position (limit %.1f m): playing at the expected "
-                 "position without attaching (ids differ on this client)", e.id, e.entity, dist(entity_at, e.position), e.verify_radius);
+            if (!present)
+                vlog(KILN_LOG_INFO, "vfx: #%u entity %u is not in the client world: playing at the given position", e.id, e.entity);
+            else
+                vlog(KILN_LOG_INFO, "vfx: #%u entity %u is %.1f m from the expected position (limit %.1f m): playing at the expected "
+                     "position without attaching (ids differ on this client)", e.id, e.entity, dist(entity_at, e.position), e.verify_radius);
         }
     } else if (attach && !game.entity_position(f, e.entity, &entity_at)) {
         finish(e, KILN_VFX_FAILED, KILN_VFX_END_ENTITY_GONE);
@@ -621,7 +625,7 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* p) {
         return 0;
     }
     if ((p->flags & (KILN_VFX_AT | KILN_VFX_ON)) == 0 && (p->flags & KILN_VFX_TEST_CREATE) == 0) return 0;
-    if ((p->flags & KILN_VFX_AT) && !finite3(p->position)) return 0;
+    if ((p->flags & (KILN_VFX_AT | KILN_VFX_VERIFY)) && !finite3(p->position)) return 0;
     if ((p->flags & KILN_VFX_ON) && (!p->entity || p->slot >= KILN_VFX_SLOTS)) return 0;
     Entry e;
     e.owner = owner;

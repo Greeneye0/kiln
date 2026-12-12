@@ -563,6 +563,23 @@ int main(int argc, char** argv) {
     core_stop(h14, 0);
     ticks(1);
 
+    // A persistent status can only play on the actual holder. A later snapshot gets another chance.
+    KilnVfxPlay aura = verify;
+    aura.flags = KILN_VFX_ON | KILN_VFX_VERIFY;
+    const KilnVfx absent = core_play(1, &aura);
+    aura.entity = kSimEntity;
+    const KilnVfx elsewhere = core_play(1, &aura);
+    aura.position = KilnVec3{1, 2, 4};
+    const KilnVfx present = core_play(1, &aura);
+    ticks(1);
+    check(info(absent).state == KILN_VFX_FAILED && !info(absent).fx_handle, "status: no entity, no stationary effect");
+    check(info(elsewhere).state == KILN_VFX_FAILED && !info(elsewhere).fx_handle, "status: a mismatched entity cannot leave a stationary effect");
+    check((info(present).flags & KILN_VFX_INFO_ATTACHED) && info(present).state == KILN_VFX_PLAYING, "status: attach when the holder arrives");
+    core_stop(absent, 1);
+    core_stop(elsewhere, 1);
+    core_stop(present, 1);
+    ticks(1);
+
     // ---- parameters ----
     auto p15 = at(known, -1);
     const KilnVfx h15 = core_play(1, &p15);
