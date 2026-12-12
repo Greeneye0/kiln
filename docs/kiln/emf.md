@@ -479,7 +479,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `program_singleton`, `program_read_other` | full | `kiln.world` iterator slots |
 | `program_write_other` | full | declared other-entity writes through `kiln.world` programs |
 | `hook_program` | full | program-update pre/post callbacks through `kiln.types` |
-| `resolve`, `hook` | full | EMF signature name → Kiln sigdb symbol (42 of 51 resolve on the server, 47 on the client; the 4 `Post*` client names resolve on client 27234833 only) |
+| `resolve`, `hook` | full | EMF signature name → Kiln sigdb symbol. Static resolution covers 42 of 51 server names and all 51 names on client 27234833, including the four `Post*` names. Live calls to those four remain unverified. |
 | `find_pattern`, `hook_pattern`, `hook_address` | full | on-disk scan; the detour is a [kiln.hooks v2](services/hooks.md) link owned by `emf:<mod id>` (see [Hook order](#hook-order)) |
 | `write_memory` | full | private data pages only, never code |
 | `game_build` | full | `known` = Kiln verified this exe; `number` = its svn |

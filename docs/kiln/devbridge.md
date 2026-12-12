@@ -45,13 +45,13 @@ kiln.log says `dev bridge: on, pipe ...` as a warning, so a log never hides that
   `timeout`, `busy`, `unavailable`, `bad_request`, `unknown_command`, `refused`. Pushed events are `{"event": "log", ...}`.
 
 ## Commands
-`hello` lists exactly these (`screenshot` only where it can be taken, `load_world` only where a source starts it, see below); any other command (`mod_key`, `events`,
+`hello` lists exactly these (`screenshot` only where it can be taken, `load_world` only where the menu bridge is active, see below); any other command (`mod_key`, `events`,
 `join`) is `unknown_command`. `load_world` is a command of this bridge but only on a game build Kiln qualifies for it (see its section); elsewhere it answers `unavailable` and `hello` does not list it.
 
 | cmd | request | reply (besides `id`, `ok`) |
 |---|---|---|
 | `hello` | | `emf` and `kiln` (Kiln's version; `emf` keeps EMF's field name), `bridge`, `api` (ABI version), `game_build` (`"sha256:<16 hex>"` of the exe, `"unknown"` without one), `exe_sha256`, `verified`, `hooks_enabled`, `process` (`client` or `dedicated server`), `pid`, `protocol` 1, `commands`, `events` (always `[]`), `max_clients` 8 |
-| `state` | | `side`, `world{status, kind, tick, generation, time_of_day_h}`, `character{storage, slot, name}` (`{storage: "unknown"}` without a source for it, which no build has yet), `player{id, position{x,y,z}}` or `null`, `ticks{server{steps}, client{steps}}`, `log_seq`. Fields Kiln cannot answer are left out, never guessed |
+| `state` | | `side`, `world{status, kind, tick, generation, time_of_day_h}`, `character{storage, slot, name}` (`{"storage":"unknown"}` when the menu bridge is off), `player{id, position{x,y,z}}` or `null`, `ticks{server{steps}, client{steps}}`, `log_seq`. Fields Kiln cannot answer are left out, never guessed |
 | `wait` | `for`: `world`, `player` or `log`; `timeout_ms` (default 30000, up to 600000); for `log`: `match` (text), `since` (a line number; default: only lines from now on) | `{}`; for `log` also `seq`, `line`. Error `timeout` |
 | `log` | `since` (line number), `max` (1-5000; 100, or 1000 with `since`), `follow` (true/false) | `lines[{seq, line}]`, `last`, `more`, `missed` (lines that fell out of the ring), `following`. With `follow`, `{"event":"log","seq":N,"line":"..."}` lines are pushed |
 | `mods` | | `mods[{id, name, version, status, enabled, reason, source, engine, side}]`, `sources{"mods.json", "emf.json"}` |
@@ -66,50 +66,42 @@ the world runs and the local player is in it:
 `{"ok":true,"slot":1,"character":1,"world":"<world name>","character_name":"<character name>","ms":12109}`. The reply comes
 late, like `wait`'s and `screenshot`'s; other commands are answered meanwhile.
 
-- **Only on a game build Kiln qualifies.** The state machine and the protocol are game-independent; the part that reads the
-  game's menu objects and posts its commands is on only when the bridge is on and `KilnApi::feature("qualified/devbridge.load_world")`
-  holds. That is the sigdb feature in `sigdb/symbols/client.d/menu-start.json`, qualified by its own `qualification` block for
-  client 27234833 (exe `598f0973...`) only, with the captured numbers pinned in it (the build's other clients are not listed, so
-  the command stays off there). Not qualified: nothing is hooked, nothing is read, `load_world` answers
-  `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}` (after the request was checked: a bad request
-  still answers `bad_request`) and `hello` does not list it. `state.character` is then `{"storage":"unknown"}`.
-- What it touches when it is on: it hooks three game functions through `kiln.hooks` (the UI frame `emf/UiFrame`, which is where
-  commands are posted because the UI context is valid there, the pregame state handler `emf/PregameState` and the "character
-  selected?" check `emf/CharacterSelected`), reads the game's pregame, game app and save objects at the offsets sigdb captured
-  from the game's own code (`menu/*` in `menu-start.json`; no offset, size or command id is written in the C++), and posts four
-  commands to the menu's command queue by calling the game's own posters (`emf/PostSelectCharacter`, `emf/PostSelectWorld`,
-  `emf/PostSessionArea`, `emf/PostStart`). Every read goes through a fault-guarded copy and every call of a poster through a
-  structured exception handler.
-- Safety points: (1) before it is on, and again before every call of a poster, the command id byte inside each poster is read out
-  of the live code and must equal the id sigdb captured for it (0x11, 0x17, 0x2B, 0x2C on 27234833); one mismatch, an unreadable
-  byte or a missing symbol or constant refuses the whole feature (one line in `kiln.log`, nothing left hooked). (2) The pregame
-  command 0x1A marks a world slot for deletion; sigdb pins it as `menu/cmd.delete_world` and the bridge refuses to run when any
-  of the four posters carries it, so it can never be posted, whatever the code says. The four ids must also differ from each
-  other. (3) Local saves only: the slot ids it posts have the Local storage byte, and the guard below stops a Steam character or
-  world. (4) `expect_name` makes the start refuse another character name before anything is posted. (5) With
-  `test_refuse` the guard refuses even the Local pair, so a first run can prove the whole path without loading anything.
-- Request: `slot` and `character` are 1-based **LOCAL** slots; the storage is always Local, a Steam slot cannot be named.
-  `expect_name` (optional): the character must have that name, else nothing starts. `timeout_ms` is for the whole start, menu
-  to world. `test_refuse` (true) is a dev check of the guard below: it refuses even the LOCAL pair, so the game says "No
-  Character selected" and stays in the menu (the reply: `refused`).
-- Codes: `bad_request` (a field missing or out of range), `unavailable` (not at the main menu because a world runs, the game
-  did not take the selection, the menu was left or went back before the start, or the command is off on this build),
-  `refused` (a slot that does not exist, another character name, or the guard stopped the start), `busy` (another
-  `load_world` is in progress, or the client has 8 requests waiting), `timeout` (naming what it still waited for).
-- How it works: a request only stores what to do; every game call happens in the game's UI frame. In one frame it posts "select
-  character" and "select world" to the menu's own command queue (as its buttons do). In a later frame it checks that the game
-  took both (the selected character and world, the slot to load and that it is no adventure), that it is still the main menu, in Lobby mode, with no world running, and that the command queue is empty; only
-  then it posts "Offline" and "Start" together, so nothing the menu queued itself (a click) runs between the selection and
-  the start. It waits for the main menu and its save lists, so a request sent while the game is still starting is fine.
-- Safety: a slot counts as a save only in the record states 2, 3 and 4 (never 5, 6 or 7). The slot ids it posts have the Local
-  storage byte. While a load started this way runs, and only then, a check on the game's "is a character selected?" call
-  turns a Steam character or Steam world, another character slot than the requested one, a character with another name than
-  `expect_name`, or anything it cannot read into the game's own error (it logs "No Character selected" and stays in the main
-  menu, before any world or session starts; the reply is `refused`). Outside such a load the check does nothing, so your own
-  play with any character is untouched. A request that ends after its start was posted (a timeout) leaves the check on until
-  the game is back in the main menu or the world runs, at the latest 60 s after the start, because the start can still come
-  out of the game's queue. The command queue is read through the build's numbers and one that cannot be read counts as not
-  empty.
+- **Availability.** The bridge requires both developer switches, a game client with a local player state source
+  (`kiln.client`), and `KilnApi::feature("qualified/devbridge.load_world")`. The qualification in
+  `sigdb/symbols/client.d/menu-start.json` pins the executable and captured constants for client 27234833
+  (`598f0973...`) only. The evidence for this build is static. A live offline start still needs a client check.
+  On other builds the bridge skips the menu hooks and reads, and `hello` omits `load_world`. A valid request then gets
+  `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}`.
+- **Request.** Use a local world `slot` from 1 to 10 and a local `character` slot from 1 to 16. An optional nonempty
+  `expect_name` must match the character name exactly. The timeout covers the entire operation, including time spent
+  waiting for the main menu and save lists. It defaults to 180000 ms. To exercise the refusal path, set
+  `test_refuse` to true (default false). This asks the final character check to refuse even the requested local pair.
+- **How the menu starts.** The bridge uses `kiln.hooks` to observe `emf/PregameState` and posts commands only in
+  `emf/UiFrame`, while the UI context is valid. It reads the menu and save objects through fault-guarded copies using
+  the offsets in `menu-start.json`. A save must have record state 2, 3 or 4. In Lobby mode with no running world,
+  the bridge waits for an empty command queue and posts the character and world selections. A later frame must see
+  the same menu, the requested selections and play slot, no adventure, and an empty queue before posting Offline
+  and Start together. An unreadable queue counts as occupied. If only Offline fits, the next attempt waits for the
+  queue to drain and retries both commands. Leaving the menu before Start ends the request.
+- **Command checks.** At startup the bridge checks the live command IDs of `emf/PostSelectCharacter`, `emf/PostSelectWorld`,
+  `emf/PostSessionArea` and `emf/PostStart` against sigdb (0x11, 0x17, 0x2B, 0x2C on 27234833). All four must differ
+  and none may equal the delete command (`menu/cmd.delete_world`, 0x1A). Missing data or a mismatch leaves the
+  menu bridge off. Each poster gets another ID check just before its call. A failed check or a fault during a call
+  ends the request with `unavailable`.
+- **Final selection check.** During a bridge start, the hook on `emf/CharacterSelected` checks both local slot IDs,
+  the validity flags, adventure status and any requested character name. A mismatch, an unreadable selection or
+  `test_refuse` gives the game its “No Character selected” result. When the game returns to the menu the bridge
+  reports `refused`. Outside a bridge start the hook leaves the game's result alone.
+- **Timeout and shutdown.** A timeout cannot cancel an already queued Start. The selection check stays active until
+  the game returns to the menu, the hosted world and player are ready, or 60 seconds have elapsed since posting Start.
+  Another request receives `busy` while that check remains active. If the pipe stops, the bridge stops posting and
+  removes the menu hooks once any outstanding check ends. Plugin unload removes the hooks immediately.
+- **Other errors.** Invalid fields return `bad_request` even when the command is off. Missing saves and a name
+  mismatch return `refused`. A running world, a lost menu or a failed selection returns `unavailable`. The bridge
+  returns `busy` for a concurrent start or eight pending requests from one client. A `timeout` names what it waited for.
+
+**state.character** reports the last selection observed by the pregame hook. Storage is `local`, `steam` or `unknown`.
+The slot and name are null when unknown. With the menu bridge off, the entire value is `{"storage":"unknown"}`.
 
 **state** comes from `KilnApi.session()` and from `kiln.client` (the local player), `kiln.players` (the position of the
 last scan) and `kiln.time` (the clock; the client's own on a game client). `world.status` is `none` (booting, menu,
@@ -253,7 +245,8 @@ print(b.hello(), b.state(), b.console("time"), b.log(since=0))
   (including the `screenshot` and `load_world` request rules and the busy rule), and the wiring of `load_world` to the game: sigdb
   constants into the layout (a missing, zero or out-of-range constant refuses it), the poster ids (none zero, none equal to
   another or to the delete command) and the poster check against a fake piece of code (a changed byte, an unreadable one, a site
-  outside the poster).
+  outside the poster). The host also checks startup against short, server, unqualified and incomplete client API tables,
+  partial queue retries, changed selections, delayed Start after timeout and pipe shutdown.
 - `tools/sigport/tests/test_devbridge_load_world.py`: the C++ asks for exactly the constants the sigdb file declares and the
   qualification pins (27234833 only), no command id or offset is written in the C++, the four posters carry their id byte; with
   `KILN_LOADWORLD_CLIENT_EXE` set to that exe, every number is what its code says, the posters are unique at their addresses
