@@ -21,6 +21,10 @@
     {
       "name": "build/WaterSaveRecord", "section": "symbols", "sides": ["server", "client"], "level": "warn",
       "why": "kiln.build: the world save's water save of one record. Without it kiln.build warns at start (kiln.log) and the water inside Kiln's save boxes is lost at every restart: the game's load drops it (their terrain is kept; docs/re/build.md §12)"
+    },
+    {
+      "name": "build/VoxelSaveRecord", "section": "symbols", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the per-region voxel writer, enlarged altar saves retain unchanged terrain outside the original build area"
     }
   ]
 }

@@ -1017,11 +1017,13 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
 #ifndef KILN_REGIONS_HOST_TEST
 void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent& ev) {
     const uintptr_t ret = ev.caller();
-    const auto* r = static_cast<const uint8_t*>(ev.result());
+    uint8_t status = 1;
+    const auto* r = !ev.unwinding() && !ev.cancelled() && ev.result() && guarded_copy(&status, ev.result(), 1)
+                        ? &status : nullptr;
     auto* list = static_cast<GameArray*>(ev.list);
     g_saves_seen.fetch_add(1, std::memory_order_relaxed);
-    // for the world save the voxel serializer runs next, from this list; transient cells are on disk already (journaled
-    // before their commit): this only compacts the journal, whoever called
+    voxel_save_reset(); // a failed save can leave an unconsumed list, even on this same step
+    // Transient cells are journaled before commit. Compact the journal whoever called.
     try {
         transient_before_save();
     } catch (...) {
@@ -1032,6 +1034,10 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
         std::vector<Frame> frames;
         const bool walk = g_sites.world_save && classify_caller(ret, g_sites) == Caller::Unknown;
         if (walk) frames = walk_from(ret);
+        // Snapshot only the game's active bases, before any Kiln boxes are appended.
+        if (judge_caller(ret, frames, g_sites).kind == Caller::WorldSave) {
+            voxel_save_begin(r && !status ? list : nullptr, ev.zones);
+        }
         after_save_regions(ret, r, list, g_sites, walk ? &frames : nullptr);
     } catch (...) {
         // nothing may escape into the game's save
@@ -1116,6 +1122,7 @@ bool regions_install() {
     }
     (void)save_sub.detach();
     announce_sites(g_sites);
+    voxel_save_install(g_sites.world_save != 0);
     // Water inside Kiln's boxes: without its own water save it is dropped at every load (water_save_bounds); the boxes'
     // terrain is kept either way. A base's water: the game's own save moves it half a metre where a bound lies on a half
     // cell; fixBaseWaterSave (default on) saves it with the bounds its load reads

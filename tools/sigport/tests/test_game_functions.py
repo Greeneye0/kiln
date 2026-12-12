@@ -231,6 +231,7 @@ class GameFunctionsSigportTests(unittest.TestCase):
             with mock.patch.object(gf.build_record, "resolve") as mres:
                 mres.return_value = (
                     {
+                        "@build/zone.stride": {"ok": True},  # resolved probe, no function address
                         "ui/GameUiFrame": {"ok": True, "rva": 0x1000},
                         "preview/UiSlotHook": {"ok": False, "error": "no match"},
                         "items/EquipItem": {"ok": True, "rva": 0x2000},

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.18, experimental (KILNX035)
+- Version: 0.1.19, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -604,6 +604,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.resourceBar` | Resource Bar Draw | client | clientMain | internal | before, after | `ui.player_bars` | `ui/ResourceBar` | - |
 | `ui.hudEventPost` | HUD Event Post | client | clientMain | internal | call | `ui.focus_full_cue` | `ui/HudEventPost` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | `abilities/SpecialAbilityUpdate` | chargeCheck |
+| `build.voxelSaveRecord` | Save Voxel Region Record | both | any | internal | observe, after | `build.voxel_save` | `build/VoxelSaveRecord` | - |
 
 ## Signatures and taps
 
@@ -7106,4 +7107,14 @@ The game's per-step focus (special ability) update: adds the step's focus gains 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `chargeCheck` | `abilities/SpecialAbilityChargeCheck` | modify | yes | `abilities.special_full` | value:u64 (rdi), programContext:constOpaquePtr (r12), frame:constOpaquePtr (rsp) | value:u64 (rdi) |
+
+### `build.voxelSaveRecord`
+
+Writes the terrain blob of one save region. Kiln checks the completed v6 blob against baked terrain for enlarged altars (native/services/build/voxel_save.cpp).
+
+- Stable id: `0x0036024f`
+- Symbol: `build/VoxelSaveRecord` (both, any, win64)
+- Stability: internal; capability: `build.voxel_save`
+- Parameters: blob: opaquePtr (rcx), store: opaquePtr (rdx), box: constOpaquePtr (r8), materials: constOpaquePtr (r9)
+- Returns: `u8`
 

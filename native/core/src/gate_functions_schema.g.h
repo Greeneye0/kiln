@@ -3545,6 +3545,13 @@ inline constexpr TapDesc kTaps_Abilities_SpecialAbilityUpdate[] = {
     {"chargeCheck", "abilities/SpecialAbilityChargeCheck", "abilities.special_full", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDI | KILN_GF_REG_R12 | KILN_GF_REG_RSP, KILN_GF_REG_RDI},
 };
 
+inline constexpr KilnSigArg kParams_Build_VoxelSaveRecord[] = {
+    {{"blob", 4}, KILN_SIG_PTR, 8u},
+    {{"store", 5}, KILN_SIG_PTR, 8u},
+    {{"box", 3}, KILN_SIG_PTR, 8u},
+    {{"materials", 9}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4136,6 +4143,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.resourceBar", "Resource Bar Draw", "ui/ResourceBar", "ui.player_bars", 0x00360244u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.hudEventPost", "HUD Event Post", "ui/HudEventPost", "ui.focus_full_cue", 0x00360245u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"abilities.specialAbilityUpdate", "Special Ability Update", "abilities/SpecialAbilityUpdate", "abilities.special_full", 0x00360246u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Abilities_SpecialAbilityUpdate, 1u},
+    {"build.voxelSaveRecord", "Save Voxel Region Record", "build/VoxelSaveRecord", "build.voxel_save", 0x0036024fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -4731,6 +4739,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Ui_ResourceBar, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_HudEventPost, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Build_VoxelSaveRecord, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

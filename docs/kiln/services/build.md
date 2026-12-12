@@ -8,7 +8,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 |---|---|
 | C table | `native/core/abi/services/kiln_build.h` (`kiln.build` v1) |
 | Native | `native/services/build/` → `kiln/services/kiln-build.dll` |
-| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`) |
+| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`) |
 | Managed | `managed/services/Kiln.Build/` → `kiln/host/Kiln.Build.dll` (`Build`, `Schematic`, `BuildCommands`, events) |
 | Sample | `mods/samples/Schematics` (the `/build` commands, a built-in outpost, outposts placed once per world) |
 | Test | `mods/tests/build-test` (four boots: SIGINT, kill -9, cleanup) |
@@ -855,6 +855,23 @@ for the sizes the registry stage still composes on the rules' values, but names 
 of the size list only from its own edits). `Build.BaseLimits` reports the values the
 game runs with, after the registry, and `BaseLimits.RegistryChanged` lists every value a registry edit changed after a rule
 had raised it (`"altarsPerFlameLevel[1]: 8 -> 2 (rules-a:roomy)"`).
+
+### Saving enlarged altar zones
+
+A larger build area can make the game save enough unchanged terrain to distort temples and stairs on reload.
+By default the host now skips unchanged terrain outside each altar's original build area. It uses the altar's
+level and the original sizes from the balancing table. Blocks touching the original area stay saved. Outside
+it, a difference in even one material or fill value keeps the whole block.
+
+In an existing world, the next successful save with this fix enabled can shrink eligible records.
+Reload that save to see the result. The host logs the record, altar and before/after chunk counts for
+each compacted record. If Kiln cannot verify the format, altar, material mapping or baked terrain,
+or if validation fails, it keeps the entire record and warns once per reason. One unavailable
+column can therefore prevent a record from shrinking. The game's 4,096-chunk collection limit
+still applies before compaction.
+
+To turn this off, set `"compactBaseTerrain": false` in the host's `kiln/config/build.json` (or the active
+profile's config directory) and restart. The optional gate is `build.voxel_save`. Water saves are independent.
 
 ## The `.kschem` format (version 1)
 Little-endian binary:

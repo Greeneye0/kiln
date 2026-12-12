@@ -153,6 +153,12 @@ start, and the world save alone still gets the boxes; since 0.2.0-dev.30.9). `bu
 world save's water save of one record; without it the water inside Kiln's save boxes is lost at every restart, their
 terrain kept, and base water keeps the game's own save, `fixBaseWaterSave` in
 [build.md](services/build.md#water-since-020-dev3217); since 0.2.0-dev.32.17).
+`build/VoxelSaveRecord` also warns. Without it the game keeps unchanged terrain throughout
+[enlarged altar zones](services/build.md#saving-enlarged-altar-zones). The `build.voxel_save`
+gate also needs `build/world.material_guids` and `build/world.material_map`. The addressless
+`@build/VoxelSaveRecord.materials` probe requires each offset to agree between resource setup
+and its save or load wrapper. Recheck the column height and control bit count in
+`build.block_provenance` when porting the reader. See [terrain compaction](../re/build.md#16-compacting-the-terrain-saved-for-enlarged-altar-zones-3238).
 
 | Where | What fails (a `fail` name) | A `warn` name |
 |---|---|---|

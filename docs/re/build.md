@@ -792,3 +792,56 @@ descriptors' flags `+0x180` read from all 7 exes, **[refl]** `sigdb/types/*/`). 
 | client 27054636 | `0xa25760` (0x8) | `0xa25990` (0x9) | `0x34cc30` (0x8) | `0xa23bd0` (0) |
 | client 27063612 | `0xa256d0` (0x8) | `0xa25900` (0x9) | `0x34cc30` (0x8) | `0xa23b40` (0) |
 | client 27093864 | `0xa25c20` (0x8) | `0xa25e50` (0x9) | `0x34cd60` (0x8) | `0xa24090` (0) |
+
+## 16. Compacting the terrain saved for enlarged altar zones (32.38)
+
+The world-save caller of §12 loops over its region list in order. For each entry it copies the bounds,
+then passes the terrain array, VoxelWorld and bounds to a wrapper. The wrapper copies the bounds to
+aligned storage and passes the store and the material GUID table to the inner writer, the optional
+`build/VoxelSaveRecord` gate. Current RVAs from the offline executable copies follow.
+
+| Build | World-save call | Wrapper | Inner v6 writer |
+|---|---|---|---|
+| Client 27234833 | `0xe88875` | `0x10e1820` | `0x10e0f20` |
+| Server 27235125 | `0x7ce8b5` | `0x848430` | `0x847b30` |
+
+The v6 stream begins with a version byte and 256 material GUIDs. The rest is a sequence of level-6
+chunk keys (three signed 16-bit cell coordinates and a 16-bit level) and 64 block descriptors each.
+Client `0x10d509e` skips 0. Descriptor 1 represents air, and 2 through 128 represent full blocks of
+material one less than the descriptor. At `0xc0` and above the low six bits and next byte give the
+big-endian length, at most 2,048 bytes (`0x10d51bd`). This includes a two-byte trailing check that
+`0x10d94f0` excludes from the input to `build/BaseBrickDecode` (client `0x10f4d30`). Before material
+remapping, the loader compares this little-endian word with the low 16 bits of XXH3-64 of the
+1,024 decoded bytes (client `0x10d9644` through `0x10d9673`, via `0xfbfc30`).
+
+**Material identity.** Client `0x10f57e4` and server `0x85c884` compare the 4,096 bytes of
+`keen::VoxelWorldResource.materialGuids` at resource offset `0x1c` with the VoxelWorld table at
+`+0x1bc`. Setup copies the table and builds the nonzero GUID index at VoxelWorld `+0x11c0`
+(`0x10f5850` / `0x85c8f0`). The save wrapper passes the table. The load wrapper (`0x10d5e78`
+/ `0x83c938`) passes the index. The loader starts with an identity map, skips zero GUIDs and
+looks up each other GUID by its low 32 bits with linear probing. Missing GUIDs become material 0
+(client `0x10d4de0` through `0x10d4ec5`). Before comparing indices and again before publishing,
+Kiln requires the active world's table pointer, the same 256 GUIDs in the record and an identity
+lookup for every nonzero GUID. A changed table, duplicate nonzero GUID or remap vetoes the record.
+
+The after-hook snapshots the active base prefix before Kiln appends its boxes. It matches BaseId and bounds,
+reads the altar entity's Level and uses `kiln.base_rules`' original size for that level. Every new list
+invalidates the previous plan. The writer and publication must match the same server session and step.
+Only a block wholly outside this box and equal in all 512 cells to the baked brick (§9) becomes
+descriptor 0. Equality uses both
+bytes of every cell. The short check cannot establish it. A chunk containing only zeros can then disappear.
+Kiln verifies each compressed block's check on decode, including blocks it proposes to omit. It re-parses
+both streams and verifies the kept descriptors, bytes and decoded cells before changing the game array.
+Missing baked data or a failed check leaves the whole record alone. This reduces total saved
+volume after collection. It cannot recover keys skipped by the original writer.
+
+**Baked columns.** A ready tile and a loaded resource alone do not establish that the requested
+column exists. Client `0x10d3820` and server `0x83a1b0` initialize the control and payload spans to
+null. An out-of-tile column or bad offset can take the zero-height exit (`0x10d3b67` / `0x83a4f7`)
+without populating either. A truncated control stream leaves the payload null. In both cases the
+reader reports unknown and releases the resource and lock. A four-byte zero-height header supplies
+valid empty spans. Seek (`0x10ee6d0` / `0x8556e0`) advances to the lesser of Y + 1 and column
+height. A miss means air only at or above the height at handle `+0x78` in a valid column. A seek
+inconsistent with that height, an underflowed control bit count at `+0x48`, or a cursor beyond
+the payload rejects the read. The save path also refuses other levels and bricks outside the
+grid, including the synthetic floor below Y = 0. Patched tiles are compared as loaded in this world.

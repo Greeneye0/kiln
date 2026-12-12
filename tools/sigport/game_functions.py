@@ -119,7 +119,8 @@ def check_functions(root, sides=("server", "client"), exe=None):
     for side in sides:
         if exe is not None:
             syms, _consts, _feats, _doc = build_record.resolve(side, exe, symbols_dir)
-            resolved_map = {k: hex(v["rva"]) for k, v in syms.items() if isinstance(v, dict) and v.get("ok")}
+            # The resolver includes @ probes, which have no function address.
+            _, resolved_map, _ = build_record.flat_maps(syms, {}, {})
             error_map = {k: (v.get("error") or "no match") for k, v in syms.items()
                          if isinstance(v, dict) and not v.get("ok")}
             side_data[side] = (resolved_map, None, error_map)

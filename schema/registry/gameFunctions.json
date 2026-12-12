@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -22902,6 +22902,45 @@
           "notes": "At the crossing test before the notification: value (low 32 bits) is the focus after this step's gains; the max and the value at the start of the step are frame slots (sigdb abilities/sa.max_slot, abilities/sa.old_slot). The game notifies when start < max <= value. Raising value to INT32_MAX makes the game send its own notification for that entity this step (only when start < max); value is not used after the test, so no game state changes."
         }
       ]
+    },
+    {
+      "id": "build.voxelSaveRecord",
+      "displayName": "Save Voxel Region Record",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelSaveRecord",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.voxel_save",
+      "doc": "Writes the terrain blob of one save region. Kiln checks the completed v6 blob against baked terrain for enlarged altars (native/services/build/voxel_save.cpp).",
+      "params": [
+        {
+          "name": "blob",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "store",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "box",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "materials",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Nonzero on success. The blob is a byte array owned by the game. The aligned box contains two padded float3 bounds in metres. Materials points at the 256 GUIDs copied into the header."
     }
   ]
 }

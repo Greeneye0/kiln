@@ -58,8 +58,8 @@ int32_t provenance(void* p,const int32_t* c,KilnVoxel current) {
         const int rc=block_base_brick(ctx.editor,brick.data(),copy.second.data(),g_owner);
         // -1 only for a fault or a failed release/unlock; a refused call that never ran is 0 (unknown), not latched
         if(rc<0) {
-            provenance_faulted=true;F.write=false;
-            set_detail("baked-world read faulted; restart required before further world edits");return -1;
+            block_base_fault();
+            return -1;
         }
         copy.first=rc==1;it=ctx.baked.emplace(brick,copy).first;
     }
@@ -177,7 +177,8 @@ KilnOwner reported_owner=0;
 uint64_t reported_session=0;uintptr_t reported_world=0;
 void report(const KilnCapsApi* caps,size_t index,const char* name,bool qualified,const char* missing,bool session,
             uint32_t session_why,bool new_session) {
-    uint32_t reason=(provenance_faulted || damage_faulted)?KILN_CAP_REASON_FAULTED:qualified?(session?session_why:0):KILN_BUILD_BLOCK_SYMBOL_MISSING;
+    uint32_t reason=(provenance_faulted || damage_faulted)?uint32_t(KILN_CAP_REASON_FAULTED):
+                    qualified?(session?session_why:0):uint32_t(KILN_BUILD_BLOCK_SYMBOL_MISSING);
     uint32_t state=reason==KILN_BUILD_BLOCK_NO_SESSION?KILN_CAP_PENDING:reason?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE;
     const char* text=(provenance_faulted || damage_faulted)?"block engine state faulted; restart required; further world edits refused":!qualified?missing:reason==KILN_BUILD_BLOCK_WRONG_SIDE?"server authority only; ask the host or dedicated server":
         reason==KILN_BUILD_BLOCK_OFFLINE?"no game session provider in this process":
@@ -288,5 +289,10 @@ KilnResult break_box_owned(KilnOwner owner,const KilnBuildBreak* q,KilnBuildBrea
         auto rc=refused(out,KILN_ERR_INTERNAL,KILN_BUILD_BLOCK_FAULTED);
         out->flags=KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED;return rc;
     }
+}
+bool block_base_available() { return provenance_on && !provenance_faulted; }
+void block_base_fault() {
+    provenance_faulted=true;F.write=false;
+    set_detail("baked-world read faulted; restart required before further world edits");
 }
 } // namespace kb
