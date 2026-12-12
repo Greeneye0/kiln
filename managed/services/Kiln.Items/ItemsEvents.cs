@@ -49,14 +49,12 @@ public sealed class ItemsTakenEvent : ItemsTransactionEvent
     public override string ToString() => $"taken {Count} x {Item} from {Target} by {Origin}";
 }
 
-/// <summary>Base of the gear events: an item's enhancement slots (so its rarity), its unlocked enhancements or its level
-/// changed in place (<see cref="Items.SetRarity"/>, <see cref="Items.SetEnhancements"/>, <see cref="Items.SetLevel"/>, an
-/// upgrade, or the game: a player's unlock at the workbench). Posted on the tick thread: for Kiln's own writes when the
-/// result arrives (the Pre of the step after the write, before the caller's task continues), for the game's changes when
-/// Kiln's read of the players' items sees them (one player per step, while one of these events has subscribers; items
-/// outside players' inventories are not read). Only when something changed; a handler that writes the item again gets its
-/// own event in a later step, never inside the dispatch (docs/kiln/modding/contract.md, "Change events"). Not cancelable
-/// (it already happened). Capability <c>items.gear.read</c>.</summary>
+/// <summary>Base of the gear events. On the tick thread, Kiln posts individual perk changes once confirmed and
+/// saved. It posts changes from <see cref="Items.SetRarity"/>, <see cref="Items.SetEnhancements"/>,
+/// <see cref="Items.SetLevel"/> and upgrades when their result arrives in the step after the write. The gear watch
+/// reports the game's changes as it sees them, reading one player's inventory per step while there are subscribers.
+/// A handler that changes the same item again gets its own event in a later step. Changes have already taken effect
+/// and cannot be cancelled. Capability <c>items.gear.read</c>.</summary>
 [ServerOnly]
 public abstract class GearEvent : KilnEvent
 {
@@ -84,9 +82,8 @@ public abstract class GearEvent : KilnEvent
     public string Origin { get; }
 }
 
-/// <summary>An item's enhancement slots, unlocked enhancements, level or (a repair) durability changed: posted for every
-/// such change, before <see cref="GearRarityChangedEvent"/> and <see cref="GearEnhancedEvent"/> of the same change (see
-/// <see cref="GearEvent"/>).</summary>
+/// <summary>An item's enhancement slots, unlocked enhancements, perk choices, level or repaired durability changed.
+/// Posted before <see cref="GearRarityChangedEvent"/> and <see cref="GearEnhancedEvent"/> for the same change.</summary>
 public sealed class GearChangedEvent : GearEvent
 {
     internal GearChangedEvent(GearState before, GearState after, GearChangeSource source, string origin) : base(before, after, source, origin) { }

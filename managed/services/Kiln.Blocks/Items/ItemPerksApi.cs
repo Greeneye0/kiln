@@ -18,7 +18,8 @@ public static class ItemPerksApi
         /// <param name="item">A stamped reference from a give result, drop, chest, inventory or equipped slot.</param>
         /// <param name="slot">A slot from 0 through 4.</param>
         /// <param name="perk">A game perk name, a named perk block or its handle, <c>none</c> to suppress, or null to inherit.</param>
-        /// <returns>A completed result with before and after snapshots, or the reason the write failed.</returns>
+        /// <returns>A completed result. Check <see cref="GearResult.Reason"/> if the write failed.
+        /// <see cref="GearResult.After"/> is null when the server cannot confirm the item's state.</returns>
         /// <exception cref="ArgumentOutOfRangeException">The slot is outside 0 through 4.</exception>
         /// <exception cref="ArgumentException">The item is not a stamped item entity.</exception>
         /// <exception cref="InvalidOperationException">The caller is off the tick thread or unloading.</exception>
@@ -34,10 +35,12 @@ public static class ItemPerksApi
         }
 
         /// <summary>Change several perks on one gear copy in a single write. Every name must resolve.
-        /// A null entry keeps its slot unchanged. Use <c>none</c> to suppress a perk.</summary>
+        /// A null entry keeps both the live slot and any saved choice awaiting restoration. Use <c>none</c>
+        /// to suppress a perk. To restore a type default, pass null to the single-slot setter.</summary>
         /// <param name="item">A stamped reference to one gear copy.</param>
         /// <param name="perks">Exactly five entries, starting with slot zero.</param>
-        /// <returns>A completed result with before and after snapshots, or the reason the write failed.</returns>
+        /// <returns>A completed result. Check <see cref="GearResult.Reason"/> if the write failed.
+        /// <see cref="GearResult.After"/> is null when the server cannot confirm the item's state.</returns>
         /// <exception cref="ArgumentException">The list has a different size or the item is not a stamped item entity.</exception>
         /// <exception cref="InvalidOperationException">The caller is off the tick thread or unloading.</exception>
         [ServerOnly]
