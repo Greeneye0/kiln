@@ -21,7 +21,8 @@
  * (0.2.0-dev.32.2): the Kiln shell handles Escape and a controller's B itself (its Back stack), then chat_lines (GitHub
  * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat, then draw_scope_begin
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
- * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer.
+ * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
+ * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -1609,6 +1610,11 @@ typedef struct KilnUiApi {
      * strip (a confirmation dialog) does not also page or drag the list behind it. A caller that finds no slot (a kiln.ui
      * older than 0.2.0-dev.32.28) goes by the raw pointer, as before. Frame callbacks only; any caller. */
     bool(KILN_CALL* is_window_hovered)(void);
+    /* Any thread. Check header.size >= offsetof(KilnUiApi, mod_keys_blocked) + sizeof(void*) and the pointer.
+     * True while Kiln's overlay menu, its main-menu page or a wheel is active, or the game's HUD or Social chat
+     * has typing focus (even an empty field, independent of history and completion). Chat focus follows the last
+     * game UI frame where supported. An ordinary mod window alone leaves this false. Reads no keys or text. */
+    bool(KILN_CALL* mod_keys_blocked)(void);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

@@ -752,7 +752,7 @@ bool game_install() {
     else scroll_install(false);
     const bool backpack = backpack_scroll_install();  // kiln#206: native Backpack scrolling & >128 slot growth
     add_builtin_entries();
-    chat_input_probe_install();  // opt-in read-only probe or KILN_CHAT_HISTORY preview; default no hook
+    chat_input_probe_install();  // native chat edit focus, plus history and completion when enabled
     chat_offline_install();      // the game's own chat in an offline world (chat.ui.offline; on unless switched off)
     chat_rich_install();  // Kiln's rich lines in the game's chat (chat_rich.cpp): its own log line
     chat_log_install();    // the chat log's store, memory only (chat_log.cpp): its own log line
