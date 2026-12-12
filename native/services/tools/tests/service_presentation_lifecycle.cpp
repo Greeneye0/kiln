@@ -242,13 +242,19 @@ bool kiln_tools_history_install(const KilnApi*,KilnOwner) {fixture::record("hist
 void kiln_tools_history_uninstall() {CHECK(fixture::drained);fixture::record("stop history");}
 int main(int argc,char** argv) {
     using namespace fixture;
-    if(argc>1){reported_sha=argv[1];expanded=true;}
-    // The second argument names a live-code scenario for ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo
-    // reads and never hooks: "foreign" (another module's detour over both, bytes unchanged) starts ammo; "foreign-mismatch"
+    // The first argument is an exe sha256 of an expanded-layout client (ammo only: tools.presentation is not qualified on it), or
+    // "-" for the qualified build the default run stands for. The second names a live-code scenario (kiln#265).
+    if(argc>1&&std::string(argv[1])!="-"){reported_sha=argv[1];expanded=true;}
+    // Expanded build, ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo reads and never hooks: "foreign"
+    // (another module's detour over both, bytes unchanged, already in place when Kiln qualifies) starts ammo; "foreign-mismatch"
     // (the same, and the file's bytes no longer fit the layout) and "unknown" (live bytes unreadable) refuse it.
+    // Qualified build: "brush-query-foreign" (a detour on tools/BrushQuery, which Kiln only reads) keeps every presentation
+    // hook; "brush-site-foreign" (another module's change inside the frame the brush tap patches) refuses the brush tap only;
+    // "entry-foreign" (a detour on the entries of TerrainConfigLookup, MaterialPreview and RootIdentity, which Kiln hooks)
+    // refuses those three: their strict proof is unchanged.
     const std::string scenario=argc>2?argv[2]:"";
     const bool ammo_refused=scenario=="foreign-mismatch"||scenario=="unknown";
-    if(!scenario.empty())CHECK(expanded&&(scenario=="foreign"||ammo_refused));
+    if(!scenario.empty())CHECK(expanded?(scenario=="foreign"||ammo_refused):(scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"));
     bytes("tools/TerrainConfigLookup",0x10000,"4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00");
     bytes("tools/MaterialPreview",0x20000,"48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00");
     bytes("tools/RootIdentity",0x30000,"48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00");
@@ -262,11 +268,14 @@ int main(int argc,char** argv) {
     bytes("ui/AmmoItemLookup",0x80000,"89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 08 48 8B 00");
     bytes("ui/AmmoItemMap",0x90000,"48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 48 8B 59 10 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 08 49 23 C3");
     const int32_t map_relative=0x90000-(0x80000+26);std::memcpy(originals[0x80000].data()+22,&map_relative,4);
-    if(!scenario.empty()) {
+    if(expanded&&!scenario.empty()) {
         const uint32_t live=scenario=="unknown"?KILN_CODE_UNKNOWN:KILN_CODE_FOREIGN;
         live_state[0x80000]=live_state[0x90000]=live;
         if(scenario=="foreign-mismatch")originals[0x90000][0]^=0xff; // not the map the layout proof reads
     }
+    if(scenario=="brush-query-foreign")live_state[0x60000]=KILN_CODE_FOREIGN;
+    if(scenario=="brush-site-foreign")live_state[0x50000]=KILN_CODE_FOREIGN;
+    if(scenario=="entry-foreign")live_state[0x10000]=live_state[0x20000]=live_state[0x30000]=KILN_CODE_FOREIGN;
     bytes("ui/AmmoFinalizer",0xa0000,"48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 4C 8B 6D 50 49 8B F1 4C 8B 65 58");
     bytes("ui/AmmoPick",0xb0000,"4C 8B D9 41 80 F8 07 0F 83 91 00 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C0 8B 84 81 F0 C1 40 00 48 03 C1 FF E0");
     world_service.header={sizeof world_service,KILN_WORLD_VERSION};world_service.game_world_session=&world_session;world_service.entity_open=&entity_open;world_service.ecs_snapshot=&snapshot;
@@ -285,7 +294,15 @@ int main(int argc,char** argv) {
     host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
     info.on_ready(nullptr);
-    for(auto id:{KILN_TOOL_HOOK_MATERIAL_LOOKUP,KILN_TOOL_HOOK_SELECTOR_BUILDER,KILN_TOOL_HOOK_PREVIEW,KILN_TOOL_HOOK_BRUSH_PICKER,KILN_TOOL_HOOK_IDENTITY})CHECK(kiln_tools_hook_installed(id)==!expanded);
+    // Which presentation hooks the scenario leaves on a qualified build: the entry hooks (lookup, preview, identity) keep their
+    // strict proof, the brush tap its strict proof of the frame it patches, and only the read-only BrushQuery layout proof lets
+    // another module's detour pass.
+    const bool entries_on=scenario!="entry-foreign",brush_on=scenario!="brush-site-foreign";
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)==!expanded);
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)==(!expanded&&entries_on));
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW)==(!expanded&&entries_on));
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY)==(!expanded&&entries_on));
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER)==(!expanded&&brush_on));
     // XHL, 2026-11-25: kiln-tools hooked the selector's entry when it loaded, 4 s before Building Tools scans for it, so its
     // full material list and partial area actions stayed off. The selector's two halves are inside the function now.
     CHECK(bt_finds_stocks());
@@ -293,7 +310,13 @@ int main(int argc,char** argv) {
     CHECK(position("impact")<position("area")&&position("area")<position("carve"));
     CHECK(position("carve")<position("payment")&&position("payment")<position("history"));
     CHECK(position("history")<position("presentation child"));
-    if(!expanded) {
+    if(!expanded&&!scenario.empty()) {
+        const auto subscribed=[&](const char* name){for(const auto& sub:gf_sub_phases)if(sub.first==name)return true;return false;};
+        CHECK(subscribed("tools/TerrainConfigLookup")==entries_on&&subscribed("tools/MaterialPreview")==entries_on&&subscribed("tools/RootIdentity")==entries_on);
+        CHECK((std::find(hooked.begin(),hooked.end(),addresses["tools/BrushQueryFrame"])!=hooked.end())==brush_on);
+        CHECK(std::find(hooked.begin(),hooked.end(),addresses["tools/BrushQuery"])==hooked.end()); // read, never hooked
+        CHECK(subscribed("ui/AmmoFinalizer")&&subscribed("ui/AmmoPick")); // ammo is not touched by these scenarios
+    } else if(!expanded) {
         CHECK(position("retiring subscription")<position("tools/TerrainConfigLookup"));
         CHECK(position("tools/TerrainConfigLookup")<position("tools/MaterialPreview"));
         // the second half first: a call already inside the body when they go in finds no first half and stays the game's
