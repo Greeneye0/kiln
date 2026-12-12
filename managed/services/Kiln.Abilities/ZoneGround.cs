@@ -3,8 +3,10 @@
 // but never its creature hits. An Impact job only reads the finished floor for its exact range.
 namespace Kiln;
 
-internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionary<float, WorldPosition> Floors)
+internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionary<float, ZoneGround.Anchor> Floors)
 {
+    internal readonly record struct Anchor(WorldPosition Aim, WorldPosition Floor);
+
     internal const string NativeName = "kiln.ZoneGround";
     internal static readonly NativeArg[] NativeArgs =
     [
@@ -18,6 +20,20 @@ internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionar
         Session == session && Owner.Entity == player.Entity && Owner.Handle == player.Handle &&
         Owner.JoinedStep == player.JoinedStep && Owner.AccountId == player.AccountId && Owner.SteamId == player.SteamId &&
         player.State == PlayerState.InGame && (player.Handle != 0 || player.JoinedStep != 0);
+
+    // Even a small step away from the aim can put it or the floor beyond a spell's reach. Keep
+    // the other ranges, without modifying the dictionary still visible to a reader of the last Pre.
+    internal ZoneGround? WithinReach(WorldPosition chest)
+    {
+        Dictionary<float, Anchor>? kept = null;
+        foreach (var (range, anchor) in Floors)
+        {
+            if (GroundCursor.Within(chest, anchor.Aim, range) && GroundCursor.Within(chest, anchor.Floor, range)) continue;
+            kept ??= new(Floors);
+            kept.Remove(range);
+        }
+        return kept is null ? this : kept.Count == 0 ? null : this with { Floors = kept };
+    }
 
     internal static byte Call(ref NativeCall call)
     {
@@ -33,8 +49,8 @@ internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionar
     {
         if (entry?.Zone is not { } zone || zone.Session != session || zone.Owner.Entity != who || zone.Owner.State != PlayerState.InGame ||
             now < entry.Ticks || now - entry.Ticks > AimCache.MaxAgeMs ||
-            !zone.Floors.TryGetValue(range, out var floor) || position.Length != 12) return 0;
-        return AimCache.WriteAnswer(floor, AimCache.Facing(entry, floor), point, position);
+            !zone.Floors.TryGetValue(range, out var anchor) || position.Length != 12) return 0;
+        return AimCache.WriteAnswer(anchor.Floor, AimCache.Facing(entry, anchor.Floor), point, position);
     }
 
     // One instance per player in one Pre. The view was cast at the longest range. Each shorter range
@@ -56,7 +72,7 @@ internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionar
             return _below[from] = result;
         }
 
-        internal WorldPosition? Floor(EntityId who, PlayerAim aim, WorldPosition chest, bool groundSpell, WorldPosition? ring, float range)
+        internal Anchor? Floor(EntityId who, PlayerAim aim, WorldPosition chest, bool groundSpell, WorldPosition? ring, float range)
         {
             var rays = AimQueries.World with { Raycast = ViewWithin, Below = Below };
             VoxelRayResult ViewWithin(WorldPosition start, WorldPosition end)
@@ -65,30 +81,27 @@ internal sealed record ZoneGround(long Session, Player Owner, IReadOnlyDictionar
                 if ((float)start.X == (float)end.X && (float)start.Y == (float)end.Y && (float)start.Z == (float)end.Z)
                     return new VoxelRayResult(false, null, null);
                 if (view.Hit is not { } hit) return view;
-                if (!(hit.Distance >= 0 && double.IsFinite(hit.Distance))) return new VoxelRayResult(false, null, null);
+                if (!(hit.Distance > 0 && double.IsFinite(hit.Distance))) return new VoxelRayResult(false, null, null);
                 return hit.Distance > range ? view with { Hit = null } : view;
             }
             // The same checked ring and body-free choice as Players.GroundAimPoint, from this cast's sample.
             var target = rays.Resolve(who, aim, chest, range, groundSpell, ring, includeEntities: false);
             if (target is null || !target.OnGround) return null;
-            var point = target.Position;
             var source = target.Kind == AimTargetKind.Ground
                 ? AimMath.Along(AimMath.RayStart(aim, chest), aim.Direction, range)
-                : point;
+                : target.Position;
             if (!GroundCursor.Within(chest, source, range)) return null;
-            // A missed view already spent its downward ray. A ring or surface needs one, started
-            // just above the point to avoid starting inside the floor voxel.
+            // Below returns the cached ray on a view miss. A ring or surface needs one more ray.
+            // Starting inside an occupied voxel gives a raw hit at distance zero, even if converting
+            // its float position back to double makes it appear slightly below the requested origin.
             var from = target.Kind == AimTargetKind.Ground ? source : source with { Y = source.Y + 0.25 };
-            if (target.Kind != AimTargetKind.Ground)
-            {
-                if (Below(from) is not { Ok: true, Hit: { } hit }) return null;
-                point = hit.Position;
-            }
+            if (Below(from) is not { Ok: true, Hit: { Distance: > 0 and <= 100 } hit }) return null;
+            var point = hit.Position;
             var drop = from.Y - point.Y;
-            if (!(drop >= 0 && drop <= 100) || !(Math.Abs(source.X - point.X) <= 0.01 && Math.Abs(source.Z - point.Z) <= 0.01))
+            if (!(drop > 0 && drop <= 100) || !(Math.Abs(source.X - point.X) <= 0.01 && Math.Abs(source.Z - point.Z) <= 0.01))
                 return null;
             var floor = source with { Y = point.Y };
-            return GroundCursor.Within(chest, floor, range) ? floor : null;
+            return GroundCursor.Within(chest, floor, range) ? new Anchor(source, floor) : null;
         }
     }
 }

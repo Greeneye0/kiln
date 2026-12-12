@@ -123,7 +123,10 @@ public sealed unsafe class AimNativeDispatchTests : IDisposable
             var player = new Player { Entity = new(7), State = PlayerState.InGame, JoinedStep = 1 };
             AimCache.Put(7, Entry(new WorldPosition(6, 18, 9), 20) with
             {
-                Zone = new ZoneGround(Lifecycle.ServerSession, player, new Dictionary<float, WorldPosition> { [30] = new(6, 3, 9) }),
+                Zone = new ZoneGround(Lifecycle.ServerSession, player, new Dictionary<float, ZoneGround.Anchor>
+                {
+                    [30] = new(new(6, 18, 9), new(6, 3, 9)),
+                }),
             });
             using (var placed = new Call(7, 30, position: true))
             {

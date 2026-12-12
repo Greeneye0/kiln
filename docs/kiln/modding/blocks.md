@@ -430,9 +430,14 @@ The ring is optional.
 ring in range when the player holds a ground-aimed spell. Otherwise it follows the camera ray from the point
 nearest the caster’s chest, ignoring creatures and players. From 0.25 m above the ring or a voxel surface it
 looks straight down up to 100 m, keeping the same horizontal coordinates. If the ray missed, the downward
-check starts at the ray’s end. Both the aim and the final floor must be within `AimRange` of the caster’s
-chest, measured in three dimensions with the ring’s usual 2 m tolerance. `AimRange` defaults to 50 m and
-accepts values above zero through 200 m.
+check starts at the ray’s end. A ray that starts inside a solid voxel can report a hit at zero distance.
+Kiln rejects that hit for placement.
+
+Both the aim and the final floor must be within `AimRange` of the caster’s chest, measured in three dimensions
+with the ring’s usual 2 m tolerance. `AimRange` defaults to 50 m and accepts values above zero through 200 m.
+While waiting for the next [aim cache](../services/abilities.md#kilnaimpoint-since-020-dev3237) refresh,
+the server checks both distances again from the caster’s current position. An interrupted refresh discards
+the previous placement.
 
 **One position for the cast.** The zone uses this point for its hit checks and visual effects and stays there.
 A line starts at the point. A circle or ring is centred there. A direct `OnCast` effect with `At = PlaceAt.Aim`
