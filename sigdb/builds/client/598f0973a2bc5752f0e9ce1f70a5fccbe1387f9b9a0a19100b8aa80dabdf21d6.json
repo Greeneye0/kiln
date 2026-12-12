@@ -19,8 +19,8 @@
     }
   },
   "declared": {
-    "symbols": 2136,
-    "constants": 2251,
+    "symbols": 2143,
+    "constants": 2256,
     "features": 463
   },
   "features": {
@@ -1323,6 +1323,9 @@
     "settings/WorldSlotLoaded": "0xe06f00",
     "settings/WorldSlotResolve": "0xe34ba0",
     "shroudlink/area_deposit": "0x418310",
+    "shroudlink/attr_lookup": "0x1269ff0",
+    "shroudlink/attr_set_f32": "0x35ad90",
+    "shroudlink/attr_set_u32": "0x4018f0",
     "shroudlink/boot_system": "0x406d30",
     "shroudlink/build_ctx": "0x41e580",
     "shroudlink/dispatch_events": "0xa2c830",
@@ -1330,6 +1333,8 @@
     "shroudlink/impact_apply_buff": "0x3e0b50",
     "shroudlink/impact_get_self": "0x3eb8b0",
     "shroudlink/init_ctx": "0x223fe0",
+    "shroudlink/loot_gen_init": "0x3cdca0",
+    "shroudlink/loot_slot": "0x3cd0c0",
     "shroudlink/mark_sent": "0xec8d10",
     "shroudlink/move_all": "0x419850",
     "shroudlink/next_pending": "0xea97a0",
@@ -3240,6 +3245,11 @@
     "settings/type.kind": "0x4c",
     "settings/type.qname": "0x20",
     "settings/type.size": "0x40",
+    "shroudlink/loot.gen.weights": "0x3ec",
+    "shroudlink/loot.gen.weights_last": "0x3fc",
+    "shroudlink/loot.slot.count": "0x4",
+    "shroudlink/loot.slot.level": "0x8",
+    "shroudlink/loot.slot.rarity": "0x6",
     "singleton.hash": "0xa0",
     "singleton.object": "0xa8",
     "singleton.stride": "0xe8",
@@ -8539,7 +8549,12 @@
       "date": "2026-12-09",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@shroudlink/loot_gen_init.weights": "static",
+        "@shroudlink/loot_slot.level": "static",
         "shroudlink/area_deposit": "static",
+        "shroudlink/attr_lookup": "static",
+        "shroudlink/attr_set_f32": "static",
+        "shroudlink/attr_set_u32": "static",
         "shroudlink/boot_system": "static",
         "shroudlink/build_ctx": "static",
         "shroudlink/dispatch_events": "static",
@@ -8547,6 +8562,8 @@
         "shroudlink/impact_apply_buff": "static",
         "shroudlink/impact_get_self": "static",
         "shroudlink/init_ctx": "static",
+        "shroudlink/loot_gen_init": "static",
+        "shroudlink/loot_slot": "static",
         "shroudlink/mark_sent": "static",
         "shroudlink/move_all": "static",
         "shroudlink/next_pending": "static",
@@ -8554,7 +8571,13 @@
         "shroudlink/set_string": "static",
         "shroudlink/take_items": "static"
       },
-      "constants": {},
+      "constants": {
+        "shroudlink/loot.gen.weights": "static",
+        "shroudlink/loot.gen.weights_last": "static",
+        "shroudlink/loot.slot.count": "static",
+        "shroudlink/loot.slot.level": "static",
+        "shroudlink/loot.slot.rarity": "static"
+      },
       "features": {}
     },
     "skills": {

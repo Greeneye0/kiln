@@ -4,7 +4,7 @@
 # <out>/plugins/ (default $KILN_OUT/cmake/bin/plugins/), next to Kiln's other plugins, so tools/deploy-server.sh and
 # tools/package/stage.sh pick it up. CMakeLists.txt runs this for the target kiln-shroudlink.
 #   native/plugins/shroudlink/build.sh [--out <bin dir>] [--test]
-# --test also runs the host tests (cargo xwin test under Wine). With SHROUDLINK_SRC=<clone of bjck/shroudlink v0.8.0>
+# --test also runs the host tests (cargo xwin test under Wine). With SHROUDLINK_SRC=<clone of bjck/shroudlink v0.9.0>
 # it first builds shroudlink's example mod there, which the loader tests load.
 # KILN_OUT (default <repo>/native/build) and CARGO_TARGET_DIR (default $KILN_OUT/cargo-shroudlink) as in Kiln's builds.
 set -euo pipefail

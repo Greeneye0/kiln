@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-# kiln-shroudlink: shroudlink (bjck/shroudlink v0.8.0, MIT) hosted as a Kiln plugin. Its own Cargo workspace, like
+# kiln-shroudlink: shroudlink (bjck/shroudlink v0.9.0, MIT) hosted as a Kiln plugin. Its own Cargo workspace, like
 # gpl/kiln-eml, because it is a Windows cdylib built with cargo xwin (build.sh) and pins shroudlink's dependencies.
-#   upstream/*  shroudlink's server core and the crates it needs, as published at v0.8.0 (commit bfeebd07). Every
+#   upstream/*  shroudlink's server core and the crates it needs, as published at v0.9.0 plus the game build 27235125 component tables (commit 821210f). Every
 #               change is marked "kiln:" and listed in upstream/KILN-CHANGES.md. Built with --features kiln, the core
 #               exports kiln_plugin_main/kiln_plugin_early instead of the steam_api64.dll proxy (upstream/server/src/kiln.rs).
 [workspace]
@@ -9,7 +9,7 @@ resolver = "2"
 members = ["upstream/common", "upstream/link", "upstream/sdk", "upstream/server", "client-bridge"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 

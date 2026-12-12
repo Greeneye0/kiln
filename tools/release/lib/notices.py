@@ -9,6 +9,7 @@
   - the .NET runtime Kiln ships (its LICENSE.txt and ThirdPartyNotices.txt);
   - vendored code (native/third_party), the fonts, licenses/ (CREDITS.md);
   - Enshwick's loader and its Windows crates (--enshwick-src: the pinned checkout the runtime's enshwick.dll is from);
+  - kiln-shroudlink.dll (native/plugins/shroudlink, its own workspace) and the crates of its Windows build;
   - kiln-sfi.dll (crates/sfi, its own workspace) and the crates of its Windows build;
   - optionally the system libraries bundled into the Linux AppImage (--appimage-root: the unpacked AppImage; owners
     and licences from the system package manager, pacman or dpkg).
@@ -335,6 +336,56 @@ def sfi_crates(src):
     return entries
 
 
+def shroudlink_crates(src):
+    """The shipped shroudlink server plugin, excluding the source-only client bridge and build tools."""
+    root = os.path.join(src, "native", "plugins", "shroudlink")
+    if not os.path.isfile(os.path.join(root, "Cargo.toml")):
+        return []
+    # The DLL was already built with this lock and feature set. No network or lockfile updates here.
+    meta = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", TARGETS[1],
+         "--features", "shroudlink-server/kiln"], cwd=root))
+    packages = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    members = set(meta["workspace_members"])
+    stack = [i for i in members if packages[i]["name"] == "shroudlink-server"]
+    if len(stack) != 1:
+        raise RuntimeError("notices: missing or ambiguous shroudlink-server in cargo metadata")
+    server = packages[stack[0]]
+    entries = [("kiln-shroudlink.dll", server["version"], server["license"], "https://github.com/bjck/shroudlink",
+                [("LICENSE", read(os.path.join(root, "upstream", "LICENSE")))])]
+    seen = set()
+    while stack:
+        i = stack.pop()
+        if i not in seen:
+            seen.add(i)
+            stack += shipped_deps(nodes[i])
+    for p in sorted((packages[i] for i in seen - members), key=lambda p: (p["name"], p["version"])):
+        directory = os.path.dirname(p["manifest_path"])
+        files = license_files(directory)
+        if p.get("license_file"):
+            other = os.path.join(directory, p["license_file"])
+            if os.path.isfile(other) and other not in files:
+                files.append(other)
+        texts = [(os.path.basename(f), read(f)) for f in files]
+        if not texts and p.get("license") == "MIT":
+            # These crates publish SPDX metadata without a licence file. iced-x86 carries the notice
+            # in its Rust source, the other crates name the authors in their package metadata.
+            authors = ", ".join(name.split(" <")[0] for name in p.get("authors", []))
+            copyright_line = "Copyright (c) " + authors if authors else ""
+            if p["name"] == "iced-x86":
+                header = read(os.path.join(directory, "src", "lib.rs")).splitlines()[:10]
+                copyright_line = next((line[3:] for line in header if line.startswith("// Copyright")), copyright_line)
+            if copyright_line:
+                texts.append(("MIT.txt", MIT.replace("Copyright (c) the package's authors (see its source)", copyright_line)))
+        entries.append((p["name"], p["version"], p.get("license") or "see the licence file", p.get("repository") or "", texts))
+        if p["name"] == "libudis86-sys":
+            # The MIT Rust wrapper's build.rs compiles the BSD C sources in its libudis86/ subdirectory.
+            entries.append(("libudis86 (bundled in libudis86-sys)", p["version"], "BSD-2-Clause", p["repository"],
+                            [("libudis86-LICENSE.txt", read(os.path.join(root, "libudis86-LICENSE.txt")))]))
+    return entries
+
+
 def sf_crates(src):
     """Normal Windows dependencies, including local MIT modules and the GPL kfc-parser crates."""
     root = os.path.join(src, "third_party", "shroudforge")
@@ -504,6 +555,7 @@ def main():
     src = os.path.abspath(a.src)
     n = Notices()
     n.add("Rust crates (the launcher, kilnctl and the kiln CLI; Linux and Windows)", cargo_crates(src))
+    n.add("Shroudlink server plugin and its Rust dependencies (Windows)", shroudlink_crates(src))
     n.add("ShroudForge runtime Rust dependencies (Windows)", sf_crates(src))
     sf_ui = os.path.join(src, "third_party", "shroudforge", "modules", "modloader", "ui")
     if os.path.isdir(os.path.join(sf_ui, "node_modules")):

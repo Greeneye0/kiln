@@ -43,20 +43,9 @@ impl Module {
 
     /// Finds the unique match of an IDA-style pattern ("48 8B ?? 05") in `.text`.
     pub fn find(&self, pattern: &str) -> Result<usize, String> {
-        let pat: Vec<Option<u8>> = pattern
-            .split_whitespace()
-            .map(|t| if t.starts_with('?') { None } else { u8::from_str_radix(t, 16).ok() })
-            .collect();
+        let pat = pattern_bytes(pattern); // kiln: for the exe-file fallback below
         if pat.is_empty() { return Err("empty pattern".into()); } // kiln: windows(0) panics
-        let hits: Vec<usize> = self
-            .text
-            .windows(pat.len())
-            .enumerate()
-            .filter(|(_, w)| pat.iter().zip(w.iter()).all(|(p, b)| p.map_or(true, |p| p == *b)))
-            .map(|(i, _)| self.text_start + i)
-            .take(2)
-            .collect();
-        match hits.as_slice() {
+        match self.find_all(pattern, 2).as_slice() {
             [one] => Ok(*one),
             // kiln: another loader (Kiln's own services, another mod) may have hooked the function already, which
             // overwrote the first bytes of its prologue in memory. Find it in the code as the exe file has it, so
@@ -70,6 +59,20 @@ impl Module {
             },
             _ => Err(format!("pattern not unique: {pattern}")),
         }
+    }
+
+    /// Up to `max` matches of a pattern in `.text`, for code the game has in several
+    /// copies (templates that differ only in what they call).
+    pub fn find_all(&self, pattern: &str, max: usize) -> Vec<usize> {
+        let pat = pattern_bytes(pattern); // kiln: shared with find's exe-file fallback
+        if pat.is_empty() { return Vec::new(); } // kiln: windows(0) panics
+        self.text
+            .windows(pat.len())
+            .enumerate()
+            .filter(|(_, w)| pat.iter().zip(w.iter()).all(|(p, b)| p.map_or(true, |p| p == *b)))
+            .map(|(i, _)| self.text_start + i)
+            .take(max)
+            .collect()
     }
 
     /// kiln: the unique match in `.text` as the exe file holds it (before any hook), as an address in this process.
@@ -89,6 +92,14 @@ impl Module {
     pub fn rva(&self, addr: usize) -> usize {
         addr - self.base
     }
+}
+
+/// kiln: an IDA-style pattern as bytes (`None` for `??`), shared by `find`, its exe-file fallback and `find_all`.
+fn pattern_bytes(pattern: &str) -> Vec<Option<u8>> {
+    pattern
+        .split_whitespace()
+        .map(|t| if t.starts_with('?') { None } else { u8::from_str_radix(t, 16).ok() })
+        .collect()
 }
 
 /// Direct `call rel32` targets in the first `len` bytes of the function at `func`, in order.

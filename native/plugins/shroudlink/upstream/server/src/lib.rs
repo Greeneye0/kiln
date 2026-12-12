@@ -15,9 +15,26 @@
 //! the hooks and mods work unchanged; the addon reaches this host through the game's
 //! own loopback.
 
+#[cfg(not(feature = "kiln"))]
+mod attributes;
+// kiln: Kiln's build reads attributes through kiln.attributes and writes them with the game's own setters
+#[cfg(feature = "kiln")]
+#[path = "kiln_attributes.rs"]
+mod attributes;
 mod buffs;
 mod components;
+#[cfg(not(feature = "kiln"))]
+mod death;
+// kiln: death guards through kiln.decisions and kiln.combat, no hook of shroudlink's own (kiln_death.rs)
+#[cfg(feature = "kiln")]
+#[path = "kiln_death.rs"]
+mod death;
 mod events;
+#[cfg(not(feature = "kiln"))]
+mod fields;
+#[cfg(feature = "kiln")]
+#[path = "kiln_fields.rs"]
+mod fields; // kiln: component fields by name from kiln.types (Kiln's own)
 mod game;
 mod game_events;
 mod game_api;
@@ -25,7 +42,21 @@ mod hooks;
 mod items;
 #[cfg(feature = "kiln")]
 mod kiln; // kiln: kiln_plugin_main / kiln_plugin_early (the Kiln plugin build)
+#[cfg(feature = "kiln")]
+mod kiln_svc; // kiln: the Kiln services the 0.9.0 ports use (sigdb constants, tick, kiln.types)
+// kiln: movement through a kiln.world wrap of player_control_action_sequence, layout from kiln.types
+#[cfg(feature = "kiln")]
+#[path = "kiln_movement.rs"]
+mod movement;
 mod link_host;
+#[cfg(not(feature = "kiln"))]
+mod loot;
+// kiln: the loot boost's hook points and offsets from Kiln's sigdb (kiln_loot.rs)
+#[cfg(feature = "kiln")]
+#[path = "kiln_loot.rs"]
+mod loot;
+#[cfg(not(feature = "kiln"))]
+mod movement;
 mod mods;
 mod names;
 mod plugins;
@@ -57,6 +88,15 @@ pub unsafe extern "system" fn DirectInput8Create(
     outer: *mut c_void,
 ) -> i32 {
     proxy::direct_input8_create(hinst, version, riid, out, outer)
+}
+
+/// Set once the core has placed all its hooks: the addon hooks some of the same functions
+/// in singleplayer and must do it after the core has scanned them.
+static CORE_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[no_mangle]
+pub extern "C" fn shroudlink_core_ready() -> bool {
+    CORE_READY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // Steam crash handler interface: we provide none, crash reporting simply stays off
@@ -199,6 +239,30 @@ pub(crate) fn start(load_mods: impl FnOnce()) -> bool {
             hooks::disable(hooks::Feature::Buffs, e);
         }
     }
+    // kiln: in Kiln's build too (kiln_attributes.rs)
+    if hooks::available(hooks::Feature::Attributes) {
+        if let Err(e) = attributes::install(&module) {
+            hooks::disable(hooks::Feature::Attributes, e);
+        }
+    }
+    // kiln: in both builds (Kiln's: kiln_loot.rs)
+    if hooks::available(hooks::Feature::Loot) {
+        if let Err(e) = loot::install() {
+            hooks::disable(hooks::Feature::Loot, e);
+        }
+    }
+    // kiln: in both builds (Kiln's: kiln_movement.rs, a kiln.world wrap with no hook point)
+    if hooks::available(hooks::Feature::Movement) {
+        if let Err(e) = movement::install() {
+            hooks::disable(hooks::Feature::Movement, e);
+        }
+    }
+    // kiln: in both builds (Kiln's: kiln_death.rs)
+    if hooks::available(hooks::Feature::Death) {
+        if let Err(e) = death::install() {
+            hooks::disable(hooks::Feature::Death, e);
+        }
+    }
     selftest::install();
     if hooks::available(hooks::Feature::GameEvents) {
         if let Err(e) = game_events::install() {
@@ -214,6 +278,7 @@ pub(crate) fn start(load_mods: impl FnOnce()) -> bool {
         }
     }
     hooks::report(&module);
+    CORE_READY.store(true, std::sync::atomic::Ordering::Relaxed);
     true
 }
 

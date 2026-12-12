@@ -1,6 +1,9 @@
 //! Shared plumbing for the chestsort client and server DLLs.
 
 pub mod log;
+// kiln: the extra-updraft rule binds game layouts compiled in; Kiln's build has its own (server/src/kiln_movement.rs)
+#[cfg(not(feature = "kiln"))]
+pub mod movement;
 pub mod proxy;
 pub mod scan;
 

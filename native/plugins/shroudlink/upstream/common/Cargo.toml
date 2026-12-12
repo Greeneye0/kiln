@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# kiln: Kiln's plugin build (kiln-shroudlink.dll): leaves out the modules it does not use yet (src/lib.rs)
+kiln = []
+
 [dependencies]
 iced-x86.workspace = true
 windows-sys.workspace = true
