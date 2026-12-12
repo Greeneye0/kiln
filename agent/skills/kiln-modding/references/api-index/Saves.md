@@ -477,7 +477,7 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `Ok { get; init; } -> bool` — The change succeeded or was scheduled successfully.
 - `Parts { get; init; } -> IReadOnlyList<CharacterPartResult>` — Results of rules evaluated now.
 - `Pending { get; init; } -> bool` — True until the next join can build a new character before the game reads it.
-- `Reason { get; init; } -> string?` — Why the request failed or when it takes effect.
+- `Reason { get; init; } -> string?` — Why the request failed.
 
 ## ServerCharacters `0.2.57` — Dedicated-server characters.
 - `static Delete(CharacterKey key) -> bool` — Delete an offline server character and its rolling copies.
