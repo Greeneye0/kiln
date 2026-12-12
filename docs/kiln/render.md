@@ -48,13 +48,18 @@ public sealed class Markers : Mod
 ```
 
 ### `RenderFrameEvent`
+
+For a HUD that players can arrange through an editor mod, [register a panel](ui.md#mod-hud-panels) once.
+Read `panel.IsVisible`, `panel.Rect` and `panel.Scale` in the handler. The rectangle is already in pixels.
+A separate preview can still draw while the editor captures input.
+
 | Member | What |
 |---|---|
 | `Frame`, `DeltaSeconds`, `Fps` | overlay frame number, seconds since the last frame (at most 0.25), smoothed frames per second |
 | `Width`, `Height`, `Scale` | screen size in pixels, UI scale (multiply your pixel sizes by it) |
 | `MenuOpen`, `Capturing`, `Screen` | the Kiln menu is open, a Kiln screen has the input, the game's screen (`GameScreen`) |
 | `Camera` | `RenderCamera` for this frame (below) |
-| `Draw` | `RenderDraw`: pixels, over everything, the game's menus included |
+| `Draw` | `RenderDraw` in pixels, over the game's menus and under Kiln's windows |
 | `PlayHud` | `RenderDraw`: pixels like `Draw`, but nothing while a game menu covers the world (since 0.2.0-dev.32.2, below) |
 | `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (since 0.2.0-dev.32.2) |
 | `World` | `WorldDraw`: world positions; draws nothing over the game's menus (since 0.2.0-dev.31, below) |

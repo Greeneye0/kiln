@@ -141,7 +141,9 @@ the block and field.
 
 ## HUD lines (`hudLines`)
 
-A line of text on the game's screen.
+A line of text on the game's screen. Since dev.32.38, an editor mod can arrange the
+[shared box](../ui.md#shared-lines-and-saved-layouts) for each anchor. All `HudLineBlock` and `Hud.Show`
+lines at that anchor move, scale and hide together, including other mods' lines. Existing JSON works unchanged.
 
 | Field | Means |
 |---|---|

@@ -128,6 +128,22 @@ missing catalog; `Preload` loads ahead of time. dev.21+: while another thread lo
 `Texts.Get` returns `null` at once instead of waiting; `Texts.Status` says "still loading". Catalogs contain game data and
 must not ship in a mod.
 
+## Mod HUD panels (dev.32.38+, mod API 0.2.57)
+
+Client, `Kiln.Ui`. See `docs/kiln/ui.md` under "Mod HUD panels" for separate panel and editor examples.
+
+- For a HUD you draw yourself, register `Hud.Panel(id, new HudPanelOptions { Width = 180, Height = 40 })`
+  in `OnLoad`. Keep the handle and the id stable. Set `panel.Visible` when content changes, check
+  `panel.IsVisible` in `RenderFrameEvent` and draw at `panel.Rect` in pixels. Multiply local sizes by
+  `panel.Scale` once. `HudPanelUnits.Canvas1080` uses viewport height / 1080 on both axes, including offsets.
+  The default `UiPixels` follows UI scale. Supply `Preview` for hidden or conditional content during arrangement.
+- An editor mod opens its own screen, obtains the single `Hud.BeginArrangement()` session if available and
+  edits fresh `Hud.Panels` snapshots. `MoveTo` uses the top left in pixels, `Resize` an absolute multiplier.
+  `Reset` stages defaults, `Apply` saves per profile in `hud-layout.json`, `Cancel` or disposal drops the draft.
+  Dispose on screen close. Kiln provides the API and leaves controls to the editor mod.
+- A `LineGroup` snapshot represents all `Hud.Show` and `HudLineBlock` lines at one original anchor across mods.
+  EMF's Lua lines and the game's own HUD are separate.
+
 ## Mod windows in the game's look and UiKit (dev.32.2+, UiKit dev.32.9+)
 Kiln.Ui, client. Experimental (`KILNX033`): opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`; names, tokens and widget options
 can still change. A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to

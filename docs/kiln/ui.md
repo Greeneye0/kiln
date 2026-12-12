@@ -1512,20 +1512,20 @@ settings, the main menu, loading and cinematic screens); in the text chat, on a 
 screen is not known it shows. By default a line shows over the menus too. `GameScreen.CoversWorld`
 (`Ui.Screens.Current.CoversWorld`) is the same test for your own windows and `Ui.Frame` drawing.
 
-`Ui.Frame += ui => …` runs every overlay frame for custom drawing. For drawing shapes, text and images every frame,
-in pixels or at world positions with the game's camera, use `RenderFrameEvent` ([render.md](render.md)): it draws under
-Kiln's windows and turns off a handler that is too slow.
+`Ui.Frame += ui => …` runs every overlay frame. [`RenderFrameEvent`](render.md) draws pixels and world markers
+under Kiln's windows and turns off a handler that is too slow. To let a separate editor move or resize a HUD
+you draw yourself, [register a panel](#mod-hud-panels).
 
 **In the game look** (since 0.2.0-dev.32.2, the player's look is the game's): toasts are the design's notices. A toast's first
 line is its title, the lines after it its body (wrapped, cut after four lines), under the kind in words (Information,
 Success, Warning, Error) with the game's icon for it, entering one after another with the game's notice sound. Every
 anchor at the bottom (the default, `BottomRight`) goes to one stack at the left of the play view, the newest at its
 bottom edge; `TopCenter` (a server notice) shows under the compass, `TopLeft` under the status bars and `TopRight` under
-the minimap. HUD lines are boxes at anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
+the minimap. By default, HUD lines use anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
 the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. A line can carry the
 design's icon and bold value (KILNX033): `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
 (the icon 23 units square, as the image is; in another look the value follows the text as " · 84 m" and the icon is left
-out). In Kiln's ember look or a mod's theme, toasts and HUD lines stay as they were.
+out). See [shared lines and saved layouts](#shared-lines-and-saved-layouts) for placement in each look.
 Details: [modding/game-look-ui.md](modding/game-look-ui.md#toasts-server-notices-and-hud-lines).
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
@@ -3209,6 +3209,189 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
   on the crafting menu, which may show the other tab for one frame;
 - the screen's hints (the NPC screen's own prompts), and the game's back closing the screen (`Closed`);
 - the look of a `SwitchTo` between survivors, and between an NPC's screen and a station's.
+
+## Mod HUD panels
+
+Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HUD it draws itself. Kiln works
+out the pixels each frame and remembers the player's layout. A separate editor mod can arrange registered panels
+from several mods together. The editor supplies its own screen, commands and controls. There is no built-in panel editor.
+
+### Draw a panel
+
+This client mod uses `Kiln.Ui`. It draws a live frame rate during play and supplies a sample for the editor, even
+while the editor has the input.
+
+```csharp
+using Kiln;
+
+public sealed class FrameRateHud : Mod
+{
+    private HudPanel? _panel;
+
+    public override void OnLoad()
+    {
+        if (!Hud.Available) return;
+        _panel = Hud.Panel("fps", new HudPanelOptions
+        {
+            Title = "Frame rate", Width = 120, Height = 32,
+            Units = HudPanelUnits.Canvas1080, Anchor = HudAnchor.Center,
+            PivotX = 0, OffsetX = 360, OffsetY = 180,
+            PlayHudOnly = true, Preview = Preview
+        });
+
+        Events.On<RenderFrameEvent>(frame =>
+        {
+            if (_panel is not { } panel) return;
+            panel.Visible = !frame.MenuOpen && !frame.Capturing;
+            if (!panel.IsVisible) return;
+            var r = panel.Rect;
+            frame.Draw.Text(r.X, r.Y, $"{frame.Fps:F0} fps", size: 24 * panel.Scale);
+        });
+    }
+
+    private void Preview(UiDraw ui)
+    {
+        if (_panel is not { } panel) return;
+        var r = panel.Rect;
+        ui.DrawText(UiLayer.Background, r.X, r.Y, "60 fps", Color.White, 24 * panel.Scale);
+    }
+}
+```
+
+Register the panel once from live mod code. Use a stable, case-sensitive id within your mod (up to 256 UTF-16
+units, no control characters). Registering it again returns the same handle with the first options. `Title`
+is for display. On a dedicated server or without the overlay, `Hud.Available` and
+`panel.Available` are false and `Hud.Panel` gives an inert handle.
+
+To migrate existing drawing, replace the fixed origin with `panel.Rect.X` and `Y`. Multiply local distances,
+font sizes and image sizes by `panel.Scale` **once**. The rectangle is already in screen pixels. Keep your
+content inside it. If you previously returned early for missing content or input capture, set `panel.Visible`
+before returning. This tells Kiln when to leave space for the panel. `panel.IsVisible` is the final decision
+for ordinary drawing, including the player's hidden setting and `PlayHudOnly` when a game menu covers the world.
+
+### Choose units and an anchor
+
+| `HudPanelOptions.Units` | One unit of width, height or offset | Use it for |
+|---|---|---|
+| `HudPanelUnits.UiPixels` (default) | One pixel at UI scale 1, multiplied by the frame's UI scale | Text and panels that should grow with Kiln's UI |
+| `HudPanelUnits.Canvas1080` | Viewport height divided by 1080, on **both** axes | A position measured in screen heights beside the game's HUD |
+
+On both 2560×1440 and 3440×1440, the example puts its left edge 480 pixels to the right of centre before
+fitting. Widening the window changes the centre, while that distance stays fixed. For an existing offset of
+one third of the screen height, use `OffsetX = 1080f / 3`. Canvas units do not apply another UI scale factor.
+
+`Anchor` selects a point on the viewport. The offsets move right and down from there. `PivotX` and `PivotY`
+select the point on the panel placed there, from 0 to 1. Omit them to follow the anchor, so `BottomRight`
+keeps the bottom right corner in place. The player's uniform size multiplier affects the dimensions and leaves
+the offsets alone. Kiln fits the rectangle to a small screen even with `Resizable = false`, keeping the saved
+layout for a larger display. `panel.Placement`, when available, uses [window units](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)
+for interoperability.
+
+### Drawing order and previews
+
+Kiln computes a panel's geometry before [`RenderFrameEvent`](render.md) and keeps it through `Ui.Frame`.
+Layout edits appear on the next frame. Render events draw on the background layer under Kiln windows.
+During arrangement Kiln then calls the owner's `Preview` before editor screens, even for a conditional,
+hidden or covered panel. This replaces normal drawing, so `IsVisible` is false. Read the rectangle directly
+in the preview. Keep it short, use snapshots and observe the owner's render budget. Without a preview the
+owner can check `panel.IsArranging` and draw a sample itself. The ordinary visibility rules still apply to
+`IsVisible` in that case.
+
+An editor can draw outlines with `ui.DrawRect(UiLayer.Foreground, ...)` in its screen callback. This puts
+them above windows and background samples. Other mods' `Ui.Frame` callbacks run later and can also draw
+on the foreground layer. Keep panel artwork on the background layer when the editor needs to draw over it.
+
+### Arrange panels from a separate mod
+
+This second client mod registers an unbound action. Assign it in Kiln's key bindings. The example lets the
+player nudge a panel or reset it, then apply the draft or close the screen to discard it.
+
+```csharp
+using Kiln;
+
+public sealed class PanelAdjuster : Mod
+{
+    public override void OnLoad()
+    {
+        if (!Hud.Available) return;
+        HudArrangement? edit = null;
+        var screen = Ui.Screen("HUD layout", ui =>
+        {
+            if (edit is not { IsActive: true } session) return;
+            foreach (var p in Hud.Panels)
+            {
+                using var owner = ui.Id(p.ModId);
+                using var item = ui.Id(p.Id);
+                ui.Text($"{p.ModName} / {p.Title}");
+                var r = p.Rect;
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    ui.DrawRect(UiLayer.Foreground, r.X, r.Y, r.X + r.Width, r.Y + r.Height,
+                        Color.Orange, thickness: 2);
+                    if (ui.Button("Move right") && !session.MoveTo(p, r.X + 16, r.Y))
+                        ui.Text("Panel unavailable");
+                    ui.SameLine();
+                }
+                if (ui.Button("Reset") && !session.Reset(p)) ui.Text("Panel unavailable");
+            }
+            if (ui.Button("Apply") && session.Apply()) ui.CloseScreen();
+            if (ui.Button("Cancel")) ui.CloseScreen();
+        }, new UiScreenOptions { DimBackground = false, Width = 360, Height = 300 });
+
+        screen.Opened += () =>
+        {
+            edit = Hud.BeginArrangement();
+            if (edit is null) screen.Close();
+        };
+        screen.Closed += () => { edit?.Dispose(); edit = null; };
+        KeyBindings.Register("panel-adjuster.open", "None", screen.Open, "Adjust HUD panels");
+    }
+}
+```
+
+Only one editor can hold a `HudArrangement`. `Hud.BeginArrangement()` returns null when unavailable or busy.
+Check `Hud.IsArranging` for the global state. The session itself takes no input. A [custom screen](#custom-screens)
+supplies keyboard and gamepad navigation. For custom interactions, read `ui.KeyPressed`,
+[`ui.Pointer` and `ui.ButtonHeld`](#the-pointer-held-buttons-and-drag-and-drop-since-020-dev303) or a connected
+controller's sticks through `PadInput.Read()`. Keep the pointer's starting offset inside the panel when
+converting a drag to a new top left.
+
+Read fresh snapshots from `Hud.Panels`. They contain display names, ids, geometry, `Layout`, `Defaults` and
+preview state (`HasPreview`, `IsPreview`). Only the editor that opened the session can change the draft.
+A stale snapshot cannot target a replacement panel after reload. Check the return value and refresh the
+list on failure. Supply finite coordinates and a positive finite scale. Invalid layouts can throw.
+
+| Editor operation | Effect |
+|---|---|
+| `MoveTo(p, x, y)` | Move the **top left** to screen pixels. Wait for a measured rectangle before moving a line group. |
+| `Resize(p, scale)` | Set an absolute uniform multiplier within `p.MinScale` and `p.MaxScale` if `p.Resizable`. Use `p.Layout.Scale` as the starting value. |
+| `SetHidden(p, hidden)` | Change visibility during ordinary play. |
+| `SetLayout(p, layout)` | Set a `HudPanelLayout` with an anchor, offsets in the panel's units, scale and hidden flag. |
+| `Reset(p)` or `ResetAll()` | Stage the defaults for one or all registered panels. |
+| `Apply()` | Accept the draft for the active profile and end the session. |
+| `Cancel()` or `Dispose()` | Discard the draft and end the session. Unloading the editor also cancels it. |
+
+### Shared lines and saved layouts
+
+Lines from [`Hud.Show`](#hud-and-toasts) and [`HudLineBlock`](modding/ui-blocks.md#hud-lines-hudlines) at one
+anchor share a box across mods. A snapshot's `LineGroup` identifies its original anchor. Moving, scaling or
+hiding the box affects all its lines. The box uses the active look's units (`Units` is null). Its bounds
+can be unknown until measured. Toasts try to clear visible panels and line boxes where space permits.
+
+Kiln saves applied layouts per mod id and panel id in `hud-layout.json` in the active profile's config
+folder. It keeps [screen and window placements](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)
+in `ui-placement.json` separately. There is no file migration. Applying updates the in-memory layout and
+queues a write off the render thread. If the file is unreadable or has an unknown version, Kiln leaves it
+alone and keeps edits for this session. `panel.Reset()` directly clears the owner's saved override. An editor
+uses the staged `Reset(p)` instead. Disposing a panel or unloading its owner removes the registration and its
+pending edits. Re-register the same id after reload to pick up the applied layout.
+
+These groups cover Kiln's managed HUD lines. EMF's Lua `emf.hud` calls `hud_set` and keeps its own stacks.
+The game's own HUD stays in place. Native panel authors can use
+`kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
+Call `register_panel`, declare content with `set_visible` and unregister with `release`. Request frames through
+`kiln.render.acquire_frames` as usual. Call `read` inside the owner's `kiln.ui.subscribe_frame` callback.
+Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
 
 ## Floating damage numbers
 

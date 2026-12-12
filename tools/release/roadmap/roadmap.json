@@ -6794,6 +6794,12 @@
           "gamePending": true
         },
         {
+          "title": "Let editor mods arrange HUD panels",
+          "text": "Mods can register the HUD panels they draw. A separate editor mod can move, resize or hide them and save the layout for each profile. HUD lines at the same anchor move together.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
           "title": "Float upright during character flight",
           "text": "Mods can choose FlightPose.Levitate for individual players. Aiming, casting and landing keep their own animations.",
           "area": "api",
