@@ -331,6 +331,16 @@
         { "scope": { "symbol": "rules/FlightPoseState", "size": 20480 }, "pattern": "41 39 9E {rules/anim.state_id:d32} 74 ?? 4D 8B C4 8B D3 49 8B CE E8" }
       ]
     },
+    "@rules/FlightPoseState.levitate": {
+      "comment": "since 0.2.0-dev.32.38, docs/re/rules.md 10.2. Diving's 32-bit action guard, the Falling branch's non-aim animationStateId, the PrimaryAnimationSet id writer, the four-slot id setter and server_clear_animation_graph_inputs clearing those slots. All five are required only for Levitate. anim.ids is relative to AnimationGraphInputs. No additional hook.",
+      "find": [
+        { "scope": { "symbol": "rules/FlightPoseState", "size": 8192 }, "pattern": "48 8B 5D 00 44 0F 28 D0 F3 44 0F 59 D6 83 BB {rules/anim.action:d32} 00 0F 85 ?? ?? ?? ?? 48 8B 45 ?? F2 0F 10 00" },
+        { "scope": { "symbol": "rules/FlightPoseState", "size": 16384 }, "pattern": "80 39 01 BA B4 9C FB 1D 0F 10 8D ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? B8 {rules/anim.levitate:d32} 0F 29 85 ?? ?? ?? ?? 0F 45 D0" },
+        { "pattern": "44 8B 05 ?? ?? ?? ?? 48 8B 4B 50 BA 46 FE 87 62 E8 ?? ?? ?? ?? 48 8B 43 38 0F B6 48 01 85 C9" },
+        { "pattern": "4C 8D 89 {rules/anim.ids:d32} 44 8B D0 4D 8B D9 41 39 13 74 ?? 49 FF C2 49 83 C3 08 49 83 FA 04 72 ?? 41 83 39 00" },
+        { "pattern": "49 89 80 50 01 00 00 41 0F 11 80 58 01 00 00 41 0F 11 88 68 01 00 00 41 0F 11 88 78 01 00 00 41 B8 38 00 00 00 E8" }
+      ]
+    },
     "@rules/FlightPoseState.motion": {
       "comment": "since 0.2.0-dev.32.37 (flight-anim-2): the same pass's CurrentTransform local rbp + anim.xform (int8, -0x70: the iterator's CurrentTransform, copied there before the state is read and only read after; the Diving branch reads its quaternion at xform.rotation, x y z w) and Velocity slot rbp + anim.velocity (0x70; the Swimming branch's speed test). The lean of a flying character (flight_pose.cpp) is its velocity's sideways part in that rotation",
       "find": [
@@ -437,6 +447,9 @@
     "rules/anim.graph_input": { "min_votes": 1 },
     "rules/anim.inputs": { "min_votes": 1 },
     "rules/anim.state_id": { "min_votes": 1 },
+    "rules/anim.action": { "min_votes": 1 },
+    "rules/anim.levitate": { "min_votes": 1 },
+    "rules/anim.ids": { "min_votes": 1 },
     "rules/anim.xform": { "min_votes": 1 },
     "rules/anim.velocity": { "min_votes": 1 },
     "rules/ranged.dynloco": { "min_votes": 1 },
@@ -554,6 +567,12 @@
                   "rules/FlightPoseMode", "rules/ActorStateTest", "rules/CurrentEntityId"],
       "constants": ["rules/anim.dynloco", "rules/anim.actor", "rules/anim.graph_input", "rules/anim.inputs", "rules/anim.state_id",
                     "rules/anim.xform", "rules/anim.velocity", "rules/xform.rotation", "rules/loco.state"]
+    },
+    "rules.flight_levitate": {
+      "comment": "since 0.2.0-dev.32.38: per-character upright flight via the player graph's non-aim airborne idle. The existing pose hooks can select a loop only while the actor is free of action animation and the game's primary set input is present. Losing this probe leaves the other flight poses available.",
+      "requires": ["rules.flight_pose"],
+      "symbols": ["@rules/FlightPoseState.levitate"],
+      "constants": ["rules/anim.action", "rules/anim.levitate", "rules/anim.ids"]
     },
     "rules.flight_ranged": {
       "comment": "since 0.2.0-dev.32.37: a character in Kiln's flight counts as on the ground in the ranged weapon's readiness test (flight_pose.cpp), so staffs, bows and wands act in the air. Needs rules.flight",
