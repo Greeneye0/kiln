@@ -7,6 +7,16 @@ namespace Kiln.TestKit.Tests;
 public sealed class CapabilitiesTests
 {
     [Fact]
+    public void AConflictKeepsTheNativeReasonAndNamesTheModule()
+    {
+        var registry = new OfflineCapabilities();
+        const string text = "symbol tools/MaterialPreview: changed by find.dll";
+        registry.Report("tools", "tools.preview", CapState.Unavailable, CapReason.Conflict, text, "service:kiln-tools.dll");
+        Assert.Equal((int)CapabilityReason.Conflict, (int)registry.Get("tools.preview").Reason);
+        Assert.Equal($"tools.preview is unavailable (conflict): {text}.", registry.Why("tools.preview"));
+    }
+
+    [Fact]
     public void AnUnfakedServiceIsUnavailableByItsOwnCodeAndItsRowSaysOffline()
     {
         using var kiln = new KilnHarness();

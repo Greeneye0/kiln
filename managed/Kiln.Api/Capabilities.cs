@@ -64,6 +64,11 @@ public enum CapabilityReason
 
     /// <summary><c>unknown</c>: no row of this name. Never stored: only <see cref="Capabilities.Get"/> answers it.</summary>
     Unknown = 10,
+
+    /// <summary><c>conflict</c> (since 0.2.0-dev.32.38) means another module changed code this feature needs.
+    /// Kiln skipped the hook. The reason text and the launcher's Conflicts page identify the symbol and, when
+    /// known, the module. Check availability before using the feature.</summary>
+    Conflict = 11,
 }
 
 /// <summary>One row of the capability registry: a name, whether it works, and why not.</summary>
@@ -391,6 +396,7 @@ public static unsafe class Capabilities
         CapabilityReason.Offline => "offline",
         CapabilityReason.Session => "session",
         CapabilityReason.Unknown => "unknown",
+        CapabilityReason.Conflict => "conflict",
         _ => "other-" + ((int)reason).ToString(System.Globalization.CultureInfo.InvariantCulture),  // as capabilities.json writes a code it has no name for
     };
 
@@ -652,7 +658,7 @@ public static unsafe class Capabilities
             throw new ArgumentException($"{(int)state} is not a capability state", nameof(state));
         if (reason == CapabilityReason.Unknown)
             throw new ArgumentException("Unknown is never reported: it is what Capabilities.Get answers for a name with no row", nameof(reason));
-        if (reason is < CapabilityReason.None or > CapabilityReason.Session)
+        if (reason is < CapabilityReason.None or > CapabilityReason.Conflict)
             throw new ArgumentException($"{(int)reason} is not a capability reason", nameof(reason));
         if ((state == CapabilityState.Available) != (reason == CapabilityReason.None))
             throw new ArgumentException(state == CapabilityState.Available

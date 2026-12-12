@@ -223,7 +223,7 @@ internal sealed unsafe class FakeCaps : IDisposable
         var f = _current!;
         Interlocked.Increment(ref f.Calls);
         var n = name.ToString();
-        if (owner == 0 || !Capabilities.ValidName(n) || state > 2 || reason > 9 || (state == 1) != (reason == 0)) return 1;
+        if (owner == 0 || !Capabilities.ValidName(n) || state > 2 || reason == (uint)CapabilityReason.Unknown || (state == 1) != (reason == 0)) return 1;
         lock (f._mu)
             if (state == 2 && f._coreNames.Contains(n)) return 1;
         f.Set(owner, n, state, reason, text.ToString(), owner == 777 ? Capabilities.OwnerId : $"owner:{owner}", true);
@@ -554,6 +554,16 @@ public sealed class CapabilitiesTests : KilnTest
     }
 
     [Fact]
+    public void A_conflict_can_be_reported_and_read_back_with_its_module()
+    {
+        using var caps = Native();
+        const string text = "symbol tools/MaterialPreview: changed by find.dll";
+        Capabilities.Report("tools.preview", CapabilityState.Unavailable, CapabilityReason.Conflict, text);
+        Assert.Equal(CapabilityReason.Conflict, Capabilities.Get("tools.preview").Reason);
+        Assert.Contains($"unavailable: {text} (conflict", Capabilities.Why("tools.preview"));
+    }
+
+    [Fact]
     public void Report_refusals_say_which_rule()
     {
         using var caps = Native();
@@ -562,6 +572,8 @@ public sealed class CapabilitiesTests : KilnTest
         Assert.Contains("1 to 96", Assert.Throws<ArgumentException>(() => Capabilities.Report("", CapabilityState.Available)).Message);
         Assert.Contains("never reported", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Unavailable, CapabilityReason.Unknown)).Message);
+        Assert.Contains("not a capability reason", Assert.Throws<ArgumentException>(() =>
+            Capabilities.Report("items.x", CapabilityState.Unavailable, (CapabilityReason)12)).Message);
         Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Available, CapabilityReason.Policy)).Message);
         Assert.Contains("needs a reason", Assert.Throws<ArgumentException>(() => Capabilities.Report("items.x", CapabilityState.Unavailable)).Message);
@@ -819,8 +831,9 @@ public sealed class CapabilitiesTests : KilnTest
     public void Reason_codes_have_the_headers_names()
     {
         string[] names = ["none", "symbol-missing", "service-missing", "service-older", "wrong-side", "needs-kiln-client",
-            "policy", "faulted", "offline", "session", "unknown"];
+            "policy", "faulted", "offline", "session", "unknown", "conflict"];
         for (var i = 0; i < names.Length; i++) Assert.Equal(names[i], Capabilities.CodeName((CapabilityReason)i));
+        Assert.Equal(11, (int)CapabilityReason.Conflict);  // kiln_caps.h KILN_CAP_REASON_CONFLICT, appended after unknown (10, never stored)
         Assert.Equal("other-42", Capabilities.CodeName((CapabilityReason)42));
     }
 
