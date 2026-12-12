@@ -17,6 +17,7 @@ public sealed class ServerCharacterCodecTests
         {
             Assert.Equal(Key, key);
             if (knowledge?.Mode == PartMode.Reset) current.Knowledge.Clear();
+            if (knowledge?.Mode == PartMode.Keep) current.Knowledge = new(original.Knowledge);
             return () => Commits++;
         }
         public (JsonElement Quests, JsonElement Knowledge) Capture(CharacterKey key, IReadOnlyDictionary<uint, uint> entries) =>
@@ -111,6 +112,39 @@ public sealed class ServerCharacterCodecTests
     }
 
     [Fact]
+    public void KeepLevelAndKnowledgeSkipsDiscardedVariableLengthProgress()
+    {
+        var p = Progressed();
+        p.Knowledge[5] = 17;
+        var edited = p.Write();
+        edited[6 + 14 + 66] = 255; // corrupt the discarded skill count
+        var rules = CharacterProfiles.Fresh().Parts.Where(r => r.Key != CharacterPart.ModData).ToDictionary();
+        rules[CharacterPart.Level] = rules[CharacterPart.Knowledge] = Keep;
+        var built = Codec().Build(Key, edited, edited, rules);
+        Assert.Equal(new ServerCharacterWire
+        {
+            Version = 6, Appearance = Appearance, Level = 9, Xp = 215, Knowledge = { [5] = 17 },
+        }.Write(), built.Upload);
+    }
+
+    [Fact]
+    public void KeepingBuffsAndGearSkipsInvalidBagAndKnowledgeButStillReadsTheHungerTimer()
+    {
+        var p = Progressed();
+        p.Inventory = p.Inventory with { MainPages = 0 };
+        var edited = p.Write();
+        edited[^4] = 255; // corrupt the discarded knowledge count
+        var rules = CharacterProfiles.Fresh().Parts.Where(r => r.Key != CharacterPart.ModData).ToDictionary();
+        rules[CharacterPart.Buffs] = rules[CharacterPart.Equipment] = Keep;
+        var built = Codec().Build(Key, edited, edited, rules);
+        Assert.Equal(new ServerCharacterWire
+        {
+            Version = 6, Appearance = Appearance, Buffs = p.Buffs, Hunger = p.Hunger, Attributes = p.Attributes,
+            Equipment = p.Equipment,
+        }.Write(), built.Upload);
+    }
+
+    [Fact]
     public void SelectiveLevelResetRejectsLosingRetainedSkills()
     {
         var bytes = Progressed().Write();
@@ -167,6 +201,9 @@ public sealed class ServerCharacterCodecTests
 
     [Theory]
     [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","liquid":1}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","liquid":3,"maxLiquid":2}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","durability":3,"maxDurability":2}]}""")]
+    [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","perks":[],"upgrades":1,"maxUpgrades":1}]}""")]
     [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","slot":40}]}""")]
     [InlineData(CharacterPart.Inventory, """{"main":[],"references":{"arrow":0}}""")]
     [InlineData(CharacterPart.Inventory, """{"main":[{"name":"Hat","slot":1},{"name":"Hat","slot":1}]}""")]
@@ -180,6 +217,14 @@ public sealed class ServerCharacterCodecTests
     [InlineData(CharacterPart.Spawn, """{"kind":"base","x":1}""")]
     public void InvalidProfileFailsAtLoad(CharacterPart part, string json) =>
         Assert.ThrowsAny<Exception>(() => Codec().Validate(part, Set(json)));
+
+    [Fact]
+    public void CaptureRejectsAnEquipmentSlotThatWouldFailOnRestore()
+    {
+        var p = Progressed();
+        p.Equipment[5] = new(0, 2, 1); // arrow in a head slot
+        Assert.Throws<InvalidDataException>(() => Codec().Capture(Key, p.Write(), 37));
+    }
 
     [Fact]
     public void NamedPerksUnlockTheTypesSlotsAndTheLevelIncludesTheirBonus()

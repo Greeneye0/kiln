@@ -123,6 +123,38 @@ public sealed class ServerCharacterJournalTests
     }
 
     [Fact]
+    public void SelectiveFullKnowledgeKeepsExistingJournalAndDoesNotImportAnotherJournal()
+    {
+        var journal = new ServerCharacterJournal { PlayerIndex = Index };
+        var current = new ServerCharacterWire { Knowledge = { [4] = 42, [5] = 1 } };
+        var full = Set("""{"full":true,"values":{"obtain-hat":1,"recipe":2}}""");
+        Assert.Null(journal.Apply(Character, current, new(), null, full));
+        Assert.Equal(2, current.Knowledge.Count);
+        Assert.Equal(42u, current.Knowledge[4]);
+        Assert.Equal(2u, current.Knowledge[6]);
+    }
+
+    [Theory]
+    [InlineData(3u, 2u)]
+    [InlineData(6u, 4u)]
+    public void CaptureRejectsValuesThatTheSameProfileCannotRestore(uint id, uint value) =>
+        Assert.Throws<InvalidDataException>(() => Index().Capture(new Dictionary<uint, uint> { [id] = value }, null));
+
+    [Fact]
+    public void InvalidOrWorldQuestRecordsDoNotBecomePrivateProgress()
+    {
+        var journal = new ServerCharacterJournal
+        {
+            FindQuest = id => id == "demo:shared" ? new QuestDefinition { Id = "shared", ModId = "demo", Scope = QuestScope.World } : null,
+        };
+        foreach (var key in new[] { "123", "0xabcdef", "demo:", "demo:shared" })
+        {
+            var records = JsonSerializer.SerializeToElement(new Dictionary<string, object> { [key] = new { stepId = "find" } });
+            Assert.Throws<InvalidDataException>(() => journal.ValidateRecords(records));
+        }
+    }
+
+    [Fact]
     public void WorldBookResetClearsRecordsAndTrackingTogether()
     {
         var book = new QuestBook { Revision = 4, Tracked = "demo:shared", Quests = { ["demo:shared"] = new() } };

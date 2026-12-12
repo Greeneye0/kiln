@@ -114,12 +114,22 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
             {
                 if (!_byId.TryGetValue(id, out var name))
                     throw new NotSupportedException("A saved player knowledge entry is absent from this server's catalog.");
+                CheckValue(_byName[name], name, value);
                 (Quest.Contains(id) ? quests : other).Add(name, value);
             }
             JsonElement? records = book == null ? null : JsonSerializer.SerializeToElement(book.Quests, Json);
             return (JsonSerializer.SerializeToElement(new QuestValues(quests, records), Json),
                 JsonSerializer.SerializeToElement(new KnowledgeValues(other), Json));
         }
+
+        private static void CheckValue(KnowledgeObjectInfo entry, string name, uint value) =>
+            Require(entry.Type switch
+            {
+                KnowledgeType.Bool => value <= 1,
+                KnowledgeType.Counter => true,
+                KnowledgeType.Flags => (value & ~entry.ExpectedFlags) == 0,
+                _ => false,
+            }, $"Invalid value for '{name}' ({entry.Type}).");
 
         internal Dictionary<uint, uint> Resolve(Dictionary<string, uint> values, bool? quest)
         {
@@ -129,13 +139,7 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
                 if (!_byName.TryGetValue(name, out var entry))
                     throw new NotSupportedException($"Unknown player knowledge '{name}'.");
                 Require(quest == null || Quest.Contains(entry.Id) == quest, $"'{name}' belongs to a different part.");
-                Require(entry.Type switch
-                {
-                    KnowledgeType.Bool => value <= 1,
-                    KnowledgeType.Counter => true,
-                    KnowledgeType.Flags => (value & ~entry.ExpectedFlags) == 0,
-                    _ => false,
-                }, $"Invalid value for '{name}' ({entry.Type}).");
+                CheckValue(entry, name, value);
                 map.Add(entry.Id, value);
             }
             return map;
@@ -147,13 +151,23 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
     internal static (JsonElement Quests, JsonElement Knowledge) CaptureValues(IReadOnlyDictionary<uint, uint> entries) =>
         new Index(Objects(KnowledgeObjectKind.Player), Mirrors()).Capture(entries, null);
 
-    private static QuestBook ReadBook(JsonElement records)
+    internal Func<string, QuestDefinition?> FindQuest { get; init; } = id => Quests.Find(id);
+
+    private QuestBook ReadBook(JsonElement records)
     {
         var values = records.Deserialize<Dictionary<string, QuestRecord>>(Json) ??
             throw new InvalidDataException("Expected an object of Kiln quest records.");
         foreach (var (id, value) in values)
         {
-            Require(!string.IsNullOrWhiteSpace(id) && value != null && Enum.IsDefined(value.Status) &&
+            // The engine indexes a book by FullId. Retain unloaded mods' records, but never
+            // accept a bare mod quest alias or a shared quest in a personal book.
+            var definition = FindQuest(id);
+            var delimiter = id.LastIndexOf(':');
+            Require(delimiter > 0 ? CharacterSync.ValidModId(id[..delimiter]) && delimiter + 1 < id.Length &&
+                id[(delimiter + 1)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') :
+                definition != null && definition.FullId == id, $"Expected a full Kiln quest name for '{id}'.");
+            Require(definition?.Scope != QuestScope.World, $"World quest '{id}' cannot belong to a character.");
+            Require(value != null && Enum.IsDefined(value.Status) &&
                 value.StepIndex >= 0 && value.Completions >= 0 && value.Counters != null &&
                 value.Counters.Values.All(count => count >= 0) && value.StepOrigin is null or { Length: 3 } &&
                 (value.Status != QuestStatus.Active || !string.IsNullOrWhiteSpace(value.StepId)), $"Invalid quest record '{id}'.");
@@ -188,7 +202,17 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
         {
             Require(quests?.Mode != PartMode.Keep && q?.Values.Count is null or 0,
                 "Full knowledge cannot also keep or set journal values.");
-            current.Knowledge = PlayerIndex().Resolve(k.Values, null);
+            var index = PlayerIndex();
+            var map = index.Resolve(k.Values, null);
+            if (quests == null)
+            {
+                // Reset(knowledge) applies only the non-journal half of a full profile.
+                // Both journal knowledge and the corresponding book stay on the server.
+                foreach (var id in index.Quest) map.Remove(id);
+                foreach (var (id, value) in current.Knowledge)
+                    if (index.Quest.Contains(id)) map.Add(id, value);
+            }
+            current.Knowledge = map;
         }
         else if (quests?.Mode == PartMode.Reset && knowledge?.Mode == PartMode.Reset)
             current.Knowledge = [];

@@ -110,18 +110,22 @@ internal sealed class ServerCharacterWire
             Require(index == null || index < bag.Main.Length + bag.Extra.Length, "Inventory reference outside saved records.");
     }
 
-    internal static ServerCharacterWire Read(byte[] upload, bool headerOnly = false, bool appearance = true)
+    // Full reads are strict. For the first login or a keep rule, use the entity length and
+    // fixed offsets to avoid interpreting discarded local progress. Inside a variable-length
+    // section we still have to walk record widths to locate a following section.
+    internal static ServerCharacterWire Read(byte[] upload, Func<CharacterPart, bool>? keep = null)
     {
+        bool Want(CharacterPart part) => keep == null || keep(part);
         using var r = new BinaryReader(new MemoryStream(upload, false));
         Require(r.ReadByte() == 0, "Expected a decompressed character.");
         var creator = r.ReadByte();
         var entitySize = r.ReadUInt32();
-        Require(entitySize <= upload.Length - 10, "Invalid player_character length.");
+        Require(6L + entitySize + 4 <= upload.Length, "Invalid player_character length.");
+        var end = 6L + entitySize;
         var result = new ServerCharacterWire();
         if (creator == 1 && entitySize == 38)
         {
-            if (headerOnly && !appearance) return result;
-            result.Appearance = Take(r, 38);
+            if (Want(CharacterPart.Appearance)) result.Appearance = Take(r, 38);
         }
         else
         {
@@ -132,41 +136,12 @@ internal sealed class ServerCharacterWire
             if (result.Version is not (5 or 6))
                 throw new NotSupportedException($"Unsupported player_character revision {result.Version}.");
             Require(entitySize >= 14 + 38, "Truncated player_character header.");
-            if (headerOnly && !appearance) return result;
-            result.Appearance = Take(r, 38);
-            if (headerOnly) return result;
-            for (var i = 0; i < result.Attributes.Length; i++) result.Attributes[i] = r.ReadSingle();
-            result.Level = r.ReadInt32();
-            result.Xp = r.ReadUInt32();
-            var skills = r.ReadUInt32();
-            Require(skills <= 256, "Too many skill nodes.");
-            for (var i = 0; i < skills; i++)
-                Require(result.Skills.TryAdd(r.ReadUInt32(), r.ReadByte()), "Duplicate skill node.");
-            var start = (int)r.BaseStream.Position;
-            SkipBuffs(r);
-            result.Buffs = upload[start..(int)r.BaseStream.Position];
-            var mask = r.ReadUInt32();
-            Require(mask < 1 << 20, "Unknown inventory mask bits.");
-            for (var i = 0; i < 16; i++)
-                if ((mask & (1 << i)) != 0) result.Equipment[i] = ReadItem(r);
-            var refs = new ushort?[4];
-            for (var i = 0; i < refs.Length; i++)
-                if ((mask & (1 << (i + 16))) != 0) refs[i] = r.ReadUInt16();
-            var pages = r.ReadByte();
-            var main = new Item[r.ReadByte()];
-            var backpack = r.ReadByte();
-            var extra = new Item[r.ReadByte()];
-            for (var i = 0; i < main.Length; i++) main[i] = ReadItem(r);
-            for (var i = 0; i < extra.Length; i++) extra[i] = ReadItem(r);
-            var first = r.ReadUInt16();
-            var second = r.ReadUInt16();
-            var selection = r.ReadByte();
-            if (result.Version == 6) result.Hunger = r.ReadInt64();
-            result.Inventory = new(pages, main, backpack, extra, refs, first, second, selection, r.ReadByte(),
-                [r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32()]);
-            CheckBag(result.Inventory);
+            if (Want(CharacterPart.Appearance)) result.Appearance = Take(r, 38);
+            result.ReadProgress(r, upload, end, Want);
         }
-        Require(r.BaseStream.Position == 6L + entitySize, "player_character length mismatch.");
+        Require(r.BaseStream.Position <= end, "Truncated player_character.");
+        if (!Want(CharacterPart.Knowledge) && !Want(CharacterPart.Quests)) return result;
+        r.BaseStream.Position = end;
         var bytes = r.ReadUInt32();
         if (creator == 1 && bytes == 0 && r.BaseStream.Position == upload.Length) return result;
         var n = r.ReadUInt32();
@@ -176,6 +151,91 @@ internal sealed class ServerCharacterWire
         for (var i = 0; i < ids.Length; i++) ids[i] = r.ReadUInt32();
         foreach (var id in ids) Require(result.Knowledge.TryAdd(id, r.ReadUInt32()), "Duplicate knowledge entry.");
         return result;
+    }
+
+    private void ReadProgress(BinaryReader r, byte[] upload, long end, Func<CharacterPart, bool> want)
+    {
+        var buffs = want(CharacterPart.Buffs);
+        var skills = want(CharacterPart.Skills);
+        var equipment = want(CharacterPart.Equipment);
+        var inventory = want(CharacterPart.Inventory);
+        const int attributesStart = 6 + 14 + 38;
+        const int levelStart = attributesStart + 5 * sizeof(float);
+        if (buffs)
+        {
+            r.BaseStream.Position = attributesStart;
+            for (var i = 0; i < Attributes.Length; i++) Attributes[i] = r.ReadSingle();
+        }
+        if (want(CharacterPart.Level))
+        {
+            r.BaseStream.Position = levelStart;
+            Level = r.ReadInt32();
+            Xp = r.ReadUInt32();
+        }
+        if (!skills && !buffs && !equipment && !inventory) return;
+
+        r.BaseStream.Position = levelStart + 8;
+        var count = r.ReadUInt32();
+        Require(count <= 256, "Too many skill nodes.");
+        if (skills)
+        {
+            for (var i = 0; i < count; i++)
+                Require(Skills.TryAdd(r.ReadUInt32(), r.ReadByte()), "Duplicate skill node.");
+        }
+        else r.BaseStream.Position += 5 * count;
+        if (!buffs && !equipment && !inventory) return;
+        var start = (int)r.BaseStream.Position;
+        SkipBuffs(r);
+        if (buffs) Buffs = upload[start..(int)r.BaseStream.Position];
+        if (inventory || equipment)
+        {
+            var mask = r.ReadUInt32();
+            Require(mask < 1 << 20, "Unknown inventory mask bits.");
+            for (var i = 0; i < 16; i++)
+            {
+                if ((mask & (1 << i)) == 0) continue;
+                var item = ReadItem(r);
+                if (equipment) Equipment[i] = item;
+            }
+            if (inventory)
+            {
+                ReadInventory(r, mask, buffs);
+                Require(r.BaseStream.Position == end, "player_character length mismatch.");
+                return;
+            }
+        }
+        if (buffs && Version == 6)
+        {
+            // Revision 6 stores hunger just before the flag and four material selections.
+            var hunger = end - sizeof(long) - 1 - 4 * sizeof(uint);
+            Require(r.BaseStream.Position <= hunger, "Truncated player_character hunger timer.");
+            r.BaseStream.Position = hunger;
+            Hunger = r.ReadInt64();
+        }
+    }
+
+    private void ReadInventory(BinaryReader r, uint mask, bool buffs)
+    {
+        var refs = new ushort?[4];
+        for (var i = 0; i < refs.Length; i++)
+            if ((mask & (1 << (i + 16))) != 0) refs[i] = r.ReadUInt16();
+        var pages = r.ReadByte();
+        var main = new Item[r.ReadByte()];
+        var backpack = r.ReadByte();
+        var extra = new Item[r.ReadByte()];
+        for (var i = 0; i < main.Length; i++) main[i] = ReadItem(r);
+        for (var i = 0; i < extra.Length; i++) extra[i] = ReadItem(r);
+        var first = r.ReadUInt16();
+        var second = r.ReadUInt16();
+        var selection = r.ReadByte();
+        if (Version == 6)
+        {
+            if (buffs) Hunger = r.ReadInt64();
+            else r.BaseStream.Position += sizeof(long);
+        }
+        Inventory = new(pages, main, backpack, extra, refs, first, second, selection, r.ReadByte(),
+            [r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32()]);
+        CheckBag(Inventory);
     }
 
     internal byte[] Write()
