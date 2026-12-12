@@ -128,6 +128,48 @@ public sealed class HudLayoutStoreTests : IDisposable
     }
 
     [Fact]
+    public void Broken_unicode_ids_and_anchors_do_not_hide_other_owners()
+    {
+        File.WriteAllText(FilePath, """
+            {"version":1,"mods":{
+              "bad\ud800":{"unicode":{}},
+              "mod":{
+                "\udc00":{"anchor":"Center","offsetX":0,"offsetY":1,"scale":1,"hidden":true},
+                "broken":{"anchor":"\ud800","offsetX":1,"offsetY":2,"scale":1,"hidden":true},
+                "panel":{"anchor":"BottomRight","offsetX":-48,"offsetY":-72.25,"scale":1.75,"hidden":true}
+              }
+            }}
+            """);
+        Restart();
+        Assert.Null(HudLayouts.Read(new("mod", "broken")));
+        Assert.Null(HudLayouts.Read(new("mod", "\ufffd")));
+        Assert.Equal(Layout, HudLayouts.Read(A));
+    }
+
+    [Fact]
+    public void Ambiguous_version_does_not_overwrite_a_newer_profile()
+    {
+        const string original = """{"version":2,"version":1,"mods":{}}""";
+        File.WriteAllText(FilePath, original);
+        Restart();
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [A] = Layout });
+        HudLayouts.Flush();
+        Assert.Equal(original, File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void Worker_saves_an_accepted_edit_before_unload()
+    {
+        var key = new HudPanelKey("mod", "a/b😀");
+        HudLayouts.Debounce = TimeSpan.Zero;
+        HudLayouts.Write(new Dictionary<HudPanelKey, HudPanelLayout?> { [key] = Layout });
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(FilePath), TimeSpan.FromSeconds(5)));
+        Restart();
+        Assert.Equal(Layout, HudLayouts.Read(key));
+        Assert.Single(Directory.GetFiles(_root));
+    }
+
+    [Fact]
     public void A_failed_replace_leaves_no_temp_and_can_retry()
     {
         Directory.CreateDirectory(FilePath);
