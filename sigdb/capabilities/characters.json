@@ -54,32 +54,32 @@
         {
           "symbol": "characters/SendReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:350"
+          "at": "native/services/characters/server_transport.cpp:376"
         },
         {
           "symbol": "characters/WriteReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:351"
+          "at": "native/services/characters/server_transport.cpp:377"
         },
         {
           "symbol": "saves/PublishCharacters",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:352"
+          "at": "native/services/characters/server_transport.cpp:378"
         },
         {
           "symbol": "characters/StartUpload",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:353"
+          "at": "native/services/characters/server_transport.cpp:379"
         },
         {
           "symbol": "characters/SelectSpawn",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:354"
+          "at": "native/services/characters/server_transport.cpp:380"
         },
         {
           "symbol": "characters/ParseUpload",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:355"
+          "at": "native/services/characters/server_transport.cpp:381"
         }
       ],
       "writes": [
@@ -101,7 +101,7 @@
             "native/services/characters/server_wire.h:39-53 Save2 entity and complete knowledge spans",
             "native/services/characters/server_wire.h:61-65 parser result layout and refusal code"
           ],
-          "at": "native/services/characters/server_transport.cpp:144-179"
+          "at": "native/services/characters/server_transport.cpp:151-218"
         },
         {
           "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
@@ -119,7 +119,7 @@
           "literals": [
             "native/services/characters/server_wire.h:39-53 Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp:252-274"
+          "at": "native/services/characters/server_transport.cpp:270-292"
         },
         {
           "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
@@ -132,13 +132,15 @@
             "characters/rec.is_new",
             "characters/rec.spawn",
             "characters/rec.character",
+            "characters/gs.state",
+            "characters/state.flags",
             "characters/gs.world"
           ],
           "literals": [
-            "native/services/characters/server_transport.cpp:277-280 Spawn result status and size",
-            "native/services/characters/server_transport.cpp:314 respawn point follows CharacterId by 32 bytes"
+            "native/services/characters/server_transport.cpp:295-298 Spawn result status and size",
+            "native/services/characters/server_transport.cpp:340 respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp:284-316"
+          "at": "native/services/characters/server_transport.cpp:302-342"
         }
       ],
       "api": [
@@ -147,9 +149,9 @@
         "kiln.characters.enable"
       ],
       "evidence": [
-        "native/services/characters/server_transport.cpp:62-87",
-        "native/services/characters/server_transport.cpp:333-367",
-        "docs/re/characters.md:153-214"
+        "native/services/characters/server_transport.cpp:67-94",
+        "native/services/characters/server_transport.cpp:359-393",
+        "docs/re/characters.md:153-225"
       ],
       "confidence": "checked",
       "note": "Dedicated servers only. Activation also requires a verified build and exact characters.server qualification. The read-only identity API stays independent of this opt-in transport."

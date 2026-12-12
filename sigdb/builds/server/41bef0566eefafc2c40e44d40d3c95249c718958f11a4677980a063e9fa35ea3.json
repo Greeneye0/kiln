@@ -45,7 +45,7 @@
   },
   "declared": {
     "symbols": 1216,
-    "constants": 1244,
+    "constants": 1246,
     "features": 293
   },
   "features": {
@@ -1198,10 +1198,12 @@
     "build/zone.abandoned": "0x46",
     "build/zone.entity": "0x40",
     "build/zone.stride": "0x48",
+    "characters/gs.state": "0x20",
     "characters/gs.world": "0x1d0",
     "characters/rec.character": "0x50",
     "characters/rec.is_new": "0x140",
     "characters/rec.spawn": "0x14",
+    "characters/state.flags": "0x70",
     "characters/struct.equip0": "0x1a68",
     "characters/struct.equip1": "0x1aa4",
     "characters/struct.equip_last": "0x1dec",
@@ -5168,9 +5170,11 @@
         "characters/WriteReply": "static"
       },
       "constants": {
+        "characters/gs.state": "static",
         "characters/gs.world": "static",
         "characters/rec.is_new": "static",
-        "characters/rec.spawn": "static"
+        "characters/rec.spawn": "static",
+        "characters/state.flags": "static"
       },
       "features": {
         "characters.server": "static"

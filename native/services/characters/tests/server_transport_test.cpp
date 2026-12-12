@@ -20,7 +20,7 @@ KilnHooksApi hooks{};
 KilnPlayersApi players{};
 bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
 int fail_install, installs, revokes, swaps, saves, sends, writes, parses;
-bool fail_save, final, invalid_swap, creator, advance, refuse, fail_second;
+bool fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
 uint32_t wanted_scene;
 std::string last_log;
 constexpr uint32_t Handle = 64;
@@ -78,6 +78,10 @@ uint8_t* game_publish(uint8_t* result, void*, uint8_t*) {
 
 void game_write(Replication* r, void*, uint32_t version) {
     ++writes;
+    if (pass_through) {
+        CHECK(r == &slot && version == slot.version);
+        return;
+    }
     CHECK(r != &slot && r->mode == 2 && r->final_save == final && version == slot.version);
     CHECK(r->ids.count == 2 && r->values.count == 2);
     CHECK(!std::memcmp(r->ids.data, originalIds.data(), originalIds.size()) &&
@@ -202,6 +206,18 @@ void gates() {
     fail_install = 6;
     CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && revokes == 5);
     CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
+    // An in-flight handler after rollback must still call the unmodified game function.
+    pass_through = true;
+    hook<game_start>()(save.data(), Handle);
+    Spawn location{};
+    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 6);
+    slot.state = 3;
+    slot.version = 7;
+    hook<game_write>()(&slot, nullptr, slot.version);
+    hook<game_send>()(&slot, nullptr, nullptr);
+    CHECK(writes == 1 && sends == 1 && !swaps && !saves);
+    pass_through = false;
+    writes = sends = 0;
     initialize(&host, 1, true);
     fail_install = 0;
     CHECK(enable(dispatch) == KILN_OK && enable(dispatch) == KILN_OK && installs == 12);
@@ -255,15 +271,22 @@ void lifecycle() {
         final = fail_save = i == 2;
         hook<game_publish>()(&status, nullptr, save.data());
         CHECK(saves == i);
+        if (fail_save) CHECK(last_log.find("save failed") != std::string::npos);
         slot.version = i;
         slot.final_sent = final;
         slot.state = 3;
+        hook<game_write>()(&slot, nullptr, i + 1); // stale/mismatched version
+        CHECK(writes == 2 * (i - 1));
         hook<game_send>()(&slot, nullptr, nullptr);
         CHECK(sends == (i - 1) * 2); // no payload for a version not encoded with the original
         hook<game_write>()(&slot, nullptr, i);
         CHECK(writes == 2 * i - 1 && echoed == originalEntity && slot.full && slot.entity.data == held.data());
         hook<game_write>()(&slot, nullptr, i); // compression fallback
         CHECK(writes == 2 * i && echoed == originalEntity && slot.full);
+        slot.full = 0;
+        hook<game_send>()(&slot, nullptr, nullptr);
+        CHECK(sends == 2 * (i - 1)); // no deltas, including on the final reply
+        slot.full = 1;
         hook<game_send>()(&slot, nullptr, nullptr);
         hook<game_send>()(&slot, nullptr, nullptr);
         CHECK(sends == i * 2);
