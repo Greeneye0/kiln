@@ -13,6 +13,7 @@ internal static class HudPanels
     private static HudArrangement? _editor;
     private static UiViewport _viewport;
     private static ulong? _frame;
+    private static GameScreen _screen = GameScreen.None;
 
     internal static bool Available
     {
@@ -221,8 +222,24 @@ internal static class HudPanels
         _editor = null;
     }
 
-    // A native frame subscriber can be the first reader. Solve once per real frame, with no drawing,
-    // callbacks or file access. All participants then observe the same measurements.
+    // A native frame subscriber can be the first reader. Share its screen sample with RenderFrameEvent
+    // and HUD lines, even if a game menu opens between callbacks. Never query the host under Gate.
+    internal static GameScreen PlanFrame(in UiNative.Frame frame)
+    {
+        lock (Gate)
+            if (_frame == frame.Number) return _screen;
+        Ui.Screens.TryRead(out var screen);
+        lock (Gate)
+        {
+            if (_frame != frame.Number)
+            {
+                _screen = screen;
+                Plan(new(frame.Width, frame.Height, frame.DpiScale), frame.Number, screen.CoversWorld);
+            }
+            return _screen;
+        }
+    }
+
     internal static void Plan(UiViewport viewport, ulong frame, bool covered)
     {
         lock (Gate)
