@@ -328,6 +328,8 @@ bool encode(const Field& f, const KilnContentValue& v, uint8_t* out, std::string
     return true;
 }
 const Field* Schema::find(const std::string& p) const { return p == "maxStackSize" ? &kStackField : nullptr; }
+void Registry::add(Entry) {}
+const Entry* Registry::get(uint32_t) const { return nullptr; }
 const Entry* Registry::lookup(const std::string&) const { return nullptr; }
 Registry& reg(uint32_t) {
     static Registry r;
@@ -525,6 +527,37 @@ void case_join() {
     fake::model_served = true;
     client_pre();
     check(resolved(cc), "a join: the client world's retry writes the client world's clone");
+}
+
+// A joined client leaves a late model reference behind. The hosted server's first retry sees a readable map
+// while it is still loading, before the game's named base arrives.
+void case_join_then_host_loading() {
+    boot();
+    worlds(false, true);
+    check(define(), "a joined client defines an item with a late reference");
+    client_pre();
+    const uintptr_t clone = fake::client_reg.get(item_id());
+    check(clone && !resolved(clone), "the joined client leaves a retry pending");
+    stop(KILN_WORLD_CLIENT, fake::client_world, 1);
+    fake::client_world = 0;
+    fake::server_world = 0x40000, fake::server_session = 1;
+    fake::server_reg.obj[0] = 1;
+    fake::server_reg.put(42, fake::make_item(42, 0x42, "First_Loaded"));
+    server_pre();
+    check(!fake::server_reg.get(item_id()), "no item registered while the map is loading");
+    fake::server_reg.put(fake::kBaseId, server_base);
+    fake::server_reg.obj[0] = 0;
+    server_pre();
+    check(fake::server_reg.get(item_id()) == clone, "the server finds the named base when loading finishes");
+    check(fake::logged("base item Weapon_Base_Sword not found") == 0, "no spurious missing base");
+    fake::client_world = 0x90000, fake::client_session = 2;
+    fake::client_reg.make();
+    fake::client_reg.put(fake::kBaseId, client_base);
+    client_pre();
+    check(fake::client_reg.get(item_id()) == clone, "the new client registry also has the item");
+    fake::model_served = true;
+    server_pre();
+    check(resolved(clone), "the hosted server can still retry the late reference");
 }
 
 // Host, leave to the menu, join someone else's server: the clone the server world had is the client world's alone now.
@@ -935,6 +968,7 @@ int main() {
         {"hosted, one clone in both worlds", &case_hosted_shared},
         {"hosted, a clone per world", &case_hosted_distinct},
         {"join", &case_join},
+        {"join, leave, host while the item registry loads", &case_join_then_host_loading},
         {"host, leave, join", &case_host_then_join},
         {"host again", &case_rehost},
         {"definition replaced while hosting", &case_redefined},

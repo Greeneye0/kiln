@@ -2018,9 +2018,12 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
         ws.done = version;
         return true;
     }
-    ws.ireg = g_api->singleton(world, KilnStr{"g38_items::ItemRegistry", 23});
+    // A late kitbash retry can run in this same Pre even when sync defers. Publishing a loading registry
+    // lets world_items build the session's name index before the game's base items have arrived.
+    const uintptr_t ireg = g_api->singleton(world, KilnStr{"g38_items::ItemRegistry", 23});
+    ws.ireg = ireg && items_loaded(ireg) ? ireg : 0;
     ws.rreg = E.recipes ? g_api->singleton(world, KilnStr{"g38_items::RecipeRegistry", 25}) : 0;
-    if (!ws.ireg || !items_loaded(ws.ireg)) return false;
+    if (!ws.ireg) return false;
     std::vector<DefPtr> defs;
     {
         std::lock_guard lock(store_mutex());
