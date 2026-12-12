@@ -810,12 +810,15 @@ chunk keys (three signed 16-bit cell coordinates and a 16-bit level) and 64 bloc
 Client `0x10d509e` skips 0. Descriptor 1 represents air, and 2 through 128 represent full blocks of
 material one less than the descriptor. At `0xc0` and above the low six bits and next byte give the
 big-endian length, at most 2,048 bytes (`0x10d51bd`). This includes a two-byte trailing check that
-`0x10d94f0` excludes from the input to `build/BaseBrickDecode` (client `0x10f4d30`).
+`0x10d94f0` excludes from the input to `build/BaseBrickDecode` (client `0x10f4d30`). Before material
+remapping, the loader compares this little-endian word with the low 16 bits of XXH3-64 of the
+1,024 decoded bytes (client `0x10d9644` through `0x10d9673`, via `0xfbfc30`).
 
 The after-hook snapshots the active base prefix before Kiln appends its boxes. It matches BaseId and bounds,
 reads the altar entity's Level and uses `kiln.base_rules`' original size for that level. Only a block wholly
 outside this box and equal in all 512 cells to the baked brick (§9) becomes descriptor 0. Equality uses both
 bytes of every cell. The short check cannot establish it. A chunk containing only zeros can then disappear.
-Kiln re-parses both streams and verifies the kept descriptors, bytes and decoded cells before changing the
-game array. Missing baked data or a failed check leaves the whole record alone. This reduces total saved
+Kiln verifies each compressed block's check on decode, including blocks it proposes to omit. It re-parses
+both streams and verifies the kept descriptors, bytes and decoded cells before changing the game array.
+Missing baked data or a failed check leaves the whole record alone. This reduces total saved
 volume after collection. It cannot recover keys skipped by the original writer.

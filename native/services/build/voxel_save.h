@@ -11,6 +11,8 @@
 #include <set>
 #include <span>
 #include <vector>
+#define XXH_INLINE_ALL
+#include "../../third_party/xxhash/xxhash.h"
 
 namespace kb::voxel_save {
 using Bytes = std::vector<uint8_t>;
@@ -100,8 +102,11 @@ inline bool read_chunk(View& input, Chunk& chunk) {
 template<class Reader>
 bool decode(View block, Cells& cells, Reader& reader) {
     if (block[0] >= 0xc0) {
-        // The codec takes the bytes between the length and the two trailing check bytes.
-        return reader.decode(block.subspan(2, block.size() - 4), cells);
+        // The codec excludes the trailing little-endian check. The v6 loader checks it
+        // against the decoded bytes before material remapping (docs/re/build.md §16).
+        if (!reader.decode(block.subspan(2, block.size() - 4), cells)) return false;
+        const auto check = block[block.size() - 2] | (block.back() << 8);
+        return static_cast<uint16_t>(XXH3_64bits(cells.data(), sizeof cells)) == check;
     }
     if (!block[0]) return false;
     cells.fill(block[0] == 1 ? 0 : static_cast<uint16_t>(0xff00 | (block[0] - 1)));

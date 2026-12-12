@@ -957,7 +957,7 @@
           "literals": [
             "native/services/build/voxel_save.cpp:28 save region and BuildZoneSystem entry sizes",
             "native/services/build/voxel_save.cpp:29 game byte array prefix, data pointer then count and capacity",
-            "native/services/build/voxel_save.h:21 version byte and 256 material GUIDs"
+            "native/services/build/voxel_save.h:23 version byte and 256 material GUIDs"
           ],
           "at": "native/services/build/voxel_save.cpp:215-225"
         }
@@ -966,7 +966,7 @@
         "native/services/build/regions.cpp:1035-1040",
         "native/services/build/voxel_save.cpp:155-194",
         "native/services/build/voxel_save.cpp:227-260",
-        "native/services/build/voxel_save.h:118-178"
+        "native/services/build/voxel_save.h:103-184"
       ],
       "confidence": "checked",
       "note": "The feature resolves the optional writer gate. The default compactBaseTerrain handler also needs the world save on the server tick thread and readable baked columns. Any unresolved record keeps its original bytes."

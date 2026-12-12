@@ -2,8 +2,6 @@
 #include "../voxel_save.h"
 #include <cstdio>
 #include <cstdlib>
-#define XXH_INLINE_ALL
-#include "../../../third_party/xxhash/xxhash.h"
 
 using namespace kb::voxel_save;
 namespace {
@@ -55,7 +53,7 @@ struct Reader {
     bool decode(View data, Cells& cells) {
         if (data.size() != sizeof cells) return false;
         std::memcpy(cells.data(), data.data(), data.size());
-        if (++decodes == corrupt_decode) cells[511] ^= 1;
+        if (++decodes == corrupt_decode) cells[511] = 0x0214;
         return true;
     }
 };
@@ -100,6 +98,18 @@ int main() {
     check(check_word == static_cast<uint16_t>(XXH3_64bits(p, sizeof edited)), "kept compressed block check still valid");
     check(compact(expected, stock, reader).status == Status::Unchanged, "second pass stable");
 
+    // The game loader checks the decoded block, even if the descriptor bytes survive unchanged.
+    for (bool protect : {true, false}) {
+        reader = {};
+        auto broken = compressed(reader.base);
+        broken.back() ^= 1;
+        src = header();
+        chunk(src, protect ? 32 : 64, {broken, {0}, {1}});
+        const auto rejected = compact(src, stock, reader);
+        check(rejected.status == Status::Invalid && rejected.bytes.empty(),
+              protect ? "invalid kept block check vetoes publication" : "invalid ring check vetoes removal");
+    }
+
     reader = {};
     reader.base.fill(0xff01);
     src = header();
@@ -113,8 +123,20 @@ int main() {
     const auto missing = compact(src, stock, reader);
     check(missing.status == Status::Unresolved && missing.bytes.empty(), "missing column cancels even earlier changes");
     reader = {};
-    reader.corrupt_decode = 5; // the kept edit differs when re-decoded
-    const auto bad = compact(saved, stock, reader);
+    // Two blocks with one different material and identical 16-bit checks (0x21e2).
+    Cells collision{};
+    collision[511] = 0x0209;
+    reader.base[511] = 0x0214;
+    check(static_cast<uint16_t>(XXH3_64bits(collision.data(), sizeof collision)) == 0x21e2 &&
+          static_cast<uint16_t>(XXH3_64bits(reader.base.data(), sizeof reader.base)) == 0x21e2, "collision fixture");
+    src = header();
+    chunk(src, 64, {compressed(collision), compressed(reader.base)});
+    expected = header();
+    chunk(expected, 64, {compressed(collision), {0}});
+    check(compact(src, stock, reader).bytes == expected, "equal checks cannot erase one changed pair");
+    reader.decodes = 0;
+    reader.corrupt_decode = 4; // re-decoding the candidate gives different cells with a valid check
+    const auto bad = compact(src, stock, reader);
     check(bad.status == Status::Invalid && bad.bytes.empty(), "validation rejects mismatched retained cells");
     src[0] = 5;
     check(compact(src, stock, reader).status == Status::Invalid, "non-v6 record left unchanged");

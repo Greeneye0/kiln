@@ -186,7 +186,7 @@ int main() {
     // The v6 length includes two trailing check bytes. Only the intervening byte goes to the fake codec.
     auto tag = original.begin() + header_size + 8;
     *tag = 0xc0;
-    original.insert(tag + 1, {3, 42, 0xde, 0xad});
+    original.insert(tag + 1, {3, 42, 0x41, 0x79}); // low 16 bits of XXH3 over 1024 zero bytes
     prepare();
     save(true);
     assert(reads == 3 && decodes == 1);
