@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1232,
-    "constants": 1263,
-    "features": 295
+    "symbols": 1234,
+    "constants": 1265,
+    "features": 296
   },
   "features": {
     "abilities.attributes": true,
@@ -66,6 +66,7 @@
     "build.persist": true,
     "build.placement": true,
     "build.read": true,
+    "build.voxel_save": true,
     "build.write": true,
     "build.zones": true,
     "characters.id": true,
@@ -407,6 +408,7 @@
     "build/VoxelGridRegion": "0xa56a30",
     "build/VoxelGridSlot4": "0xa57d10",
     "build/VoxelReadBatch": "0x841270",
+    "build/VoxelSaveRecord": "0x847b30",
     "build/VoxelTileReady": "0x84b440",
     "build/VoxelWrite": "0x84a340",
     "build/WaterSaveRecord": "0x8f6d20",
@@ -1204,6 +1206,8 @@
     "build/world.initialized": "0x14",
     "build/world.levels": "0x40",
     "build/world.lock": "0x174",
+    "build/world.material_guids": "0x1bc",
+    "build/world.material_map": "0x11c0",
     "build/world.origin": "0x30",
     "build/world.resources": "0x160",
     "build/world.store": "0x1220",
@@ -2561,6 +2565,7 @@
         "@build/StoreCommit.lock": "static",
         "@build/VoxelGridReady.tile": "static",
         "@build/VoxelInterface.build": "static",
+        "@build/VoxelSaveRecord.materials": "static",
         "@build/VoxelTileReady.fields": "static",
         "@build/VoxelWrite.commit": "static",
         "build/BuildZoneAppend": "static",
@@ -2581,6 +2586,7 @@
         "build/VoxelGridRegion": "static",
         "build/VoxelGridSlot4": "static",
         "build/VoxelReadBatch": "static",
+        "build/VoxelSaveRecord": "static",
         "build/VoxelTileReady": "static",
         "build/VoxelWrite": "static",
         "build/WaterSaveRecord": "static",
@@ -2610,6 +2616,8 @@
         "build/world.initialized": "static",
         "build/world.levels": "static",
         "build/world.lock": "static",
+        "build/world.material_guids": "static",
+        "build/world.material_map": "static",
         "build/world.origin": "static",
         "build/world.resources": "static",
         "build/world.store": "static",
@@ -2623,6 +2631,7 @@
         "build.persist": "static",
         "build.placement": "static",
         "build.read": "static",
+        "build.voxel_save": "static",
         "build.write": "static",
         "build.zones": "static"
       }
