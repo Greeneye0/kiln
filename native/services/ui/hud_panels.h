@@ -23,7 +23,7 @@ struct Host {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* attach)(const Provider*);
 };
-static_assert(sizeof(Provider) == 48 && sizeof(Host) == 16);
+static_assert(sizeof(Provider) == 48 && sizeof(Host) == 16);  // kiln-game-value: Kiln's private managed HUD provider table, ABI independent of the game build.
 
 inline Provider bound{};
 inline std::atomic<bool> ready{false};
