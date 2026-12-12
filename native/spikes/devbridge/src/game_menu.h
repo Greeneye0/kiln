@@ -40,7 +40,7 @@ enum class GameMenuResult {
 // Must run once, before the bridge's service starts. `why` is one plain sentence for the log.
 GameMenuResult game_menu_start(const GameMenuParams& p, GameMenu* out, std::string* why);
 
-// Takes the three hooks out (the plugin's unload).
-void game_menu_stop();
+// Stop posting when the pipe shuts down. Keep guarding an outstanding Start until it settles or the plugin unloads.
+void game_menu_stop(bool unloading = false);
 
 }  // namespace kiln::devbridge

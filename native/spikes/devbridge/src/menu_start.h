@@ -8,7 +8,7 @@
 // game. Which build has which layout, and the code that fills Deps from the real game, are not part of this file.
 //
 // The bridge thread only stores a request; every post happens in on_ui_frame. While a load started here runs, and only then,
-// guard() (the post-hook of the game's "character selected?" check) refuses a Steam character or world, a character slot
+// guard() (the post-hook of the game's "character selected?" check) refuses a Steam character or world, a local slot
 // other than the requested one and, when asked, a character with another name: the game then logs "No Character selected"
 // and stays in the menu.
 #include <atomic>
@@ -102,13 +102,14 @@ struct LoadWorldResult {
 class MenuStart {
 public:
     using Done = std::function<void(const LoadWorldResult&)>;
+    enum class Post { Queued, Full, Refused, Fault };  // a fault inside a poster can leave a command queued
     struct Deps {
         std::function<bool(uintptr_t address, void* out, size_t n)> read;  // game memory, fault-guarded
-        // the game's command posters (the UI context first): true = queued
-        std::function<bool(void* ui, uint16_t slot)> select_character;
-        std::function<bool(void* ui, uint16_t slot)> select_world;
-        std::function<bool(void* ui, uint8_t area)> session_area;
-        std::function<bool(void* ui)> start;
+        // the game's command posters (the UI context first). Only a full queue can be retried.
+        std::function<Post(void* ui, uint16_t slot)> select_character;
+        std::function<Post(void* ui, uint16_t slot)> select_world;
+        std::function<Post(void* ui, uint8_t area)> session_area;
+        std::function<Post(void* ui)> start;
         // the started world is ready: a world this game hosts steps and the local player is in it
         std::function<bool()> world_ready;
         std::function<bool()> any_world_running;  // any world steps (hosted or someone else's)
@@ -124,7 +125,7 @@ public:
     explicit MenuStart(Deps deps);
 
     // Any thread (the bridge): checks the numbers and stores the request for the UI frame. False with a result (code,
-    // error) when refused at once; otherwise done comes once, later, from the UI frame or poll().
+    // error) when refused at once. Otherwise done comes once from the UI frame or poll(), unless the pipe stops.
     bool request(const LoadWorldRequest& r, Done done, LoadWorldResult* refused);
     // The main-menu state's calls (the pregame state handler with state kMainMenuState, before the game's handler runs):
     // phase 0 enter, 1 a command, 2 exit.
@@ -135,8 +136,11 @@ public:
     void on_ui_frame(void* ui);
     // Any thread: ends a request whose time is up even when no UI frame runs.
     void poll();
+    // The pipe closed. Stop accepting and posting commands, preserving the guard on an outstanding Start.
+    void stop();
+    bool stopped() const { return stopped_.load(); }
     // The "character selected?" check's post-hook: while a load started here runs (and only then) a Steam character or
-    // world, another character slot than the requested one, or a character with another name than expected, becomes the
+    // world, a different local slot, or a character with another name than expected, becomes the
     // error kNoCharacterSelected. True when it forced the error.
     bool guard(uint8_t* result, uintptr_t save2);
     // The pregame state handler's command (phase 1): logs the state and the command's number (never its bytes: they can
@@ -188,20 +192,19 @@ private:
     LoadWorldRequest req_;
     Done done_;
     uint64_t requested_ms_ = 0, deadline_ms_ = 0, selected_ms_ = 0;
-    bool start_posted_ = false, area_posted_ = false;
-    bool left_menu_ = false;  // the main menu was left (its exit, or another state entered) since start was posted
+    bool start_posted_ = false;
+    bool left_menu_ = false;  // the main menu was left (its exit, or another state entered) since selection
     uint64_t start_posted_ms_ = 0;
     bool lingering_ = false;  // no request, but the guard stays on (a request ended after its start was posted)
     uint64_t linger_until_ms_ = 0;
-    bool test_refuse_ = false;  // the request's test_refuse (read by the guard under lock_)
-    std::string waiting_for_;   // what the request still waits for (named in a timeout)
+    std::string waiting_for_;  // what the request still waits for (named in a timeout)
     std::string world_name_, character_name_;
-    std::atomic<uintptr_t> pregame_{0};  // the main menu's Pregame; forgotten when Start Play begins (it is freed after)
+    uintptr_t pregame_ = 0;  // the main menu's Pregame; forgotten when Start Play begins (it is freed after)
     std::atomic<uintptr_t> app_{0};      // the game app (lives for the process)
     std::atomic<bool> menu_active_{false};
     std::atomic<bool> armed_{false};
-    std::atomic<bool> guard_fired_{false};
-    std::string guard_name_;  // the expected name while armed (under lock_)
+    std::atomic<bool> stopped_{false};
+    bool guard_fired_ = false;
     mutable std::mutex character_lock_;
     CharacterSelection character_;  // the last note_character (under character_lock_)
 };

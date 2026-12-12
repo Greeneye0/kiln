@@ -24,23 +24,26 @@ std::atomic<MenuStart*> g_menu{nullptr};  // the instance is never freed: a hook
 uintptr_t g_ui_ctx = 0;                   // the address of the game's UI context pointer (valid inside the UI frame only)
 kiln::RawHook g_hook_check, g_hook_pregame, g_hook_frame;
 
-using UiFrameFn = void (*)();
-// pregameState(Pregame*, u8 state, u8 phase (0 enter, 1 a command, 2 exit), Cmd*): a thunk passes a 6th byte on the stack,
-// so two stack arguments are passed through too.
-using PregameStateFn = uint64_t (*)(void*, uint64_t, uint64_t, void*, uint64_t, uint64_t);
-using CharacterSelectedFn = uint8_t* (*)(uint8_t*, void*);
+void take_hooks_out();
 
 void hk_ui_frame() {
     g_hook_frame.call<void>();  // the game's frame first: the UI context is valid after it as before it
     MenuStart* m = g_menu.load();
     if (!m) return;
     try {
+        if (m->stopped()) {
+            m->poll();  // no pipe poll after an unexpected stop, so finish a queued Start here
+            if (!m->armed()) take_hooks_out();
+            return;
+        }
         uintptr_t ui = 0;
         if (game::seh_read(g_ui_ctx, &ui, sizeof ui) && ui) m->on_ui_frame(reinterpret_cast<void*>(ui));
     } catch (...) {
     }
 }
 
+// pregameState(Pregame*, u8 state, u8 phase (0 enter, 1 a command, 2 exit), Cmd*): a thunk passes a 6th byte on the stack,
+// so two stack arguments are passed through too.
 uint64_t hk_pregame_state(void* pregame, uint64_t state, uint64_t phase, void* cmd, uint64_t a5, uint64_t a6) {
     if (MenuStart* m = g_menu.load()) {
         try {
@@ -63,9 +66,11 @@ uint8_t* hk_character_selected(uint8_t* out, void* save2) {
     uint8_t* r = g_hook_check.call<uint8_t*>(out, save2);
     MenuStart* m = g_menu.load();
     if (m && m->armed()) {
+        uint8_t* result = r ? r : out;
         try {
-            m->guard(r ? r : out, reinterpret_cast<uintptr_t>(save2));
+            m->guard(result, reinterpret_cast<uintptr_t>(save2));
         } catch (...) {
+            if (result) result[0] = kNoCharacterSelected;
         }
     }
     return r;
@@ -105,7 +110,7 @@ bool poster_ready(const PosterSite& site, uint8_t forbidden, const Log& log) {
 }
 
 void take_hooks_out() {
-    g_menu.store(nullptr);
+    if (!g_menu.exchange(nullptr)) return;
     g_hook_frame.revoke();
     g_hook_pregame.revoke();
     g_hook_check.revoke();
@@ -196,23 +201,32 @@ GameMenuResult game_menu_start(const GameMenuParams& p, GameMenu* out, std::stri
     MenuStart::Deps d;
     d.layout = layout;
     d.read = [](uintptr_t a, void* o, size_t n) { return game::seh_read(a, o, n); };
+    using Post = MenuStart::Post;
     const uint8_t forbidden = ids.delete_world;
     const PosterSite s_char = sites[0], s_world = sites[1], s_area = sites[2], s_start = sites[3];
     d.select_character = [s_char, forbidden, log](void* ui, uint16_t slot) {
         bool queued = false;
-        return poster_ready(s_char, forbidden, log) && game::call_post_character(s_char.entry, ui, slot, &queued) && queued;
+        if (!poster_ready(s_char, forbidden, log)) return Post::Refused;
+        if (!game::call_post_character(s_char.entry, ui, slot, &queued)) return Post::Fault;
+        return queued ? Post::Queued : Post::Full;
     };
     d.select_world = [s_world, forbidden, log](void* ui, uint16_t slot) {
         bool queued = false;
-        return poster_ready(s_world, forbidden, log) && game::call_post_slot(s_world.entry, ui, slot, &queued) && queued;
+        if (!poster_ready(s_world, forbidden, log)) return Post::Refused;
+        if (!game::call_post_slot(s_world.entry, ui, slot, &queued)) return Post::Fault;
+        return queued ? Post::Queued : Post::Full;
     };
     d.session_area = [s_area, forbidden, log](void* ui, uint8_t area) {
         bool queued = false;
-        return poster_ready(s_area, forbidden, log) && game::call_post_area(s_area.entry, ui, area, &queued) && queued;
+        if (!poster_ready(s_area, forbidden, log)) return Post::Refused;
+        if (!game::call_post_area(s_area.entry, ui, area, &queued)) return Post::Fault;
+        return queued ? Post::Queued : Post::Full;
     };
     d.start = [s_start, forbidden, log](void* ui) {
         bool queued = false;
-        return poster_ready(s_start, forbidden, log) && game::call_post_start(s_start.entry, ui, &queued) && queued;
+        if (!poster_ready(s_start, forbidden, log)) return Post::Refused;
+        if (!game::call_post_start(s_start.entry, ui, &queued)) return Post::Fault;
+        return queued ? Post::Queued : Post::Full;
     };
     d.world_ready = p.world_ready;
     d.any_world_running = p.any_world_running;
@@ -268,6 +282,11 @@ GameMenuResult game_menu_start(const GameMenuParams& p, GameMenu* out, std::stri
     return GameMenuResult::Started;
 }
 
-void game_menu_stop() { take_hooks_out(); }
+void game_menu_stop(bool unloading) {
+    if (MenuStart* m = g_menu.load()) {
+        m->stop();
+        if (unloading || !m->armed()) take_hooks_out();
+    }
+}
 
 }  // namespace kiln::devbridge

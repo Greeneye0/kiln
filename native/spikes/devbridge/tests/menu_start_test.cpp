@@ -192,10 +192,10 @@ struct FakeGame {
         d.layout = lay;
         return d;
     }
-    bool post(uint8_t cmd, uint16_t value, void* u) {
-        if (queue_full) return false;
+    MenuStart::Post post(uint8_t cmd, uint16_t value, void* u) {
+        if (queue_full) return MenuStart::Post::Full;
         posts.push_back({cmd, value, std::this_thread::get_id(), u});
-        return true;
+        return MenuStart::Post::Queued;
     }
     void* pg() { return pregame; }
     uintptr_t s2() { return reinterpret_cast<uintptr_t>(save2.data()); }
@@ -706,7 +706,8 @@ TEST_CASE("load_world guard: memory it cannot read is a refusal, never a pass") 
     CHECK(m.guard(r4, g.s2()));
     uint8_t* null_result = nullptr;
     CHECK_FALSE(m.guard(null_result, g.s2()));
-    CHECK_FALSE(m.guard(ok, 0));
+    CHECK(m.guard(ok, 0));
+    CHECK(ok[0] == kNoCharacterSelected);
 }
 
 TEST_CASE("load_world: unreadable memory never starts anything") {
@@ -772,6 +773,7 @@ TEST_CASE("load_world: a full command queue is retried on the next frame") {
     g.queue_full = true;
     m.on_ui_frame(g.ui());
     CHECK(g.posts.empty());
+    CHECK_FALSE(m.armed());
     CHECK(c.calls == 0);
     g.queue_full = false;
     m.on_ui_frame(g.ui());
@@ -855,23 +857,167 @@ TEST_CASE("load_world guard: after a timeout the guard also turns off when the w
     CHECK_FALSE(m2.armed());
 }
 
-TEST_CASE("load_world guard: a new request while the guard lingers takes it over") {
+TEST_CASE("load_world guard: a timeout cannot hand a queued Start to another request") {
+    FakeGame g;
+    standard_saves(g);
+    MenuStart m(g.deps());
+    g.menu = &m;
+    m.on_menu_state(g.pg(), 0);
+    Capture c;
+    LoadWorldResult no;
+    LoadWorldRequest first = req();
+    first.test_refuse = true;
+    first.timeout_ms = 5000;
+    REQUIRE(m.request(first, c.done(), &no));
+    m.on_ui_frame(g.ui());
+    g.dispatch();
+    m.on_ui_frame(g.ui());
+    REQUIRE(g.posts.size() == 4);
+    g.now += 5001;
+    m.poll();
+    REQUIRE(m.armed());
+    CHECK(m.busy());
+    Capture c2;
+    CHECK_FALSE(m.request(req(), c2.done(), &no));
+    CHECK(no.code == "busy");
+    g.dispatch();  // the original test_refuse still applies to this Start
+    CHECK(g.refused_starts == 1);
+    CHECK_FALSE(g.started);
+    CHECK_FALSE(m.armed());
+    CHECK(m.request(req(), c2.done(), &no));
+}
+
+TEST_CASE("load_world guard: the exact LOCAL selection must still be valid at Start") {
+    FakeGame g;
+    standard_saves(g);
+    MenuStart m(g.deps());
+    g.menu = &m;
+    m.on_menu_state(g.pg(), 0);
+    Capture c;
+    started(g, m, c, 5000);
+    SUBCASE("another LOCAL world") { g.set16(g.app, g.lay.play_slot, 2); }
+    SUBCASE("play slot invalidated") { g.app[g.lay.play_slot_set] = 0; }
+    SUBCASE("character invalidated") { g.save2[g.lay.selected_character_valid] = 0; }
+    SUBCASE("the game switched to an adventure") { g.app[g.lay.adventure] = 1; }
+    g.dispatch();
+    CHECK(g.refused_starts == 1);
+    CHECK_FALSE(g.started);
+}
+
+TEST_CASE("load_world: losing the menu after selection invalidates the request before reading pregame") {
+    FakeGame g;
+    standard_saves(g);
+    auto d = g.deps();
+    size_t reads = 0;
+    d.read = [&, read = d.read](uintptr_t a, void* out, size_t n) {
+        ++reads;
+        return a >= 4096 && read(a, out, n);
+    };
+    MenuStart m(d);
+    m.on_menu_state(g.pg(), 0);
+    Capture c;
+    REQUIRE(m.request(req(), c.done(), nullptr));
+    m.on_ui_frame(g.ui());
+    g.dispatch();
+    m.on_other_state(g.pg(), 3, 0);
+    SUBCASE("another state freed pregame") {}
+    SUBCASE("the menu reopened before frame B") { m.on_menu_state(g.pg(), 0); }
+    reads = 0;
+    m.on_ui_frame(g.ui());
+    CHECK(reads == 0);
+    CHECK(g.posts.size() == 2);
+    CHECK(c.calls == 1);
+    CHECK(c.last.code == "unavailable");
+}
+
+TEST_CASE("load_world: retry a partial Start only as a fresh pair on an empty queue") {
+    FakeGame g;
+    standard_saves(g);
+    auto d = g.deps();
+    bool full = true;
+    d.start = [&, post = d.start](void* ui) { return full ? MenuStart::Post::Full : post(ui); };
+    MenuStart m(d);
+    m.on_menu_state(g.pg(), 0);
+    Capture c;
+    REQUIRE(m.request(req(), c.done(), nullptr));
+    g.foreign_queued = 1;
+    m.on_ui_frame(g.ui());
+    CHECK(g.posts.empty());
+    g.foreign_queued = 0;
+    m.on_ui_frame(g.ui());
+    g.dispatch();
+    m.on_ui_frame(g.ui());
+    REQUIRE(g.posts.size() == 3);
+    g.dispatch();
+    full = false;
+    g.foreign_queued = 1;
+    m.on_ui_frame(g.ui());
+    CHECK(g.posts.size() == 3);
+    g.foreign_queued = 0;
+    m.on_ui_frame(g.ui());
+    REQUIRE(g.posts.size() == 5);
+    CHECK(g.posts[3].cmd == 0x27);
+    CHECK(g.posts[4].cmd == 0x28);
+}
+
+TEST_CASE("load_world: hard poster failures end the request without a retry") {
+    FakeGame g;
+    standard_saves(g);
+    auto d = g.deps();
+    bool uncertain = false;
+    SUBCASE("selection fault") { d.select_world = [](void*, uint16_t) { return MenuStart::Post::Fault; }; }
+    SUBCASE("Offline validation failed") { d.session_area = [](void*, uint8_t) { return MenuStart::Post::Refused; }; }
+    SUBCASE("Start validation failed") { d.start = [](void*) { return MenuStart::Post::Refused; }; }
+    SUBCASE("Start fault") {
+        uncertain = true;
+        d.start = [](void*) { return MenuStart::Post::Fault; };
+    }
+    MenuStart m(d);
+    m.on_menu_state(g.pg(), 0);
+    Capture c;
+    REQUIRE(m.request(req(), c.done(), nullptr));
+    m.on_ui_frame(g.ui());
+    g.dispatch();
+    m.on_ui_frame(g.ui());
+    CHECK(c.calls == 1);
+    CHECK(c.last.code == "unavailable");
+    CHECK(m.armed() == uncertain);
+    const auto count = g.posts.size();
+    g.dispatch();
+    m.on_ui_frame(g.ui());
+    CHECK(g.posts.size() == count);
+}
+
+TEST_CASE("load_world: pipe failure stops further posts and only preserves an outstanding Start guard") {
     FakeGame g;
     standard_saves(g);
     MenuStart m(g.deps());
     m.on_menu_state(g.pg(), 0);
     Capture c;
-    started(g, m, c, 5000);
-    g.now += 5001;
-    m.poll();
-    REQUIRE(m.armed());
+    bool posted = false;
+    SUBCASE("Start already in the queue") {
+        started(g, m, c, 5000);
+        posted = true;
+    }
+    SUBCASE("selection in progress") {
+        REQUIRE(m.request(req(), c.done(), nullptr));
+        m.on_ui_frame(g.ui());
+        g.dispatch();
+    }
+    const auto count = g.posts.size();
+    m.stop();
+    m.stop();
+    CHECK(m.stopped());
+    CHECK(m.armed() == posted);
+    m.on_ui_frame(g.ui());
+    CHECK(g.posts.size() == count);
     LoadWorldResult no;
-    Capture c2;
-    REQUIRE(m.request(req(1, 1, "Character 2"), c2.done(), &no));  // not busy: the first one ended
-    g.server_running = g.player = true;
-    m.poll();  // the lingering guard is no longer the case: the new request owns it
-    CHECK(c2.calls == 0);
-    CHECK(m.busy());
+    CHECK_FALSE(m.request(req(), c.done(), &no));
+    CHECK(no.code == "unavailable");
+    g.now += MenuStart::kGuardLingerMs + 1;
+    m.poll();
+    CHECK_FALSE(m.armed());
+    CHECK(c.calls == 0);
 }
 
 TEST_CASE("load_world guard: the fake game's Start Play runs the guard; the user's Steam select queued with our start is refused") {

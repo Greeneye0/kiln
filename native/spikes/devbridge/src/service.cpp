@@ -13,6 +13,7 @@
 
 #include "console_file.h"
 #include "json_out.h"
+#include "menu_start.h"
 #include "protocol.h"
 #include "shot.h"
 
@@ -339,8 +340,8 @@ struct Service::Impl : std::enable_shared_from_this<Impl> {
             return bad(c, r.id,
                        "load_world needs \"slot\" and \"character\": LOCAL slots (1-based), e.g. "
                        "{\"cmd\":\"load_world\",\"slot\":1,\"character\":1}");
-        if (!read_ms(r.body, "slot", 0, 1, 255, &lp.slot, &err)) return bad(c, r.id, err);
-        if (!read_ms(r.body, "character", 0, 1, 255, &lp.character, &err)) return bad(c, r.id, err);
+        if (!read_ms(r.body, "slot", 0, 1, kWorldSlots, &lp.slot, &err)) return bad(c, r.id, err);
+        if (!read_ms(r.body, "character", 0, 1, kCharacterSlots, &lp.character, &err)) return bad(c, r.id, err);
         if (!read_text(r.body, "expect_name", &name, &err)) return bad(c, r.id, err);
         if (name) lp.expect_name = *name;
         if (!read_ms(r.body, "timeout_ms", 180000, 1000, 600000, &lp.timeout_ms, &err)) return bad(c, r.id, err);

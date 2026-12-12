@@ -602,7 +602,11 @@ TEST_CASE("service load_world: hello lists it only with a source, and without on
     svc.on_line(1, R"({"id":2,"cmd":"load_world","slot":1,"character":1})");
     svc.on_line(1, R"({"id":3,"cmd":"load_world","character":1})");
     svc.on_line(1, R"({"id":4,"cmd":"nope"})");
-    REQUIRE(out.size() == 4);
+    svc.on_line(1, R"({"id":5,"cmd":"load_world","slot":11,"character":1})");
+    svc.on_line(1, R"({"id":6,"cmd":"load_world","slot":1,"character":17})");
+    REQUIRE(out.size() == 6);
+    CHECK(json::parse(out[4]).value->get("code")->s == "bad_request");
+    CHECK(json::parse(out[5]).value->get("code")->s == "bad_request");
     const auto h = *json::parse(out[0]).value;
     for (const auto& c : h.get("commands")->arr) CHECK(c.s != "load_world");
     const auto e = *json::parse(out[1]).value;

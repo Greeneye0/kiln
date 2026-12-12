@@ -59,15 +59,15 @@ std::optional<std::string> MenuStart::read_name(uintptr_t field) const {
 size_t MenuStart::queued_commands(void* ui) const {
     uintptr_t data = 0, queue = 0;
     uint32_t count = 0;
-    if (!read_ptr(reinterpret_cast<uintptr_t>(ui) + deps_.layout.ui_data, &data) ||
-        !read_ptr(data + deps_.layout.ui_command_queue, &queue) || !read_u32(queue + deps_.layout.queue_count, &count))
+    if (!read_ptr(reinterpret_cast<uintptr_t>(ui) + deps_.layout.ui_data, &data) || !data ||
+        !read_ptr(data + deps_.layout.ui_command_queue, &queue) || !queue || !read_u32(queue + deps_.layout.queue_count, &count))
         return SIZE_MAX;
     return count;
 }
 
 bool MenuStart::busy() const {
     const std::lock_guard<std::mutex> l(lock_);
-    return step_ != Step::Idle;
+    return step_ != Step::Idle || lingering_;
 }
 
 uintptr_t MenuStart::game_app() const { return app_.load(); }
@@ -121,21 +121,20 @@ bool MenuStart::request(const LoadWorldRequest& r, Done done, LoadWorldResult* r
     if (r.character < 1 || r.character > kCharacterSlots)
         return no("bad_request", "character must be a LOCAL character slot from 1 to " + std::to_string(kCharacterSlots));
     const std::lock_guard<std::mutex> l(lock_);
-    if (step_ != Step::Idle) return no("busy", "a load_world is already in progress");
-    lingering_ = false;  // the new request owns the guard from here
+    if (stopped_) return no("unavailable", "the bridge has stopped");
+    linger_check_locked(deps_.now_ms());
+    if (step_ != Step::Idle || lingering_) return no("busy", "a load_world is already in progress");
     req_ = r;
     done_ = std::move(done);
     requested_ms_ = deps_.now_ms();
     deadline_ms_ = requested_ms_ + r.timeout_ms;
     selected_ms_ = 0;
-    start_posted_ = area_posted_ = left_menu_ = false;
+    start_posted_ = left_menu_ = false;
     start_posted_ms_ = 0;
-    test_refuse_ = r.test_refuse;
     waiting_for_ = "the main menu (it did not come up)";
     world_name_.clear();
     character_name_.clear();
     guard_fired_ = false;
-    guard_name_ = r.expect_name;
     step_ = Step::Waiting;
     deps_.log("load_world: LOCAL world slot " + std::to_string(r.world) + ", LOCAL character " + std::to_string(r.character) +
               (r.expect_name.empty() ? "" : " ('" + r.expect_name + "')") + ": waiting for the main menu's UI frame");
@@ -198,30 +197,28 @@ void MenuStart::note_app(void* pregame) {
 }
 
 void MenuStart::on_other_state(void* pregame, uint8_t state, uint8_t phase) {
-    note_app(pregame);  // the game app outlives the pregame: keep it
+    const std::lock_guard<std::mutex> l(lock_);
+    note_app(pregame);  // the game app outlives the pregame
     if (phase != 0) return;
-    menu_active_ = false;  // entered another state (Start Play, ...)
-    pregame_ = 0;          // a successful Start Play frees the pregame: never read it after this
-    {
-        const std::lock_guard<std::mutex> l(lock_);
-        if (start_posted_) left_menu_ = true;
-    }
+    menu_active_ = false;
+    pregame_ = 0;  // Start Play can free the pregame as soon as the game's handler runs
+    if (step_ == Step::Selected || start_posted_) left_menu_ = true;
     deps_.log("load_world: the pregame entered state " + std::to_string(state));
 }
 
 void MenuStart::on_menu_state(void* pregame, uint8_t phase) {
+    const std::lock_guard<std::mutex> l(lock_);
     note_app(pregame);
-    if (pregame) pregame_ = reinterpret_cast<uintptr_t>(pregame);
-    if (phase == 0) deps_.log("load_world: the main menu is up");
-    if (phase == 2) {
+    if (phase == 2 || !pregame) {
         menu_active_ = false;
-        const std::lock_guard<std::mutex> l(lock_);
-        if (start_posted_) left_menu_ = true;
+        pregame_ = 0;
+        if (step_ == Step::Selected || start_posted_) left_menu_ = true;
         return;
     }
+    pregame_ = reinterpret_cast<uintptr_t>(pregame);
     menu_active_ = true;  // entered (0), or a command for it (1)
-    if (phase == 0) {     // back in the main menu after a start: a lingering guard turns off
-        const std::lock_guard<std::mutex> l(lock_);
+    if (phase == 0) {
+        deps_.log("load_world: the main menu is up");
         if (lingering_ && left_menu_) disarm_locked("the game is back in the main menu");
     }
 }
@@ -230,16 +227,17 @@ std::optional<MenuStart::Pending> MenuStart::frame_a_locked(void* ui, uint64_t n
     const MenuLayout& L = deps_.layout;
     if (deps_.any_world_running())
         return finish_locked(false, "unavailable", "not at the main menu: a world is running (quit to the menu first)");
-    if (!menu_active_.load()) {
+    if (!menu_active_ || !pregame_) {
         waiting_for_ = "the main menu (it did not come up)";
         return std::nullopt;
     }
-    const uintptr_t pg = pregame_.load();
+    const uintptr_t pg = pregame_;
     uintptr_t app = 0, save2 = 0;
     if (!read_ptr(pg + L.pregame_game_app, &app) || !read_ptr(pg + L.pregame_save2, &save2) || !app || !save2) {
         waiting_for_ = "the main menu's game objects";
         return std::nullopt;
     }
+    app_ = app;
     uint32_t mode = 0;
     if (!read_u32(app + L.mode, &mode) || mode != kModeLobby) {
         waiting_for_ = "the menu's session mode to be Lobby (it is " + std::to_string(mode) + ")";
@@ -265,10 +263,20 @@ std::optional<MenuStart::Pending> MenuStart::frame_a_locked(void* ui, uint64_t n
         return finish_locked(false, "refused",
                              "LOCAL character slot " + std::to_string(req_.character) + " is '" + character_name_ +
                                  "', not '" + req_.expect_name + "'");
-    armed_ = true;  // from the first post on, a Steam slot can never start
-    if (!deps_.select_character(ui, local_slot_id(req_.character)) || !deps_.select_world(ui, local_slot_id(req_.world))) {
+    if (queued_commands(ui) != 0) {
+        waiting_for_ = "the menu's command queue to empty";
+        return std::nullopt;
+    }
+    Post post = deps_.select_character(ui, local_slot_id(req_.character));
+    if (post == Post::Queued) {
+        armed_ = true;
+        post = deps_.select_world(ui, local_slot_id(req_.world));
+    }
+    if (post == Post::Refused || post == Post::Fault)
+        return finish_locked(false, "unavailable", "the menu selection could not be posted");
+    if (post == Post::Full) {
         waiting_for_ = "room in the menu's command queue";
-        return std::nullopt;  // tried again next frame
+        return std::nullopt;
     }
     deps_.log("load_world: selected LOCAL character " + std::to_string(req_.character) + " ('" + character_name_ +
               "') and LOCAL world slot " + std::to_string(req_.world) + " ('" + world_name_ + "')");
@@ -280,13 +288,17 @@ std::optional<MenuStart::Pending> MenuStart::frame_a_locked(void* ui, uint64_t n
 
 std::optional<MenuStart::Pending> MenuStart::frame_b_locked(void* ui, uint64_t now) {
     const MenuLayout& L = deps_.layout;
-    const uintptr_t pg = pregame_.load();
+    const uintptr_t pg = pregame_;
     uintptr_t app = 0, save2 = 0;
-    read_ptr(pg + L.pregame_game_app, &app);
-    read_ptr(pg + L.pregame_save2, &save2);
+    if (!pg || !menu_active_ || left_menu_)
+        return finish_locked(false, "unavailable", "the main menu was left before the start");
+    if (deps_.any_world_running())
+        return finish_locked(false, "unavailable", "not at the main menu: a world is running");
+    if (!read_ptr(pg + L.pregame_game_app, &app) || !read_ptr(pg + L.pregame_save2, &save2) || !app || !save2)
+        return finish_locked(false, "unavailable", "the menu's game objects could not be read");
     uint16_t sel_char = 0, sel_world = 0, play = 0;
     uint8_t char_valid = 0, world_valid = 0, play_set = 0, adventure = 1;  // unreadable counts as an adventure
-    const bool read = app && save2 && read_u16(save2 + L.selected_character, &sel_char) &&
+    const bool read = read_u16(save2 + L.selected_character, &sel_char) &&
                 read_u8(save2 + L.selected_character_valid, &char_valid) && read_u16(save2 + L.selected_world, &sel_world) &&
                 read_u8(save2 + L.selected_world_valid, &world_valid) && read_u16(app + L.play_slot, &play) &&
                 read_u8(app + L.play_slot_set, &play_set) && read_u8(app + L.adventure, &adventure);
@@ -299,27 +311,23 @@ std::optional<MenuStart::Pending> MenuStart::frame_b_locked(void* ui, uint64_t n
                              "the game did not take the selection (selected character " + slot_text(sel_char) +
                                  ", world " + slot_text(sel_world) + ", to load " + slot_text(play) + ")");
     }
-    // still the main menu of a game that runs no world, in Lobby mode
-    if (deps_.any_world_running())
-        return finish_locked(false, "unavailable", "not at the main menu: a world is running");
-    if (!menu_active_.load()) return finish_locked(false, "unavailable", "the main menu was left before the start");
     uint32_t mode = 0;
     if (!read_u32(app + L.mode, &mode) || mode != kModeLobby)
         return finish_locked(false, "unavailable",
                              "the menu's session mode is " + std::to_string(mode) + ", not Lobby: not started");
-    if (!area_posted_) {
-        // only into an empty queue: nothing the menu queued itself (a click) runs between the selection and the start
-        if (queued_commands(ui) != 0) {
-            waiting_for_ = "the menu's command queue to empty";
-            return std::nullopt;
-        }
-        // both in the same frame, so nothing of ours is apart
-        if (!deps_.session_area(ui, 0)) return std::nullopt;  // 0 = Offline; tried again next frame
-        area_posted_ = true;
-    }
-    if (!deps_.start(ui)) return std::nullopt;
+    // Retry a partial pair only after the queue drains. Never post Start by itself on a later frame.
+    waiting_for_ = "the menu's command queue to empty";
+    if (queued_commands(ui) != 0) return std::nullopt;
+    const Post area = deps_.session_area(ui, 0);  // Offline
+    if (area == Post::Refused || area == Post::Fault) return finish_locked(false, "unavailable", "Offline could not be posted");
+    if (area == Post::Full) return std::nullopt;
+    const Post start = deps_.start(ui);
+    if (start == Post::Full) return std::nullopt;
+    if (start == Post::Refused) return finish_locked(false, "unavailable", "Start could not be posted");
     start_posted_ = true;
     start_posted_ms_ = now;
+    // A fault during the call may have happened after the game queued Start. Keep the guard in that case.
+    if (start == Post::Fault) return finish_locked(false, "unavailable", "Start could not be confirmed");
     if (const auto name = read_name(app + L.session_name)) world_name_ = *name;
     deps_.log("load_world: offline start posted");
     step_ = Step::Started;
@@ -348,9 +356,9 @@ void MenuStart::on_ui_frame(void* ui) {
                 if (const auto name = session_world_name()) world_name_ = *name;
                 done = finish_locked(true, "", "");
             } else if (left_menu_ && menu_active_.load()) {  // Start Play gave up: the game is back at the main menu
-                done = guard_fired_.load()
+                done = guard_fired_
                            ? finish_locked(false, "refused",
-                                           "the guard stopped the start (a Steam character or world, or another name)")
+                                           "the guard stopped the start (see the game log)")
                            : finish_locked(false, "unavailable",
                                            "the game went back to the main menu instead of starting (see the game's log)");
             }
@@ -374,36 +382,35 @@ void MenuStart::poll() {
     deliver(std::move(*done));
 }
 
+void MenuStart::stop() {
+    const std::lock_guard<std::mutex> l(lock_);
+    stopped_ = true;
+    // No answer can be delivered to a stopped pipe. Do not call back into it on the failure path.
+    if (step_ != Step::Idle) finish_locked(false, "unavailable", "the bridge has stopped");
+}
+
 bool MenuStart::guard(uint8_t* result, uintptr_t save2) {
-    if (!armed_.load() || !result || !save2) return false;  // outside a load started here: never anything
+    if (!armed_ || !result) return false;
+    const std::lock_guard<std::mutex> l(lock_);
+    if (!armed_) return false;
     const MenuLayout& L = deps_.layout;
-    std::string expect;
-    bool test_refuse = false;
-    uint32_t want_slot = 0;
-    {
-        const std::lock_guard<std::mutex> l(lock_);
-        expect = guard_name_;
-        test_refuse = test_refuse_;
-        want_slot = req_.character;
-    }
     std::string why;
-    uint8_t char_storage = 0, world_storage = 0;
-    uint16_t sel = 0;
-    if (!read_u8(save2 + L.selected_character + kSlotStorageByte, &char_storage) || char_storage != kStorageLocal)
-        why = "the selected character is not LOCAL storage";
+    uint16_t sel = 0, play = 0;
+    uint8_t valid = 0, play_set = 0, adventure = 1;
     const uintptr_t app = game_app();
-    if (why.empty() && (!app || !read_u8(app + L.play_slot + kSlotStorageByte, &world_storage) || world_storage != kStorageLocal))
-        why = "the world to load is not LOCAL storage";
-    if (why.empty() && test_refuse) why = "test_refuse: the request asked for a refusal (dev check)";
-    if (why.empty() && !read_u16(save2 + L.selected_character, &sel)) why = "the selected character cannot be read";
-    if (why.empty() && want_slot && (sel & 0xFF) != want_slot)
-        why = "the selected character is not LOCAL slot " + std::to_string(want_slot);
-    if (why.empty() && !expect.empty()) {
-        std::optional<std::string> name;
-        if ((sel & 0xFF) >= 1 && (sel & 0xFF) <= kCharacterSlots)
-            name = read_name(save2 + L.character_records + ((sel & 0xFF) - 1) * L.character_record_size +
-                             L.character_record_name);
-        if (!name || *name != expect) why = "the selected character is not '" + expect + "'";
+    if (!save2 || !read_u8(save2 + L.selected_character_valid, &valid) || !valid ||
+        !read_u16(save2 + L.selected_character, &sel) || sel != local_slot_id(req_.character))
+        why = "the selected character is not LOCAL slot " + std::to_string(req_.character);
+    else if (!app || !read_u8(app + L.play_slot_set, &play_set) || play_set != 1 ||
+             !read_u8(app + L.adventure, &adventure) || adventure ||
+             !read_u16(app + L.play_slot, &play) || play != local_slot_id(req_.world))
+        why = "the world to load is not LOCAL slot " + std::to_string(req_.world);
+    else if (req_.test_refuse)
+        why = "test_refuse: the request asked for a refusal (dev check)";
+    else if (!req_.expect_name.empty()) {
+        const auto name = read_name(save2 + L.character_records + (req_.character - 1) * L.character_record_size +
+                                    L.character_record_name);
+        if (!name || *name != req_.expect_name) why = "the selected character is not '" + req_.expect_name + "'";
     }
     if (why.empty()) return false;
     result[0] = kNoCharacterSelected;
