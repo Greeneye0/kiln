@@ -232,11 +232,11 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:315",
+          "at": "native/core/src/services/client_build_cursor.cpp:323",
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:314 set 1 and hovered material from the explicit target, the exact current hit, or 0 (no voxel)"
+            "native/core/src/services/client_build_cursor.cpp:321 set 1 and hovered material from the explicit target, the exact current hit, or 0 (no voxel)"
           ]
         }
       ],
@@ -251,7 +251,7 @@
         "native/core/src/services/client_build_cursor_service.cpp:80",
         "native/core/src/services/client_build_cursor_service.cpp:69-135",
         "native/core/src/services/client_build_cursor.cpp:161-179",
-        "native/core/src/services/client_build_cursor.cpp:288-325",
+        "native/core/src/services/client_build_cursor.cpp:287-324",
         "sigdb/symbols/client.d/client-build-cursor.json:6-60"
       ],
       "confidence": "checked",
@@ -290,7 +290,7 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:315"
+          "at": "native/core/src/services/client_build_cursor.cpp:323"
         }
       ],
       "api": [
@@ -1426,7 +1426,7 @@
             "client/cursorq.valid",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:315"
+          "at": "native/core/src/services/client_build_cursor.cpp:323"
         }
       ],
       "api": [
