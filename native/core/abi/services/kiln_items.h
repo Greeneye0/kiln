@@ -1504,6 +1504,18 @@ typedef struct KilnItemsRenameStatus {
     char detail[160];     /* why renames are off; NUL-terminated */
 } KilnItemsRenameStatus;
 
+/* Since 0.2.0-dev.32.38. One stamped, existing piece of gear. Only bits 0..4 of mask are defined.
+ * A set bit selects ids[slot] (zero explicitly suppresses that perk). A clear bit uses the live type default.
+ * An override never changes the number of available or unlocked perks. */
+typedef struct KilnItemsPerkSlots {
+    uint32_t size;
+    KilnEntity entity;
+    uint32_t stamp;
+    uint32_t item;
+    uint32_t mask;
+    uint32_t ids[5];
+} KilnItemsPerkSlots;
+
 /* ---------------------------------------------------------------------------------------------- the table ---- */
 
 typedef struct KilnItemsApi {
@@ -1781,6 +1793,14 @@ typedef struct KilnItemsApi {
      * thread (Pre / Post). */
     KilnResult(KILN_CALL* read_marked)(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint64_t* marks,
                                        uint32_t capacity, uint32_t* out_count);
+    /* Since 0.2.0-dev.32.38 (check header.size, a table without these ends at 408). Tick thread.
+     * Read fills mask and all five effective IDs including the live defaults. Caller sets out->size.
+     * Write replaces the mask and all selected IDs atomically. A zero mask restores the type's defaults.
+     * A NULL request probes availability. INVALID_ARGUMENT on a bad slot mask or an unknown selected ID,
+     * NOT_FOUND on a stale instance, type mismatch or missing PerkContainerNew, UNAVAILABLE if this build,
+     * world, registry or any of the three gameplay hooks is unavailable. Dedicated server only. */
+    KilnResult(KILN_CALL* perk_slots_read)(KilnEntity entity, uint32_t stamp, KilnItemsPerkSlots* out);
+    KilnResult(KILN_CALL* perk_slots_write)(KilnOwner owner, const KilnItemsPerkSlots* request);
 } KilnItemsApi;
 
 #ifdef __cplusplus

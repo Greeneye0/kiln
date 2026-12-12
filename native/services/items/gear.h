@@ -30,6 +30,8 @@ bool gear_publish_internal(const KilnApi* api, KilnOwner owner);
 KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, KilnItemsGearDoneFn done, void* user,
                       uint64_t* out_ticket, bool* caller_pending = nullptr);
 KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out);
+// Same guarded lookup, also copying the live ItemInfo.perkIds[5] for the perk overlay.
+KilnResult gear_read_with_defaults(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out, uint32_t* defaults);
 KilnResult gear_status(KilnItemsGearStatus* out);
 // v8 (package P3): a gear write paid for, in one step of kiln_items_gear (kiln_items.h "upgrades").
 KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request, KilnItemsUpgradeDoneFn done, void* user,

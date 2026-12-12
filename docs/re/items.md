@@ -1364,3 +1364,49 @@ projectile the player's game predicts from a filled answer has no perk entities,
 item (it now sees the item too: 64 call sites read `EquippedInstance`, of which only the ranged trigger path above was
 read); an eternal spell's instance on the player's game (pide 0 there: the game reads it as a plain stack of the same
 item; the server holds the instance and its perks).
+
+## 28. Per-instance perk effects (0.2.0-dev.32.38, dedicated servers) **[dis] [fixture]**
+
+The item entity's `PerkContainerNew` only counts available and unlocked slots. The five IDs come
+from shared `ItemInfo.perkIds` at +0x658 on 26404334 / 26430253 and +0x65c on the later builds.
+Editing that array would affect every item of that type. Instead, the server can select one ID for
+just one item and slot at each consumer. Each lookup still uses the game's own world `PerkRegistry`,
+including entries from Kiln's PerkBlock clones.
+
+| Dedicated build | Armour lookup call | Damage lookup call | Equipped cache comparison | PerkRegistryFind |
+|---|---|---|---|---|
+| 26404334 | 0x142a46 | 0x192359 | 0x1455ce | 0x93f8f0 |
+| 26430253 | 0x142a46 | 0x192359 | 0x1455ce | 0x93f8e0 |
+| 27054986 | 0x145336 | 0x195569 | 0x147eae | 0x950c00 |
+| 27094742 | 0x145336 | 0x195569 | 0x147eae | 0x951190 |
+| 27235125 | 0x145326 | 0x195559 | 0x147e9e | 0x951020 |
+
+The following RVAs refer to server 26430253.
+
+* Inside `items/ArmorSlot`, the type and entity are at rsp+0x68 and rsp+0x6c. At 0x142a46
+  RBX indexes the slot. The loop ends at the unlocked count in RBP. At 0x192359 the used
+  item's type and entity are at R15+8 and R15+12. RBX again indexes the slot and the loop
+  at 0x1923e8 reads the unlocked count each iteration. Both sites set ECX immediately before
+  the call. The server replaces only ECX for a selected slot. The lookup returns null for ID zero.
+* At 0x145f3d the equipment job reads the container for the entity at R15+12. It passes that
+  same item record in R8 to 0x145570, where R13 retains it. The loop starts with R14 = 0,
+  loads ESI from the container's unlocked count at +1 and the type's perk ID into EBX,
+  then compares R14 with RSI at 0x1455ce. Steering EBX here also changes the comparison
+  with the cached ID at RDI+0x14. The game removes a previous impact via 0x142b50, remembers
+  the new ID, and looks it up at 0x14561c. The impact receives the selected ID at 0x14578d.
+  The later lookup at 0x1921ce already consumes that recorded ID.
+* A zero EBX alone would jump past removal at 0x1455d5. For an explicit empty slot the
+  server also sets RSI to R14 for that iteration, taking the ordinary locked-slot cleanup
+  branch. Clearing to an empty type default retains this cleanup until the instance expires.
+  The loop at 0x14591e advances the index and reloads ESI before the next comparison.
+  No path changes the actual container, gear state flags, level, rarity or shared defaults.
+* The dedicated world, stamp, entity and type must match. World closure or a stamp epoch
+  change discards the table. Mask bits select overrides independently. Clearing a bit lets
+  the game's current default through. Dormant slots stay dormant. The feature requires
+  verified `items.gear.perks` qualification and successful installation of all three links.
+  The server checks each nonzero selected ID in the live registry before publishing a row.
+
+`native/services/items/tests/perk_slots_sigdb_test.py` checks all five archived executables
+and accepts `KILN_FPTOOL` for the hook contracts. `perk_slots_test.cpp` exercises the production
+handlers with synthetic frames, stamps and a registry. Those checks do not measure a live
+character's stats. A vanilla client continues to render its local item descriptions.

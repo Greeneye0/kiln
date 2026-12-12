@@ -1812,6 +1812,75 @@
       ],
       "confidence": "checked"
     },
+    "items.gear.perks": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "items.instances",
+          "items.gear.read"
+        ],
+        "layouts": [
+          "keen::ItemInfo.perkIds",
+          "keen::ecs::PerkContainerNew"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/PerkArmor",
+          "mode": "steer",
+          "at": "native/services/items/perks.cpp:102"
+        },
+        {
+          "symbol": "items/PerkDamage",
+          "mode": "steer",
+          "at": "native/services/items/perks.cpp:103"
+        },
+        {
+          "symbol": "items/PerkEquip",
+          "mode": "steer",
+          "at": "native/services/items/perks.cpp:104"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Select the effective perk ID for the stamped gear entity at the armor, damage and equipped impact consumers. Retire a suppressed slot through the game's locked-slot branch.",
+          "via": [
+            "items/PerkArmor",
+            "items/PerkDamage",
+            "items/PerkEquip",
+            "items/PerkRegistryFind"
+          ],
+          "constants": [
+            "items/ArmorSlot.pide",
+            "items/PerkSlots.ids",
+            "items/PerkSlots.delta",
+            "items/PerkSlots.item",
+            "items/PerkSlots.pide",
+            "items/PerkSlots.registry"
+          ],
+          "at": "native/services/items/perks.cpp:72-98"
+        }
+      ],
+      "api": [
+        "Items.SetPerk",
+        "Items.SetPerks",
+        "Items.GearOf",
+        "kiln.items.perk_slots_read",
+        "kiln.items.perk_slots_write"
+      ],
+      "evidence": [
+        "native/services/items/perks.cpp:116-169",
+        "native/services/items/perks.cpp:224-255",
+        "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
+      ],
+      "confidence": "checked",
+      "note": "Dedicated servers. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
+    },
     "items.gear.power": {
       "kind": "sigdb-feature",
       "sides": [

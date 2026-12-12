@@ -1,5 +1,5 @@
 kiln_service(items items.cpp engine.cpp pide.cpp moves.cpp xfer.cpp sort_workspace.cpp names.cpp stamps.cpp instances.cpp equip.cpp wear.cpp toolwear.cpp toolwear_table.cpp
-             setsnap.cpp sets.cpp setexec.cpp gems.cpp stations.cpp gear.cpp scale.cpp rename.cpp dyes.cpp storage.cpp storage_engine.cpp storage_ammo.cpp client_stations.cpp client_items.cpp costs.cpp
+             setsnap.cpp sets.cpp setexec.cpp gems.cpp stations.cpp gear.cpp scale.cpp perks.cpp rename.cpp dyes.cpp storage.cpp storage_engine.cpp storage_ammo.cpp client_stations.cpp client_items.cpp costs.cpp
              gate_items.cpp gate_items_front.cpp gate_items_live.cpp basestock.cpp received.cpp)
 
 add_executable(items-storage-logic-test tests/storage_logic_test.cpp)
