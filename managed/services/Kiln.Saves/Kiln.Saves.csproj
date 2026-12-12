@@ -11,6 +11,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
+    <!-- Character profiles ask the quest engine for journal and world operations. -->
+    <InternalsVisibleTo Include="Kiln.Quests" />
+    <InternalsVisibleTo Include="Kiln.Quests.Tests" />
+    <InternalsVisibleTo Include="Kiln.Admin" />
     <!-- 19d: Kiln.Pets keeps its per-character records through ServiceCharacters (service scope, staged receipts) -->
     <InternalsVisibleTo Include="Kiln.Pets" />
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />

@@ -1,1 +1,84 @@
 #nullable enable
+Kiln.CharacterPart
+Kiln.CharacterPart.Appearance = 7 -> Kiln.CharacterPart
+Kiln.CharacterPart.Buffs = 6 -> Kiln.CharacterPart
+Kiln.CharacterPart.Equipment = 5 -> Kiln.CharacterPart
+Kiln.CharacterPart.Inventory = 4 -> Kiln.CharacterPart
+Kiln.CharacterPart.Knowledge = 1 -> Kiln.CharacterPart
+Kiln.CharacterPart.Level = 2 -> Kiln.CharacterPart
+Kiln.CharacterPart.ModData = 9 -> Kiln.CharacterPart
+Kiln.CharacterPart.Quests = 0 -> Kiln.CharacterPart
+Kiln.CharacterPart.Skills = 3 -> Kiln.CharacterPart
+Kiln.CharacterPart.Spawn = 8 -> Kiln.CharacterPart
+Kiln.CharacterPartResult
+Kiln.CharacterPartResult.<Clone>$() -> Kiln.CharacterPartResult!
+Kiln.CharacterPartResult.CharacterPartResult(Kiln.CharacterPart Part, Kiln.CharacterPartStatus Status, string? Reason = null) -> void
+Kiln.CharacterPartResult.Deconstruct(out Kiln.CharacterPart Part, out Kiln.CharacterPartStatus Status, out string? Reason) -> void
+Kiln.CharacterPartResult.Equals(Kiln.CharacterPartResult? other) -> bool
+Kiln.CharacterPartResult.Part.get -> Kiln.CharacterPart
+Kiln.CharacterPartResult.Part.init -> void
+Kiln.CharacterPartResult.Reason.get -> string?
+Kiln.CharacterPartResult.Reason.init -> void
+Kiln.CharacterPartResult.Status.get -> Kiln.CharacterPartStatus
+Kiln.CharacterPartResult.Status.init -> void
+Kiln.CharacterPartStatus
+Kiln.CharacterPartStatus.Applied = 0 -> Kiln.CharacterPartStatus
+Kiln.CharacterPartStatus.Failed = 2 -> Kiln.CharacterPartStatus
+Kiln.CharacterPartStatus.Unsupported = 1 -> Kiln.CharacterPartStatus
+Kiln.CharacterProfile
+Kiln.CharacterProfile.<Clone>$() -> Kiln.CharacterProfile!
+Kiln.CharacterProfile.CharacterProfile(string! Name, string! DisplayName, int Revision, System.Collections.Generic.IReadOnlyDictionary<Kiln.CharacterPart, Kiln.PartRule!>! Parts) -> void
+Kiln.CharacterProfile.Deconstruct(out string! Name, out string! DisplayName, out int Revision, out System.Collections.Generic.IReadOnlyDictionary<Kiln.CharacterPart, Kiln.PartRule!>! Parts) -> void
+Kiln.CharacterProfile.DisplayName.get -> string!
+Kiln.CharacterProfile.DisplayName.init -> void
+Kiln.CharacterProfile.Equals(Kiln.CharacterProfile? other) -> bool
+Kiln.CharacterProfile.Name.get -> string!
+Kiln.CharacterProfile.Name.init -> void
+Kiln.CharacterProfile.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.CharacterPart, Kiln.PartRule!>!
+Kiln.CharacterProfile.Parts.init -> void
+Kiln.CharacterProfile.Revision.get -> int
+Kiln.CharacterProfile.Revision.init -> void
+Kiln.PartMode
+Kiln.PartMode.Keep = 0 -> Kiln.PartMode
+Kiln.PartMode.Reset = 1 -> Kiln.PartMode
+Kiln.PartMode.Set = 2 -> Kiln.PartMode
+Kiln.PartRule
+Kiln.PartRule.<Clone>$() -> Kiln.PartRule!
+Kiln.PartRule.Deconstruct(out Kiln.PartMode Mode, out System.Text.Json.JsonElement? Value) -> void
+Kiln.PartRule.Equals(Kiln.PartRule? other) -> bool
+Kiln.PartRule.Mode.get -> Kiln.PartMode
+Kiln.PartRule.Mode.init -> void
+Kiln.PartRule.PartRule(Kiln.PartMode Mode, System.Text.Json.JsonElement? Value = null) -> void
+Kiln.PartRule.Value.get -> System.Text.Json.JsonElement?
+Kiln.PartRule.Value.init -> void
+Kiln.WorldQuestResetResult
+Kiln.WorldQuestResetResult.<Clone>$() -> Kiln.WorldQuestResetResult!
+Kiln.WorldQuestResetResult.Cleared.get -> int
+Kiln.WorldQuestResetResult.Cleared.init -> void
+Kiln.WorldQuestResetResult.Deconstruct(out bool Ok, out int Cleared, out string? Reason) -> void
+Kiln.WorldQuestResetResult.Equals(Kiln.WorldQuestResetResult? other) -> bool
+Kiln.WorldQuestResetResult.Ok.get -> bool
+Kiln.WorldQuestResetResult.Ok.init -> void
+Kiln.WorldQuestResetResult.Reason.get -> string?
+Kiln.WorldQuestResetResult.Reason.init -> void
+Kiln.WorldQuestResetResult.WorldQuestResetResult(bool Ok, int Cleared, string? Reason = null) -> void
+override Kiln.CharacterPartResult.Equals(object? obj) -> bool
+override Kiln.CharacterPartResult.GetHashCode() -> int
+override Kiln.CharacterPartResult.ToString() -> string!
+override Kiln.CharacterProfile.Equals(object? obj) -> bool
+override Kiln.CharacterProfile.GetHashCode() -> int
+override Kiln.CharacterProfile.ToString() -> string!
+override Kiln.PartRule.Equals(object? obj) -> bool
+override Kiln.PartRule.GetHashCode() -> int
+override Kiln.PartRule.ToString() -> string!
+override Kiln.WorldQuestResetResult.Equals(object? obj) -> bool
+override Kiln.WorldQuestResetResult.GetHashCode() -> int
+override Kiln.WorldQuestResetResult.ToString() -> string!
+static Kiln.CharacterPartResult.operator !=(Kiln.CharacterPartResult? left, Kiln.CharacterPartResult? right) -> bool
+static Kiln.CharacterPartResult.operator ==(Kiln.CharacterPartResult? left, Kiln.CharacterPartResult? right) -> bool
+static Kiln.CharacterProfile.operator !=(Kiln.CharacterProfile? left, Kiln.CharacterProfile? right) -> bool
+static Kiln.CharacterProfile.operator ==(Kiln.CharacterProfile? left, Kiln.CharacterProfile? right) -> bool
+static Kiln.PartRule.operator !=(Kiln.PartRule? left, Kiln.PartRule? right) -> bool
+static Kiln.PartRule.operator ==(Kiln.PartRule? left, Kiln.PartRule? right) -> bool
+static Kiln.WorldQuestResetResult.operator !=(Kiln.WorldQuestResetResult? left, Kiln.WorldQuestResetResult? right) -> bool
+static Kiln.WorldQuestResetResult.operator ==(Kiln.WorldQuestResetResult? left, Kiln.WorldQuestResetResult? right) -> bool
