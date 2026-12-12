@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "area": "devbridge",
+  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/devbridge.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "anchors": {
+    "native/spikes/devbridge/src/game_menu.cpp:65-76": "uint8_t* hk_character_selected",
+    "native/spikes/devbridge/src/game_menu.cpp:128-145": "if (!api_has(api, offsetof(KilnApi, side",
+    "native/spikes/devbridge/src/game_menu.cpp:216-239": "d.select_character =",
+    "native/spikes/devbridge/src/game_menu.cpp:240-255": "d.any_world_running =",
+    "native/spikes/devbridge/src/game_menu.cpp:266": "} hooks[] = {{&g_hook_check",
+    "native/spikes/devbridge/src/game_menu.cpp:267": "{&g_hook_pregame, pregame_state",
+    "native/spikes/devbridge/src/game_menu.cpp:268": "{&g_hook_frame, ui_frame",
+    "native/spikes/devbridge/src/game_seh.cpp:26": "*queued = reinterpret_cast<bool (*)(void*, uint32_t",
+    "native/spikes/devbridge/src/menu_start.cpp:51": "if (!read_ptr(field,",
+    "native/spikes/devbridge/src/menu_start.cpp:209-223": "void MenuStart::on_menu_state",
+    "native/spikes/devbridge/src/menu_start.cpp:226-281": "std::optional<MenuStart::Pending> MenuStart::frame_a_locked",
+    "native/spikes/devbridge/src/menu_start.cpp:247-248": "if (!read_u8(save2 +",
+    "native/spikes/devbridge/src/menu_start.cpp:290-331": {"text": "if (!pg || !menu_active_", "offset": 3},
+    "native/spikes/devbridge/src/menu_start.cpp:305-307": "const uint16_t want_char",
+    "native/spikes/devbridge/src/menu_start.cpp:321": "const Post area = deps_",
+    "native/spikes/devbridge/src/menu_start.cpp:392-419": "bool MenuStart::guard",
+    "native/spikes/devbridge/src/menu_start.cpp:416": "result[0] = kNoCharacterSelected",
+    "native/spikes/devbridge/src/menu_start.h:25-33": "constexpr uint8_t kRecordExists",
+    "native/spikes/devbridge/src/menu_start.h:31": "constexpr uint8_t kNoCharacterSelected",
+    "native/spikes/devbridge/src/menu_start.h:75": "constexpr uint16_t local_slot_id",
+    "native/spikes/devbridge/src/menu_wire.cpp:61-73": "char t[8];",
+    "native/spikes/devbridge/src/plugin.cpp:1006-1015": "// load_world and state.character need"
+  }
+}

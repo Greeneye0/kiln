@@ -75,8 +75,9 @@ const Alias kAliases[] = {
     {"SendServerInfo", {"settings/SendServerInfo", "time/SendServerInfo"}},
     // defined by kiln-emf itself (sigdb/symbols/server.d/emf.json): NpcWorker, NpcSetState, NpcSetDecision,
     // ServerWorldSetup, WriteOther, AttrAdd; client-only names (ClientWorldSetup, QueueChatMessage, UiFrame,
-    // PregameState, PostSelectCharacter, PostSelectWorld, PostSessionArea, PostStart, CharacterSelected) resolve
-    // once a client.d/emf.json defines them.
+    // PregameState, PostSelectCharacter, PostSelectWorld, PostSessionArea, PostStart, CharacterSelected) are
+    // defined by sigdb/symbols/client.d/emf.json (the four Post* names only for client 27234833: their patterns carry
+    // the pregame command id each poster writes, which differs per build).
 };
 
 uintptr_t resolve_name(std::string_view name) {

@@ -2,13 +2,16 @@
 #pragma once
 // The bridge's `state` and `mods` answers as JSON. The plugin fills a StateSnapshot from what Kiln's services answer on
 // any thread; this file only writes it (and reads the mod list out of Kiln's state files). A value Kiln cannot give stays
-// empty and is left out: nothing is guessed. character.storage is always "unknown" (Kiln has no call for it).
+// empty and is left out: nothing is guessed. character is {"storage":"unknown"} unless a source for the selected character
+// (MenuStart::character, which needs the game part of load_world) is given.
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "menu_start.h"
 
 namespace kiln::devbridge {
 
@@ -22,6 +25,7 @@ struct StateSnapshot {
     std::optional<double> time_of_day_h;     // 0-24, from kiln.time
     std::optional<uint32_t> player_id;       // the local player's entity (none: "player": null)
     std::optional<std::array<double, 3>> position;  // metres, from kiln.players' last scan
+    std::optional<CharacterSelection> character;    // the selected character; none: Kiln has no call for it
 };
 
 std::string state_json(const StateSnapshot& s);

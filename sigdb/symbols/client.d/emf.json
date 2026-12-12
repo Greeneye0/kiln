@@ -2,7 +2,7 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/emf.json",
-  "comment": "kiln-emf: EMF 0.3.3's client-only signature names, so resolve()/hook() of unmodified EMF mods find them in enshrouded.exe. Patterns are EMF's own (MIT, sigdb/evidence/emf-0.3.3-signatures.json); each matches once on client build 26404966 (exe ce6fdba6...). PostSelectCharacter, PostSelectWorld, PostSessionArea and PostStart do not match on this build (their patterns encode a struct offset that moved): open. An overlay of server.d/emf.json: the server names (NpcWorker, ..., AttrAdd) are kept.",
+  "comment": "kiln-emf: EMF 0.3.3's client-only signature names, so resolve()/hook() of unmodified EMF mods find them in enshrouded.exe. Patterns are EMF's own (MIT, sigdb/evidence/emf-0.3.3-signatures.json); each matches once on client build 26404966 (exe ce6fdba6...). PostSelectCharacter, PostSelectWorld, PostSessionArea and PostStart did not match on that build (their patterns encode a struct offset that moved). They are filled for client 27234833 (exe 598f0973...): EMF's patterns with the pregame command id each poster writes (0x11, 0x17, 0x2B, 0x2C), each matching once there. The id byte is what identifies a poster (with the id as ?? the patterns match 3, 2, 2 and 26 functions; EMF's old PostStart id 0x28 finds another function, and 0x1A in the PostSelectWorld pattern finds the poster that marks a world slot for deletion), so a build with other ids needs its own pattern; on the builds not listed they stay open. client.d/menu-start.json reads the queue layout and the id bytes out of them. An overlay of server.d/emf.json: the server names (NpcWorker, ..., AttrAdd) are kept.",
   "symbols": {
     "emf/ClientWorldSetup": {
       "find": [
@@ -36,6 +36,34 @@
       "find": [
         {
           "pattern": "40 53 48 83 EC 20 8B 82 ?? ?? ?? ?? 4C 8B C2 48"
+        }
+      ]
+    },
+    "emf/PostSelectCharacter": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8B 81 D0 00 00 00 41 0F B7 D8 8B FA 48 8B B0 ?? ?? 03 00 4C 8D 46 18 8B 46 10 49 3B 00 74 78 8B 56 40 8B C2 83 E0 0F 74 05 2B D0 83 C2 10 4C 8B 76 30 33 C0 8B CA 4C 03 F1 49 89 06 41 89 46 08 8D 42 0C 41 C6 06 11"
+        }
+      ]
+    },
+    "emf/PostSelectWorld": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 81 D0 00 00 00 0F B7 DA 48 8B B8 ?? ?? 03 00 4C 8D 47 18 8B 47 10 49 3B 00 74 7D 8B 57 40 8B C2 83 E0 0F 74 05 2B D0 83 C2 10 48 8B 77 30 8D 42 03 8B CA 48 03 F1 66 C7 06 17 00"
+        }
+      ]
+    },
+    "emf/PostSessionArea": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 81 D0 00 00 00 0F B6 F2 48 8B 98 ?? ?? 03 00 8B 43 10 48 3B 43 18 74 7F 44 8B 43 40 41 8B C0 83 E0 0F 74 07 44 2B C0 41 83 C0 10 48 8B 7B 30 41 8D 40 02 41 8B C8 48 03 F9 66 C7 07 2B 00"
+        }
+      ]
+    },
+    "emf/PostStart": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 57 48 83 EC 20 48 8B 81 D0 00 00 00 48 8B 98 ?? ?? 03 00 4C 8D 43 18 8B 43 10 49 3B 00 75 13 33 FF 48 85 FF 0F 95 C0 48 8B 5C 24 38 48 83 C4 20 5F C3 8B 53 40 8B C2 83 E0 0F 74 05 2B D0 83 C2 10 48 8B 7B 30 8D 42 01 8B CA 48 03 F9 C6 07 2C"
         }
       ]
     }
