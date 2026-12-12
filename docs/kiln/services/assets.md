@@ -410,12 +410,11 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 
 ### The game's I/O ring (0.2.0-dev.32.37)
 
-On Windows 11 the game reads its containers through the I/O ring. Kiln answers its own container only at the game's
-ReadFile and completion-port imports, so while Kiln serves files the game's lookup of `QueryIoRingCapabilities` (and
-every `*IoRing*` name) is refused and the game takes its ReadFile + IOCP queue, as with `--disable-ioring`
-(`native/services/assets/ioring_gate.h`, KR-KZRX). That queue is not free: on some PCs it drew built blocks and terrain
-with wrong textures (mel-1211b, with the game alone under `--disable-ioring` too). Since 0.2.0-dev.32.37 the ring is
-hidden only when it has to be:
+On Windows 11, Kiln now keeps the game’s I/O ring enabled by default unless it needs to check or serve mod files.
+The game normally reads its containers through the ring. Kiln can answer reads of its own container only through
+the game's `ReadFile` and completion-port imports. When Kiln needs to serve files, it hides `QueryIoRingCapabilities`
+and other `*IoRing*` names from the game. The game then uses its `ReadFile` and IOCP queue, as it does with
+`--disable-ioring` (`native/services/assets/ioring_gate.h`, KR-KZRX).
 
 - **When.** Once per start, when the game makes its resource IO queue (its first I/O ring lookup or the kfc queue's
   `AsyncIoCreate`, whichever comes first). Kiln's boot is done by then: assets.json blobs, icons and retextures (queued

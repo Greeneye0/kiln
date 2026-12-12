@@ -361,7 +361,7 @@
         },
         {
           "title": "File loading on Windows 11",
-          "text": "On some PCs the older file reader draws blocks and terrain with the wrong textures. Kiln now keeps the game's I/O ring when it can. It checks what a mod needs when you add it or change its version.",
+          "text": "On Windows 11, Kiln now keeps the game’s I/O ring enabled by default unless it needs to check or serve mod files. It checks what a mod needs when you add it or change its version.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
