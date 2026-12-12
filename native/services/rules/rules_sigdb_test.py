@@ -673,6 +673,60 @@ def check_noclip(side, image, doc, symbols, constants):
     only_noclip_off([(off + 57, b"\xeb\x00")], "an exit that falls out of the function instead of returning")
 
 
+def flight_subset(doc, names):
+    selected = {sym for n in names for sym in doc["features"][n].get("symbols", [])}
+    selected.add("@rules/FlyGate.entity")  # supplies the shared CurrentEntityId capture
+    pending = list(selected)
+    while pending:
+        for spec in doc["symbols"].get(pending.pop(), {}).get("find", []):
+            dep = spec.get("scope", {}).get("symbol")
+            if dep and dep not in selected:
+                selected.add(dep)
+                pending.append(dep)
+    return {"symbols": {n: doc["symbols"][n] for n in selected if n in doc["symbols"]},
+            "constants": {n: doc["constants"][n] for name in names for n in doc["features"][name].get("constants", [])},
+            "features": {n: doc["features"][n] for n in names}}
+
+
+def check_flight_levitate(side, image, doc, symbols, constants):
+    """The existing pose taps may select the airborne loop only with all five additional observations."""
+    name = "@rules/FlightPoseState.levitate"
+    feature = "rules.flight_levitate"
+    subset = flight_subset(doc, ["rules.flight", "rules.flight_pose", feature])
+    strategy(image, subset, symbols, name)
+    probes = scans(image, symbols, subset["symbols"][name])
+    check(len(probes) == 5 and subset["features"][feature]["requires"] == ["rules.flight_pose"],
+          side + " Levitate requires the base hooks, action guard, airborne state, set writer, id setter and per-frame clear")
+    expected = {"action": 0xd24, "levitate": 0x6afd7104, "ids": 0x158}
+    check(all(constants["rules/anim." + k]["value"] == v for k, v in expected.items()),
+          side + " Levitate uses the measured actor guard, non-aim airborne state and id inputs")
+
+    def u32(at):
+        return int.from_bytes(image.img[at:at + 4], "little")
+
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    # The nine r8d loads just before the graph setter (sets 1..8 then the default, 0).
+    writer = probes[2][3][0]
+    loads = md.disasm(image.img[writer - 72:writer + 11], writer - 72)
+    sets = [u32(i.address + i.size + int(m.group(1), 16)) for i in loads
+            if (m := re.search(r"\[rip \+ (0x[0-9a-f]+)\]", i.op_str))]
+    check(sets == [0xf60ba591, 0x2e3f7ee8, 0xb36ce9c0, 0xb9dc0386, 0xeb419a54, 0xe2f54165,
+                   0x2ab91c30, 0x5d873232, 0x72b9b21e],
+          side + " the presentation selector has the nine known sets including wand and unarmed")
+    mode = symbols["rules/FlightPoseMode"]["rva"]
+    fn = int(next(md.disasm(image.img[mode:mode + 5], mode)).op_str, 16)
+    table = u32(fn + 0x16)
+    flying = u32(table + 3 * 4)
+    check(u32(flying + 6 + u32(flying + 2)) == 0x0e6339e4,
+          side + " Flying (3) selects the airborne graph mode without feet IK")
+
+    for label, (spec, _, _, hits) in zip(("action", "idle", "set writer", "id setter", "clear"), probes):
+        at = hits[0] + first_literal(spec["pattern"])
+        _, _, features = Resolver(changed(image, [(at, b"\x90")]), subset).run()
+        check(not features[feature] and features["rules.flight_pose"] and features["rules.flight"],
+              f"{side} missing {label} turns off Levitate alone")
+
+
 def check_flight_pose(side, image, doc, symbols, constants):
     """Character flight's look and ranged weapon (flight_pose.cpp, since 0.2.0-dev.32.37; docs/re/rules.md 10), as the
     hooks rely on the code: locomotion_animation's switch has no case for BuildingFlying (the cause of the freeze) and
@@ -718,18 +772,7 @@ def check_flight_pose(side, image, doc, symbols, constants):
     tail = list(md.disasm(image.img[ready:ready + 8], ready))
     check(f"{tail[0].mnemonic} {tail[0].op_str}" == "mov al, 1", side + " a Grounded answer of 1 makes the test answer ready (mov al, 1)")
     names = ["rules.flight", "rules.flight_pose", "rules.flight_ranged"]
-    selected = {sym for n in names for sym in doc["features"][n].get("symbols", [])}
-    selected.add("@rules/FlyGate.entity")  # supplies the shared CurrentEntityId capture
-    pending = list(selected)
-    while pending:
-        for spec in doc["symbols"].get(pending.pop(), {}).get("find", []):
-            dep = spec.get("scope", {}).get("symbol")
-            if dep and dep not in selected:
-                selected.add(dep)
-                pending.append(dep)
-    subset = {"symbols": {n: doc["symbols"][n] for n in selected if n in doc["symbols"]},
-              "constants": {n: doc["constants"][n] for name in names for n in doc["features"][name].get("constants", [])},
-              "features": {n: doc["features"][n] for n in names}}
+    subset = flight_subset(doc, names)
     _, _, baseline = Resolver(image, subset).run()
     check(all(baseline.values()), side + " isolated flight, look and ranged patterns resolve")
     for name, feature in [("rules/FlightPoseState", "rules.flight_pose"), ("@rules/FlightPoseState.actor", "rules.flight_pose"),
@@ -1104,7 +1147,7 @@ def run(side, path):
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
                                              "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip",
                                              "no_glider", "fall_speed", "tool_radius", "mine_any", "landing",
-                                             "flight_pose", "flight_ranged")}
+                                             "flight_pose", "flight_levitate", "flight_ranged")}
     if side == "client":
         required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
                      "rules.player_near", "rules.player_near_extra"}
@@ -1142,6 +1185,8 @@ def run(side, path):
         check_noclip(side, image, tree.doc, symbols, constants)
     if needs(side, off, "rules.flight", "rules.flight_pose", "rules.flight_ranged"):
         check_flight_pose(side, image, tree.doc, symbols, constants)
+    if needs(side, off, "rules.flight", "rules.flight_pose", "rules.flight_levitate"):
+        check_flight_levitate(side, image, tree.doc, symbols, constants)
     if needs(side, off, "rules.landing"):
         check_landing(side, path, image, tree.doc, symbols, constants, features)
     check_boundaries(side, image, tree.doc, symbols, off)

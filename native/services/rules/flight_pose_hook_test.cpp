@@ -40,8 +40,11 @@ kiln::gate::functions::CallResult<bool> actor_flag(const void* p, uint8_t flag) 
     if (actor_faults.load()) return {KILN_GF_ERR_FAULTED, false};
     return {KILN_OK, static_cast<const bool*>(p)[flag]};
 }
-bool feat_on = true;
-bool KILN_CALL feature(KilnStr n) { return feat_on && std::string_view(n.ptr, n.len) != "rules.off_in_test"; }
+bool feat_on = true, levitate_on = true;
+bool KILN_CALL feature(KilnStr n) {
+    const std::string_view name(n.ptr, n.len);
+    return feat_on && name != "rules.off_in_test" && (levitate_on || name != "rules.flight_levitate");
+}
 const void* KILN_CALL service(KilnStr, uint32_t) { return nullptr; }
 KilnResult KILN_CALL symbol(KilnStr n, uintptr_t* out) {
     const std::string_view s(n.ptr, n.len);
@@ -50,9 +53,15 @@ KilnResult KILN_CALL symbol(KilnStr n, uintptr_t* out) {
     return KILN_OK;
 }
 int64_t ranged_dyn_const = 0x20;
+int64_t ids_const = 0x158;
+constexpr uint32_t kAirIdle = 0x6afd7104u, kStaff = 0xe2f54165u, kWand = 0x2ab91c30u;
+constexpr size_t kSelector = (0x10 + 0x158) / sizeof(uint32_t);
 KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
     const std::string n(name.ptr, name.len);
-    *out = n == "rules/anim.dynloco" ? 8 : n == "rules/anim.actor" ? 16 : n == "rules/ranged.dynloco" ? ranged_dyn_const : 8;
+    *out = n == "rules/anim.dynloco" ? 8 : n == "rules/anim.actor" ? 16 : n == "rules/ranged.dynloco" ? ranged_dyn_const :
+           n == "rules/anim.graph_input" ? 24 : n == "rules/anim.inputs" ? 16 : n == "rules/anim.state_id" ? 0x22c :
+           n == "rules/anim.velocity" ? 32 : n == "rules/anim.xform" ? 40 : n == "rules/xform.rotation" ? 24 :
+           n == "rules/anim.action" ? 0xd24 : n == "rules/anim.ids" ? ids_const : n == "rules/anim.levitate" ? kAirIdle : 8;
     return KILN_OK;
 }
 void rebuild_gf() {
@@ -72,9 +81,23 @@ void set_rule(uint32_t e, const KilnRulesPlayer* rule) { store(g_players[e], rul
 struct Character {
     uint32_t id;
     alignas(16) uint8_t dyn[0x100]{};
-    bool actor[64]{};
-    void* frame[4]{};
-    explicit Character(uint32_t e) : id(e) { frame[1] = dyn; frame[2] = actor; }
+    bool actor[0xd28]{};
+    void* frame[6]{};
+    uint32_t graph[0x240 / 4]{};
+    float velocity[3]{5, 0, 0};
+    float transform[10]{};
+    uint32_t& state_id() { return graph[0x22c / 4]; }
+    explicit Character(uint32_t e) : id(e) {
+        transform[9] = 1; // identity rotation
+        graph[4] = flight_math::kLeanYawInput;
+        graph[kSelector] = 0x6287fe46u;
+        graph[kSelector + 1] = kStaff;
+        frame[1] = dyn;
+        frame[2] = actor;
+        frame[3] = graph;
+        frame[4] = velocity;
+        frame[5] = transform;
+    }
     // the pose tap's registers: rbp the frame, r12 the context (here: the entity id), rax the record, sil the state
     uint8_t shown(uint8_t state) {
         KilnRegisters c{};
@@ -162,7 +185,7 @@ int main() {
     check(a.shown(kBuildingFlying) == kBuildingFlying && a.mode(kBuildingFlying) == kBuildingFlying, "None: the game's own state and mode");
     rule.flags = KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_FLIGHT_POSE_MASK;
     set_rule(a.id, &rule);
-    check(a.shown(kBuildingFlying) == kDiving, "the unused pose value 3: Superman");
+    check(a.shown(kBuildingFlying) == kBuildingFlying, "without a usable graph, Levitate never exposes the water animation");
     rule.flags = KILN_RULES_CHARACTER_FLIGHT;
     set_rule(a.id, &rule);
 
@@ -279,6 +302,142 @@ int main() {
     check(p::install(&api, 0, true, off) == (KILN_RULES_HOOK_FLIGHT_POSE | KILN_RULES_HOOK_FLIGHT_RANGED) && off.empty() &&
               p::g_subs.state && p::g_subs.mode && p::g_subs.ranged,
           "with character flight: the look's two links and the ranged link go in");
+    {
+        // The game picks its locomotion or action state between the two taps.
+        using namespace flight_math;
+        auto levitate = kDefault;
+        levitate.flags = KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_FLIGHT_POSE_LEVITATE;
+        set_rule(a.id, &levitate);
+        for (uint32_t id : {kDiveIdle, kDiveMove, kDiveSprint, kDiveSuffocating}) {
+            const auto branch = a.shown(kBuildingFlying);
+            a.state_id() = id;
+            a.graph[kSelector + 1] = kStaff; // the game clears and refills the presentation inputs each pass
+            uint32_t expected[sizeof a.graph / sizeof a.graph[0]];
+            std::memcpy(expected, a.graph, sizeof expected);
+            const auto mode = a.mode(kBuildingFlying);
+            check(branch == kDiving && mode == kFlying && a.state_id() == kAirIdle && a.graph[kSelector + 1] == kWand,
+                  "Levitate: one upright airborne loop, independent of speed, with Flying mode");
+            expected[0x22c / 4] = kAirIdle;
+            expected[kSelector + 1] = kWand;
+            check(!std::memcmp(expected, a.graph, sizeof expected) && a.dyn[0x59] == kBuildingFlying,
+                  "Levitate changes only the state and presentation selector, leaving lean, progression, retriggers and physics alone");
+        }
+        a.graph[kSelector + 1] = kStaff;
+        a.actor[0xd26] = true; // a high byte of the 32-bit action guard
+        check(a.shown(kBuildingFlying) == kBuildingFlying && a.mode(kBuildingFlying) == kBuildingFlying &&
+                  a.graph[kSelector + 1] == kStaff, "a cast or held action keeps the game's pass from the first tap");
+        a.actor[0xd26] = false;
+        actor_faults = true;
+        check(a.shown(kBuildingFlying) == kBuildingFlying && a.mode(kBuildingFlying) == kBuildingFlying,
+              "Levitate requires known grounding and aim flags");
+        actor_faults = false;
+        a.shown(kBuildingFlying);
+        a.state_id() = 0x14ba1e25u; // a cast or other action that owns the state
+        const auto action_mode = a.mode(kBuildingFlying);
+        check(a.state_id() == 0x14ba1e25u && action_mode == kBuildingFlying && a.graph[kSelector + 1] == kStaff,
+              "Levitate preserves an action's state, equipment and mode");
+        a.actor[25] = true;
+        check(a.shown(kBuildingFlying) == kFalling && a.mode(kBuildingFlying) == kFalling && a.ready(0) == 1 &&
+                  a.graph[kSelector + 1] == kStaff,
+              "Levitate yields to the game's airborne aim, charge and cast");
+        a.actor[25] = false;
+        a.actor[0] = true;
+        check(a.shown(kBuildingFlying) == kWalking && a.mode(kBuildingFlying) == kWalking, "Levitate yields on ground contact");
+        a.actor[0] = false;
+        for (auto set : {0x72b9b21eu, 0xf60ba591u, 0x2e3f7ee8u, 0xb36ce9c0u, 0xb9dc0386u,
+                         0xeb419a54u, kStaff, kWand, 0x5d873232u}) {
+            a.shown(kBuildingFlying);
+            a.state_id() = kDiveIdle;
+            a.graph[kSelector + 1] = set;
+            check(a.mode(kBuildingFlying) == kFlying && a.graph[kSelector + 1] == kWand,
+                  "a recognized equipment presentation uses the same airborne idle");
+        }
+        a.graph[kSelector] = 1;
+        a.graph[kSelector + 2] = 2;
+        a.graph[kSelector + 4] = 3;
+        a.graph[kSelector + 6] = kAnimationSetInput;
+        a.graph[kSelector + 7] = kStaff;
+        a.shown(kBuildingFlying);
+        a.state_id() = kDiveIdle;
+        check(a.mode(kBuildingFlying) == kFlying && a.graph[kSelector + 7] == kWand, "selector also works in the last id slot");
+        a.graph[kSelector] = kAnimationSetInput;
+        a.graph[kSelector + 1] = kStaff;
+        a.shown(kBuildingFlying);
+        a.state_id() = kDiveIdle;
+        check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive && a.graph[kSelector + 1] == kStaff,
+              "a duplicate selector leaves both inputs alone and uses the default look");
+        std::memset(a.graph + kSelector, 0, sizeof(uint32_t) * 8);
+        for (auto key : {0u, kAnimationSetInput}) {
+            a.shown(kBuildingFlying);
+            a.state_id() = kDiveMove;
+            a.graph[kSelector] = key;
+            a.graph[kSelector + 1] = 0xdeadbeefu;
+            check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive &&
+                      a.graph[kSelector] == key && a.graph[kSelector + 1] == 0xdeadbeefu,
+                  "absent or unknown selector falls back to Superman without publishing a swimming stroke");
+        }
+        a.graph[kSelector + 1] = kStaff;
+        set_rule(a.id, &rule);
+        a.shown(kBuildingFlying);
+        a.state_id() = kDiveIdle;
+        check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive && a.graph[kSelector + 1] == kStaff,
+              "releasing Levitate returns immediately to the original flight and the game's rebuilt selector");
+        set_rule(a.id, &levitate);
+        Character prediction(27), other(28);
+        prediction.fly();
+        other.fly();
+        f::g_local_player = prediction.id;
+        store(g_local, &levitate);
+        a.shown(kBuildingFlying);
+        prediction.state_id() = kDiveIdle;
+        check(prediction.mode(kBuildingFlying) == kBuildingFlying && prediction.state_id() == kDiveIdle &&
+                  prediction.graph[kSelector + 1] == kStaff, "a mismatched mode cannot use another actor's Levitate state");
+        prediction.shown(kBuildingFlying);
+        prediction.state_id() = kDiveIdle;
+        check(prediction.mode(kBuildingFlying) == kFlying && prediction.state_id() == kAirIdle &&
+                  prediction.graph[kSelector + 1] == kWand, "joined client's local prediction levitates");
+        other.shown(kBuildingFlying);
+        other.state_id() = kDiveMove;
+        check(other.mode(kBuildingFlying) == kDiving && other.state_id() == kSkyDive, "other actor keeps the default pose");
+        f::forget_local();
+        store(g_local, nullptr);
+        auto hover = kDefault;
+        hover.flags = KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_FLIGHT_POSE_HOVER;
+        set_rule(other.id, &hover);
+        std::atomic<int> crossed{0};
+        auto run = [&crossed](Character* who, bool opt_in) {
+            for (int i = 0; i < 1000; ++i) {
+                who->shown(kBuildingFlying);
+                who->state_id() = opt_in ? kDiveMove : kSkyDive;
+                who->graph[kSelector + 1] = kStaff;
+                if (who->mode(kBuildingFlying) != (opt_in ? kFlying : kSwimming) ||
+                    who->graph[kSelector + 1] != (opt_in ? kWand : kStaff)) ++crossed;
+            }
+        };
+        std::thread t1(run, &a, true), t2(run, &other, false);
+        t1.join();
+        t2.join();
+        check(!crossed, "only the opted-in character gets the presentation override across concurrent program threads");
+        set_rule(other.id, nullptr);
+        set_rule(spark.id, &levitate);
+        check(spark.shown(kBuildingFlying) == kBuildingFlying && spark.mode(kBuildingFlying) == kBuildingFlying,
+              "an unowned building spark never levitates");
+        set_rule(spark.id, nullptr);
+        levitate_on = false;
+        rebuild_gf();
+        off.clear();
+        p::install(&api, 0, true, off);
+        a.shown(kBuildingFlying);
+        a.state_id() = kDiveMove;
+        check(a.mode(kBuildingFlying) == kDiving && a.state_id() == kSkyDive, "unqualified Levitate keeps the old Superman fallback");
+        levitate_on = true;
+        ids_const = 0x220;
+        rebuild_gf();
+        off.clear();
+        p::install(&api, 0, true, off);
+        check(!p::L.levitate && p::L.body, "an id array overlapping the animation state disables only Levitate");
+        ids_const = 0x158;
+    }
     feat_on = false;
     rebuild_gf();
     off.clear();
@@ -293,6 +452,12 @@ int main() {
               off.find("hook failed") != std::string::npos,
           "the look's links go in both or neither (a state without its mode is not placed)");
     rebuild_gf();  // a fresh core: a hook the last install placed is not placed again
+    g_gf.fail_target = 0x1600;  // the state link fails after mode was subscribed
+    off.clear();
+    check(p::install(&api, 0, true, off) == KILN_RULES_HOOK_FLIGHT_RANGED && !p::g_subs.state && !p::g_subs.mode &&
+              off.find("hook failed") != std::string::npos,
+          "a failed state tap also removes its mode tap, leaving only ranged readiness");
+    rebuild_gf();
     g_gf.fail_target = 0x1800;
     off.clear();
     {
