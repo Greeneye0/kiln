@@ -20,7 +20,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:106 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp:107 player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -28,11 +28,131 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:207-209",
-        "native/services/characters/characters.cpp:77-116"
+        "native/services/characters/characters.cpp:209-211",
+        "native/services/characters/characters.cpp:78-117"
       ],
       "confidence": "checked",
       "note": "kiln.items' items.storage also reads characters/rec.character (storage.cpp:1840); that use is under items.storage."
+    },
+    "characters.server": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.characters",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.characters",
+          "kiln.players"
+        ],
+        "features": [
+          "characters.id"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "characters/SendReply",
+          "mode": "steer",
+          "at": "native/services/characters/server_transport.cpp:350"
+        },
+        {
+          "symbol": "characters/WriteReply",
+          "mode": "steer",
+          "at": "native/services/characters/server_transport.cpp:351"
+        },
+        {
+          "symbol": "saves/PublishCharacters",
+          "mode": "observe",
+          "at": "native/services/characters/server_transport.cpp:352"
+        },
+        {
+          "symbol": "characters/StartUpload",
+          "mode": "observe",
+          "at": "native/services/characters/server_transport.cpp:353"
+        },
+        {
+          "symbol": "characters/SelectSpawn",
+          "mode": "steer",
+          "at": "native/services/characters/server_transport.cpp:354"
+        },
+        {
+          "symbol": "characters/ParseUpload",
+          "mode": "steer",
+          "at": "native/services/characters/server_transport.cpp:355"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Borrow the replacement wire span for the second parse and refuse invalid uploads through the parse result.",
+          "via": [
+            "characters/Reassemble",
+            "characters/ParseUpload",
+            "characters/DecodeEntity"
+          ],
+          "constants": [
+            "labbot/save.upload",
+            "labbot/save.handle",
+            "players/rec.stride",
+            "players/rec.account",
+            "characters/rec.character"
+          ],
+          "literals": [
+            "native/services/characters/server_wire.h:39-53 Save2 entity and complete knowledge spans",
+            "native/services/characters/server_wire.h:61-65 parser result layout and refusal code"
+          ],
+          "at": "native/services/characters/server_transport.cpp:144-179"
+        },
+        {
+          "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
+          "via": [
+            "characters/WriteReply",
+            "characters/SendReply",
+            "saves/PublishCharacters"
+          ],
+          "constants": [
+            "labbot/save2.slots",
+            "labbot/save.version",
+            "labbot/save.state",
+            "labbot/save.final"
+          ],
+          "literals": [
+            "native/services/characters/server_wire.h:39-53 Save2 entity, generation, full-map flag and knowledge spans"
+          ],
+          "at": "native/services/characters/server_transport.cpp:252-274"
+        },
+        {
+          "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
+          "via": [
+            "characters/SelectSpawn",
+            "characters/SpawnScene",
+            "characters/SpawnTransform"
+          ],
+          "constants": [
+            "characters/rec.is_new",
+            "characters/rec.spawn",
+            "characters/rec.character",
+            "characters/gs.world"
+          ],
+          "literals": [
+            "native/services/characters/server_transport.cpp:277-280 Spawn result status and size",
+            "native/services/characters/server_transport.cpp:314 respawn point follows CharacterId by 32 bytes"
+          ],
+          "at": "native/services/characters/server_transport.cpp:284-316"
+        }
+      ],
+      "api": [
+        "ServerCharacters.Enabled",
+        "ServerCharacters.Status",
+        "kiln.characters.enable"
+      ],
+      "evidence": [
+        "native/services/characters/server_transport.cpp:62-87",
+        "native/services/characters/server_transport.cpp:333-367",
+        "docs/re/characters.md:153-214"
+      ],
+      "confidence": "checked",
+      "note": "Dedicated servers only. Activation also requires a verified build and exact characters.server qualification. The read-only identity API stays independent of this opt-in transport."
     },
     "kiln.characters": {
       "kind": "service",
@@ -50,7 +170,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:106 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp:107 player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -60,8 +180,8 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:197-224",
-        "native/services/characters/characters.cpp:77-116"
+        "native/services/characters/characters.cpp:199-226",
+        "native/services/characters/characters.cpp:78-117"
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."

@@ -3,9 +3,25 @@
   "area": "characters",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/characters.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "native/services/characters/characters.cpp:77-116": {"text": "void KILN_CALL on_pre", "offset": 1},
-    "native/services/characters/characters.cpp:106": "if (handle == 0 || (",
-    "native/services/characters/characters.cpp:197-224": {"text": "extern \"C\" KILN_EXPORT", "offset": 1},
-    "native/services/characters/characters.cpp:207-209": "const bool ok = api->"
+    "docs/re/characters.md:153-214": "### Server-held characters",
+    "native/services/characters/characters.cpp:78-117": {"text": "void KILN_CALL on_pre", "offset": 1},
+    "native/services/characters/characters.cpp:107": "if (handle == 0 || (",
+    "native/services/characters/characters.cpp:199-226": {"text": "extern \"C\" KILN_EXPORT", "offset": 1},
+    "native/services/characters/characters.cpp:209-211": "const bool ok = api->",
+    "native/services/characters/server_transport.cpp:62-87": "const char* qualify(",
+    "native/services/characters/server_transport.cpp:144-179": "const char* swap(KilnCharacterDispatch",
+    "native/services/characters/server_transport.cpp:252-274": "void write(Replication",
+    "native/services/characters/server_transport.cpp:277-280": "struct SpawnResult {",
+    "native/services/characters/server_transport.cpp:284-316": "SpawnResult* spawn(SpawnResult",
+    "native/services/characters/server_transport.cpp:314": "std::memcpy(record + layout.character",
+    "native/services/characters/server_transport.cpp:333-367": "KilnResult KILN_CALL enable",
+    "native/services/characters/server_transport.cpp:350": "{send_hook, targets.",
+    "native/services/characters/server_transport.cpp:351": "{write_hook, targets",
+    "native/services/characters/server_transport.cpp:352": "{publish_hook, targets",
+    "native/services/characters/server_transport.cpp:353": "{start_hook, targets",
+    "native/services/characters/server_transport.cpp:354": "{spawn_hook, targets",
+    "native/services/characters/server_transport.cpp:355": "{parse_hook, targets",
+    "native/services/characters/server_wire.h:39-53": "uint8_t state, pad1[",
+    "native/services/characters/server_wire.h:61-65": "struct Result {"
   }
 }

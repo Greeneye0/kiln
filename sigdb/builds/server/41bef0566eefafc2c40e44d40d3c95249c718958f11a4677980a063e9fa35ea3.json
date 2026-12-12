@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1199,
-    "constants": 1241,
-    "features": 292
+    "symbols": 1216,
+    "constants": 1244,
+    "features": 293
   },
   "features": {
     "abilities.attributes": true,
@@ -69,6 +69,7 @@
     "build.write": true,
     "build.zones": true,
     "characters.id": true,
+    "characters.server": true,
     "chat.players": true,
     "chat.receive": true,
     "chat.send": true,
@@ -409,9 +410,18 @@
     "build/WaterSaveRecord": "0x8f6d20",
     "build/voxel.base_size": "0xbfb3c4",
     "characters/Capture": "0x731c70",
+    "characters/DecodeEntity": "0x416070",
     "characters/JoinApply": "0x7b3660",
+    "characters/ParseUpload": "0x71ab50",
     "characters/Read": "0x72a0b0",
+    "characters/Reassemble": "0x71a570",
+    "characters/SelectSpawn": "0x7b81c0",
+    "characters/SendReply": "0x7417a0",
+    "characters/SpawnScene": "0x652cf0",
+    "characters/SpawnTransform": "0x7b8ee0",
+    "characters/StartUpload": "0x713480",
     "characters/Write": "0x74a5f0",
+    "characters/WriteReply": "0x703110",
     "chat/ChatLogAdd": "0x9268f0",
     "chat/MarkSent": "0x960920",
     "chat/ReceiveAddLine": "0x7c8ea9",
@@ -1188,7 +1198,10 @@
     "build/zone.abandoned": "0x46",
     "build/zone.entity": "0x40",
     "build/zone.stride": "0x48",
+    "characters/gs.world": "0x1d0",
     "characters/rec.character": "0x50",
+    "characters/rec.is_new": "0x140",
+    "characters/rec.spawn": "0x14",
     "characters/struct.equip0": "0x1a68",
     "characters/struct.equip1": "0x1aa4",
     "characters/struct.equip_last": "0x1dec",
@@ -5129,6 +5142,38 @@
         "saves.reasons": "static",
         "saves.request": "static",
         "saves.write": "static"
+      }
+    },
+    "server-characters": {
+      "level": "static",
+      "date": "2026-12-12",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@characters/DefaultSpawn": "static",
+        "@characters/FinalAck": "static",
+        "@characters/FinalRequest": "static",
+        "@characters/MarkFinal": "static",
+        "@characters/ReplyFields": "static",
+        "@characters/Scene": "static",
+        "@characters/SpawnTransform": "static",
+        "@characters/VerifiedUpload": "static",
+        "characters/DecodeEntity": "static",
+        "characters/ParseUpload": "static",
+        "characters/Reassemble": "static",
+        "characters/SelectSpawn": "static",
+        "characters/SendReply": "static",
+        "characters/SpawnScene": "static",
+        "characters/SpawnTransform": "static",
+        "characters/StartUpload": "static",
+        "characters/WriteReply": "static"
+      },
+      "constants": {
+        "characters/gs.world": "static",
+        "characters/rec.is_new": "static",
+        "characters/rec.spawn": "static"
+      },
+      "features": {
+        "characters.server": "static"
       }
     },
     "set": {
