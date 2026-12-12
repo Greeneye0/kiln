@@ -37,7 +37,7 @@
     "Kiln.Queries": [["world-edits", "World edits"]],
     "Kiln.Quests": [["quests", "Quests and dialogue"], ["world-progress", "World progress"], ["survivors", "Survivors, routines and NPC bodies"]],
     "Kiln.Rules": [["player-rules", "Player rules and creative mode"]],
-    "Kiln.Saves": [["code-mods", "Code mods"], ["mod-values", "Mod values: per-character counters and currencies"]],
+    "Kiln.Saves": [["server-characters", "Server characters"], ["code-mods", "Code mods"], ["mod-values", "Mod values: per-character counters and currencies"]],
     "Kiln.Sigs": [["hooks", "Hooks and patches"]],
     "Kiln.Skills": [["talents", "Talents"], ["progression", "Progression"]],
     "Kiln.Spawn": [["creatures", "Creatures"]],

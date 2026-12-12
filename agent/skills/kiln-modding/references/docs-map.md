@@ -123,6 +123,7 @@ Core services and the mod lifecycle (pages in the repository's `docs/kiln/`):
 | The game's knowledge (quest steps, NPC rescues, dialogue heard): read, grant, revoke, watch; the vanilla journal; the client veto | `services/knowledge.md` |
 | World progress: flame, spires, shrines, bosses and quests | `services/world-progress.md` |
 | Gameplay events, interaction kinds and protection zones | `services/gameplay.md` |
+| Server characters, fresh starts and profiles | `services/server-characters.md`, [api-server-characters.md](api-server-characters.md), wiki `server-characters` |
 | Per-character mod data and what travels with a character | `services/character-data.md` |
 | The local player's crosshair hit | `services/client-crosshair.md` |
 | Native service contracts: spells and creatures, surfaces, VFX and screen effects | `services/gamedata.md`, `services/surfaces.md`, `services/vfx.md`, `services/vfx-cook.md`, `services/screen.md` |

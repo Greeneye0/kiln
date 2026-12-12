@@ -15,6 +15,7 @@ game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sound
 |---|---|
 | Which thread runs my code, the error rule, capabilities, `EntityRef` and `PlayerRef`, the `Mod` class, lifecycle events, other mods, **which `KilnServices` entry a type needs**, `Is.*` and `Act.*` | [api-contract.md](api-contract.md) |
 | Events and filters, configs, commands and permissions, chat, players, progression, kick and bans, NoClip and player rules | [api-events.md](api-events.md) |
+| Server characters, starting profiles, personal quest resets and separate world resets (dev.32.38) | [api-server-characters.md](api-server-characters.md) |
 | Give, take, move and equip items (`EquipOptions.InPlace`, dev.32.30), data kept on one item (`InstanceData`), affixes, a recipe's menu tab, knowledge tracking, ids of another loader, crafting and Shroud Forge / Flame Altar payments from linked chests (`Crafting.AddSource`, `CraftSourceOptions.Gems`, `CraftSourceOptions.Altar`, dev.32.30), **exact costs with receipts** (`ItemCosts`, dev.32) | [api-items.md](api-items.md) |
 | **Gear** (dev.30+): make an item Rare, enhancements and level, one item's power and armour, rarity upgrades and upgrade stations, rarity rolls, a type's damage and armour (`Content.Gear`, the `gear` section), gear rules on the registry (dev.32) | [api-gear.md](api-gear.md) |
 | Content registries and game data (items, recipes, buffs), creatures and variants, abilities and Impact natives, **explosions at a position** (`Explosions.Explode`, dev.32.37), assets | [api-content.md](api-content.md) |
