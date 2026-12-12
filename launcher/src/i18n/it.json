@@ -9248,7 +9248,11 @@
       "profile_delete": "Eliminare il profilo {profile}?",
       "library_remove": "Rimuovere {name} {version} dalla Libreria?",
       "pack_uninstall": "Disinstallare il pack {profile}?",
-      "server_mods_remove": "Rimuovere mod dal server {server}?"
+      "server_mods_remove": "Rimuovere mod dal server {server}?",
+      "doctor_steam_verify": "Chiedere a Steam di verificare i file del gioco?",
+      "doctor_set_aside": "Mettere da parte il loader proprio di {loader}?",
+      "doctor_chain_off": "Disattivare le righe di caricamento a catena verso file mancanti?",
+      "doctor_undo": "Annullare la riparazione di Kiln Doctor del {when}?"
     },
     "line": {
       "game": "Gioco: {path}",
@@ -9272,7 +9276,14 @@
       "byHand": "Anche le mod che qualcuno ha messo a mano sul server.",
       "skillCosts": "Ai giocatori i cui alberi dei talenti dipendono dalle abilità più economiche di una mod rimossa, il gioco azzererà l'intero albero al prossimo accesso.",
       "changesCharacters": "Aggiunge mod che cambiano i personaggi quando i giocatori entrano.",
-      "replaceByHand": "Sostituisce mod che qualcuno ha messo a mano sul server (finiscono nei backup del launcher)."
+      "replaceByHand": "Sostituisce mod che qualcuno ha messo a mano sul server (finiscono nei backup del launcher).",
+      "doctorSteam": "Steam verifica i file del gioco e riscarica quelli diversi. Kiln non modifica nessun file.",
+      "doctorMove": "Sposta {file} nei backup di Kiln Doctor.",
+      "doctorSwitchOff": "Disattiva la riga {line} in kiln/chain.ini.",
+      "doctorOnlyThere": "Queste mod smettono di funzionare finché non le aggiungi nella Libreria: {names}",
+      "doctorUndo": "Annulla nella pagina Doctor la rimette a posto.",
+      "doctorPutBack": "Rimette {file} nella cartella del gioco.",
+      "doctorChainBack": "kiln/chain.ini torna com'era prima della riparazione."
     }
   }
 }

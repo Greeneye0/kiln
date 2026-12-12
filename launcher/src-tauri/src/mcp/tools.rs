@@ -112,12 +112,12 @@ pub const MAY_REMOVE: &[&str] = &["server_mods_sync"];
 
 /// The order tools/list gives them in: the read-only tools, the change tools, the destructive tools.
 pub const ORDER: &[&str] = &[
-    "status", "profiles_list", "profile_get", "mods_list", "logs_list", "logs_read", "crash_reports", "diagnose", "servers_list",
+    "status", "profiles_list", "profile_get", "mods_list", "logs_list", "logs_read", "crash_reports", "diagnose", "doctor_scan", "servers_list",
     "server_status", "server_mods", "server_backups", "saves_list", "saves_backups", "package_inspect", "updates_check", "task_get",
     "library_add", "profile_set_mods", "profile_activate", "package_install", "server_create", "server_start",
     "server_stop", "server_restart", "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create",
     "server_remove", "server_backup_restore", "saves_restore", "saves_delete", "profile_delete", "library_remove", "pack_uninstall",
-    "server_mods_remove",
+    "server_mods_remove", "doctor_repair", "doctor_undo",
 ];
 
 /// A tool's answer for a long job: the task id to poll with `task_get`.

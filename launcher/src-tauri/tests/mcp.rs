@@ -621,6 +621,9 @@ fn every_read_tool_answers_with_the_real_data() {
     assert!(full.contains("summary.txt"), "{}", &full[..full.len().min(2000)]);
     assert!(full.contains(&home), "diagnose names the real folders: {}", &full[..full.len().min(4000)]);
     ok("diagnose", json!({}));
+    // Kiln Doctor's check: findings and history, nothing written
+    let doc: Value = serde_json::from_str(&ok("doctor_scan", json!({"game_id": g}))).unwrap();
+    assert!(doc["findings"].is_array() && doc["history"].is_array() && doc["gameId"] == g, "{doc}");
     let servers = ok("servers_list", json!({}));
     assert!(servers.contains("\"lab\"") && servers.contains(&home), "{servers}");
     ok("server_status", json!({"server_id": "lab"}));
@@ -1122,13 +1125,13 @@ fn bridge_exe(f: &Fx) -> PathBuf {
 
 /// The tools, as tools/list gives them.
 const READ: &[&str] = &["status", "profiles_list", "profile_get", "mods_list", "logs_list", "logs_read", "crash_reports", "diagnose",
-    "servers_list", "server_status", "server_mods", "server_backups", "saves_list", "saves_backups", "package_inspect", "updates_check", "task_get"];
+    "doctor_scan", "servers_list", "server_status", "server_mods", "server_backups", "saves_list", "saves_backups", "package_inspect", "updates_check", "task_get"];
 const CHANGE: &[&str] = &["library_add", "profile_set_mods", "profile_activate", "package_install", "server_create",
     "server_start", "server_stop", "server_restart", "server_update", "server_deploy", "server_mods_add", "server_mods_sync", "server_backup_create"];
 /// Change tools that ask as a destructive one when they would remove something (destructiveHint, `confirm`).
 const MAY_REMOVE: &[&str] = &["server_mods_sync"];
 const DESTRUCTIVE: &[&str] = &["server_remove", "server_backup_restore", "saves_restore", "saves_delete", "profile_delete", "library_remove",
-    "pack_uninstall", "server_mods_remove"];
+    "pack_uninstall", "server_mods_remove", "doctor_repair", "doctor_undo"];
 
 fn library_has(f: &Fx, id: &str) -> bool {
     kiln_manage::library::list(&f.data, None).unwrap().iter().any(|e| e.id == id)
@@ -1402,6 +1405,18 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
     kiln_manage::server::add::add_with(d, &lab, &[r], Default::default(), &mut kiln_manage::task::NoProgress).unwrap();
     let folder = server_mods("lab").into_iter().find(|m| m.id == "local-tweaks").unwrap().folder;
     let doomed = instance::get("doomed").unwrap().dir.unwrap();
+    // Kiln Doctor: a chain-load line to a missing DLL (doctor_repair switches it off), and an earlier repair of that line
+    // as the Doctor records it, which doctor_undo puts back once doctor_repair has switched the line off again
+    let chain = f.client.join("kiln/chain.ini");
+    const CHAIN_ON: &str = "[chain]\nchain\\gone-loader.dll\n";
+    const CHAIN_OFF: &str = "[chain]\n; chain\\gone-loader.dll\n";
+    std::fs::write(&chain, CHAIN_ON).unwrap();
+    let doctor_history = f.client.join("kiln/doctor/history.json");
+    std::fs::create_dir_all(doctor_history.parent().unwrap()).unwrap();
+    std::fs::write(&doctor_history, serde_json::to_vec(&json!({"format": 1, "records": [{
+        "id": "20261201T000000Z-chain-off", "action": "chain-off", "finding": "chain-missing", "at": "2026-12-01T00:00:00Z",
+        "by": "launcher", "state": "done", "summary": "Switched off chain\\gone-loader.dll in kiln/chain.ini.", "changes": [],
+        "chainBefore": CHAIN_ON, "chainAfter": CHAIN_OFF}]})).unwrap()).unwrap();
 
     type Check = Box<dyn Fn() -> bool>;
     let cases: Vec<(&str, Value, &str, Check, Check)> = vec![
@@ -1424,6 +1439,10 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
             Box::new({ let p = pack_pid.clone(); move || kiln_manage::profile::get(d, &p).is_err() })),
         ("server_mods_remove", json!({"server_id": "lab", "mods": [{"folder": folder}]}), "server_mods_remove",
             Box::new(|| server_mods("lab").iter().any(|m| m.id == "local-tweaks")), Box::new(|| !server_mods("lab").iter().any(|m| m.id == "local-tweaks"))),
+        ("doctor_repair", json!({"game_id": f.client_id, "finding_id": "chain-missing"}), "doctor_chain_off",
+            Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_ON }), Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_OFF })),
+        ("doctor_undo", json!({"game_id": f.client_id, "record_id": "20261201T000000Z-chain-off"}), "doctor_undo",
+            Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_OFF }), Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_ON })),
     ];
     assert_eq!(cases.iter().map(|c| c.0).collect::<Vec<_>>(), DESTRUCTIVE, "every destructive tool has its case");
     for (tool, args, key, untouched, changed) in &cases {
@@ -1465,6 +1484,12 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
         assert!(changed(), "{tool} did not run on Yes: {t}");
         assert!(launcher_log(f).contains(&format!("{tool}: the player was asked")), "{tool}");
     }
+    // the Doctor's records: one by the MCP repair, the undone earlier one; the fixture's game is left as it was
+    let h = kiln_manage::doctor::history(&f.client);
+    assert!(h.iter().any(|r| r.by == "mcp" && r.action == "chain-off" && r.state == kiln_manage::doctor::RecordState::Done), "{h:?}");
+    assert!(h.iter().any(|r| r.id == "20261201T000000Z-chain-off" && r.state == kiln_manage::doctor::RecordState::Undone), "{h:?}");
+    std::fs::remove_file(&chain).unwrap();
+    std::fs::remove_dir_all(doctor_history.parent().unwrap()).unwrap();
     mcp::stop(None, false);
 }
 

@@ -7884,7 +7884,11 @@
       "profile_delete": "Apagar o perfil {profile}?",
       "library_remove": "Remover {name} {version} da Biblioteca?",
       "pack_uninstall": "Desinstalar o pacote {profile}?",
-      "server_mods_remove": "Remover mods do servidor {server}?"
+      "server_mods_remove": "Remover mods do servidor {server}?",
+      "doctor_steam_verify": "Pedir ao Steam para verificar os arquivos do jogo?",
+      "doctor_set_aside": "Deixar de lado o carregador próprio do {loader}?",
+      "doctor_chain_off": "Desligar as linhas de carregamento em cadeia de arquivos que faltam?",
+      "doctor_undo": "Desfazer o reparo do Kiln Doctor de {when}?"
     },
     "line": {
       "game": "Jogo: {path}",
@@ -7908,7 +7912,14 @@
       "byHand": "Também mods que alguém colocou no servidor à mão.",
       "skillCosts": "Jogadores cujas árvores de talentos dependem das habilidades mais baratas de um mod removido terão a árvore inteira redefinida pelo jogo na próxima vez que entrarem.",
       "changesCharacters": "Adiciona mods que mudam personagens quando os jogadores entram.",
-      "replaceByHand": "Substitui mods que alguém colocou no servidor à mão (eles vão para os backups do launcher)."
+      "replaceByHand": "Substitui mods que alguém colocou no servidor à mão (eles vão para os backups do launcher).",
+      "doctorSteam": "O Steam verifica os arquivos do jogo e baixa de novo os que estão diferentes. O Kiln não muda nenhum arquivo.",
+      "doctorMove": "Move {file} para os backups do Kiln Doctor.",
+      "doctorSwitchOff": "Desliga a linha {line} em kiln/chain.ini.",
+      "doctorOnlyThere": "Estes mods param de rodar até você adicioná-los na Biblioteca: {names}",
+      "doctorUndo": "Desfazer na página Doctor coloca de volta.",
+      "doctorPutBack": "Coloca {file} de volta na pasta do jogo.",
+      "doctorChainBack": "kiln/chain.ini volta a ser como era antes do reparo."
     }
   }
 }

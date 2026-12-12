@@ -7703,7 +7703,11 @@
       "profile_delete": "プロファイル {profile} を削除しますか？",
       "library_remove": "{name} {version} をライブラリから削除しますか？",
       "pack_uninstall": "パック {profile} をアンインストールしますか？",
-      "server_mods_remove": "サーバー {server} から Mod を外しますか？"
+      "server_mods_remove": "サーバー {server} から Mod を外しますか？",
+      "doctor_steam_verify": "Steam にゲームファイルの確認を頼みますか？",
+      "doctor_set_aside": "{loader} 独自のローダーを退避しますか？",
+      "doctor_chain_off": "見つからないファイルを指すチェーンロード行をオフにしますか？",
+      "doctor_undo": "{when} の Kiln Doctor の修復を元に戻しますか？"
     },
     "line": {
       "game": "ゲーム: {path}",
@@ -7727,7 +7731,14 @@
       "byHand": "誰かが手作業でサーバーに置いた Mod も含みます。",
       "skillCosts": "外す Mod の安いスキルに頼るタレントツリーを持つプレイヤーは、次に参加したときにゲームによってツリー全体がリセットされます。",
       "changesCharacters": "プレイヤーの参加時にキャラクターを変更する Mod を追加します。",
-      "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。"
+      "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。",
+      "doctorSteam": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はファイルを変更しません。",
+      "doctorMove": "{file} を Kiln Doctor のバックアップに移します。",
+      "doctorSwitchOff": "kiln/chain.ini の {line} 行をオフにします。",
+      "doctorOnlyThere": "これらの Mod は、ライブラリに追加するまで動かなくなります: {names}",
+      "doctorUndo": "Doctor ページの「元に戻す」で戻せます。",
+      "doctorPutBack": "{file} をゲームフォルダーに戻します。",
+      "doctorChainBack": "kiln/chain.ini を修復前の状態に戻します。"
     }
   }
 }

@@ -2788,6 +2788,87 @@ export interface FoundReport {
   truncated: boolean;
 }
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
+
+/** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32";
+/** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
+ * update, a page, or steps for the player. */
+export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
+/** One change a fix makes, for its confirm. Paths are game-relative, '/' separated ("" = the game folder). */
+export interface DoctorChange {
+  op: "move" | "switch-off" | "steam-verify" | "install";
+  path: string;
+  to?: string;
+  size?: number;
+  line?: string;
+}
+export interface DoctorFix {
+  kind: DoctorFixKind;
+  /** kind doctor: "steam-verify" | "set-aside-loader" | "chain-off". */
+  action?: string;
+  changes: DoctorChange[];
+  /** The changes in English, one line each. */
+  lines: string[];
+  /** Undo is offered after it ran. */
+  undo: boolean;
+  /** The game must be closed for it. */
+  gameClosed: boolean;
+  /** runtime-repair / runtime-update: the Kiln version to install. */
+  version?: string;
+  /** page / switch-from-shroudforge: the launcher route. */
+  page?: string;
+  /** advice: the player's steps (English). */
+  steps: string[];
+  /** doctor_repair runs only with this. */
+  token: string;
+  /** Why it cannot run now. */
+  blocked?: string;
+}
+export interface DoctorFinding {
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32. */
+  id: string;
+  check: DoctorCheck;
+  level: "problem" | "warning" | "info";
+  /** English; the page says doctor.finding.<check>.title with args. */
+  title: string;
+  text: string;
+  args: Record<string, string>;
+  fix?: DoctorFix;
+}
+export interface DoctorMovedFile { from: string; backup: string; size: number; sha256: string }
+export interface DoctorRecord {
+  id: string;
+  action: string;
+  finding: string;
+  /** RFC 3339 UTC. */
+  at: string;
+  /** "launcher" | "mcp". */
+  by: string;
+  state: "done" | "waiting" | "failed" | "undone";
+  summary: string;
+  changes: DoctorChange[];
+  files?: DoctorMovedFile[];
+  chainBefore?: string;
+  chainAfter?: string;
+  undoneAt?: string;
+  error?: string;
+}
+export interface DoctorScan {
+  gameId: GameId;
+  at: string;
+  gameRunning: boolean;
+  steamUpdating: boolean;
+  /** Worst first. */
+  findings: DoctorFinding[];
+  /** Newest first. */
+  history: DoctorRecord[];
+  skipped: string[];
+}
+export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { gameId });
+export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });
+export const doctorUndo = (gameId: GameId, recordId: string) => call<DoctorRecord>("doctor_undo", { gameId, recordId });
+/** A Doctor record can be undone: a Doctor repair that moved a file or changed chain.ini, not undone yet. */
+export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && ((r.files?.length ?? 0) > 0 || r.chainBefore !== undefined);
 /** (0.2.0-dev.32.37, kiln_manage::mod_folder) One mod of a profile and its own folder in the game. */
 export interface ModFolder {
   kind: ModKind;
@@ -3478,6 +3559,7 @@ export const COMMANDS = [
   "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
   "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes", "foreign_clash_ack", "foreign_clash_unack", "foreign_clash_ack_clear", "mod_age",
   "found_scan", "found_add", "mod_folders",
+  "doctor_scan", "doctor_repair", "doctor_undo",
   "cook_plan", "cook_run", "boot_snapshot_run",
   "report_save", "report_summary", "report_preview", "report_note",
   "data_folder_get", "data_folder_size", "data_folder_check", "data_folder_move", "data_folder_use", "data_folder_reset",

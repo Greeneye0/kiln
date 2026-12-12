@@ -9474,7 +9474,11 @@
       "profile_delete": "Delete the profile {profile}?",
       "library_remove": "Remove {name} {version} from the Library?",
       "pack_uninstall": "Uninstall the pack {profile}?",
-      "server_mods_remove": "Remove mods from the server {server}?"
+      "server_mods_remove": "Remove mods from the server {server}?",
+      "doctor_steam_verify": "Ask Steam to check the game's files?",
+      "doctor_set_aside": "Set {loader}'s own loader aside?",
+      "doctor_chain_off": "Switch off chain-load lines to missing files?",
+      "doctor_undo": "Undo Kiln Doctor's repair from {when}?"
     },
     "line": {
       "game": "Game: {path}",
@@ -9498,7 +9502,14 @@
       "byHand": "Also mods someone put on the server by hand.",
       "skillCosts": "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join.",
       "changesCharacters": "It adds mods that change characters when players join.",
-      "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups)."
+      "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups).",
+      "doctorSteam": "Steam checks the game's files and downloads the ones that differ. Kiln changes no file.",
+      "doctorMove": "Moves {file} into Kiln Doctor's backups.",
+      "doctorSwitchOff": "Switches off the line {line} in kiln/chain.ini.",
+      "doctorOnlyThere": "These mods stop running until you add them in the Library: {names}",
+      "doctorUndo": "Undo on the Doctor page puts it back.",
+      "doctorPutBack": "Puts {file} back in the game folder.",
+      "doctorChainBack": "kiln/chain.ini goes back to how it was before the repair."
     }
   },
   "capabilityConflicts": {

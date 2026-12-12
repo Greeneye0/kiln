@@ -8249,7 +8249,11 @@
       "profile_delete": "删除配置方案 {profile} 吗？",
       "library_remove": "从库中移除 {name} {version} 吗？",
       "pack_uninstall": "卸载整合包 {profile} 吗？",
-      "server_mods_remove": "从服务器 {server} 移除模组吗？"
+      "server_mods_remove": "从服务器 {server} 移除模组吗？",
+      "doctor_steam_verify": "让 Steam 检查游戏文件吗？",
+      "doctor_set_aside": "把 {loader} 自带的加载器移开吗？",
+      "doctor_chain_off": "关闭指向缺失文件的链式加载行吗？",
+      "doctor_undo": "撤销 {when} 的 Kiln Doctor 修复吗？"
     },
     "line": {
       "game": "游戏：{path}",
@@ -8273,7 +8277,14 @@
       "byHand": "也包括有人手动放到服务器上的模组。",
       "skillCosts": "如果玩家的天赋树依赖被移除模组中更便宜的技能，游戏会在他们下次加入时重置整棵天赋树。",
       "changesCharacters": "它会添加在玩家加入时更改角色的模组。",
-      "replaceByHand": "它会替换有人手动放到服务器上的模组（它们会移到启动器的备份中）。"
+      "replaceByHand": "它会替换有人手动放到服务器上的模组（它们会移到启动器的备份中）。",
+      "doctorSteam": "Steam 会检查游戏文件，并重新下载不一致的文件。Kiln 不改动任何文件。",
+      "doctorMove": "把 {file} 移到 Kiln Doctor 的备份中。",
+      "doctorSwitchOff": "关闭 kiln/chain.ini 中的 {line} 这一行。",
+      "doctorOnlyThere": "这些模组在你把它们加入库之前不会运行：{names}",
+      "doctorUndo": "在 Doctor 页面点撤销即可放回。",
+      "doctorPutBack": "把 {file} 放回游戏文件夹。",
+      "doctorChainBack": "kiln/chain.ini 会恢复到修复之前的样子。"
     }
   }
 }

@@ -9684,7 +9684,11 @@
       "profile_delete": "Usunąć profil {profile}?",
       "library_remove": "Usunąć {name} {version} z Biblioteki?",
       "pack_uninstall": "Odinstalować paczkę {profile}?",
-      "server_mods_remove": "Usunąć mody z serwera {server}?"
+      "server_mods_remove": "Usunąć mody z serwera {server}?",
+      "doctor_steam_verify": "Poprosić Steam o sprawdzenie plików gry?",
+      "doctor_set_aside": "Odłożyć na bok własny loader {loader}?",
+      "doctor_chain_off": "Wyłączyć linie ładowania łańcuchowego do brakujących plików?",
+      "doctor_undo": "Cofnąć naprawę Kiln Doctor z {when}?"
     },
     "line": {
       "game": "Gra: {path}",
@@ -9708,7 +9712,14 @@
       "byHand": "Także mody, które ktoś wgrał na serwer ręcznie.",
       "skillCosts": "Graczom, których drzewka talentów opierają się na tańszych umiejętnościach usuniętego moda, gra zresetuje całe drzewko przy następnym dołączeniu.",
       "changesCharacters": "Dodaje mody, które zmieniają postacie, gdy gracze dołączają.",
-      "replaceByHand": "Zastępuje mody, które ktoś wgrał na serwer ręcznie (trafią do kopii zapasowych launchera)."
+      "replaceByHand": "Zastępuje mody, które ktoś wgrał na serwer ręcznie (trafią do kopii zapasowych launchera).",
+      "doctorSteam": "Steam sprawdza pliki gry i pobiera ponownie te, które się różnią. Kiln nie zmienia żadnego pliku.",
+      "doctorMove": "Przenosi {file} do kopii zapasowych Kiln Doctor.",
+      "doctorSwitchOff": "Wyłącza linię {line} w kiln/chain.ini.",
+      "doctorOnlyThere": "Te mody przestaną działać, dopóki nie dodasz ich w Bibliotece: {names}",
+      "doctorUndo": "Cofnij na stronie Doctor przywraca to.",
+      "doctorPutBack": "Przywraca {file} do folderu gry.",
+      "doctorChainBack": "kiln/chain.ini wraca do stanu sprzed naprawy."
     }
   }
 }
