@@ -417,15 +417,15 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1023",
-        "native/services/ui/ui.cpp:1120-1122",
-        "native/services/ui/owner_retire.cpp:31-35",
-        "native/services/ui/hud_panels.h:30-37",
+        "native/services/ui/ui.cpp:1018",
+        "native/services/ui/ui.cpp:1115-1117",
+        "native/services/ui/owner_retire.cpp:35-40",
+        "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:392-395",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
-      "note": "The managed host attaches Kiln.Ui's panel registry once. The client overlay requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
+      "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
     },
     "kiln.ui": {
       "kind": "service",
@@ -777,9 +777,9 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1121-1123",
-        "native/services/ui/hud_panels.h:60-67",
-        "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-189",
+        "native/services/ui/ui.cpp:1116-1118",
+        "native/services/ui/hud_panels.h:62-69",
+        "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:824-830"
       ],
       "confidence": "checked",
