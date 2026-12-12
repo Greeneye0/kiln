@@ -24,11 +24,14 @@ internal static class UiModCalls
         lock (Lock)
         {
             if (mod.Alive && Watched.Add(mod))
+            {
+                mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
                 mod.Retiring += () =>
                 {
                     lock (Lock) Watched.Remove(mod);
                     UiEngine.Retire(mod);
                 };
+            }
         }
         if (!mod.Alive)
         {
@@ -95,6 +98,7 @@ internal static unsafe partial class UiEngine
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
     private static uint _lastDemand = uint.MaxValue, _lastCapture = uint.MaxValue, _lastHover = uint.MaxValue;
+    private static int _recounts;
     private static volatile string? _remapping;  // binding id waiting for "press a key"
     private static uint _remapPadHeld;  // a pad's LB/RB/LT/RT went down while waiting (0.2.0-dev.30.5): alone on its release
     private static volatile CaptureBox? _box;     // a "press a key" box outside the Keys page (ShroudForge shortcuts)
@@ -304,6 +308,7 @@ internal static unsafe partial class UiEngine
     public static HudLine AddHud(string id, HudAnchor anchor)
     {
         var owner = UiModCalls.Caller;
+        HudLine line;
         lock (Lock)
         {
             UiModCalls.RequireAlive(owner);
@@ -311,16 +316,27 @@ internal static unsafe partial class UiEngine
             if (existing != null) return existing;
             UiModCalls.Watch(owner);
             UiModCalls.RequireAlive(owner);
-            var l = new HudLine(id, anchor, owner);
-            _hud = [.. _hud, l];
-            Recount();
-            return l;
+            line = new HudLine(id, anchor, owner);
+            _hud = [.. _hud, line];
         }
+        Recount();
+        return line;
     }
 
     public static HudLine? FindHud(string id)
     {
         lock (Lock) return _hud.FirstOrDefault(h => h.Id == id);
+    }
+
+    internal static void MoveHud(HudLine line, HudAnchor anchor)
+    {
+        lock (Lock)
+        {
+            if (line.CurrentAnchor == anchor) return;
+            line.CurrentAnchor = anchor;
+            // A subsequent registration may reuse this anchor before the next frame.
+            HudPanels.SyncLines(_hud);
+        }
     }
 
     public static void RemoveHud(HudLine l)
@@ -432,6 +448,13 @@ internal static unsafe partial class UiEngine
         return h;
     }
 
+    internal static string? HudUnloadStarting(ModContext mod)
+    {
+        lock (Lock)
+            if (_hud.Length > 0) HudPanels.SyncLines(_hud);
+        return HudPanels.UnloadStarting(mod);
+    }
+
     public static void Retire(ModContext mod)
     {
         HudPanels.Retire(mod);
@@ -503,6 +526,26 @@ internal static unsafe partial class UiEngine
     public static void Recount()
     {
         if (!UiNative.Available) return;
+        // One publisher, with no lock across a host call. An editor can unload while the previous
+        // demand is on its way to the overlay. Coalesce concurrent changes into another fresh pass.
+        if (Interlocked.Increment(ref _recounts) != 1) return;
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _recounts, 1);
+                PublishCounts();
+            } while (Interlocked.Decrement(ref _recounts) != 0);
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _recounts, 0);
+            throw;
+        }
+    }
+
+    private static void PublishCounts()
+    {
         uint demand, capture;
         int screens;
         lock (Lock)
@@ -949,6 +992,8 @@ internal static unsafe partial class UiEngine
                         text = "!error";
                         if (Fault(h, h.Owner, $"HUD line '{h.Id}'")) h.Provider = null;
                     }
+                    // A provider can move or dispose its own line while preparing the text.
+                    if (h.Disposed || h.Anchor != group.Key || h.Owner is { Alive: false } or { Unloading: true }) continue;
                 }
                 if (rows != null)
                 {
