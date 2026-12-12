@@ -500,3 +500,28 @@ fn report_findings_list_what_the_doctor_offers() {
     let clean = Fx::new("report-clean", Platform::Windows);
     assert!(report_finding(&clean.scan()).is_none());
 }
+
+#[test]
+fn the_support_report_carries_the_history_and_names_the_repairs() {
+    let fx = Fx::new("report-history", Platform::Windows);
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    let f = fx.finding("chain-missing").unwrap();
+    repair(&fx.input(), "chain-missing", &token(&f), By::Launcher, &no_open).unwrap();
+    let input = crate::report::ReportInput {
+        game_dir: Some(fx.game.clone()),
+        dirs: Some(DataDirs::at(fx.root.join("launcher"))),
+        roots: Some(Vec::new()),
+        redactor: Some(crate::report::Redactor::default()),
+        ..Default::default()
+    };
+    let report = crate::report::build(&input);
+    let named = report.findings.iter().find(|f| f.id == "doctor-repairs").expect("the repairs that ran");
+    assert_eq!(named.level, Level::Info);
+    assert!(named.text.contains("launcher chain-off for chain-missing (done)"), "{}", named.text);
+    let file = report.files.iter().find(|(n, _)| n == "game/kiln/doctor/history.json").expect("history.json in the report");
+    assert!(String::from_utf8_lossy(&file.1).contains("chain-off"));
+    // no history, no finding
+    let clean = Fx::new("report-history-none", Platform::Windows);
+    let input = crate::report::ReportInput { game_dir: Some(clean.game.clone()), ..input };
+    assert!(crate::report::build(&input).findings.iter().all(|f| f.id != "doctor-repairs"));
+}
