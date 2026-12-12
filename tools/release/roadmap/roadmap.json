@@ -6756,6 +6756,12 @@
           "gamePending": true
         },
         {
+          "title": "Float upright during character flight",
+          "text": "Mods can choose FlightPose.Levitate for individual players. Aiming, casting and landing keep their own animations.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
           "title": "Supply the soil at a snapped building cursor",
           "text": "A mod can pass the sampled voxel material to SetTargetWithMaterial so the game can check where seedlings may grow.",
           "area": "api",
