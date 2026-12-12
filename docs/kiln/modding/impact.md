@@ -294,12 +294,17 @@ kiln.abilities states the same contract from the runtime side in docs/kiln/servi
   hit), not the weapon strike's; a JSON `"run"` needs the native declared `"sync": true` with a matching `argc` (what this
   generator writes). Guided check `06c-impact-damage` asserts the matching Ice-10 damage events and their attackMod 1 / 1.5; the
   player judges the extra ice number on screen (crits and rounding move it; fresh targets when a hurt one dies early).
-- **Built-ins** (mod id `kiln`; neither suspends; both push 1):
+- **Built-ins** use the reserved mod id `kiln`. Run `impact.py natives` for the full list. The following calls return immediately.
   - `kiln.Log(value)` (`0xc0b137a7`): writes a kiln.log line with the program, instance, entity, site and the value
-    (typed by its variable, or a raw integer).
+    (typed by its variable, or a raw integer). Pushes 1.
   - `kiln.Signal(value, tag)` (`0x38b05baf`): posts `ImpactSignalEvent {Tag, Value, ImpactId, Program, Self, Root,
     Site}` to managed mods in the next Pre. The tag is a raw u32 or a uint32/sint32 variable. Same arity as
-    triggerNoise.
+    triggerNoise. Pushes 1.
+  - `kiln.ZoneGround(entity, range, point, position)` (`0x7652785e`, since 0.2.0-dev.32.38) reads the server's
+    checked ground aim and the first voxel floor below it. Connect all four variables. The inputs are an
+    `ecs.EntityId` player and the exact `float32` range in metres (greater than 0 and at most 200). A result of 1
+    writes the floor transform to `WorldTransform point` and its coordinates to `float3 position`. A result of 0
+    leaves both outputs unchanged. Check the result before using them.
 
 ## Packaging (one pipeline: kiln.assets)
 ```

@@ -1,6 +1,6 @@
 {
  "format": 1,
- "comment": "Kiln's built-in Impact natives, registered by kiln.abilities (docs/kiln/services/abilities.md). Mod id 'kiln' is reserved. hash = FNV-1a-32 of the name. Agreed with abilities-runtime on 2026-11-04.",
+ "comment": "Kiln's built-in Impact natives, registered by kiln.abilities (docs/kiln/services/abilities.md). Mod id 'kiln' is reserved. hash = FNV-1a-32 of the name.",
  "natives": [
   {
    "name": "kiln.Log",
@@ -38,6 +38,21 @@
     {"name": "range", "types": ["float32"], "dir": "in", "optional": true, "doc": "metres the view reaches, 0.5..200 (not connected: 50)"},
     {"name": "point", "types": ["WorldTransform"], "dir": "out", "doc": "the point, facing away from the player, scale 1"},
     {"name": "position", "types": ["float3"], "dir": "out", "optional": true, "doc": "the point's position"}
+   ]
+  },
+  {
+   "name": "kiln.ZoneGround",
+   "hash": "0x7652785e",
+   "argc": 4,
+   "returns": "1 when both outputs are written, 0 when both are unchanged",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 0.2.0-dev.32.38. Finds the first voxel floor under the player's checked ground aim for a stationary zone. The server samples in Pre, ignoring creatures. Both the aim and the floor must be within range + 2 m of the player's chest. All four arguments are required.",
+   "args": [
+    {"name": "entity", "types": ["ecs.EntityId"], "dir": "in", "doc": "the player aiming"},
+    {"name": "range", "types": ["float32"], "dir": "in", "doc": "exact aim range in metres, greater than 0 and at most 200"},
+    {"name": "point", "types": ["WorldTransform"], "dir": "out", "doc": "the checked floor transform"},
+    {"name": "position", "types": ["float3"], "dir": "out", "doc": "the same floor position in world coordinates"}
    ]
   },
   {

@@ -120,7 +120,7 @@ rules! {
     COOK_INPUT = "KL511", "cook-input", Error, "an @input reference to no input";
     COOK_UNLISTED = "KL512", "cook-unlisted", Warning, "a cook output assets.json does not serve";
     COOK_STEM = "KL513", "cook-stem", Error, "two cook steps write the same output";
-    NATIVE_HASH = "KL514", "native-hash", Error, "a native's hash or argc that does not match its name or args";
+    NATIVE_HASH = "KL514", "native-hash", Error, "a native's hash or argument count is incorrect, or its name hashes to a reserved native";
     SCHEMATIC_SIZE = "KL515", "schematic-size", Error, "a schematic over the 4 M cell limit";
     COOK_SKELETON = "KL516", "cook-skeleton", Error, "a model step's skeleton is neither a skeleton step of the recipe nor a skeleton input";
 

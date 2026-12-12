@@ -1063,13 +1063,13 @@ assets/cook.json:12:30: error KL513: stem "two" is used by an earlier step too: 
 Fix: give each step its own name or stem.
 
 ### KL514 native-hash
-Error. A native's `hash` is not FNV-1a of its name, so its ECALLs would call nothing; or its `argc` differs from its
-`args`; or (since 0.2.0-dev.32.37) its name's FNV-1a is the hash of one of Kiln's own natives (`kiln.AimPoint`), which Kiln
-refuses to register.
+Kiln reports an error when a native's `hash` differs from the FNV-1a of its name or its `argc` differs from the number
+of entries in `args`. Kiln also refuses a mod's native if its name hashes to `kiln.AimPoint` or `kiln.Summon` (since 0.2.0-dev.32.37)
+or `kiln.ZoneGround` (since 0.2.0-dev.32.38), even when the declaration omits `hash`.
 ```text
 impact/natives.json:4:15: error KL514: hash 0x12345678 is not FNV-1a("fixture-files.Ping") = 0x8807b1ea: the ECALLs would call nothing
 ```
-Fix: write the hash the message gives (quick fix), or correct `argc`.
+For a mismatch, use the suggested hash or correct `argc`. For a reserved hash, rename the mod native and update its calls.
 
 ### KL515 schematic-size
 Error. A schematic over Kiln.Build's limit of 4,194,304 cells.
