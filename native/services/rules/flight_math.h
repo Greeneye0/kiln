@@ -29,7 +29,7 @@
 
 namespace flight_math {
 
-constexpr uint8_t kWalking = 0, kSliding = 1, kFalling = 2, kSwimming = 9, kDiving = 10, kBuildingFlying = 11;
+constexpr uint8_t kWalking = 0, kSliding = 1, kFalling = 2, kFlying = 3, kSwimming = 9, kDiving = 10, kBuildingFlying = 11;
 constexpr float kClimb = 8.0f;  // m/s up or down
 constexpr float kFast = 2.5f;   // x with sprint held
 
@@ -95,12 +95,12 @@ enum class Pose : uint8_t {
     Superman = 0,  // the game's sky-dive body (its long fall: tilted forward, arms out), banking with sideways movement
     Hover = 1,     // the game's swimming: upright, treading the air; a swim stroke when moving, leaning with sideways movement
     None = 2,      // Kiln shows nothing: the game's own (no flying animation; for a mod that animates the flight itself)
+    Levitate = 3,  // upright airborne loop with the Flying graph mode, between actions
 };
 constexpr uint32_t kPoseShift = 26, kPoseMask = 3u << kPoseShift;
 
 inline Pose pose_of(uint32_t flags) {
-    const uint32_t v = (flags & kPoseMask) >> kPoseShift;
-    return v == 1 ? Pose::Hover : v == 2 ? Pose::None : Pose::Superman;  // 3 is not a pose yet: the default
+    return static_cast<Pose>((flags & kPoseMask) >> kPoseShift);
 }
 
 // What the animation sees of a character in Kiln's flight (`kiln_flight`: its locomotion record is in a flight Kiln
@@ -111,6 +111,7 @@ inline uint8_t shown_state(uint8_t state, bool kiln_flight, Pose pose, bool grou
     if (state != kBuildingFlying || !kiln_flight || pose == Pose::None) return state;
     if (grounded) return kWalking;
     if (aiming) return kFalling;
+    // Superman and Levitate both use the action-aware branch. The mode hook replaces its idle/move state.
     return pose == Pose::Hover ? kSwimming : kDiving;
 }
 
@@ -133,6 +134,20 @@ inline bool dive_locomotion(uint32_t id) {
 
 // The state Superman's flight shows for the state the Diving branch left: its locomotion states become the sky-dive.
 inline uint32_t superman_state(uint32_t id) { return dive_locomotion(id) ? kSkyDive : id; }
+
+// Levitate selects the airborne idle's wand variant in the *presentation* graph. The game clears these inputs
+// each pass. Only replace a selector the game filled with a known PrimaryAnimationSet, never an empty slot.
+// kiln-game-value: kept: verified non-aim airborne state, PrimaryAnimationSet input and wand idle variant (docs/re/rules.md 10.2)
+constexpr uint32_t kAirIdleState = 0x6afd7104u, kAnimationSetInput = 0x6287fe46u, kWandIdleSet = 0x2ab91c30u;
+
+inline bool known_animation_set(uint32_t id) {
+    // kiln-game-value: kept: graph ids emitted for the nine PrimaryAnimationSet values, in enum order (docs/re/rules.md 10.2)
+    constexpr uint32_t sets[] = {0x72b9b21eu, 0xf60ba591u, 0x2e3f7ee8u, 0xb36ce9c0u, 0xb9dc0386u,
+                                 0xeb419a54u, 0xe2f54165u, kWandIdleSet, 0x5d873232u};
+    for (uint32_t set : sets)
+        if (id == set) return true;
+    return false;
+}
 
 // Strafing (flight-anim-2, the owner: "strafe animations for moving left and right"). The states a flight shows have no
 // sideways clips: the game's strafe rows (Move_Ranged, Walk_Run_TargetLocked, on moveDirection) are ground walking.

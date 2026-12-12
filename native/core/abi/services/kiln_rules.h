@@ -142,6 +142,10 @@ enum {
     KILN_RULES_FLIGHT_POSE_SUPERMAN = 0x0u,       /* the game's sky-dive body (its long fall), banking into sideways movement */
     KILN_RULES_FLIGHT_POSE_HOVER = 0x4000000u,    /* the game's swimming: upright, treading the air; a swim stroke leaning into sideways movement */
     KILN_RULES_FLIGHT_POSE_NONE = 0x8000000u,     /* Kiln leaves the animation to the game (it has none for this state) */
+    /* since 0.2.0-dev.32.38, rules.flight_levitate with HOOK_FLIGHT_POSE. An upright airborne loop between actions.
+     * If the current presentation selector is missing or unknown, the regular SUPERMAN look applies when available.
+     * No change to movement or gameplay actions. */
+    KILN_RULES_FLIGHT_POSE_LEVITATE = 0xC000000u,
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */

@@ -103,12 +103,17 @@ int main() {
 
     // the flight's look (since 0.2.0-dev.32.37): locomotion_animation has no case for BuildingFlying
     check(pose_of(0) == Pose::Superman && pose_of(1u << kPoseShift) == Pose::Hover && pose_of(2u << kPoseShift) == Pose::None &&
-          pose_of(3u << kPoseShift) == Pose::Superman && pose_of(~kPoseMask) == Pose::Superman,
-          "pose bits: none set is Superman, 1 Hover, 2 None, the unused 3 falls back to Superman, other flags do not count");
+          pose_of(3u << kPoseShift) == Pose::Levitate && pose_of(~kPoseMask) == Pose::Superman,
+          "pose bits: none set is Superman, 1 Hover, 2 None, 3 Levitate, other flags do not count");
     check(kPoseMask == 0xC000000u, "pose bits are KilnRulesPlayer.flags bits 26-27 (KILN_RULES_FLIGHT_POSE_MASK)");
     check(shown_state(kBuildingFlying, true, Pose::Superman, false, false) == kDiving,
           "Superman in the air: the game's diving branch (floating idle, a level swim pitched along the flight)");
     check(shown_state(kBuildingFlying, true, Pose::Hover, false, false) == kSwimming, "Hover in the air: the game's swimming branch");
+    check(shown_state(kBuildingFlying, true, Pose::Levitate, false, false) == kDiving &&
+          shown_state(kBuildingFlying, true, Pose::Levitate, false, true) == kFalling &&
+          shown_state(kBuildingFlying, true, Pose::Levitate, true, true) == kWalking &&
+          shown_state(kBuildingFlying, false, Pose::Levitate, false, false) == kBuildingFlying,
+          "Levitate uses the action-aware branch only on an owned, airborne flight outside aim");
     check(shown_state(kBuildingFlying, true, Pose::None, false, false) == kBuildingFlying &&
           shown_state(kBuildingFlying, true, Pose::None, true, true) == kBuildingFlying,
           "None: the game's own state, whatever else holds");
@@ -123,7 +128,8 @@ int main() {
     {
         bool same = true;
         for (uint8_t s = 0; s < kBuildingFlying; ++s)
-            same = same && shown_state(s, true, Pose::Superman, false, true) == s && shown_state(s, true, Pose::Hover, true, false) == s;
+            same = same && shown_state(s, true, Pose::Superman, false, true) == s && shown_state(s, true, Pose::Hover, true, false) == s &&
+                   shown_state(s, true, Pose::Levitate, false, false) == s;
         check(same, "every state other than BuildingFlying is shown as it is (walking, a fall, the glider, water, ladders)");
     }
     check(ranged_ready(false, true) && ranged_ready(true, false) && ranged_ready(true, true) && !ranged_ready(false, false),

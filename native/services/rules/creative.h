@@ -93,8 +93,8 @@ bool kiln_flight(void* ctx, const uint8_t* dyn, KilnRulesPlayer* rules, bool* fa
 }  // namespace kiln_rules_flight
 
 namespace kiln_rules_flight_pose {
-// How a character in Kiln's flight looks, and the ranged weapon in it (flight_pose.cpp; features rules.flight_pose and
-// rules.flight_ranged; docs/re/rules.md 10). Installed only with character flight's hooks (`flight`: they are in), at the
+// How a character in Kiln's flight looks, and the ranged weapon in it (flight_pose.cpp; features rules.flight_pose,
+// rules.flight_levitate and rules.flight_ranged; docs/re/rules.md 10). Installed only with character flight's hooks, at the
 // first world. Returns KILN_RULES_HOOK_FLIGHT_POSE / KILN_RULES_HOOK_FLIGHT_RANGED for what is in (`off` says why not).
 uint32_t install(const KilnApi* api, KilnOwner owner, bool flight, std::string& off);
 // Steps whose animation was shown another state, locomotion-mode ids that followed it, ranged weapon tests answered
