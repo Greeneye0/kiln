@@ -63,7 +63,7 @@ internal sealed partial class InstanceStore
                 var (seen, slot, alt) = Observe(live, entry);
                 var record = new SavedRecord
                 {
-                    Id = live.RecordId, Slot = slot, Fields = live.Fields, Seen = seen, Alt = alt,
+                    Id = live.RecordId, Slot = slot, LastSlot = live.Place.FlatSlot, Fields = live.Fields, Seen = seen, Alt = alt,
                     OnlyTrusted = !certain, Since = _owner.Generation,
                     Reason = $"storage {key} parked before its holder was destroyed",
                 };

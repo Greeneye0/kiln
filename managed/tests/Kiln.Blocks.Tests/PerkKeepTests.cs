@@ -92,6 +92,8 @@ public sealed class PerkKeepTests : IDisposable
         PerkKeepRuntime.Restore((_, _) => throw new InvalidOperationException("wrong item"));
         next.Set(PerkKeepRuntime.Key, new PerkKeptData { Item = next.Item.Value, Slots = ["short"] });
         PerkKeepRuntime.Restore((_, _) => throw new InvalidOperationException("short payload"));
+        Assert.False(_keeper.Store(next with { Item = Rec.Ring }, null));
+        Assert.True(next.Has(PerkKeepRuntime.Key));
         Assert.True(_keeper.Store(next, new string?[5]));
         Assert.False(next.Has(PerkKeepRuntime.Key));
     }
@@ -159,5 +161,95 @@ public sealed class PerkKeepTests : IDisposable
         Assert.Null(_keeper.Of(w.At(player, 4)));
         Assert.Equal(2, InstanceData.Parked(PerkKeepRuntime.Key).Count);
         PerkKeepRuntime.Restore((_, _) => throw new InvalidOperationException("ambiguous item"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Review_ClearRequiresCurrentStampEvenIfTheKeyIsAbsentOrTheTrackerHasNotRun(bool gone)
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var item = w.Give(chest, 4, Copy);
+        Assert.True(_keeper.Store(item, null));
+        Assert.True(_keeper.Store(item, Slots("old")));
+        w.Destroy(item, seen: gone);
+        var next = w.Give(chest, 4, Copy, reuseId: item.Entity.Id.Value);
+        Assert.False(_keeper.Store(item, null));
+        Assert.False(_keeper.Store(item, new string?[5]));
+        Assert.False(_keeper.Store(item, Slots("stale")));
+        Assert.True(_keeper.Store(next, Slots("new")));
+        Assert.False(_keeper.Store(item, null));
+        Assert.Equal(Slots("new"), _keeper.Of(next));
+    }
+
+    [Fact]
+    public void Review_UnreadableRowCannotBlockOtherItemsOrBeOverwrittenByThePass()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var bad = w.Give(chest, 4, Copy);
+        var good = w.Give(chest, 5, Copy);
+        Assert.True(_keeper.Store(bad, Slots("old")));
+        Assert.True(_keeper.Store(good, Slots("good")));
+        const string broken = """{"Item":123,"Slots":[42]}""";
+        var slot = InstanceStore.SlotOf(Store.Instances.LiveOf(bad)!, PerkKeepRuntime.Key.Info, create: false)!;
+        slot.Value = null;
+        slot.Type = null;
+        slot.Json = broken;
+        _h.Save(1);
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        chest = w.HolderAt(ChestTemplate, A);
+        bad = w.At(chest, 4);
+        good = w.At(chest, 5);
+        var restored = new Dictionary<ItemInstanceRef, string?[]>();
+        PerkKeepRuntime.Restore((item, names) => restored.TryAdd(item, names));
+        Assert.Equal(Slots("good"), Assert.Single(restored).Value);
+        Assert.True(restored.ContainsKey(good));
+        Assert.Throws<InvalidDataException>(() => InstanceData.All(PerkKeepRuntime.Key));
+        _h.Save(2);
+        _h.Restart(2, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        bad = w.At(w.HolderAt(ChestTemplate, A), 4);
+        Assert.Equal(broken, InstanceStore.SlotOf(Store.Instances.LiveOf(bad)!, PerkKeepRuntime.Key.Info, create: false)!.Json);
+    }
+
+    [Fact]
+    public void Review_OneUnavailableApplyDoesNotStopOtherItems()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var first = w.Give(chest, 4, Copy);
+        var second = w.Give(chest, 5, Copy);
+        Assert.True(_keeper.Store(first, Slots("old")));
+        Assert.True(_keeper.Store(second, Slots("good")));
+        var restored = new Dictionary<ItemInstanceRef, string?[]>();
+        PerkKeepRuntime.Restore((item, names) => item == first
+            ? throw new KilnUnavailableException("items", "gone during read")
+            : restored.TryAdd(item, names));
+        Assert.Equal(Slots("good"), Assert.Single(restored).Value);
+        Assert.True(restored.ContainsKey(second));
+    }
+
+    [Fact]
+    public void Review_TheGearValuePassAlsoSkipsAnUnreadableValueAndRejectsAStaleClear()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var first = w.Give(chest, 4, Copy);
+        var second = w.Give(chest, 5, Copy);
+        var keeper = new GearKeepRuntime.Keeper();
+        Assert.True(keeper.Store(first, new GearKept(BaseLevel: 7)));
+        Assert.True(keeper.Store(second, new GearKept(BaseLevel: 9)));
+        var slot = InstanceStore.SlotOf(Store.Instances.LiveOf(first)!, GearKeepRuntime.Key.Info, create: false)!;
+        slot.Value = null;
+        slot.Type = null;
+        slot.Json = """{"BaseLevel":[]}""";
+        var restored = Assert.Single(GearKeepRuntime.Game.Kept());
+        Assert.Equal(second, restored.Item);
+        Assert.Equal(9, restored.Data.BaseLevel);
+        w.Destroy(second, seen: false);
+        Assert.False(keeper.Store(second, null));
     }
 }

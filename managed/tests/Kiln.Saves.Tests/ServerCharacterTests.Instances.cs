@@ -138,4 +138,264 @@ public sealed partial class ServerCharacterTests
         File.WriteAllBytes(path, [.. System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()), .. bytes[newline..]]);
         Assert.Equal(upload, Open().Join(2, Hero, "Hero", null, [4, 1, 3]));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Review_RapidReconnectRetiresFollowersBeforeThePreviousVisitsGoneEvent(bool switchCharacter)
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        var old = w.Give(player, 4, Twin);
+        _world.Tag(old, 10);
+        _world.Tick();
+        _world.Save(1);
+        w.SendCharacter(player);
+        w.DestroyPlayerEntityListed(player);
+        var next = switchCharacter ? Other : Hero;
+        w.CharacterFiles[next] = w.CharacterFiles[Hero];
+        Open("account").Join(2, next, "Next", null, [8, 2, 1]);
+        Assert.False(w.IsFollowed(old));
+        var now = w.Join(next, reuseId: player);
+        _world.Tick();
+        Assert.Equal(10, _world.Count(w.At(now, 4)));
+        w.TearDown(player);
+        _world.Tick();
+        Assert.Empty(_world.Parked());
+        Assert.Single(w.Followed);
+        _world.Save(2);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(2, w);
+        Open("account").Join(3, next, "Next", null, [8, 2, 1]);
+        now = w.Join(next);
+        _world.Tick();
+        Assert.Equal(10, _world.Count(w.At(now, 4)));
+        Assert.Empty(_world.Parked());
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Inventory, 256, 257, 4)]
+    [InlineData(CharacterPart.Equipment, 4, 8, 256)]
+    public void Review_SelectiveResetPreservesWitnessesForTwinsInTheUntouchedPart(
+        CharacterPart reset, int left, int right, int changed)
+    {
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        _world.Tag(w.Give(player, left, Twin), 10);
+        _world.Tag(w.Give(player, right, Twin), 20);
+        _world.Tag(w.Give(player, changed, Rec.Of(Rec.Ring)), 30);
+        _world.Tick();
+        _world.Save(1);
+        first.Schedule(Hero, null, [reset]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(1, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero].RemoveAll(i => i.Slot == changed);
+        player = w.Join(Hero);
+        _world.Tick();
+        Assert.Equal(10, _world.Count(w.At(player, left)));
+        Assert.Equal(20, _world.Count(w.At(player, right)));
+        Assert.Empty(_world.Parked());
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Inventory, 256, 4)]
+    [InlineData(CharacterPart.Equipment, 4, 256)]
+    public void Review_AnAbsentItemCannotMatchItsTwinInAResetPartEvenAfterAnotherSave(
+        CharacterPart reset, int original, int changed)
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        _world.Tag(w.Give(player, original, Twin), 10);
+        _world.Tick();
+        _world.Save(1);
+        first.Schedule(Hero, null, [reset]);
+        w.Leave(player);
+        Open("account").Join(2, Other, "Other", null, [8, 2, 1]);
+        // The upload can commit before another world snapshot, and the player might never finish joining.
+        _world.Save(2);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(2, w);
+        Open("account").Join(3, Other, "Other", null, [8, 2, 1]);
+        w.CharacterFiles[Other] = [(changed, Twin)];
+        player = w.Join(Other);
+        _world.Tick();
+        Assert.Null(_world.Count(w.At(player, changed)));
+        var parked = Assert.Single(_world.Parked());
+        Assert.Equal(10, parked.Value!.Count);
+        Assert.Equal(ParkedState.SetAside, parked.State);
+        // Moving that replacement back across the boundary must not make the ambiguity go away.
+        w.Move(w.At(player, changed), player, original);
+        _world.Save(3);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(3, w);
+        Open("account").Join(4, Other, "Other", null, [8, 2, 1]);
+        player = w.Join(Other);
+        _world.Tick();
+        Assert.Null(_world.Count(w.At(player, original)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_world.Parked()).State);
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Inventory, 256, 4)]
+    [InlineData(CharacterPart.Equipment, 4, 256)]
+    public void Review_SelectiveResetUsesTheLastKnownPartEvenAfterParkingAnItemThatChangedLinks(
+        CharacterPart reset, int original, int changed)
+    {
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        var item = w.Give(player, original, Twin);
+        _world.Tag(item, 10);
+        _world.Tick();
+        _world.Save(1);
+        w.Move(item, player, changed);
+        w.Leave(player);
+        _world.Tick();
+        _world.Save(2);
+        first.Schedule(Hero, null, [reset]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(2, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        player = w.Join(Hero); // A replacement with exactly the same fields in the same slot.
+        _world.Tick();
+        Assert.Null(_world.Count(w.At(player, changed)));
+        Assert.Empty(_world.Parked());
+    }
+
+    [Fact]
+    public void Review_LateReadCannotRebindOrRetagAnItemOnTheRetiredVisit()
+    {
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        var old = w.Give(player, 4, Twin);
+        _world.Tag(old, 10);
+        _world.Tick();
+        _world.Save(1);
+        w.SendCharacter(player);
+        // The visit has ended, but both the player list and the holder still answer for it.
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        _world.Tick();
+        Assert.Null(_world.Count(old));
+        Assert.Throws<ArgumentException>(() => _world.Tag(old, 20));
+        w.DestroyPlayerEntity(player);
+        var next = w.Join(Hero, reuseId: player);
+        _world.Tick();
+        Assert.Equal(10, _world.Count(w.At(next, 4)));
+        Assert.Empty(_world.Parked());
+    }
+
+    [Fact]
+    public void Review_LastTransferToChestWinsEvenWhenTheTrackerHasNotSeenItBeforeTheReset()
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        var chest = w.Chest(InstanceHarness.ChestTemplate, InstanceHarness.A);
+        var item = w.Give(player, 4, Twin);
+        _world.Tag(item, 10);
+        _world.Tick();
+        _world.Save(1);
+        w.Move(item, chest, 0, seen: false);
+        w.Leave(player);
+        first.Schedule(Hero, null, [CharacterPart.Inventory]);
+        Open("account").Join(2, Other, "Other", null, [8, 2, 1]);
+        Assert.True(w.IsFollowed(item));
+        Assert.Equal(10, _world.Count(item));
+        Assert.Empty(_world.Parked());
+        _world.Save(2);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(2, w);
+        Assert.Equal(10, _world.Count(w.At(w.HolderAt(InstanceHarness.ChestTemplate, InstanceHarness.A), 0)));
+    }
+
+    [Theory]
+    [InlineData(CharacterPart.Inventory, 256, 4)]
+    [InlineData(CharacterPart.Equipment, 4, 256)]
+    public void Review_NewTwinInTheReplacedPartCannotMakeACrossLinkSwapCertain(CharacterPart reset, int kept, int replaced)
+    {
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        _world.Tag(w.Give(player, kept, Twin), 10);
+        _world.Tick();
+        _world.Save(1);
+        w.Leave(player);
+        first.Schedule(Hero, null, [reset]);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero].Add((replaced, Twin));
+        player = w.Join(Hero);
+        _world.Tick();
+        Assert.Null(_world.Count(w.At(player, kept)));
+        Assert.Null(_world.Count(w.At(player, replaced)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_world.Parked()).State);
+    }
+
+    [Fact]
+    public void Review_StorageParkingKeepsTheLastPartWhenTheFullInventoryCannotBeRead()
+    {
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        var item = w.Give(player, 256, Twin);
+        _world.Tag(item, 10);
+        _world.Tick();
+        _world.Save(1);
+        var storage = w.Bag();
+        w.Move(item, storage, 0, seen: false);
+        // The storage itself can still be read when the inventory is tearing down.
+        w.Unreadable.Add(player.Value);
+        InstanceHarness.Store.Instances.StorageParked(Hero, player, storage, PlayerStorageStore.BandBase, "mod:bag");
+        w.Destroy(item);
+        w.Unreadable.Clear();
+        w.Leave(player);
+        _world.Tick();
+        Assert.Single(_world.Parked());
+        _world.Save(2);
+        first.Schedule(Hero, null, [CharacterPart.Inventory]);
+        _world.Restart(2, FakeInstanceWorld.Load(w.SaveGame()));
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        Assert.Empty(_world.Parked());
+    }
+
+    [Fact]
+    public void Review_OverlappingSelectiveResetsCannotBringBackEitherParkedCopy()
+    {
+        var first = Open("account");
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var player = w.Join(Hero);
+        _world.Tag(w.Give(player, 4, Twin), 10);
+        _world.Tag(w.Give(player, 256, Twin), 20);
+        _world.Tick();
+        _world.Save(1);
+        w.Leave(player);
+        first.Schedule(Hero, null, [CharacterPart.Inventory]);
+        var second = Open("account");
+        second.Join(2, Other, "Other", null, [8, 2, 1]);
+        Assert.Equal(20, Assert.Single(_world.Parked()).Value!.Count);
+        // No new inventory was instantiated before the next part was replaced.
+        second.Schedule(Other, null, [CharacterPart.Equipment]);
+        _world.Save(2);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        _world.Restart(2, w);
+        Open("account").Join(3, Hero, "Hero", null, [8, 2, 1]);
+        player = w.Join(Hero);
+        _world.Tick();
+        Assert.Null(_world.Count(w.At(player, 4)));
+        Assert.Null(_world.Count(w.At(player, 256)));
+        Assert.Empty(_world.Parked());
+    }
 }
