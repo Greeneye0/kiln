@@ -503,7 +503,7 @@
     "settings": {
       "locked": "请在你主持的世界中或启动器中更改。",
       "not_changed": "未更改：{why}",
-      "hint_key": "按键名称，例如 F3",
+      "hint_key": "按键名称，例如 F3。也可以在“按键”页面设置。",
       "hint_color": "#rrggbb 格式的颜色",
       "hint_text": "最多 {max} 个字符",
       "hint_number": "数字",
@@ -663,6 +663,15 @@
     "shared_with": "与 {owner} 共用：{action}",
     "shared_more": {
       "other": "与 {owner} 共用：{action}（+{count} 个）"
+    },
+    "keyboard_only": "仅键盘",
+    "refused": {
+      "emf_input": "刚才按的是鼠标或手柄按钮：此按键是键盘上的单个按键。",
+      "emf_chord": "模组的按键是单个按键：不能搭配 Ctrl、Shift 或 Alt。",
+      "emf_key": "模组无法使用该按键。请按其他键。"
+    },
+    "info": {
+      "emf_line": "{owner} · 默认：{default}。键盘上的单个按键，保存在模组的设置中。"
     }
   },
   "network": {

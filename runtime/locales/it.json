@@ -893,7 +893,7 @@
     "settings": {
       "locked": "Cambialo in un mondo che ospiti tu, o nel launcher.",
       "not_changed": "Non modificato: {why}",
-      "hint_key": "Il nome di un tasto, ad esempio F3",
+      "hint_key": "Il nome di un tasto, ad esempio F3. Si può impostare anche nella pagina Tasti.",
       "hint_color": "Un colore come #rrggbb",
       "hint_text": "Fino a {max} caratteri",
       "hint_number": "Un numero",
@@ -1069,6 +1069,7 @@
     "unbound": "Non assegnato",
     "listening": "In ascolto…",
     "pause_menu": "Menu di pausa",
+    "keyboard_only": "Solo tastiera",
     "foot": {
       "idle": "Seleziona un'assegnazione per cambiarla."
     },
@@ -1084,6 +1085,7 @@
       "replaces": "Un'azione ha un solo tasto: il nuovo sostituisce {key}.",
       "line": "{owner} · Predefinito: {default}",
       "menu_line": "{owner} · Predefinito: {default}. Con un controller il menu di Kiln si apre dal menu di pausa.",
+      "emf_line": "{owner} · Predefinito: {default}. Un tasto della tastiera, salvato nelle impostazioni della mod.",
       "shared": "Assegnazioni condivise",
       "shared_text": "Le azioni che condividono un tasto scattano insieme. Scegline una per cambiarla.",
       "conflict": "Conflitto"
@@ -1092,7 +1094,10 @@
     "refused": {
       "want_keyboard": "Quello era un pulsante del controller: questa colonna accetta un tasto della tastiera o un pulsante del mouse.",
       "want_pad": "Quello era un tasto: questa colonna accetta un pulsante del controller.",
-      "chat_log_mouse": "Quello era il mouse: il registro della chat si apre con un tasto della tastiera (o con un pulsante del controller nella colonna Controller)."
+      "chat_log_mouse": "Quello era il mouse: il registro della chat si apre con un tasto della tastiera (o con un pulsante del controller nella colonna Controller).",
+      "emf_input": "Era un pulsante del mouse o del controller: questo tasto è un solo tasto della tastiera.",
+      "emf_chord": "Il tasto di una mod è un tasto singolo: senza Ctrl, Maiusc o Alt.",
+      "emf_key": "La mod non può usare quel tasto. Premine un altro."
     },
     "cancel": "Annulla la riassegnazione",
     "unbind": "Togli l'assegnazione",

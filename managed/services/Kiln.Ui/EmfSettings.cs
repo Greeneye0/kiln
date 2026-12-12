@@ -32,6 +32,10 @@ internal sealed record EmfSettingDef
     public string Default { get; init; } = "";
 
     public bool RequiresRestart { get; init; }
+
+    /// <summary>A keybind that acts on its own object (mod.json "shared": true): the Keys page never counts it as a clash.</summary>
+    public bool Shared { get; init; }
+
     public double? Min { get; init; }
     public double? Max { get; init; }
     public double? Step { get; init; }
@@ -141,6 +145,7 @@ internal sealed record EmfSchema(string Name, IReadOnlyList<EmfSettingDef> Defs)
         {
             Key = key, EmfType = type, Label = Str(e, "label") is { Length: > 0 } label ? label : SettingsText.Humanize(key),
             Help = help, Group = Str(e, "group") is { Length: > 0 } g ? g : null,
+            Shared = type == "keybind" && e.TryGetProperty("shared", out var sh) && sh.ValueKind == JsonValueKind.True,
             Default = DefaultOf(e, type, whole, min, options), RequiresRestart = e.TryGetProperty("requiresRestart", out var r) && r.ValueKind == JsonValueKind.True,
             Min = min, Max = max, Step = Num(e, "step") is { } st && st > 0 ? st : null, Whole = whole, Choices = choices, Options = options,
             MaxLength = Num(e, "maxLength") is { } ml ? (int)Math.Clamp(ml, 1, 256) : 256,
@@ -337,7 +342,7 @@ internal static class EmfSettingFields
 
     private static string? HintOf(EmfSettingDef d) => d.EmfType switch
     {
-        "keybind" => KilnText.T("emf.settings.hint_key"),
+        "keybind" => KilnText.T("emf.settings.hint_key"),  // the text says the Keys page has it too
         "color" => KilnText.T("emf.settings.hint_color"),
         "text" => KilnText.T("emf.settings.hint_text", ("max", d.MaxLength)),
         "int" or "float" or "slider" => KilnText.T("emf.settings.hint_number"),
@@ -505,7 +510,8 @@ internal sealed class EmfCommandFile(Func<string> gameDir) : IEmfSettingsChannel
 internal static class EmfSettingsStore
 {
     /// <summary>The mod's name in the directory and its files' folder.</summary>
-    internal readonly record struct ModRef(string Id, string Name, string ConfigDir);
+    /// <param name="Folder">The mod's own folder (its mod.json), where the catalog knows it.</param>
+    internal readonly record struct ModRef(string Id, string Name, string ConfigDir, string? Folder = null);
 
     /// <summary>How long a change just sent shows while the ini still has the old value, counted from when kiln-emf took the
     /// command (while it waits to be taken, as under an offline world's pause menu, the change keeps showing).</summary>
@@ -563,7 +569,7 @@ internal static class EmfSettingsStore
     internal static ModRef[] ListedMods(CatalogSnapshot s) =>
         s.Mods.Where(m => m.Engine == "emf" && m.State == ModRunState.Loaded && m.Word is ("loaded" or "script")
                           && m.Emf is { ConfigDir.Length: > 0 } && EmfIni.ValidId(m.Id))
-            .Select(m => new ModRef(m.Id, m.Name, m.Emf!.ConfigDir)).ToArray();
+            .Select(m => new ModRef(m.Id, m.Name, m.Emf!.ConfigDir, m.Folder)).ToArray();
 
     // a server world steps here: the game this player hosts, or a dedicated server. In the main menu, while loading and as a
     // guest in someone else's world none does, and kiln-emf would never take the file.
@@ -711,6 +717,9 @@ internal static class EmfSettingsStore
             fs.ReadExactly(bytes);
         }
         var schema = EmfSchema.Parse(mod.Id, bytes);
+        // a schema written before kiln-emf knew "shared" has none: mod.json says (read with the schema, not each second)
+        if (schema is not null && schema.Defs.Any(d => d.EmfType == "keybind" && !d.Shared) && EmfKeys.SharedInManifest(mod.Folder) is { Count: > 0 } shared)
+            schema = new EmfSchema(schema.Name, schema.Defs.Select(d => d.EmfType == "keybind" && shared.Contains(d.Key) ? d with { Shared = true } : d).ToArray());
         lock (Lock) e.Stamp = schema is null ? null : stamp;
         return schema;
     }

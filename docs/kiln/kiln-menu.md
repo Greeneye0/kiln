@@ -147,8 +147,20 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 - **Change a key**: choose the cell and press the new key, mouse button or controller button (the column says which
   device it listens for). Hold LB, RB, LT or RT and press another button for a combination. **Esc** or **B** cancels.
 - **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** it.
-- Actions that share a key are marked **Shared binding**, and the side panel lists them.
+- Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
+  when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
+- **EMF mods' keys**: each `keybind` setting of an EMF mod that kiln-emf has loaded in this game session is a row in a
+  group named after the mod, keyboard only (the Controller column says so). It is one plain key: **Ctrl**, **Shift** and
+  **Alt** with it, a mouse button and a controller button are refused with a note, and it cannot be unbound (the mod
+  needs a key). A change works as on the mod's **Settings** page, only in a world you host (elsewhere the row shows its
+  key and says why it is locked), and **Reset** puts the mod's default back. A key can clash with another mod's key or
+  a Kiln binding on the same key; a mod's key is named in that line like any other owner's (the mod's name is the owner); a key its mod marks
+  `"shared": true` never counts as a clash and is not named by the others. A value in the mod's
+  ini that is not a key name EMF reads shows as written and is never a clash.
+  Select a locked key to read the reason in the side panel. You can reset the whole group when all changed keys are
+  editable. For punctuation, EMF follows the virtual key on the current keyboard layout. Kiln bindings keep their
+  physical positions. The labels and clash warnings update when you switch layouts.
 
 ### Server
 

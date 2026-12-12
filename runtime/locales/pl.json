@@ -917,7 +917,7 @@
     "settings": {
       "locked": "Zmień to w świecie, który hostujesz, albo w launcherze.",
       "not_changed": "Nie zmieniono: {why}",
-      "hint_key": "Nazwa klawisza, np. F3",
+      "hint_key": "Nazwa klawisza, np. F3. Można ją ustawić też na stronie Klawisze.",
       "hint_color": "Kolor w postaci #rrggbb",
       "hint_text": "Do {max} znaków",
       "hint_number": "Liczba",
@@ -1097,6 +1097,7 @@
     "unbound": "Nie przypisano",
     "listening": "Czekam na klawisz…",
     "pause_menu": "Menu pauzy",
+    "keyboard_only": "Tylko klawiatura",
     "foot": {
       "idle": "Wybierz przypisanie, aby je zmienić."
     },
@@ -1112,6 +1113,7 @@
       "replaces": "Akcja ma jeden klawisz: nowy zastąpi {key}.",
       "line": "{owner} · Domyślnie: {default}",
       "menu_line": "{owner} · Domyślnie: {default}. Na kontrolerze menu Kiln otwiera się z menu pauzy.",
+      "emf_line": "{owner} · Domyślnie: {default}. Jeden klawisz klawiatury, zapisany w ustawieniach moda.",
       "shared": "Wspólne przypisania",
       "shared_text": "Akcje z tym samym klawiszem uruchamiają się razem. Wybierz jedną, aby ją zmienić.",
       "conflict": "Konflikt"
@@ -1120,7 +1122,10 @@
     "refused": {
       "want_keyboard": "To był przycisk kontrolera: ta kolumna przyjmuje klawisz klawiatury lub przycisk myszy.",
       "want_pad": "To był klawisz: ta kolumna przyjmuje przycisk kontrolera.",
-      "chat_log_mouse": "To była mysz: dziennik czatu otwiera się klawiszem klawiatury (lub przyciskiem kontrolera w kolumnie Kontroler)."
+      "chat_log_mouse": "To była mysz: dziennik czatu otwiera się klawiszem klawiatury (lub przyciskiem kontrolera w kolumnie Kontroler).",
+      "emf_input": "To był przycisk myszy lub kontrolera: ten klawisz to jeden klawisz klawiatury.",
+      "emf_chord": "Klawisz moda to pojedynczy klawisz: bez Ctrl, Shift ani Alt.",
+      "emf_key": "Mod nie może użyć tego klawisza. Naciśnij inny."
     },
     "cancel": "Anuluj zmianę",
     "unbind": "Usuń przypisanie",

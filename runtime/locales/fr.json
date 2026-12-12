@@ -510,7 +510,7 @@
     "settings": {
       "locked": "Modifiez-le dans un monde que vous hébergez, ou dans le lanceur.",
       "not_changed": "Non modifié : {why}",
-      "hint_key": "Un nom de touche, par exemple F3",
+      "hint_key": "Un nom de touche, par exemple F3. On peut aussi le régler sur la page Touches.",
       "hint_color": "Une couleur au format #rrggbb",
       "hint_text": "Jusqu'à {max} caractères",
       "hint_number": "Un nombre",
@@ -672,6 +672,15 @@
     "shared_more": {
       "one": "Partagée avec {owner} : {action} (+{count} de plus)",
       "other": "Partagée avec {owner} : {action} (+{count} de plus)"
+    },
+    "keyboard_only": "Clavier seulement",
+    "refused": {
+      "emf_input": "C'était un bouton de la souris ou de la manette : cette touche est une seule touche du clavier.",
+      "emf_chord": "La touche d'un mod est une touche seule : sans Ctrl, Maj ni Alt.",
+      "emf_key": "Le mod ne peut pas utiliser cette touche. Appuie sur une autre."
+    },
+    "info": {
+      "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod."
     }
   },
   "network": {

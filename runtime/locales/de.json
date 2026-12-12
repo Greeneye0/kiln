@@ -512,7 +512,7 @@
     "settings": {
       "locked": "Ändere das in einer Welt, die du hostest, oder im Launcher.",
       "not_changed": "Nicht geändert: {why}",
-      "hint_key": "Ein Tastenname, z. B. F3",
+      "hint_key": "Ein Tastenname, z. B. F3. Er lässt sich auch auf der Seite „Tasten“ einstellen.",
       "hint_color": "Eine Farbe als #rrggbb",
       "hint_text": "Bis zu {max} Zeichen",
       "hint_number": "Eine Zahl",
@@ -674,6 +674,15 @@
     "shared_more": {
       "one": "Geteilt mit {owner}: {action} (+{count} weitere)",
       "other": "Geteilt mit {owner}: {action} (+{count} weitere)"
+    },
+    "keyboard_only": "Nur Tastatur",
+    "refused": {
+      "emf_input": "Das war eine Maus- oder Controller-Taste: Diese Taste ist eine einzelne Tastaturtaste.",
+      "emf_chord": "Die Taste einer Mod ist eine einzelne Taste: ohne Strg, Umschalt oder Alt.",
+      "emf_key": "Die Mod kann diese Taste nicht verwenden. Drücke eine andere."
+    },
+    "info": {
+      "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod."
     }
   },
   "network": {

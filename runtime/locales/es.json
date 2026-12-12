@@ -512,7 +512,7 @@
     "settings": {
       "locked": "Cámbialo en un mundo que alojes tú, o en el launcher.",
       "not_changed": "No cambiado: {why}",
-      "hint_key": "Un nombre de tecla, como F3",
+      "hint_key": "Un nombre de tecla, como F3. También se puede cambiar en la página Teclas.",
       "hint_color": "Un color como #rrggbb",
       "hint_text": "Hasta {max} caracteres",
       "hint_number": "Un número",
@@ -674,6 +674,15 @@
     "shared_more": {
       "one": "Compartida con {owner}: {action} (+{count} más)",
       "other": "Compartida con {owner}: {action} (+{count} más)"
+    },
+    "keyboard_only": "Solo teclado",
+    "refused": {
+      "emf_input": "Eso fue un botón del ratón o del mando: esta tecla es una sola tecla del teclado.",
+      "emf_chord": "La tecla de un mod es una sola tecla: sin Ctrl, Mayús ni Alt.",
+      "emf_key": "El mod no puede usar esa tecla. Pulsa otra."
+    },
+    "info": {
+      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod."
     }
   },
   "network": {

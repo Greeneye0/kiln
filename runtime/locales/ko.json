@@ -503,7 +503,7 @@
     "settings": {
       "locked": "직접 호스트하는 월드나 런처에서 바꾸세요.",
       "not_changed": "바뀌지 않음: {why}",
-      "hint_key": "키 이름 (예: F3)",
+      "hint_key": "키 이름 (예: F3). 키 페이지에서도 설정할 수 있습니다.",
       "hint_color": "#rrggbb 형식의 색",
       "hint_text": "최대 {max}자",
       "hint_number": "숫자",
@@ -663,6 +663,15 @@
     "shared_with": "함께 사용 중: {owner}: {action}",
     "shared_more": {
       "other": "함께 사용 중: {owner}: {action} (+{count}개 더)"
+    },
+    "keyboard_only": "키보드 전용",
+    "refused": {
+      "emf_input": "마우스 또는 컨트롤러 버튼이었습니다. 이 키는 키보드 키 하나입니다.",
+      "emf_chord": "모드의 키는 단독 키입니다. Ctrl, Shift, Alt와 함께 쓸 수 없습니다.",
+      "emf_key": "모드가 그 키를 쓸 수 없습니다. 다른 키를 누르세요."
+    },
+    "info": {
+      "emf_line": "{owner} · 기본값: {default}. 키보드 키 하나이며 모드의 설정에 저장됩니다."
     }
   },
   "network": {

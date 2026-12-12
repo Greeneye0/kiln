@@ -906,7 +906,7 @@
     "settings": {
       "locked": "Change this in a world you host, or in the launcher.",
       "not_changed": "Not changed: {why}",
-      "hint_key": "A key name, such as F3",
+      "hint_key": "A key name, such as F3. It can also be set on the Keys page.",
       "hint_color": "A colour as #rrggbb",
       "hint_text": "Up to {max} characters",
       "hint_number": "A number",
@@ -1082,6 +1082,7 @@
     "unbound": "Unbound",
     "listening": "Listening…",
     "pause_menu": "Pause menu",
+    "keyboard_only": "Keyboard only",
     "foot": {
       "idle": "Select a binding to change it."
     },
@@ -1097,6 +1098,7 @@
       "replaces": "An action has one key: the new one replaces {key}.",
       "line": "{owner} · Default: {default}",
       "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
+      "emf_line": "{owner} · Default: {default}. One keyboard key, kept in the mod's settings.",
       "shared": "Shared bindings",
       "shared_text": "Actions that share a key fire together. Pick one to change it.",
       "conflict": "Conflict"
@@ -1105,7 +1107,10 @@
     "refused": {
       "want_keyboard": "That was a controller button: this column takes a keyboard key or a mouse button.",
       "want_pad": "That was a key: this column takes a controller button.",
-      "chat_log_mouse": "That was the mouse: the chat log opens from a keyboard key (or a controller button in the Controller column)."
+      "chat_log_mouse": "That was the mouse: the chat log opens from a keyboard key (or a controller button in the Controller column).",
+      "emf_input": "That was a mouse or controller button: this key is one keyboard key.",
+      "emf_chord": "A mod's key is one key on its own: no Ctrl, Shift or Alt with it.",
+      "emf_key": "The mod cannot use that key. Press another one."
     },
     "cancel": "Cancel rebind",
     "unbind": "Unbind action",

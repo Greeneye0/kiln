@@ -37,6 +37,7 @@ struct SettingDef {
     std::vector<std::pair<std::string, std::string>> options;  // select: value, label
     uint32_t max_length = 256;
     bool live = false;
+    bool shared = false;  // a keybind that acts on its own object: never a clash (mod.json "shared")
     json enabled_when;
     bool whole() const {  // stored as a whole number
         if (type == "int") return true;
@@ -340,6 +341,7 @@ bool parse_def(const json& j, SettingDef* d, std::string* why) {
     d->help = str("help");
     d->group = str("group");
     d->live = j.contains("live") && j["live"].is_boolean() && j["live"].get<bool>();
+    d->shared = d->type == "keybind" && j.contains("shared") && j["shared"].is_boolean() && j["shared"].get<bool>();
     if (j.contains("min") && j["min"].is_number()) d->has_min = true, d->min = j["min"].get<double>();
     if (j.contains("max") && j["max"].is_number()) d->has_max = true, d->max = j["max"].get<double>();
     if (j.contains("step") && j["step"].is_number()) d->has_step = true, d->step = j["step"].get<double>();
@@ -724,6 +726,7 @@ void settings_write_schema(const Mod* m) {
         }
         if (d.type == "text") e["maxLength"] = d.max_length;
         if (!d.group.empty()) e["group"] = d.group;
+        if (d.shared) e["shared"] = true;
         if (!d.help.empty()) e["help"] = d.help;
         if (!d.enabled_when.is_null()) e["enabledWhen"] = d.enabled_when;
         entries.push_back(e);

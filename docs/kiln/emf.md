@@ -75,7 +75,9 @@ Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re
   the file kiln-emf takes while a server world steps. It therefore applies, and kiln-emf writes the ini, a moment after
   the change (the page shows the new value meanwhile), and only in a world you host. Elsewhere (main menu, loading, a
   world someone else hosts) the page shows the values and locks them. Kiln does not edit the ini there: kiln-emf does
-  not reload it while the game runs and would write its own values over it.
+  not reload it while the game runs and would write its own values over it. A `keybind` setting also has a row on the
+  **Keys** page ([Kiln menu](kiln-menu.md#keys)): one plain keyboard key (no Ctrl, Shift or Alt, no mouse or controller
+  button), changed through the same command; the Settings page's text field stays.
 
 ### Which mods load
 - **Switch:** `enabled` in the ini decides. Without a value, `mod.json`'s `"enabled"` decides (default on) for a mod
@@ -206,8 +208,11 @@ Lua 1.42 adds `emf.offer(..., {sequence = "chest"})`; its C value (`EMF_SEQUENCE
 through the existing offer component queue. Host tests verify the sequence bytes, **not opening a chest in game**.
 Lua 1.43 parses `state = "calm"/"guard"` (requires `as`) and `clear = true`; creature-profile path calls still
 receive the unavailable answer (`nil`); `clear = true` uses the carried enemy-move wall check. Neither upstream Lua DLL has been executed for this change.
-EMF's new `keys` conflict listing and key-setting `"shared": true` are upstream diagnostic/UI features, not new
-adapter API functions; kiln-emf does not provide that listing and ignores `shared`. When EMF's own loader runs,
+EMF's new `keys` conflict listing is an upstream diagnostic feature, not a new adapter API function; kiln-emf does not
+provide that listing. A key setting's `"shared": true` (a key that acts on its own object) is carried as data: kiln-emf
+writes `"shared": true` on that entry of the schema file (`.schema/emf/<id>.json`), and the Kiln menu's **Keys** page
+never counts such a key as a clash (a schema written by an older kiln-emf has no field: the page reads the mod's
+`mod.json` instead). kiln-emf itself does nothing else with it. When EMF's own loader runs,
 0.6.22 leaves EML content building to Kiln if `<game>/kiln/kiln.json` exists. kiln-emf remains separate from that
 content loader; since 0.2.0-dev.32.23 Kiln never chains EMF's loader, and kiln-emf always hosts EMF mods.
 
