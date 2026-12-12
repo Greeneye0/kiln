@@ -2,8 +2,9 @@
  * kiln.ui.hudpanels v1, client only, since 0.2.0-dev.32.38. A native mod draws its own panel, using the same
  * profile layout and arrangement session as Kiln.Ui's Hud.Panel. This service draws nothing and requests no frames.
  * Use kiln.ui.subscribe_frame with your owner, and kiln.render.acquire_frames while needed. Unsubscribe before unload.
- * A missing table or KILN_ERR_UNAVAILABLE means there is no matching managed layout provider yet (retry on a
- * later frame). A dedicated server has no table. All strings are UTF-8, copied on registration, without embedded NUL.
+ * A dedicated server has no table. Registration returns KILN_ERR_UNAVAILABLE while the managed layout provider
+ * is starting (retry on a later frame), if it is absent, or if the overlay stops drawing. Existing handles
+ * can still be released after drawing stops. All strings are UTF-8, copied on registration, without embedded NUL.
  */
 #ifndef KILN_UI_HUDPANELS_H
 #define KILN_UI_HUDPANELS_H
@@ -54,7 +55,7 @@ typedef struct KilnUiHudPanelsApi {
      * units) and panel id (up to 256), both without control characters. The profile key uses the owner name
      * prefixed with "native:". A second live owner cannot take over the same named panel. */
     KilnResult(KILN_CALL* register_panel)(KilnOwner owner, KilnStr id, const KilnHudPanelOptions* options, KilnHandle* out);
-    /* Any thread. Declare whether the panel has content (1 or 0, default 1). Affects the next layout pass. */
+    /* Any thread. Declare whether the panel has content (1 or 0, default 1). Takes effect on the next read, even in the same frame. */
     KilnResult(KILN_CALL* set_visible)(KilnOwner owner, KilnHandle handle, uint32_t visible);
     /* Only in this owner's kiln.ui frame callback. Read *out only on KILN_OK. A panel added after the current
      * frame's layout pass is unavailable until the next frame. No previous frame is returned. */
