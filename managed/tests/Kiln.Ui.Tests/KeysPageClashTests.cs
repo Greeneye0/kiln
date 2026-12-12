@@ -141,8 +141,6 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         foreach (var b in _bindings) b.Dispose();
         foreach (var (b, key) in _existingKeys) b.Key = key;
-        KeyBindings.Rebind(KeyBindings.MenuId, "Insert");  // the AttentionDot test moves the menu's key; other classes read it
-        RestoreSaved();
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
         {
             k.SearchForTests("");
@@ -152,6 +150,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         KilnText.ResetForTests();
         KilnPaths.Root = _previousRoot;
         KilnPaths.Config = null!;
+        RestoreSaved();  // after the last page refresh, which loads the temporary bindings (including the test menu key)
         Backend.Current = _previousBackend;
         UiNative.ResetForTests();
         ThemeNative.ResetForTests();
@@ -213,7 +212,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
     {
         var id = Str(label);
-        _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId;
+        _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
         _lastSelectableHovered = _hoverSelectableId is not null && id == _hoverSelectableId;
         return 0;
     }
@@ -476,6 +475,31 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         ctx.BeginFrame(nav.TakeEntry());
         page.Draw(ui, ctx);
         return ([.. Rects], [.. Texts]);
+    }
+
+    [Fact]
+    public void LockedEmfRowsRemainFocusableToExplainTheLock()
+    {
+        var config = Path.Combine(_tempRoot, "config");
+        var schema = Directory.CreateDirectory(Path.Combine(config, ".schema", "emf"));
+        File.WriteAllText(Path.Combine(schema.FullName, "demo.json"),
+            """{"id":"demo","entries":[{"path":"demo.toggle","emfType":"keybind","default":"G","label":"Toggle overlay"}]}""");
+        var mod = new EmfSettingsStore.ModRef("demo", "Demo", config);
+        EmfSettingsStore.ResetForTests();
+        try
+        {
+            EmfSettingsStore.Mods = () => [mod];
+            EmfSettingsStore.Hosting = () => false;
+            EmfSettingsStore.Read(mod);
+            var page = new PageKeys();
+            page.SearchForTests("Demo");
+            _focusSelectableId = "##kiln.keys.emf/demo/toggle.k";
+            var (_, texts) = DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true);
+            Assert.Single(FocusRings);
+            Assert.Contains("world you host", string.Join(" ", texts.Select(t => t.Text)), StringComparison.Ordinal);
+            Assert.False(page.Capture.Armed);
+        }
+        finally { EmfSettingsStore.ResetForTests(); }
     }
 
     private static List<DrawnRect> DrawRail(ShellSection sec, double nowMs, bool reducedMotion = false)

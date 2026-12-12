@@ -53,7 +53,8 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
 /// <summary>A group of the Keys page: one owner's actions.</summary>
 internal sealed record KeyGroup(string Name, IReadOnlyList<KeyAction> Actions)
 {
-    public bool AnyChanged => Actions.Any(a => a.Changed);
+    // An owner reset promises to restore every changed row, including any EMF settings grouped with ordinary bindings.
+    public bool CanReset => Actions.Any(a => a.Changed) && !Actions.Any(a => a.Emf?.Locked is not null && a.Changed);
 }
 
 /// <summary>The Keys page's model.</summary>
@@ -68,7 +69,7 @@ internal static partial class KeysModel
         return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Key, b.Default, b.Enabled)), menuKey, kiln, menuName, emf), all);
     }
 
-    /// <summary><see cref="Build(IEnumerable{KeyBinding}, KeyChord, string, string)"/> over plain rows (the tests').</summary>
+    /// <summary>Build the same groups from plain rows for the tests.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeyChord Key, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
@@ -86,6 +87,8 @@ internal static partial class KeysModel
             }
             groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Key, r.Default, false, r.Enabled));
         }
+        // A mod can register any binding id, including an EMF row's preferred one. Give each cell a distinct identity.
+        var ids = groups.SelectMany(g => g.Actions).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var r in emf ?? [])
         {
             var group = string.IsNullOrWhiteSpace(r.ModName) ? r.ModId : r.ModName.Trim();
@@ -95,7 +98,9 @@ internal static partial class KeysModel
                 groups.Add((group, []));
                 at = groups.Count - 1;
             }
-            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Label), groups[at].Name, r.Chord ?? KeyChord.None, r.DefaultChord ?? KeyChord.None,
+            var id = r.Id;
+            while (!ids.Add(id)) id = "@" + id;
+            groups[at].Actions.Add(new KeyAction(id, NameOf(r.Id, r.Label), groups[at].Name, r.Chord ?? KeyChord.None, r.DefaultChord ?? KeyChord.None,
                 false, true, Emf: r));
         }
         var first = groups[0];
@@ -143,6 +148,21 @@ internal static partial class KeysModel
     public static string NameOf(string id, string? description) =>
         string.IsNullOrWhiteSpace(description) || description == id ? TextFit.Humanize(id) : description.Trim();
 
+    // Kiln stores punctuation by physical position, EMF by virtual key. Compare the keys a press produces on this layout.
+    private static KeyChord ClashKey(KeyAction a)
+    {
+        var key = a.Key;
+        if (a.Emf is null && KeyNames.Oem(key.VirtualKey) && KeyLayout.Map is { } map)
+            foreach (var (scan, place) in KeyNames.Places)
+                if (place == key.VirtualKey)
+                {
+                    var vk = map(scan, KeyLayout.VscToVkEx);
+                    if (KeyNames.Oem(vk)) return key with { VirtualKey = vk };
+                    break;
+                }
+        return key;
+    }
+
     /// <summary>The actions that share a key with another enabled action, by key (None never clashes).</summary>
     public static IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> Clashes(IEnumerable<KeyGroup> groups)
     {
@@ -150,7 +170,8 @@ internal static partial class KeysModel
         foreach (var a in groups.SelectMany(g => g.Actions))
         {
             if (a.Key.IsNone || !a.Enabled || a.Emf is { Shared: true }) continue;  // a shared EMF key acts on its own object
-            if (!by.TryGetValue(a.Key, out var list)) by[a.Key] = list = [];
+            var key = ClashKey(a);
+            if (!by.TryGetValue(key, out var list)) by[key] = list = [];
             list.Add(a);
         }
         return by.Where(pair => pair.Value.Count > 1).ToDictionary(pair => pair.Key, pair => (IReadOnlyList<KeyAction>)pair.Value);
@@ -158,7 +179,7 @@ internal static partial class KeysModel
 
     /// <summary>The other actions on the same key as <paramref name="a"/> (empty: no clash).</summary>
     public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
-        !a.Key.IsNone && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(a.Key, out var list) ? list.Where(x => x.Id != a.Id).ToArray() : [];
+        !a.Key.IsNone && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(ClashKey(a), out var list) ? list.Where(x => x.Id != a.Id).ToArray() : [];
 
     /// <summary>What a clashing row's second line says ("Shared with &lt;mod&gt;: &lt;action&gt;", or with "(+N more)" when
     /// several other actions share the key); empty when the action does not clash.</summary>

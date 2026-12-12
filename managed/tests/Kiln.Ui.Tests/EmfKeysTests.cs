@@ -78,6 +78,8 @@ public sealed partial class EmfKeyNameTests
     [InlineData("0X71", 0x71u)]
     [InlineData("113", 0x71u)]
     [InlineData("071", 71u)]      // decimal 71: without 0x the number is decimal
+    [InlineData("0000000113", 0x71u)]
+    [InlineData("0x000000071", 0x71u)]
     [InlineData("0xba", 0xBAu)]
     [InlineData("0xfe", 0xFEu)]
     [InlineData(" G ", (uint)'G')]
@@ -130,6 +132,7 @@ public sealed partial class EmfKeyNameTests
     }
 }
 
+[Collection(UiSerial.Name)]
 public sealed class EmfKeyModelTests
 {
     private static EmfKeyRow Row(string mod, string key, string value, string def = "F3", bool shared = false, string? locked = null, string? error = null,
@@ -151,6 +154,54 @@ public sealed class EmfKeyModelTests
         Assert.Equal(KeyChord.Parse("H"), one.Default);
         Assert.Equal("one", one.Emf!.Key);
         Assert.Null(one.Window);
+    }
+
+    [Fact]
+    public void EmfPunctuationNamesAndClashesFollowTheVirtualKeyOnTheCurrentLayout()
+    {
+        var previous = KeyLayout.Map;
+        try
+        {
+            KeyLayout.Map = (key, kind) => (key, kind) switch
+            {
+                (0x1A, KeyLayout.VscToVkEx) => 0xBA, // LeftBracket place
+                (0x27, KeyLayout.VscToVkEx) => 0xDB, // Semicolon place
+                (0xBA, KeyLayout.VkToChar) => 'Ü',
+                (0xDB, KeyLayout.VkToChar) => 'Ö',
+                _ => 0,
+            };
+            var row = Row("a", "open", "0xba");
+            Assert.Equal("Ü", row.Face);
+            var same = KeyChord.Parse("LeftBracket");
+            var other = KeyChord.Parse("Semicolon");
+            var groups = Build([row], ("same", "Same", "Kiln", same, same, true), ("other", "Other", "Kiln", other, other, true));
+            var clashes = KeysModel.Clashes(groups);
+            var actions = groups.SelectMany(g => g.Actions).ToDictionary(a => a.Id);
+            Assert.Equal("same", Assert.Single(KeysModel.SharedWith(actions[row.Id], clashes)).Id);
+            Assert.Equal(row.Id, Assert.Single(KeysModel.SharedWith(actions["same"], clashes)).Id);
+            Assert.Empty(KeysModel.SharedWith(actions["other"], clashes));
+        }
+        finally { KeyLayout.Map = previous; }
+    }
+
+    [Fact]
+    public void ManagedBindingIdsCannotShadowAnEmfRowOrItsClash()
+    {
+        var row = Row("a", "open", "G");
+        var chord = KeyChord.Parse("G");
+        var groups = Build([row], (row.Id, "Other", "Kiln", chord, chord, true));
+        var all = groups.SelectMany(g => g.Actions);
+        var emf = Assert.Single(all, a => a.Emf != null);
+        Assert.NotEqual(row.Id, emf.Id);
+        Assert.Equal(row.Id, Assert.Single(KeysModel.SharedWith(emf, KeysModel.Clashes(groups))).Id);
+    }
+
+    [Fact]
+    public void LockedChangedRowsCannotOfferAnOwnerReset()
+    {
+        var group = Build([Row("locked", "one", "G", "J", locked: "locked")])[1];
+        Assert.True(group.Actions[0].Changed);
+        Assert.False(group.CanReset);
     }
 
     [Fact]
@@ -189,7 +240,7 @@ public sealed class EmfKeyModelTests
         Assert.False(Build([Row("a", "k", "weird", "weird")])[1].Actions[0].Changed);  // no keys: the text
         Assert.True(Build([Row("a", "k", "weird", "F3")])[1].Actions[0].Changed);
         Assert.True(Build([Row("a", "k", "F3", "weird")])[1].Actions[0].Changed);
-        Assert.True(Build([Row("a", "k", "G", "F3")])[1].AnyChanged);
+        Assert.True(Build([Row("a", "k", "G", "F3")])[1].CanReset);
     }
 
     [Fact]
@@ -584,6 +635,44 @@ public sealed class EmfKeyRowsTests : IDisposable
         Assert.Equal(before, KeyBindings.All.Count);
         Assert.Equal(KeyChord.Parse("K"), page.Action("emf/kill_counter/hotkey")!.Key);  // pending, shown at once
         Assert.True(page.Action("emf/kill_counter/hotkey")!.Changed);
+    }
+
+    [Fact]
+    public void AReloadedKeyDefinitionRejectsThePreviousCaptureAndDefault()
+    {
+        Install("ledger", "Ledger", "", Entry("open", "H"));
+        var original = RowOf("ledger", "open");
+        var page = new PageKeys();
+        page.StartCapture(page.Action(original.Id)!, KeyDevice.Keyboard);
+        File.WriteAllText(Path.Combine(Config, ".schema", "emf", "ledger.json"), Schema("ledger", "Ledger", Entry("open", "F12")));
+        Load();
+        page.RefreshForTests();
+        page.Tick(new ShellPageContext(new ShellNav()));
+        Assert.False(page.Capture.Armed);
+        Assert.False(EmfKeyRows.Reset(original, out _));
+        Assert.Empty(_sent.Lines);
+        Assert.True(EmfKeyRows.Reset(RowOf("ledger", "open"), out _));
+        Assert.Equal(["ledger open F12"], _sent.Lines);
+    }
+
+    [Fact]
+    public void DisambiguatedEmfRowsStillBindViaSettings()
+    {
+        Install("ledger", "Ledger", "", Entry("open", "G"));
+        var row = RowOf("ledger", "open");
+        var key = KeyChord.Parse("J");
+        var groups = KeysModel.Build([(row.Id, "Managed", "Other", key, key, true)], KeyBindings.MenuDefault, "Kiln", "Menu", [row]);
+        var action = Assert.Single(groups.SelectMany(g => g.Actions), a => a.Emf != null);
+        Assert.NotEqual(row.Id, action.Id);
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.StartCapture(action, KeyDevice.Keyboard);
+            UiEngine.Key(Key('K', 0x25));
+        }
+        finally { FakeUiTable.MenuOpen = false; }
+        Assert.Equal(["ledger open K"], _sent.Lines);
     }
 
     [Fact]
