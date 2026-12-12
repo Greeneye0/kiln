@@ -1406,6 +1406,36 @@ The following RVAs refer to server 26430253.
   verified `items.gear.perks` qualification and successful installation of all three links.
   The server checks each nonzero selected ID in the live registry before publishing a row.
 
+### Native contract
+
+`KilnItemsApi` stays at v9. The 408-byte prefix through `read_marked` is unchanged.
+Check that `header.size` is at least 424 and both pointers are present before calling
+`perk_slots_read` at byte 408 or `perk_slots_write` at byte 416. Both use the server tick
+thread. Set `KilnItemsPerkSlots.size` to the buffer size on entry. Its 40-byte prefix
+contains five 32-bit fields (`size`, `entity`, `stamp`, `item`, `mask`) followed by five
+32-bit perk IDs at byte 20.
+
+Read returns the effective IDs for all five slots, including locked ones. Write replaces
+the complete selection for that stamped item. To change one slot, read first and keep
+the other bits and IDs. Set bit `i` with ID zero to suppress slot `i`, or clear that bit
+to inherit its current type default. A zero mask clears every override. Item data keeps
+the names across saves and reapplies them to newly stamped instances.
+
+`perk_slots_write(0, nullptr)` checks the verified server build, the reflected gear layout,
+stamp tracking, the world's perk, item and attribute registries, and checked hook support.
+It installs nothing. The first write with a nonzero mask must also install all three links.
+If that fails, Kiln revokes partial links and refuses further writes for that world. Reads
+can still return the defaults. After validation the writer checks the world, registry and
+stamp again before publishing. Each consumer checks the row's type, registry, stamp and
+stamp epoch before using its ID.
+
+| Result | Meaning |
+|---|---|
+| `KILN_ERR_INVALID_ARGUMENT` | Short buffer, missing identity field, mask outside bits 0–4 or unknown selected nonzero ID |
+| `KILN_ERR_NOT_FOUND` | Stale stamp, different item type or missing gear or perk container |
+| `KILN_ERR_UNAVAILABLE` | Missing build qualification, world, registry, reader or required hook support, or inconsistent counts |
+| `KILN_ERR_WRONG_THREAD` | Call outside the tick thread |
+
 `native/services/items/tests/perk_slots_sigdb_test.py` checks all five archived executables
 and accepts `KILN_FPTOOL` for the hook contracts. `perk_slots_test.cpp` exercises the production
 handlers with synthetic frames, stamps and a registry. Those checks do not measure a live

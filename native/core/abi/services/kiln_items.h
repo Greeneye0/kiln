@@ -1793,12 +1793,16 @@ typedef struct KilnItemsApi {
      * thread (Pre / Post). */
     KilnResult(KILN_CALL* read_marked)(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint64_t* marks,
                                        uint32_t capacity, uint32_t* out_count);
-    /* Since 0.2.0-dev.32.38 (check header.size, a table without these ends at 408). Tick thread.
-     * Read fills mask and all five effective IDs including the live defaults. Caller sets out->size.
-     * Write replaces the mask and all selected IDs atomically. A zero mask restores the type's defaults.
-     * A NULL request probes availability. INVALID_ARGUMENT on a bad slot mask or an unknown selected ID,
-     * NOT_FOUND on a stale instance, type mismatch or missing PerkContainerNew, UNAVAILABLE if this build,
-     * world, registry or any of the three gameplay hooks is unavailable. Dedicated server only. */
+    /* Since 0.2.0-dev.32.38, still v9. Check header.size >= 424 for this pair at offsets 408 and 416.
+     * Dedicated server tick thread (Pre / Post). Set size to sizeof(KilnItemsPerkSlots) on both calls.
+     * Read fills entity, stamp, item type, mask and all five effective IDs, including locked slots.
+     * Write replaces the whole mask and selected IDs atomically for that entity, stamp and item type.
+     * A zero mask restores the type's live defaults. Overrides last only for that stamped item's lifetime.
+     * A NULL request probes write prerequisites without installing hooks. A first nonzero mask also needs
+     * all three hooks to install. Failure disables writes until the next world. Reads can still show defaults.
+     * INVALID_ARGUMENT on a short buffer, zero entity/stamp, zero request item, bad mask or unregistered
+     * selected ID. NOT_FOUND on stale identity or missing gear. UNAVAILABLE on missing build qualification,
+     * world, registries, gear layout or write support. WRONG_THREAD outside the tick thread. */
     KilnResult(KILN_CALL* perk_slots_read)(KilnEntity entity, uint32_t stamp, KilnItemsPerkSlots* out);
     KilnResult(KILN_CALL* perk_slots_write)(KilnOwner owner, const KilnItemsPerkSlots* request);
 } KilnItemsApi;

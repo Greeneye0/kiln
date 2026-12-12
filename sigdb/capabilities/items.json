@@ -1834,17 +1834,17 @@
         {
           "symbol": "items/PerkArmor",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:102"
+          "at": "native/services/items/perks.cpp:112"
         },
         {
           "symbol": "items/PerkDamage",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:103"
+          "at": "native/services/items/perks.cpp:113"
         },
         {
           "symbol": "items/PerkEquip",
           "mode": "steer",
-          "at": "native/services/items/perks.cpp:104"
+          "at": "native/services/items/perks.cpp:114"
         }
       ],
       "writes": [
@@ -1864,7 +1864,7 @@
             "items/PerkSlots.pide",
             "items/PerkSlots.registry"
           ],
-          "at": "native/services/items/perks.cpp:72-98"
+          "at": "native/services/items/perks.cpp:82-108"
         }
       ],
       "api": [
@@ -1875,8 +1875,11 @@
         "kiln.items.perk_slots_write"
       ],
       "evidence": [
-        "native/services/items/perks.cpp:116-169",
-        "native/services/items/perks.cpp:224-255",
+        "native/services/items/perks.cpp:127-162",
+        "native/services/items/perks.cpp:172-205",
+        "native/services/items/perks.cpp:215-226",
+        "native/services/items/perks.cpp:244-260",
+        "native/services/items/perks.cpp:262-300",
         "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
       ],
       "confidence": "checked",

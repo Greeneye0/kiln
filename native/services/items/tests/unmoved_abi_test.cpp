@@ -39,9 +39,20 @@ int main(int argc, char** argv) {
     if (main(&api, 1, &info) != KILN_OK || !items) return 1;
     int checks = 0, failed = 0;
     auto check = [&](bool ok, const char* text) { ++checks; if (!ok) { ++failed; std::printf("FAIL %s\n", text); } };
-    check(items->header.size == 424 && items->read_marked, "the production table appends read_marked at 400");
+    check(items->header.version == 9 && items->header.size == 424 && items->read_marked,
+          "the production table preserves v9 and read_marked at 400");
     check(items->perk_slots_read && items->perk_slots_write && items->perk_slots_write(1, nullptr) == KILN_ERR_UNAVAILABLE,
           "perk slots are appended but unavailable on an unverified host");
+    KilnItemsPerkSlots slots{sizeof(KilnItemsPerkSlots), 42, 7, 88, 1, {99}};
+    check(items->perk_slots_read && items->perk_slots_read(42, 7, &slots) == KILN_ERR_UNAVAILABLE &&
+          slots.mask == 1 && slots.ids[0] == 99, "unsupported reads leave the caller's buffer unchanged");
+    check(items->perk_slots_write && items->perk_slots_write(1, &slots) == KILN_ERR_UNAVAILABLE,
+          "a write cannot bypass an unavailable perk probe");
+    --slots.size;
+    check(items->perk_slots_read && items->perk_slots_write &&
+          items->perk_slots_read(42, 7, &slots) == KILN_ERR_INVALID_ARGUMENT &&
+          items->perk_slots_write(1, &slots) == KILN_ERR_INVALID_ARGUMENT,
+          "both perk slots calls reject truncated buffers before touching the world");
     KilnItemsUnmovedTakeRequest q{};
     q.checked.base = {sizeof q, KILN_ITEMS_EXACT_SLOT, 3, 5, 1};
     q.checked.base.slot = KILN_SLOT_ID(3, 1);
