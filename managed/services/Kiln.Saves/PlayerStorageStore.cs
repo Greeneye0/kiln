@@ -37,6 +37,9 @@ internal sealed class PlayerStorageStore(WorldStore owner)
     internal const string Prefix = "player-storage/", Mod = "kiln-items", Key = "storage";
     internal static string Scope(CharacterKey key) =>
         ServerCharacters.Enabled ? "server-player-storage/" + ServerCharacters.DataKey(key).Text : Prefix + key.Text;
+    // Account mode has one storage document regardless of the local character that the account selected.
+    // The containing bundle binds the account and only server-owned data can use its account-only document.
+    private static Guid DocumentId(CharacterKey key) => ServerCharacters.DataKey(key).Id;
     internal IPlayerStoragePersistence? Native;
     private readonly Dictionary<CharacterKey, Visit> _visits = [];
     private readonly Dictionary<uint, Dictionary<CharacterKey, string>> _pending = [];
@@ -124,7 +127,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
 
     internal void Clear()
     {
-        _visits.Clear(); _pending.Clear(); _committed.Clear(); _committedServer.Clear(); _pendingServer.Clear(); _stages.Clear(); _carriedBlocked.Clear();
+        _resetScopes.Clear(); _visits.Clear(); _pending.Clear(); _committed.Clear(); _committedServer.Clear(); _pendingServer.Clear(); _stages.Clear(); _carriedBlocked.Clear();
         _instanceOwners.Clear(); _ordinaryHolders.Clear();
         while (_outcomes.TryDequeue(out _)) { }
         _unwritten.Clear();
@@ -191,11 +194,27 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         && visit.Document.Data["current"]?["parked"]?[key]?["records"] is System.Text.Json.Nodes.JsonArray { Count: > 0 };
     internal string? Notice(CharacterKey character) => _visits.GetValueOrDefault(character)?.Notice;
 
+    // An old pending save or an in-memory leave witness must not repopulate an inventory we just reset.
+    private readonly HashSet<string> _resetScopes = [];
+
+    internal void ResetServerCharacter(CharacterKey key)
+    {
+        if (!ServerCharacters.Enabled) return;
+        var scope = Scope(key);
+        _resetScopes.Add(scope);
+        owner.FindBundle(scope)?.Keys.Clear();
+        foreach (var old in _visits.Keys.Where(k => Scope(k) == scope).ToArray()) _visits.Remove(old);
+        foreach (var old in _committed.Keys.Where(k => Scope(k) == scope).ToArray()) _committed.Remove(old);
+        foreach (var old in _committedServer.Keys.Where(k => Scope(k) == scope).ToArray()) _committedServer.Remove(old);
+        foreach (var map in _pending.Values.Concat(_pendingServer.Values))
+            foreach (var old in map.Keys.Where(k => Scope(k) == scope).ToArray()) map.Remove(old);
+    }
+
     internal PlayerStorageDocument? Read(CharacterKey character)
     {
         var json = owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault(Key)?.Json;
         if (json is null) return null;
-        try { return PlayerStorageDocument.Read(json, character.Id, PlayerStorageDocument.ServerMaxBytes); }
+        try { return PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes); }
         catch (InvalidDataException e)
         {
             SavesRuntime.Log(LogLevel.Warn, $"player-storage: server copy for {character} is unusable and kept: {e.Message}");
@@ -210,13 +229,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         owner.EnsureOpen();
         if (character.IsNone || character.IsAccountOnly || owner.LoadDeferred) return null;
         _committed.Remove(character); // A travelling offer must never be overwritten by this world's old carried update.
+        if (ServerCharacters.Enabled) { clientJson = null; trustClient = false; }
         var servers = new List<PlayerStorageDocument>();
         if (Read(character) is { } stored) servers.Add(stored);
         if (_committedServer.TryGetValue(character, out var durable) && durable is not null)
-            servers.Add(PlayerStorageDocument.Read(durable, character.Id, PlayerStorageDocument.ServerMaxBytes));
-        foreach (var json in owner.PendingStorageValues(Scope(character)))
+            servers.Add(PlayerStorageDocument.Read(durable, DocumentId(character), PlayerStorageDocument.ServerMaxBytes));
+        foreach (var json in _resetScopes.Contains(Scope(character)) ? [] : owner.PendingStorageValues(Scope(character)))
         {
-            try { servers.Add(PlayerStorageDocument.Read(json, character.Id, PlayerStorageDocument.ServerMaxBytes)); }
+            try { servers.Add(PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes)); }
             catch (InvalidDataException e) { SavesRuntime.Log(LogLevel.Warn, $"player-storage: pending copy for {character} unusable: {e.Message}"); }
         }
         var server = servers.FirstOrDefault(d => d.ReadOnly) ?? servers
@@ -238,8 +258,8 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
         var choice = PlayerStorageDocument.Choose(witness, server, client, trustClient);
         var selected = choice?.Source == "client" ? client : server;
-        var document = selected is null ? PlayerStorageDocument.Empty(character.Id)
-            : PlayerStorageDocument.Read(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), character.Id, PlayerStorageDocument.ServerMaxBytes);
+        var document = selected is null ? PlayerStorageDocument.Empty(DocumentId(character))
+            : PlayerStorageDocument.Read(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
         if (choice is not null)
         {
             var previous = (JsonObject)document.Data["current"]!.DeepClone();
@@ -356,7 +376,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (!visit.Restored || (!native.AutomaticRegistration && visit.Registration != registration)) Restore(visit, true, "registration");
         if (native.Freeze(character, visit.Player, generation) is not { } frozen) return;
         var current = visit.Document.Data["current"]!.AsObject();
-        var next = PlayerStorageDocument.Read(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), character.Id, PlayerStorageDocument.ServerMaxBytes);
+        var next = PlayerStorageDocument.Read(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
         var frozenStorages = (JsonObject)frozen.Storages.DeepClone();
         var frozenParked = frozen.Parked is null ? current["parked"]!.AsObject() : PreserveParked(current["parked"]!.AsObject(), frozen.Parked);
         next.Capture(frozen.Witness, generation, frozenStorages, frozenParked);
@@ -553,7 +573,11 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
         _pending.Remove(generation);
         if (_pendingServer.Remove(generation, out var serverDocuments))
-            foreach (var (character, json) in serverDocuments) _committedServer[character] = json;
+            foreach (var (character, json) in serverDocuments)
+            {
+                _committedServer[character] = json;
+                _resetScopes.Remove(Scope(character));
+            }
         if (_carriedBlocked.Remove(generation, out var blocked)) Failed(blocked);
         else Failure = null;
         ReportCapability();

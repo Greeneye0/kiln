@@ -181,7 +181,7 @@ internal static class CharacterSync
             {
                 s.Handle = p.Handle;
                 s.ServerOwned = true;
-                s.ImportRule = ServerCharacters.ImportRule(p.Handle, key);
+                s.ImportRule = ServerCharacters.TakeImportRule(p.Handle, key);
                 s.ProgressAllowed &= s.ImportRule != null;
                 s.StorageTrusted = false;
                 s.StorageWindow.Poll(_ticks, true);  // server storage only, no client decision to wait for
@@ -447,9 +447,7 @@ internal static class CharacterSync
         if (s.ServerOwned)
         {
             // Preserve explicit set values and any data already initialized by other mods this session.
-            var combined = CharacterStore.Snapshot(s.Key);
-            foreach (var (mod, keys) in clean) combined[mod] = keys;
-            CharacterStore.Replace(s.Key, combined);
+            CharacterStore.Merge(s.Key, clean);
         }
         else
         {

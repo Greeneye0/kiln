@@ -497,6 +497,13 @@ internal static class CharacterStore
         store.EnsureOpen();
         var prefix = Scope(CharacterData.CarriedPrefix, c, "");
         foreach (var b in store.BundlesWithPrefix(prefix).ToArray()) b.Keys.Clear();
+        Merge(c, mods);
+    }
+
+    internal static void Merge(CharacterKey c, IReadOnlyDictionary<string, Dictionary<string, string>> mods)
+    {
+        var store = SavesRuntime.Store;
+        var prefix = Scope(CharacterData.CarriedPrefix, c, "");
         foreach (var (mod, keys) in mods)
         {
             var b = store.GetBundleRaw(prefix + mod, mod);
@@ -510,7 +517,7 @@ internal static class CharacterStore
         var store = SavesRuntime.Store;
         foreach (var prefix in new[] { CharacterData.WorldPrefix, CharacterData.CarriedPrefix, MetaPrefix })
             foreach (var bundle in store.BundlesWithPrefix(Scope(prefix, key, "")).ToArray()) bundle.Keys.Clear();
-        store.FindBundle(PlayerStorageStore.Scope(key))?.Keys.Clear();
+        store.Storage.ResetServerCharacter(key);
     }
 
     /// <summary>How many characters of this account carry data in this world (the import cap).</summary>
