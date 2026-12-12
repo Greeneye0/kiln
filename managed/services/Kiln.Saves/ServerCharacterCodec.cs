@@ -208,7 +208,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         if (!set) target.Skills = input.Skills;
                         break;
                     case CharacterPart.Spawn:
-                        scene = set ? ResolveSpawn(Read<SpawnValue>(rule)) : rule.Mode == PartMode.Keep ? null : 0u;
+                        scene = ResolveSpawn(rule);
                         break;
                 }
                 results[part] = new(part, CharacterPartStatus.Applied);
@@ -249,6 +249,16 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             ? new(null, [.. results.Values])
             : new(target.Write(), [.. results.Values], commit, scene);
     }
+
+    // The dedicated server may select a spawn before the client is asked for the character body.
+    // Both callers have validated the rule. The upload resolves it again before committing anything.
+    public uint? ResolveSpawn(PartRule rule) => rule.Mode switch
+    {
+        PartMode.Keep => null,
+        PartMode.Reset => 0u,
+        PartMode.Set => ResolveSpawn(Read<SpawnValue>(rule)),
+        _ => throw new InvalidDataException("Invalid spawn rule."),
+    };
 
     private uint ResolveSpawn(SpawnValue spawn)
     {
