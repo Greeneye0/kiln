@@ -1,15 +1,13 @@
 # kiln.client.build_cursor / `BuildCursor`: a mod's target for the game's building cursor
 
 A session-scoped target for the game client's own building cursor. While a mod's session has a target, the game's
-building input (the hammer's shapes, a held prop, any placeable item) aims at that world position and surface normal
-instead of what its cursor query found under the crosshair: a piece can be placed in the air, at a distance the mod
-chooses. The game builds its ghost, its own placement checks and the cursor it sends to the server from the target exactly
-as it does from a real hit. Kiln changes only where the cursor stands; it trusts nothing new.
+building input (the hammer's shapes, a held prop, any placeable item) uses its world position, surface normal and
+voxel material. A mod can aim at a planting row on soil or at a point in the air. The game uses the target for its
+ghost, its placement checks and the cursor it sends to the server. The usual placement rules still apply.
 
-**Since 0.2.0-dev.32.16.** Bound on game clients 26430625, 27054636, 27063612 and 27093864 (sigdb feature
-`client.build_cursor_query`). **Not checked in a real game yet:** a read-only sigdb test on each exe, host tests of the
-session, the store and the write, and C# tests over a stand-in host cover it. How the ghost feels at a distance, and what
-the server says to a far target, only a real client shows. Tell us what you see.
+**Since 0.2.0-dev.32.16.** Bound on game clients 26430625, 27054636, 27063612, 27093864 and 27234833 (sigdb feature
+`client.build_cursor_query`). Read-only sigdb tests check each client executable. Native and managed tests cover the
+cursor with a simulated host. Placement and planting on a live client still need verification.
 
 | Layer | Where |
 |---|---|
@@ -41,14 +39,47 @@ session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
   own hit is used until `SetTarget`). One session at a time in the game. Not `Ok`, with the reason, where the row is off,
   a game screen is open, the local player is dead or not in a world, another session is active, or the game's first hook
   was refused (try again later). Throws `InvalidOperationException` outside mod code or while the mod unloads.
-- `BuildCursorSession.SetTarget(WorldPosition position, Vector3 normal)`: the target the game's next cursor step uses,
-  and every step after until it changes, is cleared or the session ends. The normal may have any length but zero (Kiln
-  normalises it). False when the session is not active (`Ended` says why). Throws `ArgumentOutOfRangeException` for a
-  coordinate that is not finite or outside the game's world range (+-2^31 m), or a zero or non-finite normal.
+- `BuildCursorSession.SetTarget(WorldPosition position, Vector3 normal)` applies from the next cursor step until the
+  target changes, is cleared or the session ends. Kiln normalises the normal. Both overloads throw
+  `ArgumentOutOfRangeException` for a nonfinite coordinate, one outside the open range ±2^31 m, or a nonfinite
+  normal or one too short to normalise.
+- `SetTarget(WorldPosition position, Vector3 normal, byte? material)` adds the target surface's voxel material
+  (since 0.2.0-dev.32.38). Both overloads return `false` when the session ends or the host refuses the target.
+  A refusal can leave the previous target active.
 - `ClearTarget()`: the game's own hit again; the session stays. `Dispose()`: ends it (`Closed`).
 - `Target`, `TargetNormal`: the target while one is set. `Applied`: the game's cursor steps that took this session's
   target so far. `Active`, `Ended`, `Ok`, `Reason`, `DisplayName` (never null: the option, else the mod's id).
 - `BuildCursorOptions.OnEnd`: once, as the mod, with the reason; not for `Unloaded` (the mod is going).
+
+## Snapping seedlings to soil
+
+A seedling can require particular terrain materials. If a mod snaps its ghost to the next spot in a planting row
+and reports no material there, the game can say “Terrain material unsuited” even on farm soil.
+
+| What you pass | Material the game sees since 0.2.0-dev.32.38 |
+|---|---|
+| `session.SetTarget(at, normal)` or `material: null` | The current building query's material if it hit exactly `at` in game coordinates. A miss or a different position gives 0. |
+| `session.SetTarget(at, normal, material: 0)` | No material, even on an exact hit. |
+| `session.SetTarget(at, normal, material: soil)` | The byte you sampled at `at`. The game still checks whether the plant accepts it. |
+
+`Crosshair.TryGet(out var hit)` gives the client's own trace. Use `hit.VoxelMaterial` only on a fresh
+`hit.IsHit` with a material and a position that matches the target in the same client world.
+**Never copy soil from the crosshair to a different point.** Even the next row can cross a material boundary.
+The cursor has no client-side voxel probe for an arbitrary snapped destination.
+
+**With a dedicated server**, the mod can sample the destination through [Queries](queries.md).
+
+1. On the server tick, outside a world program or system hook, validate the requested point and realm. For a flat
+   bed at height `y`, try `Queries.GroundBelow(new WorldPosition(x, y + 0.25, z), maxDown: 0.5, realm: realm)`
+   at the snapped `x` and `z`. Check `Capabilities.Is("queries.ground")` first.
+2. Accept a result only if `ray.Ok && ray.Hit is { Distance: > 0, Material: > 0 and <= byte.MaxValue } surface`
+   and `surface.Position` is on the intended bed. A roof counts as a hit. Zero distance can mean the ray started
+   inside a solid. The ray supplies no normal.
+3. Return `surface.Position` and `(byte)surface.Material` together through your mod's network channel, tagged with
+   the request ID. On the client, match the reply to the current target, cursor session and world before calling
+   `session.SetTarget(surfacePosition, Vector3.UnitY, material: soil)` on a flat bed.
+4. Clear the old target while awaiting a new sample. Discard stale replies, refresh after terrain changes and use
+   `session.ClearTarget()` on a miss, unavailable data or a refused set. An explicit material lasts with its target.
 
 ## What the game does with the target
 
@@ -61,10 +92,8 @@ session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
   space work the same way (their own `PlayerRules` waivers).
 - **The normal** is what the game's surface-angle check and the piece's orientation read; that check is one the game
   leaves to the client, as always.
-- **The hovered material** Kiln writes with a target is none (0), as for a hit on something that is not a voxel. What
-  the game's own terrain-material verdict makes of that at a target in the air is not checked in a real game yet.
-- **Not the crosshair.** `Crosshair` (kiln.client.crosshair) keeps reporting the game's own crosshair trace; the target
-  changes only the building cursor.
+- `Crosshair` (kiln.client.crosshair) keeps reporting the game's own crosshair trace. The override affects only
+  the building cursor.
 
 ## Ends
 
@@ -124,11 +153,13 @@ if (bc && bc->begin(owner, &session) == KILN_OK) {
 - `begin(owner, &session)`: `KILN_OK`; `KILN_BUILD_CURSOR_ERR_BUSY` (a session of any owner is active),
   `KILN_BUILD_CURSOR_ERR_STALE` (no client world is live), `KILN_ERR_UNAVAILABLE` (the row is off, or the first install
   was refused: try again later), `KILN_ERR_REVOKED`, `KILN_ERR_INVALID_ARGUMENT`.
-- `set(owner, session, target)`: the target; `KILN_ERR_INVALID_ARGUMENT` for a short record, unknown flags, a position
-  not finite or outside +-2^31 m, or a normal that is not unit length within 1e-2; `KILN_BUILD_CURSOR_ERR_STALE` when it
-  is not the caller's active session.
+- `set(owner, session, target)` returns `KILN_ERR_INVALID_ARGUMENT` for a short record, invalid flags or material,
+  a nonfinite or out-of-range position, or a normal outside the 1e-2 unit-length tolerance. It returns
+  `KILN_BUILD_CURSOR_ERR_STALE` for a wrong owner or session, or setting a target outside the session's live world.
 - `end(owner, session, reason)`: `CLOSED`, `GAME_MENU` or `DEATH` (another value is `CLOSED`).
 - `status(owner, session, &out)`: `KilnBuildCursorStatus` (32 bytes): `state` (`UNKNOWN`, `ACTIVE`, `ENDED`),
   `end_reason` (`KILN_BUILD_CURSOR_END_*`), `client_session`, `has_target`, `applied`. The newest ended session is kept.
 - `KilnBuildCursorTarget` is 48 bytes: `size`, `flags`, `position[3]` (double, world metres), `normal[3]` (float),
-  `reserved`.
+  `reserved`. With `KILN_BUILD_CURSOR_TARGET_SET | KILN_BUILD_CURSOR_TARGET_MATERIAL`, put the material byte (0–255)
+  in `reserved`. Otherwise leave `reserved` zero. The v1 layout is unchanged. Older v1 hosts reject the new flag
+  with `KILN_ERR_INVALID_ARGUMENT` and keep the previous target.

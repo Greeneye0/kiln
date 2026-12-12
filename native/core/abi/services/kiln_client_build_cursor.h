@@ -40,6 +40,9 @@ extern "C" {
 /* KilnBuildCursorTarget.flags */
 enum {
     KILN_BUILD_CURSOR_TARGET_SET = 1u << 0, /* position and normal are the target; without it the game's own hit is used */
+    /* Since 0.2.0-dev.32.38, with SET only. Supply the hovered voxel material in reserved (0..255, 0 = none).
+     * Without MATERIAL, a valid game hit at the exact target keeps its material. Other targets report none. */
+    KILN_BUILD_CURSOR_TARGET_MATERIAL = 1u << 1,
 };
 
 /* KilnBuildCursorStatus.state */
@@ -65,7 +68,7 @@ typedef struct KilnBuildCursorTarget {
     uint32_t flags;       /* KILN_BUILD_CURSOR_TARGET_* */
     double position[3];   /* world metres (x, y up, z); each strictly inside +-2^31 (the game's 32.32 fixed point) */
     float normal[3];      /* the surface normal the placement stands on, unit length within 1e-2 (Kiln writes it normalised) */
-    uint32_t reserved;    /* 0 */
+    uint32_t reserved;    /* hovered material with KILN_BUILD_CURSOR_TARGET_MATERIAL, otherwise 0 */
 } KilnBuildCursorTarget;
 
 typedef struct KilnBuildCursorStatus {
@@ -85,8 +88,9 @@ typedef struct KilnClientBuildCursorApi {
      * try again later), KILN_BUILD_CURSOR_ERR_STALE (no client world is live), KILN_BUILD_CURSOR_ERR_BUSY. */
     KilnResult(KILN_CALL* begin)(KilnOwner owner, uint64_t* out_session);
     /* Sets or clears the target of the caller's active session. KILN_ERR_INVALID_ARGUMENT (owner 0, a short record,
-     * reserved or unknown flags not 0, a position not finite or outside the fixed-point range, a normal not unit length),
-     * KILN_ERR_REVOKED, KILN_ERR_UNAVAILABLE, KILN_BUILD_CURSOR_ERR_STALE (not the caller's active session). */
+     * an unknown flag, invalid material or reserved bits, a position not finite or outside the fixed-point range, a normal
+     * not unit length), KILN_ERR_REVOKED, KILN_ERR_UNAVAILABLE, KILN_BUILD_CURSOR_ERR_STALE (wrong owner, session or world).
+     * Older v1 implementations refuse MATERIAL with KILN_ERR_INVALID_ARGUMENT and leave the previous target unchanged. */
     KilnResult(KILN_CALL* set)(KilnOwner owner, uint64_t session, const KilnBuildCursorTarget* target);
     /* Ends the caller's active session with `reason` (CLOSED, GAME_MENU or DEATH; another value is CLOSED).
      * KILN_ERR_INVALID_ARGUMENT (owner 0), KILN_BUILD_CURSOR_ERR_STALE (not the caller's active session). */

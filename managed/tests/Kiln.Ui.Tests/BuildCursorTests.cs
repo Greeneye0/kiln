@@ -66,6 +66,59 @@ public sealed unsafe class BuildCursorTests : IDisposable
     }
 
     [Fact]
+    public void A_snapped_target_can_supply_its_actual_material()
+    {
+        using var session = Begin();
+        var at = new WorldPosition(10, 3, 12);
+        Assert.True(session.SetTarget(at, Vector3.UnitY * 4, material: 63));
+        Assert.Equal((93ul, 7ul, at, Vector3.UnitY, (byte?)63), Assert.Single(_host.Sets));
+        Assert.True(session.SetTarget(at, Vector3.UnitY, 0));
+        Assert.True(session.SetTarget(at, Vector3.UnitY, null));
+        Assert.True(session.SetTarget(at, Vector3.UnitY, 255));
+        Assert.True(session.SetTarget(at, Vector3.UnitY));
+        Assert.Equal(new byte?[] { 63, 0, null, 255, null }, _host.Sets.Select(s => s.Material));
+    }
+
+    [Fact]
+    public void Material_uses_the_low_byte_and_the_presence_flag_even_for_zero()
+    {
+        var at = new WorldPosition(10, 3, 12);
+        foreach (byte? material in new byte?[] { null, 0, 63, 255 })
+        {
+            var packed = BuildCursorGameHost.PackTarget(at, Vector3.UnitY, material);
+            Assert.Equal(48u, packed.Size);
+            Assert.Equal(material.HasValue ? 3u : 1u, packed.Flags);
+            Assert.Equal((uint)material.GetValueOrDefault(), packed.Reserved);
+            Assert.Equal((at.X, at.Y, at.Z), (packed.Position[0], packed.Position[1], packed.Position[2]));
+            Assert.Equal((0f, 1f, 0f), (packed.Normal[0], packed.Normal[1], packed.Normal[2]));
+        }
+    }
+
+    [Fact]
+    public void A_refused_material_change_preserves_the_previous_target_until_cleared()
+    {
+        using var session = Begin();
+        var at = new WorldPosition(10, 3, 12);
+        Assert.True(session.SetTarget(at, Vector3.UnitY));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTarget(at, Vector3.Zero, 63));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTarget(new WorldPosition(double.NaN, 3, 12), Vector3.UnitY, 63));
+        _host.SetRc = BuildCursorNative.InvalidArgument; // an older v1 host refuses the new flag
+        Assert.False(session.SetTarget(new WorldPosition(11, 3, 12), Vector3.UnitX, 63));
+        Assert.True(session.Active);
+        Assert.Equal(at, session.Target);
+        Assert.Equal(Vector3.UnitY, session.TargetNormal);
+        session.ClearTarget();
+        Assert.Null(session.Target);
+        _host.SetRc = BuildCursorNative.Stale;
+        _host.State = (BuildCursorNative.StateEnded, (uint)BuildCursorEnd.World);
+        Assert.False(session.SetTarget(at, Vector3.UnitY, 63));
+        Assert.Equal(BuildCursorEnd.World, session.Ended);
+        _host.SetRc = BuildCursorNative.Ok;
+        Assert.False(session.SetTarget(at, Vector3.UnitY, 63));
+        Assert.Single(_host.Sets);
+    }
+
+    [Fact]
     public void The_end_rules_world_first_then_a_screen_then_death()
     {
         BuildCursorFacts F(bool inGame = true, uint world = 3, uint player = 17, ScreenKind? screen = ScreenKind.InGame, bool? dead = false) =>
@@ -103,7 +156,7 @@ public sealed unsafe class BuildCursorTests : IDisposable
 
         var at = new WorldPosition(10.5, -2, 2147483647.0);
         Assert.True(s.SetTarget(at, new Vector3(0, 0, -4)));
-        Assert.Equal([(93ul, 7ul, at, -Vector3.UnitZ)], _host.Sets);
+        Assert.Equal([(93ul, 7ul, at, -Vector3.UnitZ, (byte?)null)], _host.Sets);
         Assert.Equal(at, s.Target);
         Assert.Equal(-Vector3.UnitZ, s.TargetNormal);
         _host.Applied = 12;
@@ -250,7 +303,7 @@ public sealed unsafe class BuildCursorTests : IDisposable
     private sealed class FakeHost : IBuildCursorHost
     {
         public readonly List<string> Calls = [];
-        public readonly List<(ulong Owner, ulong Session, WorldPosition Position, Vector3 Normal)> Sets = [];
+        public readonly List<(ulong Owner, ulong Session, WorldPosition Position, Vector3 Normal, byte? Material)> Sets = [];
         public (bool, CapabilityReason, string) Row = (true, CapabilityReason.None, "");
         public BuildCursorFacts Now = new(true, 3, Player, ScreenKind.InGame, false);
         public int BeginRc, SetRc;
@@ -267,9 +320,9 @@ public sealed unsafe class BuildCursorTests : IDisposable
             return BeginRc;
         }
 
-        public int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal)
+        public int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal, byte? material)
         {
-            if (SetRc == 0) Sets.Add((owner, session, position, normal));
+            if (SetRc == 0) Sets.Add((owner, session, position, normal, material));
             return SetRc;
         }
 

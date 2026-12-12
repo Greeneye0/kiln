@@ -2,7 +2,7 @@
 // Host tests of kiln.client.build_cursor (src/services/client_build_cursor.cpp): the layout check of the build's captures,
 // the target's argument rules, begin/set/end/status and their refusals, one session for the client, the lazy install at
 // the first begin (once, retried only for Again, final otherwise), the producer's write into client_cursor's frame (the
-// 32.32 position, the normalised normal, material 0, set 1), the session ends (the mod's reason, the world, the owner, a
+// 32.32 position, the normalised normal, material, set 1), the session ends (the mod's reason, the world, the owner, a
 // faulting write), a target write in progress, and the producer's thread rules (it allocates nothing; a reader on another
 // thread never applies a torn target). Run by test-client-build-cursor.sh (asan, tsan).
 #include "services/client_build_cursor.h"
@@ -56,12 +56,12 @@ struct Frame {
 };
 
 std::atomic<bool> g_fault{false};
-bool fake_write(void*, uintptr_t dst, const void* src, size_t n) {
+bool fake_copy(void*, uintptr_t dst, const void* src, size_t n) {
     if (g_fault.load()) return false;
     std::memcpy(reinterpret_cast<void*>(dst), src, n);
     return true;
 }
-const bc::Memory kMem{&fake_write, nullptr};
+const bc::Memory kMem{&fake_copy, nullptr};
 
 constexpr KilnOwner kMod = 7, kOther = 9;
 constexpr uint32_t kWorld = 3;
@@ -154,7 +154,7 @@ void targets() {
     t.reserved = 1;
     check(!bc::target_ok(t, f, n), "target: reserved not 0 is refused");
     t = target(0, 0, 0);
-    t.flags |= 2;
+    t.flags |= 4;
     check(!bc::target_ok(t, f, n), "target: an unknown flag is refused");
     t = target(std::nan(""), 0, 0, 0, 0, 0);
     t.flags = 0;
@@ -284,6 +284,82 @@ void writes() {
     check(f.valid() == 0xcc, "apply: unbound does nothing");
 }
 
+void surface_materials() {
+    fresh();
+    Frame f;
+    uint64_t s = 0;
+    bc::begin(env(), kMod, &s);
+    auto t = target(12.25, 3, 4);
+    bc::set(env(), kMod, s, &t);
+    bc::apply(f.base(), kMem);
+    f.b[kMaterialAt] = 41;
+    bc::apply(f.base(), kMem);
+    check(f.valid() == 1 && f.material() == 41, "soil: a valid hit right at the target keeps its material");
+    f.b[kMaterialAt] = 42;
+    f.b[kValidAt] = 0;
+    bc::apply(f.base(), kMem);
+    check(f.valid() == 1 && f.material() == 0, "soil: stale material behind a miss is ignored");
+    f.b[kMaterialAt] = 42;
+    f.b[kValidAt] = 2;
+    bc::apply(f.base(), kMem);
+    check(f.material() == 0, "soil: an invalid set byte cannot supply a material");
+    const bc::Memory no_position{[](void* ctx, uintptr_t dst, const void* src, size_t n) {
+        return src != ctx && fake_copy(nullptr, dst, src, n);
+    }, f.b + kResult};
+    f.b[kMaterialAt] = 42;
+    bc::apply(f.base(), no_position);
+    check(f.material() == 0 && f.valid() == 1, "soil: an unreadable hit cannot supply a material");
+    f.b[kMaterialAt] = 42;
+    t.position[0] += 1;
+    bc::set(env(), kMod, s, &t);
+    bc::apply(f.base(), kMem);
+    check(f.material() == 0, "soil: a moved target cannot borrow the original hit's material");
+    t.flags |= KILN_BUILD_CURSOR_TARGET_MATERIAL;
+    t.reserved = 63;
+    check(bc::set(env(), kMod, s, &t) == KILN_OK, "soil: the snapped row accepts its own material");
+    bc::apply(f.base(), kMem);
+    check(f.material() == 63 && f.valid() == 1 && f.pos(0) == int64_t{53} << 30, "soil: the snapped target writes its material with its position");
+    t.reserved = 256;
+    check(bc::set(env(), kMod, s, &t) == KILN_ERR_INVALID_ARGUMENT, "soil: an out-of-byte material is refused");
+    t.reserved = 55;
+    check(bc::set(env(0), kMod, s, &t) == KILN_BUILD_CURSOR_ERR_STALE, "soil: no live world refuses a material");
+    check(bc::set(env(kWorld + 1), kMod, s, &t) == KILN_BUILD_CURSOR_ERR_STALE, "soil: a different world refuses a material");
+    check(bc::set(env(), kOther, s, &t) == KILN_BUILD_CURSOR_ERR_STALE, "soil: a different owner cannot change the material");
+    t.flags = KILN_BUILD_CURSOR_TARGET_MATERIAL;
+    check(bc::set(env(), kMod, s, &t) == KILN_ERR_INVALID_ARGUMENT, "soil: material without a target is refused");
+    f.b[kMaterialAt] = 44;
+    bc::apply(f.base(), kMem);
+    check(f.material() == 63, "soil: a rejected change leaves the whole previous target intact");
+    t.flags = KILN_BUILD_CURSOR_TARGET_SET | KILN_BUILD_CURSOR_TARGET_MATERIAL;
+    t.reserved = 0;
+    check(bc::set(env(), kMod, s, &t) == KILN_OK, "soil: explicit zero is accepted");
+    f.b[kMaterialAt] = 44;
+    bc::apply(f.base(), kMem);
+    check(f.material() == 0, "soil: explicit zero forces no material even on a real hit");
+    t.reserved = 255;
+    bc::set(env(), kMod, s, &t);
+    bc::apply(f.base(), kMem);
+    check(f.material() == 255, "soil: all eight bits reach the hovered voxel byte");
+    t.flags = KILN_BUILD_CURSOR_TARGET_SET;
+    t.reserved = 0;
+    t.position[1] += 1;
+    bc::set(env(), kMod, s, &t);
+    bc::apply(f.base(), kMem);
+    check(f.material() == 0, "soil: an air target cannot carry over a prior material");
+    check(bc::set(env(0), kMod, s, nullptr) == KILN_OK, "soil: the owner may clear even during teardown");
+    f.b[kMaterialAt] = 47;
+    bc::apply(f.base(), kMem);
+    check(f.material() == 47, "soil: clearing hands material back to the game");
+    bc::set(env(), kMod, s, &t);
+    const bc::Memory world_ends{[](void* ctx, uintptr_t dst, const void* src, size_t n) {
+        if (src == ctx) bc::session_ended(kWorld);
+        return fake_copy(nullptr, dst, src, n);
+    }, f.b + kValidAt};
+    f.b[kValidAt] = 0;
+    bc::apply(f.base(), world_ends);
+    check(f.valid() == 0 && f.material() == 47, "soil: losing the world during the hit read cancels the override");
+}
+
 void ends() {
     fresh();
     uint64_t s = 0;
@@ -383,13 +459,16 @@ void no_torn_targets() {
             std::memset(f.b, 0, sizeof f.b);
             bc::apply(f.base(), kMem);
             if (!f.valid()) continue;
-            // every target the writer sets has x = y = z (metres) and a normal along x or y
-            if (f.pos(0) != f.pos(1) || f.pos(1) != f.pos(2) || !(f.normal(0) == 1.0f || f.normal(1) == 1.0f))
+            // Every target has x = y = z, with the material and normal determined by the sign.
+            if (f.pos(0) != f.pos(1) || f.pos(1) != f.pos(2) ||
+                (f.pos(0) > 0 ? f.normal(0) != 1.0f || f.material() != 41 : f.normal(1) != 1.0f || f.material() != 63))
                 torn.fetch_add(1);
         }
     });
     for (int i = 1; i <= 20000; ++i) {
         auto t = (i & 1) ? target(i, i, i, 1, 0, 0) : target(-i, -i, -i, 0, 1, 0);
+        t.flags |= KILN_BUILD_CURSOR_TARGET_MATERIAL;
+        t.reserved = (i & 1) ? 41 : 63;
         bc::set(env(), kMod, s, &t);
         if (i % 1000 == 0) bc::set(env(), kMod, s, nullptr);
     }
@@ -408,6 +487,7 @@ int main() {
     refusals();
     lazy_install();
     writes();
+    surface_materials();
     ends();
     held_write();
     producer_allocates_nothing();

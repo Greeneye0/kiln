@@ -13,7 +13,8 @@
 //   +valid  u8      1: a hit (client/cursorq.valid)
 // The producer runs at the instruction after the query's call (client/CursorQueryObserved): the result is complete there
 // and nothing has read it yet. While the active session of the live client world has a target, it writes the target's
-// position and normal, material 0 and valid 1 over it.
+// position, normal, hovered material and valid 1 over it. With no material supplied, only a valid hit at precisely
+// the target position retains its material. No hit is cached across visits.
 //
 // Threads. apply() runs where the game runs client_cursor (the client step): it reads atomics, copies the target out of a
 // seqlock (a write in progress: it tries again, then skips the visit), and writes the game's result through the given
@@ -46,7 +47,7 @@ const char* make_layout(uint64_t result, uint64_t valid, uint64_t normal, uint64
 
 // The game's memory, under a guard: false when the copy faulted.
 struct Memory {
-    bool (*write)(void* ctx, uintptr_t dst, const void* src, size_t n);
+    bool (*copy)(void* ctx, uintptr_t dst, const void* src, size_t n);
     void* ctx;
 };
 

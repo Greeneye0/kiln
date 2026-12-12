@@ -415,13 +415,14 @@ the binary, and where it differs it says so.
 ## The building cursor's query (kiln.client.build_cursor, since 0.2.0-dev.32.16)
 Where the building cursor's hit comes from, for `kiln.client.build_cursor`
 ([services/client-build-cursor.md](../kiln/services/client-build-cursor.md)). Static only (python capstone on read-only
-copies of clients 26430625, 27054636, 27063612 and 27093864; the sigdb feature `client.build_cursor_query`,
+copies of clients 26430625, 27054636, 27063612, 27093864 and 27234833, with the sigdb feature `client.build_cursor_query`,
 `sigdb/symbols/client.d/client-build-cursor.json`; checked by `tools/sigport/tests/test_client_build_cursor.py` on each).
 Not yet observed in a running client.
 
 - **The query:** right after the gameplay crosshair trace (above), `client_cursor` calls its cursor query
-  (`client/CursorQuery`: `0x2905c0` on 26430625, `0x292a60` on 27054636 and 27063612, `0x292b90` on 27093864; the
-  "terrain query" of the trace's notes) with `rcx` = a result in its own frame (`lea rcx, [rbp + 0x350]` on 26430625,
+  (`client/CursorQuery`: `0x2905c0` on 26430625, `0x292a60` on 27054636 and 27063612, `0x292b90` on 27093864 and
+  `0x292c80` on 27234833, the "terrain query" in the trace notes) with `rcx` pointing to a result in its own frame
+  (`lea rcx, [rbp + 0x350]` on 26430625,
   `[rbp + 0x390]` on the later clients: `client/cursorq.result`), `rdx` = the camera context, `r8` = the trace's
   descriptor and `r9` = the trace's result. One call site on each build.
 - **The result** is an optional hit, the same layout on every reviewed client:
@@ -443,10 +444,17 @@ Not yet observed in a running client.
   so the ghost and `cursorInput`, which the server judges again (`server_cursor_no_prediction`: reach, zones, occupied
   space, permissions).
 - **Where Kiln writes:** the instruction after the query's call (`client/CursorQueryObserved`: `0x29562b` on 26430625,
-  `0x297da6` on 27054636 and 27063612, `0x297ed6` on 27093864): `mov rcx, [rbp + disp32]`, 7 bytes, no rip-relative
-  operand, no branch into it (relocatable by a mid hook). The result is complete there and nothing has read it yet; `rbp`
-  is `client_cursor`'s frame (nonvolatile across the call). With a session's target Kiln writes the position, the
-  normal, material 0 and set 1 over the result. Nothing else of the game changes.
+  `0x297da6` on 27054636 and 27063612, `0x297ed6` on 27093864 and `0x297fc6` on 27234833). The instruction is
+  `mov rcx, [rbp + disp32]`, 7 bytes, with no rip-relative operand or branch into it (relocatable by a mid hook).
+  The result is complete there and nothing has read it yet. `rbp` is `client_cursor`'s frame (nonvolatile across
+  the call). With a session's target Kiln writes the position, the normal and set byte 1.
+- **Hovered material since 0.2.0-dev.32.38.** Previously Kiln always wrote 0, so even a seedling on farm soil could
+  fail the game's terrain-material check. The session now carries an optional material in the same snapshot as the
+  position and normal. An explicit byte replaces the material, including 0 for none. Without one, Kiln first checks
+  the original set byte for 1 and compares the three original 32.32 words with the target. Only an exact match
+  preserves the game's material byte. A miss, failed read or moved target gets 0. This reads only the completed
+  query in the current frame. A snapped row needs a sample at its new destination. The voxel ray in `kiln.queries`
+  runs on the server tick and cannot be called here.
 - **Not verified without a live game:** how the ghost and the game's own verdicts ("too far", "not enough free
   space", surface angle, terrain material) look for a target in the air; what the server answers to a target past the
   player's reach without a Kiln.Rules waiver (it is the server's ordinary rule); whether a terrain tool that also reads
