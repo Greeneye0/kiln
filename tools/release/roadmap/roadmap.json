@@ -6695,8 +6695,35 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.38",
       "status": "next",
+      "title": "Server characters and starting profiles",
+      "summary": "Start a separate character on a dedicated server. What you earn there stays there, even after the server restarts.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Give everyone a fresh start",
+          "text": "The fresh profile keeps your appearance and starts you at level 1 with an empty personal journal, no skills and no items or equipment. Choose a character or an account to save progress under, or start over on every visit.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Shared quests belong to the world",
+          "text": "Reset a single player's personal quest progress or use a separate admin command to clear shared quests for everyone. The game still keeps your explored map and played voice lines on your computer.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Choose a profile when a character is created",
+          "text": "Mod API 0.2.57 lets mods choose starting rules for each player, capture profiles and request resets. Carried mod data stays with the server character.",
+          "area": "api",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
