@@ -124,6 +124,7 @@ public static class ServerCharacters
             _options = options;
             if (!SavesRuntime.Ensure()) throw new NotSupportedException("kiln.saves is unavailable.");
             if (ServerCharacterParts.Codec is null) throw new NotSupportedException("The server character codec is unavailable.");
+            ServerCharacterCodec.PrepareJournal();
             if (ServerCharacterNative.Enable(Swap, Save) is { } reason) throw new NotSupportedException(reason);
             _status = new(true, true, null);
             CharacterSync.EnsureStarted();
@@ -160,12 +161,43 @@ public static class ServerCharacters
         return _manager;
     }
 
+    // Players.Connected is the previous scan. An upload can precede that scan or arrive during
+    // the removal step. Consult the live records before treating a session as gone.
+    private static Player? Connection(uint handle, ulong account, string name)
+    {
+        if (!Players.Available) return null;
+        var known = Players.Connected.FirstOrDefault(p => p.Handle == handle && p.AccountId == account);
+        if (known != null || Players.Diagnostics.Status is not { Records: true } status) return known;
+        for (int slot = 0; slot < status.Slots; ++slot)
+        {
+            if (Players.Diagnostics.RawSlot(slot) is not { } r || r.Handle != handle || r.AccountId != account) continue;
+            return new Player
+            {
+                Handle = handle, AccountId = account, Name = name, Slot = slot, Entity = new EntityId(r.Entity),
+                State = PlayerState.Joining, UserGroupId = r.UserGroup, Permissions = (PlayerPermissions)r.Permissions,
+                PermissionsKnown = true,
+            };
+        }
+        return null;
+    }
+
+    internal static bool Connected(uint handle)
+    {
+        if (!Players.Available) throw new InvalidOperationException("Player records are unavailable.");
+        if (Players.Connected.Any(p => p.Handle == handle)) return true;
+        if (Players.Diagnostics.Status is not { Records: true } status)
+            throw new InvalidOperationException("Cannot verify whether this character has disconnected.");
+        for (int slot = 0; slot < status.Slots; ++slot)
+            if (Players.Diagnostics.RawSlot(slot) is { } r && r.Handle == handle) return true;
+        return false;
+    }
+
     private static byte[]? Swap(uint handle, CharacterKey key, string name, byte[] original)
     {
         try
         {
             var manager = Manager();
-            var player = Players.Available ? Players.Connected.FirstOrDefault(p => p.Handle == handle && p.AccountId == key.Account) : null;
+            var player = Connection(handle, key.Account, name);
             return manager.Join(handle, key, name, player, original);
         }
         catch (Exception e)
@@ -177,11 +209,11 @@ public static class ServerCharacters
 
     private static void Save(uint handle, CharacterKey key, byte[] upload, bool final)
     {
-        var player = Players.Available ? Players.Connected.FirstOrDefault(p => p.Handle == handle && p.AccountId == key.Account) : null;
+        var player = Connection(handle, key.Account, "");
         Manager().Save(handle, key, upload, final, player is null ? null : PlayerCharacters.RespawnSceneOf(player));
     }
 
-    internal static PartRule? ImportRule(uint handle, CharacterKey key) => _manager?.ImportRule(handle, key);
+    internal static PartRule? TakeImportRule(uint handle, CharacterKey key) => _manager?.TakeImportRule(handle, key);
 
     internal static CharacterKey NeedKey(Player player)
     {
