@@ -6,6 +6,7 @@ Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).Perk.get -> Kiln.PerkRef?
 Kiln.PerkRef.DisplayName.get -> string!
 Kiln.ZoneBlock.GroundAim.get -> bool
 Kiln.ZoneBlock.GroundAim.init -> void
+static Kiln.Blocks.UseGroundAim(string! name) -> bool
 static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerk(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef? perk) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerks(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyList<Kiln.PerkRef?>! perks) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.get_Perk(Kiln.PerkSlot! slot) -> Kiln.PerkRef?

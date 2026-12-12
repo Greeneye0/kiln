@@ -203,14 +203,9 @@ internal static class BlockJson
                     }
                     foreach (var b in p.Value.EnumerateObject())
                     {
-                        var (name, value, make, section) = (b.Name, b.Value, kind.Make, p.Name);
-                        BlockHandle? done = null;
-                        // A staging attempt may be rolled back. Its handle must never satisfy a later ordinary data pass.
-                        Func<BlockHandle> compile = () => done ?? (KindTransaction.Current != null
-                            ? CompileOne(mod, section, name, value, make)
-                            : done = CompileOne(mod, section, name, value, make));
-                        mod.Pending[name] = compile;
-                        entries.Add((rel, p.Name, name, compile));
+                        var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make);
+                        mod.Pending[entry.Name] = entry.Compile;
+                        entries.Add(entry);
                     }
                 }
             }
@@ -272,13 +267,14 @@ internal static class BlockJson
         mod.Data = null;
         mod.DataLoaded = true;
         var n = 0;
-        foreach (var (file, section, name, compile) in data.Entries)
+        foreach (var entry in data.Entries)
         {
+            var (file, section, name) = (entry.File, entry.Section, entry.Name);
             each?.Invoke(section, name);
             try
             {
                 mod.Compiling.Add(name);
-                Compiler.AffixDataPass(mod, name, compile(), file);
+                Compiler.AffixDataPass(mod, name, entry.Compile(), file);
                 n++;
             }
             catch (JsonException e)
@@ -346,11 +342,30 @@ internal static class BlockJson
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { return false; }
     };
 
+    // Named lookups and the full data pass must see the same pending definition and the same compiled handle.
+    internal sealed class DataEntry(ModBlocks mod, string file, string section, string name, JsonElement value,
+        Func<ModBlocks, string, JsonElement, BlockHandle> make)
+    {
+        internal readonly string File = file, Section = section, Name = name;
+        internal readonly JsonElement Value = value;
+        internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
+        private BlockHandle? _done;
+
+        internal BlockHandle Compile()
+        {
+            if (_done != null) return _done;
+            // A staging attempt may be rolled back. Its handle must never satisfy a later ordinary data pass.
+            if (KindTransaction.Current != null) return CompileOne(mod, Section, Name, Value, Make);
+            return _done = CompileOne(mod, Section, Name, Value, Make);
+        }
+    }
+
     /// <summary>A mod's data files, read: what their blocks are, until each is compiled.</summary>
     internal sealed class DataFiles : IDisposable
     {
         public readonly List<JsonDocument> Docs = new();
-        public readonly List<(string File, string Section, string Name, Func<BlockHandle> Compile)> Entries = new();
+        public readonly List<DataEntry> Entries = new();
+        internal bool WatchingGroundAimOwner;
 
         public void Dispose()
         {
@@ -436,9 +451,9 @@ internal static class BlocksStartup
 
     /// <summary>A loaded mod: an unload and a load since the last pass (no ModReloadedEvent) compile this load's files, not
     /// the last one's.</summary>
-    internal static void FollowLoad(ModEntry m)
+    internal static void FollowLoad(ModEntry m, ulong? callerOwner = null)
     {
-        if (Done.Contains(m.Id) && DoneLoads.TryGetValue(m.Id, out var was) && was != 0 && LoadOf(m) is var load && load != 0 && load != was)
+        if (Done.Contains(m.Id) && DoneLoads.TryGetValue(m.Id, out var was) && was != 0 && (callerOwner ?? LoadOf(m)) is var load && load != 0 && load != was)
             LoadedAgain(m.Id);
     }
 
