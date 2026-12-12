@@ -19,8 +19,8 @@ KilnApi host{};
 KilnHooksApi hooks{};
 KilnPlayersApi players{};
 bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
-int fail_install, installs, revokes, swaps, saves, sends, writes, parses;
-bool fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
+int plans, fail_install, installs, revokes, swaps, saves, sends, writes, parses;
+bool fail_plan, keep_spawn, fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
 uint32_t wanted_scene;
 std::string last_log;
 constexpr uint32_t Handle = 64;
@@ -107,6 +107,13 @@ template <auto F> auto hook() { return reinterpret_cast<decltype(F)>(handlers.at
 
 size_t dispatch(KilnCharacterExchange* e) {
     CHECK(e->size == sizeof *e && e->account == 33 && e->handle == Handle && e->id[0] == 42);
+    if (e->operation == KILN_CHARACTER_PLAN_SPAWN) {
+        ++plans;
+        CHECK(!e->length && !e->replacement && !e->capacity && key(e->name) == "player");
+        e->override_spawn = !keep_spawn;
+        e->scene = wanted_scene;
+        return !fail_plan;
+    }
     const Bytes body(e->body, e->body + e->length);
     CHECK(canonical(body));
     if (e->operation == KILN_CHARACTER_SWAP) {
@@ -118,7 +125,7 @@ size_t dispatch(KilnCharacterExchange* e) {
         CHECK(e->capacity >= replacement.size());
         std::copy(replacement.begin(), replacement.end(), e->replacement);
         if (invalid_swap) e->replacement[0] = 1;
-        e->override_spawn = 1;
+        e->override_spawn = !keep_spawn;
         e->scene = wanted_scene;
         return replacement.size();
     }
@@ -227,13 +234,58 @@ void gates() {
 void join(bool accepted, size_t capacity = replySize) {
     Result result{};
     hook<game_start>()(save.data(), Handle);
-    Spawn location{};
-    CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 1);
     slot.state = 2;
     slot.wire = {upload.data(), upload.size(), capacity};
     CHECK(hook<game_parse>()(&result, &slot) == &result && (result.error == 0) == accepted);
     CHECK(slot.wire.data == upload.data() && slot.wire.count == upload.size() && slot.wire.capacity == capacity);
     if (accepted) CHECK(slot.entity.data == held.data() && slot.ids.count == 0 && slot.values.count == 0);
+}
+
+void login_before_upload() {
+    // A real client waits for a successful SelectSpawn response before it sends its saved entity.
+    Spawn location{};
+    Result result{};
+    auto choose = [&] { return hook<game_spawn>()(&location, record.data(), save.data())->status; };
+    auto upload_now = [&] {
+        slot.state = 2;
+        slot.wire = {upload.data(), upload.size(), replySize};
+        return hook<game_parse>()(&result, &slot)->error;
+    };
+    hook<game_start>()(save.data(), Handle);
+    CHECK(choose() == 0 && !record[320]);
+    CHECK(choose() == 0 && plans == 1 && !swaps && !saves && !parses);
+    // A plan never authorizes a server reply or a save.
+    slot.state = 3;
+    slot.version = 1;
+    hook<game_write>()(&slot, nullptr, 1);
+    hook<game_send>()(&slot, nullptr, nullptr);
+    CHECK(!writes && !sends);
+    CHECK(!upload_now() && plans == 1 && swaps == 1 && parses == 2);
+    CHECK(choose() == 0 && plans == 1);
+
+    hook<game_start>()(save.data(), Handle);
+    fail_plan = true;
+    CHECK(choose() == 31 && plans == 2 && upload_now() && swaps == 1);
+    fail_plan = false;
+    hook<game_start>()(save.data(), Handle);
+    keep_spawn = true;
+    CHECK(choose() == 6 && plans == 3); // vanilla chooser sees original login flag
+    keep_spawn = false;
+    hook<game_start>()(save.data(), Handle);
+    CHECK(choose() == 0 && plans == 4);
+    record[81] = 1;
+    CHECK(upload_now() && swaps == 1); // the account and full character ID must still match
+    record[81] = 0;
+    hook<game_start>()(save.data(), Handle);
+    wanted_scene = 31;
+    CHECK(choose() == 1 && plans == 5);
+    save[24] = 2;
+    CHECK(choose() == 0 && plans == 5);
+    wanted_scene = 34;
+    CHECK(upload_now() && swaps == 2); // never accept a different spawn after the login response
+    wanted_scene = 0;
+    save[24] = 0;
+    swaps = parses = 0;
 }
 
 void lifecycle() {
@@ -354,6 +406,7 @@ int main() {
     setup();
     wire();
     gates();
+    login_before_upload();
     lifecycle();
     std::printf("PASS dedicated character transport (%d checks)\n", checks);
 }

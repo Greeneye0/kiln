@@ -52,9 +52,10 @@ typedef struct KilnCharactersStatus {
 } KilnCharactersStatus;
 
 /* Private transport for the matching Kiln.Saves service. Every pointer is borrowed for this call only.
+ * PlanSpawn has no body. It selects a spawn for the login response and returns one on success.
  * Swap returns the byte count written to replacement (zero refuses the upload). Save returns one on success.
  * Bodies are uncompressed upload streams with expanded S2BH entities. See docs/re/characters.md section 4. */
-enum { KILN_CHARACTER_SWAP = 1u, KILN_CHARACTER_SAVE = 2u };
+enum { KILN_CHARACTER_SWAP = 1u, KILN_CHARACTER_SAVE = 2u, KILN_CHARACTER_PLAN_SPAWN = 3u };
 typedef struct KilnCharacterExchange {
     uint32_t size;
     uint32_t handle;
@@ -67,8 +68,8 @@ typedef struct KilnCharacterExchange {
     size_t capacity;
     uint32_t operation;
     uint32_t final_save;
-    uint32_t override_spawn; /* swap output, zero for known_users */
-    uint32_t scene;          /* swap output, zero for the default start */
+    uint32_t override_spawn; /* plan or swap output, zero for known_users */
+    uint32_t scene;          /* plan or swap output, zero for the default start */
 } KilnCharacterExchange;
 typedef size_t(KILN_CALL* KilnCharacterDispatch)(KilnCharacterExchange* exchange);
 
