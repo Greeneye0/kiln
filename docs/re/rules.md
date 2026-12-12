@@ -802,6 +802,59 @@ Probes (all nine pinned exes, one match each): `@rules/FlightPoseState.graph` (`
 `ServerAnimationGraphInput` (the prediction runs `locomotion_animation`, docs/re/world.md; the server's state reaches
 everyone else either way), and which heavy-attack variant a flying character gets.
 
+### 10.2 Levitate (0.2.0-dev.32.38) **[dis] [refl] [data] [cap]**
+
+**The upright loop.** In the player graph, `SM_Main` enters `AirborneLocomotion_FullBody` on state
+`0x6afd7104` (0.1 s blend), then `SM_AirborneLocomotion` enters `Idle_AirRanged_FullBody` (0.3 s).
+Both conditions read just the state id. The Falling branch loads this id at `0x440c54` for ranged states
+other than Holster and Aim. Aim uses `0x1dfb9cb4`. The idle selects a clip by input `0x6287fe46` with a
+0.05 s blend. The Wand variant (`0x2ab91c30`) gives the relaxed arm spread. Across the 120 frames of
+`92e2a6b7-…` and the 120 of its alternate `f7f46981-…`, the pelvis-to-head unit vector's up component
+stays at 0.960–0.975. Fingertips are 0.64–0.73 m apart laterally (Staff `dbada882-…` gives 0.33–0.39 m).
+One leg bends and the other trails 0.13–0.16 m behind the hips. Both variants loop at 1× for two seconds
+with constant root transforms, no root motion tracks, no sequences and no progression pin.
+
+**Keeping the arms relaxed.** The state also enables `UpperBodyRangedAiming`. Wand has an empty yaw
+additive at every knot. Its pitch blend at −57°, 0°, +80° uses `EmptyAdditivePose` at zero. The pass
+copies `ClientLocomotion.currentLookPitchAngle` (+0x4c) through the scale into graph float `0x3c857884`
+at `0x44163d` (FNV-1a of the GUID at `0x155f748`). A successful Levitate selection zeros only that
+existing graph float. The camera and the source angle stay untouched. The graph's out-of-ammo additive
+excludes this idle. Staff channels and casts require separate overlays.
+
+**How the game refreshes the selector.** The `1_Player` template has `EquipmentAnimationSets` (initially None)
+and `ServerAnimationGraphComponent2`. The checks at `0x44215f..0x442195` skip the helper at `0x4422c6`
+if either is absent or the optional `AnimationGraphSystem` singleton is missing. Otherwise the helper
+(`0x42cbc0`, server 27235125 `0x1ca210`) reads the primary set byte and writes the selector before
+`FlightPoseMode`. Its table at `0x42ce3c` gives these graph ids in `PrimaryAnimationSet` order.
+
+| Set | Id | Set | Id | Set | Id |
+|---|---|---|---|---|---|
+| None | `0x72b9b21e` | SingleAndShield | `0xf60ba591` | SingleNoShield | `0x2e3f7ee8` |
+| DualWield | `0xb36ce9c0` | TwoHanded | `0xb9dc0386` | Bow | `0xeb419a54` |
+| Staff | `0xe2f54165` | Wand | `0x2ab91c30` | GreatSword | `0x5d873232` |
+
+The id setter (`0x93f7c0`, server `0x778570`) updates a matching key or fills the first empty slot in
+`AnimationGraphInputs.idInputs` (+0x158, four 8-byte hash/value pairs). Its three direct calls write
+primary (`0x42cca3`), secondary (`0x42ccee`, key `0xbc5f5b31`) and then mode (`0x4422e3`, key `0xd0094953`).
+`server_clear_animation_graph_inputs` saves the previous inputs and clears the active floats and ids each
+step (`0x34d289..0x34d333`, id stores at `0x34d32b` and `0x34d333`). The joined-client prediction census
+in [world.md](world.md) includes the clear, equipment update, locomotion, replication and graph update.
+The graph update requires `AnimationGraphSystem`.
+
+**Scope and fallback.** Kiln checks the flying character's `Actor.currentServerAction.animationStateId`
+(+0xc20 + 0x104, the dword tested at `0x43e8fb`). It leaves a real action alone. Ground and ranged aim
+use the paths in §10. For an airborne idle only, the same record's mode hook replaces a known dive id
+from §10.1, edits one existing recognized primary selector and passes Flying (3) to the mode function.
+That produces `0x0e6339e4`, which disables feet IK. The actor retains its equipment, action state and
+actual locomotion. A missing, duplicate or unknown selector falls back to Superman for that pass.
+
+`rules.flight_levitate` requires `rules.flight_pose`. All five patterns of `@rules/FlightPoseState.levitate`
+match once each on all nine pinned executables, capturing `anim.action` 0xd24, `anim.levitate` 0x6afd7104
+and `anim.ids` 0x158 and checking the selector writer and input clear. All nine builds have the same
+player graph (`21319e83-…`, SHA-256 prefix `784770c478fc6bac`). The seven archives from build 27054636 onward
+also have identical skeleton and clip bytes. These measurements establish the selection and the base
+pose. The final blends on a playing client and a watching client still need visual confirmation.
+
 ## 11. Open
 - The undo-record step of a blueprint placement outside every base (2.2): with `IsNearBuildingZone` forced (2.0) the
   server also decides `CanUndoBuildingAction` from the player's undo record, as inside a base.
