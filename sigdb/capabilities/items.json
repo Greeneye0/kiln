@@ -2848,7 +2848,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:1907"
+          "at": "native/services/items/storage.cpp:1962"
         }
       ],
       "writes": [
@@ -2876,14 +2876,14 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:1845-1893"
+          "at": "native/services/items/storage.cpp:1900-1948"
         }
       ],
       "api": [
         "PlayerStorage"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1845-1893",
+        "native/services/items/storage.cpp:1900-1948",
         "native/services/items/storage.cpp:170"
       ],
       "confidence": "guess",
@@ -3026,11 +3026,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:1914"
+          "at": "native/services/items/storage.cpp:1969"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1914"
+        "native/services/items/storage.cpp:1969"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3720,7 +3720,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:1845-1893"
+          "at": "native/services/items/storage.cpp:1900-1948"
         }
       ],
       "api": [

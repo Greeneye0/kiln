@@ -379,7 +379,7 @@ enum: None, Waiting, Ready, Parked, Locked
 - `PlayerStorageStatus(PlayerStorageState State, bool Paired, PlayerStorageSource Source, int Stacks, int Parked, int Quarantined, long Revision)`
 - `Paired { get; init; } -> bool` — The restored copy was saved together with exactly the character the player brought (the safe case); false: Kiln took...
 - `Parked { get; init; } -> int` — Records of this key waiting parked.
-- `Quarantined { get; init; } -> int` — Records of this key Kiln could not use (an unknown item, a bad count or slot); kept, never deleted.
+- `Quarantined { get; init; } -> int` — Records of this key Kiln could not use (a bad count, slot or encoding); kept, never deleted.
 - `Restored { get; } -> bool` — The storage is restored and takes items.
 - `Revision { get; init; } -> long` — The restored copy's revision.
 - `Source { get; init; } -> PlayerStorageSource` — The copy it was restored from.
