@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Text.Json.Nodes;
 using static Kiln.ServerCharacterWire;
 
 namespace Kiln;
@@ -56,15 +57,45 @@ internal sealed partial class ServerCharacterCodec
         }
     }
 
-    private static Item ItemOf(ItemValue? value, byte slot, ItemNames? names)
+    internal Func<ItemInfo, string?[]?> PerkNames { get; init; } = info =>
+    {
+        var key = "game:" + info.Name.ToLowerInvariant();
+        return RegistryReads.Stable("items", key, "perks", out var value, out _) == RegistryReads.Ok && value is JsonArray perks
+            ? perks.Select(p => p?.GetValue<string>()).ToArray() : null;
+    };
+
+    // The game rebalances every piece at load (docs/re/items.md, "Levels the game keeps").
+    // A type with no first perk gets no bonus even when the record carries an upgrade field.
+    private void CheckLevel(ItemInfo info, byte? level, byte? upgrades)
+    {
+        if (level is not { } wanted || info.LevelMin < 1 || info.LevelMax < info.LevelMin) return;
+        bool Fits(int bonus) => wanted >= info.LevelMin + bonus && wanted <= info.LevelMax + bonus;
+        var extra = (int)(upgrades ?? 0);
+        if (extra > 0 && Fits(0) != Fits(extra))
+        {
+            var names = PerkNames(info) ?? throw new NotSupportedException($"Can't verify the perk bonus for '{info.Name}'.");
+            if (string.IsNullOrEmpty(names.FirstOrDefault())) extra = 0;
+        }
+        Require(Fits(extra), $"The game would change the level of '{info.Name}'. Choose {info.LevelMin + extra} to {info.LevelMax + extra}.");
+    }
+
+    private Item ItemOf(ItemValue? value, byte slot, ItemNames? names)
     {
         if (value == null) throw new InvalidDataException("Missing item.");
         CheckName(value.Name);
         Require(value.Durability.HasValue == value.MaxDurability.HasValue && value.Liquid.HasValue == value.MaxLiquid.HasValue &&
             value.MaxUpgrades.HasValue == value.Upgrades.HasValue, $"Incomplete item option on '{value.Name}'.");
-        Require(!(value.Upgrades > value.MaxUpgrades), $"Too many perk upgrades on '{value.Name}'.");
-        if (value.Perks is { Length: > 0 })
-            throw new NotSupportedException("Perks are fixed by item type. Use maxUpgrades and upgrades for available and unlocked perks.");
+        var max = value.MaxUpgrades;
+        var upgrades = value.Upgrades;
+        if (value.Perks is { Length: > 0 } requested)
+        {
+            Require(requested.Length <= 5, "An item supports at most five perks.");
+            foreach (var perk in requested) CheckName(perk);
+            upgrades ??= (byte)requested.Length;
+            max ??= upgrades;
+            Require(upgrades == requested.Length, "The number of named perks must match the unlocked upgrades.");
+        }
+        Require(!(upgrades > max) && max is null or <= 5, $"Too many perk upgrades on '{value.Name}'.");
         var appearance = value.Appearance == null ? null : Convert.FromHexString(value.Appearance);
         Require(appearance == null || appearance.Length == 4, "An item appearance must be four bytes in hex.");
         uint? socket = null;
@@ -74,7 +105,13 @@ internal sealed partial class ServerCharacterCodec
             else
             {
                 CheckName(value.Socket.Name);
-                socket = names?.Resolve(value.Socket.Name).Id.Value ?? 0;
+                var gem = names?.Resolve(value.Socket.Name);
+                if (gem != null)
+                {
+                    Require(gem.Category == ItemCategory.WeaponGem, $"'{gem.Name}' is not a weapon gem.");
+                    CheckLevel(gem, value.Socket.Level, null);
+                }
+                socket = gem?.Id.Value ?? 0;
             }
         }
         var info = names?.Resolve(value.Name);
@@ -82,9 +119,17 @@ internal sealed partial class ServerCharacterCodec
         {
             Require(info.MaxStack <= 0 || value.Count <= info.MaxStack, $"'{value.Name}' exceeds its stack limit.");
             Require(!info.IsGear || value.Count == 1, $"Gear '{value.Name}' needs a count of one.");
+            CheckLevel(info, value.Level, upgrades);
+            if (value.Perks is { Length: > 0 } perks)
+            {
+                // Slots belong to the item definition. The save selects a prefix, not new definitions.
+                var available = PerkNames(info);
+                if (available == null || !available.Take(perks.Length).SequenceEqual(perks, StringComparer.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"'{info.Name}' can only unlock its own perks in slot order.");
+            }
         }
         return new(slot, info?.Id.Value ?? 0, value.Count, value.Level, value.Durability, value.MaxDurability, value.Liquid,
-            value.MaxLiquid, appearance, value.MaxUpgrades, value.Upgrades, socket, value.Socket?.Level);
+            value.MaxLiquid, appearance, max, upgrades, socket, value.Socket?.Level);
     }
 
     private void CheckSlot(ItemNames names, string name, string expected)

@@ -216,6 +216,15 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
             .Where(o => o.Kind == KnowledgeObjectKind.World && (o.Is(JournalIds) || mirrors.Contains(o.Id))
                 && values.GetValueOrDefault(o.Id) != 0).Select(o => o.Id).Distinct().ToArray();
 
+    internal static int ClearBook(QuestBook book)
+    {
+        var cleared = book.Quests.Count;
+        book.Quests.Clear();
+        book.Tracked = null;
+        book.Revision++;
+        return cleared;
+    }
+
     // World changes are explicit and independent of player-character configuration. Each revoke
     // completes on the game's queue. Never continue a multi-tick reset in a different world.
     private static async Task<WorldQuestResetResult> ResetWorld()
@@ -224,6 +233,12 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
         try
         {
             var world = Saves.WorldId ?? throw new InvalidOperationException("No saved world is active.");
+            if (Knowledge.Categories.State == KnowledgeCategoryState.Reading)
+            {
+                await Knowledge.WhenCategorized().OnTick();
+                if (Saves.WorldId != world)
+                    return new(false, 0, "World changed while reading the journal.");
+            }
             var objects = Objects(KnowledgeObjectKind.World);
             var ids = WorldTargets(objects, Mirrors(), Knowledge.World.List().ToDictionary(s => s.Id, s => s.Value));
             var book = QuestsInternals.RunAs(QuestsInternals.DataOwner, () => WorldData.Get<QuestBook>(BookKey));
@@ -236,10 +251,7 @@ internal sealed class ServerCharacterJournal : IServerCharacterJournal
                     return new(false, cleared, result.Reason.Length == 0 ? result.Status : result.Reason);
                 if (result.Changed) cleared++;
             }
-            cleared += book.Quests.Count;
-            book.Quests.Clear();
-            book.Tracked = null;
-            book.Revision++;
+            cleared += ClearBook(book);
             return new(true, cleared);
         }
         catch (Exception error) { return new(false, cleared, error.Message); }

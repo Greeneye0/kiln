@@ -879,6 +879,40 @@ public static unsafe class Progression
         return list;
     }
 
+    // KilnSkillSimStep.op from kiln_progression.h. Share the existing scratch-list operation
+    // with profile creation, when the player's ECS entity does not exist yet.
+    private const uint SimUnlock = 1;
+
+    private static NativeSimResult[] SimulateSteps(NativeSimStep[] steps)
+    {
+        var t = Require(nameof(SimulateSteps));
+        Services.RequireTickThread("Progression.SimulateSteps");
+        var result = new NativeSimResult[steps.Length];
+        fixed (NativeSimStep* ps = steps)
+        fixed (NativeSimResult* pr = result)
+            Check(t->Simulate(ps, (uint)steps.Length, pr), nameof(SimulateSteps));
+        return result;
+    }
+
+    // Connectivity is a property of the finished tree. A save's records are not a purchase order.
+    internal static int ServerCharacterSkillCost(IReadOnlyDictionary<uint, byte> levels) =>
+        ServerCharacterSkillCost(levels, SimulateSteps);
+
+    internal static int ServerCharacterSkillCost(IReadOnlyDictionary<uint, byte> levels,
+        Func<NativeSimStep[], NativeSimResult[]> simulate)
+    {
+        var steps = new List<NativeSimStep>();
+        foreach (var (id, level) in levels)
+            for (var n = 0; n < level; n++) steps.Add(new NativeSimStep { Op = SimUnlock, Node = id });
+        if (steps.Count == 0) return 0;
+        var result = simulate([.. steps]);
+        if (result.Any(step => step.Ok == 0))
+            throw new NotSupportedException("The game's skill list cannot store this selection.");
+        if (result[^1].Connected == 0)
+            throw new InvalidDataException("The game would reset disconnected skills. Every active node needs a path to a root.");
+        return checked((int)result[^1].Spent);
+    }
+
     /// <summary>Diagnostics and tests.</summary>
     public static class Diagnostics
     {
@@ -945,7 +979,7 @@ public static unsafe class Progression
         public enum SimOp : uint
         {
             /// <summary>Unlocks the node with the game's own node setter on the scratch list.</summary>
-            Unlock = 1,
+            Unlock = SimUnlock,
             /// <summary>Locks (unlearns) the node with the game's own node setter on the scratch list.</summary>
             Lock = 2,
             /// <summary>Empties the scratch list: every node locked again.</summary>
@@ -967,15 +1001,9 @@ public static unsafe class Progression
         public static IReadOnlyList<SimResult> Simulate(IReadOnlyList<(SimOp Op, uint Node)> steps)
         {
             ArgumentNullException.ThrowIfNull(steps);
-            var t = Require(nameof(Simulate));
-            Services.RequireTickThread("Progression.Diagnostics.Simulate");
             var s = new NativeSimStep[steps.Count];
             for (var i = 0; i < s.Length; i++) s[i] = new NativeSimStep { Op = (uint)steps[i].Op, Node = steps[i].Node };
-            var r = new NativeSimResult[steps.Count];
-            fixed (NativeSimStep* ps = s)
-            fixed (NativeSimResult* pr = r)
-                Check(t->Simulate(ps, (uint)s.Length, pr), nameof(Simulate));
-            return [.. r.Select(x => new SimResult((SimOp)x.Op, x.Node, x.Ok != 0, x.Reachable != 0, x.Connected != 0, x.Level, (int)x.Spent, (int)x.Nodes))];
+            return [.. SimulateSteps(s).Select(x => new SimResult((SimOp)x.Op, x.Node, x.Ok != 0, x.Reachable != 0, x.Connected != 0, x.Level, (int)x.Spent, (int)x.Nodes))];
         }
     }
 

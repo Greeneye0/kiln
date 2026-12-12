@@ -123,6 +123,16 @@ public sealed class ServerCharacterJournalTests
     }
 
     [Fact]
+    public void WorldBookResetClearsRecordsAndTrackingTogether()
+    {
+        var book = new QuestBook { Revision = 4, Tracked = "demo:shared", Quests = { ["demo:shared"] = new() } };
+        Assert.Equal(1, ServerCharacterJournal.ClearBook(book));
+        Assert.Empty(book.Quests);
+        Assert.Null(book.Tracked);
+        Assert.Equal(5, book.Revision);
+    }
+
+    [Fact]
     public void WorldTargetsAreOnlySetWorldQuestEntries()
     {
         var ids = ServerCharacterJournal.WorldTargets([
