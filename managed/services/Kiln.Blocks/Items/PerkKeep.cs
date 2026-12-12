@@ -24,6 +24,8 @@ internal static partial class PerkKeepRuntime
 
     internal sealed class Keeper : IPerkKeeper
     {
+        public bool Available => InstanceCapabilities.Now()?.State == CapabilityState.Available;
+
         public string?[]? Of(ItemInstanceRef item) =>
             item.TryGet(Key, out var data) && Matches(item, data) ? (string?[])data.Slots.Clone() : null;
 
