@@ -19,7 +19,7 @@ done
 # kiln#265: another module's detour over ui/AmmoItemLookup and ui/AmmoItemMap, the two layout proofs ammo only reads, no longer
 # keeps ammo off while the file's bytes still fit; bytes that no longer fit, or unreadable live code, still do.
 sha=9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c
-for scenario in foreign foreign-mismatch unknown; do
+for scenario in foreign foreign-late foreign-mismatch unknown; do
     "$out/service_presentation_lifecycle" "$sha" "$scenario"
 done
 # The same detour on the qualified build's presentation hooks: only what Kiln reads and never hooks (tools/BrushQuery) passes it.

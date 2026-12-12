@@ -24,6 +24,13 @@ std::vector<std::string> events;
 std::map<std::string,uintptr_t> addresses;
 std::map<uintptr_t,std::vector<uint8_t>> originals;
 KilnHooksApi hooks{};
+KilnCapsApi cap_api{};
+struct Row {uint32_t state,reason; std::string text;};
+std::map<std::string,Row> rows;
+KilnResult KILN_CALL capture(KilnOwner,KilnStr name,uint32_t state,uint32_t reason,KilnStr text) {
+    rows[std::string(name.ptr,name.len)]={state,reason,std::string(text.ptr,text.len)};
+    return KILN_OK;
+}
 KilnGateFunctionsApi gf_api{};
 KilnClientApi client{};
 KilnWorldApi world_service{};
@@ -54,6 +61,7 @@ KilnResult KILN_CALL build(KilnBuildInfo* out) {
 const void* KILN_CALL service(KilnStr name,uint32_t) {
     const auto s=text(name);
     if(s==KILN_HOOKS_SERVICE)return &hooks;
+    if(s==KILN_CAPS_SERVICE)return &cap_api;
     if(s==KILN_GATE_FUNCTIONS_SERVICE)return &gf_api;
     if(s==KILN_CLIENT_SERVICE)return &client;
     if(s==KILN_WORLD_SERVICE)return &world_service;
@@ -254,7 +262,7 @@ int main(int argc,char** argv) {
     // refuses those three: their strict proof is unchanged.
     const std::string scenario=argc>2?argv[2]:"";
     const bool ammo_refused=scenario=="foreign-mismatch"||scenario=="unknown";
-    if(!scenario.empty())CHECK(expanded?(scenario=="foreign"||ammo_refused):(scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"));
+    if(!scenario.empty())CHECK(expanded?(scenario=="foreign"||scenario=="foreign-late"||ammo_refused):(scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"));
     bytes("tools/TerrainConfigLookup",0x10000,"4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00");
     bytes("tools/MaterialPreview",0x20000,"48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00");
     bytes("tools/RootIdentity",0x30000,"48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00");
@@ -268,7 +276,7 @@ int main(int argc,char** argv) {
     bytes("ui/AmmoItemLookup",0x80000,"89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 08 48 8B 00");
     bytes("ui/AmmoItemMap",0x90000,"48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 48 8B 59 10 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 08 49 23 C3");
     const int32_t map_relative=0x90000-(0x80000+26);std::memcpy(originals[0x80000].data()+22,&map_relative,4);
-    if(expanded&&!scenario.empty()) {
+    if(expanded&&!scenario.empty()&&scenario!="foreign-late") {
         const uint32_t live=scenario=="unknown"?KILN_CODE_UNKNOWN:KILN_CODE_FOREIGN;
         live_state[0x80000]=live_state[0x90000]=live;
         if(scenario=="foreign-mismatch")originals[0x90000][0]^=0xff; // not the map the layout proof reads
@@ -280,6 +288,7 @@ int main(int argc,char** argv) {
     bytes("ui/AmmoPick",0xb0000,"4C 8B D9 41 80 F8 07 0F 83 91 00 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C0 8B 84 81 F0 C1 40 00 48 03 C1 FF E0");
     world_service.header={sizeof world_service,KILN_WORLD_VERSION};world_service.game_world_session=&world_session;world_service.entity_open=&entity_open;world_service.ecs_snapshot=&snapshot;
     addresses["GetComponent"]=0x70000; // Observer resolves this, but callbacks are not executed in this wiring test.
+    cap_api.header={sizeof cap_api,KILN_CAPS_VERSION};cap_api.report=&capture;
     fixture::hooks.header={sizeof fixture::hooks,KILN_HOOKS_VERSION};
     fixture::hooks.read_original=&read_original;fixture::hooks.code_state=&code_state;fixture::hooks.subscribe_owner_retiring=&retiring;
     fixture::hooks.revoke=&revoke;fixture::hooks.revoke_owner=&revoke_hooks;
@@ -294,10 +303,21 @@ int main(int argc,char** argv) {
     host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
     info.on_ready(nullptr);
+    // kiln-greeneye starts Find after ammo installed. Exercise the context call below with the new live state.
+    if(scenario=="foreign-late")live_state[addresses["ui/AmmoItemLookup"]]=KILN_CODE_FOREIGN;
+    for(const char* name:{"ui.ammo.list","ui.ammo.pick"}) {
+        CHECK(rows.at(name).state==(ammo_refused?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE));
+        CHECK(rows.at(name).reason==(ammo_refused?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
+    }
     // Which presentation hooks the scenario leaves on a qualified build: the entry hooks (lookup, preview, identity) keep their
     // strict proof, the brush tap its strict proof of the frame it patches, and only the read-only BrushQuery layout proof lets
     // another module's detour pass.
     const bool entries_on=scenario!="entry-foreign",brush_on=scenario!="brush-site-foreign";
+    for(const char* name:{"tools.material_lookup","tools.preview","tools.identity"})
+        CHECK(rows.at(name).reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:entries_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
+    CHECK(rows.at("tools.brush_families").reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:brush_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
+    CHECK(rows.at("tools.material_picker").reason==(expanded?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
+    if(!brush_on)CHECK(rows.at("tools.brush_families").text.starts_with("symbol tools/BrushQueryFrame: changed by "));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)==!expanded);
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)==(!expanded&&entries_on));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW)==(!expanded&&entries_on));
