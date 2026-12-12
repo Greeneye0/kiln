@@ -550,7 +550,7 @@
     "sigdb/symbols/server.d/items.json:1385": "\"items.recipe\": {",
     "sigdb/symbols/server.d/lock-sources.json:49": "\"items.lock_sources\":",
     "sigdb/symbols/server.d/respec-sources.json:47": "\"crafting.respec_sources",
-    "sigdb/symbols/server.d/rules.json:535": "\"rules.craft\": {",
+    "sigdb/symbols/server.d/rules.json:548": "\"rules.craft\": {",
     "sigdb/symbols/server.d/stations.json:650": "\"stations.read\": {",
     "sigdb/symbols/server.d/stations.json:684": "\"stations.fill\": {",
     "sigdb/symbols/server.d/stations.json:696": "\"stations.control\": {",

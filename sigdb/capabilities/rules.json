@@ -831,7 +831,7 @@
             "rules/flight.spring_rows"
           ],
           "literals": [
-            "native/services/rules/flight_math.h:184 spring rows: 4 rows of 16 bytes"
+            "native/services/rules/flight_math.h:199 spring rows: 4 rows of 16 bytes"
           ],
           "at": "native/services/rules/flight.cpp:407"
         }
@@ -884,12 +884,12 @@
         {
           "symbol": "rules/FlightPoseState",
           "mode": "steer",
-          "at": "native/services/rules/flight_pose.cpp:333"
+          "at": "native/services/rules/flight_pose.cpp:346"
         },
         {
           "symbol": "rules/FlightPoseMode",
           "mode": "steer",
-          "at": "native/services/rules/flight_pose.cpp:332"
+          "at": "native/services/rules/flight_pose.cpp:345"
         }
       ],
       "writes": [
@@ -903,7 +903,7 @@
             "rules/anim.inputs",
             "rules/anim.ids"
           ],
-          "at": "native/services/rules/flight_pose.cpp:225"
+          "at": "native/services/rules/flight_pose.cpp:238"
         },
         {
           "what": "The non-aiming airborne idle on this actor’s animation graph",
@@ -914,7 +914,7 @@
             "rules/anim.state_id",
             "rules/anim.levitate"
           ],
-          "at": "native/services/rules/flight_pose.cpp:226"
+          "at": "native/services/rules/flight_pose.cpp:239"
         },
         {
           "what": "Flying locomotion mode for the same record",
@@ -924,7 +924,7 @@
           "literals": [
             "native/services/rules/flight_math.h:32 LocomotionState Flying=3"
           ],
-          "at": "native/services/rules/flight_pose.cpp:245"
+          "at": "native/services/rules/flight_pose.cpp:258"
         },
         {
           "what": "Neutral pitch on the idle presentation layer while the player is free of actions and aiming",
@@ -946,9 +946,9 @@
         "FlightPose.Levitate"
       ],
       "evidence": [
-        "native/services/rules/flight_pose.cpp:323",
-        "native/services/rules/flight_pose.cpp:211",
-        "native/services/rules/flight_pose.cpp:244"
+        "native/services/rules/flight_pose.cpp:336",
+        "native/services/rules/flight_pose.cpp:216",
+        "native/services/rules/flight_pose.cpp:257"
       ],
       "note": "Since 0.2.0-dev.32.38. A mod selects this pose through a player flight rule. Only an airborne record owned by Kiln can use the idle. Grounded, aiming and action states retain their own animations. See docs/re/rules.md section 10 for the graph, poses and input lifetime."
     },
@@ -969,7 +969,7 @@
           "rules.flight"
         ],
         "literals": [
-          "native/services/rules/flight_pose.cpp:100 keen::actor::StateFlag Grounded=0, InRangeCombat=25",
+          "native/services/rules/flight_pose.cpp:115 keen::actor::StateFlag Grounded=0, InRangeCombat=25",
           "native/services/rules/flight_math.h:32 keen::ecs::LocomotionState Walking=0 Falling=2 Flying=3 Swimming=9 Diving=10 BuildingFlying=11"
         ]
       },
@@ -977,12 +977,12 @@
         {
           "symbol": "rules/FlightPoseMode",
           "mode": "steer",
-          "at": "native/services/rules/flight_pose.cpp:259"
+          "at": "native/services/rules/flight_pose.cpp:345"
         },
         {
           "symbol": "rules/FlightPoseState",
           "mode": "steer",
-          "at": "native/services/rules/flight_pose.cpp:260"
+          "at": "native/services/rules/flight_pose.cpp:346"
         }
       ],
       "writes": [
@@ -997,9 +997,9 @@
           ],
           "literals": [
             "native/services/rules/flight_math.h:110 the shown state per pose",
-            "native/services/rules/flight_pose.cpp:100 StateFlag numbers"
+            "native/services/rules/flight_pose.cpp:115 StateFlag numbers"
           ],
-          "at": "native/services/rules/flight_pose.cpp:136"
+          "at": "native/services/rules/flight_pose.cpp:165"
         },
         {
           "what": "the locomotion state the locomotion-mode id input is made from (cl), the same record's shown state",
@@ -1017,9 +1017,9 @@
         "RulesStatus.FlightPose"
       ],
       "evidence": [
-        "native/services/rules/flight_pose.cpp:119-140",
-        "native/services/rules/flight_pose.cpp:181-189",
-        "native/services/rules/flight_pose.cpp:233-266"
+        "native/services/rules/flight_pose.cpp:135-156",
+        "native/services/rules/flight_pose.cpp:244-252",
+        "native/services/rules/flight_pose.cpp:312-345"
       ],
       "note": "since 0.2.0-dev.32.37. locomotion_animation's switch has no case for BuildingFlying (11): its default (the ladder's) writes no animation state, so a character in Kiln's flight froze (docs/re/rules.md 10). Installed at the first world with character flight's hooks (rules.flight's ownership decides which characters are Kiln's); the pose bits ride in KilnRulesPlayer.flags (KILN_RULES_FLIGHT_POSE_*). Also on the path, captured inside sigdb patterns: rules/ActorStateTest, rules/CurrentEntityId."
     },
@@ -1044,7 +1044,7 @@
         {
           "symbol": "rules/FlightRangedGate",
           "mode": "steer",
-          "at": "native/services/rules/flight_pose.cpp:278"
+          "at": "native/services/rules/flight_pose.cpp:365"
         }
       ],
       "writes": [
@@ -1056,15 +1056,15 @@
           "constants": [
             "rules/ranged.dynloco"
           ],
-          "at": "native/services/rules/flight_pose.cpp:202"
+          "at": "native/services/rules/flight_pose.cpp:281"
         }
       ],
       "api": [
         "RulesStatus.FlightRangedWeapons"
       ],
       "evidence": [
-        "native/services/rules/flight_pose.cpp:193-204",
-        "native/services/rules/flight_pose.cpp:275-288"
+        "native/services/rules/flight_pose.cpp:272-283",
+        "native/services/rules/flight_pose.cpp:362-375"
       ],
       "note": "since 0.2.0-dev.32.37. server_player_ranged_weapon blocks a staff, bow or wand for an actor neither Grounded nor already InRangeCombat (docs/re/rules.md 10); dead, sky diving and sliding stay refused before the site. Installed with character flight's hooks. The iterator's first qword is the ProgramContext (the engine's IterBegin stores it)."
     },
@@ -1368,11 +1368,11 @@
         "ProtectedTeleport (Kiln.Rules)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/rules.json:371-394",
-        "sigdb/symbols/server.d/rules.json:573-578",
+        "sigdb/symbols/server.d/rules.json:381-404",
+        "sigdb/symbols/server.d/rules.json:592-597",
         "native/services/rules/landing.cpp:103-145",
         "native/services/rules/landing.cpp:148-194",
-        "native/services/rules/rules_sigdb_test.py:744-810"
+        "native/services/rules/rules_sigdb_test.py:787-853"
       ],
       "note": "since 0.2.0-dev.32.17. A read only: MovementCollider.isWorldColliderReady (the byte the collision step tests before its sweep; kiln.types' field offset checked equal to sigdb's rules/collider.ready) and TeleportCount.counter of a player in the server world; in a game the local player's readiness in its prediction world and its TeleportCount in its client world (the server's, replicated: the game's usage rule, pinned by rules/ComponentUsage and its probes, gives the replication bit to a type a server program writes and a client program reads; rules_sigdb_test reads both from each build's program record), through GetComponent under SEH. The table member refuses (KILN_UNAVAILABLE) while this row is off, so it carries this row's class; rules.protected_teleport (class 3) lists it as an input for the protection it lifts."
     },
