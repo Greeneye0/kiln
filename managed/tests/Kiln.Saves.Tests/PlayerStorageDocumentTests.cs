@@ -165,6 +165,42 @@ public sealed class PlayerStorageDocumentTests
         Assert.All(doc.Data["quarantine"]!.AsArray(), q => { Assert.NotEmpty(q!["record"]!.GetValue<string>()); Assert.NotEmpty(q["reason"]!.GetValue<string>()); });
     }
 
+    [Theory]
+    [InlineData("storages")]
+    [InlineData("parked")]
+    public void Rejecting_the_last_record_during_read_cannot_publish_a_winning_empty_pair(string group)
+    {
+        var doc = Doc("bad", 77);
+        var pair = doc.Data["current"]!;
+        if (group == "parked")
+        {
+            pair["parked"] = pair["storages"]!.DeepClone();
+            pair["storages"] = new JsonObject();
+        }
+        pair[group]!["mod:bag"]!["records"]![0]!["b64"] = "truncated";
+        var offer = PlayerStorageDocument.Read(doc.Write(8), Character);
+        Assert.Single(offer.Data["quarantine"]!.AsArray());
+        var chosen = PlayerStorageDocument.Choose("bad", Doc("good", 1), offer)!;
+        Assert.Equal("server", chosen.Source);
+        Assert.False(chosen.Paired);
+        Assert.True(PlayerStorageDocument.Choose("bad", null, PlayerStorageDocument.Read(offer.Write(8), Character))!.EmptyFallback);
+    }
+
+    [Fact]
+    public void Legacy_empty_with_old_quarantine_is_not_reclassified_and_flags_on_nonempty_pairs_are_ignored()
+    {
+        var legacy = Doc("legacy", 5);
+        legacy.Data["current"]!["storages"] = new JsonObject();
+        legacy.Quarantine("mod:bag", Record(), "native: unknown item");
+        var client = PlayerStorageDocument.Read(legacy.Write(8), Character);
+        var chosen = PlayerStorageDocument.Choose("legacy", Doc("other", 4), client)!;
+        Assert.Equal("client", chosen.Source);
+        Assert.False(chosen.EmptyFallback);
+        var equipped = Doc("present", 6);
+        equipped.Data["current"]!["emptyFallback"] = true;
+        Assert.False(PlayerStorageDocument.Choose("present", null, PlayerStorageDocument.Read(equipped.Write(8), Character))!.EmptyFallback);
+    }
+
     [Fact]
     public void Bad_current_pair_does_not_hide_good_history()
     {

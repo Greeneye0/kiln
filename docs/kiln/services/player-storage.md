@@ -116,9 +116,11 @@ copy directly. The item record codec preserves the same item fields as the game'
 level, durability, liquid, appearance, upgrades, and gem options. Arbitrary mod `InstanceData` is **world-only**: do not
 promise that metadata travels to a different world with the item record.
 
-Each copy contains a witness of the character's captured inventory. When a restore newly rejects every saved record
-into quarantine and leaves no live or parked items, Kiln marks the empty pair as `emptyFallback`. Such a carried pair
-cannot replace the destination's storage. The server does not search older carried history for a substitute.
+Each copy contains a witness of the character's captured inventory. When reading or restoring a personal pair
+rejects every record into quarantine and leaves no live or parked items, Kiln marks the empty pair as `emptyFallback`.
+Such a carried pair cannot replace the destination's storage or force a rollback to its equipped history.
+The server does not search older carried history for a substitute. A failed server winner can yield to an exact
+match on the current carried payload, including its aliases. Older hosts ignore this marker.
 An ordinary empty save, including an unequip, still travels. Among eligible copies, a matching witness wins over any
 nonmatching copy; among matches the highest revision wins. If nothing matches, the newest revision wins and
 `PlayerStorageStatus.Paired` is false. This fallback cannot guarantee no duplication or loss after an old character

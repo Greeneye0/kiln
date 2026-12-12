@@ -211,11 +211,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             foreach (var old in map.Keys.Where(k => Scope(k) == scope).ToArray()) map.Remove(old);
     }
 
+    private static PlayerStorageDocument ReadServer(string json, CharacterKey character) =>
+        PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes, personal: !ServerCharacters.Enabled);
+
     internal PlayerStorageDocument? Read(CharacterKey character)
     {
         var json = owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault(Key)?.Json;
         if (json is null) return null;
-        try { return PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes); }
+        try { return ReadServer(json, character); }
         catch (InvalidDataException e)
         {
             SavesRuntime.Log(LogLevel.Warn, $"player-storage: server copy for {character} is unusable and kept: {e.Message}");
@@ -240,10 +243,10 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         var servers = new List<PlayerStorageDocument>();
         if (Read(character) is { } stored) servers.Add(stored);
         if (_committedServer.TryGetValue(character, out var durable) && durable is not null)
-            servers.Add(PlayerStorageDocument.Read(durable, DocumentId(character), PlayerStorageDocument.ServerMaxBytes));
+            servers.Add(ReadServer(durable, character));
         foreach (var json in _resetScopes.Contains(Scope(character)) ? [] : owner.PendingStorageValues(Scope(character)))
         {
-            try { servers.Add(PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes)); }
+            try { servers.Add(ReadServer(json, character)); }
             catch (InvalidDataException e) { SavesRuntime.Log(LogLevel.Warn, $"player-storage: pending copy for {character} unusable: {e.Message}"); }
         }
         var server = servers.FirstOrDefault(d => d.ReadOnly) ?? servers
@@ -266,7 +269,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         var choice = PlayerStorageDocument.Choose(witness, server, client, trustClient);
         var selected = choice?.Source == "client" ? client : server;
         var document = selected is null ? PlayerStorageDocument.Empty(DocumentId(character))
-            : PlayerStorageDocument.Read(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
+            : ReadServer(selected.Write(32, PlayerStorageDocument.ServerMaxBytes), character);
         if (choice is not null)
         {
             var previous = (JsonObject)document.Data["current"]!.DeepClone();
@@ -384,7 +387,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         if (!visit.Restored || (!native.AutomaticRegistration && visit.Registration != registration)) Restore(visit, true, "registration");
         if (native.Freeze(character, visit.Player, generation) is not { } frozen) return;
         var current = visit.Document.Data["current"]!.AsObject();
-        var next = PlayerStorageDocument.Read(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), DocumentId(character), PlayerStorageDocument.ServerMaxBytes);
+        var next = ReadServer(visit.Document.Write(32, PlayerStorageDocument.ServerMaxBytes), character);
         var frozenStorages = (JsonObject)frozen.Storages.DeepClone();
         var frozenParked = frozen.Parked is null ? current["parked"]!.AsObject() : PreserveParked(current["parked"]!.AsObject(), frozen.Parked);
         var emptyFallback = !ServerCharacters.Enabled
@@ -436,7 +439,8 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         foreach (var (key, bag) in current["storages"]!.AsObject().Concat(current["parked"]!.AsObject()))
             foreach (var record in bag!["records"]!.AsArray())
             {
-                var row = (key, record!["b64"]!.GetValue<string>());
+                // Native emits canonical Base64. v1 also accepts whitespace and noncanonical padding bits.
+                var row = (key, Convert.ToBase64String(Convert.FromBase64String(record!["b64"]!.GetValue<string>())));
                 if (failed.GetValueOrDefault(row) <= 0) return false;
                 failed[row]--;
                 any = true;

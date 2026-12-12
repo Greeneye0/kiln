@@ -92,6 +92,45 @@ public sealed partial class PlayerStorageStoreTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_failed_pair_cannot_revive_an_equipped_history_after_a_real_unequip(bool failureOnServer, bool otherStack)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+        var player = new EntityId(1);
+        var removed = PlayerStorageDocumentTests.Doc("same-again", 7);
+        var latest = EmptyBag();
+        if (otherStack) latest["other:bag"] = PlayerStorageDocumentTests.Bag(2);
+        removed.Capture("removed", 4, latest, new());
+        var failed = PlayerStorageDocumentTests.Doc("other", 15);
+        failed.Capture("same-again", 5, EmptyBag(), new(), emptyFallback: true);
+        var (server, client) = failureOnServer ? (failed, removed) : (removed, failed);
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(character), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = server.Write(32) };
+        var persist = new Persist();
+        store.Native = persist;
+        try
+        {
+            // A different world's failed capture has the old inventory fingerprint. The newer removal
+            // is still the latest good state. The failure must not promote the losing side's history.
+            var choice = store.Join(character, player, "same-again", client.Write(8), true)!;
+            Assert.Empty(persist.Restored!["mod:bag"]!["records"]!.AsArray());
+            Assert.Equal(otherStack && !failureOnServer, persist.Parked!.ContainsKey("other:bag"));
+            persist.Frozen = new("next", persist.Restored, persist.Parked);
+            Assert.Equal("server", choice.Source);
+            Assert.Equal(failureOnServer, choice.Paired);
+            h.Save(1);
+            var carried = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            Assert.Empty(PlayerStorageDocument.Choose("next", server, carried)!.Pair["storages"]!["mod:bag"]!["records"]!.AsArray());
+        }
+        finally { store.Native = null; }
+    }
+
+    [Theory]
     [InlineData(4974, "client")]
     [InlineData(4973, "server")]
     [InlineData(4972, "server")]

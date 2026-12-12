@@ -267,7 +267,8 @@ public sealed unsafe class PlayerStorageNativeTests : IDisposable
         var doc = PlayerStorageDocumentTests.Doc("xxh3:0000000000000123", 1);
         var bytes = new StorageFakeRecord(0, 1, 2).Bytes;
         var records = doc.Data["current"]!["storages"]!["mod:bag"]!["records"]!.AsArray();
-        records[0]!["b64"] = Convert.ToBase64String(bytes);
+        // The v1 reader accepts whitespace. A rejection still has to match the original bytes.
+        records[0]!["b64"] = " " + Convert.ToBase64String(bytes) + " ";
         if (unequip) records.Add(PlayerStorageDocumentTests.Record(1));
         Join(doc.Write(8));
         if (unequip)

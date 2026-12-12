@@ -370,6 +370,14 @@ public sealed partial class ServerCharacterTests : IDisposable
         Assert.False(result.Paired);
         Assert.Equal(2, result.Pair["storages"]!["mod:bag"]!["records"]![0]!["s"]!.GetValue<int>());
         Assert.Null(storage.Carried(Hero));
+
+        // Even a local decode failure in the server-owned namespace has no travelling marker.
+        local.Data["current"]!["storages"]!["mod:bag"]!["records"]![0]!["b64"] = "truncated";
+        InstanceHarness.Store.GetBundleRaw(PlayerStorageStore.Scope(Hero), PlayerStorageStore.Mod)
+            .Keys[PlayerStorageStore.Key] = new WorldStore.Slot { Json = local.Write(32) };
+        var rejected = storage.Read(Hero)!;
+        Assert.Single(rejected.Data["quarantine"]!.AsArray());
+        Assert.Null(rejected.Data["current"]!["emptyFallback"]);
     }
 
     [Fact]

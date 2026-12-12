@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-internal sealed record StorageChoice(JsonObject Pair, long Revision, bool Paired, string Source)
+internal sealed record StorageChoice(JsonObject Pair, long Revision, bool Paired, string Source, bool Historical)
 {
     internal bool EmptyFallback => PlayerStorageDocument.IsEmptyFallback(Pair);
 }
@@ -29,7 +29,7 @@ internal sealed class PlayerStorageDocument
         ["history"] = new JsonArray(), ["quarantine"] = new JsonArray(),
     });
 
-    internal static PlayerStorageDocument Read(string json, Guid character, int maxBytes = MaxBytes)
+    internal static PlayerStorageDocument Read(string json, Guid character, int maxBytes = MaxBytes, bool personal = true)
     {
         if (Encoding.UTF8.GetByteCount(json) > maxBytes) throw new InvalidDataException($"storage document exceeds {maxBytes} bytes before decode");
         try
@@ -54,7 +54,7 @@ internal sealed class PlayerStorageDocument
             }
             else
             {
-                try { doc.CleanPair(current, false); }
+                try { doc.CleanPair(current, false, personal); }
                 catch (Exception e) when (Malformed(e))
                 {
                     doc.Quarantine("current", current, e.Message);
@@ -73,7 +73,7 @@ internal sealed class PlayerStorageDocument
                 try
                 {
                     var clone = (JsonObject)pair.DeepClone();
-                    doc.CleanPair(clone, true);
+                    doc.CleanPair(clone, true, personal);
                     clean.Add(clone);
                 }
                 catch (Exception e) when (Malformed(e)) { doc.Quarantine("history", pair, e.Message); }
@@ -170,7 +170,7 @@ internal sealed class PlayerStorageDocument
             && Pairs(e.Pair, e.Revision).Any(p => p.Revision >= after && p.Revision == choice.Revision && p.Witness == Text(choice.Pair["witness"])));
     }
 
-    private void CleanPair(JsonObject pair, bool historical)
+    private void CleanPair(JsonObject pair, bool historical, bool personal)
     {
         if (pair["witness"] is not JsonValue witness || !witness.TryGetValue<string>(out _)) throw new InvalidDataException("witness missing");
         if (historical && (pair["revision"] is null || Number(pair["revision"]) < 0)) throw new InvalidDataException("invalid pair revision");
@@ -191,17 +191,23 @@ internal sealed class PlayerStorageDocument
         }
         var storages = pair["storages"] as JsonObject ?? new JsonObject();
         var parked = pair["parked"] as JsonObject ?? new JsonObject();
+        // Cleaning can itself reject the last record, before native ever sees it. Count only rows
+        // from this pair, never an unrelated quarantine entry, a bad ref or a previous failure.
+        var hadRows = personal && !EmptyBags(storages, parked);
         if (storages.Select(x => x.Key).Union(parked.Select(x => x.Key)).Count() > MaxStorages)
         {
             Quarantine("pair", pair, "more than 32 storages before decode");
             pair["storages"] = new JsonObject();
             pair["parked"] = new JsonObject();
-            return;
         }
-        pair["storages"] = CleanStorages(storages);
-        pair["parked"] = CleanStorages(parked);
-        if (pair.ContainsKey("emptyFallback") && (!IsEmptyFallback(pair) || !EmptyBags(pair["storages"]!.AsObject(), pair["parked"]!.AsObject())))
-            pair.Remove("emptyFallback");
+        else
+        {
+            pair["storages"] = CleanStorages(storages);
+            pair["parked"] = CleanStorages(parked);
+        }
+        if ((hadRows || IsEmptyFallback(pair)) && EmptyBags(pair["storages"]!.AsObject(), pair["parked"]!.AsObject()))
+            pair["emptyFallback"] = true;
+        else pair.Remove("emptyFallback");
     }
 
     private JsonObject CleanStorages(JsonObject input)
@@ -353,7 +359,7 @@ internal sealed class PlayerStorageDocument
                 var view = (JsonObject)pair.DeepClone();
                 view["witness"] = p.Witness;
                 view["worldRev"] = p.WorldRev;
-                yield return new(view, p.Revision, p.Witness == witness, source);
+                yield return new(view, p.Revision, p.Witness == witness, source, !ReferenceEquals(pair, Data["current"]));
             }
     }
 
@@ -366,9 +372,10 @@ internal sealed class PlayerStorageDocument
     internal static bool IsEmptyFallback(JsonObject pair) => pair["emptyFallback"]?.GetValueKind() == JsonValueKind.True;
 
     internal static bool EmptyBags(JsonObject storages, JsonObject parked) =>
-        !storages.Concat(parked).Any(b => b.Value?["records"] is JsonArray { Count: > 0 });
+        !storages.Concat(parked).Any(b => b.Value is JsonObject bag && bag["records"] is JsonArray { Count: > 0 });
 
-    private StorageChoice? Best(string source, string witness) => Candidates(source, witness)
+    private StorageChoice? Best(string source, string witness, bool currentOnly = false) => Candidates(source, witness)
+        .TakeWhile(x => !currentOnly || !x.Historical)
         .OrderByDescending(x => x.Paired).ThenByDescending(x => x.Revision).FirstOrDefault();
 
     internal static StorageChoice? Choose(string witness, PlayerStorageDocument? server, PlayerStorageDocument? client, bool trustClient = true)
@@ -378,11 +385,22 @@ internal sealed class PlayerStorageDocument
         var here = server?.Best("server", witness);
         var offer = trustClient ? client?.Best("client", witness) : null;
         if (here is null) return offer;
-        if (offer is null || offer.EmptyFallback) return here;
-        if (here.Paired != offer.Paired) return offer.Paired ? offer : here;
-        // Only an exact match can supersede a higher-revision failed server copy.
-        if (here.EmptyFallback && offer.Paired) return offer;
-        return offer.Revision > here.Revision ? offer : here;
+        if (offer is null) return here;
+        var clientWins = here.Paired != offer.Paired ? offer.Paired : offer.Revision > here.Revision;
+        if (offer.EmptyFallback)
+        {
+            // A failed capture may have the same inventory witness as a pre-unequip save. Refusing
+            // that capture must not roll a newer destination back to its equipped history. Keep the
+            // whole current payload, including other keys. Only an exact current witness or alias pairs.
+            if (clientWins && here.Historical && server!.Revision > here.Revision &&
+                server.Best("server", witness, currentOnly: true) is { EmptyFallback: false } current)
+                return current;
+            return here;
+        }
+        if (clientWins) return offer;
+        // Only a match on the carried current payload (including its aliases) can override a failed
+        // server winner. Never promote a defeated historical client payload because of the marker.
+        return here.EmptyFallback && offer.Paired && !offer.Historical ? offer : here;
     }
 
     internal void Capture(string witness, uint worldRev, JsonObject storages, JsonObject parked, bool emptyFallback = false)
