@@ -850,7 +850,9 @@ actual locomotion. A missing, duplicate or unknown selector falls back to Superm
 
 `rules.flight_levitate` requires `rules.flight_pose`. All five patterns of `@rules/FlightPoseState.levitate`
 match once each on all nine pinned executables, capturing `anim.action` 0xd24, `anim.levitate` 0x6afd7104
-and `anim.ids` 0x158 and checking the selector writer and input clear. All nine builds have the same
+and checking the selector writer. Both the setter and the per-step clear must capture the same
+`rules/anim.ids` offset (0x158). A mismatch disables Levitate. If the layout or a pose hook fails at
+runtime, Kiln withdraws the capability before negotiating the flight rules. All nine builds have the same
 player graph (`21319e83-…`, SHA-256 prefix `784770c478fc6bac`). The seven archives from build 27054636 onward
 also have identical skeleton and clip bytes. These measurements establish the selection and the base
 pose. The final blends on a playing client and a watching client still need visual confirmation.
