@@ -34,11 +34,13 @@ internal static partial class PerkKeepRuntime
             if (item.Item.IsNone || (overrides is not null && !Valid(overrides))) return false;
             try
             {
+                var key = Key;
+                if (!GearKeepRuntime.Current(item, key)) return false;
                 if (overrides is null || Array.TrueForAll(overrides, s => s is null))
-                    item.Remove(Key);
+                    item.Remove(key);
                 else
                 {
-                    item.Set(Key, new PerkKeptData { Item = item.Item.Value, Slots = (string?[])overrides.Clone() });
+                    item.Set(key, new PerkKeptData { Item = item.Item.Value, Slots = (string?[])overrides.Clone() });
                     GearKeepRuntime.MarkUsed();
                 }
                 return true;
@@ -56,21 +58,23 @@ internal static partial class PerkKeepRuntime
     internal static bool Matches(ItemInstanceRef item, PerkKeptData data) =>
         !item.Item.IsNone && data.Item == item.Item.Value && Valid(data.Slots);
 
-    // InstanceData.All enumerates attached, stamped copies only. Unresolved or ambiguous records
-    // remain parked in Kiln.Saves. Missing catalogs or temporarily unavailable tables retry next pass.
+    // Unresolved and ambiguous records remain parked in Kiln.Saves. Missing catalogs and
+    // temporarily unavailable tables retry next pass.
     internal static void Restore() => Restore(Items.ReapplyPerks);
 
     internal static void Restore(Func<ItemInstanceRef, string?[], bool> apply)
     {
-        try
+        IReadOnlyList<(ItemInstanceRef Item, PerkKeptData Data)> rows;
+        try { rows = GearKeepRuntime.Readable(Key); }
+        catch (KilnUnavailableException) { return; }
+        foreach (var (item, data) in rows)
         {
-            foreach (var (item, data) in InstanceData.All(Key))
-                if (Matches(item, data))
-                    apply(item, data.Slots);
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidDataException)
-        {
-            // The next gear pass tries again.
+            if (!Matches(item, data)) continue;
+            try { apply(item, data.Slots); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidDataException)
+            {
+                // One item can lose its table or catalog during the pass.
+            }
         }
     }
 }

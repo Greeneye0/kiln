@@ -118,6 +118,32 @@ internal static class GearKeepRuntime
         }
     }
 
+    // A follower can still be waiting for Gone, and Remove returns false for both a stale ref and
+    // a current item without this key. Only the second case is a successful no-op.
+    internal static bool Current<T>(ItemInstanceRef item, InstanceKey<T> key) where T : class, new() =>
+        !item.IsNone && item.Entity.HasSerial &&
+        InstanceData.Use("GearKeep.Store", key).RequireWorld().Read(item) is { } now && now.Ref == item;
+
+    // The public All call deliberately fails on any unreadable value. This pass must leave each
+    // such value untouched while still restoring the other attached items.
+    internal static IReadOnlyList<(ItemInstanceRef Item, T Data)> Readable<T>(InstanceKey<T> key) where T : class, new()
+    {
+        var store = InstanceData.Use("GearKeep.Restore", key);
+        var result = new List<(ItemInstanceRef, T)>();
+        foreach (var (item, slot) in store.AllOf(key.Info))
+        {
+            try
+            {
+                result.Add((item.Ref, store.Materialize<T>(slot, key.Info, item.RecordId, create: false)));
+            }
+            catch (InvalidDataException)
+            {
+                // A future version may understand the saved JSON.
+            }
+        }
+        return result;
+    }
+
     // ---- what Kiln.Items asks (IGearKeeper) ----
 
     internal sealed class Keeper : IGearKeeper
@@ -126,12 +152,14 @@ internal static class GearKeepRuntime
 
         public bool Store(ItemInstanceRef item, GearKept? kept)
         {
+            var key = Key;
+            if (!Current(item, key)) return false;
             if (kept is null)
             {
-                item.Remove(Key);
+                item.Remove(key);
                 return true;
             }
-            item.Set(Key, ToData(kept, ShownOf(item.Item, kept)));
+            item.Set(key, ToData(kept, ShownOf(item.Item, kept)));
             MarkUsed();
             return true;
         }
@@ -265,7 +293,7 @@ internal static class GearKeepRuntime
 
     private sealed class RealGame : IGame
     {
-        public IReadOnlyList<(ItemInstanceRef Item, GearKeptData Data)> Kept() => InstanceData.All(Key);
+        public IReadOnlyList<(ItemInstanceRef Item, GearKeptData Data)> Kept() => Readable(Key);
 
         public GearState? Gear(ItemInstanceRef item) => Items.GearReadAvailable ? Items.GearOf(item) : null;
 
