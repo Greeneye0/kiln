@@ -77,6 +77,34 @@ public sealed class HudLayoutGeometryTests
     }
 
     [Fact]
+    public void Fitted_scale_matches_the_rect_on_both_axes_even_when_the_ratio_rounds_up()
+    {
+        var options = Panel with { Width = 1664, Height = 416 };
+        var viewport = new UiViewport(896, 720, 1);
+        var layout = new HudPanelLayout(HudAnchor.BottomRight, 0, 0);
+        var fitted = HudLayout.Plan(options, layout, viewport);
+        Assert.Equal(options.Width * fitted.Scale, fitted.Rect.Width);
+        Assert.Equal(options.Height * fitted.Scale, fitted.Rect.Height);
+        Assert.Equal(viewport.Width, fitted.Rect.X + fitted.Rect.Width);
+        Assert.Equal(viewport.Height, fitted.Rect.Y + fitted.Rect.Height);
+        Assert.InRange(fitted.Rect.X, 0, .001f);
+        Assert.Equal(layout, HudLayout.MoveTo(options, layout, viewport, fitted.Rect.X, fitted.Rect.Y));
+    }
+
+    [Fact]
+    public void A_nonrepresentable_dimension_does_not_publish_a_drawable_zero_area_rect()
+    {
+        var layout = new HudPanelLayout(HudAnchor.Center, 10, 20, .5f);
+        var viewport = new UiViewport(1920, 1080, 1);
+        foreach (var options in new[] { Panel with { Width = float.Epsilon }, Panel with { Height = float.Epsilon } })
+        {
+            HudLayout.Validate(options);
+            Assert.Equal(default, HudLayout.Plan(options, layout, viewport));
+            Assert.Equal(layout, HudLayout.MoveTo(options, layout, viewport, 0, 0));
+        }
+    }
+
+    [Fact]
     public void Saved_scale_follows_current_limits_and_invalid_edits_are_rejected()
     {
         var saved = new HudPanelLayout(HudAnchor.Center, -1, 2, 3, true);
