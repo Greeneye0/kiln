@@ -153,7 +153,7 @@ Those are the points a Kiln transport mirrors: an offer at join, updates at each
 ### Server-held characters **[dis]**
 
 The dedicated transport is opt-in. It needs `characters.server`, a verified executable and the
-`qualified/characters.server` measurement. All six hooks install before the transport accepts a character.
+`qualified/characters.server` measurement. All seven hooks install before the transport accepts a character.
 A missing symbol, mismatched layout or failed install refuses activation. The standalone client sigdb file is
 empty, including for hosted worlds. The [service guide](../kiln/services/server-characters.md) covers the
 world store and profile choices.
@@ -165,6 +165,9 @@ or late upload cannot overwrite the active character. The game expands the outer
 transport takes a private copy of the original entity
 (`R+0x18`) and both parallel arrays (`+0xa0`, `+0xc8`) before the game filters knowledge. A connection
 uses the live record matching its generation-bearing handle for the account, GUID and platform name.
+The upload diagnostic records the copied S2BH revision, encoded entity length including the header
+and number of knowledge pairs. Compare these with the original disk file to check whether any
+migration occurred before the server received the character.
 
 The uncompressed upload passed to the profile codec and saved in the world store uses little endian fields.
 
@@ -211,6 +214,25 @@ the ordinary new-character branch of `0x7aded0` for this call only, restoring th
 For a supplied scene Kiln checks the same ready bit as the chooser at `0x7adef2`. It retries while the
 world is loading. Once ready, the game's lookup `0x64efe0` finds the entity and `0x7aebf0` resolves the
 transform. An unavailable scene fails the join.
+
+**In-session journal.** The vanilla client preloads local player knowledge. An ordinary delta on
+[channel 10](quests.md#4-persistence-and-replication-dis-rt) leaves any local keys the server never
+mentions. On 27235125 the server loads player knowledge at `0x7c9e1e` and calls `0x9b36f0` to mark
+it ready. At `0x7c980c` the server passes the full player handle to `characters/PlanKnowledge`
+(`0x9b17b0`). Its world and player planners use a block at `state + (handle & 63) * 0x110 + 0x10`.
+
+Kiln waits for a successfully bound session with that exact handle, the block's ready byte at
+`+0x0e` and a valid player map in the dedicated registry. The registry pointer at `+0x98` selects
+`0x90`-byte player blocks with a validity byte at `+0x8a`. The full path dereferences that map.
+Kiln sets only the player full-request byte at replication block `+0x12` (slot `+0x22`) once per
+join. The original planner still runs on every call. Its player half (`0x9b69e0`) selects the full
+branch at `0x9b6a6e`, marks the outgoing buffer for clearing at `0x9b6b5b`, enumerates the map and
+consumes the request at `0x9b6b0e`. The builder at `0x9b41a0` emits a clear chunk even for zero keys.
+
+On client 27234833, [`0x124ef1d`] tests the clear bit. Type 0 clears the player map at
+[`0x124ef8c`] before applying the incoming keys. Type 1 selects world knowledge. Kiln leaves the
+world request and the Save2 reply alone. The log confirms a request. Verify the displayed personal
+quests on a real join, including a later join with earned progress. Shared world steps can still appear.
 
 **Save and reply.** `0x73ba82` advances the slot generation and `0x73baa6` copies its complete knowledge.
 `0x73bb0c` consumes the final request into `R+0x14`. After publication the tick thread captures each

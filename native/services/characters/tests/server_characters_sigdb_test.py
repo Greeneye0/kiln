@@ -34,6 +34,43 @@ FIELDS = {'labbot/save.handle': 8, 'labbot/save.state': 12, 'labbot/save.version
           'characters/gs.world': 0x1d0}
 
 
+# Planner caller, planner, player half, message builder. The two older builds differ here.
+KNOWLEDGE = {
+    26404334: (0x7befac, 0x99fa10, 0x9a4c40, 0x9a2400),
+    26430253: (0x7befac, 0x99fa00, 0x9a4c30, 0x9a23f0),
+    27054986: (0x7c93ec, 0x9b1390, 0x9b65c0, 0x9b3d80),
+    27094742: (0x7c997c, 0x9b1920, 0x9b6b50, 0x9b4310),
+    27235125: (0x7c980c, 0x9b17b0, 0x9b69e0, 0x9b41a0),
+}
+KNOWLEDGE_FIELDS = {
+    'characters/knowledge.stride': 0x110, 'characters/knowledge.base': 0x10,
+    'characters/knowledge.ready': 0xe, 'characters/knowledge.full': 0x12,
+    'players/know.single': 0xd2, 'players/know.blocks': 0x98,
+    'players/know.block_stride': 0x90, 'players/know.block_valid': 0x8a,
+}
+
+
+def verify_knowledge(build, img, syms, call):
+    caller, plan, player, builder = KNOWLEDGE[build]
+    assert syms[PREFIX + 'PlanKnowledge']['rva'] == plan, build
+    assert syms[PREFIX + 'PlanPlayerKnowledge']['rva'] == player, build
+    # The caller passes the full player record handle in r8d. Only the planner masks it.
+    assert img[caller - 9:caller + 1] == bytes.fromhex('45 8B 06 48 8B D0 49 8B CC E8'), build
+    assert call(caller) == plan and img[plan + 0x4a] == 0xe9 and call(plan + 0x4a) == player, build
+    # With a valid block, the +0x12 request bypasses the delta path, sets the clear
+    # marker at +0x91, then enumerates the complete block including the empty case.
+    assert img[player + 0x8e:player + 0x98] == bytes.fromhex('44 38 6E 12 0F 85 DF 00 00 00'), build
+    assert img[player + 0x177:player + 0x182] == bytes.fromhex('48 8D 4D 08 44 88 A6 91 00 00 00'), build
+    assert bytes.fromhex('48 8B 45 40 83 3C D8 00 4C 8D 3C D8 48 8B 7D 28') in img[player:player + 448], build
+    assert img[player + 0x149] == 0xe8 and call(player + 0x149) == builder, build
+    # Message type 0 (player) and the clear bit at buffer+0x79 = player+0x91.
+    # Even zero keys produce one clear chunk. Nonempty chunks carry that bit too.
+    assert bytes.fromhex('48 8D 4E 18 C6 41 7C 00 C6 46 12 00') in img[player:player + 0x149], build
+    assert bytes.fromhex('80 79 79 00 75 0B 80 79 7B 00 75 05 45 32 ED EB 03 41 B5 01') in img[builder:builder + 64], build
+    assert bytes.fromhex('C6 40 12 01 44 89 60 04 89 68 08 C7 40 0C 01 00 00 00') in img[builder:builder + 240], build
+    assert bytes.fromhex('44 88 6F 12 44 89 7F 08 44 89 77 0C') in img[builder:builder + 448], build
+
+
 def verify(build, path, qualification, doc):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == qualification['exe_sha256'], path
     image = Image(path)
@@ -41,6 +78,7 @@ def verify(build, path, qualification, doc):
     gate = doc['features'][FEATURE]
     missing = [n for n in gate['symbols'] if not syms.get(n, {}).get('ok')]
     assert not missing, (build, missing)
+    assert KNOWLEDGE_FIELDS.items() <= qualification['constants'].items(), build
     for key, value in (FIELDS | qualification['constants']).items():
         assert consts[key]['ok'] and consts[key]['value'] == value, (build, key, consts[key])
     assert features[FEATURE], (build, FEATURE)
@@ -54,6 +92,7 @@ def verify(build, path, qualification, doc):
     assert worker > 0
     writer = syms[PREFIX + 'WriteReply']['rva']
     call = lambda pos: pos + 5 + struct.unpack_from('<i', img, pos + 1)[0]
+    verify_knowledge(build, img, syms, call)
     calls = [pos for pos in range(worker, worker + 640) if img[pos] == 0xe8 and call(pos) == writer]
     assert len(calls) == 2, (build, calls)
     assert bytes.fromhex('48 8B 83 20 01 00 00') in img[worker:calls[0]], build  # outbound capacity
@@ -82,7 +121,7 @@ def verify(build, path, qualification, doc):
         assert bytes.fromhex(pattern) in img[parse:parse + 1584], (build, pattern)
     for pattern in ['48 8B 57 18', '48 8B 97 A0 00 00 00', '48 8B 97 C8 00 00 00']:
         assert bytes.fromhex(pattern) in img[writer:writer + 560], (build, pattern)
-    print(f'PASS server {build} — complete transport, upload, final ack and both reply writers', flush=True)
+    print(f'PASS server {build} — transport, channel 10 full and empty maps, final ack and both reply writers', flush=True)
 
 
 def main():
@@ -91,7 +130,8 @@ def main():
     doc = Tree(defs / 'server.json').doc
     gate = doc['features'][FEATURE]
     assert all(PREFIX + name in gate['symbols'] for name in NAMES)
-    assert set(FIELDS).issubset(gate['constants'])
+    assert set(FIELDS | KNOWLEDGE_FIELDS).issubset(gate['constants'])
+    assert {PREFIX + 'PlanKnowledge', PREFIX + 'PlanPlayerKnowledge', '@characters/KnowledgeFlags'} <= set(gate['symbols'])
     for name in ('VerifiedUpload', 'FinalRequest', 'MarkFinal', 'FinalAck', 'ReplyFields'):
         assert '@characters/' + name in gate['symbols']
     builds = gate['qualification']['builds']
