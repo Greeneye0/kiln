@@ -38,6 +38,7 @@ Kiln.CharacterProfile.Parts.get -> System.Collections.Generic.IReadOnlyDictionar
 Kiln.CharacterProfile.Parts.init -> void
 Kiln.CharacterProfile.Revision.get -> int
 Kiln.CharacterProfile.Revision.init -> void
+Kiln.CharacterProfiles
 Kiln.PartMode
 Kiln.PartMode.Keep = 0 -> Kiln.PartMode
 Kiln.PartMode.Reset = 1 -> Kiln.PartMode
@@ -51,6 +52,77 @@ Kiln.PartRule.Mode.init -> void
 Kiln.PartRule.PartRule(Kiln.PartMode Mode, System.Text.Json.JsonElement? Value = null) -> void
 Kiln.PartRule.Value.get -> System.Text.Json.JsonElement?
 Kiln.PartRule.Value.init -> void
+Kiln.ServerCharacter
+Kiln.ServerCharacter.<Clone>$() -> Kiln.ServerCharacter!
+Kiln.ServerCharacter.Deconstruct(out Kiln.Player! Player, out Kiln.ServerCharacterInfo! Info) -> void
+Kiln.ServerCharacter.DisplayName.get -> string!
+Kiln.ServerCharacter.Equals(Kiln.ServerCharacter? other) -> bool
+Kiln.ServerCharacter.Info.get -> Kiln.ServerCharacterInfo!
+Kiln.ServerCharacter.Info.init -> void
+Kiln.ServerCharacter.Player.get -> Kiln.Player!
+Kiln.ServerCharacter.Player.init -> void
+Kiln.ServerCharacter.ServerCharacter(Kiln.Player! Player, Kiln.ServerCharacterInfo! Info) -> void
+Kiln.ServerCharacterCreatedEvent
+Kiln.ServerCharacterCreatedEvent.Info.get -> Kiln.ServerCharacterInfo!
+Kiln.ServerCharacterCreatedEvent.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPartResult!>!
+Kiln.ServerCharacterCreatingEvent
+Kiln.ServerCharacterCreatingEvent.Key.get -> Kiln.CharacterKey
+Kiln.ServerCharacterCreatingEvent.Name.get -> string!
+Kiln.ServerCharacterCreatingEvent.Player.get -> Kiln.Player?
+Kiln.ServerCharacterCreatingEvent.Profile.get -> Kiln.CharacterProfile!
+Kiln.ServerCharacterCreatingEvent.Profile.set -> void
+Kiln.ServerCharacterInfo
+Kiln.ServerCharacterInfo.<Clone>$() -> Kiln.ServerCharacterInfo!
+Kiln.ServerCharacterInfo.Created.get -> System.DateTimeOffset
+Kiln.ServerCharacterInfo.Created.init -> void
+Kiln.ServerCharacterInfo.Deconstruct(out Kiln.CharacterKey Key, out string! Name, out string! Profile, out int Revision, out System.DateTimeOffset Created, out System.DateTimeOffset LastSaved, out long PlaySeconds, out int? Level, out bool Pending) -> void
+Kiln.ServerCharacterInfo.DisplayName.get -> string!
+Kiln.ServerCharacterInfo.Equals(Kiln.ServerCharacterInfo? other) -> bool
+Kiln.ServerCharacterInfo.Key.get -> Kiln.CharacterKey
+Kiln.ServerCharacterInfo.Key.init -> void
+Kiln.ServerCharacterInfo.LastSaved.get -> System.DateTimeOffset
+Kiln.ServerCharacterInfo.LastSaved.init -> void
+Kiln.ServerCharacterInfo.Level.get -> int?
+Kiln.ServerCharacterInfo.Level.init -> void
+Kiln.ServerCharacterInfo.Name.get -> string!
+Kiln.ServerCharacterInfo.Name.init -> void
+Kiln.ServerCharacterInfo.Pending.get -> bool
+Kiln.ServerCharacterInfo.Pending.init -> void
+Kiln.ServerCharacterInfo.PlaySeconds.get -> long
+Kiln.ServerCharacterInfo.PlaySeconds.init -> void
+Kiln.ServerCharacterInfo.Profile.get -> string!
+Kiln.ServerCharacterInfo.Profile.init -> void
+Kiln.ServerCharacterInfo.Revision.get -> int
+Kiln.ServerCharacterInfo.Revision.init -> void
+Kiln.ServerCharacterInfo.ServerCharacterInfo(Kiln.CharacterKey Key, string! Name, string! Profile, int Revision, System.DateTimeOffset Created, System.DateTimeOffset LastSaved, long PlaySeconds, int? Level, bool Pending) -> void
+Kiln.ServerCharacterResult
+Kiln.ServerCharacterResult.<Clone>$() -> Kiln.ServerCharacterResult!
+Kiln.ServerCharacterResult.Deconstruct(out bool Ok, out bool Pending, out System.Collections.Generic.IReadOnlyList<Kiln.CharacterPartResult!>! Parts, out string? Reason) -> void
+Kiln.ServerCharacterResult.Equals(Kiln.ServerCharacterResult? other) -> bool
+Kiln.ServerCharacterResult.Ok.get -> bool
+Kiln.ServerCharacterResult.Ok.init -> void
+Kiln.ServerCharacterResult.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPartResult!>!
+Kiln.ServerCharacterResult.Parts.init -> void
+Kiln.ServerCharacterResult.Pending.get -> bool
+Kiln.ServerCharacterResult.Pending.init -> void
+Kiln.ServerCharacterResult.Reason.get -> string?
+Kiln.ServerCharacterResult.Reason.init -> void
+Kiln.ServerCharacterResult.ServerCharacterResult(bool Ok, bool Pending, System.Collections.Generic.IReadOnlyList<Kiln.CharacterPartResult!>! Parts, string? Reason = null) -> void
+Kiln.ServerCharacters
+Kiln.ServerCharacterSavedEvent
+Kiln.ServerCharacterSavedEvent.Final.get -> bool
+Kiln.ServerCharacterSavedEvent.Info.get -> Kiln.ServerCharacterInfo!
+Kiln.ServerCharactersStatus
+Kiln.ServerCharactersStatus.<Clone>$() -> Kiln.ServerCharactersStatus!
+Kiln.ServerCharactersStatus.Deconstruct(out bool Requested, out bool Enabled, out string? Reason) -> void
+Kiln.ServerCharactersStatus.Enabled.get -> bool
+Kiln.ServerCharactersStatus.Enabled.init -> void
+Kiln.ServerCharactersStatus.Equals(Kiln.ServerCharactersStatus? other) -> bool
+Kiln.ServerCharactersStatus.Reason.get -> string?
+Kiln.ServerCharactersStatus.Reason.init -> void
+Kiln.ServerCharactersStatus.Requested.get -> bool
+Kiln.ServerCharactersStatus.Requested.init -> void
+Kiln.ServerCharactersStatus.ServerCharactersStatus(bool Requested, bool Enabled, string? Reason) -> void
 Kiln.WorldQuestResetResult
 Kiln.WorldQuestResetResult.<Clone>$() -> Kiln.WorldQuestResetResult!
 Kiln.WorldQuestResetResult.Cleared.get -> int
@@ -71,6 +143,18 @@ override Kiln.CharacterProfile.ToString() -> string!
 override Kiln.PartRule.Equals(object? obj) -> bool
 override Kiln.PartRule.GetHashCode() -> int
 override Kiln.PartRule.ToString() -> string!
+override Kiln.ServerCharacter.Equals(object? obj) -> bool
+override Kiln.ServerCharacter.GetHashCode() -> int
+override Kiln.ServerCharacter.ToString() -> string!
+override Kiln.ServerCharacterInfo.Equals(object? obj) -> bool
+override Kiln.ServerCharacterInfo.GetHashCode() -> int
+override Kiln.ServerCharacterInfo.ToString() -> string!
+override Kiln.ServerCharacterResult.Equals(object? obj) -> bool
+override Kiln.ServerCharacterResult.GetHashCode() -> int
+override Kiln.ServerCharacterResult.ToString() -> string!
+override Kiln.ServerCharactersStatus.Equals(object? obj) -> bool
+override Kiln.ServerCharactersStatus.GetHashCode() -> int
+override Kiln.ServerCharactersStatus.ToString() -> string!
 override Kiln.WorldQuestResetResult.Equals(object? obj) -> bool
 override Kiln.WorldQuestResetResult.GetHashCode() -> int
 override Kiln.WorldQuestResetResult.ToString() -> string!
@@ -78,7 +162,27 @@ static Kiln.CharacterPartResult.operator !=(Kiln.CharacterPartResult? left, Kiln
 static Kiln.CharacterPartResult.operator ==(Kiln.CharacterPartResult? left, Kiln.CharacterPartResult? right) -> bool
 static Kiln.CharacterProfile.operator !=(Kiln.CharacterProfile? left, Kiln.CharacterProfile? right) -> bool
 static Kiln.CharacterProfile.operator ==(Kiln.CharacterProfile? left, Kiln.CharacterProfile? right) -> bool
+static Kiln.CharacterProfiles.Capture(Kiln.Player! player, string! name) -> System.Threading.Tasks.Task<Kiln.CharacterProfile!>!
+static Kiln.CharacterProfiles.List() -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.CharacterProfiles.Load(string! name) -> Kiln.CharacterProfile?
+static Kiln.CharacterProfiles.Save(Kiln.CharacterProfile! profile) -> void
 static Kiln.PartRule.operator !=(Kiln.PartRule? left, Kiln.PartRule? right) -> bool
 static Kiln.PartRule.operator ==(Kiln.PartRule? left, Kiln.PartRule? right) -> bool
+static Kiln.ServerCharacter.operator !=(Kiln.ServerCharacter? left, Kiln.ServerCharacter? right) -> bool
+static Kiln.ServerCharacter.operator ==(Kiln.ServerCharacter? left, Kiln.ServerCharacter? right) -> bool
+static Kiln.ServerCharacterInfo.operator !=(Kiln.ServerCharacterInfo? left, Kiln.ServerCharacterInfo? right) -> bool
+static Kiln.ServerCharacterInfo.operator ==(Kiln.ServerCharacterInfo? left, Kiln.ServerCharacterInfo? right) -> bool
+static Kiln.ServerCharacterResult.operator !=(Kiln.ServerCharacterResult? left, Kiln.ServerCharacterResult? right) -> bool
+static Kiln.ServerCharacterResult.operator ==(Kiln.ServerCharacterResult? left, Kiln.ServerCharacterResult? right) -> bool
+static Kiln.ServerCharacters.Delete(Kiln.CharacterKey key) -> bool
+static Kiln.ServerCharacters.Enabled.get -> bool
+static Kiln.ServerCharacters.Get(Kiln.Player! player) -> Kiln.ServerCharacter?
+static Kiln.ServerCharacters.List() -> System.Collections.Generic.IReadOnlyList<Kiln.ServerCharacterInfo!>!
+static Kiln.ServerCharacters.Recreate(Kiln.Player! player, Kiln.CharacterProfile! profile) -> System.Threading.Tasks.Task<Kiln.ServerCharacterResult!>!
+static Kiln.ServerCharacters.Reset(Kiln.Player! player, params Kiln.CharacterPart[]! parts) -> System.Threading.Tasks.Task<Kiln.ServerCharacterResult!>!
+static Kiln.ServerCharacters.ResetWorldQuests() -> System.Threading.Tasks.Task<Kiln.WorldQuestResetResult!>!
+static Kiln.ServerCharacters.Status.get -> Kiln.ServerCharactersStatus!
+static Kiln.ServerCharactersStatus.operator !=(Kiln.ServerCharactersStatus? left, Kiln.ServerCharactersStatus? right) -> bool
+static Kiln.ServerCharactersStatus.operator ==(Kiln.ServerCharactersStatus? left, Kiln.ServerCharactersStatus? right) -> bool
 static Kiln.WorldQuestResetResult.operator !=(Kiln.WorldQuestResetResult? left, Kiln.WorldQuestResetResult? right) -> bool
 static Kiln.WorldQuestResetResult.operator ==(Kiln.WorldQuestResetResult? left, Kiln.WorldQuestResetResult? right) -> bool

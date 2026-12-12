@@ -8,7 +8,10 @@ namespace Kiln;
 // One atomic file per world/key. A JSON header on its own line, then the game's uncompressed upload, without
 // transcoding or an extra length prefix. Keep the account as text so an editor never rounds a 64-bit value.
 internal sealed record CharacterHeader(int Format, Guid CharacterId, string Account, string Name, string Profile,
-    int Revision, DateTimeOffset Created, DateTimeOffset LastSaved, long PlaySeconds, int? Level, string Sha256);
+    int Revision, DateTimeOffset Created, DateTimeOffset LastSaved, long PlaySeconds, int? Level, string Sha256,
+    string? Definition = null, CharacterChange? Pending = null, uint? RespawnScene = null);
+
+internal sealed record CharacterChange(string Profile, CharacterPart[] Parts, bool Recreate);
 
 internal sealed record CharacterFile(CharacterHeader Header, byte[] Upload)
 {
@@ -70,11 +73,11 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
     }
 
     internal CharacterFile Write(CharacterKey key, string name, string profile, int revision, DateTimeOffset created,
-        DateTimeOffset saved, long playSeconds, int? level, byte[] upload)
+        DateTimeOffset saved, long playSeconds, int? level, byte[] upload, string? definition = null, CharacterChange? pending = null, uint? respawnScene = null)
     {
         var path = FileName(key);
         var h = new CharacterHeader(1, key.Id, key.Account.ToString(CultureInfo.InvariantCulture), name, profile, revision,
-            created, saved, playSeconds, level, Convert.ToHexStringLower(SHA256.HashData(upload)));
+            created, saved, playSeconds, level, Convert.ToHexStringLower(SHA256.HashData(upload)), definition, pending, respawnScene);
         byte[] header = JsonSerializer.SerializeToUtf8Bytes(h, Json);
         byte[] data = [.. header, (byte)'\n', .. upload];
         var file = Decode(data);
@@ -90,6 +93,19 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
         }
         WorldStore.WriteAtomic(path, data);
         return file;
+    }
+
+    internal static void Backup(string root, string worldId, Action<string, string> add)
+    {
+        var dir = Path.Combine(root, Folder);
+        if (!Directory.Exists(dir)) return;
+        foreach (var path in Directory.EnumerateFiles(dir, "*.ksc*"))
+        {
+            string name = Path.GetFileName(path);
+            if (name.EndsWith(".ksc", StringComparison.Ordinal) ||
+                Enumerable.Range(1, Copies).Any(i => name.EndsWith($".ksc.{i}", StringComparison.Ordinal)))
+                add(path, Path.Combine("worlds", worldId, Folder, name));
+        }
     }
 
     internal bool Delete(CharacterKey key)
