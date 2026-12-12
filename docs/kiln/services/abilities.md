@@ -823,8 +823,11 @@ var all = Summons.Of(caster);                       // oldest first, every group
   block's delivery), so `Summons.Count(caster, "my-mod:raise-dead")` counts a block's.
 - **`Never`.** Kiln never takes them for their caster, mod or the world's end: tracking ends with the caster and they
   live on. A lifetime and a cap that replaces still take them; `Despawn` too.
-- **Dead summons.** A summon that dies is forgotten at the next sweep: it no longer counts for its cap (a refusing cap
-  has room again) and Kiln leaves its body to the game.
+- **New summons.** Since dev.32.38 a tracked `SummonBlock` creature belongs to its caster and counts toward the cap
+  as soon as Kiln processes the spawn. The game can briefly report a new actor as dead while it initializes health.
+  Kiln first checks for death on the following server tick. Direct calls to `Summons.Track` use the regular sweep.
+- **Dead summons.** When the first check or a later sweep finds a summon dead, Kiln frees its cap slot and leaves
+  the body to the game.
 - **Cost.** One entry per live summon, gone with it (a summon destroyed by anything else is forgotten at the next sweep).
   A sweep about every 0.2 s looks at each summon once (is it there, is it dead) and reads each caster's health once. A
   summon whose id the game gave to another entity since (template and spawn time differ) is forgotten, never destroyed by
