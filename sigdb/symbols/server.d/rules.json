@@ -332,13 +332,13 @@
       ]
     },
     "@rules/FlightPoseState.levitate": {
-      "comment": "since 0.2.0-dev.32.38, docs/re/rules.md 10.2. Diving's 32-bit action guard, the Falling branch's non-aim animationStateId, the PrimaryAnimationSet id writer, the four-slot id setter and server_clear_animation_graph_inputs clearing those slots. All five are required only for Levitate. anim.ids is relative to AnimationGraphInputs. No additional hook.",
+      "comment": "since 0.2.0-dev.32.38, docs/re/rules.md 10.2. Diving's 32-bit action guard, the Falling branch's non-aim animationStateId, the PrimaryAnimationSet id writer, the four-slot id setter and server_clear_animation_graph_inputs clearing those slots. All five are required only for Levitate. The setter and the per-pass clear must agree on anim.ids relative to AnimationGraphInputs. No additional hook.",
       "find": [
         { "scope": { "symbol": "rules/FlightPoseState", "size": 8192 }, "pattern": "48 8B 5D 00 44 0F 28 D0 F3 44 0F 59 D6 83 BB {rules/anim.action:d32} 00 0F 85 ?? ?? ?? ?? 48 8B 45 ?? F2 0F 10 00" },
         { "scope": { "symbol": "rules/FlightPoseState", "size": 16384 }, "pattern": "80 39 01 BA B4 9C FB 1D 0F 10 8D ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? B8 {rules/anim.levitate:d32} 0F 29 85 ?? ?? ?? ?? 0F 45 D0" },
         { "pattern": "44 8B 05 ?? ?? ?? ?? 48 8B 4B 50 BA 46 FE 87 62 E8 ?? ?? ?? ?? 48 8B 43 38 0F B6 48 01 85 C9" },
         { "pattern": "4C 8D 89 {rules/anim.ids:d32} 44 8B D0 4D 8B D9 41 39 13 74 ?? 49 FF C2 49 83 C3 08 49 83 FA 04 72 ?? 41 83 39 00" },
-        { "pattern": "49 89 80 50 01 00 00 41 0F 11 80 58 01 00 00 41 0F 11 88 68 01 00 00 41 0F 11 88 78 01 00 00 41 B8 38 00 00 00 E8" }
+        { "pattern": "49 89 80 50 01 00 00 41 0F 11 80 {rules/anim.ids:d32} 41 0F 11 88 68 01 00 00 41 0F 11 88 78 01 00 00 41 B8 38 00 00 00 E8" }
       ]
     },
     "@rules/FlightPoseState.motion": {
@@ -449,7 +449,7 @@
     "rules/anim.state_id": { "min_votes": 1 },
     "rules/anim.action": { "min_votes": 1 },
     "rules/anim.levitate": { "min_votes": 1 },
-    "rules/anim.ids": { "min_votes": 1 },
+    "rules/anim.ids": { "min_votes": 2 },
     "rules/anim.xform": { "min_votes": 1 },
     "rules/anim.velocity": { "min_votes": 1 },
     "rules/ranged.dynloco": { "min_votes": 1 },
