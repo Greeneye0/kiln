@@ -17,7 +17,7 @@ public sealed class StatusAreaTestMod : Mod
             if (e is ImpactDamageEvent h && Math.Abs(h.Damage.Fog - 15) < 0.001)
             {
                 _pulses.Add(h);
-                Log.Info($"status-area-test: pulse {h.Attacker} -> {h.Target} shroud {h.Damage.Fog}");
+                Log.Info($"status-area-test: pulse {h.Attacker} -> {h.Target} shroud {h.Damage.Fog} step {h.Step}");
             }
         });
         _ = Run();
@@ -69,7 +69,7 @@ public sealed class StatusAreaTestMod : Mod
                 for (int i = 0; i < 150 && _pulses.Count < count + 2; i++) await Ticks(1);
                 await Ticks(4);
                 Log.Info($"status-area-test: {holder} -> {target} health {hp} -> {Hp(target)}, slow {Slowed(target)}");
-                Require(_pulses.Count >= count + 2, $"Missing repeated pulses on {target}");
+                Require(_pulses.Skip(count).Select(h => h.Step).Distinct().Count() >= 2, $"Missing pulses on separate steps for {target}");
                 Require(_pulses.Skip(count).All(h => h.Attacker == holder && h.Target == target), "Wrong caster or target");
                 Require(Hp(target) < hp && Slowed(target), $"Missing damage or slow on {target}");
             }
@@ -79,8 +79,10 @@ public sealed class StatusAreaTestMod : Mod
             var move = await Teleport.To(holder, next);
             Require(move.Moved, $"Holder move failed: {move.Status}");
             await Pair(second);
-            await Abilities.RemoveBuff(holder, area.Guid);
+            var removed = await Abilities.RemoveBuff(holder, area.Guid);
+            Require(removed.Ok, $"Aura removal failed: {removed.Reason}");
             await Ticks(5);
+            Require(!Abilities.BuffsOf(holder).Any(b => b.Id == area.Id), "Aura remained on the holder");
             int end = _pulses.Count;
             await Ticks(75);
             Require(end == _pulses.Count && !Slowed(first) && !Slowed(second), "Effect remained after removal");
