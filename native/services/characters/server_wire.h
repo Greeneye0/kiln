@@ -71,8 +71,10 @@ struct Result {
 enum class UploadResult { Unknown, IsNew, HasEntity };
 
 constexpr UploadResult upload_result(std::string_view sha) {
+    // kiln-game-value: sigdb characters.server.qualification.builds, ParseUpload returns hasEntity on this verified image.
     if (sha == "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3")
         return UploadResult::HasEntity;
+    // kiln-game-value: sigdb characters.server.qualification.builds, Reassemble inverts isNew on these verified images.
     if (sha == "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f" ||
         sha == "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" ||
         sha == "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" ||
