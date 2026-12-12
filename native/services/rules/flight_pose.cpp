@@ -49,6 +49,7 @@
 #include "flight_math.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/rules.g.h"
+#include "services/kiln_caps.h"
 
 namespace kiln_rules_flight_pose {
 namespace {
@@ -318,10 +319,23 @@ uint32_t install(const KilnApi* api, KilnOwner owner, bool flight, std::string& 
     g_subs.ranged.reset();
     L.levitate = false;
     auto note = [&off](const char* what) { off += off.empty() ? what : std::string(", ") + what; };
+    // The rules handshake checks this row as well as the shared pose hook. A resolved signature alone
+    // cannot qualify a rejected graph, even when the other poses still work.
+    constexpr char kLevitate[] = "rules.flight_levitate";
+    const bool measured = feat(kLevitate);
+    auto lower = [&](uint32_t reason, const char* why) {
+        if (!measured) return;  // preserve sigdb's own reason
+        const auto* caps = static_cast<const KilnCapsApi*>(
+            api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
+        if (caps && caps->report)
+            caps->report(owner, KilnStr{kLevitate, sizeof kLevitate - 1}, KILN_CAP_UNAVAILABLE, reason,
+                         KilnStr{why, std::strlen(why)});
+    };
     uint32_t hooks = 0;
     if (!flight) {
         // the ownership of a flight is flight.cpp's: without its hooks no character is in Kiln's flight
         note("character flight's look and ranged weapon (character flight is off)");
+        lower(KILN_CAP_REASON_POLICY, "Levitate requires character flight");
         return 0;
     }
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -333,7 +347,7 @@ uint32_t install(const KilnApi* api, KilnOwner owner, bool flight, std::string& 
              L.graph < 0x10000 && L.graph % 8 == 0 && L.inputs >= 0 && L.inputs < 0x100 && L.state_id > L.inputs &&
              L.state_id < 0x1000 && L.xform >= 0 && L.xform < 0x100 && L.velocity >= 0 && L.velocity < 0x100 &&
              L.rotation >= 0 && L.rotation < 0x100;
-    L.levitate = L.body && feat("rules.flight_levitate") && cst("rules/anim.action", &L.action) &&
+    L.levitate = L.body && measured && cst("rules/anim.action", &L.action) &&
                  cst("rules/anim.levitate", &L.air_idle) && cst("rules/anim.ids", &L.ids) &&
                  L.action > 0 && L.action < 0x1000 && L.action % 4 == 0 &&
                  L.air_idle == flight_math::kAirIdleState && L.ids >= kFloatInputs * kFloatInputBytes &&
@@ -359,6 +373,12 @@ uint32_t install(const KilnApi* api, KilnOwner owner, bool flight, std::string& 
         }
     } else {
         note("character flight's look (rules.flight_pose)");
+    }
+    if (!(hooks & KILN_RULES_HOOK_FLIGHT_POSE)) {
+        L.levitate = false;
+        lower(KILN_CAP_REASON_FAULTED, "Levitate requires both character flight pose hooks");
+    } else if (!L.levitate) {
+        lower(KILN_CAP_REASON_FAULTED, "Levitate rejected the animation graph layout");
     }
     if (feat("rules.flight_ranged") && ranged_site && cst("rules/ranged.dynloco", &L.ranged_dyn) && L.ranged_dyn > 0 &&
         L.ranged_dyn < 0x400 && L.ranged_dyn % 8 == 0) {

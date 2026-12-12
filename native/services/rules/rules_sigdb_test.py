@@ -720,6 +720,14 @@ def check_flight_levitate(side, image, doc, symbols, constants):
     check(u32(flying + 6 + u32(flying + 2)) == 0x0e6339e4,
           side + " Flying (3) selects the airborne graph mode without feet IK")
 
+    # Keep both signatures intact but move the setter by one slot. Its offset must agree with the per-pass clear.
+    setter, _, _, hits = probes[3]
+    setter_ids = hits[0] + next(off for key, _, off in parse(setter["pattern"])[1] if key == "rules/anim.ids")
+    moved = changed(image, [(setter_ids, (u32(setter_ids) - 8).to_bytes(4, "little"))])
+    _, moved_constants, features = Resolver(moved, subset).run()
+    check(not moved_constants["rules/anim.ids"]["ok"] and not features[feature] and features["rules.flight_pose"] and
+          features["rules.flight"], side + " a setter disagreeing with the clear disables only Levitate")
+
     for label, (spec, _, _, hits) in zip(("action", "idle", "set writer", "id setter", "clear"), probes):
         at = hits[0] + first_literal(spec["pattern"])
         _, _, features = Resolver(changed(image, [(at, b"\x90")]), subset).run()
