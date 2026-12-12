@@ -264,6 +264,14 @@ private:
 
 // ---- Shields (absorbs) on health bars ----
 
+// ResourceBar consumes six colour pairs from its style. The rising colour is the last pair.
+struct ShieldColour {
+    uint32_t abgr;
+    float strength;
+};
+static_assert(sizeof(ShieldColour) == 8);
+constexpr int64_t kHudStyleBytes = 6 * sizeof(ShieldColour);
+
 // Everything from sigdb ui-shield-bars.json (-1 = not resolved). Own: the resource bar's fields the widget's rising segment
 // is drawn from. Over-head: the cached health widget's entity and max, and the trail colour's slot in the colour block the
 // over-head fill helper takes.
@@ -279,7 +287,8 @@ struct ShieldLayout {
 inline bool shield_layout_fits(const ShieldLayout& l) {
     auto in = [](int64_t v, int64_t lo, int64_t hi) { return v >= lo && v <= hi; };
     if (!in(l.bar_scale, 0, 0x400) || !in(l.bar_fill, 0, 0x400) || !in(l.bar_trail, 0, 0x400) ||
-        !in(l.bar_falling, 0, 0x400) || !in(l.bar_rising, 0, 0x400) || !in(l.style_rising, 0, 0x1000)) {
+        !in(l.bar_falling, 0, 0x400) || !in(l.bar_rising, 0, 0x400) ||
+        l.style_rising != kHudStyleBytes - static_cast<int64_t>(sizeof(ShieldColour))) {
         return false;
     }
     // Five distinct fields of the bar. Neither flag may overlap any float.

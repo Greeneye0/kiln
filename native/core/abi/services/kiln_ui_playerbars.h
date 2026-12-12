@@ -24,8 +24,8 @@
  * health bar, health points long (the amount over the bar's max), right after the current health; when it does not fit
  * before the bar's end it sits at the end and covers the last of the health (the bar then reads "full, this much of it
  * shield"). set_own_shield is the local player's HUD health bar: the widget's own "rising" segment (bar +0x50 / +0xd5,
- * its end +0x7c, the style's colour +0x28; the fill +0x34 only when the shield overflows) is written just before the
- * widget draws the health bar and every value is put back right after (also when the draw unwinds). set_shield is an
+ * its end +0x7c, the fill +0x34 only on overflow) is set just for the draw and restored even on unwind. A private copy
+ * of the style supplies the rising colour and its strength at +0x28. The shared style stays untouched. set_shield is an
  * entity's over-head bar (players, creatures): the game's over-head bar fill helper is called with Kiln's fill and trail
  * width and a copy of its colour block with the shield colour in the trail's slot; nothing of the game's is written.
  * Both are display only and need their own sigdb feature (ui.shield_bars, ui.shield_overhead); unknown builds draw none.

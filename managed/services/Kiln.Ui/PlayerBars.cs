@@ -343,7 +343,12 @@ internal static unsafe class PlayerBarsRuntime
     internal static uint Shields() => ReadyTable() != null ? Volatile.Read(ref _shields) : 0;
 
     /// <summary>The table for the shield calls (prepared, so the hooks are in); null when unavailable.</summary>
-    internal static PlayerBarsNative.Table* ShieldTable() => ReadyTable();
+    internal static PlayerBarsNative.Table* ShieldTable(out bool ownReady)
+    {
+        var t = ReadyTable();
+        ownReady = t != null && (Volatile.Read(ref _shields) & PlayerBarsNative.ShieldOwn) != 0;
+        return t;
+    }
 
     internal static ulong Frame()
     {

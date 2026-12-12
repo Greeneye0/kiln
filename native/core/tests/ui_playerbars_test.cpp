@@ -50,6 +50,9 @@ static void layout_tests() {
     CHECK(!pb::layout_fits(missing), "a missing style is refused");
     pb::ShieldLayout shield{4, 0x34, 0x7c, 0x50, 0xd5, 0x28};
     CHECK(pb::shield_layout_fits(shield), "the measured shield layout fits");
+    shield.style_rising += 4;
+    CHECK(!pb::shield_layout_fits(shield), "a rising colour that crosses the end of the resource style is refused");
+    shield.style_rising -= 4;
     shield.bar_rising = shield.bar_fill + 3;
     CHECK(!pb::shield_layout_fits(shield), "a rising flag inside the fill is refused");
     shield.bar_rising = 0xd5;

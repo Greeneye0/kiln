@@ -1422,11 +1422,12 @@ the same on all five); nothing run. Features `ui.shield_bars` / `ui.shield_overh
   same segment in the style's rising colour `[style + 0x28]`, then the bundle's highlight gradient (`+0xdacc`) with an alpha
   that grows with the segment's width over its height. Colours are `{ABGR u32, strength f32}` (as `kiln.ui.tints`). The
   falling draw is under the fill, the rising one over it.
-- **Kiln's shield on the HUD health bar** uses the rising draw: for the health style only, it writes `+0x50` = 0, `+0xd5` =
-  1, `+0x7c` = the shield's end and the style's `+0x28` = the shield colour before the widget runs, and the fill `+0x34` only
-  when the shield overflows the bar (the shield then covers the end of the health: fill = full - shield); the five values
-  are written back when the widget returns. `+0xd5` and `+0x7c` are read once each in the widget; `+0x50` twice (the two
-  draws). While a shield shows, the game's own falling trail and its heal preview do not.
+- **Kiln's shield on the HUD health bar** uses the rising draw. `ResourceBar` saves the style argument in `r14` and
+  reads six 8-byte colours. It passes the last pair to the renderer (`0xc92f3c`, `0xc92f96`, `0xc92fb7`). Kiln supplies a
+  per-draw copy of the health style with the shield's ABGR at `+0x28` and strength 1 at `+0x2c`. The UI bundle can stay
+  read-only. The hook sets the bar's `+0x50` to 0, `+0xd5` to 1 and `+0x7c` to the shield's end. If the shield would
+  overflow, the hook moves the fill at `+0x34` back to full minus the clamped shield width. It restores all changed bar
+  fields on return or unwind. While a shield shows, it replaces the game's falling trail and heal preview.
 - **Over-head bars.** `DrawCachedHealthWidget` (`0xbb26c0`, widget in `r13` = `rcx`: entity `+0`, health `+0x80`, max
   `+0x84`, smoothed health `+0x1bc`) picks per widget kind a colour block of three 16-byte groups from the UI bundle
   (friendly `+0xea28`, hostile `+0xea80`, others `+0xeae0`, `+0xeb20`, `+0xeb50`), copies it to its frame and calls

@@ -155,13 +155,14 @@ void ShowWard(EntityId who, int wardLeft) =>
 void WardEnded(EntityId who) => Ui.ShieldBars.Clear(who);
 ```
 
-How it is drawn (`docs/re/game-ui.md`, "Shields on health bars"): the game's resource bar widget already draws a
-"rising" segment after the fill, from the fill's end to the bar's trail end, in its style's own colour. Kiln sets that
-segment's end, its colour and the two flags that select it just before the widget draws the health bar, and writes the
-game's values back as soon as the widget returns (also when the draw fails), as for tick marks. For over-head bars Kiln
-calls the game's own fill helper with its fill and trail width and a copy of the colour block whose trail colour is the
-shield's; the game's damage trail does not show on a bar while it has a shield. Nothing of the game's state changes and
-the look is the game's own (its texture, its rounded ends, its highlight).
+Kiln draws a shield with the health bar's rising segment. It gives the widget a private copy of the style with the
+shield colour at full strength. At 1,000 of 1,000 HP, a 30-point shield covers the last 3% of the bar. At 500 HP
+it runs from 50% to 53%. Kiln restores the bar after each draw, even on failure. When the shield runs out, the normal
+damage and healing trails return. The client retries failed shield updates and clears on the next tick.
+
+For over-head bars Kiln calls the game's fill helper with the fill and trail width and a copy of the colour block with
+the shield colour in the trail slot. Both kinds of bars keep the game's texture, rounded ends and highlight. See
+“Shields on health bars” in `docs/re/game-ui.md` for the widget layout.
 
 `Ui.ShieldBars.Available` is true on a game client whose health bar fields are measured (sigdb feature
 `ui.shield_bars`), `OverheadAvailable` for over-head bars (`ui.shield_overhead`); an unknown game build draws none and

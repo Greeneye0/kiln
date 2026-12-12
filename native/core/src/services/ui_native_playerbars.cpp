@@ -16,8 +16,8 @@
 // - The local player's HUD health bar (feature ui.shield_bars): the widget draws a "rising" segment after the fill, from
 //   the fill's end to the bar's trail end (+ui/pb.bar_trail), in the style's rising colour (+ui/pb.style_rising), when the
 //   bar is not falling (+ui/pb.bar_falling 0) and its rising byte (+ui/pb.bar_rising) is set. Before the health bar draws,
-//   those four (and the fill +ui/pb.bar_fill, only when the shield overflows the bar) are set for the shield; after it
-//   returns (also unwinding) the game's values are written back.
+//   the hook supplies a private style with the shield's colour and strength. It sets the trail, flags and (on overflow)
+//   fill +ui/pb.bar_fill for the draw and restores the bar on return or unwind.
 // - Over-head bars (feature ui.shield_overhead): raw hooks on ui/DrawCachedHealthWidget (the widget drawn, per thread) and
 //   ui/OverheadBarFill(size, colours, fill, trail, flag), the helper that draws the health fill and its damage trail in the
 //   colour block's trail colour (+ui/ohb.trail_colour). Its first call per widget with flag 0 is the health bar: Kiln calls
@@ -113,10 +113,9 @@ struct Pending {
     bool shield = false;
     bool shield_fill = false;  // the fill was moved (the shield overflows the bar)
     int32_t shield_amount = 0;
-    uintptr_t style = 0;
+    alignas(16) uint8_t shield_style[pb::kHudStyleBytes]{};
     float game_fill = 0.0f, game_trail = 0.0f;
     uint8_t game_falling = 0, game_rising = 0;
-    uint32_t game_rising_colour = 0;
 };
 
 thread_local int t_frame_depth = 0;
@@ -262,7 +261,7 @@ void post_cue() {
 void shield_after(Pending& p);
 
 // The local player's shield on its health bar: the widget's rising segment set for it (see the file's comment).
-void shield_before(Pending& p, uintptr_t style) {
+void shield_before(Pending& p, const void*& style) {
     if (!g_shield_own_ready.load(std::memory_order_acquire) || !style || !env().write) return;
     int32_t amount = 0;
     uint32_t rgba = 0;
@@ -271,36 +270,35 @@ void shield_before(Pending& p, uintptr_t style) {
     const uintptr_t b = p.bar_ptr;
     float scale = 0.0f, fill = 0.0f, trail = 0.0f;
     uint8_t falling = 0, rising = 0;
-    uint32_t colour = 0;
     if (!rd(b + static_cast<uintptr_t>(l.bar_scale), &scale) || !rd(b + static_cast<uintptr_t>(l.bar_fill), &fill) ||
         !rd(b + static_cast<uintptr_t>(l.bar_trail), &trail) || !rd(b + static_cast<uintptr_t>(l.bar_falling), &falling) ||
         !rd(b + static_cast<uintptr_t>(l.bar_rising), &rising) ||
-        !rd(style + static_cast<uintptr_t>(l.style_rising), &colour)) {
+        !rd(reinterpret_cast<uintptr_t>(style), &p.shield_style)) {
         return;
     }
     if (!std::isfinite(scale) || !(scale > 0.0f) || !std::isfinite(fill) || !std::isfinite(trail)) return;
     const pb::Segment seg = pb::shield_segment(fill / scale, amount, p.max);
     if (!seg.ok) return;
-    p.style = style;
     p.game_fill = fill;
     p.game_trail = trail;
     p.game_falling = falling;
     p.game_rising = rising;
-    p.game_rising_colour = colour;
     const float new_trail = seg.end * scale;
     const float new_fill = seg.fill * scale;
     const uint8_t zero = 0, one = 1;
-    const uint32_t abgr = pb::abgr_of_rgba(rgba);
+    // The game's style is shared and can be read-only. Set both halves of its rising colour for just this draw.
+    const pb::ShieldColour colour{pb::abgr_of_rgba(rgba), 1.0f};
+    std::memcpy(p.shield_style + l.style_rising, &colour, sizeof colour);
     p.shield_fill = new_fill != fill;
     // all or nothing: what went in is what comes back out in shield_after
     p.shield = true;
     p.shield_amount = amount;
     bool ok = env().write(b + static_cast<uintptr_t>(l.bar_trail), &new_trail, sizeof new_trail) &&
               env().write(b + static_cast<uintptr_t>(l.bar_falling), &zero, 1) &&
-              env().write(b + static_cast<uintptr_t>(l.bar_rising), &one, 1) &&
-              env().write(style + static_cast<uintptr_t>(l.style_rising), &abgr, sizeof abgr);
+              env().write(b + static_cast<uintptr_t>(l.bar_rising), &one, 1);
     if (ok && p.shield_fill) ok = env().write(b + static_cast<uintptr_t>(l.bar_fill), &new_fill, sizeof new_fill);
-    if (!ok) shield_after(p);  // restore before the widget draws a partial shield
+    if (ok) style = p.shield_style;
+    else shield_after(p);  // restore before the widget draws a partial shield
 }
 
 void shield_after(Pending& p) {
@@ -310,12 +308,11 @@ void shield_after(Pending& p) {
     (void)env().write(b + static_cast<uintptr_t>(l.bar_trail), &p.game_trail, sizeof p.game_trail);
     (void)env().write(b + static_cast<uintptr_t>(l.bar_falling), &p.game_falling, 1);
     (void)env().write(b + static_cast<uintptr_t>(l.bar_rising), &p.game_rising, 1);
-    (void)env().write(p.style + static_cast<uintptr_t>(l.style_rising), &p.game_rising_colour, sizeof p.game_rising_colour);
     if (p.shield_fill) (void)env().write(b + static_cast<uintptr_t>(l.bar_fill), &p.game_fill, sizeof p.game_fill);
     p.shield = false;
 }
 
-void bar_before(void* out, void* bar, const void* style) {
+void bar_before(void* out, void* bar, const void*& style) {
     const uint32_t depth = t_bar_depth++;
     if (depth >= kDepthMax) return;
     Pending& p = t_pending[depth];
@@ -344,7 +341,7 @@ void bar_before(void* out, void* bar, const void* style) {
             p.spacing = frac > 0.0f ? spacing : 0.0f;
         }
     }
-    if (which == KILN_UI_PLAYERBAR_HEALTH) shield_before(p, reinterpret_cast<uintptr_t>(style));
+    if (which == KILN_UI_PLAYERBAR_HEALTH) shield_before(p, style);
     if (g_cue.pending() && g_cue.take()) post_cue();  // the HUD draws: UiApp and its UI data are live
 }
 
