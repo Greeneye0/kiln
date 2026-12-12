@@ -22,13 +22,17 @@ page on the main menu. The whole menu is covered, even between fields. No settin
 Thanks to IVSKI, author of [Holster](https://www.nexusmods.com/enshrouded/mods/454), for reporting this.
 
 The same protection applies while a radial wheel is open or a HUD or Social chat field has focus, even
-when the field is empty. Chat requires a game build where Kiln can detect that focus. Opening an ordinary
-mod window alone leaves shortcuts active. The game's fallback Mods entry also leaves them active.
+when the field is empty. Chat requires a game build where Kiln can detect that focus. An ordinary mod window
+or the fallback Mods caption alone leaves shortcuts active.
 
-While shortcuts are paused, the direct `GetAsyncKeyState` import in each client mod DLL loaded by `kiln-emf`
-returns zero (key up). A key still held when focus returns to the game reads as down immediately. The game
-and other DLLs keep their own input. Calls from helper DLLs, dynamically resolved functions and other input
-APIs fall outside this protection.
+While blocked, a poll returns zero (key up) without querying Windows. The first poll after closing gets the
+normal result, including a key still held down or a quick tap after closing. If Windows retained a press
+from the menu, the low bit can also report that earlier press. It carries no timestamp to distinguish
+the two. For the current down state, check the high bit.
+
+`kiln-emf` covers normal, named `GetAsyncKeyState` imports in the client mod DLL it loads. The game and
+other DLLs keep their own input. Calls from helper DLLs, delay-loaded or dynamically resolved functions,
+imports already redirected by another adapter and other input APIs fall outside this protection.
 
 ## Install a mod
 
