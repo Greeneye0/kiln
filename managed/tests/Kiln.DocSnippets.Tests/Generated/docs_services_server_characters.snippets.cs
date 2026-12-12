@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_server_characters_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 153 "docs/kiln/services/server-characters.md"
+#line 177 "docs/kiln/services/server-characters.md"
 [Subscribe]
 void ChooseProfile(ServerCharacterCreatingEvent e)
 {

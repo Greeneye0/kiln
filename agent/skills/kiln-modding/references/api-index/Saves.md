@@ -453,7 +453,7 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `Info { get; } -> ServerCharacterInfo` — The new record.
 - `Parts { get; } -> IReadOnlyList<CharacterPartResult>` — The rules that were applied.
 
-## ServerCharacterCreatingEvent `0.2.57` — Before building a character.
+## ServerCharacterCreatingEvent `0.2.57` — Choose a profile or change its rules during login.
 - `Key { get; } -> CharacterKey` — Identity supplied by the dedicated server.
 - `Name { get; } -> string` — The player's login name.
 - `Player { get; } -> Player?` — The joining connection if already in the roster.
