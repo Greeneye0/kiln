@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: MIT
+using Kiln;
+using Kiln.FakeUi;
+using Xunit;
+
+namespace HudPanelsTestSuite;
+
+[Collection(UiSerial.Name)]
+public sealed class HudPanelRegistryTests : IDisposable
+{
+    private readonly IKilnBackend _prior = Backend.Current;
+    private readonly bool _ready = UiEngine.HudReady;
+    private readonly string _config = KilnPaths.Config;
+    private readonly string _dir = Directory.CreateTempSubdirectory("hud-registry-").FullName;
+    private readonly List<ModContext> _owners = [];
+    private static ulong _frame = 80000;
+    private static readonly HudPanelOptions Options = new() { Width = 100, Height = 30, PlayHudOnly = true };
+    private static readonly UiViewport Viewport = new(1920, 1080, 2);
+
+    public HudPanelRegistryTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        UiEngine.HudReady = true;
+        KilnPaths.Config = _dir;
+        HudLayouts.ResetForTests();
+        HudLayouts.Debounce = TimeSpan.FromHours(1);
+        HudLayouts.Load();
+    }
+
+    private ModContext Owner(string id)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), (ulong)(20000 + _owners.Count), _dir);
+        _owners.Add(mod);
+        HostAccess.Current = mod;
+        return mod;
+    }
+
+    private static HudPanelSnapshot Panel(string owner) => Assert.Single(Hud.Panels, p => p.ModId == owner);
+    private static void Plan(bool covered = false) => HudPanels.Plan(Viewport, ++_frame, covered);
+    private static HudArrangement Begin() => Assert.IsType<HudArrangement>(Hud.BeginArrangement());
+
+    public void Dispose()
+    {
+        HostAccess.Current = null;
+        foreach (var owner in _owners) owner.Retire();
+        HudPanels.SyncLines([]);
+        HudLayouts.ResetForTests();
+        KilnPaths.Config = _config == Path.Combine(KilnPaths.Root, "config") ? null! : _config;
+        UiEngine.HudReady = _ready;
+        Backend.Current = _prior;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        Directory.Delete(_dir, true);
+    }
+
+    [Fact]
+    public void Unavailable_or_drawing_disabled_does_not_register_or_capture_a_callback()
+    {
+        FakeUiTable.StatusError = "the overlay's drawing is off: test";
+        Assert.False(Hud.Available);
+        using var disabled = Hud.Panel("disabled", Options);
+        Assert.False(disabled.Available);
+        Assert.Null(Hud.BeginArrangement());
+        FakeUiTable.Free();
+        Assert.False(Hud.Available);
+        using var missing = Hud.Panel("missing", Options);
+        Assert.False(missing.Available);
+        Assert.Null(Hud.BeginArrangement());
+        Assert.Empty(Hud.Panels);
+    }
+
+    [Fact]
+    public void Ids_are_local_handles_are_stable_and_removed_snapshots_cannot_target_replacements()
+    {
+        Assert.Throws<InvalidOperationException>(() => Hud.Panel("panel", Options));
+        var first = Owner("first");
+        var p = Hud.Panel("same", Options);
+        Assert.Same(p, Hud.Panel("same", Options with { Width = 90 }));
+        Assert.Throws<ArgumentException>(() => Hud.Panel("x\ny", Options));
+        var old = Panel("first");
+        var second = Owner("second");
+        var q = Hud.Panel("same", Options);
+        Assert.NotSame(p, q);
+        var lease = Begin();
+        Assert.True(lease.SetHidden(old, true));
+        first.Retire();
+        Assert.False(p.Available);
+        Owner("first");
+        var replacement = Hud.Panel("same", Options);
+        p.Dispose();
+        Assert.True(replacement.Available);
+        HostAccess.Current = second;
+        Assert.False(lease.SetHidden(old, true));
+        Assert.True(lease.Apply());
+        Assert.False(Panel("first").Layout.Hidden);
+        Assert.Null(HudLayouts.Read(new("first", "same")));
+    }
+
+    [Fact]
+    public void Geometry_is_stable_across_readers_and_ordinary_visibility_tracks_owner_and_game()
+    {
+        Owner("build");
+        var p = Hud.Panel("hints", Options);
+        Assert.Null(p.Placement);
+        Assert.False(p.IsVisible);
+        Plan();
+        Assert.True(p.IsVisible);
+        var rect = new UiRect(0, 0, 200, 60);
+        Assert.Equal(rect, p.Rect);
+        Assert.Equal(2, p.Scale);
+        Assert.Equal(rect, Assert.Single(HudPanels.Boxes(false)));
+        HudPanels.Plan(new(800, 600, .75f), _frame, true);
+        Assert.Equal(rect, p.Rect);
+        p.Visible = false;
+        Assert.False(p.IsVisible);
+        Assert.Empty(HudPanels.Boxes(false));
+        p.Visible = true;
+        Assert.True(p.IsVisible);
+        Plan(covered: true);
+        Assert.False(p.IsVisible);
+        Assert.Empty(HudPanels.Boxes(false));
+        Assert.Equal(100, p.Placement!.Value.Width);
+        Plan();
+        Assert.True(p.IsVisible);
+        Assert.False(Hud.IsArranging);
+    }
+
+    [Fact]
+    public void Editor_is_exclusive_edits_are_composed_and_unload_cancels_pending_changes()
+    {
+        var owner = Owner("owner");
+        var p = Hud.Panel("p", Options);
+        var fixedPanel = Hud.Panel("fixed", Options with { Resizable = false });
+        Plan();
+        var first = Hud.Panels.Single(x => x.Id == "p");
+        var editor = Owner("editor");
+        var lease = Begin();
+        Assert.True(p.IsArranging);
+        Assert.Null(Hud.BeginArrangement());
+        Assert.True(lease.MoveTo(first, 60, 40));
+        Assert.True(lease.Resize(first, 1.5f));
+        Assert.False(lease.Resize(Hud.Panels.Single(x => x.Id == fixedPanel.Id), 1.5f));
+        Assert.Throws<ArgumentException>(() => lease.SetLayout(first, first.Layout with { OffsetX = float.NaN }));
+        Plan();
+        Assert.Equal(new UiRect(60, 40, 300, 90), p.Rect);
+        HostAccess.Current = owner;
+        Assert.Null(Hud.BeginArrangement());
+        Assert.False(lease.ResetAll());
+        Assert.False(lease.Apply());
+        Assert.False(lease.Cancel());
+        editor.Retire();
+        Assert.False(lease.IsActive);
+        Assert.False(Hud.IsArranging);
+        Plan();
+        Assert.Equal(new UiRect(0, 0, 200, 60), p.Rect);
+        Assert.Null(HudLayouts.Read(new("owner", "p")));
+        using var another = Begin();
+        Assert.True(another.ResetAll());
+    }
+
+    [Fact]
+    public void Apply_survives_a_reload_and_reset_is_scoped_to_the_panel()
+    {
+        var owner = Owner("mod");
+        Hud.Panel("x", Options);
+        Hud.Panel("y", Options);
+        var edit = Begin();
+        var layout = new HudPanelLayout(HudAnchor.BottomRight, -25, -30, 1.5f, true);
+        foreach (var p in Hud.Panels) Assert.True(edit.SetLayout(p, layout));
+        Assert.True(edit.Apply());
+        Assert.False(edit.Apply());
+        owner.Retire();
+        Assert.True(File.Exists(Path.Combine(_dir, "hud-layout.json")));
+        HudLayouts.ResetForTests();
+        HudLayouts.Load();
+        Owner("mod");
+        var x = Hud.Panel("x", Options);
+        var y = Hud.Panel("y", Options);
+        Plan();
+        Assert.False(x.IsVisible);
+        Assert.Equal(new UiRect(1570, 930, 300, 90), y.Rect);
+        var reset = Begin();
+        Assert.True(reset.ResetAll());
+        Assert.True(reset.Cancel());
+        Plan();
+        Assert.False(y.IsVisible);
+        x.Reset();
+        Plan();
+        Assert.True(x.IsVisible);
+        Assert.False(y.IsVisible);
+        using var lease = Begin();
+        Assert.True(lease.Reset(Hud.Panels.Single(p => p.Id == y.Id)));
+        Assert.True(lease.Apply());
+        Plan();
+        Assert.True(y.IsVisible);
+        Assert.Null(HudLayouts.Read(new("mod", "y")));
+    }
+
+    [Fact]
+    public void Preview_runs_as_owner_outside_registry_lock_and_replaces_ordinary_drawing()
+    {
+        var owner = Owner("builder");
+        ModContext? seen = null;
+        var locked = false;
+        var callbacks = 0;
+        var p = Hud.Panel("tip", Options with
+        {
+            Preview = _ =>
+            {
+                seen = HostAccess.Current;
+                locked = Monitor.IsEntered(HudPanels.Gate);
+                callbacks++;
+                Hud.Panel("extra", Options);
+            },
+        });
+        var editor = Owner("editor");
+        using var lease = Begin();
+        Plan();
+        Assert.False(p.IsVisible);
+        Assert.True(Panel("builder").IsPreview);
+        Assert.True(lease.SetHidden(Panel("builder"), true));
+        p.Visible = false;
+        Plan(covered: true);
+        HudPanels.DrawPreviews(new UiDraw());
+        Assert.Same(owner, seen);
+        Assert.Same(editor, HostAccess.Current);
+        Assert.False(locked);
+        Assert.Equal(1, callbacks);
+        Assert.Equal(p.Rect, Assert.Single(HudPanels.Boxes(false)));
+        Assert.True(lease.Cancel());
+        Plan();
+        Assert.False(p.IsVisible);
+        Assert.False(p.IsArranging);
+    }
+
+    [Fact]
+    public void Broken_or_expensive_previews_are_disabled_independently()
+    {
+        Owner("previews");
+        int broken = 0, slow = 0, healthy = 0;
+        Hud.Panel("broken", Options with { Preview = _ => { broken++; throw new InvalidOperationException("bad"); } });
+        var expensive = Hud.Panel("slow", Options with { Preview = _ => slow++ });
+        expensive.Budget = new();
+        for (var i = 0; i <= RenderBudget.WarmUp + RenderBudget.SlowLimit; i++)
+            expensive.Budget.Record(50, 1);
+        Hud.Panel("healthy", Options with { Preview = _ => healthy++ });
+        using var edit = Begin();
+        for (var i = 0; i < 7; i++)
+        {
+            Plan();
+            HudPanels.DrawPreviews(new UiDraw());
+        }
+        Assert.Equal(5, broken);
+        Assert.Equal(1, slow);
+        Assert.Equal(7, healthy);
+        Assert.True(expensive.IsVisible);
+    }
+
+    [Fact]
+    public void Shared_line_group_uses_look_scale_and_drops_stale_edits_when_last_line_leaves()
+    {
+        var owner = Owner("lines");
+        var anchor = HudAnchor.BottomRight;
+        var a = new HudLine("a", anchor, owner);
+        var b = new HudLine("b", anchor, owner);
+        HudPanels.SyncLines([a, b]);
+        Plan();
+        var rect = new UiRect(1770, 980, 120, 60);
+        HudPanels.LineDrawn(anchor, new(rect, rect, 1.5f, 1.5f));
+        var group = Assert.Single(Hud.Panels, p => p.LineGroup == anchor);
+        Assert.Equal(new HudPanelLayout(anchor, -20, -40f / 1.5f), group.Layout);
+        Assert.Equal(rect, Assert.Single(HudPanels.Boxes(true)));
+        Assert.Empty(HudPanels.Boxes(false));
+        var lease = Begin();
+        Assert.True(lease.MoveTo(group, 1650, 930));
+        Assert.True(lease.Resize(group, 1.5f));
+        var layout = HudPanels.LineLayout(anchor)!.Value;
+        Assert.Equal(-100, layout.OffsetX);
+        Assert.Equal(-60, layout.OffsetY);
+        Assert.Equal(1.5f, layout.Scale);
+        HudPanels.SyncLines([b]);
+        Assert.True(lease.SetHidden(group, true));
+        HudPanels.SyncLines([]);
+        Assert.False(lease.Reset(group));
+        Assert.True(lease.Apply());
+        Assert.Null(HudPanels.LineLayout(anchor));
+    }
+}
