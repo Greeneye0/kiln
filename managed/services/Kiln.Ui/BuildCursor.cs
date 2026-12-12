@@ -112,19 +112,33 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// <summary>The game's cursor steps that took this session's target so far (0 when it never began).</summary>
     public ulong Applied => Ok ? BuildCursor.Host.Status(UiModCalls.OwnerId(_mod), Id).Applied : 0;
 
-    /// <summary>Aims the game's building cursor at <paramref name="position"/>, standing on a surface facing
-    /// <paramref name="normal"/> (any length but zero; Kiln normalises it). The game's next cursor step uses it, and every
-    /// step after until the target changes, is cleared or the session ends. False when the session is not active (it
-    /// ended: <see cref="Ended"/> says why). Any thread.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A coordinate that is not finite or outside the game's world range
-    /// (+-2^31 metres), or a normal that is zero or not finite.</exception>
-    public bool SetTarget(WorldPosition position, Vector3 normal)
+    /// <summary>Aims the building cursor at <paramref name="position"/> with surface normal <paramref name="normal"/>.
+    /// The game's current valid hit supplies the voxel material only at the exact same position. A moved target has
+    /// no material unless you supply one. Any thread.</summary>
+    /// <returns>True if the session accepted the target.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
+    /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
+    public bool SetTarget(WorldPosition position, Vector3 normal) => SetTarget(position, normal, null);
+
+    /// <summary>Aims the building cursor at a surface, including its voxel material for placements such as seedlings.
+    /// Any thread. Since 0.2.0-dev.32.38.</summary>
+    /// <param name="position">The target in world metres.</param>
+    /// <param name="normal">The surface normal. Kiln normalises it.</param>
+    /// <param name="material">The voxel material sampled at this target. Zero explicitly means no material.
+    /// Null keeps the game's current valid hit material only at an exact position match and otherwise uses zero.</param>
+    /// <returns>True if accepted. False if the session ended or the host refused the target, including an explicit
+    /// material on an older host. A refusal can leave a previous target in place.</returns>
+    /// <remarks>The target applies from the next cursor step until replaced, cleared or ended. Refresh the sample
+    /// when the surface changes. Call <see cref="ClearTarget"/> if it goes stale. The game still checks placement.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
+    /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
+    public bool SetTarget(WorldPosition position, Vector3 normal, byte? material)
     {
         BuildCursor.CheckTarget(position, normal, out var unit);
-        if (!Active) return false;
         lock (_gate)
         {
-            var rc = BuildCursor.Host.Set(UiModCalls.OwnerId(_mod), Id, position, unit);
+            if (!Active) return false;
+            var rc = BuildCursor.Host.Set(UiModCalls.OwnerId(_mod), Id, position, unit, material);
             if (rc == BuildCursorNative.Ok)
             {
                 _target = (position, unit);
@@ -196,7 +210,7 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
 /// <c>client.build_cursor_query</c> on this build, not safe idle, the hook not failed. The game's screens (<c>ui.screens</c>)
 /// end a session at a menu where they are known; where they are not, a session ends only by the mod, death, the world,
 /// the unload and a fault.</para>
-/// <para>Kiln changes only where the game's cursor stands; the game and the server decide everything else as for the
+/// <para>Kiln supplies the target position, normal and voxel material. The game and the server decide everything else as for the
 /// player's own cursor. The server's reach check, zones and permissions still apply (Kiln.Rules' waivers, where a mod
 /// sets them, apply as usual). The surface normal is a check the server leaves to the client, as always.</para>
 /// <para>The hook goes in at the first <see cref="Begin"/> of the game, never before: a game without a mod that uses it
@@ -219,7 +233,7 @@ public static class BuildCursor
     public static bool Available => Host.State().Ok;
 
     /// <summary>Begins a building cursor session for the calling mod, without a target yet (the game's own hit is used
-    /// until <see cref="BuildCursorSession.SetTarget"/>). Not <see cref="BuildCursorSession.Ok"/> (with the reason) where
+    /// until <see cref="BuildCursorSession.SetTarget(WorldPosition, Vector3)"/>). Not <see cref="BuildCursorSession.Ok"/> (with the reason) where
     /// <see cref="Available"/> is false, a game screen is open, the player is dead or not in a world, another session is
     /// active, or the first hook of the game was refused (try again later). Any thread.</summary>
     /// <param name="options">Its name and end handler; null: the defaults.</param>
@@ -350,7 +364,7 @@ internal interface IBuildCursorHost
     (bool Ok, CapabilityReason Reason, string Why) State();
     BuildCursorFacts Facts();
     int Begin(ulong owner, out ulong session);
-    int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal);
+    int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal, byte? material);
     int Clear(ulong owner, ulong session);
     int End(ulong owner, ulong session, BuildCursorEnd why);
     BuildCursorStatus Status(ulong owner, ulong session);
@@ -391,18 +405,29 @@ internal sealed unsafe class BuildCursorGameHost : IBuildCursorHost
         return rc;
     }
 
-    public int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal)
+    public int Set(ulong owner, ulong session, WorldPosition position, Vector3 normal, byte? material)
     {
         var t = BuildCursorNative.Members;
         if (t == null) return BuildCursorNative.Unavailable;
-        var target = new BuildCursorNative.Target { Size = (uint)sizeof(BuildCursorNative.Target), Flags = BuildCursorNative.TargetSet };
+        var target = PackTarget(position, normal, material);
+        return t->Set(owner, session, &target);
+    }
+
+    internal static BuildCursorNative.Target PackTarget(WorldPosition position, Vector3 normal, byte? material)
+    {
+        var target = new BuildCursorNative.Target
+        {
+            Size = (uint)sizeof(BuildCursorNative.Target),
+            Flags = BuildCursorNative.TargetSet | (material.HasValue ? BuildCursorNative.TargetMaterial : 0u),
+            Reserved = material.GetValueOrDefault(),
+        };
         target.Position[0] = position.X;
         target.Position[1] = position.Y;
         target.Position[2] = position.Z;
         target.Normal[0] = normal.X;
         target.Normal[1] = normal.Y;
         target.Normal[2] = normal.Z;
-        return t->Set(owner, session, &target);
+        return target;
     }
 
     public int Clear(ulong owner, ulong session)
@@ -461,7 +486,7 @@ internal static unsafe class BuildCursorNative
     public const string Service = "kiln.client.build_cursor";
     public const int Ok = 0, InvalidArgument = 1, Unavailable = 3, Revoked = 6;  // KilnResult (kiln_api.h)
     public const int Busy = 200, Stale = 201;                                     // KILN_BUILD_CURSOR_ERR_*
-    public const uint TargetSet = 1;                                              // KILN_BUILD_CURSOR_TARGET_SET
+    public const uint TargetSet = 1, TargetMaterial = 2;                          // KILN_BUILD_CURSOR_TARGET_*
     public const uint StateUnknown = 0, StateActive = 1, StateEnded = 2;          // KILN_BUILD_CURSOR_STATE_*
 
     /// <summary>KilnBuildCursorTarget (48 bytes).</summary>

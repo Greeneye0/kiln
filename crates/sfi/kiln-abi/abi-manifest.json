@@ -1760,7 +1760,7 @@
           "size": 40
         }
       },
-      "sha256": "0418ae8e63124a5af86f875e81e8f40dbd68ac9491e9dd5f0f6e483fc7e12a2f"
+      "sha256": "19d6d8b9f2a1e5a6fd428b06f3b07936d51029f885421147c6641c049c9bc46d"
     },
     "native/core/abi/services/kiln_client_crosshair.h": {
       "function_macros": [],
@@ -15267,7 +15267,7 @@
     "src/services/kiln_caps.rs": "bca47af090c16626fd671ffeb33c09528e1ace89543f4069770c0b4f8e4c1d96",
     "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
-    "src/services/kiln_client_build_cursor.rs": "8cf7d6e7daacba7a82acb96587ee3bd83b60d20e8864c4b4e2e0e45341269ef2",
+    "src/services/kiln_client_build_cursor.rs": "38f5415afe8e705a1984f2b3a528af6f26f53122e9ec976a0c97fc10c3621729",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "f426c47edd3aab1c3ee8f708a88b7edbf2b291955978c550edfc1743875cd537",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",

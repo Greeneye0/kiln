@@ -35,10 +35,10 @@ constexpr const char* kFeature = "client.build_cursor_query";
 uintptr_t g_site = 0;  // client/CursorQueryObserved, when the producer can be installed
 bc::Layout g_layout;   // from the build's captures, checked (make_layout)
 
-bool guarded_write(void*, uintptr_t dst, const void* src, size_t n) {
-    return dst && guard::copy(reinterpret_cast<void*>(dst), reinterpret_cast<uintptr_t>(src), n);
+bool guarded_copy(void*, uintptr_t dst, const void* src, size_t n) {
+    return dst && src && guard::copy(reinterpret_cast<void*>(dst), reinterpret_cast<uintptr_t>(src), n);
 }
-const bc::Memory kMem{&guarded_write, nullptr};
+const bc::Memory kMem{&guarded_copy, nullptr};
 
 namespace gf = gate::functions;
 

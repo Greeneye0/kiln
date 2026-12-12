@@ -32,10 +32,10 @@ std::atomic<int64_t (*)()> g_clock{&steady_ns};
 // The target the producer reads: a seqlock over whole words, one writer at a time (set/end under g_mu).
 struct Target {
     uint64_t session;  // the session it belongs to (0: none)
-    uint64_t has;      // 1: a target is set
+    uint64_t flags;    // SET and optional MATERIAL
     int64_t fixed[3];  // the position, 32.32
     float normal[3];
-    uint32_t pad;
+    uint32_t material; // carried with the position and normal in the same snapshot
 };
 static_assert(sizeof(Target) % 8 == 0, "copied as whole words");
 constexpr size_t kWords = sizeof(Target) / 8;
@@ -150,7 +150,11 @@ Ready install_once() {
     return Ready::Off;
 }
 
-bool write(const Memory& m, uintptr_t at, const void* src, size_t n) { return m.write && m.write(m.ctx, at, src, n); }
+template <typename T> bool read(const Memory& m, uintptr_t at, T& value) {
+    return m.copy && m.copy(m.ctx, reinterpret_cast<uintptr_t>(&value), reinterpret_cast<const void*>(at), sizeof value);
+}
+
+bool write(const Memory& m, uintptr_t at, const void* src, size_t n) { return m.copy && m.copy(m.ctx, at, src, n); }
 
 }  // namespace
 
@@ -175,8 +179,9 @@ const char* make_layout(uint64_t result, uint64_t valid, uint64_t normal, uint64
 }
 
 bool target_ok(const KilnBuildCursorTarget& t, int64_t fixed[3], float normal[3]) {
-    if (t.reserved != 0 || (t.flags & ~uint32_t{KILN_BUILD_CURSOR_TARGET_SET})) return false;
-    if (!(t.flags & KILN_BUILD_CURSOR_TARGET_SET)) return true;
+    if (t.flags & ~uint32_t{KILN_BUILD_CURSOR_TARGET_SET | KILN_BUILD_CURSOR_TARGET_MATERIAL}) return false;
+    if (!(t.flags & KILN_BUILD_CURSOR_TARGET_SET)) return t.flags == 0 && t.reserved == 0;
+    if ((t.flags & KILN_BUILD_CURSOR_TARGET_MATERIAL) ? t.reserved > UINT8_MAX : t.reserved != 0) return false;
     for (int i = 0; i < 3; ++i) {
         const double p = t.position[i];
         if (!std::isfinite(p) || !(std::fabs(p) < kMaxMetres)) return false;
@@ -228,18 +233,20 @@ KilnResult set(const Env& env, KilnOwner owner, uint64_t session, const KilnBuil
     Target t{};
     t.session = session;
     if (target) {
-        if (target->size < sizeof(KilnBuildCursorTarget) || !target_ok(*target, t.fixed, t.normal))
-            return KILN_ERR_INVALID_ARGUMENT;
-        t.has = (target->flags & KILN_BUILD_CURSOR_TARGET_SET) ? 1 : 0;
+        if (target->size < sizeof(KilnBuildCursorTarget)) return KILN_ERR_INVALID_ARGUMENT;
+        const auto request = *target;
+        if (!target_ok(request, t.fixed, t.normal)) return KILN_ERR_INVALID_ARGUMENT;
+        t.flags = request.flags;
+        t.material = request.reserved;
     }
     if (!env.owner_alive) return KILN_ERR_REVOKED;
     if (!env.client_side || !env.hooks) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
     settle_fault_locked();
     if (!own_active_locked(owner, session)) return KILN_BUILD_CURSOR_ERR_STALE;
-    if (!t.has) t = Target{session, 0, {}, {}, 0};
+    if (t.flags && env.live_session != g_cur.client_session) return KILN_BUILD_CURSOR_ERR_STALE;
     store_target(t);
-    g_cur.has_target = t.has != 0;
+    g_cur.has_target = (t.flags & KILN_BUILD_CURSOR_TARGET_SET) != 0;
     return KILN_OK;
 }
 
@@ -291,12 +298,23 @@ void apply(uintptr_t frame, const Memory& m) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    if (t.session != id || !t.has) return;
+    if (t.session != id || !(t.flags & KILN_BUILD_CURSOR_TARGET_SET)) return;
     const uintptr_t r = frame + g_result.load(std::memory_order_relaxed);
-    const uint8_t material = 0, valid = 1;
+    // Only the game's current, valid hit can supply an implicit material. Read its validity before
+    // looking at the position, since the other bytes behind a miss need not be initialised.
+    bool keep_material = false;
+    if (!(t.flags & KILN_BUILD_CURSOR_TARGET_MATERIAL)) {
+        uint8_t hit = 0;
+        int64_t point[3];
+        const uintptr_t valid_at = r + g_valid.load(std::memory_order_relaxed);
+        keep_material = read(m, valid_at, hit) && hit == 1 && read(m, r, point) &&
+                        std::memcmp(point, t.fixed, sizeof point) == 0;
+    }
+    if (g_active.load(std::memory_order_acquire) != id || g_live.load(std::memory_order_acquire) != live) return;
+    const uint8_t material = static_cast<uint8_t>(t.material), valid = 1;
     if (!write(m, r, t.fixed, sizeof t.fixed) ||
         !write(m, r + g_normal.load(std::memory_order_relaxed), t.normal, sizeof t.normal) ||
-        !write(m, r + g_material.load(std::memory_order_relaxed), &material, 1) ||
+        (!keep_material && !write(m, r + g_material.load(std::memory_order_relaxed), &material, 1)) ||
         !write(m, r + g_valid.load(std::memory_order_relaxed), &valid, 1)) {
         g_faulted.store(id, std::memory_order_release);
         g_faults.fetch_add(1, std::memory_order_relaxed);

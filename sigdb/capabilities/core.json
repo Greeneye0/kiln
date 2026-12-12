@@ -220,7 +220,7 @@
       ],
       "writes": [
         {
-          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
+          "what": "while the active session of the live client world has a target: the cursor query's result in client_cursor's frame (the 32.32 position, the surface normal, hovered material from the explicit target or exact current hit, otherwise 0, set 1), which the game's building cursor, ghost and sent cursor input are made of; the server judges the placement as always",
           "via": [
             "client/CursorQueryObserved",
             "client/CursorQuery"
@@ -232,26 +232,26 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:297",
+          "at": "native/core/src/services/client_build_cursor.cpp:315",
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:296 hovered material 0 (no voxel) and set 1 written with the target"
+            "native/core/src/services/client_build_cursor.cpp:314 set 1 and hovered material from the explicit target, the exact current hit, or 0 (no voxel)"
           ]
         }
       ],
       "api": [
         "Kiln.BuildCursor.Begin",
-        "Kiln.BuildCursorSession.Set",
-        "Kiln.BuildCursorSession.Clear",
+        "Kiln.BuildCursorSession.SetTarget",
+        "Kiln.BuildCursorSession.ClearTarget",
         "Kiln.BuildCursor.Available"
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:650-679",
         "native/core/src/services/client_build_cursor_service.cpp:80",
         "native/core/src/services/client_build_cursor_service.cpp:69-135",
-        "native/core/src/services/client_build_cursor.cpp:157-175",
-        "native/core/src/services/client_build_cursor.cpp:281-306",
+        "native/core/src/services/client_build_cursor.cpp:161-179",
+        "native/core/src/services/client_build_cursor.cpp:288-325",
         "sigdb/symbols/client.d/client-build-cursor.json:6-60"
       ],
       "confidence": "checked",
@@ -290,7 +290,7 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:297"
+          "at": "native/core/src/services/client_build_cursor.cpp:315"
         }
       ],
       "api": [
@@ -302,7 +302,7 @@
         "native/core/src/services/client_build_cursor_service.cpp:108-139"
       ],
       "confidence": "checked",
-      "note": "the query's call site, its store of a hit, the transform builder's read of it and client_cursor's material copy, all on clients 26430625, 27054636, 27063612 and 27093864 (tools/sigport/tests/test_client_build_cursor.py)"
+      "note": "the query's call site, its store of a hit, the transform builder's read of it and client_cursor's material copy, all on clients 26430625, 27054636, 27063612, 27093864 and 27234833 (tools/sigport/tests/test_client_build_cursor.py)"
     },
     "client.cursor_verdict": {
       "kind": "sigdb-feature",
@@ -1426,7 +1426,7 @@
             "client/cursorq.valid",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:297"
+          "at": "native/core/src/services/client_build_cursor.cpp:315"
         }
       ],
       "api": [
