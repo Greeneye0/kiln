@@ -874,9 +874,9 @@ public sealed class HudLine : IDisposable
     public void Dispose() => Hud.Remove(this);
 }
 
-/// <summary>Text on the game's screen and short pop-up messages (Forge: GUI overlays, toasts).</summary>
+/// <summary>HUD lines, self-drawn panels, layout editing and short pop-up messages.</summary>
 [ClientOnly]
-public static class Hud
+public static partial class Hud
 {
     /// <summary>Shows (or returns the existing) line <paramref name="id"/> at <paramref name="anchor"/>.</summary>
     public static HudLine Show(string id, string text = "", HudAnchor anchor = HudAnchor.TopLeft, Color? color = null)
