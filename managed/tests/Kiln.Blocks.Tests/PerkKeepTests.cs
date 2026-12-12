@@ -106,4 +106,46 @@ public sealed class PerkKeepTests : IDisposable
         Assert.Equal(Slots("left"), _keeper.Of(w.At(joined, 4)));
         Assert.Equal(Slots("right"), _keeper.Of(w.At(joined, 8)));
     }
+
+    [Fact]
+    public void GroundDropPickedUpAndGiftedToAnotherCharacterFollowsTheNewOwner()
+    {
+        var w = _h.World;
+        var drop = w.Give(EntityId.None, -1, Copy);
+        Assert.True(_keeper.Store(drop, Slots("dropped")));
+        var recipient = new CharacterKey(22, Guid.NewGuid());
+        var giver = w.Join(Hero);
+        var receiver = w.Join(recipient);
+        w.Move(drop, giver, 4);
+        w.Move(drop, receiver, 6);
+        w.Give(giver, 4, Copy);
+        _h.Tick();
+        _h.Save(1);
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        giver = w.Join(Hero);
+        receiver = w.Join(recipient);
+        _h.Tick();
+        Assert.Null(_keeper.Of(w.At(giver, 4)));
+        Assert.Equal(Slots("dropped"), _keeper.Of(w.At(receiver, 6)));
+    }
+
+    [Fact]
+    public void NeverGuessWhenIdenticalCopiesAcrossLinksCouldHaveSwapped()
+    {
+        var w = _h.World;
+        var player = w.Join(Hero);
+        Assert.True(_keeper.Store(w.Give(player, 256, Copy), Slots("worn")));
+        Assert.True(_keeper.Store(w.Give(player, 4, Copy), Slots("bag")));
+        _h.Tick();
+        _h.Save(1);
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        player = w.Join(Hero);
+        _h.Tick();
+        Assert.Null(_keeper.Of(w.At(player, 256)));
+        Assert.Null(_keeper.Of(w.At(player, 4)));
+        Assert.Equal(2, InstanceData.Parked(PerkKeepRuntime.Key).Count);
+        PerkKeepRuntime.Restore((_, _) => throw new InvalidOperationException("ambiguous item"));
+    }
 }
