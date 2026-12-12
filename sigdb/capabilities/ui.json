@@ -401,6 +401,32 @@
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
     },
+    "kiln.internal.ui.hudpanels": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.hooks",
+          "kiln.internal.owners"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:1023",
+        "native/services/ui/ui.cpp:1120-1122",
+        "native/services/ui/owner_retire.cpp:31-35",
+        "native/services/ui/hud_panels.h:30-37",
+        "native/core/src/api.cpp:392-395",
+        "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
+      ],
+      "confidence": "checked",
+      "note": "The managed host attaches Kiln.Ui's panel registry once. The client overlay requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
+    },
     "kiln.ui": {
       "kind": "service",
       "sides": [
@@ -735,6 +761,29 @@
       ],
       "confidence": "guess",
       "note": "a HUD line drawn in the game's HUD (notices)"
+    },
+    "kiln.ui.hudpanels": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.internal.ui.hudpanels"
+        ]
+      },
+      "evidence": [
+        "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
+        "native/services/ui/ui.cpp:1121-1123",
+        "native/services/ui/hud_panels.h:60-67",
+        "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-189",
+        "native/services/ui/game.cpp:824-830"
+      ],
+      "confidence": "checked",
+      "note": "Native mods register their own panels and read Kiln's current frame geometry and visibility. Play-only visibility can use the cached screen snapshot when ui.screens is available. The panel service installs no game hooks and draws nothing."
     },
     "kiln.ui.input": {
       "kind": "service",
