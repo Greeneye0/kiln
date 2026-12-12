@@ -12,6 +12,7 @@ using System.Text;
 using N = Kiln.DecisionsNative;
 
 [assembly: InternalsVisibleTo("Kiln.Decisions.Tests")]
+[assembly: InternalsVisibleTo("Kiln.Creatures.Tests")]  // the dummy death guard on the fake broker
 
 namespace Kiln.TestKit;
 

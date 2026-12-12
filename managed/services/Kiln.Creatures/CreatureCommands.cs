@@ -72,6 +72,7 @@ public static class CreatureAdminCommands
     // Called only if every registration on /creature (including Kiln's built-in hold) is released.
     private static unsafe void Released()
     {
+        HealthFloors.ClearAll();
         Guarding.Retire(Owner);
         Creatures.ForgetHolds(Owner.Native);
         var t = CreaturesNative.T;
@@ -108,7 +109,7 @@ public static class CreatureAdminCommands
                         .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(SpawnCmd)))
                     .Then(Commands.Argument("player", Arg.SuggestString(SuggestPlayers)).Describe("online player name, SteamID64, #entityId, or @s").Executes(SpawnCmd))
                     .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(SpawnCmd))))
-            .Then(Commands.Literal("dummy").Describe("spawns a training dummy: AI off, deals no damage, never dies (min-health 1, refilled)")
+            .Then(Commands.Literal("dummy").Describe("spawns a training dummy with AI and damage off, refills and survives lethal damage")
                 .Then(Commands.Argument("template", Arg.SuggestString(SuggestTemplates)).Describe("variant id, template name, display name, or GUID").Executes(DummyCmd)
                     .Then(Commands.Argument("count", Arg.Int()).Describe($"how many to spawn (1..{MaxSpawnCount})").Executes(DummyCmd)
                         .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(DummyCmd)))
@@ -571,20 +572,12 @@ public static class CreatureAdminCommands
     private static void DummyCmd(CommandContext c)
     {
         Require();
-        var (spawned, label, nearPlayer, targetDesc) = SpawnCore(c);
-        var notes = new List<string>();
-        foreach (var e in spawned)
-        {
-            var cr = Of(e);
-            try { cr.AiEnabled = false; } catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or KilnUnavailableException) { notes.Add($"{e} AI: {ex.Message}"); }
-            try { cr.DamageFactor = 0; } catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or KilnUnavailableException) { notes.Add($"{e} damage: {ex.Message}"); }
-            HealthFloors.Set(e, 1, refill: true);
-        }
-        c.Reply($"dummy {label}: {FormatEntityList(spawned)} {(nearPlayer ? "near" : "at")} {targetDesc}: AI off, deals no damage, never dies" +
-                (notes.Count > 0 ? $" ({string.Join("; ", notes)})" : ""));
+        HealthFloors.RequireDummy();
+        var (spawned, label, nearPlayer, targetDesc) = SpawnCore(c, dummy: true);
+        c.Reply($"dummy {label}: {FormatEntityList(spawned)} {(nearPlayer ? "near" : "at")} {targetDesc}: AI off, deals no damage, refills and survives lethal damage");
     }
 
-    private static (List<EntityId> Spawned, string Label, bool NearPlayer, string TargetDesc) SpawnCore(CommandContext c)
+    private static (List<EntityId> Spawned, string Label, bool NearPlayer, string TargetDesc) SpawnCore(CommandContext c, bool dummy = false)
     {
         var what = c.Get<string>("template");
         var count = c.TryGet<int>("count", out var n) ? n : 1;
@@ -667,6 +660,7 @@ public static class CreatureAdminCommands
             var (pos, yaw) = ComputeSpawnSlot(anchor, anchorYaw, i, count, nearPlayer);
             string? error = null;
             EntityId id = EntityId.None;
+            EntityRef body = default;
             try
             {
                 var t = Creatures.Spawn(resolved.Target, pos, yaw, opts);
@@ -678,10 +672,33 @@ public static class CreatureAdminCommands
                     error = "spawn did not complete on this tick";
                 else
                     id = t.Result;
+                if (dummy && error is null)
+                {
+                    // Finish each one before the next spawn. If a later spawn fails the earlier ones are still dummies.
+                    body = EntityRef.Of(id);
+                    if (!body.HasSerial) throw new InvalidOperationException($"no spawn serial for dummy {id}");
+                    var cr = Of(id);
+                    cr.AiEnabled = false;
+                    if (!body.IsAlive) throw new InvalidOperationException($"dummy {id} is gone");
+                    cr.DamageFactor = 0;
+                    if (!body.IsAlive) throw new InvalidOperationException($"dummy {id} is gone");
+                    HealthFloors.SetDummy(body);
+                }
             }
             catch (Exception ex) when (ex is SpawnException or NotSupportedException or ArgumentException or InvalidOperationException)
             {
                 error = ex.Message;
+                if (dummy && !id.IsNone && !id.IsPlayer)
+                {
+                    try
+                    {
+                        if (!body.HasSerial || !Spawn.DestroyIfAlive(body)) error += $" (incomplete dummy {id} gone or identity unavailable)";
+                    }
+                    catch (Exception cleanup) when (cleanup is SpawnException or NotSupportedException or InvalidOperationException)
+                    {
+                        error += $" (could not remove incomplete dummy {id}: {cleanup.Message})";
+                    }
+                }
             }
             if (error is not null)
             {
