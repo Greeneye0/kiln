@@ -254,8 +254,8 @@ public sealed record PlayerRules
     /// <summary>How the character looks while it flies (<see cref="CharacterFlight"/>, and <see cref="NoClip"/>'s flight),
     /// from the game's own animations: <see cref="Kiln.FlightPose.Superman"/> (the default: the game's sky-dive body,
     /// banking into sideways movement), <see cref="Kiln.FlightPose.Hover"/> (upright, treading the air, leaning into
-    /// sideways movement) or <see cref="Kiln.FlightPose.None"/> (Kiln leaves the animation to the game, which has none for this
-    /// flight: for a mod that animates the flight itself). Whatever the pose, actions play their own animations over it
+    /// sideways movement), <see cref="Kiln.FlightPose.Levitate"/> (relaxed and upright, since 0.2.0-dev.32.38) or
+    /// <see cref="Kiln.FlightPose.None"/> (for a mod that animates the flight itself). Actions play their own animations over it
     /// (spell casts, weapon swings, drinking), a ranged weapon in use shows the game's mid-air aim, and a character that
     /// touches the ground stands and walks. Every client sees it, a game without Kiln too (the game replicates the
     /// animation state). Null (the usual): no opinion. When rule sets disagree, the one set last wins. Since
@@ -814,6 +814,7 @@ public sealed record EffectiveRules
     {
         FlightPose.Hover => RulesNative.FlightPoseHover,
         FlightPose.None => RulesNative.FlightPoseNone,
+        FlightPose.Levitate => RulesNative.FlightPoseLevitate,
         _ => 0,
     };
 
@@ -1310,6 +1311,9 @@ public enum FlightPose
     /// <summary>Kiln shows nothing: the game's own animation, which has none for this flight (the last action's pose stays).
     /// For a mod that plays its own animation for the flight.</summary>
     None = 2,
+    /// <summary>Hover upright in a relaxed pose without swimming or starting an action. Requires support on both the
+    /// server and the flying player's game, otherwise uses <see cref="Superman"/>. Since 0.2.0-dev.32.38.</summary>
+    Levitate = 3,
 }
 
 /// <summary>How character flight takes off (<see cref="PlayerRules.CharacterFlightTakeoff"/>). Since 0.2.0-dev.32.37.</summary>

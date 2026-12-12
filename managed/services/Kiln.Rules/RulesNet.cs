@@ -41,7 +41,9 @@ internal static unsafe class RulesNet
     internal readonly record struct ClientHooks(uint Hooks);
     internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed |
         RulesNative.HookLanding |  // since 0.2.0-dev.32.17: not predicted, but this game reports its landing (message 3)
-        RulesNative.HookFlightKey;  // since 0.2.0-dev.32.37: this game's flight reads the flight key's bits
+        RulesNative.HookFlightKey |  // since 0.2.0-dev.32.37: this game's flight reads the flight key's bits
+        RulesNative.HookFlightPose;  // since 0.2.0-dev.32.38: this game can show Levitate
+    private static readonly HashSet<NetPeer> LevitatePeers = new();
     private static readonly HashSet<NetPeer> SteerPeers = new();
     private static readonly HashSet<NetPeer> NoClipPeers = new();  // since dev.27: games that confirmed the collision hook
     private static readonly HashSet<NetPeer> FallPeers = new();  // since dev.32.12: games that confirmed the fall-speed hook
@@ -68,6 +70,11 @@ internal static unsafe class RulesNet
         var t = (CharacterFlightTakeoff)r.Byte();
         var on = r.Bool();
         return new(Enum.IsDefined(t) ? t : CharacterFlightTakeoff.Jump, on);
+    }
+
+    internal static bool LevitateReady(NetPeer? peer)
+    {
+        lock (Lock) return peer is { State: NetPeerState.Ready } && LevitatePeers.Contains(peer);
     }
 
     internal static bool FlightKeyReady(NetPeer? peer)
@@ -202,6 +209,8 @@ internal static unsafe class RulesNet
             else NoClipPeers.Remove(peer);
             if ((hooks & RulesNative.HookFallSpeed) != 0 && peer.State == NetPeerState.Ready) FallPeers.Add(peer);
             else FallPeers.Remove(peer);
+            if ((hooks & RulesNative.HookFlightPose) != 0 && peer.State == NetPeerState.Ready) LevitatePeers.Add(peer);
+            else LevitatePeers.Remove(peer);
             if ((hooks & RulesNative.HookFlightKey) != 0 && peer.State == NetPeerState.Ready) FlightKeyPeers.Add(peer);
             else
             {
@@ -275,6 +284,10 @@ internal static unsafe class RulesNet
         catch (Exception) { } // no client world or channel yet; retry next client tick
     }
 
+    // dev.32.37 installed HookFlightPose but never sent it in message 2. Advertise it only for the fourth pose.
+    internal static uint PredictionHooks(uint hooks, bool levitate) => hooks &
+        (RulesNative.SupportsLevitate(hooks, levitate) ? PredictedHooks : PredictedHooks & ~RulesNative.HookFlightPose);
+
     private static void ClientPredicts(in TickInfo _)
     {
         try
@@ -282,7 +295,7 @@ internal static unsafe class RulesNet
             // Sent when it changes: the steering hook is installed at boot or never, NoClip's with character flight's at
             // the first world. ClientFlight read the status this tick already (it costs a lock per slot).
             if (Client.IsHosting) return;
-            var hooks = _clientHooks & PredictedHooks;
+            var hooks = PredictionHooks(_clientHooks, Capabilities.Is(RulesNative.LevitateCapability));
             if (_hooksSent != hooks && _channel?.SendToServer(new ClientHooks(hooks)) == true) _hooksSent = hooks;
         }
         catch (Exception) { } // no client world or channel yet; retry next client tick
@@ -406,7 +419,7 @@ internal static unsafe class RulesNet
                     lock (Lock)
                     {
                         FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
-                        FlightKeyPeers.Clear(); Inputs.Clear();
+                        FlightKeyPeers.Clear(); LevitatePeers.Clear(); Inputs.Clear();
                         _hostReport = null;
                         _hostInput = default;
                     }

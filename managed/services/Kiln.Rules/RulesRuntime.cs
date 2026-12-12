@@ -515,6 +515,11 @@ internal static unsafe class RulesRuntime
     private static RulesNativePart Held(PlayerState s)
     {
         var part = s.Effective.Native;
+        // Downgrade both the server and the player's prediction together until this connection confirms Levitate.
+        if ((part.Flags & RulesNative.FlightPoseMask) == RulesNative.FlightPoseLevitate &&
+            ClientOf(s.Entity) is not (RulesClient.Host or RulesClient.Simulated) &&
+            (!Network.Available || !RulesNet.LevitateReady(Network.PeerOf(s.Entity))))
+            part = part with { Flags = part.Flags & ~RulesNative.FlightPoseMask };
         return s.Clip is { Restoring: true } ? part with { Flags = part.Flags | RulesNative.NoClip } : part;
     }
 
