@@ -31,7 +31,7 @@ public sealed class ServerCharactersTestMod : Mod
         catch (Exception e) { Log.Error($"sc-proof: failed {e.Message}"); }
     }
 
-    private void Snapshot(Player p)
+    private bool Snapshot(Player p)
     {
         var stats = Progression.Get(p.Entity);
         if (stats is not { HasLevel: true, HasSkills: true }) throw new InvalidOperationException("Missing progression.");
@@ -41,7 +41,9 @@ public sealed class ServerCharactersTestMod : Mod
         if (!gear.Ok || gear.Set is null) throw new InvalidOperationException(gear.Reason);
         var journal = Journal.States(p.Entity);
         if (journal.Count == 0) throw new InvalidOperationException("No journal catalog.");
-        var steps = journal.SelectMany(q => q.Steps).Where(s => s.Visible == true).ToArray();
+        var steps = journal.SelectMany(q => q.Steps).ToArray();
+        var personalSteps = steps.Where(s => !s.Step.Visible.IsEmpty &&
+            Knowledge.TryQuery(p.Entity, s.Step.Visible, KnowledgeMode.Personal) == true).ToArray();
         var evidence = new
         {
             enabled = ServerCharacters.Enabled,
@@ -50,11 +52,15 @@ public sealed class ServerCharactersTestMod : Mod
             equipment = gear.Set.Entries.Count(e => e.Selection is not EmptyEquipment),
             inventory = bag.Slots.Where(s => !s.IsEmpty).Select(s => new { s.DisplayName, s.Count }),
             journalCount = journal.Count,
-            visibleSteps = steps.Select(s => s.Step.EntryId).ToArray(),
+            visibleSteps = steps.Where(s => s.Visible == true).Select(s => s.Step.EntryId).ToArray(),
+            personalSteps = personalSteps.Select(s => s.Step.EntryId).ToArray(),
             rewarded = journal.Count(q => q.Rewarded == true),
             personal = Knowledge.For(p).List().Count(k => k.IsSet)
         };
         Log.Info("sc-proof: " + JsonSerializer.Serialize(evidence));
+        return stats.Level == 1 && stats.Experience == 0 && stats.UnlockedNodes == 0 &&
+            stats.SkillPoints == 0 && bag.UsedSlots == 0 && evidence.equipment == 0 &&
+            evidence.rewarded == 0 && personalSteps.Length == 0;
     }
 
     private async Task Advance()
@@ -74,7 +80,8 @@ public sealed class ServerCharactersTestMod : Mod
             }
 
             CheckPlayer();
-            Snapshot(p);
+            if (!Snapshot(p))
+                throw new InvalidOperationException("Expected a fresh character before granting progress.");
             // Choose a genuine step whose visibility depends solely on a player Bool. Leave world progress untouched.
             var step = Journal.States(p.Entity).SelectMany(q => q.Steps).First(s =>
                 s.Visible == false && s.Step.Visible is { Type: KnowledgeQueryType.SimpleBool, Compare: KnowledgeCompare.Equals, CompareValue: 1 } &&
