@@ -213,6 +213,7 @@ void KILN_CALL on_ready(void*) {
     diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
     settings_bounds_on_ready();  // the packages' widened settings bounds as their difficulty layers, before the stage (G5b)
     load_mods(table);
+    settings_service_sync(true);
 
     size_t loaded = 0;
     for (const auto& m : g_mods) loaded += m->status == EMF_MOD_LOADED;
@@ -236,6 +237,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    settings_service_sync(false);
     environment_hits_shutdown();
     doors_shutdown();
     hit_rules_shutdown();

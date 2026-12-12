@@ -52,6 +52,7 @@ struct Store {
     std::vector<SettingDef> defs;
     std::map<std::string, std::string> values;  // every key of the section (declared or not), stored form
     std::filesystem::path ini, mirror;
+    bool loaded = false;  // published to the menu only after load_mods has resolved admission
     std::string side;  // the mod's side ("server" | "client" | "both" | ""), kept here so a set needs no g_mods_mutex
     // One explicit switch operation, shared by queued snapshots. Acknowledged only after the ini save succeeds, so a
     // busy/failed save retries on the next save, but unrelated saves never undo a later menu switch after success.
@@ -61,7 +62,7 @@ struct Store {
 std::mutex g_mutex;
 std::map<std::string, Store> g_stores;  // by mod id
 // kiln.emf.settings' generation (settings_service.h): up by one, under g_mutex, whenever a stored value changes or a setting is
-// declared. Read without the lock (the menu asks every frame).
+// declared or mod availability changes. Read without the lock (the menu asks every frame).
 std::atomic<uint32_t> g_generation{0};
 
 struct Watch {
@@ -254,7 +255,7 @@ bool parse_num(std::string_view s, double* out) {
     if (t.empty()) return false;
     char* end = nullptr;
     const double v = std::strtod(t.c_str(), &end);
-    if (!end || *end != '\0' || !std::isfinite(v)) return false;
+    if (end != t.data() + t.size() || !std::isfinite(v)) return false;
     *out = v;
     return true;
 }
@@ -676,7 +677,6 @@ void change_thunk(void* p) {
 void settings_load_mod(Mod* m) {
     std::lock_guard lock(g_mutex);
     Store& st = make_store(m->id, m->origin == "profile");
-    st.side = m->side;
     if (!m->settings_json.empty()) {
         try {
             const json arr = json::parse(m->settings_json);
@@ -840,7 +840,7 @@ bool hosting_here() {
     if (!g_api || g_api->size < offsetof(KilnApi, session) + sizeof(void*) || !g_api->session) return false;
     KilnSessionInfo info{};
     info.size = sizeof info;
-    return g_api->session(&info) == KILN_OK && info.worlds[KILN_WORLD_SERVER] != 0;
+    return g_api->session(&info) == KILN_OK && info.state == KILN_SESSION_HOST && info.worlds[KILN_WORLD_SERVER] != 0;
 }
 
 bool name_arg(KilnStr s) { return s.ptr && s.len >= 1 && s.len <= 48; }
@@ -854,13 +854,13 @@ KilnResult KILN_CALL service_set(KilnStr mod, KilnStr key, KilnStr value, char* 
     copy_cstr(why, why_size, "");
     if (!name_arg(mod) || !name_arg(key) || (value.len && !value.ptr)) return refused(why, why_size, KILN_ERR_INVALID_ARGUMENT, "bad argument");
     if (value.len > 4096) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_TOO_LONG, "too long");
-    const bool hosting = hosting_here();  // before the lock: it calls into the core
     std::lock_guard lock(g_mutex);
     Store* st = store_of(sv(mod));
-    if (!st) return refused(why, why_size, KILN_ERR_NOT_FOUND, "unknown mod");
+    if (!st || !st->loaded) return refused(why, why_size, KILN_ERR_NOT_FOUND, "unknown mod");
     if (iequals(sv(key), "enabled")) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_SWITCH_KEY, "the mod's switch is set on the Mods page");
     if (!def_of(st, sv(key))) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_NO_SUCH_SETTING, "no setting " + std::string(sv(key)));
-    if (!hosting && st->side != "client")
+    // Check the current session after waiting for the store. Paused hosts keep HOST, stale world addresses can outlive it.
+    if (st->side != "client" && !hosting_here())
         return refused(why, why_size, KILN_ERR_UNAVAILABLE, "locked: only a client mod's settings change while no world is hosted here");
     std::string text;
     int32_t code = 0;
@@ -872,7 +872,7 @@ KilnResult KILN_CALL service_get(KilnStr mod, KilnStr key, char* buf, uint32_t s
     if (!name_arg(mod) || !name_arg(key) || !out_len || (size && !buf)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mutex);
     Store* st = store_of(sv(mod));
-    if (!st || iequals(sv(key), "enabled")) return KILN_ERR_NOT_FOUND;
+    if (!st || !st->loaded || iequals(sv(key), "enabled")) return KILN_ERR_NOT_FOUND;
     const SettingDef* d = def_of(st, sv(key));
     if (!d) return KILN_ERR_NOT_FOUND;
     auto it = st->values.find(d->key);
@@ -891,6 +891,23 @@ const KilnEmfSettingsApi g_service = {{sizeof(KilnEmfSettingsApi), KILN_EMF_SETT
 }  // namespace
 
 const KilnEmfSettingsApi* settings_service() { return &g_service; }
+
+// Only on the plugin lifecycle thread. Preparing the ini precedes admission and can leave
+// stores for disabled or failed mods. Never consult mutable mod state from the menu's workers.
+void settings_service_sync(bool running) {
+    std::lock_guard lock(g_mutex);
+    for (auto& [_, st] : g_stores) st.loaded = false;
+    if (running) {
+        for (const auto& m : g_mods) {
+            if (m->status != EMF_MOD_LOADED && m->status != EMF_MOD_SCRIPT) continue;
+            if (Store* st = store_of(m->id)) {
+                st->side = m->side;
+                st->loaded = true;
+            }
+        }
+    }
+    g_generation.fetch_add(1, std::memory_order_release);
+}
 
 void fill_settings(EmfApi* t) {
     t->setting_declare = &api_setting_declare;

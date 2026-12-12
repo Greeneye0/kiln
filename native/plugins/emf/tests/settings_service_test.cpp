@@ -64,12 +64,14 @@ namespace {
 int g_case = 0;
 std::atomic<uintptr_t> g_server_world{0};  // what the fake session() reports for the server world
 std::atomic<bool> g_session_ok{true};
+std::atomic<uint32_t> g_state{KILN_SESSION_NONE};
 std::vector<std::pair<std::string, std::string>> g_seen;  // on_setting_changed (mod, key), main thread only
 
 KilnResult KILN_CALL fake_session(KilnSessionInfo* out) {
     if (!g_session_ok) return KILN_ERR_UNAVAILABLE;
     std::memset(out->worlds, 0, sizeof out->worlds);
     out->worlds[KILN_WORLD_SERVER] = g_server_world;
+    out->state = g_state;
     return KILN_OK;
 }
 KilnApi g_fake_api{};
@@ -96,11 +98,11 @@ struct Fixture {
     std::filesystem::path root;
     EmfApi table{};
     const KilnEmfSettingsApi* svc = settings_service();
-    std::vector<std::unique_ptr<Mod>> mods;
     Fixture() {
         ++g_case;
         g_seen.clear();
         g_server_world = 0;
+        g_state = KILN_SESSION_NONE;
         g_session_ok = true;
         g_side = KILN_SIDE_CLIENT;
         g_fake_api.size = sizeof g_fake_api;
@@ -117,12 +119,14 @@ struct Fixture {
     }
     ~Fixture() {
         settings_after_step(nullptr, EMF_WORLD_SERVER);
+        settings_service_sync(false);
+        g_mods.clear();
         g_api = nullptr;
         std::error_code ec;
         std::filesystem::remove_all(root, ec);
     }
     // a loaded mod of `side` with the settings above; its id is unique to the case
-    std::string load(const char* side, const char* tag = "m") {
+    std::string load(const char* side, const char* tag = "m", uint32_t status = EMF_MOD_LOADED) {
         auto m = std::make_unique<Mod>();
         m->id = std::string(tag) + std::to_string(g_case) + (side[0] ? side : "none");
         m->name = m->id;
@@ -130,10 +134,15 @@ struct Fixture {
         m->settings_json = kSettings;
         settings_load_mod(m.get());
         std::string id = m->id;
-        mods.push_back(std::move(m));
+        m->status = status;
+        g_mods.push_back(std::move(m));
+        settings_service_sync(true);
         return id;
     }
-    void host(bool on) { g_server_world = on ? 0x1000 : 0; }
+    void host(bool on) {
+        g_server_world = on ? 0x1000 : 0;
+        g_state = on ? KILN_SESSION_HOST : KILN_SESSION_NONE;
+    }
     KilnResult set(const std::string& mod, const std::string& key, const std::string& value, std::string* why = nullptr) {
         char buf[200];
         std::memset(buf, 'x', sizeof buf);
@@ -268,6 +277,56 @@ TEST_CASE("set: choice, select, colour, key and text") {
     CHECK(f.get(id, "note") == "");
     CHECK(f.set(id, "note", "x\r") == KILN_OK);  // trailing white space is trimmed as it always was
     CHECK(f.get(id, "note") == "x");
+}
+
+TEST_CASE("service lifecycle: only loaded and script mods are available until shutdown") {
+    Fixture f;
+    const auto loaded = f.load("client");
+    const auto script = f.load("client", "lua", EMF_MOD_SCRIPT);
+    const auto pending = f.load("client", "wait", EMF_MOD_PENDING);
+    const auto disabled = f.load("client", "off", EMF_MOD_DISABLED);
+    const auto failed = f.load("client", "fail", EMF_MOD_FAILED);
+    const auto rejected = f.load("client", "skip", EMF_MOD_REJECTED);
+    CHECK(f.set(loaded, "count", "7") == KILN_OK);
+    CHECK(f.set(script, "count", "8") == KILN_OK);
+    auto unavailable = [&](const std::string& id) {
+        KilnResult r;
+        const auto before = f.svc->generation();
+        f.get(id, "count", &r);
+        CHECK(r == KILN_ERR_NOT_FOUND);
+        CHECK(f.set(id, "count", "4") == KILN_ERR_NOT_FOUND);
+        CHECK(f.svc->generation() == before);
+    };
+    for (const auto& id : {pending, disabled, failed, rejected}) unavailable(id);
+    settings_service_sync(false);
+    unavailable(loaded);
+    unavailable(script);
+    CHECK(f.ini(loaded, "count") == "7");
+    CHECK(f.ini(script, "count") == "8");
+}
+
+TEST_CASE("session: a retained world address is not an active hosting session") {
+    Fixture f;
+    const auto server = f.load("server");
+    f.host(true);
+    CHECK(f.set(server, "count", "6") == KILN_OK);
+    // A paused host keeps its state even without new steps. The fallback after a world ends
+    // can keep the last pointer while the core reports NONE or REMOTE.
+    CHECK(f.set(server, "count", "7") == KILN_OK);
+    g_state = KILN_SESSION_NONE;
+    CHECK(f.set(server, "count", "3") == KILN_ERR_UNAVAILABLE);
+    g_state = KILN_SESSION_REMOTE;
+    CHECK(f.set(server, "count", "4") == KILN_ERR_UNAVAILABLE);
+    CHECK(f.get(server, "count") == "7");
+    f.host(true);
+    CHECK(f.set(server, "count", "9") == KILN_OK);
+}
+
+TEST_CASE("service set consumes an entire length-delimited number") {
+    Fixture f;
+    const auto id = f.load("client");
+    CHECK(f.set(id, "count", std::string("3\0x", 3)) == KILN_EMF_SETTINGS_ERR_NOT_NUMBER);
+    CHECK(f.get(id, "count") == "5");
 }
 
 TEST_CASE("set: the lock follows the mod's side and the hosted world") {

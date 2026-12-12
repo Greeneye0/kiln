@@ -111,14 +111,18 @@ internal sealed class PageKeys : IKilnPage
     private IReadOnlyList<EmfKeyRow> _emfRows = [];
     private long _emfRowsAt = long.MinValue;
     private uint _emfGeneration;
+    private int _emfRevision;
 
     private IReadOnlyList<EmfKeyRow> EmfRows()
     {
         var now = Environment.TickCount64;
         var generation = EmfSettingsStore.Generation;
-        if (_emfRowsAt != long.MinValue && now - _emfRowsAt < EmfRowsMs && generation == _emfGeneration && !Capture.Armed) return _emfRows;  // listening: read each frame, a row that locks ends it
+        var revision = EmfSettingsStore.Revision;
+        if (_emfRowsAt != long.MinValue && now - _emfRowsAt < EmfRowsMs && generation == _emfGeneration
+            && revision == _emfRevision && !Capture.Armed) return _emfRows;  // listening: read each frame, a row that locks ends it
         _emfRowsAt = now;
         _emfGeneration = generation;
+        _emfRevision = revision;
         return _emfRows = EmfKeyRows.Collect();
     }
 

@@ -106,8 +106,8 @@ Open one to change its settings:
 - Some mods add their own buttons under their settings (for example "Apply to lanterns").
 - **EMF mods** that have settings are listed here too, with the settings they declare (switches, sliders, choices, and
   keys, colours and texts as text fields; the mod's **Enabled** switch stays on the Mods page). Only mods kiln-emf loaded in this game session are listed; a switched-off mod's settings are edited in the launcher. Kiln hands each change
-  to kiln-emf, which applies and saves it at once (also in the pause menu of a world you play alone) and answers; the value
-  you set stays on screen until kiln-emf has answered, and a refusal (out of range, not one of the choices, no such
+  to kiln-emf, which stores it immediately and queues a save, even while you have a solo game paused. A mod that listens for
+  changes receives them on the next world step. The value stays on screen until kiln-emf answers. A refusal (out of range, not one of the choices, no such
   setting, locked) is shown under the setting in your language. The values shown are kiln-emf's own, so a change a mod
   makes shows up too. In a world you host (or play alone) every EMF mod's settings can be changed. In the main menu, while a
   world loads and in someone else's world only a mod that runs on your side only (side `client` in its mod.json) can be

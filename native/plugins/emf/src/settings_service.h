@@ -18,7 +18,7 @@
 #define KILN_EMF_SETTINGS_VERSION 1u
 
 /* Results of set. KILN_OK (0) and the standard codes: KILN_ERR_INVALID_ARGUMENT (an empty or overlong mod or key, a null
- * string with a length), KILN_ERR_NOT_FOUND (no such mod), KILN_ERR_UNAVAILABLE (locked, see `set`). The codes from 200 are
+ * string with a length), KILN_ERR_NOT_FOUND (no such loaded mod), KILN_ERR_UNAVAILABLE (locked, see `set`). The codes from 200 are
  * kiln-emf's own checks of the value, in the order its rules apply them (settings.cpp normalize). */
 #define KILN_EMF_SETTINGS_ERR_NOT_NUMBER 200   /* a number setting got text that is no number */
 #define KILN_EMF_SETTINGS_ERR_NOT_WHOLE 201    /* an int setting got a fraction */
@@ -52,16 +52,18 @@ typedef struct KilnEmfSettingsApi {
     KilnResult(KILN_CALL* set)(KilnStr mod, KilnStr key, KilnStr value, char* why, uint32_t why_size);
 
     /* The value kiln-emf holds now (the store, not the ini file), in stored form, bytes without a NUL (a NUL is added when
-     * size > *out_len). KILN_OK with *out_len 0: a declared setting whose value is empty. KILN_ERR_NOT_FOUND: no such mod
+     * size > *out_len). KILN_OK with *out_len 0: a declared setting whose value is empty. KILN_ERR_NOT_FOUND: no such loaded mod
      * or setting (`enabled` is not served here). KILN_ERR_BUFFER_TOO_SMALL: *out_len is the length needed, buf is
      * untouched. KILN_ERR_INVALID_ARGUMENT: an empty or overlong mod or key, or out_len null. */
     KilnResult(KILN_CALL* get)(KilnStr mod, KilnStr key, char* buf, uint32_t size, uint32_t* out_len);
 
     /* Goes up by one whenever a setting's stored value changes or a setting is declared (a mod's setting_set, the `set`
-     * command, `set` above, a mod's load). It starts at 0. A lock-free read: the render thread may call it every frame. */
+     * command, `set` above, a mod's load), and when loaded mods are published or withdrawn. It starts at 0.
+     * A lock-free read: the render thread may call it every frame. */
     uint32_t(KILN_CALL* generation)(void);
 } KilnEmfSettingsApi;
 
 namespace kemf {
 const KilnEmfSettingsApi* settings_service();  // settings.cpp
+void settings_service_sync(bool running);
 }

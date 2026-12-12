@@ -23,11 +23,13 @@ internal sealed class FakeService : IEmfSettingsService
     public string Why = "";
     public Func<string, string> Store = static v => v;  // what kiln-emf keeps of a value it takes
     public int Gets;
+    public Action<string>? BeforeSet;
 
     public uint Generation { get { lock (_gate) return _generation; } }
 
     public int Set(string mod, string key, string value, out string why)
     {
+        BeforeSet?.Invoke(value);
         lock (_gate)
         {
             Sets.Add($"{mod} {key} {value}");
@@ -106,6 +108,7 @@ public sealed class EmfSettingsServiceTests : IDisposable
         EmfSettingsStore.GameDir = () => Game;
         EmfSettingsStore.Hosting = () => _hosting;
         EmfSettingsStore.Clock = () => _now;
+        EmfSettingsStore.Background = _jobs.Add;
         EmfSettingsStore.SubmitInline = true;
         EmfSettingsStore.Service = () => _svc;
         ModCatalog.SetForTests(new CatalogSnapshot { ReadAtMs = Environment.TickCount64, Version = 1 });
@@ -195,7 +198,6 @@ public sealed class EmfSettingsServiceTests : IDisposable
     [Fact]
     public void A_new_generation_reads_the_values_at_once_and_an_unchanged_one_asks_for_none()
     {
-        EmfSettingsStore.Background = _jobs.Add;
         Assert.Null(EmfSettingsStore.Get(Id));  // not read yet: the read waits for its worker
         Assert.Single(_jobs);
         _jobs.Single()();
@@ -433,6 +435,90 @@ public sealed class EmfSettingsServiceTests : IDisposable
         _now += EmfSettingsStore.ReadEveryMs + 1;
         Load();
         Assert.Equal(KilnText.T("emf.settings.locked"), EmfKeyRows.Collect().Single().Locked);
+    }
+
+    [Fact]
+    public void An_older_service_refusal_cannot_cover_a_newer_edit()
+    {
+        var source = Source();
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var second = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        _svc.Answers["count"] = 203;
+        _svc.BeforeSet = value =>
+        {
+            if (value == "12")
+            {
+                started.Set();
+                release.Wait(5000);
+            }
+            else
+            {
+                _svc.Answers.Clear();
+                second.Set();
+                finish.Wait(5000);
+            }
+        };
+        EmfSettingsStore.SubmitInline = false;
+        try
+        {
+            Assert.True(source.Set("count", 12.0));
+            Assert.True(started.Wait(5000));
+            Assert.True(source.Set("count", 13.0));
+            release.Set();
+            Assert.True(second.Wait(5000));
+            Assert.Equal("13", EmfSettingsStore.Shown(EmfSettingsStore.Get(Id)!)["count"]);
+            Assert.Null(EmfSettingsStore.ErrorOf(Id, "count"));
+        }
+        finally
+        {
+            release.Set();
+            finish.Set();
+            EmfSettingsStore.Flush();
+        }
+        Assert.Equal(13.0, Field("count").Value);
+    }
+
+    [Fact]
+    public void An_older_service_success_preserves_a_newer_validation_error()
+    {
+        var source = Source();
+        bool? accepted = null;
+        _svc.BeforeSet = _ => accepted = source.Set("count", 99.0);
+        Assert.True(source.Set("count", 12.0));
+        Assert.False(accepted);
+        Assert.Equal(NotChanged(KilnText.T("emf.settings.why_max", ("max", "20"))), Field("count").Error);
+    }
+
+    [Fact]
+    public void A_locked_mod_does_not_clear_an_unlocked_client_mods_refusal()
+    {
+        _hosting = false;
+        WriteSchema("client");
+        var other = Mod with { Id = "other" };
+        File.WriteAllText(Path.Combine(Config, ".schema", "emf", "other.json"), Schema("server").Replace(Id, other.Id));
+        EmfSettingsStore.Mods = () => [Mod, other];
+        EmfSettingsStore.Read(other);
+        _svc.Answers["count"] = 203;
+        Assert.True(Source().Set("count", 12.0));
+        Assert.NotNull(EmfSettingsStore.ErrorOf(Id, "count"));
+        Assert.All(new EmfSettingsSource(other.Id).Owner().Fields, f => Assert.NotNull(f.Locked));
+        Assert.NotNull(EmfSettingsStore.ErrorOf(Id, "count"));
+        Assert.Equal(SettingWho.Player, Field("count").Who);
+    }
+
+    [Fact]
+    public void The_keys_page_refreshes_when_the_generation_read_finishes()
+    {
+        _svc.Values[Id + "/hotkey"] = "G";
+        Load();
+        var page = new PageKeys();
+        Assert.Equal(KeyChord.Parse("G"), page.Action("emf/kill_counter/hotkey")!.Key);
+        _svc.Poke(Id, "hotkey", "H");
+        Assert.Equal(KeyChord.Parse("G"), page.Action("emf/kill_counter/hotkey")!.Key);
+        _jobs.Single()();
+        Assert.Equal(KeyChord.Parse("H"), page.Action("emf/kill_counter/hotkey")!.Key);
     }
 
     [Fact]

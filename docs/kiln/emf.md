@@ -68,9 +68,9 @@ Evidence, design and the mapping of each function: [docs/re/emf-compat.md](../re
   the schema file above for what to show (a `bool` is a switch, a number with `min` and `max` a slider, a `choice` or
   `select` a drop-down, a `keybind`, `color` or `text` a text field: a key is typed as a key name) and asks kiln-emf for the
   values through its private service `kiln.emf.settings` (a table of `set`, `get` and `generation` that only Kiln's menu
-  uses; it is not part of `EmfApi`). A change is checked as EMF checks it and sent with `set`, which applies it at once:
-  kiln-emf stores it, writes the ini on its disk thread and tells the mod's `on_setting_changed` watchers at the next
-  world step (also while the world is paused). The page reads the values again whenever kiln-emf's generation moves, so
+  uses, outside `EmfApi`). kiln-emf checks each change sent with `set` and stores it immediately, even while paused.
+  It queues the ini write on its disk thread and tells the mod's `on_setting_changed` watchers at the next world step.
+  If world steps are paused, that notification waits until play resumes. The page reads the values again whenever kiln-emf's generation moves, so
   a change a mod makes with `setting_set` or a command shows at once too, and no ini file is read or polled. While a
   change is being sent the page shows the value you set. kiln-emf decides what is locked, by the mod's `side` in
   `mod.json`: where a server world runs in this game (a world you host or play alone, a dedicated server) every mod's

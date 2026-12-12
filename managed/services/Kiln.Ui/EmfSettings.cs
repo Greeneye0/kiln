@@ -317,7 +317,8 @@ internal static class EmfSettingFields
             {
                 Key = d.Key, Label = d.Label, Description = d.Help, Section = d.Group, Kind = kind,
                 Value = Shown(d, kind, raw), Default = Shown(d, kind, d.Default), RequiresRestart = d.RequiresRestart,
-                Locked = locked, Who = SettingWho.Host, Error = errorOf?.Invoke(d.Key), RawId = "emf/" + m.Id + ".ini · " + d.Key,
+                Locked = locked, Who = m.Kind == "client" && locked is null ? SettingWho.Player : SettingWho.Host,
+                Error = errorOf?.Invoke(d.Key), RawId = "emf/" + m.Id + ".ini · " + d.Key,
             };
             fields.Add(kind switch
             {
@@ -564,6 +565,10 @@ internal static class EmfSettingsStore
     // with the service: what is being sent per key (until kiln-emf has answered), so a slider does not jump back meanwhile
     private static readonly Dictionary<string, (string Stored, long Id, bool Answered, uint AnsweredGen)> InFlight = new(StringComparer.OrdinalIgnoreCase);
     private static long _jobs;
+    // A generation starts a read. Its completion and the writer's replies can change the visible rows
+    // without another generation, including refusals that leave the native store unchanged.
+    private static int _revision;
+    internal static int Revision => Volatile.Read(ref _revision);
     private static (long Version, ModRef[] Refs) _refs = (-1, []);
     private static bool _waiting;  // the channel's last answer: a command still waits to be taken (a page opened again asks before the read is done)
     private static long _sent;  // counts the sends that set _waiting: a read that began before the last one has an older answer
@@ -726,6 +731,7 @@ internal static class EmfSettingsStore
                 if (waiting)
                     foreach (var k in Pending.Keys.ToArray())
                         Pending[k] = Pending[k] with { UntilMs = Clock() + PendingMs };
+                var changed = values is not null || !ReferenceEquals(e.Schema, schema);
                 e.Schema = schema;
                 if (values is not null) e.Values = values;
                 e.FromService = fromService;
@@ -740,6 +746,7 @@ internal static class EmfSettingsStore
                 e.Current = schema is { Defs.Count: > 0 }
                     ? new EmfModSettings(mod.Id, schema.Name == mod.Id && mod.Name.Length > 0 ? mod.Name : schema.Name, schema.Defs, e.Values, e.ReadAtMs, schema.Kind, e.Gen)
                     : null;
+                if (changed) Interlocked.Increment(ref _revision);
             }
         }
     }
@@ -830,9 +837,17 @@ internal static class EmfSettingsStore
     public static uint Generation => ServiceNow()?.Generation ?? 0;
 
     /// <summary>Takes the refusals off the fields (the form is locked: what was refused before no longer says anything).</summary>
-    internal static void ClearErrors()
+    internal static void ClearErrors(string modId)
     {
-        lock (Lock) Errors.Clear();
+        lock (Lock)
+        {
+            if (Errors.Count == 0) return;
+            var prefix = modId + "/";
+            var before = Errors.Count;
+            foreach (var k in Errors.Keys)
+                if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) Errors.Remove(k);
+            if (before != Errors.Count) Interlocked.Increment(ref _revision);
+        }
     }
 
     /// <summary>Tests: send on the calling thread (the page's changes go to the writer thread).</summary>
@@ -848,7 +863,12 @@ internal static class EmfSettingsStore
 
     private static void Refused(string k, string why)
     {
-        lock (Lock) Errors[k] = KilnText.T("emf.settings.not_changed", ("why", why));
+        var error = KilnText.T("emf.settings.not_changed", ("why", why));
+        lock (Lock)
+        {
+            Errors[k] = error;
+            Interlocked.Increment(ref _revision);
+        }
     }
 
     /// <summary>A change of <paramref name="d"/> from the form: checked now (False and the reason on the field when refused), then
@@ -864,21 +884,25 @@ internal static class EmfSettingsStore
         else if (EmfSettingRules.TryStore(d, value, out var stored, out why, viaCommand: svc is null))
         {
             var now = Clock();
-            var id = Interlocked.Increment(ref _jobs);
+            var inline = SubmitInline;
+            Job job;
             lock (Lock)
             {
+                var id = ++_jobs;
+                job = new Job(m.Id, d.Key, stored, now, d, svc, id);
                 if (svc is null) Pending[k] = (stored, now, now + PendingMs);
                 else InFlight[k] = (stored, id, false, 0);
                 Errors.Remove(k);
+                Interlocked.Increment(ref _revision);
+                // Keep the unbounded queue in the same order as the edits, even across callers.
+                if (!inline)
+                {
+                    Interlocked.Increment(ref _queued);
+                    Outbox.Add(job);
+                }
             }
-            var job = new Job(m.Id, d.Key, stored, now, d, svc, id);
-            if (SubmitInline) Send(job);
-            else
-            {
-                Interlocked.Increment(ref _queued);
-                Outbox.Add(job);
-                if (Interlocked.Exchange(ref _writer, 1) == 0) new Thread(Writer) { IsBackground = true, Name = "kiln emf settings" }.Start();
-            }
+            if (inline) Send(job);
+            else if (Interlocked.Exchange(ref _writer, 1) == 0) new Thread(Writer) { IsBackground = true, Name = "kiln emf settings" }.Start();
             return true;
         }
         Refused(k, why);
@@ -912,24 +936,26 @@ internal static class EmfSettingsStore
         {
             (code, why) = (-1, x.Message);
         }
+        uint at = 0;
+        string? error = null;
+        if (code == EmfSettingsNative.Ok)
+        {
+            try { at = job.Svc!.Generation; }
+            catch (Exception) { }
+        }
+        else error = KilnText.T("emf.settings.not_changed", ("why", EmfSettingsRefusal.Text(code, job.Def, why)));
         lock (Lock)
         {
-            var mine = InFlight.TryGetValue(k, out var f) && f.Id == job.Id;  // a newer change of the key stays
-            if (code == EmfSettingsNative.Ok)
+            if (!InFlight.TryGetValue(k, out var f) || f.Id != job.Id) return;
+            // Change cleared the old error. Any error now belongs to a newer edit rejected locally.
+            if (error is null) InFlight[k] = f with { Answered = true, AnsweredGen = at };
+            else
             {
-                if (mine)
-                {
-                    uint at;
-                    try { at = job.Svc!.Generation; }
-                    catch (Exception) { at = 0; }
-                    InFlight[k] = f with { Answered = true, AnsweredGen = at };
-                    Errors.Remove(k);
-                }
-                return;
+                InFlight.Remove(k);
+                Errors.TryAdd(k, error);
             }
-            if (mine) InFlight.Remove(k);
+            Interlocked.Increment(ref _revision);
         }
-        Refused(k, EmfSettingsRefusal.Text(code, job.Def, why));
     }
 
     private static void Send(Job job)
@@ -982,7 +1008,7 @@ internal sealed class EmfSettingsSource(string modId) : ISettingsSource
     {
         var m = EmfSettingsStore.Get(modId);
         var locked = EmfSettingsStore.LockedFor(m);
-        if (locked is not null) EmfSettingsStore.ClearErrors();
+        if (locked is not null) EmfSettingsStore.ClearErrors(modId);
         var fields = m is null ? [] : EmfSettingFields.Of(m, EmfSettingsStore.Shown(m), locked, key => EmfSettingsStore.ErrorOf(modId, key));
         return new SettingsOwner(SettingsOwners.IdOf(modId), m?.Name ?? SettingsOwners.ModName(modId), SettingsOwnerKind.Mod, fields, modId,
             Order: SettingsOwners.LoadOrder(modId));
