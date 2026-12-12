@@ -127,6 +127,7 @@ internal static unsafe class ShieldBarsRuntime
     private static readonly HashSet<uint> Served = new();                               // a server: peers sent everything
     private static (int Amount, uint Rgba) _pushedOwn;
     private static uint _pushedOwnEntity;
+    private static bool _retryOwn;
     private static uint _clientSession;
     private static Dictionary<uint, (int Amount, uint Rgba)> _shown = new();            // what this side shows (Get): ShownNow
     private static bool _dirtyServer, _dirtyClient, _started, _shownStale;
@@ -377,6 +378,7 @@ internal static unsafe class ShieldBarsRuntime
             Pushed.Clear();
             _pushedOwn = default;
             _pushedOwnEntity = 0;
+            _retryOwn = false;
             Changed();
         }
     }
@@ -526,40 +528,35 @@ internal static unsafe class ShieldBarsRuntime
     private static void PushToCore(ulong step)
     {
         lock (Lock)
-            if (ShownNow().Count == 0 && Pushed.Count == 0 && _pushedOwn.Amount == 0) return;  // nothing shown: kiln-core's hooks stay out
-        var t = PlayerBarsRuntime.ShieldTable();
+            if (ShownNow().Count == 0 && Pushed.Count == 0 && _pushedOwn.Amount == 0 && !_retryOwn) return;  // nothing shown: kiln-core's hooks stay out
+        var t = PlayerBarsRuntime.ShieldTable(out var ownReady);
         if (t == null) return;
         uint me;
         try
         {
-            me = LocalPlayer().Value;
+            me = ownReady ? LocalPlayer().Value : 0;
         }
         catch (Exception)
         {
             me = 0;
         }
-        Push(step, me, t);
+        Push(step, me, t, ownReady);
     }
 
-    internal static void Push(ulong step, uint me, PlayerBarsNative.Table* t)
+    internal static void Push(ulong step, uint me, PlayerBarsNative.Table* t, bool ownReady = true)
     {
         var full = step % RepushSteps == 0;
         List<(uint Entity, int Amount, uint Rgba)> sets;
         (int Amount, uint Rgba) own;
         lock (Lock)
         {
-            if (!_dirtyClient && !full && me == _pushedOwnEntity) return;
+            if (!_dirtyClient && !_retryOwn && !full && me == _pushedOwnEntity) return;
             _dirtyClient = false;
             var shown = ShownNow();
             var overhead = shown.Count <= MaxDrawn ? shown : shown.Take(MaxDrawn).ToDictionary();
             sets = Changes(Pushed, overhead, full);
             own = me != 0 && shown.TryGetValue(me, out var mine) ? mine : default;
-            if (!full && own == _pushedOwn && me == _pushedOwnEntity) own = (-1, 0);  // unchanged
-            else
-            {
-                _pushedOwn = own;
-                _pushedOwnEntity = me;
-            }
+            if (!ownReady || (!full && !_retryOwn && own == _pushedOwn && me == _pushedOwnEntity)) own = (-1, 0);
         }
         if (sets.Count != 0)
         {
@@ -580,7 +577,16 @@ internal static unsafe class ShieldBarsRuntime
                     else if (entity != 0) Pushed.Remove(entity);
             }
         }
-        if (own.Amount >= 0) t->SetOwnShield(own.Amount, own.Rgba);
+        if (own.Amount < 0) return;
+        var accepted = t->SetOwnShield(own.Amount, own.Rgba) == PlayerBarsNative.Ok;
+        lock (Lock)
+        {
+            // Retry even a failed clear or refresh. The next tick uses the latest pool and player.
+            _retryOwn = !accepted;
+            if (!accepted) return;
+            _pushedOwn = own;
+            _pushedOwnEntity = me;
+        }
     }
 
     /// <summary>Tests only.</summary>
@@ -597,6 +603,7 @@ internal static unsafe class ShieldBarsRuntime
             _shownStale = false;
             _pushedOwn = default;
             _pushedOwnEntity = 0;
+            _retryOwn = false;
             _clientSession = 0;
             _dirtyServer = _dirtyClient = false;
             _started = false;

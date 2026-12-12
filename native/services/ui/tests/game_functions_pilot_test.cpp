@@ -2443,6 +2443,14 @@ void test_playerbars_gf() {
     static uint64_t s_app_ptr = 0;
     static HookInstallLog* s_log = nullptr;
     static float s_focus_tick_drawn = -1.0f;
+    struct ShieldDraw {
+        float fill, trail, strength;
+        uint32_t abgr;
+        bool rising, private_style;
+    };
+    static ShieldDraw s_draw;
+    static int s_style_writes;
+    static bool s_throw_health;
     static int s_posts = 0;
     static int s_post_type = -1;
     static bool s_throw_bar = false;
@@ -2455,7 +2463,9 @@ void test_playerbars_gf() {
     s_csts = {{"ui/pb.bundle", 0xc8},        {"ui/pb.style_health", 0x100}, {"ui/pb.style_mana", 0x180},
               {"ui/pb.style_stamina", 0x140}, {"ui/pb.style_focus", 0x1c0},  {"ui/pb.bar_tick", 0x54},
               {"ui/pb.bar_values", 0x18},     {"ui/hud.special_full", 0xf},  {"ui/sys.frame_arg", 0x10},
-              {"ui/sys.viewport", 0x40},      {"ui/sys.px_per_unit", 0x50}};
+              {"ui/sys.viewport", 0x40},      {"ui/sys.px_per_unit", 0x50},
+              {"ui/pb.bar_scale", 4},         {"ui/pb.bar_fill", 0x34},    {"ui/pb.bar_trail", 0x7c},
+              {"ui/pb.bar_falling", 0x50},   {"ui/pb.bar_rising", 0xd5},  {"ui/pb.style_rising", 0x28}};
     std::memset(s_sys, 0, sizeof s_sys);
     const float vp[4] = {0.0f, 0.0f, 2560.0f, 1440.0f};
     std::memcpy(s_sys + 0x40, vp, sizeof vp);
@@ -2466,14 +2476,14 @@ void test_playerbars_gf() {
     std::memcpy(s_app + 0xc8, &bundle, 8);
     for (int i = 0; i < 4; ++i) {
         std::memset(s_bars[i], 0, sizeof s_bars[i]);
-        const int32_t v[2] = {50, 100};
+        const int32_t v[2] = {i == 0 ? 100 : 50, 100};
         std::memcpy(s_bars[i] + 0x18, v, sizeof v);
     }
     const uintptr_t sys10 = reinterpret_cast<uintptr_t>(s_sys + 0x10);
 
     HookInstallLog log;
     log.symbols = s_syms;
-    log.features = {"ui.player_bars", "ui.focus_full_cue"};
+    log.features = {"ui.player_bars", "ui.focus_full_cue", "ui.shield_bars"};
     s_log = &log;
     kiln::gate::GameFunctionsCore core(make_gf_env(&log));
     const KilnGateFunctionsApi* api = core.table();
@@ -2487,9 +2497,11 @@ void test_playerbars_gf() {
     playerbars_reset_for_tests();
     kiln::uivalues::env() = kiln::uivalues::Env{};
     kiln::uivalues::env().client_side = [] { return true; };
+    kiln::uivalues::env().layout_supported = [] { return true; };
     kiln::uivalues::env().owner_alive = [](KilnOwner) { return true; };
     kiln::uivalues::env().feature_open = [](const char* n) {
-        return n && (std::strcmp(n, "ui.player_bars") == 0 || std::strcmp(n, "ui.focus_full_cue") == 0);
+        return n && (std::strcmp(n, "ui.player_bars") == 0 || std::strcmp(n, "ui.focus_full_cue") == 0 ||
+                     std::strcmp(n, "ui.shield_bars") == 0);
     };
     kiln::uivalues::env().symbol = [](const char* n, uintptr_t* out) {
         auto it = s_syms.find(n);
@@ -2510,6 +2522,10 @@ void test_playerbars_gf() {
     };
     kiln::uivalues::env().write = [](uintptr_t dst, const void* src, size_t n) {
         if (!dst) return false;
+        if (dst - reinterpret_cast<uintptr_t>(s_bundle) < sizeof s_bundle) {
+            ++s_style_writes;
+            return false;  // a read-only UI bundle
+        }
         std::memcpy(reinterpret_cast<void*>(dst), src, n);
         return true;
     };
@@ -2520,7 +2536,7 @@ void test_playerbars_gf() {
     const auto* T = playerbars_table();
     KilnUiPlayerBarsStatus st{};
     st.size = sizeof st;
-    CHECK(T->prepare(&st) == KILN_OK && st.ready == 1 && st.cue_ready == 1,
+    CHECK(T->prepare(&st) == KILN_OK && st.ready == 1 && st.cue_ready == 1 && (st.shields & KILN_UI_PLAYERBARS_SHIELD_OWN),
           "playerbars prepares through GameFunctionsCore with null legacy hooks (why=%s)", st.reason);
 
     log.original_handler = [](KilnCallFrame* f) -> KilnResult {
@@ -2540,6 +2556,21 @@ void test_playerbars_gf() {
             }
         } else {  // ResourceBar(out, bar, style)
             auto* bar = reinterpret_cast<uint8_t*>(f->gpr[1]);
+            if (bar == s_bars[0]) {
+                auto* style = reinterpret_cast<const uint8_t*>(f->gpr[2]);
+                float scale, fill, trail;
+                std::memcpy(&scale, bar + 4, 4);
+                std::memcpy(&fill, bar + 0x34, 4);
+                std::memcpy(&trail, bar + 0x7c, 4);
+                s_draw.fill = scale > 0 ? fill / scale : 0;
+                s_draw.trail = scale > 0 ? trail / scale : 0;
+                s_draw.rising = !bar[0x50] && bar[0xd5];
+                std::memcpy(&s_draw.abgr, style + 0x28, 4);
+                std::memcpy(&s_draw.strength, style + 0x2c, 4);
+                s_draw.private_style = style != s_bundle + 0x100 &&
+                                       std::memcmp(style, s_bundle + 0x100, 0x28) == 0;
+                if (s_throw_health) throw TestOriginalThrow{};
+            }
             if (bar == s_bars[3]) std::memcpy(&s_focus_tick_drawn, bar + 0x54, 4);
             if (s_throw_bar && bar == s_bars[3]) throw TestOriginalThrow{};
             const float rect[4] = {40.0f, 1300.0f, 260.0f, 6.0f};
@@ -2551,6 +2582,23 @@ void test_playerbars_gf() {
     const auto* fr = log.entry_for(kFrame);
     CHECK(fr && fr->trampoline && log.entry_for(kBar), "playerbars GameUiFrame and ResourceBar trampolines installed");
     if (!fr || !fr->trampoline) return;
+    // A cast can install the hooks partway through a HUD frame, after its GameUiFrame entry has already run.
+    const auto* rb = log.entry_for(kBar);
+    if (!rb || !rb->trampoline) return;
+    const float full = 1.0f;
+    std::memcpy(s_bars[0] + 4, &full, 4);
+    std::memcpy(s_bars[0] + 0x34, &full, 4);
+    float rect[4]{};
+    KilnCallFrame first{};
+    first.gpr[0] = reinterpret_cast<uintptr_t>(rect);
+    first.gpr[1] = reinterpret_cast<uintptr_t>(s_bars[0]);
+    first.gpr[2] = bundle + 0x100;
+    CHECK(T->set_own_shield(30, 0xf4eedcff) == KILN_OK, "playerbars GF: first cast accepted immediately after installation");
+    rb->trampoline(&first, rb->user);
+    CHECK(s_draw.rising && s_draw.strength == 1 && s_draw.abgr == 0xffdceef4 &&
+              std::fabs(s_draw.fill - 0.7f) < 1e-6f && s_draw.trail == 1,
+          "playerbars GF: a late hook can draw a shield before the first frame callback");
+    T->set_own_shield(0, 0);
     auto run_frame = [&]() {
         KilnCallFrame frame{};
         frame.gpr[0] = sys10;
@@ -2588,6 +2636,49 @@ void test_playerbars_gf() {
     T->copy(rows, 4, &n, &frame);
     CHECK(frame == 3 && (rows[KILN_UI_PLAYERBAR_FOCUS].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE),
           "playerbars GF: the next frame is clean");
+
+    // The original rising style is inactive and not writable.
+    std::memset(s_bundle + 0x100, 0x5a, 0x28);
+    auto ward = [&](int hp, int amount, float start, float end) {
+        const int32_t values[] = {hp, 1000};
+        const float scale = 0.75f, fill = scale * hp / 1000.0f;
+        std::memcpy(s_bars[0] + 0x18, values, sizeof values);
+        std::memcpy(s_bars[0] + 4, &scale, 4);
+        std::memcpy(s_bars[0] + 0x34, &fill, 4);
+        s_bars[0][0x50] = 1;
+        uint8_t original[sizeof s_bars[0]];
+        std::memcpy(original, s_bars[0], sizeof original);
+        CHECK(T->set_own_shield(amount, 0xf4eedcff) == KILN_OK, "playerbars GF: own shield accepted");
+        run_frame();
+        T->copy(rows, 4, &n, &frame);
+        CHECK(rows[0].shield == amount && rows[0].value == hp && rows[0].max == 1000 &&
+                  !std::memcmp(original, s_bars[0], sizeof original),
+              "playerbars GF: the anchor tracks the pool and the bar is restored");
+        if (amount) {
+            CHECK(s_draw.rising && s_draw.private_style && s_draw.abgr == 0xffdceef4 && s_draw.strength == 1 &&
+                      std::fabs(s_draw.fill - start) < 1e-6f && std::fabs(s_draw.trail - end) < 1e-6f,
+                  "playerbars GF: ivory segment for %d points at %d HP", amount, hp);
+        } else {
+            CHECK(!s_draw.rising && !s_draw.private_style && !s_draw.abgr && !s_draw.strength,
+                  "playerbars GF: spent shield immediately returns the original style");
+        }
+    };
+    ward(1000, 30, 0.97f, 1);
+    ward(500, 30, 0.50f, 0.53f);
+    ward(500, 10, 0.50f, 0.51f);
+    ward(500, 0, 0, 0);
+    ward(990, 30, 0.97f, 1);
+    ward(1000, 2000, 0, 1);
+    uint8_t original[sizeof s_bars[0]];
+    std::memcpy(original, s_bars[0], sizeof original);
+    s_throw_health = true;
+    run_frame();
+    s_throw_health = false;
+    T->copy(rows, 4, &n, &frame);
+    CHECK(!std::memcmp(original, s_bars[0], sizeof original) && !(rows[0].flags & KILN_UI_PLAYERBAR_SNAP_VISIBLE),
+          "playerbars GF: shielded bar restored and skipped on unwind");
+    ward(1000, 0, 0, 0);
+    CHECK(!s_style_writes, "playerbars GF: never writes the shared UI bundle");
 
     playerbars_reset_for_tests();
     gf::bind(nullptr);

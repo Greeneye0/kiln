@@ -74,6 +74,8 @@ public sealed unsafe class ShieldBarsTests : IDisposable
 
     private static readonly HashSet<uint> Drawn = [];
     private static bool _failNext;
+    private static bool _failOwn;
+    private static (int Amount, uint Rgba) _drawnOwn;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SetShield(uint entity, int amount, uint rgba)
@@ -86,7 +88,77 @@ public sealed unsafe class ShieldBarsTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int SetOwnShield(int amount, uint rgba) => 0;
+    private static int SetOwnShield(int amount, uint rgba)
+    {
+        if (_failOwn) { _failOwn = false; return PlayerBarsNative.Unavailable; }
+        _drawnOwn = (amount, rgba);
+        return PlayerBarsNative.Ok;
+    }
+
+    [Fact]
+    public void A_hosts_own_pool_retries_failed_updates_and_clears_before_the_periodic_refresh()
+    {
+        const uint player = 42, ivory = 0xf4eedcff;
+        var source = ShieldBarsRuntime.StatusSource(99);
+        ShieldBarsRuntime.IsServer = () => true;
+        ShieldBarsRuntime.IsJoined = () => false;
+        var table = new PlayerBarsNative.Table { SetShield = &SetShield, SetOwnShield = &SetOwnShield };
+        Drawn.Clear();
+        _drawnOwn = default;
+        _failNext = false;
+        _failOwn = true;
+        ShieldBarsRuntime.SetSource(source, null, player, 30, ivory);
+        ShieldBarsRuntime.OnShields(new(1, 1, [(player, 30, ivory)])); // host ignores its own network copy
+        ShieldBarsRuntime.Push(1, player, &table);
+        Assert.Equal(0, _drawnOwn.Amount);
+        ShieldBarsRuntime.Push(2, player, &table);
+        Assert.Equal((30, ivory), _drawnOwn);
+        ShieldBarsRuntime.SetSource(source, null, player, 10, ivory);
+        ShieldBarsRuntime.Push(3, player, &table);
+        Assert.Equal((10, ivory), _drawnOwn);
+        _failOwn = true;
+        ShieldBarsRuntime.SetSource(source, null, player, 0, 0);
+        ShieldBarsRuntime.Push(4, player, &table);
+        Assert.Equal(10, _drawnOwn.Amount);
+        ShieldBarsRuntime.Push(5, player, &table);
+        Assert.Equal(0, _drawnOwn.Amount);
+        Assert.Empty(Drawn);
+        ShieldBarsRuntime.SetSource(source, null, player, 30, ivory);
+        ShieldBarsRuntime.Push(6, player, &table);
+        Assert.Equal((30, ivory), _drawnOwn);
+        ShieldBarsRuntime.Push(7, 0, &table);
+        Assert.Equal(0, _drawnOwn.Amount);
+        ShieldBarsRuntime.Push(8, player, &table);
+        Assert.Equal((30, ivory), _drawnOwn);
+        ShieldBarsRuntime.RemoveSource(source);
+        ShieldBarsRuntime.Push(9, player, &table);
+        Assert.Equal(0, _drawnOwn.Amount);
+    }
+
+    [Fact]
+    public void A_late_local_player_gets_the_current_remote_pool_and_retries_a_failed_refresh()
+    {
+        const uint player = 42, ivory = 0xf4eedcff;
+        var table = new PlayerBarsNative.Table { SetShield = &SetShield, SetOwnShield = &SetOwnShield };
+        Drawn.Clear();
+        _drawnOwn = default;
+        _failNext = false;
+        _failOwn = true;
+        ShieldBarsRuntime.OnShields(new(1, 1, [(player, 30, ivory)]));
+        const ulong refresh = ShieldBarsRuntime.RepushSteps;
+        ShieldBarsRuntime.Push(refresh, 0, &table, ownReady: false);
+        Assert.Contains(player, Drawn);
+        Assert.True(_failOwn);  // only overhead enabled, no attempted local write
+        _failOwn = false;
+        ShieldBarsRuntime.Push(refresh + 1, player, &table);
+        Assert.Equal((30, ivory), _drawnOwn);
+        _drawnOwn = default;  // native world reset
+        _failOwn = true;
+        ShieldBarsRuntime.Push(2 * refresh, player, &table);
+        Assert.Equal(0, _drawnOwn.Amount);
+        ShieldBarsRuntime.Push(2 * refresh + 1, player, &table);
+        Assert.Equal((30, ivory), _drawnOwn);
+    }
 
     [Fact]
     public void Native_rotation_frees_the_old_slot_first_and_retries_a_failed_write()

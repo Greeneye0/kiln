@@ -397,11 +397,20 @@ void native_playerbars_tests() {
         return true;
     };
     hk_frame(sys10, nullptr);
+    T->copy(rows, 4, &n, &frame);
+    CHECK(g_health_fill == 0.75f && g_health_trail == 1 && g_health_colour == 0xffffddaa && rows[0].shield == 100,
+          "playerbars: a read-only UI bundle supports the full-bar shield");
+    env().write = [](uintptr_t dst, const void* src, size_t size) {
+        if (dst == reinterpret_cast<uintptr_t>(g_bars[0] + 0x34)) return false;
+        std::memcpy(reinterpret_cast<void*>(dst), src, size);
+        return true;
+    };
+    hk_frame(sys10, nullptr);
     env().write = write;
     T->copy(rows, 4, &n, &frame);
     CHECK(g_health_fill == 1 && g_health_trail == trail && g_health_falling && !g_health_rising &&
               !g_health_colour && !rows[0].shield && !(rows[0].flags & KILN_UI_PLAYERBAR_SNAP_SHIELD),
-          "playerbars: a failed colour write rolls back before the widget draws");
+          "playerbars: a failed fill write rolls back before the widget draws");
     playerbars_reset_for_tests();
 }
 

@@ -9,7 +9,7 @@ resolves; ui/ResourceBar's entry has >= 5 clean bytes; the three HUD styles belo
 data's health, mana and stamina pairs (followed through HudStatus: play pair -> frame slot -> ResourceBarUpdate's bar ->
 the ResourceBar call with that bar and style); the focus style's call follows the focus pass's ResourceBarUpdate of the
 same bar; the tick fraction is the float ResourceBar compares with 0 before drawing ticks; the HUD cue posts the type
-the focus bar pass consumes.
+the focus bar pass consumes. ResourceBar reads six colour pairs from the HUD style, including the shield's rising pair.
 """
 import argparse
 import json
@@ -98,6 +98,22 @@ def client_case(path):
             styles = [self.c(f"ui/pb.style_{n}") for n in ("health", "mana", "stamina", "focus")]
             self.assertEqual(len(set(styles)), 4, "four distinct bar styles")
             self.assertTrue(0 <= self.c("ui/pb.bar_tick") < 0x100 and 0 <= self.c("ui/pb.bar_values") < 0x100)
+
+        def test_shield_style_extent(self):
+            self.assertTrue(self.feats.get("ui.shield_bars"))
+            size = self.c("ui/pb.style_stamina") - self.c("ui/pb.style_health")
+            self.assertEqual(size, 6 * 8)
+            self.assertEqual(self.c("ui/pb.style_rising") + 8, size)
+            # ResourceBar saves its style argument (R8) in R14. Stop when that register is reused.
+            style, offsets = False, set()
+            for ins in insns(self.img, self.rva("ui/ResourceBar"), 8192):
+                if ins.mnemonic == "mov" and ins.op_str == "r14, r8":
+                    style = True
+                elif style and (ins.op_str.startswith("r14, ") or ins.mnemonic == "ret"):
+                    break
+                elif style and (m := re.search(r"qword ptr \[r14(?: \+ (0x[0-9a-f]+|\d+))?\]", ins.op_str)):
+                    offsets.add(int(m.group(1) or "0", 0))
+            self.assertEqual(offsets, set(range(0, size, 8)))
 
         def test_entry_hook(self):
             code = insns(self.img, self.rva("ui/ResourceBar"), 32)
