@@ -204,6 +204,15 @@
         { "pattern": "48 89 5C 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 60 7F FF FF B8 A0 81 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B EA 48 8D 79 10 48 8B 51 08 4C 8D 71 08" }
       ]
     },
+    "@build/VoxelSaveRecord.materials": {
+      "comment": "VoxelWorld's forward table and reverse map. Each displacement must agree between world resource setup and the save or load wrapper. docs/re/build.md §16.",
+      "find": [
+        { "pattern": "48 83 EC 48 41 0F 28 00 4C 8D 8A {build/world.material_guids:d32} 41 0F 28 48 10 4C 8D 44 24 20 48 8B 92 ?? ?? ?? ?? 0F 29 44 24 20 0F 29 4C 24 30 E8" },
+        { "pattern": "4C 8D B6 {build/world.material_guids:d32} 41 B8 00 10 00 00 49 8B CE 49 8D 55 1C E8 ?? ?? ?? ?? 85 C0 0F 84" },
+        { "pattern": "4C 8D 44 24 40 48 8D 82 {build/world.material_map:d32} 48 8B 92 ?? ?? ?? ?? 0F 29 44 24 40 48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B C3" },
+        { "pattern": "48 8D 54 24 30 48 8D 8E {build/world.material_map:d32} E8 ?? ?? ?? ?? 48 8B D0 48 3B 86 ?? ?? ?? ?? 73 ?? 4C 8B 96" }
+      ]
+    },
     "build/WaterSaveRecord": {
       "comment": "u8 (void* blob, u32* out, const f32 box[8], Handle* sim): the world save's water save of one record, called once per entry of the save-region list after its voxel blob; box = {min xyz, pad, max xyz, pad} in world metres, 16-byte aligned. It counts the record's water columns from box (floor of 2 min, then trunc of 2 (max - min) a side); the load counts them from the bounds the save file keeps, in whole half metres (docs/re/build.md §12). kiln.build hands a Kiln box's save the box's chunk bounds and, with kiln/config/build.json fixBaseWaterSave on (the default), every other record's (every base's) its bounds as the save file keeps them, so base water comes back where it was; optional (no feature): without it water inside Kiln's boxes is not kept and bases keep the game's own water save",
       "find": [
@@ -282,6 +291,12 @@
       "min_votes": 1
     },
     "build/world.store": {
+      "min_votes": 2
+    },
+    "build/world.material_guids": {
+      "min_votes": 2
+    },
+    "build/world.material_map": {
       "min_votes": 2
     },
     "build/store.unavailable": {
@@ -413,6 +428,10 @@
     "build.voxel_save": {
       "symbols": [
         "build/VoxelSaveRecord"
+      ],
+      "constants": [
+        "build/world.material_guids",
+        "build/world.material_map"
       ]
     },
     "build.placement": {

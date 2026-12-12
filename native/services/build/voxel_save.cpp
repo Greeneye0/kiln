@@ -33,15 +33,20 @@ struct Entry {
     uint32_t altar;
     std::optional<Box> stock; // absent for stock, smaller or unresolved zones
 };
+struct SaveStep {
+    uint32_t session = 0;
+    uint64_t step = 0;
+    bool operator==(const SaveStep&) const = default;
+};
 struct Plan {
-    uint64_t session = 0;
+    SaveStep when;
     size_t next = 0;
     std::vector<Entry> records;
 };
 thread_local Plan plan;
-bool installed = false;
+std::atomic<bool> installed{false};
 
-enum class Skip { World, List, Rules, Level, Record, Baked, Invalid, Publish, Failure, Count };
+enum class Skip { Hook, World, List, Rules, Level, Record, Materials, Baked, Invalid, Publish, Failure, Count };
 void warn(Skip reason, const char* why) {
     static std::atomic<bool> told[static_cast<size_t>(Skip::Count)]{};
     if (!told[static_cast<size_t>(reason)].exchange(true))
@@ -59,12 +64,12 @@ bool enabled() {
     return !config.is_object() || !config.contains("compactBaseTerrain") || config["compactBaseTerrain"] != false;
 }
 
-uint64_t session() {
+SaveStep save_step() {
     KilnSessionInfo info{};
     info.size = sizeof info;
     if (!tick_thread() || !F.persist || !g_api->session || g_api->session(&info) != KILN_OK ||
-        !info.lifecycle || !info.worlds[KILN_WORLD_SERVER]) return 0;
-    return info.sessions[KILN_WORLD_SERVER];
+        !info.lifecycle || !info.worlds[KILN_WORLD_SERVER] || info.worlds[KILN_WORLD_SERVER] != server_world()) return {};
+    return {info.sessions[KILN_WORLD_SERVER], info.steps[KILN_WORLD_SERVER]};
 }
 
 // kiln.content snapshots this before boot patches. Read it once for the whole list, even when
@@ -153,8 +158,8 @@ bool matches(const Region& region, const Zone& zone) {
 }
 
 void begin(const void* list, const void* zones) {
-    const uint64_t id = session();
-    if (!id || !zones || !F.zones || !block_base_available() || L.bzs_bases < 0 ||
+    const SaveStep when = save_step();
+    if (!when.session || !zones || !F.zones || !block_base_available() || L.bzs_bases < 0 ||
         L.zone_stride != sizeof(Zone) || L.zone_entity != offsetof(Zone, altar) ||
         L.zone_abandoned != offsetof(Zone, abandoned) ||
         reinterpret_cast<uintptr_t>(zones) != g_api->singleton(server_world(), kstr("BuildZoneSystem")))
@@ -191,12 +196,67 @@ void begin(const void* list, const void* zones) {
         entries.push_back({box, zone.altar, stock});
     }
     if (entries.size() != bases.size()) return warn(Skip::List, "unmatched base records");
-    plan = {id, 0, std::move(entries)};
+    plan = {when, 0, std::move(entries)};
+}
+
+// The save wrapper forwards VoxelWorld's copy of the baked resource table. The loader
+// maps nonzero GUIDs back through a separate hash map. Require identity in BOTH directions
+// before comparing raw cell indices (docs/re/build.md §16). Zero GUIDs load by index.
+bool same_materials(uintptr_t editor, const void* source, View saved) {
+    int64_t guids = 0, map = 0;
+    if (!source || g_api->constant(kstr("build/world.material_guids"), &guids) != KILN_OK || guids <= 0 ||
+        g_api->constant(kstr("build/world.material_map"), &map) != KILN_OK || map <= 0 ||
+        editor > UINTPTR_MAX - std::max(guids, map) || reinterpret_cast<uintptr_t>(source) != editor + guids)
+        return false;
+    std::array<Id, 256> table;
+    if (!seh_copy(table.data(), source, sizeof table) ||
+        std::memcmp(table.data(), saved.data() + 1, sizeof table) != 0) return false;
+    auto field = [&](const char* name, auto& value) {
+        int64_t offset = 0;
+        return g_api->constant(kstr(name), &offset) == KILN_OK && offset >= 0 &&
+               editor + map <= UINTPTR_MAX - offset &&
+               seh_copy(&value, reinterpret_cast<const void*>(editor + map + offset), sizeof value);
+    };
+    uint64_t capacity = 0;
+    uint32_t count = 0;
+    uintptr_t bits = 0, keys = 0, values = 0;
+    if (!field("content/hmap.count", count) || !field("content/hmap.capacity", capacity) ||
+        capacity > 4096 || (capacity & (capacity - 1)) || count > capacity ||
+        !field("content/hmap.bits", bits) || !field("content/hmap.keys", keys) || !field("content/hmap.values", values) ||
+        bits > UINTPTR_MAX - ((capacity + 63) / 64) * sizeof(uint64_t) ||
+        keys > UINTPTR_MAX - capacity * sizeof(Id) || values > UINTPTR_MAX - capacity)
+        return false;
+    for (size_t id = 0; id < table.size(); ++id) {
+        const Id& guid = table[id];
+        if (guid == Id{}) continue;
+        if (!count || !bits || !keys || !values) return false;
+        uint32_t hash;
+        std::memcpy(&hash, guid.data(), sizeof hash);
+        // Match the loader's linear probing, including wraparound and holes.
+        for (uint64_t probe = 0; ; ++probe) {
+            if (probe == capacity) return false;
+            const auto slot = (hash + probe) & (capacity - 1);
+            uint64_t word;
+            Id key;
+            if (!seh_copy(&word, reinterpret_cast<const void*>(bits + (slot / 64) * sizeof word), sizeof word) ||
+                !(word & (uint64_t{1} << (slot % 64))) ||
+                !seh_copy(&key, reinterpret_cast<const void*>(keys + slot * sizeof key), sizeof key)) return false;
+            if (key != guid) continue;
+            uint8_t loaded;
+            if (!seh_copy(&loaded, reinterpret_cast<const void*>(values + slot), sizeof loaded) || loaded != id) return false;
+            break;
+        }
+    }
+    return true;
 }
 
 struct Reader {
     uintptr_t editor;
+    uint64_t columns_x, columns_z;
     bool baked(const Brick& brick, Cells& cells) const {
+        // Outside the grid the ordinary reader can synthesize a sentinel, even without a column.
+        if (brick[0] < 0 || brick[1] < 0 || brick[2] < 0 || uint32_t(brick[1]) >= 8192 / kBlock || // vox_grid
+            uint64_t(brick[0]) >= columns_x || uint64_t(brick[2]) >= columns_z) return false;
         const int rc = block_base_brick(editor, brick.data(), cells.data(), g_owner);
         if (rc < 0) block_base_fault();
         return rc == 1;
@@ -228,8 +288,9 @@ void after(Event& ev) {
     if (plan.next >= plan.records.size()) return;
     const size_t index = plan.next++;
     const Entry entry = plan.records[index];
+    const SaveStep when = plan.when;
     Box box{};
-    if (ev.unwinding() || ev.cancelled() || !ev.result() || session() != plan.session ||
+    if (ev.unwinding() || ev.cancelled() || !ev.result() || save_step() != when ||
         !ev.box || !seh_copy(&box, ev.box, sizeof box) || !entry.box.same(box)) {
         plan = {};
         return warn(Skip::Record, "writer failed or record sequence changed");
@@ -245,21 +306,28 @@ void after(Event& ev) {
     if (!ev.blob || !seh_copy(&a, ev.blob, sizeof a) || !a.data || a.count < header_size ||
         a.count > a.capacity || a.count > 0xa00000) return warn(Skip::Record, "invalid or oversized terrain array");
     Bytes original(a.count);
-    std::array<uint8_t, header_size - 1> materials;
-    if (!seh_copy(original.data(), a.data, a.count) || !ev.materials ||
-        !seh_copy(materials.data(), ev.materials, materials.size()) ||
-        !std::equal(materials.begin(), materials.end(), original.begin() + 1))
-        return warn(Skip::Record, "unreadable terrain or material table mismatch");
-    Reader reader{v->voxels};
+    if (!seh_copy(original.data(), a.data, a.count)) return warn(Skip::Record, "unreadable terrain");
+    if (original[0] != 6) return warn(Skip::Invalid, "unsupported terrain version");
+    if (!same_materials(v->voxels, ev.materials, original))
+        return warn(Skip::Materials, "missing or remapped terrain materials");
+    Reader reader{v->voxels, uint64_t(v->tile[0]) * v->tiles[0] / kBlock, uint64_t(v->tile[1]) * v->tiles[1] / kBlock};
     const auto result = compact(original, *entry.stock, reader);
     if (result.status == Status::Unchanged) return;
     if (result.status == Status::Unresolved) return warn(Skip::Baked, "baked brick unavailable");
     if (result.status != Status::Compacted) return warn(Skip::Invalid, "v6 terrain decode or validation failed");
+    if (save_step() != when || plan.when != when || !block_base_available() || v->voxels != reader.editor ||
+        !seh_copy(&store, reinterpret_cast<void*>(reader.editor + L.world_store), sizeof store) || store != ev.store ||
+        !same_materials(reader.editor, ev.materials, original))
+        return warn(Skip::Publish, "world or material mapping changed during compaction");
     if (!publish(ev.blob, a, original, result.bytes)) return warn(Skip::Publish, "could not publish terrain");
     KB_I("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks", index, entry.altar, result.before, result.after);
 }
 } // namespace
 } // namespace voxel_save
+
+void voxel_save_reset() noexcept {
+    if (voxel_save::installed) voxel_save::plan = {};
+}
 
 void voxel_save_begin(const void* list, const void* zones) noexcept {
     using namespace voxel_save;
@@ -277,7 +345,7 @@ void voxel_save_install(bool world_site) {
     try {
         if (!enabled()) return KB_I("voxel save: off by kiln/config/build.json (compactBaseTerrain: false)");
         if (!world_site || !gf::build::voxelSaveRecord::is_resolved())
-            return warn(Skip::World, "build/VoxelSaveRecord or world-save site unresolved");
+            return warn(Skip::Hook, "build/VoxelSaveRecord or world-save site unresolved");
         auto sub = gf::build::voxelSaveRecord::after(g_owner, [](Event& ev) {
             try { after(ev); }
             catch (...) {
@@ -285,7 +353,7 @@ void voxel_save_install(bool world_site) {
                 warn(Skip::Failure, "terrain compaction interrupted");
             }
         }, 0, 0, "build/VoxelSaveRecord");
-        if (!sub) return warn(Skip::World, "could not hook build/VoxelSaveRecord");
+        if (!sub) return warn(Skip::Hook, "could not hook build/VoxelSaveRecord");
         (void)sub.detach();
         installed = true;
         KB_I("voxel save: enlarged altar terrain compaction on (kiln/config/build.json compactBaseTerrain)");

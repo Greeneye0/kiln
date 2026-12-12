@@ -139,6 +139,7 @@ KilnResult item_template(uint32_t item, KilnGuid* out);
 // ---- Kiln save regions (regions.cpp) ----
 bool regions_install();  // kiln_plugin_main: hook the game's save-region builder
 void voxel_save_install(bool world_site);
+void voxel_save_reset() noexcept;
 void voxel_save_begin(const void* list, const void* zones) noexcept;
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);

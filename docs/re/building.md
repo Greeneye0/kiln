@@ -551,7 +551,7 @@ No crash or device loss, the game ran on for two minutes, and kiln.log had no er
 
 ### 1.5 Saves and what a removed mod leaves **[dec] [rt]**
 - Save: `0x83d200` writes `materialGuids[256]` (0x1000 B) in front of every terrain blob; the table comes from the world's resource (`world+0x1bc`).
-- Load: `0x830e30`, for blob versions 2..6, builds `remap[256]`. Identity for a zero GUID; otherwise the id of that GUID in the world's map (`store+0x11c0`), or **0 when the world doesn't know it**.
+- For blob versions 2..6 the loader at `0x830e30` builds `remap[256]`. Zero GUIDs keep their index. Other GUIDs take their id from the world's map (`world+0x11c0`), or **0 when the world doesn't know it**. See [the current wrappers](build.md#16-compacting-the-terrain-saved-for-enlarged-altar-zones-3238).
 - So ids are not stable data: moving a material to another slot is safe as long as the GUID stays in the table. A removed material's cells read back as `material 0, fill 0`: air, walls gone. See the lab results.
 - Replication (`0x83ba40`) sends the store's blocks as they are, with no table. Client and server must agree on ids.
 

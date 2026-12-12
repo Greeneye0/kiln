@@ -1017,11 +1017,13 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
 #ifndef KILN_REGIONS_HOST_TEST
 void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent& ev) {
     const uintptr_t ret = ev.caller();
-    const auto* r = static_cast<const uint8_t*>(ev.result());
+    uint8_t status = 1;
+    const auto* r = !ev.unwinding() && !ev.cancelled() && ev.result() && guarded_copy(&status, ev.result(), 1)
+                        ? &status : nullptr;
     auto* list = static_cast<GameArray*>(ev.list);
     g_saves_seen.fetch_add(1, std::memory_order_relaxed);
-    // for the world save the voxel serializer runs next, from this list; transient cells are on disk already (journaled
-    // before their commit): this only compacts the journal, whoever called
+    voxel_save_reset(); // a failed save can leave an unconsumed list, even on this same step
+    // Transient cells are journaled before commit. Compact the journal whoever called.
     try {
         transient_before_save();
     } catch (...) {
@@ -1034,9 +1036,7 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
         if (walk) frames = walk_from(ret);
         // Snapshot only the game's active bases, before any Kiln boxes are appended.
         if (judge_caller(ret, frames, g_sites).kind == Caller::WorldSave) {
-            uint8_t status = 1;
-            const bool ok = !ev.unwinding() && !ev.cancelled() && r && guarded_copy(&status, r, 1) && !status;
-            voxel_save_begin(ok ? list : nullptr, ev.zones);
+            voxel_save_begin(r && !status ? list : nullptr, ev.zones);
         }
         after_save_regions(ret, r, list, g_sites, walk ? &frames : nullptr);
     } catch (...) {

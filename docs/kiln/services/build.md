@@ -863,10 +863,12 @@ By default the host now skips unchanged terrain outside each altar's original bu
 level and the original sizes from the balancing table. Blocks touching the original area stay saved. Outside
 it, a difference in even one material or fill value keeps the whole block.
 
-Existing worlds get the smaller records on the next successful save with this fix enabled. Reload that save
-to see the result. The host logs the record, altar and chunk counts when it compacts a record. If the game
-version, altar, baked terrain or validation is unresolved, Kiln keeps the original record and logs a warning.
-The game's 4,096-chunk collection limit still applies before compaction.
+In an existing world, the next successful save with this fix enabled can shrink eligible records.
+Reload that save to see the result. The host logs the record, altar and before/after chunk counts for
+each compacted record. If Kiln cannot verify the format, altar, material mapping or baked terrain,
+or if validation fails, it keeps the entire record and warns once per reason. One unavailable
+column can therefore prevent a record from shrinking. The game's 4,096-chunk collection limit
+still applies before compaction.
 
 To turn this off, set `"compactBaseTerrain": false` in the host's `kiln/config/build.json` (or the active
 profile's config directory) and restart. The optional gate is `build.voxel_save`. Water saves are independent.

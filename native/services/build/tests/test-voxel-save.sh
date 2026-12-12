@@ -13,4 +13,6 @@ native="$here/../../.."
 "${CXX:-$(command -v clang++ || command -v g++)}" -std=c++20 -O1 -Wall -Wextra -pthread \
     -I"$native/core/abi" -I"$native/core/src" -I"$native/third_party" \
     "$here/voxel_save_hook_test.cpp" "$native/core/src/services/game_functions_core.cpp" -o "$out/voxel_save_hook_test"
-"$out/voxel_save_hook_test"
+config=$(mktemp -d "$out/voxel-save-config.XXXXXX")
+trap 'rm -rf "$config"' EXIT
+"$out/voxel_save_hook_test" "$config"

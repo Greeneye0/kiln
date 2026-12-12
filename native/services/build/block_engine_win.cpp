@@ -75,12 +75,15 @@ int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],
     // interpreting a failed Y seek as air. A valid zero-height column has non-null empty spans.
     const auto controls=field<BaseSpan>(h,0x30); // kiln-game-value: sigdb build/base_column.seek
     const auto payload=field<BaseSpan>(h,0x50); // kiln-game-value: sigdb build/base_column.compressed
-    if(h[0x90] && field<uintptr_t>(h,0x20) && acq.value==h && controls.data && payload.data) { // kiln-game-value: sigdb build/base_column.ready and build/base_column.data
+    const auto height=field<uint32_t>(h,0x78); // kiln-game-value: sigdb build/BaseColumnSeekBrick reads build/base_column.seek + 0x48
+    if(h[0x90] && field<uintptr_t>(h,0x20) && acq.value==h && // kiln-game-value: sigdb build/base_column.ready and build/base_column.data
+       controls.data && payload.data && (!height || controls.count)) {
         const auto seek=gf::build::baseColumnSeekBrick::call(owner,h+0x30,static_cast<uint32_t>(brick[1]));
         const auto end=field<uint32_t>(h,0x60);
         if(!seek.ok()) {
             result=seek.status==KILN_GF_ERR_FAULTED?-1:0;
-        }else if(end>payload.count || (seek.value && !controls.count)) {
+        }else if(end>payload.count || bool(seek.value)!=(static_cast<uint32_t>(brick[1])<height) ||
+                 h[0x48]>32) { // kiln-game-value: sigdb build/BaseColumnSeekBrick reads build/base_column.seek + 0x18 (buffered bits)
             result=0;
         }else if(!seek.value) {
             std::memset(out,0,512*sizeof *out);result=1;

@@ -97,6 +97,13 @@ int main() {
     std::memcpy(&check_word, p + sizeof edited, 2);
     check(check_word == static_cast<uint16_t>(XXH3_64bits(p, sizeof edited)), "kept compressed block check still valid");
     check(compact(expected, stock, reader).status == Status::Unchanged, "second pass stable");
+    Cells fill_edit{};
+    fill_edit[0] = 0x0100;
+    src = header();
+    chunk(src, 64, {{1}, compressed(fill_edit)});
+    expected = header();
+    chunk(expected, 64, {{0}, compressed(fill_edit)});
+    check(compact(src, stock, reader).bytes == expected, "a single different fill byte keeps the block");
 
     // The game loader checks the decoded block, even if the descriptor bytes survive unchanged.
     for (bool protect : {true, false}) {

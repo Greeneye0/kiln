@@ -177,7 +177,8 @@ KilnOwner reported_owner=0;
 uint64_t reported_session=0;uintptr_t reported_world=0;
 void report(const KilnCapsApi* caps,size_t index,const char* name,bool qualified,const char* missing,bool session,
             uint32_t session_why,bool new_session) {
-    uint32_t reason=(provenance_faulted || damage_faulted)?KILN_CAP_REASON_FAULTED:qualified?(session?session_why:0):KILN_BUILD_BLOCK_SYMBOL_MISSING;
+    uint32_t reason=(provenance_faulted || damage_faulted)?uint32_t(KILN_CAP_REASON_FAULTED):
+                    qualified?(session?session_why:0):uint32_t(KILN_BUILD_BLOCK_SYMBOL_MISSING);
     uint32_t state=reason==KILN_BUILD_BLOCK_NO_SESSION?KILN_CAP_PENDING:reason?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE;
     const char* text=(provenance_faulted || damage_faulted)?"block engine state faulted; restart required; further world edits refused":!qualified?missing:reason==KILN_BUILD_BLOCK_WRONG_SIDE?"server authority only; ask the host or dedicated server":
         reason==KILN_BUILD_BLOCK_OFFLINE?"no game session provider in this process":

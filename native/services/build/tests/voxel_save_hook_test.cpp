@@ -16,28 +16,46 @@ KilnBaseRulesApi rules{};
 VoxelWorld grid{};
 Zone zones[2]{};
 Array<Zone> bzs{zones, 2, 2};
+// Small synthetic VoxelWorld with colliding GUID keys and a wrapped probe chain.
+struct MaterialMap {
+    uint64_t* bits;
+    uint64_t capacity;
+    Id* keys;
+    uint8_t* values;
+    uint32_t count;
+};
+struct Editor {
+    void* store;
+    std::array<Id, 256> guids;
+    MaterialMap map;
+} editor{};
 Level level{0x724bf568, 8, 1, 2, 1, 5};
-uint64_t world_id = 1;
-bool on_tick = true, missing = false;
+uint64_t world_id = 1, step = 1;
+bool on_tick = true, missing = false, have_level = true, switch_world = false, gate_on = true;
+bool remap_during_read = false;
+uint16_t baked_cell = 0;
+std::string config_dir;
 void* fail_once = nullptr;
-int reads = 0;
+int reads = 0, warnings = 0;
 }
 const KilnApi* g_api = &api;
 const KilnWorldApi* g_world = &world;
 KilnOwner g_owner = 1;
 Layout L;
 Features F;
-void logf(int, const char*, ...) {}
+void logf(int severity, const char*, ...) { if (severity == KILN_LOG_WARN) ++warnings; }
 bool tick_thread() { return on_tick; }
 uintptr_t server_world() { return 1; }
 const VoxelWorld* vox() { return &grid; }
 bool block_base_available() { return true; }
 void block_base_fault() { std::abort(); }
 int block_base_brick(uintptr_t editor, const int32_t brick[3], KilnVoxel* cells, KilnOwner) {
-    assert(editor == grid.voxels && (brick[0] == 8 || brick[0] == 9) && !brick[1] && !brick[2]);
+    assert(editor == grid.voxels && (brick[0] == 8 || brick[0] == 9 || brick[0] == 24) && !brick[1] && !brick[2]);
     ++reads;
     if (missing) return 0;
-    std::fill_n(cells, 512, 0);
+    if (switch_world) ++world_id;
+    if (remap_during_read) kb::editor.map.values[0] = 1;
+    std::fill_n(cells, 512, baked_cell);
     return 1;
 }
 bool seh_copy(void* dst, const void* src, size_t n) {
@@ -54,7 +72,7 @@ uint32_t fnv1a(std::string_view text, uint32_t h) {
 }
 } // namespace kb
 
-int main() {
+int main(int argc, char** argv) {
     using namespace kb;
     using namespace kb::voxel_save;
     fake_game_types::Catalog catalog;
@@ -65,7 +83,7 @@ int main() {
     types = fake_game_types::api(&catalog);
     rules.header = {sizeof rules, KILN_BASE_RULES_VERSION};
     rules.state = [](char* dst, size_t cap, size_t* n) -> KilnResult {
-        const char json[] = R"({"table":true,"original":{"sizes":[[],[40,40,40],[80,80,80]]},"effective":{"sizes":[[],[80,80,80],[80,80,80]]}})";
+        const char json[] = R"({"table":true,"original":{"sizes":[[],[40,40,40],[80,80,80],[120,120,120],[160,160,160],[160,160,160]]},"effective":{"sizes":[[],[80,80,80],[80,80,80],[239,239,239],[239,239,239],[239,239,239]]}})";
         assert(cap >= sizeof json);
         *n = sizeof json - 1;
         std::memcpy(dst, json, sizeof json);
@@ -80,6 +98,7 @@ int main() {
         info->lifecycle = 1;
         info->worlds[KILN_WORLD_SERVER] = 1;
         info->sessions[KILN_WORLD_SERVER] = world_id;
+        info->steps[KILN_WORLD_SERVER] = step;
         return KILN_OK;
     };
     api.singleton = [](uintptr_t, KilnStr name) {
@@ -87,21 +106,29 @@ int main() {
         return reinterpret_cast<uintptr_t>(&bzs);
     };
     api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
-        assert(sv(name) == "players/attr.level");
-        *out = 0x724bf568;
+        const auto key = sv(name);
+        if (key == "players/attr.level") *out = 0x724bf568;
+        else if (key == "build/world.material_guids") *out = offsetof(Editor, guids);
+        else if (key == "build/world.material_map") *out = offsetof(Editor, map);
+        else if (key == "content/hmap.bits") *out = offsetof(MaterialMap, bits);
+        else if (key == "content/hmap.capacity") *out = offsetof(MaterialMap, capacity);
+        else if (key == "content/hmap.count") *out = offsetof(MaterialMap, count);
+        else if (key == "content/hmap.keys") *out = offsetof(MaterialMap, keys);
+        else if (key == "content/hmap.values") *out = offsetof(MaterialMap, values);
+        else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
     world.component = [](KilnEntity altar, uint32_t hash, uint32_t* n) -> const void* {
         assert(altar == 10 && hash == ecs_hash("Level"));
         *n = sizeof level;
-        return &level;
+        return have_level ? &level : nullptr;
     };
     kiln::gate::GameFunctionsEnv env{};
     env.resolve_symbol = [](void*, std::string_view, uintptr_t* out) {
         *out = 0x1234;
         return true;
     };
-    env.feature_on = [](void*, std::string_view) { return true; };
+    env.feature_on = [](void*, std::string_view name) { return name != "build.voxel_save" || gate_on; };
     env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* out) -> KilnResult {
         *out = 1;
         return KILN_OK;
@@ -120,6 +147,25 @@ int main() {
         ++decodes;
         return result;
     });
+    assert(argc == 2);
+    config_dir = argv[1];
+    api.path = [](int32_t kind, char* dst, size_t cap, size_t* n) -> KilnResult {
+        assert(kind == KILN_PATH_CONFIG && cap > config_dir.size());
+        *n = config_dir.size();
+        std::memcpy(dst, config_dir.c_str(), *n + 1);
+        return KILN_OK;
+    };
+    const auto config = std::filesystem::path(config_dir) / "build.json";
+    std::ofstream(config) << R"({"compactBaseTerrain":false,"fixBaseWaterSave":true})";
+    voxel_save_install(true);
+    assert(!installed && !warnings);
+    std::filesystem::remove(config);
+    gate_on = false;
+    voxel_save_install(true);
+    assert(!installed && warnings == 1);
+    gate_on = true;
+    voxel_save_install(false);
+    assert(!installed && warnings == 1);
     voxel_save_install(true);
     assert(installed);
     F.zones = F.persist = true;
@@ -128,7 +174,16 @@ int main() {
     L.zone_entity = 64;
     L.zone_abandoned = 70;
     void* store = &grid;
-    grid.voxels = reinterpret_cast<uintptr_t>(&store);
+    editor.store = store;
+    uint64_t bits = 9;
+    Id keys[4] = {{7},{},{},{3}};
+    uint8_t values[4] = {2,0,0,1};
+    editor.map = {&bits, 4, keys, values, 2};
+    editor.guids[1] = keys[3];
+    editor.guids[2] = keys[0];
+    grid.voxels = reinterpret_cast<uintptr_t>(&editor);
+    grid.tile[0] = grid.tile[1] = 256;
+    grid.tiles[0] = grid.tiles[1] = 80;
     Region base{{42}, {{-40,-40,-40}, {40,40,40}}};
     Array<Region> list{&base, 1, 1};
     zones[0].abandoned = 1;
@@ -140,22 +195,94 @@ int main() {
     }
     Bytes original(header_size + 72);
     original[0] = 6;
+    std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
     original[header_size] = 64;
     original[header_size + 6] = 6;
     original[header_size + 8] = 1;
     Array<uint8_t> blob{};
-    auto save = [&](bool compacted) {
+    const void* materials = editor.guids.data();
+    auto save = [&](bool compacted, const Bytes* replacement = nullptr) {
         auto data = original;
         blob = {data.data(), data.size(), data.size()};
-        auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &base.box, original.data() + 1);
+        auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &base.box, materials);
         assert(call.ok() && call.value == 1 && blob.data == data.data() && blob.capacity == original.size());
-        assert(data == original && blob.count == (compacted ? header_size : original.size()));
+        if (replacement) {
+            assert(blob.count == replacement->size() && std::equal(replacement->begin(), replacement->end(), data.begin()));
+        } else assert(data == original && blob.count == (compacted ? header_size : original.size()));
     };
     auto prepare = [&] { voxel_save_begin(&list, &bzs); };
     prepare();
     save(true); // original level 1, despite 80 m effective size
     save(false); // extra Kiln box outside the captured prefix
     assert(reads == 1);
+    original[header_size + 8] = 3;
+    baked_cell = 0xff02;
+    values[0] = 1; // identical forward table, loader remaps slot 2 to slot 1
+    prepare();
+    save(false);
+    values[0] = 2;
+    bits = 8; // unknown GUID would load as air
+    prepare();
+    save(false);
+    bits = 9;
+    original[17] ^= 1;
+    prepare();
+    save(false); // header differs from the game argument
+    materials = original.data() + 1;
+    prepare();
+    save(false); // argument and header agree with one another, but differ from the baked world's table
+    materials = editor.guids.data();
+    original[17] ^= 1;
+    // Even a table identical to the world's can have a duplicate GUID that loads into another slot.
+    editor.guids[2] = editor.guids[1];
+    std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+    prepare();
+    save(false);
+    editor.guids[2] = keys[0];
+    std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+    original[header_size + 8] = 1;
+    baked_cell = 0;
+    original[0] = 5;
+    const int before = warnings;
+    for (int i = 0; i < 2; ++i) {
+        prepare();
+        save(false);
+    }
+    assert(warnings == before + 1);
+    original[0] = 6;
+    have_level = false;
+    prepare();
+    save(false);
+    have_level = true;
+    zones[1].altar = 0;
+    prepare();
+    save(false);
+    zones[1].altar = 10;
+    prepare();
+    voxel_save_reset(); // another list builder ran, without a qualified world-save caller
+    save(false);
+    prepare();
+    ++step;
+    save(false);
+    L.level = 5;
+    prepare();
+    save(false);
+    L.level = 6;
+    grid.tile[0] = 64;
+    grid.tiles[0] = 1;
+    prepare();
+    save(false); // edge of grid, even if the adapter would return matching cells
+    grid.tile[0] = 256;
+    grid.tiles[0] = 80;
+    original[header_size + 2] = 0xe0; // Y = -32 cells, no baked brick below the floor
+    original[header_size + 3] = 0xff;
+    prepare();
+    save(false);
+    original[header_size + 2] = 0;
+    original[header_size + 3] = 0x20; // Y = 8192 cells, past the grid ceiling
+    prepare();
+    save(false);
+    original[header_size + 2] = original[header_size + 3] = 0;
     level.current = 2;
     prepare();
     save(false); // stock level 2
@@ -196,5 +323,37 @@ int main() {
     fail_once = &blob.count; // publishing the new size fails, forcing rollback
     save(false);
     assert(reads == 5 && decodes == 2 && !fail_once);
+    auto kept = original;
+    kept[header_size + 8] = 0;
+    kept.erase(kept.begin() + header_size + 9, kept.begin() + header_size + 13);
+    prepare();
+    save(true, &kept);
+    const auto prior = reads;
+    switch_world = true;
+    prepare();
+    save(false); // reader changed session after admission
+    assert(reads > prior);
+    switch_world = false;
+    // Actual gate, all altar levels and a fractional 239 m box. Slot two's mapping now agrees.
+    for (int i = 0; i < 3; ++i) {
+        zones[1].lo[i] = -(239LL << 31);
+        zones[1].hi[i] = 239LL << 31;
+        base.box.lo[i] = -119.5f;
+        base.box.hi[i] = 119.5f;
+    }
+    original.resize(header_size + 72);
+    std::fill(original.begin() + header_size + 8, original.end(), 0);
+    original[header_size] = 192; // x = 96 m, outside every stock size
+    original[header_size + 8] = 3;
+    baked_cell = 0xff02;
+    for (level.current = 1; level.current <= 5; ++level.current) {
+        prepare();
+        save(true);
+    }
+    level.current = 5;
+    remap_during_read = true;
+    prepare();
+    save(false);
+    assert(values[0] == 1); // changed inside the reader, caught by the second map check
     std::puts("voxel save: simulated world save, level selection, refusal paths and rollback passed");
 }
