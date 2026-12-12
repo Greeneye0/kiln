@@ -21,12 +21,14 @@ KilnPlayersApi players{};
 bool verified = true, qualified = true, tick = true, feature = true, server = true, missing = false;
 int plans, fail_install, installs, revokes, swaps, saves, sends, writes, parses;
 constexpr char current_sha[] = "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3";
-bool unknown_build, second_creator;
+bool unknown_build, second_creator, missing_knowledge, bad_knowledge_layout;
 bool fail_plan, keep_spawn, fail_save, final, invalid_swap, creator, advance, refuse, fail_second, pass_through;
 uint32_t wanted_scene;
 std::string last_log;
 constexpr uint32_t Handle = 64;
-std::array<uint8_t, 328> record{};
+std::array<std::array<uint8_t, 328>, 2> records{};
+auto& record = records[0];
+int upload_logs;
 std::array<uint8_t, 32> save{};
 Replication slot{};
 Bytes original = {'S','2','B','H',2,0,0,0,9,1,6,0,0,0,'z',1,2,3};
@@ -92,6 +94,27 @@ void game_write(Replication* r, void*, uint32_t version) {
     echoed.assign(r->entity.data, r->entity.data + r->entity.count);
 }
 
+// Model the vanilla channel-10 planner. Only a full request clears the player's preloaded map.
+constexpr size_t KnowledgeStride = 0x110, PlayerReady = 0x1e, PlayerFull = 0x22;
+std::array<uint8_t, KnowledgeStride * 2> replication{};
+constexpr size_t Blocks = 0x98, Single = 0xd2, BlockStride = 0x90, BlockValid = 0x8a;
+std::array<uint8_t, Single + 1> knowledge{};
+std::array<uint8_t, BlockStride * 2> blocks{};
+std::array<uint32_t, 2> local_quest{77, 88}, server_quest{0, 99};
+int knowledge_updates, full_maps;
+void game_knowledge(uint8_t* state, void* registry, uint32_t handle) {
+    CHECK(state == replication.data() && registry == knowledge.data());
+    const auto i = handle & 63;
+    auto* player = state + i * KnowledgeStride;
+    ++knowledge_updates;
+    if (player[PlayerReady] && player[PlayerFull]) {
+        CHECK(blocks[i * BlockStride + BlockValid]);
+        local_quest[i] = server_quest[i];
+        ++full_maps;
+        player[PlayerFull] = 0;
+    }
+}
+
 void game_send(Replication* r, void*, void*) { ++sends; CHECK(r == &slot); }
 
 struct Spawn { uint8_t status; uint8_t rest[63]; };
@@ -109,7 +132,7 @@ Spawn* game_transform(Spawn* result, uint8_t* p, uint8_t*) {
 template <auto F> auto hook() { return reinterpret_cast<decltype(F)>(handlers.at(reinterpret_cast<uintptr_t>(F))); }
 
 size_t dispatch(KilnCharacterExchange* e) {
-    CHECK(e->size == sizeof *e && e->account == 33 && e->handle == Handle && e->id[0] == 42);
+    CHECK(e->size == sizeof *e && e->account == 33 && e->handle == slot.handle && e->id[0] == 42);
     if (e->operation == KILN_CHARACTER_PLAN_SPAWN) {
         ++plans;
         CHECK(!e->length && !e->replacement && !e->capacity && key(e->name) == "player");
@@ -139,7 +162,13 @@ size_t dispatch(KilnCharacterExchange* e) {
 
 void setup() {
     host.size = sizeof host;
-    host.log = [](KilnOwner, int32_t, KilnStr msg) { last_log = key(msg); };
+    host.log = [](KilnOwner, int32_t, KilnStr msg) {
+        last_log = key(msg);
+        if (last_log.find("original S2BH") != std::string::npos) {
+            ++upload_logs;
+            CHECK(last_log.ends_with("original S2BH revision 6, 18 encoded bytes, 2 knowledge pairs."));
+        }
+    };
     host.build_info = [](KilnBuildInfo* b) -> KilnResult {
         if (!unknown_build) std::memcpy(b->exe_sha256, current_sha, sizeof current_sha);
         b->verified = verified;
@@ -170,25 +199,34 @@ void setup() {
     };
     hooks.revoke = [](KilnHandle) -> KilnResult { ++revokes; return KILN_OK; };
     symbols = {{"characters/StartUpload", uintptr_t(game_start)}, {"characters/ParseUpload", uintptr_t(game_parse)},
+               {"characters/PlanKnowledge", uintptr_t(game_knowledge)},
                {"characters/WriteReply", uintptr_t(game_write)}, {"characters/SendReply", uintptr_t(game_send)},
                {"characters/DecodeEntity", uintptr_t(decode)}, {"saves/PublishCharacters", uintptr_t(game_publish)},
                {"characters/SelectSpawn", uintptr_t(game_spawn)}, {"characters/SpawnScene", uintptr_t(game_scene)},
                {"characters/SpawnTransform", uintptr_t(game_transform)}};
     host.symbol = [](KilnStr name, uintptr_t* ptr) -> KilnResult {
+        if (missing_knowledge && key(name) == "characters/PlanKnowledge") return KILN_ERR_NOT_FOUND;
         if (missing && key(name) == "characters/SendReply") return KILN_ERR_NOT_FOUND;
         *ptr = symbols.at(key(name));
         return KILN_OK;
     };
     host.constant = [](KilnStr name, int64_t* dst) -> KilnResult {
         static const std::map<std::string, int> fields{
-            {"labbot/save2.slots", 8}, {"players/rec.count", 1}, {"players/rec.stride", 328}, {"players/rec.name", 32},
+            {"characters/knowledge.stride", KnowledgeStride}, {"characters/knowledge.base", 0x10},
+            {"characters/knowledge.ready", 0xe}, {"characters/knowledge.full", 0x12},
+            {"players/know.blocks", Blocks}, {"players/know.single", Single},
+            {"players/know.block_stride", BlockStride}, {"players/know.block_valid", BlockValid},
+            {"labbot/save2.slots", 8}, {"players/rec.count", 2}, {"players/rec.stride", 328}, {"players/rec.name", 32},
             {"players/rec.account", 72}, {"characters/rec.character", 80}, {"characters/rec.is_new", 320},
             {"characters/rec.spawn", 20}, {"characters/gs.state", 16}, {"characters/state.flags", 24},
             {"characters/gs.world", 8}, {"labbot/save.handle", 8}, {"labbot/save.state", 12},
             {"labbot/save.version", 260}, {"labbot/save.final", 249}, {"labbot/save.upload", 272}};
         *dst = fields.at(key(name));
+        if (bad_knowledge_layout && key(name) == "characters/knowledge.full") *dst = KnowledgeStride;
         return KILN_OK;
     };
+    put(knowledge.data(), Blocks, blocks.data());
+    blocks[BlockValid] = 1;
     put(save.data(), 8, &slot);
     put(save.data(), 16, save.data());
     put(record.data(), 0, Handle);
@@ -213,10 +251,12 @@ void gates() {
     feature = false; blocked("switch"); feature = true;
     server = false; blocked("dedicated"); server = true;
     missing = true; blocked("symbol"); missing = false;
+    bad_knowledge_layout = true; blocked("knowledge replication layout"); bad_knowledge_layout = false;
+    missing_knowledge = true; blocked("symbol"); missing_knowledge = false;
     initialize(&host, 1, true);
     CHECK(availability(&message, &enabled) == KILN_OK && !enabled && installs == 0);
-    fail_install = 6;
-    CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && revokes == 5);
+    fail_install = 7;
+    CHECK(enable(dispatch) == KILN_ERR_UNAVAILABLE && revokes == 6);
     CHECK(availability(&message, &enabled) == KILN_ERR_UNAVAILABLE && !enabled);
     // An in-flight handler after rollback must still call the unmodified game function.
     pass_through = true;
@@ -228,11 +268,13 @@ void gates() {
     hook<game_write>()(&slot, nullptr, slot.version);
     hook<game_send>()(&slot, nullptr, nullptr);
     CHECK(writes == 1 && sends == 1 && !swaps && !saves);
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(knowledge_updates == 1 && !full_maps && !replication[PlayerFull]);
     pass_through = false;
     writes = sends = 0;
     initialize(&host, 1, true);
     fail_install = 0;
-    CHECK(enable(dispatch) == KILN_OK && enable(dispatch) == KILN_OK && installs == 12);
+    CHECK(enable(dispatch) == KILN_OK && enable(dispatch) == KILN_OK && installs == 14);
     CHECK(availability(&message, &enabled) == KILN_OK && enabled);
 }
 
@@ -265,7 +307,33 @@ void login_before_upload() {
     hook<game_write>()(&slot, nullptr, 1);
     hook<game_send>()(&slot, nullptr, nullptr);
     CHECK(!writes && !sends);
-    CHECK(!upload_now() && plans == 1 && swaps == 1 && parses == 2);
+    replication[PlayerReady] = 1;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(!full_maps); // a spawn plan alone does not authorize a map replacement
+    CHECK(!upload_now() && plans == 1 && swaps == 1 && parses == 2 && upload_logs == 1);
+    replication[PlayerReady] = 0;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(!full_maps && !replication[PlayerFull]); // defer until the loaded character is ready
+    replication[PlayerReady] = 1;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle + 64);
+    CHECK(!full_maps); // stale generation, same slot
+    tick = false;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    tick = true;
+    blocks[BlockValid] = 0;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    blocks[BlockValid] = 1;
+    knowledge[Single] = 1;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    knowledge[Single] = 0;
+    CHECK(!full_maps && local_quest[0] == 77 && !replication[PlayerFull]);
+    const auto before = replication;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(full_maps == 1 && replication == before && !local_quest[0] && local_quest[1] == 88);
+    CHECK(last_log.find("full player knowledge") != std::string::npos);
+    local_quest[0] = 55;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(full_maps == 1 && replication == before && local_quest[0] == 55); // deltas resume
     CHECK(choose() == 0 && plans == 1);
 
     hook<game_start>()(save.data(), Handle);
@@ -307,6 +375,8 @@ void lifecycle() {
     fail_second = true; join(false); fail_second = false;
     second_creator = true; join(false); second_creator = false;
     CHECK(last_log.find("server-held") != std::string::npos);
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(full_maps == 1 && local_quest[0] == 55); // a failed replacement never arms a refresh
     int prior = parses;
     hook<game_start>()(save.data(), Handle);
     slot.state = 2;
@@ -318,6 +388,8 @@ void lifecycle() {
     CHECK(hook<game_parse>()(&result, &other)->error && parses == prior); // late generation
     CHECK(!hook<game_parse>()(&result, &slot)->error && parses == prior + 2);
     CHECK(hook<game_parse>()(&result, &slot)->error && parses == prior + 2 && slot.entity.data == held.data());
+    hook<game_knowledge>()(replication.data(), knowledge.data(), Handle);
+    CHECK(full_maps == 2); // a new visit gets a new baseline
     // Reuse every game buffer before the worker runs. The echo must still carry the untouched upload.
     original.back() ^= 1;
     ids[0] ^= 1;
@@ -379,6 +451,31 @@ void lifecycle() {
     CHECK(hook<game_spawn>()(&location, record.data(), save.data())->status == 31);
 }
 
+void second_player() {
+    // A valid first slot must never stand in for the second player's map.
+    constexpr uint32_t other = Handle + 1;
+    records[1] = record;
+    put(records[1].data(), 0, other);
+    put(save.data(), 16, &slot);
+    hook<game_start>()(save.data(), other);
+    slot.state = 2;
+    slot.wire = {upload.data(), upload.size(), replySize};
+    Result result{};
+    CHECK(!hook<game_parse>()(&result, &slot)->error);
+    local_quest[0] = 11;
+    replication[KnowledgeStride + PlayerReady] = 1;
+    const auto before = replication;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), other);
+    CHECK(full_maps == 2 && local_quest[1] == 88 && replication == before);
+    blocks[BlockStride + BlockValid] = 1;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), other);
+    CHECK(full_maps == 3 && local_quest[0] == 11 && local_quest[1] == 99 && replication == before);
+    // Preserve the game's own later full requests.
+    replication[KnowledgeStride + PlayerFull] = 1;
+    hook<game_knowledge>()(replication.data(), knowledge.data(), other);
+    CHECK(full_maps == 4 && replication == before);
+}
+
 void wire() {
     const auto current = upload_result(current_sha);
     CHECK(current == UploadResult::HasEntity && upload_result("") == UploadResult::Unknown);
@@ -432,5 +529,6 @@ int main() {
     gates();
     login_before_upload();
     lifecycle();
+    second_player();
     std::printf("PASS dedicated character transport (%d checks)\n", checks);
 }

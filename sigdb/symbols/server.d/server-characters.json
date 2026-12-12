@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Dedicated server characters. See docs/re/characters.md and native/services/characters/tests/server_characters_sigdb_test.py. The verified upload is consumed only after the game's FNV check. Reply serialization, its outer full marker, matching version and the final-request and ack paths form one indivisible feature. No client-side hook.",
+  "comment": "Dedicated server characters. See docs/re/characters.md and native/services/characters/tests/server_characters_sigdb_test.py. The verified upload is consumed only after the game's FNV check. Reply serialization, its outer full marker, matching version, the final-request and ack paths and the live player knowledge baseline form one indivisible feature. No client-side hook.",
   "symbols": {
     "characters/StartUpload": {
       "find": [
@@ -53,6 +53,19 @@
         { "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 60 0F 10 05 ?? ?? ?? ?? 4C 8B F1 49 8B D9 48 8D 4C 24 40 49 8B F0 0F 29 44 24 40 48 8B EA" }
       ]
     },
+    "characters/PlanKnowledge": {
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 8B C0 41 8B D8 83 E0 3F 48 8B F2 48 69 F8 {characters/knowledge.stride:d32} 48 03 F9 48 8D 4F {characters/knowledge.base:d8} E8 ?? ?? ?? ?? 83 E3 3F 48 8D 4F {characters/knowledge.base:d8} 44 8B C3 48 8B D6 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F E9 {characters/PlanPlayerKnowledge:rel32}" }
+      ]
+    },
+    "@characters/KnowledgeFlags": {
+      "find": [
+        { "pattern": "83 E2 3F 48 69 C2 {characters/knowledge.stride:d32} C6 44 08 1E 01 C3" },
+        { "scope": { "symbol": "characters/PlanPlayerKnowledge", "size": 128 }, "pattern": "40 56 48 83 EC 50 80 79 {characters/knowledge.ready:d8} 00 48 8B F1 0F 84 ?? ?? ?? ?? 33 C0 48 89 6C 24 48 38 82 {players/know.single:d32} 48 8B 92 {players/know.blocks:d32} 41 0F 44 C0 4C 89 74 24 28 44 0F B6 76 0D 33 ED 48 8D 0C C0 48 C1 E1 04 48 03 D1 40 38 AA {players/know.block_valid:d32} 48 0F 45 EA 45 84 F6 75 14 44 38 76 {characters/knowledge.full:d8} 75 0E" },
+        { "scope": { "symbol": "characters/PlanPlayerKnowledge", "size": 416 }, "pattern": "48 8D 4E 18 C6 41 7C 00 C6 46 {characters/knowledge.full:d8} 00 44 88 B6 92 00 00 00" },
+        { "scope": { "symbol": "characters/PlanPlayerKnowledge", "size": 416 }, "pattern": "48 8D 4D 08 44 88 A6 91 00 00 00 E8 ?? ?? ?? ?? 48 8B D8 48 3B 45 10" }
+      ]
+    },
     "characters/SelectSpawn": {
       "find": [
         { "pattern": "40 55 53 56 57 41 56 48 8D 6C 24 D0 48 81 EC 30 01 00 00 49 8B 40 {characters/gs.state:d8} 33 FF 49 8B F0 4C 8B F2 48 8B D9 F6 40 {characters/state.flags:d8} 02" }
@@ -75,6 +88,10 @@
     }
   },
   "constants": {
+    "characters/knowledge.stride": { "min_votes": 2 },
+    "characters/knowledge.base": { "min_votes": 2 },
+    "characters/knowledge.ready": { "min_votes": 1 },
+    "characters/knowledge.full": { "min_votes": 2 },
     "characters/rec.is_new": { "min_votes": 1 },
     "characters/rec.spawn": { "min_votes": 1 },
     "characters/gs.state": { "min_votes": 1 },
@@ -83,19 +100,19 @@
   },
   "features": {
     "characters.server": {
-      "symbols": ["characters/StartUpload", "labbot/Save2Receive", "characters/Reassemble", "@characters/VerifiedUpload", "characters/ParseUpload", "@characters/FinalRequest", "@characters/FinalAck", "saves/PublishCharacters", "@characters/MarkFinal", "characters/WriteReply", "@characters/ReplyFields", "characters/SendReply", "characters/DecodeEntity", "characters/SelectSpawn", "@characters/DefaultSpawn", "@characters/Scene", "characters/SpawnScene", "@characters/SpawnTransform", "characters/SpawnTransform"],
-      "constants": ["labbot/save2.slots", "labbot/save.handle", "labbot/save.state", "labbot/save.version", "labbot/save.final", "labbot/save.upload", "players/rec.count", "players/rec.stride", "players/rec.name", "players/rec.account", "characters/rec.character", "characters/rec.is_new", "characters/rec.spawn", "characters/gs.state", "characters/state.flags", "characters/gs.world"],
+      "symbols": ["characters/StartUpload", "labbot/Save2Receive", "characters/Reassemble", "@characters/VerifiedUpload", "characters/ParseUpload", "@characters/FinalRequest", "@characters/FinalAck", "saves/PublishCharacters", "@characters/MarkFinal", "characters/WriteReply", "@characters/ReplyFields", "characters/SendReply", "characters/DecodeEntity", "characters/PlanKnowledge", "characters/PlanPlayerKnowledge", "@characters/KnowledgeFlags", "characters/SelectSpawn", "@characters/DefaultSpawn", "@characters/Scene", "characters/SpawnScene", "@characters/SpawnTransform", "characters/SpawnTransform"],
+      "constants": ["labbot/save2.slots", "labbot/save.handle", "labbot/save.state", "labbot/save.version", "labbot/save.final", "labbot/save.upload", "players/rec.count", "players/rec.stride", "players/rec.name", "players/rec.account", "characters/rec.character", "characters/rec.is_new", "characters/rec.spawn", "characters/gs.state", "characters/state.flags", "characters/gs.world", "characters/knowledge.stride", "characters/knowledge.base", "characters/knowledge.ready", "characters/knowledge.full", "players/know.single", "players/know.blocks", "players/know.block_stride", "players/know.block_valid"],
       "qualification": {
         "side": "server",
         "level": "static",
         "builds": [
-          { "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f", "steam_build": 26404334, "constants": { "labbot/save2.slots": 355568 } },
-          { "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": { "labbot/save2.slots": 355568 } },
-          { "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": { "labbot/save2.slots": 355648 } },
-          { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "labbot/save2.slots": 355648 } },
-          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "labbot/save2.slots": 355648 } }
+          { "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f", "steam_build": 26404334, "constants": { "labbot/save2.slots": 355568, "characters/knowledge.stride": 272, "characters/knowledge.base": 16, "characters/knowledge.ready": 14, "characters/knowledge.full": 18, "players/know.single": 210, "players/know.blocks": 152, "players/know.block_stride": 144, "players/know.block_valid": 138 } },
+          { "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "steam_build": 26430253, "constants": { "labbot/save2.slots": 355568, "characters/knowledge.stride": 272, "characters/knowledge.base": 16, "characters/knowledge.ready": 14, "characters/knowledge.full": 18, "players/know.single": 210, "players/know.blocks": 152, "players/know.block_stride": 144, "players/know.block_valid": 138 } },
+          { "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "steam_build": 27054986, "constants": { "labbot/save2.slots": 355648, "characters/knowledge.stride": 272, "characters/knowledge.base": 16, "characters/knowledge.ready": 14, "characters/knowledge.full": 18, "players/know.single": 210, "players/know.blocks": 152, "players/know.block_stride": 144, "players/know.block_valid": 138 } },
+          { "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "steam_build": 27094742, "constants": { "labbot/save2.slots": 355648, "characters/knowledge.stride": 272, "characters/knowledge.base": 16, "characters/knowledge.ready": 14, "characters/knowledge.full": 18, "players/know.single": 210, "players/know.blocks": 152, "players/know.block_stride": 144, "players/know.block_valid": 138 } },
+          { "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3", "steam_build": 27235125, "constants": { "labbot/save2.slots": 355648, "characters/knowledge.stride": 272, "characters/knowledge.base": 16, "characters/knowledge.ready": 14, "characters/knowledge.full": 18, "players/know.single": 210, "players/know.blocks": 152, "players/know.block_stride": 144, "players/know.block_valid": 138 } }
         ],
-        "runtime_requirement": "Require both characters.server and qualified/characters.server on a verified dedicated build. Recheck the parser, serializer, final handshake, spawn result and in-memory spans on the next build."
+        "runtime_requirement": "Require both characters.server and qualified/characters.server on a verified dedicated build. Recheck the parser, serializer, final handshake, spawn result, player knowledge planner and in-memory spans on the next build."
       }
     }
   }
