@@ -29,6 +29,13 @@ test("a module without a path, one outside every module, and a module name with 
   expect(c).toMatchObject({ symbol: "items/Find", module: "Find (Items).dll", path: "mods/[test]/Find (Items).dll" });
 });
 
+test("brackets in a DLL name are part of the name even when its directory has brackets too", () => {
+  const text = "symbol tools/RootIdentity: changed by Find [beta].dll [mods/Tools [beta]/Find [beta].dll] (hooked or patched by someone else); skipped";
+  expect(capabilityConflicts(caps(row("tools.identity", "conflict", text)))[0]).toMatchObject({
+    module: "Find [beta].dll", path: "mods/Tools [beta]/Find [beta].dll",
+  });
+});
+
 test("only unavailable rows with the conflict reason count, sorted by name", () => {
   const rows = capabilityConflicts(caps(
     row("b.late", "conflict", FIND), row("a.early", "conflict", FIND),

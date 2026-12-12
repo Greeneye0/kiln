@@ -41,6 +41,19 @@ test("a live capability conflict names the module even without a registry report
   await setBoot(true);
   await page.getByRole("button", { name: "Refresh report" }).click();
   await expect(card).toHaveCount(0);
+
+  // A failed refetch retains the previous successful result in the query cache.
+  await setBoot(false);
+  await expect(card).toHaveCount(1);
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock;
+    mock.planCommand("launch_state", { error: { code: "io", message: "Cannot read this launch" } });
+    mock.planCommand("launch_state", { gate: "launch-readable" });
+  });
+  await page.getByRole("button", { name: "Refresh report" }).click();
+  await expect(card).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (name: string) => void } }).__kilnMock.openGate("launch-readable"));
+  await expect(card).toHaveCount(1); // the next successful read restores the current conflict
 });
 
 test("shows base, ordered owners and operations, winner, certainty and refusal reasons", async ({ page }) => {

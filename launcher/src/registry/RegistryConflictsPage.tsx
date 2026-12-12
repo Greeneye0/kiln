@@ -25,7 +25,8 @@ function RegistryFor({ gameId }: { gameId: string }) {
   const status = useGameStatus(gameId);
   // launch_state pairs capabilities with the running game. Registry edits have their own, independent report.
   const launch = useLaunchState(gameId);
-  const caps = launch.data?.stale ? null : launch.data?.capabilities;
+  // A failed refresh leaves the last success cached, including while React Query retries.
+  const caps = launch.isSuccess && !launch.failureCount && !launch.data.stale ? launch.data.capabilities : null;
   // the parser's labels are in the current language: a language change parses again
   const query = useQuery({ queryKey: ["registry_report_read", gameId, language], retry: false, refetchInterval: usePoll(10_000), queryFn: async () => {
     const text = await readRegistryReport(gameId);
