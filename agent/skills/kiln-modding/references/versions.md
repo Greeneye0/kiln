@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.32.37, mod API 0.2.56, MDK packs 0.2.0-dev.32.37.
+**Current:** Kiln 0.2.0-dev.32.38, mod API 0.2.57, MDK packs 0.2.0-dev.32.38.
 The native checks are measured on client builds 27063612 and 27054636 and dedicated-server builds 27054986 and 26430253.
 Availability still depends on the capability row for the API you use.
 
