@@ -1,6 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
