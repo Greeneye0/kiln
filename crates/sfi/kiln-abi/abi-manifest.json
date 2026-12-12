@@ -5121,6 +5121,8 @@
             "item_info": 72,
             "move": 136,
             "peek_result": 192,
+            "perk_slots_read": 408,
+            "perk_slots_write": 416,
             "rarity_rolls": 320,
             "read": 40,
             "read_holder": 208,
@@ -5143,7 +5145,7 @@
             "transfer_report": 168,
             "transfer_rule": 152
           },
-          "size": 408
+          "size": 424
         },
         "KilnItemsChange": {
           "align": 8,
@@ -5486,6 +5488,18 @@
             "to": 20
           },
           "size": 736
+        },
+        "KilnItemsPerkSlots": {
+          "align": 4,
+          "fields": {
+            "entity": 4,
+            "ids": 20,
+            "item": 12,
+            "mask": 16,
+            "size": 0,
+            "stamp": 8
+          },
+          "size": 40
         },
         "KilnItemsRarityRoll": {
           "align": 4,
@@ -5932,7 +5946,7 @@
           "size": 40
         }
       },
-      "sha256": "619ff144a86ba8990d817ba999612015d9e545383e2cea9558e0a5b61e05875a"
+      "sha256": "fd27e2f1d24e998ea45deacc7533fe76df02caaaee8f0510df88650a6cb6e6f0"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -11624,6 +11638,7 @@
             "menu_scroll": 872,
             "menu_set": 464,
             "menu_shown": 848,
+            "mod_keys_blocked": 1136,
             "pointer": 1056,
             "pop_color": 744,
             "pop_font": 832,
@@ -11702,7 +11717,7 @@
             "window_rect": 560,
             "window_state": 1088
           },
-          "size": 1136
+          "size": 1144
         },
         "KilnUiChatCompletion": {
           "align": 4,
@@ -12230,7 +12245,7 @@
           "size": 24
         }
       },
-      "sha256": "273311c3557c8eeeab804e73e998e2b18e36b1302e28b4354ba7a9973bbdec7e"
+      "sha256": "9dc92a960c7058499b4332f1bc6801278465fedc8077715385aba4dd6a760d10"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -15251,7 +15266,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "01b671c2fe404ab998f27fa0d7a7549b26338fd973d089f7d0b49053b3abe555",
+    "src/layout.rs": "79d95389df4cafbd9e87ce519ff97f11f9ef1c25f631cd7736004f02fb6e3a0a",
     "src/services/kiln_abilities.rs": "9e878cf91fa289ccdb410f7656e22bc5ed392c1013b07fe20d58e15aff5c3f0a",
     "src/services/kiln_action_speed.rs": "763c6710b9833cf5263cce42a2850af11b73d46c27cd10ecd7f819218a4d45ce",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -15300,7 +15315,7 @@
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "69c265a379532e7387f70e25cf34d08ce2fcf881f23e5dce7b251b2d11cf060c",
+    "src/services/kiln_items.rs": "58a369cdd6311a5904ed82fcfdf8e2e55528c4b08be7b2b802f4c0b5b3aa1274",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
@@ -15358,7 +15373,7 @@
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "75cc8d5c0522bced76fa878c489f658b2c2b1dc26d25e0c8c636332179b31c68",
+    "src/services/kiln_ui.rs": "5b7b8676054ecbbd00d3cdd7001f086135587075203af5f443c952640efd5192",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",

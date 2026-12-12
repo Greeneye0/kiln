@@ -973,6 +973,17 @@ pub struct KilnItemsRenameStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnItemsPerkSlots {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub stamp: u32,
+    pub item: u32,
+    pub mask: u32,
+    pub ids: [u32; 5],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsApi {
     pub header: KilnServiceHeader,
     pub give: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsRequest, KilnItemsDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
@@ -1025,4 +1036,6 @@ pub struct KilnItemsApi {
     pub give_equip: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsGiveEquipRequest, KilnItemsEquipDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub gear_scale_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsGearScale) -> KilnResult>,
     pub read_marked: Option<unsafe extern "C" fn(KilnEntity, *mut KilnItemsInventory, *mut KilnItemsSlot, *mut u64, u32, *mut u32) -> KilnResult>,
+    pub perk_slots_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnItemsPerkSlots) -> KilnResult>,
+    pub perk_slots_write: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsPerkSlots) -> KilnResult>,
 }

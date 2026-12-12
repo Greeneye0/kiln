@@ -963,6 +963,7 @@ pub struct KilnUiApi {
     pub draw_scope_begin: Option<unsafe extern "C" fn(KilnOwner) -> u64>,
     pub draw_scope_end: Option<unsafe extern "C" fn(u64)>,
     pub is_window_hovered: Option<unsafe extern "C" fn() -> bool>,
+    pub mod_keys_blocked: Option<unsafe extern "C" fn() -> bool>,
 }
 
 #[repr(C)]
