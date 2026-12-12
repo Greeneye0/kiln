@@ -562,15 +562,14 @@ internal static unsafe partial class UiEngine
         UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
-        HudPanels.Plan(new(f.Width, f.Height, f.DpiScale), f.Number,
-            HudPanels.NeedsScreen && Ui.Screens.TryRead(out var screen) && screen.CoversWorld);
-        RenderDispatch.Frame(ui);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        var screen = HudPanels.PlanFrame(f);
+        RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         HudPanels.DrawPreviews(ui);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
-        ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), ScreenNow(), DateTime.UtcNow);
+        ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
         UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && KilnShell.AsksBackdrop(host, page, KilnShell.Visible)));
@@ -632,7 +631,7 @@ internal static unsafe partial class UiEngine
         {
             var looks = ui.LookDepth;
             ui.PushStyleRaw(UiStyle.Player);
-            try { DrawHud(ui, hud); }
+            try { DrawHud(ui, hud, screen); }
             finally { ui.RestoreLooks(looks); }
         }
         DrawScreens(ui);
@@ -647,7 +646,7 @@ internal static unsafe partial class UiEngine
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
         {
-            if (!earlyLines) DrawHud(ui, hud);
+            if (!earlyLines) DrawHud(ui, hud, screen);
             DrawToasts(ui);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
@@ -984,12 +983,6 @@ internal static unsafe partial class UiEngine
             if (drawn is { } box)
                 HudPanels.LineDrawn(group.Key, original ? new(box.Original, box.Original, box.BaseScale, box.BaseScale) : box, measuredOnly);
         }
-    }
-
-    private static ScreenKind ScreenNow()
-    {
-        try { return Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None; }
-        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return ScreenKind.None; }
     }
 
     private static void DrawToasts(UiDraw ui)
