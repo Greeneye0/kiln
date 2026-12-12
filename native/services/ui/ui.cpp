@@ -97,7 +97,6 @@ kui::IniFile g_ini(
         return MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     });
 bool g_imgui = false;
-thread_local const KilnUiFrame* t_in_frame = nullptr;
 
 struct FrameSub : CallbackLifetime {
     KilnHandle handle;
@@ -295,9 +294,6 @@ void overlay_turned_off(int level, const char* reason, const char* detail) {
 
 bool imgui_ready() { return g_imgui; }
 bool in_frame() { return t_in_frame != nullptr; }
-const KilnUiFrame* hud_frame_for(KilnOwner owner) {
-    return t_callback && t_callback->frame_owner == owner ? t_in_frame : nullptr;
-}
 
 bool imgui_create(HWND hwnd, float dpi) {
     if (g_imgui) return true;
@@ -455,7 +451,6 @@ bool dispatch_key(const KilnUiKey& key, bool mouse) {
 }
 
 void frame_owner_retired(KilnOwner owner) {
-    panels::owner_retired(owner);  // never cross into the managed registry under g_sub_mu
     std::lock_guard<std::mutex> lk(g_sub_mu);
     retire_owner_subs(g_frame_subs, owner);
 }
@@ -1117,7 +1112,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.
-    if (result == KILN_OK && owner_cleanup && overlay_drawing_on() &&
+    if (result == KILN_OK && owner_cleanup && overlay_draws() &&
         api->register_service(owner, KilnStr{"kiln.internal.ui.hudpanels", sizeof("kiln.internal.ui.hudpanels") - 1},
                               &panels::host) == KILN_OK)
         api->register_service(owner, KilnStr{KILN_UI_HUDPANELS_SERVICE, sizeof(KILN_UI_HUDPANELS_SERVICE) - 1}, &panels::api);

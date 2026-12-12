@@ -101,6 +101,7 @@ internal static unsafe class UiHudLook
         IReadOnlyList<(string Text, Color Color, float W, float H)> lines, HudPanelLayout? layout)
     {
         var viewport = UiViewport.Of(ui);
+        if (!viewport.Valid) return default;
         var scale = viewport.SafeScale;
         var pad = 10 * scale;
         var lineGap = 2 * scale;
@@ -111,7 +112,7 @@ internal static unsafe class UiHudLook
         var y0 = ay switch { 0 => pad * 4, 1 => (ui.Height - boxH) / 2, _ => ui.Height - boxH - pad * 4 };
         var original = new UiRect(x0, y0, boxW, boxH);
         var box = new HudBox(original, original, scale, scale);
-        if (layout is { } placed && viewport.Valid)
+        if (layout is { } placed)
         {
             var options = new HudPanelOptions { Width = boxW / scale, Height = boxH / scale, Anchor = anchor };
             var plan = HudLayout.Plan(options, placed, viewport);

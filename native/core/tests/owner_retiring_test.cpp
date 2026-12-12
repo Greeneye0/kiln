@@ -5,6 +5,7 @@
 #include <windows.h>  // tests/stubs/windows.h
 
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -223,6 +224,33 @@ int main() {
             check(t->owner_id(424244, buf, sizeof buf, &len) == KILN_ERR_REVOKED, "an owner never made: revoked");
             reg::owner_revoke(m);
             check(t->owner_id(m, buf, sizeof buf, &len) == KILN_ERR_REVOKED, "a revoked owner: revoked");
+        }
+        {  // A native HUD registration racing unload may use the live ID or fail, never the log placeholder.
+            constexpr auto id = "plugin:compass.dll";
+            constexpr int rounds = 2048;
+            std::barrier turn(2);
+            KilnOwner owner = 0;
+            bool consistent = true;
+            std::thread reader([&] {
+                char buf[64];
+                for (int i = 0; i < rounds; ++i) {
+                    turn.arrive_and_wait();
+                    for (int j = 0; j < 16; ++j) {
+                        const auto rc = t->owner_id(owner, buf, sizeof buf, nullptr);
+                        if (rc == KILN_ERR_REVOKED) break;
+                        if (rc != KILN_OK || std::string_view(buf) != id) consistent = false;
+                    }
+                    turn.arrive_and_wait();
+                }
+            });
+            for (int i = 0; i < rounds; ++i) {
+                owner = reg::owner_create(id);
+                turn.arrive_and_wait();
+                reg::owner_revoke(owner);
+                turn.arrive_and_wait();
+            }
+            reader.join();
+            check(consistent, "owner_id racing retirement returns the real owner id or KILN_ERR_REVOKED");
         }
         const KilnOwner mod_h = reg::owner_create("mod:h"), mod_i = reg::owner_create("mod:i");
         uint32_t bits = 99;

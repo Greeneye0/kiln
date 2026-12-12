@@ -653,11 +653,10 @@ uint32_t KILN_CALL c_toasts_avoiding(KilnUiChromeToast* list, uint32_t n, const 
     }
     for (const auto& b : g_placed)
         if (b.h() > 0) obstacles.push_back(b);
-    if (!obstacles.empty()) {
-        // A sideways move may encounter an unmoved HUD box in the next column.
-        for (const auto& b : g_hud)
-            if (b.h() > 0) obstacles.push_back({cv.x + b.x0 * s, cv.y + b.y0 * s, cv.x + b.x1 * s, cv.y + b.y1 * s});
-    }
+    const bool arranged = !obstacles.empty();
+    // A sideways move may encounter an unmoved HUD box in the next column.
+    for (const auto& b : g_hud)
+        if (b.h() > 0) obstacles.push_back({cv.x + b.x0 * s, cv.y + b.y0 * s, cv.x + b.x1 * s, cv.y + b.y1 * s});
     const Box view{cv.x, cv.y, cv.x + cv.w * s, cv.y + cv.h * s};
     skin::stagger(list, n, t.motion[KILN_UI_MOTION_NOTICE_IN_MS]);
     std::vector<skin::Phase> ph(n);
@@ -710,13 +709,15 @@ uint32_t KILN_CALL c_toasts_avoiding(KilnUiChromeToast* list, uint32_t n, const 
         skin::stack(h.data(), idx.size(), place, units::kToastGap, top.data(), shown.get());
         // Give newer notices first choice of the available space. Keep the legacy draw order when no panel moved.
         for (size_t j = 0; j < idx.size(); ++j) {
-            const size_t k = obstacles.empty() ? j : idx.size() - 1 - j;
+            const size_t k = arranged ? idx.size() - 1 - j : j;
             if (!shown[k]) continue;
             const KilnUiChromeToast& e = list[idx[k]];
             const skin::Phase& p = ph[idx[k]];
             const float x0 = place.x - place.ax * laid[k]->w, y0 = top[k] + p.shift;
             Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k]->w) * s, cv.y + (y0 + laid[k]->h) * s};
-            if (!obstacles.empty()) {
+            // A tall default group can force even the newest notice off screen in clear_of.
+            // Keep ordinary legacy placements intact whenever they fit.
+            if (arranged || (!obstacles.empty() && (b.y0 < view.y0 || b.y1 > view.y1))) {
                 b = skin::avoid_panels(b, obstacles, view, units::kToastGap * s, place.up);
                 obstacles.push_back(b);
             }

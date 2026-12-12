@@ -179,8 +179,15 @@ KilnResult KILN_CALL api_owner_grant(KilnOwner owner, uint32_t grants) { return 
 KilnResult KILN_CALL api_owner_grants(KilnOwner owner, uint32_t* out) { return owner_grants(owner, out); }
 KilnResult KILN_CALL api_owner_id(KilnOwner owner, char* buf, size_t cap, size_t* out_len) {
     if (owner == 0 || (!buf && cap)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!owner_alive(owner)) return KILN_ERR_REVOKED;
-    const std::string id = owner_name(owner);
+    // Take one snapshot. A revoke between owner_alive and owner_name would return the log placeholder
+    // "(revoked)" as a successful ID, e.g. for a native mod registering a HUD panel.
+    std::string id;
+    {
+        std::lock_guard lock(g_mutex);
+        const auto it = g_owners.find(owner);
+        if (it == g_owners.end()) return KILN_ERR_REVOKED;
+        id = it->second;
+    }
     if (out_len) *out_len = id.size();
     if (cap) {
         const size_t n = id.size() < cap - 1 ? id.size() : cap - 1;
