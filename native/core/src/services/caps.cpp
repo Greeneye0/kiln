@@ -86,12 +86,12 @@ namespace {
 constexpr KilnHandle kHandleTag = 1ull << 60;  // kiln.caps handles, so one passed to another unsubscribe is not found
 constexpr double kMinGapMs = 1000;            // capabilities.json: at most one write a second
 constexpr size_t kSourceMax = 256;            // bytes of a source kept (owner names are file names)
-constexpr uint32_t kReasonNames = 10;          // reason codes with a name in the file (NONE .. SESSION)
+constexpr uint32_t kReasonNames = 12;          // reason codes with a name in the file (NONE .. CONFLICT; UNKNOWN is never stored)
 
 const char* const kStateName[] = {"unavailable", "available", "pending"};
 const char* const kReasonName[kReasonNames] = {"none",   "symbol-missing", "service-missing", "service-older",
                                                "wrong-side", "needs-kiln-client", "policy", "faulted",
-                                               "offline", "session"};
+                                               "offline", "session", "unknown", "conflict"};
 
 // The kinds of the core's own reports, by precedence: a name the core reports from two lists shows the higher one.
 enum Kind : int { kNotCore = 0, kIdleDll = 1, kDll = 2, kPublished = 3, kService = 4, kFeature = 5, kGate = 6 };

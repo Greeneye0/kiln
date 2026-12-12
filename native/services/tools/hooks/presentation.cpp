@@ -22,10 +22,13 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
+#include "nlohmann/json.hpp"
 
 namespace {
 namespace gf = kiln::gate::functions;
@@ -321,7 +324,10 @@ void on_identity_after(gf::tools::rootIdentity::AfterEvent& ev) {
 // and its map: the proof is that their original bytes read the registry the way Kiln does, and the call between them
 // lands on the map). Another module's hook or patch there (KILN_CODE_FOREIGN) changes nothing the proof says, so it passes;
 // KILN_CODE_UNKNOWN (live bytes unreadable or changing, Kiln's own record broken) and an error still refuse.
-bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign) {
+// foreign_refused (optional): set when the file's bytes fit the pattern and only another module's change over the live code
+// (KILN_CODE_FOREIGN) refused the proof, so a caller can say that it is a conflict and with whom.
+bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign,bool* foreign_refused=nullptr) {
+    if(foreign_refused)*foreign_refused=false;
     if(!hooks||!hooks->read_original||!hooks->code_state)return false;
     std::vector<int> bytes;
     for(const char* p=pattern;*p;) {
@@ -331,13 +337,87 @@ bool qualify_bytes(uintptr_t address,const char* pattern,bool allow_foreign) {
         if(!p[1]||hex(p[0])<0||hex(p[1])<0)return false;bytes.push_back(hex(p[0])*16+hex(p[1]));p+=2;
     }
     std::vector<uint8_t> original(bytes.size());uint32_t state=KILN_CODE_UNKNOWN;uint64_t generation=0;
-    if(bytes.empty()||hooks->read_original(address,original.data(),original.size())!=KILN_OK||hooks->code_state(address,original.size(),&state,&generation)!=KILN_OK||
-        (state!=KILN_CODE_ORIGINAL&&state!=KILN_CODE_MANAGED&&!(allow_foreign&&state==KILN_CODE_FOREIGN)))return false;
+    if(bytes.empty()||hooks->read_original(address,original.data(),original.size())!=KILN_OK||hooks->code_state(address,original.size(),&state,&generation)!=KILN_OK)return false;
     for(size_t i=0;i<bytes.size();++i)if(bytes[i]>=0&&original[i]!=bytes[i])return false;
-    return true;
+    if(state==KILN_CODE_FOREIGN&&!allow_foreign){if(foreign_refused)*foreign_refused=true;return false;}
+    return state==KILN_CODE_ORIGINAL||state==KILN_CODE_MANAGED||(allow_foreign&&state==KILN_CODE_FOREIGN);
 }
 bool qualify(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,false);}
 bool qualify_layout(uintptr_t address,const char* pattern) {return qualify_bytes(address,pattern,true);}
+
+// ---- kiln#265: a hook another module's change kept off is a conflict, with the module named ----
+// The module in a codePatches "by" ("jmp to find.dll+0x26230 [greeneye/find/find.dll]", "call redirected to x.dll+0x10"): its
+// file name, then its path in brackets when the map has it. Empty: the text names none ("bytes changed in place").
+std::string module_of(const std::string& by) {
+    size_t from=std::string::npos;
+    for(const char* lead:{"jmp to ","call redirected to "})if(by.rfind(lead,0)==0){from=std::strlen(lead);break;}
+    if(from==std::string::npos)return {};
+    std::string rest=by.substr(from);
+    const size_t path_at=rest.find(" [");
+    std::string path=path_at==std::string::npos||rest.back()!=']'?std::string():rest.substr(path_at+1);
+    std::string name=rest.substr(0,std::min(path_at,rest.find("+0x")));
+    if(name.rfind("0x",0)==0)return "code outside any module";
+    return path.empty()?name:name+" "+path;
+}
+// Who changed the live code in [address, address + size): the hook map's (map_json, state/hooks.json) "codePatches" rows, the
+// ones sigdb's "hooked or patched by someone else" line is made from, then its "foreign" symbols. "another module" when it cannot say.
+std::string changed_by(uintptr_t address,size_t size) {
+    std::string who="another module";
+    try {
+        if(!hooks||!hooks->map_json||!hooks->image_base||!size)return who;
+        const uintptr_t base=hooks->image_base();
+        if(!base||address<base)return who;
+        const uint64_t lo=address-base,hi=lo+size;
+        size_t length=0;hooks->map_json(nullptr,0,&length);
+        if(!length||length>(size_t{64}<<20))return who;
+        std::string text(length+4096,'\0');size_t got=0;
+        if(hooks->map_json(text.data(),text.size(),&got)!=KILN_OK||got>length+4096)return who;
+        text.resize(got);
+        const auto map=nlohmann::json::parse(text,nullptr,false);
+        const auto rva_of=[](const nlohmann::json& row)->std::optional<uint64_t>{
+            if(!row.is_object()||!row.contains("rva")||!row["rva"].is_string())return std::nullopt;
+            const std::string v=row["rva"].get<std::string>();
+            if(v.rfind("0x",0)!=0||v.size()<3)return std::nullopt;
+            return std::strtoull(v.c_str()+2,nullptr,16);
+        };
+        if(map.is_object()&&map.contains("codePatches")&&map["codePatches"].is_object()&&map["codePatches"].contains("rows")&&map["codePatches"]["rows"].is_array())
+            for(const auto& row:map["codePatches"]["rows"]) {
+                const auto at=rva_of(row);
+                if(!at||*at<lo||*at>=hi||!row.contains("by")||!row["by"].is_string())continue;
+                const std::string module=module_of(row["by"].get<std::string>());
+                if(!module.empty())return module;
+            }
+        if(map.is_object()&&map.contains("foreign")&&map["foreign"].is_array())
+            for(const auto& row:map["foreign"]) {
+                const auto at=rva_of(row);
+                if(!at||*at<lo||*at>=hi||!row.contains("module")||!row["module"].is_string()||row["module"].get<std::string>().empty())continue;
+                std::string module=row["module"].get<std::string>();
+                if(row.contains("path")&&row["path"].is_string()&&!row["path"].get<std::string>().empty())module+=" ["+row["path"].get<std::string>()+"]";
+                return module;
+            }
+    } catch(...) {}
+    return who;
+}
+std::mutex conflict_lock;
+std::array<std::string,KILN_TOOL_HOOK_COUNT> hook_conflicts; // per hook: the row text of the conflict that refused it, else empty
+void clear_conflicts() {std::lock_guard lock(conflict_lock);for(auto& c:hook_conflicts)c.clear();}
+std::string conflict_of(uint32_t hook_id) {
+    std::lock_guard lock(conflict_lock);
+    return hook_id<hook_conflicts.size()?hook_conflicts[hook_id]:std::string();
+}
+// qualify() for the code a hook of `hook_id` needs. When another module's change over the live code is all that refuses it, the
+// hook's capability rows say "conflict" and name the module (KILN_CAP_REASON_CONFLICT) and kiln.log says it once.
+bool qualify_hook(uint32_t hook_id,const char* symbol,uintptr_t address,const char* pattern) {
+    bool foreign=false;
+    const size_t size=std::count(pattern,pattern+std::strlen(pattern),' ')+1;
+    if(qualify_bytes(address,pattern,false,&foreign))return true;
+    if(foreign&&hook_id<KILN_TOOL_HOOK_COUNT) try {
+        const std::string text=std::string("symbol ")+symbol+": changed by "+changed_by(address,size)+" (hooked or patched by someone else); Kiln does not put its own hook over it";
+        {std::lock_guard lock(conflict_lock);hook_conflicts[hook_id]=text;}
+        if(api&&api->log){const std::string line="tools: "+text;api->log(parent_owner,KILN_LOG_WARN,{line.data(),line.size()});}
+    } catch(...) {}
+    return false;
+}
 // Client Post: a change of the picker frame's state becomes one log line and the tools.brush_families text, at most once a
 // second. The line names the state now and how many changes it stands for, then every counter so far.
 void publish_brush_trace() {
@@ -365,24 +445,27 @@ void report_caps() {
     const bool enabled=online&&build.verified&&build.hooks_enabled;
     std::string brush_frames;
     try {if(brush_trace.any())brush_frames="; picker frames: "+brush_trace.summary();} catch(...) {}
-    auto report=[&](const char* name,bool installed,const char* missing,bool client_only=true) {
+    // conflict_hook: the hook whose refusal by another module's change names this row's conflict (KILN_TOOL_HOOK_COUNT: none)
+    auto report=[&](const char* name,bool installed,const char* missing,bool client_only=true,uint32_t conflict_hook=KILN_TOOL_HOOK_COUNT) {
         const bool wrong_side=client_only&&build.side!=KILN_SIDE_CLIENT;
         const bool ready=enabled&&!wrong_side&&installed;
         const bool ammo_fault=std::strncmp(name,"ui.ammo.",8)==0&&ammo::failed();
-        const uint32_t reason=ammo_fault?KILN_CAP_REASON_FAULTED:!online?KILN_CAP_REASON_OFFLINE:wrong_side?KILN_CAP_REASON_WRONG_SIDE:!enabled?KILN_CAP_REASON_POLICY:KILN_CAP_REASON_SYMBOL_MISSING;
-        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?"tool presentation is client-only":!enabled?"hooks are disabled by the build policy":missing;
+        const std::string conflict=ready||ammo_fault||!online||wrong_side||!enabled?std::string():conflict_of(conflict_hook);
+        const uint32_t reason=ammo_fault?KILN_CAP_REASON_FAULTED:!online?KILN_CAP_REASON_OFFLINE:wrong_side?KILN_CAP_REASON_WRONG_SIDE:!enabled?KILN_CAP_REASON_POLICY:
+            !conflict.empty()?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_SYMBOL_MISSING;
+        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?"tool presentation is client-only":!enabled?"hooks are disabled by the build policy":!conflict.empty()?conflict.c_str():missing;
         std::string text(why);
         if(!brush_frames.empty()&&std::strcmp(name,"tools.brush_families")==0)try {text+=brush_frames;} catch(...) {}
         caps->report(parent_owner,{name,std::strlen(name)},ready?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,ready?KILN_CAP_REASON_NONE:reason,{text.data(),text.size()});
     };
     report("ui.ammo.list",ammo::available(),"exact selector/finalizer/pick mapping, stable client ECS reader or client item catalog adapter is unavailable");
     report("ui.ammo.pick",ammo::available(),"native pick suppression and backpack-source validation are not qualified or installed");
-    report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup mapping is unavailable or its hook was refused",false);
+    report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup mapping is unavailable or its hook was refused",false,KILN_TOOL_HOOK_MATERIAL_LOOKUP);
     report("tools.material_picker",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER),"selector or owned held-tool observer is unavailable");
     report("tools.material_snapshot",false,"separate per-player backpack/magic-chest observations are not qualified; aggregate selector counts are not split or fabricated");
-    report("tools.preview",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW),"owned preview constructor mapping is unavailable or its hook was refused");
-    report("tools.brush_families",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER),"caller-scoped brush frame or owned held-tool observer is unavailable");
-    report("tools.identity",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY),"root identity mapping is unavailable or its hook was refused");
+    report("tools.preview",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW),"owned preview constructor mapping is unavailable or its hook was refused",true,KILN_TOOL_HOOK_PREVIEW);
+    report("tools.brush_families",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER),"caller-scoped brush frame or owned held-tool observer is unavailable",true,KILN_TOOL_HOOK_BRUSH_PICKER);
+    report("tools.identity",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY),"root identity mapping is unavailable or its hook was refused",true,KILN_TOOL_HOOK_IDENTITY);
 }
 constexpr char kLookupPattern[]="4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00";
 constexpr char kPreviewPattern[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00";
@@ -413,7 +496,7 @@ bool install_brush_frame() {
     // on it); Kiln never hooks, patches or calls it, so a foreign detour on it is not a reason to refuse (qualify_layout).
     if(site<7||
        api->symbol({query_symbol,sizeof query_symbol-1},&query)!=KILN_OK||!query||
-       !qualify(site-7,"0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74")||
+       !qualify_hook(KILN_TOOL_HOOK_BRUSH_PICKER,"tools/BrushQueryFrame",site-7,"0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74")||
        !qualify_layout(query,"4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00"))return false;
     uint8_t call[5]{};int32_t relative=0;
     if(hooks->read_original(site,call,sizeof call)!=KILN_OK||call[0]!=0xe8)return false;
@@ -518,12 +601,14 @@ KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* 
     out->preview=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW);out->brushes=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER);
     out->identity=ready&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY);
     out->reason=!online?KILN_CAP_REASON_OFFLINE:build.side!=KILN_SIDE_CLIENT?KILN_CAP_REASON_WRONG_SIDE:
-        !build.verified||!build.hooks_enabled?KILN_CAP_REASON_POLICY:out->picker&&out->preview&&out->brushes&&out->identity?KILN_CAP_REASON_NONE:KILN_CAP_REASON_SYMBOL_MISSING;
+        !build.verified||!build.hooks_enabled?KILN_CAP_REASON_POLICY:out->picker&&out->preview&&out->brushes&&out->identity?KILN_CAP_REASON_NONE:
+        !conflict_of(KILN_TOOL_HOOK_PREVIEW).empty()||!conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()||!conflict_of(KILN_TOOL_HOOK_BRUSH_PICKER).empty()?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_SYMBOL_MISSING;
     return KILN_OK;
 }
 void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     api=value;parent_owner=parent;struct Report {~Report(){report_caps();}} report;
     if(!api||child)return;
+    clear_conflicts(); // this install's refusals only
     hooks=kiln::hooks_v2(api);if(!hooks||hooks->header.size<offsetof(KilnHooksApi,code_state)+sizeof(hooks->code_state))return;
     gf_api=static_cast<const KilnGateFunctionsApi*>(
         api->service({KILN_GATE_FUNCTIONS_SERVICE,sizeof(KILN_GATE_FUNCTIONS_SERVICE)-1},KILN_GATE_FUNCTIONS_VERSION));
@@ -543,7 +628,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     if(hooks->subscribe_owner_retiring(child,&owner_retiring,nullptr,&retiring)!=KILN_OK){api->owner_revoke(child);child=0;return;}
     const uintptr_t lookup_addr=gf::tools::terrainConfigLookup::address(gf_api);
     bool lookup_ok=false;
-    if((client||server)&&lookup_addr&&qualify(lookup_addr,kLookupPattern)) {
+    if((client||server)&&lookup_addr&&qualify_hook(KILN_TOOL_HOOK_MATERIAL_LOOKUP,"tools/TerrainConfigLookup",lookup_addr,kLookupPattern)) {
         lookup_sub.assign(gf_api,gf::tools::terrainConfigLookup::before(gf_api,child,&on_lookup_before,0,0,"tools/TerrainConfigLookup"));
         lookup_ok=static_cast<bool>(lookup_sub);
     }
@@ -551,7 +636,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     if(client) {
         const uintptr_t preview_addr=gf::tools::materialPreview::address(gf_api);
         bool preview_ok=false;
-        if(preview_addr&&qualify(preview_addr,kPreviewPattern)) {
+        if(preview_addr&&qualify_hook(KILN_TOOL_HOOK_PREVIEW,"tools/MaterialPreview",preview_addr,kPreviewPattern)) {
             preview_after_sub.assign(gf_api,gf::tools::materialPreview::after(gf_api,child,&on_preview_after,0,0,"tools/MaterialPreview"));
             if(preview_after_sub)
                 preview_before_sub.assign(gf_api,gf::tools::materialPreview::before(gf_api,child,&on_preview_before,0,0,"tools/MaterialPreview"));
@@ -562,7 +647,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
 
         const uintptr_t identity_addr=gf::tools::rootIdentity::address(gf_api);  // own link at content.itemShown's address
         bool identity_ok=false;
-        if(identity_addr&&qualify(identity_addr,kIdentityPattern)) {
+        if(identity_addr&&qualify_hook(KILN_TOOL_HOOK_IDENTITY,"tools/RootIdentity",identity_addr,kIdentityPattern)) {
             identity_after_sub.assign(gf_api,gf::tools::rootIdentity::after(gf_api,child,&on_identity_after,0,0,"tools/RootIdentity"));
             if(identity_after_sub)
                 identity_before_sub.assign(gf_api,gf::tools::rootIdentity::before(gf_api,child,&on_identity_before,0,0,"tools/RootIdentity"));

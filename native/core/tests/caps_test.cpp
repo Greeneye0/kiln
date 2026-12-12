@@ -1311,7 +1311,8 @@ void json_file() {
     caps::core_rows(false, false, "the game image cannot be parsed");
     const KilnOwner o = owner("host");
     rep(o, "items.moves", P, KILN_CAP_REASON_SESSION, "no world is loaded yet");
-    rep(o, "z.future", U, 11, "bad \xFF byte");
+    rep(o, "z.future", U, 12, "bad \xFF byte");
+    rep(o, "z.conflict", U, KILN_CAP_REASON_CONFLICT, "symbol items/Find: changed by find.dll [greeneye/find/find.dll]");
     rep(o, "a.ok", A, 0, "v3");
     json doc = json::parse(caps::render(kMustEnd));
     bool top = doc["format"] == 1 && doc["kiln"].is_string() && doc["pid"] == 4242 && doc["written"].is_string() &&
@@ -1338,9 +1339,17 @@ void json_file() {
               row("a.ok")["reason"] == "none" && !row("a.ok").contains("session") &&
               row("kiln.caps")["source"] == "core",
           "json: state and reason names, session only on session rows");
-    CHECK(row("z.future")["reason"] == "other-11" && row("z.future")["state"] == "unavailable" &&
+    CHECK(row("z.future")["reason"] == "other-12" && row("z.future")["state"] == "unavailable" &&
               row("z.future")["reasonText"].get<std::string>().find("bad ") == 0,
           "json: a code with no name is other-<n>; a bad UTF-8 byte does not stop the file");
+    // kiln#265: another module's change to code a capability needs, as the launcher's Conflicts page reads it
+    CHECK(row("z.conflict")["reason"] == "conflict" && row("z.conflict")["state"] == "unavailable" &&
+              row("z.conflict")["reasonText"] == "symbol items/Find: changed by find.dll [greeneye/find/find.dll]" &&
+              KILN_CAP_REASON_CONFLICT == 11 && KILN_CAP_REASON_UNKNOWN == 10,
+          "json: reason 11 is conflict, appended after unknown (10, never stored), with its text as reported");
+    CHECK(get("z.conflict").reason == KILN_CAP_REASON_CONFLICT && get("z.conflict").state == U &&
+              rep(o, "z.conflict2", U, KILN_CAP_REASON_UNKNOWN, "x") == KILN_ERR_INVALID_ARGUMENT,
+          "caps: a conflict row is stored with its reason; unknown (10) is still refused");
     // Since 0.2.0-dev.32.17: the boot the report belongs to, as boot.json says it. boot.cpp names it before anything is
     // written; without it (a host test, an older core) the fields are left out, never empty.
     CHECK(!doc.contains("bootId") && !doc.contains("bootStarted"), "json: no boot named, no bootId or bootStarted");

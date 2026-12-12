@@ -107,6 +107,14 @@ enum {
                                               the usual reason of a PENDING row */
     KILN_CAP_REASON_UNKNOWN = 10,          /* "unknown": no row of this name. Never stored in the registry: find()
                                               answers KILN_ERR_NOT_FOUND; the managed Capabilities.Get returns it */
+    KILN_CAP_REASON_CONFLICT = 11,         /* "conflict" (since 0.2.0-dev.32.38): another module hooked or patched code the
+                                              ability needs, and Kiln did not put its own hook or proof over it. The code is
+                                              append-only like the others; it is stored (UNKNOWN, 10, never is). Text:
+                                              "symbol <name>: changed by <module>[ [<path>]] (hooked or patched by someone else); ..." (the module's file name as
+                                              sigdb's "hooked or patched by someone else" line and the hook map name it; "another
+                                              module" when the change names none). The launcher's Conflicts page lists these rows
+                                              with the module, so a player knows which mod to switch off. A reader that does not
+                                              know 11 treats it as "unavailable for another reason" and shows the text. */
 };
 
 /* KilnCapRow.flags */
