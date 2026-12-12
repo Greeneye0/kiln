@@ -839,6 +839,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.content | unavailable | `kiln.content` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.craftmenu | unavailable | `kiln.craftmenu` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.creatures | unavailable | `kiln.creatures` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.emf.settings | unavailable | `kiln.emf.settings` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.eml | unavailable | `kiln.eml` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.engine | unavailable | `kiln.engine` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.example | unavailable | `kiln.example` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -899,6 +900,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.ui.entityscreens | unavailable | `kiln.ui.entityscreens` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.gamehud | unavailable | `kiln.ui.gamehud` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudline | unavailable | `kiln.ui.hudline` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.ui.hudpanels | unavailable | `kiln.ui.hudpanels` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.screenrows | unavailable | `kiln.ui.screenrows` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.theme | unavailable | `kiln.ui.theme` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |
