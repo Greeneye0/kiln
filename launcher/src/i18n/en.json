@@ -9372,5 +9372,13 @@
       "changesCharacters": "It adds mods that change characters when players join.",
       "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups)."
     }
+  },
+  "capabilityConflicts": {
+    "title": "Blocked features",
+    "sub": "Another module changed game code these features need. If you recognize the mod, try disabling it and restarting the game.",
+    "asOf": "Reported {time}",
+    "symbol": "Game function: {symbol}",
+    "changedBy": "Changed by {module}",
+    "path": "File: {path}"
   }
 }

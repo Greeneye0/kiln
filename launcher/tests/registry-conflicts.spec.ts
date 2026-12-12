@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { emptyRegistryFixture, gateRegistryFixture, registryFixture } from "./fixtures/registryReport";
+import verified from "../unit/fixtures/partial-mode/verified.json" with { type: "json" };
 
 async function report(page: Page, value: unknown, error = false, heading = "Registry conflicts") {
   await page.route("**/src/registry/mock.ts*", route => route.fulfill({
@@ -19,6 +20,27 @@ test("missing report is explicit and reachable from launcher navigation", async 
   await expect(page.getByText("No registry report yet", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Conflicts", exact: true }).click();
   await expect(page).toHaveURL(/#\/conflicts$/);
+});
+
+test("a live capability conflict names the module even without a registry report", async ({ page }) => {
+  await report(page, null);
+  const card = page.getByTestId("capability-conflicts");
+  await expect(page.getByText("No registry report yet", { exact: true })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  const conflict = { name: "tools.preview", state: "unavailable", reason: "conflict", source: "service:kiln-tools.dll",
+    reasonText: "symbol tools/MaterialPreview: changed by find.dll [greeneye/find/find.dll] (hooked or patched by someone else); Kiln does not put its own hook over it" };
+  const setBoot = (stale: boolean) => page.evaluate((fixture) => {
+    (window as unknown as { __kilnMock: { setBuildFeatures: (f: unknown) => void } }).__kilnMock.setBuildFeatures(fixture);
+  }, { ...verified, stale, capabilities: { ...verified.capabilities, capabilities: [...verified.capabilities.capabilities, conflict] } });
+  await setBoot(false);
+  await expect(card.getByTestId("capability-conflict")).toHaveCount(1);
+  await expect(card.getByText("Changed by find.dll", { exact: true })).toBeVisible();
+  await expect(card).toContainText("tools.preview");
+  await expect(card).toContainText("tools/MaterialPreview");
+  await expect(card).toContainText("greeneye/find/find.dll");
+  await setBoot(true);
+  await page.getByRole("button", { name: "Refresh report" }).click();
+  await expect(card).toHaveCount(0);
 });
 
 test("shows base, ordered owners and operations, winner, certainty and refusal reasons", async ({ page }) => {
