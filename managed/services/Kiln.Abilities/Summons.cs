@@ -173,9 +173,9 @@ internal sealed class SummonTable(ISummonWorld world)
     /// <summary>Tick thread, after a program's summon is tracked: what its rule asks of it beyond the table (Kiln.Blocks: a
     /// NoLoot summon's experience and loot). A throw is the hook's to log; the summon stays tracked.</summary>
     internal Action<EntityId, SummonRule>? OnTracked { get; set; }
-    /// <summary>Tick thread, at the sweep that finds a NoLoot rule's summon dead (Kiln.Blocks: its body's drops go).</summary>
+    /// <summary>Tick thread, when the first health check or a sweep finds a NoLoot summon dead (Kiln.Blocks: its body's drops go).</summary>
     internal Action<EntityId>? OnNoLootDied { get; set; }
-    /// <summary>What <see cref="OnTracked"/> threw (the runtime logs it); the queue goes on.</summary>
+    /// <summary>What a tracking or death hook threw. The runtime logs it and the queue goes on.</summary>
     internal Action<Exception>? HookFault { get; set; }
     internal bool HasWork { get { lock (_gate) return _bySummon.Count > 0 || _reserved.Count > 0; } }
 
@@ -228,8 +228,8 @@ internal sealed class SummonTable(ISummonWorld world)
 
     // ---- the tick thread -------------------------------------------------------------------------------------------
 
-    /// <summary>Each step: adds what programs queued (and makes room for a cap that replaces), and sweeps about every
-    /// <see cref="SweepMs"/>.</summary>
+    /// <summary>Checks last step's new summons, adds what programs queued, makes room for a cap that replaces
+    /// and sweeps about every <see cref="SweepMs"/>.</summary>
     internal void Tick()
     {
         Entry[]? ready = null;
@@ -340,7 +340,7 @@ internal sealed class SummonTable(ISummonWorld world)
                 : _bySummon.Values.Where(e => e.Owner == owner).Select(e => e.Summon).ToArray();
     }
 
-    /// <summary>A tracked summon of a NoLoot rule (before the sweep that finds it dead).</summary>
+    /// <summary>A tracked summon of a NoLoot rule, until a health check finds it dead.</summary>
     internal bool IsNoLoot(EntityId summon)
     {
         lock (_gate) return _bySummon.TryGetValue(summon.Value, out var e) && e.NoLoot;
@@ -401,14 +401,12 @@ internal sealed class SummonTable(ISummonWorld world)
             if (!CheckHealth(e)) continue;
             if (e.ExpiresMs is { } t && now >= t)
             {
-                Forget(e);
-                Kill(e);
+                // Release can run on any thread. A callback can also retrack the same actor during this sweep.
+                if (Forget(e)) Kill(e);
                 continue;
             }
             if (!owners.TryGetValue(e.Owner.Value, out var gone)) owners[e.Owner.Value] = gone = !_world.Exists(e.Owner) || Dead(e.Owner);
-            if (!gone) continue;
-            Forget(e);
-            if (e.DespawnWith == SummonDespawn.Caster) Kill(e);
+            if (gone && Forget(e) && e.DespawnWith == SummonDespawn.Caster) Kill(e);
         }
     }
 
@@ -427,7 +425,17 @@ internal sealed class SummonTable(ISummonWorld world)
             return false;
         }
         if (!Dead(e.Summon)) return true;
-        if (Forget(e) && e.NoLoot) OnNoLootDied?.Invoke(e.Summon);
+        if (Forget(e) && e.NoLoot)
+        {
+            try
+            {
+                OnNoLootDied?.Invoke(e.Summon);
+            }
+            catch (Exception ex)
+            {
+                HookFault?.Invoke(ex);
+            }
+        }
         return false;
     }
 

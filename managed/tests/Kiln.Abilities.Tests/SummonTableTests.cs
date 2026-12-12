@@ -367,6 +367,78 @@ public sealed class SummonTableTests
     }
 
     [Fact]
+    public void A_death_hook_fault_does_not_strand_other_first_health_checks_or_queued_summons()
+    {
+        var faults = new List<Exception>();
+        var died = new List<EntityId>();
+        _t.HookFault = faults.Add;
+        _t.OnNoLootDied = id =>
+        {
+            died.Add(id);
+            if (id.Value == 5000) throw new InvalidOperationException("drop hook");
+        };
+        var rule = _t.AddRule(new SummonRule("mod:allies", 1, 2, SummonOverflow.Refuse, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        var a = _w.Add(5000, dead: true);
+        var b = _w.Add(5001, dead: true);
+        _t.Queue(a, _caster, rule, 7);
+        _t.Queue(b, _caster, rule, 8);
+        _t.Tick();
+        var other = _w.Add(5002);
+        _t.Queue(other, _caster, Rule(), 9);
+        _t.Tick();
+        Assert.Equal([a, b], died);
+        Assert.Equal("drop hook", Assert.Single(faults).Message);
+        Assert.True(_t.Room(10, _caster, rule));
+        Assert.Equal(_caster, _t.OwnerOf(other));
+        Sweep();
+        Assert.Equal([a, b], died);
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_sweep_must_not_destroy_a_summon_retracked_by_an_earlier_death_hook(bool expired)
+    {
+        var rule = _t.AddRule(new SummonRule("mod:allies", 1, null, SummonOverflow.ReplaceOldest, SummonDespawn.Caster, null, "mod", NoLoot: true));
+        var first = _w.Add(5000);
+        var second = _w.Add(5001);
+        var newOwner = _w.Add(2);
+        _t.Queue(first, _caster, rule, 7);
+        _t.Tick();
+        _t.Track(second, _caster, "old", SummonDespawn.Caster, expired ? 0.1 : null, null);
+        _t.Tick();
+        _w.Live[5000] = _w.Live[5000] with { Dead = true };
+        if (!expired) _w.Live.Remove(_caster.Value);
+        _t.OnNoLootDied = _ => _t.Track(second, newOwner, "new", SummonDespawn.Caster, null, null);
+        Sweep();
+        Assert.Equal(newOwner, _t.OwnerOf(second));
+        Assert.True(_w.Exists(second));
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
+    public void A_pending_health_check_ends_with_its_mod_and_cannot_follow_a_direct_track()
+    {
+        var died = new List<EntityId>();
+        _t.OnNoLootDied = died.Add;
+        var rule = _t.AddRule(new SummonRule("mod:allies", 1, null, SummonOverflow.ReplaceOldest, SummonDespawn.Never, null, "mod", NoLoot: true));
+        var summon = _w.Add(5000, dead: true);
+        _t.Queue(summon, _caster, rule, 7);
+        _t.Tick();
+        Assert.True(_t.IsNoLoot(summon));
+        Assert.Equal(0, _t.ModEnded("mod"));
+        Assert.False(_t.IsNoLoot(summon));
+        _t.Track(summon, _caster, "direct", SummonDespawn.Caster, null, "other");
+        _t.Tick();
+        Assert.Equal(_caster, _t.OwnerOf(summon));
+        Sweep();
+        Assert.Equal(EntityId.None, _t.OwnerOf(summon));
+        Assert.Empty(_w.Destroyed);
+        Assert.Empty(died);
+    }
+
+    [Fact]
     public void A_NoLoot_summon_found_dead_goes_to_the_drops_hook_once()
     {
         var died = new List<EntityId>();
