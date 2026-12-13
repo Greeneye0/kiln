@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:222",
+          "at": "native/services/world/attachments.cpp:230",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:279-285",
-        "native/services/world/attachments.cpp:471-477",
-        "native/services/world/attachments.cpp:564-569"
+        "native/services/world/attachments.cpp:287-293",
+        "native/services/world/attachments.cpp:479-485",
+        "native/services/world/attachments.cpp:572-577"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,13 +95,14 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:439-460"
+        "native/services/world/attachments.cpp:447-468",
+        "native/services/world/attachment_lab_rider.h:12-36"
       ],
       "confidence": "checked",
-      "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. Hosted or joined client presentation requires separate qualification.",
+      "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. The only player exception is a protected synthetic rider matched to its lab session. Hosted or joined client presentation requires separate qualification.",
       "writes": [
         {
-          "what": "Adds, updates or removes the owned ServerSlotAttachment on a qualified non-player child.",
+          "what": "Adds, updates or removes the owned ServerSlotAttachment on a qualified non-player child or that protected lab rider.",
           "layouts": [
             "keen::ecs::ServerSlotAttachment@size",
             "keen::ecs::ServerSlotAttachment.offset",
@@ -111,7 +112,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:220"
+          "at": "native/services/world/attachments.cpp:228"
         }
       ]
     },

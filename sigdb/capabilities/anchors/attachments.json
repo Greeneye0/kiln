@@ -7,11 +7,12 @@
     "docs/re/mounts.md:24-39": "ServerSlotAttachment 112",
     "native/core/abi/services/kiln_attachments.h:1-11": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_attachments.h:126-130": "KilnResult(KILN_CALL* unwatch",
-    "native/services/world/attachments.cpp:220": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
-    "native/services/world/attachments.cpp:222": "submitted = queue_add(context, op.child.entity, hash, &data",
-    "native/services/world/attachments.cpp:279-285": "bool qualified_root_program",
-    "native/services/world/attachments.cpp:439-460": {"text": "bool point_layout(const", "offset": 2},
-    "native/services/world/attachments.cpp:471-477": "if (!lifetime_qualified",
-    "native/services/world/attachments.cpp:564-569": "if (const char* reason"
+    "native/services/world/attachment_lab_rider.h:12-36": "inline bool lab_rider",
+    "native/services/world/attachments.cpp:228": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
+    "native/services/world/attachments.cpp:230": "submitted = queue_add(context, op.child.entity, hash, &data",
+    "native/services/world/attachments.cpp:287-293": "bool qualified_root_program",
+    "native/services/world/attachments.cpp:447-468": {"text": "bool point_layout(const", "offset": 2},
+    "native/services/world/attachments.cpp:479-485": "if (!lifetime_qualified",
+    "native/services/world/attachments.cpp:572-577": "if (const char* reason"
   }
 }

@@ -1523,12 +1523,12 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:56"
+          "at": "native/services/world/lifetime.cpp:59"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:75"
+          "at": "native/services/world/lifetime.cpp:78"
         }
       ],
       "api": [
@@ -1541,9 +1541,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:91-108",
-        "native/services/world/lifetime.cpp:158-198",
-        "native/services/world/lifetime.cpp:205-212",
+        "native/services/world/lifetime.cpp:94-113",
+        "native/services/world/lifetime.cpp:163-203",
+        "native/services/world/lifetime.cpp:210-217",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
@@ -1572,8 +1572,8 @@
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:116-143",
-        "native/services/world/lifetime.cpp:200-203"
+        "native/services/world/lifetime.cpp:121-148",
+        "native/services/world/lifetime.cpp:205-208"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (every client, any build sigdb does not qualify), and its consumers then keep their nonplayer identity rows held."
