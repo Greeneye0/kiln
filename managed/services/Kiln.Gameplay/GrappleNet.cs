@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // GrappleTargets' readiness handshake: channel "kiln:grapple" v1 (not required: vanilla peers and peers without it still
 // join; they stay unmatched, so every candidate of theirs keeps the game's answer on both sides).
-// The client declares first. The server answers with its own rules in load order and echoes exactly the
-// declaration it received. No packet contains a candidate or a decision. Peer ids and player slots are reusable.
+// The client declares first. The server replies with its own rules in load order and echoes the request's
+// session and sequence. No packet contains a candidate or a decision. Peer ids and player slots are reusable.
 namespace Kiln;
 
 /// <summary>One declared registration. <paramref name="Requires"/> and <paramref name="Supplied"/> are
