@@ -122,4 +122,17 @@ public sealed class VillagerWalkFakeTests
         using var walk = kiln.Run(() => v.WalkTo(Target));
         Assert.Equal(VillagerWalkState.Unavailable, walk.State);
     }
+
+    [Fact]
+    public void Stopping_the_host_ends_a_walk_before_disposing_the_harness()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient });
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        using var walk = kiln.Run(() => v.WalkTo(Target));
+        Assert.Equal(VillagerWalkState.PathPending, walk.State);
+        kiln.Stop();
+        Assert.True(walk.Completion.IsCompleted);
+        Assert.Equal(VillagerWalkState.Interrupted, walk.State);
+    }
 }

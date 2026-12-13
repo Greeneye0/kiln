@@ -32,7 +32,8 @@ internal sealed class VillagerWalkFake : IKitFake
         Villagers.Walks = new VillagerWalks
         {
             Clock = () => state.NowMs, Session = () => state.Session,
-            Scripted = true, ServerThread = () => harness.Options.Side != HarnessSide.JoinedClient && Game.IsTickThread,
+            Scripted = true, HooksWorldStop = true,
+            ServerThread = () => harness.Options.Side != HarnessSide.JoinedClient && Game.IsTickThread,
             ServerLive = () => Lifecycle.Phase is ServerPhase.Starting or ServerPhase.Running,
             Can = name => Capabilities.Is(name) && (name != Villagers.WalkFightingCapability || state.Off == null),
             Why = name => state.Off ?? Capabilities.Why(name),
