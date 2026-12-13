@@ -322,8 +322,14 @@ public static unsafe class GrappleTargets
             catch (Exception error)
             {
                 if (Interlocked.Exchange(ref sub.Warned, 1) == 0)
-                    Backend.Current.Log(sub.Mod?.Owner ?? 0, LogLevel.Error,
-                        $"gameplay: GrappleTargets \"{sub.Id}\" threw {error.GetType().Name}: {error.Message}; that candidate keeps the game's answer");
+                {
+                    try
+                    {
+                        Backend.Current.Log(sub.Mod?.Owner ?? 0, LogLevel.Error,
+                            $"gameplay: GrappleTargets \"{sub.Id}\" threw {error.GetType().Name}: {error.Message}; that candidate keeps the game's answer");
+                    }
+                    catch (Exception) { } // Even an exception's Message getter can throw. Keep the candidate unchanged.
+                }
                 return null;
             }
             finally { _inside--; }

@@ -521,6 +521,22 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.True(hs.Snapshot([peer]).ByPlayer.ContainsKey(P2.Value));
     }
 
+    private sealed class BrokenException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("cannot format");
+    }
+
+    [Fact]
+    public void EvenAnExceptionWhoseMessageThrowsKeepsTheGameAnswer()
+    {
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        using var a = Sub(Mod("a", 110), "x", _ => GrappleDecision.Accept);
+        using var b = Sub(Mod("b", 111), "y", _ => throw new BrokenException());
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Null(ModContext.CurrentMod);
+    }
+
     // ---- the handshake ----
 
     [Fact]
