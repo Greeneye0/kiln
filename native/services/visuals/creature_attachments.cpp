@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (creature attachments: read-only listing of a creature's rigid visual children)
-// kiln.visuals creature attachments (since 0.2.0-dev.33, api-geometry; native/core/abi/services/kiln_visuals.h):
+// kiln.visuals creature attachments (since 33.x, api-geometry; native/core/abi/services/kiln_visuals.h):
 //  - creature_attachments: the server world's direct children of a creature (the engine record's parent, kiln.spawn
 //    entity_info) that carry ServerSlotAttachment or SlotAttachment, no CombatFlags or DamageSusceptibility, and a
 //    template whose ModelResource names a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE). The slot is

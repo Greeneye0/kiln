@@ -103,7 +103,7 @@ internal static unsafe class VisualsNative
         public delegate* unmanaged[Cdecl]<uint, uint, OverrideEntry*, ColorsData*, int> GetEffectiveEx;
     }
 
-    // ---- since 0.2.0-dev.33 (api-geometry): creature attachments (KilnVisualsAttachment*, kiln_visuals.h) ----
+    // ---- since 33.x (api-geometry): creature attachments (KilnVisualsAttachment*, kiln_visuals.h) ----
     public const uint AttachRigid = 1u << 2;
     public const uint AttachServerSlot = 1u << 4;
 
@@ -156,7 +156,7 @@ internal static unsafe class VisualsNative
         public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureAttachments;
     }
 
-    /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 0.2.0-dev.33).</summary>
+    /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 33.x).</summary>
     public static TableAttach* TAttach
     {
         get

@@ -1284,13 +1284,13 @@
         "KilnBuildApi.prop_geometry"
       ],
       "evidence": [
-        "native/services/build/props.cpp:586",
-        "native/services/build/props.cpp:623",
+        "native/services/build/props.cpp:591",
+        "native/services/build/props.cpp:628",
         "native/services/build/props.cpp:444",
         "native/services/build/props.cpp:459",
-        "native/services/build/props.cpp:655",
-        "native/services/build/props.cpp:754",
-        "native/services/build/props.cpp:866",
+        "native/services/build/props.cpp:664",
+        "native/services/build/props.cpp:763",
+        "native/services/build/props.cpp:875",
         "native/services/build/prop_bounds_core.h:49",
         "native/services/build/prop_bounds_core.h:146"
       ],
@@ -1318,10 +1318,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:511",
-        "native/services/build/props.cpp:783",
-        "native/services/build/props.cpp:709",
-        "native/services/build/props.cpp:843",
+        "native/services/build/props.cpp:512",
+        "native/services/build/props.cpp:792",
+        "native/services/build/props.cpp:718",
+        "native/services/build/props.cpp:852",
         "native/services/build/prop_bounds_core.h:201"
       ],
       "confidence": "checked",

@@ -107,7 +107,7 @@ public static class CreatureAttachments
         if (t == null || t->CreatureAttachments == null)
             return new(null, VisualsCaps.Off(ListCapability, VisualsNative.T == null
                 ? "kiln.visuals is not loaded"
-                : "kiln.visuals is older than 0.2.0-dev.33: no creature attachments"));
+                : "kiln.visuals is older than creature attachments (33.x)"));
         var capacity = 16u;
         for (var attempt = 0; attempt < 3; attempt++)
         {
