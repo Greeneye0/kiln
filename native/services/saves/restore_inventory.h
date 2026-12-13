@@ -21,11 +21,7 @@ inline std::string digest(const std::string& bytes) {
 }
 
 // nlohmann defaults to the last value of a duplicate property. Match the managed reader instead.
-inline Json document(const fs::path& path, const std::string& expected = {}) {
-    std::ifstream in(path, std::ios::binary);
-    require(in.good(), "cannot open restore document");
-    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-    require(expected.empty() || digest(bytes) == expected, "restore document changed since staging");
+inline Json object(const std::string& bytes) {
     std::vector<std::set<std::string>> keys;
     auto check = [&](int depth, Json::parse_event_t event, Json& value) {
         using E = Json::parse_event_t;
@@ -38,6 +34,14 @@ inline Json document(const fs::path& path, const std::string& expected = {}) {
     auto doc = Json::parse(bytes, check);
     require(doc.is_object(), "expected restore object");
     return doc;
+}
+
+inline Json document(const fs::path& path, const std::string& expected = {}) {
+    std::ifstream in(path, std::ios::binary);
+    require(in.good(), "cannot open restore document");
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    require(expected.empty() || digest(bytes) == expected, "restore document changed since staging");
+    return object(bytes);
 }
 
 inline bool present(const fs::path& path) {
@@ -68,6 +72,46 @@ inline bool character_name(std::string_view name) {
     if (!name.ends_with(".ksc")) return false;
     name.remove_suffix(4);
     return hex(name, 32) || (name.starts_with("account-") && hex(name.substr(8), 16));
+}
+inline std::string compact_guid(std::string value) {
+    if (value.size() == 36) {
+        for (size_t pos : {23, 18, 13, 8}) {
+            require(value[pos] == '-', "invalid GUID");
+            value.erase(pos, 1);
+        }
+    }
+    for (auto& c : value) if (c >= 'A' && c <= 'F') c += 'a' - 'A';
+    require(hex(value, 32), "invalid GUID");
+    return value;
+}
+
+// ServerCharacterStore writes a one-line header followed by the binary upload.
+// Older requests have no pin, so also check the upload's own identity and digest.
+inline void character_copy(const fs::path& file, std::string_view name) {
+    require(character_name(name), "unexpected character filename");
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    require(std::getline(in, line).good(), "missing character header");
+    const auto h = object(line);
+    const auto id = compact_guid(h.at("characterId").get<std::string>());
+    const auto account = h.at("account").get<std::string>();
+    uint64_t key = 0;
+    auto parsed = std::from_chars(account.data(), account.data() + account.size(), key);
+    require(parsed.ec == std::errc{} && parsed.ptr == account.data() + account.size() && key &&
+            id != std::string(32, '0') && number(h.at("format")) == 1 && number(h.at("revision"), INT32_MAX) &&
+            h.at("name").is_string() && !h.at("profile").get<std::string>().empty() &&
+            h.at("created").is_string() && h.at("lastSaved").is_string(), "invalid character header");
+    if (name.starts_with("account-")) {
+        uint64_t disk = 0;
+        const auto digits = name.substr(8, 16);
+        require(std::from_chars(digits.data(), digits.data() + digits.size(), disk, 16).ec == std::errc{} && disk == key,
+                "wrong character account");
+    } else require(name.starts_with(id), "wrong character id");
+    kui::Sha256 hash;
+    char bytes[32768];
+    require(in.peek() != std::char_traits<char>::eof(), "missing character upload");
+    while (in.read(bytes, sizeof bytes) || in.gcount()) hash.update(bytes, static_cast<size_t>(in.gcount()));
+    require(in.eof() && !in.bad() && h.at("sha256") == hash.hex(), "damaged character upload");
 }
 inline bool safe_leaf(std::string_view s) {
     return !s.empty() && s.front() != '.' && s.back() != '.' &&
@@ -222,9 +266,11 @@ Backup validate(const fs::path& backups, const Json& request, ReadHeader header)
         used.insert(rel);
     }
     const auto chars = b.side() + "server-characters/";
-    for (const auto& [rel, _] : b.hashes)
-        require(used.contains(rel) || (rel.starts_with(chars) && character_name(rel.substr(chars.size()))),
-                "unexpected file in restore inventory");
+    for (const auto& [rel, _] : b.hashes) {
+        if (used.contains(rel)) continue;
+        require(rel.starts_with(chars), "unexpected file in restore inventory");
+        character_copy(dir / rel, rel.substr(chars.size()));
+    }
     return b;
 }
 }  // namespace ksaves::restore

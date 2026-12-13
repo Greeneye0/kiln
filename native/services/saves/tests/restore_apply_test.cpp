@@ -28,6 +28,12 @@ const fs::path request = g_backups / "restore.json", source = g_backups / name, 
 const fs::path index_file = source / "backup.json", cur = g_save_dir / slot;
 std::string blob;
 const std::string body = R"({"scope":"world/test","keys":{"v":22}})";
+std::string upload(std::string bytes = "new character") {
+    json h = {{"format", 1}, {"account", "1"}, {"characterId", world}, {"name", "test"},
+              {"revision", 1}, {"profile", "fresh"}, {"created", "2026-12-01T00:00:00Z"},
+              {"lastSaved", "2026-12-01T00:00:00Z"}, {"playSeconds", 1}, {"sha256", ksaves::restore::digest(bytes)}};
+    return h.dump() + "\n" + bytes;
+}
 
 void write(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
@@ -75,7 +81,7 @@ void fixture() {
     write(live / character, "old character");
     write(live / "manifests/0000000003-123.json", R"({"bundles":{}})");
     write(source / save, header(2));
-    write(source / side / character, "new character");
+    write(source / side / character, upload());
     write(root / "body", body);
     auto sha = ksaves::file_sha256(root / "body");
     blob = "blobs/" + sha.substr(0, 2) + "/" + sha + ".json";
@@ -102,7 +108,7 @@ bool old_pair() {
 }
 bool new_pair() {
     return read(cur) == header(2) && !fs::exists(live / shadow) && read(live / manifest) == read(source / side / manifest) &&
-           read(live / character) == "new character" && read(live / blob) == body;
+           read(live / character) == upload() && read(live / blob) == body;
 }
 using ksaves::restore::Transaction;
 int count, stop_at;
@@ -139,7 +145,7 @@ const auto safety = g_backups / ("_before-restore-" + stamp_now());
 const std::string addition = character + ".1";
 void both() {
     fixture();
-    write(source / side / addition, "rolling");
+    write(source / side / addition, upload("rolling"));
     index_backup();
 }
 void check_copy() {
@@ -168,7 +174,7 @@ void interruptions() {
         apply_staged_restore();
         assert(!fs::exists(transaction().marker()) && !fs::exists(request));
         if (active) assert(old_pair() && !fs::exists(live / addition));
-        else assert(new_pair() && read(live / addition) == "rolling");
+        else assert(new_pair() && read(live / addition) == upload("rolling"));
         apply_staged_restore();
         assert(active ? old_pair() : new_pair());
     }
@@ -238,6 +244,12 @@ int main() {
     reject("unindexed", [] { write(source / side / "extra", "unindexed"); });
     reject("indexed extra", [] { write(source / side / "extra", "indexed"); index_backup(); });
     reject("character", [] { fs::remove(source / side / character); });
+    reject("reindexed truncated upload", [] { write(source / side / character, upload() + "!"); index_backup(); });
+    reject("wrong account", [] {
+        fs::rename(source / side / character, source / side / "server-characters/account-0000000000000002.ksc");
+        index_backup();
+    });
+    reject("truncated rolling copy", [] { write(source / side / addition, "{}\n"); index_backup(); });
     reject("different request", [] { auto r = json::parse(read(request)); r["revision"] = 4; write(request, r.dump()); });
     fixture();
     apply_staged_restore();

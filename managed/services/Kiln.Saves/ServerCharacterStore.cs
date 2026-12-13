@@ -63,6 +63,18 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
         return file;
     }
 
+    // A backup index can faithfully hash an already damaged or misfiled upload.
+    // Check all rolling copies with the same decoder used at join, in either storage mode.
+    internal static void ValidateCopy(string path)
+    {
+        var key = Decode(File.ReadAllBytes(path)).Key;
+        var name = Path.GetFileName(path);
+        var expected = name.StartsWith("account-", StringComparison.Ordinal)
+            ? $"account-{key.Account:x16}.ksc" : $"{key.Id:N}.ksc";
+        if (name != expected && !Enumerable.Range(1, Copies).Any(i => name == $"{expected}.{i}"))
+            throw new InvalidDataException($"Character header does not match {name}.");
+    }
+
     internal IEnumerable<CharacterFile> List()
     {
         if (!Directory.Exists(_directory)) yield break;

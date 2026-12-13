@@ -216,10 +216,11 @@ internal static class SavesBackups
         }
         var prefix = $"worlds/{backup.WorldId}/{ServerCharacterStore.Folder}/";
         foreach (var rel in expected.Keys)
-            if (!rel.StartsWith(prefix, StringComparison.Ordinal) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(rel[prefix.Length..],
-                    @"\A(?:account-[0-9a-f]{16}|[0-9a-f]{32})\.ksc(?:\.[123])?\z"))
+        {
+            if (!rel.StartsWith(prefix, StringComparison.Ordinal) || rel.AsSpan(prefix.Length).Contains('/'))
                 throw new InvalidDataException($"Missing or unexpected backup entry {rel}");
+            ServerCharacterStore.ValidateCopy(Path.Combine(dir, rel));
+        }
         return Convert.ToHexStringLower(SHA256.HashData(index));
     }
 

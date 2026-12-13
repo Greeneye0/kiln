@@ -825,6 +825,41 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void ABackupChecksCharacterUploadsAndTheirNamesBeforePublicationAndRestore()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        var characters = new ServerCharacterStore(_h.Root, byAccount: true);
+        var key = new CharacterKey(1, Guid.NewGuid());
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 2; ++i)
+            characters.Write(key, "test", "fresh", 1, now, now, 1, 1, [1, 2, 3]);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("bad", 1, 1001, SaveReason.Backup);
+        var path = characters.FileName(key);
+        var bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(() => SavesBackups.Create("corrupt", 1, 1001, SaveReason.Backup));
+        Assert.Equal(2, SavesBackups.List().Count);
+        // An importer can hash a damaged copy or file a valid upload under the wrong account.
+        var index = Path.Combine(bad.Directory, "backup.json");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(index))!;
+        var row = doc["files"]!.AsArray().Single(r => r!["path"]!.GetValue<string>().EndsWith(".ksc.1"))!;
+        var from = row["path"]!.GetValue<string>();
+        var to = from.Replace("0001.ksc", "0002.ksc");
+        File.Move(Path.Combine(bad.Directory, from), Path.Combine(bad.Directory, to));
+        row["path"] = to;
+        File.WriteAllText(index, doc.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("bad"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+    }
+
+    [Fact]
     public void ABackupCannotSilentlySkipAnUnreadableCharacterStore()
     {
         using var native = new FakeSavesTable();
