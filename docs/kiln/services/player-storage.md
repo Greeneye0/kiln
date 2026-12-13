@@ -160,7 +160,16 @@ before recovery may leave only an older/unpaired fallback. Keep backups; readine
 is on disk. Future document versions are locked and preserved. Malformed sidecar files are preserved as
 `.corrupt-<stamp>` before replacement; bad individual records are isolated.
 
-With the mod off, its records remain parked under their original full key. With Kiln removed, the copies remain in
+With an ordinary storage mod off, its records remain parked under their original full key.
+[Extra equipment slots](../modding/inventory.md#extra-equipment-slots) use a reserved versioned key
+`<mod>:_e1.<id>` and a single logical cell with `StorageDeath.Keep`. After restoration Kiln automatically
+queues eligible unregistered, filtered or overflow equipment for return to that player's backpack.
+It uses the same record and transaction as a parked return, logs the attempt and any items returned, and
+retries preserved overflow after 250 simulation steps. A missing item definition leaves the record parked.
+A held record blocks automatic return of its whole key. Unpaired fallback copies, locked documents and
+quarantine stay protected. Never give replacements for preserved records.
+
+With Kiln removed, the copies remain in
 `kiln/data/characters` and `kiln/data/worlds`, but vanilla cannot use them. The launcher's offline return tool is a
 separate, explicit operation with the game closed and a backup: eligible base-game records go into new main pages after
 the character's existing ones (never into empty cells, so the page count always rises), within the game's page/record

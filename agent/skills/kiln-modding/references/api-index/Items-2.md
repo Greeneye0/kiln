@@ -1,5 +1,18 @@
 # Items (Kiln.Items): part 2 of 2
 
+## ItemLocation — Where one item sits: the holder whose inventory holds it (a chest, a player, a villager; a chest's first inventory is the chest itself), the slot, the link of the...
+- `ItemLocation()`
+- `ItemLocation(EntityId Holder, SlotId Slot, int Link, int FlatSlot)`
+- `FlatSlot { get; init; } -> int` — 0-255: the slot number the game's world and character save records use (8 per Generic link, counted over the Generic...
+- `Holder { get; init; } -> EntityId` — The entity whose inventory setup links the slot's inventory; `EntityId.None` when the item entity sits in no...
+- `IsPlaced { get; } -> bool` — True when the item sits in a slot of a holder's inventory.
+- `IsSavedSlot { get; } -> bool` — True when `ItemLocation.FlatSlot` is the slot number of the game's save record.
+- `Link { get; init; } -> int` — The inventory setup's link (0-15; an inventory nested in a Virtual link: the outer link); -1 when not placed.
+- `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
+
+## ItemMoveCause — How Kiln learned that a followed item moved (`ItemMovedEvent.Cause`).
+enum: Transaction, Transfer, Observed
+
 ## ItemMovedEvent — A followed item moved: another holder or another slot.
 - `Cause { get; } -> ItemMoveCause` — How Kiln learned it.
 - `From { get; } -> ItemLocation` — Where it was when Kiln saw it last.
@@ -48,6 +61,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Held(EntityId player) -> ItemInstanceRef` — The item in `player`'s hand: what the running action uses, else the selected action-bar slot (as the game picks it).
 - `static InPlaceEquipsAvailable { get; } -> bool` `0.2.51` — True when `Items.Equip` accepts `EquipOptions.InPlace` right now: `items.equip` is running and this runtime resolved...
 - `const InventoryKindsCapability = "items.inventory_kinds" -> string` `0.2.17` — The capability row of `Items.FindInventoryOwners`: the kiln.items.inventory_kinds table is here.
+- `static LocalEquipment { get; } -> IReadOnlyList<EquipmentSlotView>` `upcoming` — This game's own extra equipment slots in sheet order, including empty ones.
 - `static Lookup(string nameOrId) -> ItemInfo?` — Finds an item by id ("0x2b0cf1d5", "722268629"), debug name ("Material_T1_Wood_Logs") or display name ("Wood Logs")...
 - `const MaxScale = 100 -> double` `0.2.12` — The highest power or armour multiplier.
 - `const MinScale = 0.01 -> double` `0.2.12` — The lowest power or armour multiplier.
@@ -66,6 +80,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static RarityOf(ItemInstanceRef item) -> ItemRarity?` `0.2.12` — The item's rarity now (the game's itemRarityOf: its enhancement slots - 1, or its type's rarity when it has none)...
 - `static Read(EntityId entity) -> InventoryContents?` — The inventory of `entity`, or null when it has none (or it does not exist).
 - `static ReceivedEventsAvailable { get; } -> bool` `0.2.39` — True when `ItemsReceivedEvent` can be posted here: kiln.items reads the game's inventory commit on this build...
+- `static RegisterEquipmentSlot(string id, string displayName, ItemId icon, StorageFilter accepts = default(StorageFilter), string group = "Equipment", int order = 0) -> ExtraEquipmentSlot` `upcoming` — Declares a character-sheet slot owned by the calling mod.
 - `static RegisterPlayerStorage(string key, int slots, StorageFilter filter, StorageDeath death = StorageDeath.Keep) -> PlayerStorage` `0.2.16` — Registers a storage every player of the server world gets: a quiver, a spellbook, an extra bag.
 - `static Replace(EntityId owner, ItemInstanceRef old, ItemId item, int count = 1, Gear? gear = null, GiveOptions options = GiveOptions.None) -> Task<ItemsResult>` `0.2.39` — Gives `item` in place of one particular item, in one transaction: `old` is taken out of its slot in `owner`'s...
 - `static ReplacesAvailable { get; } -> bool` `0.2.39` — True when `Items.Replace` works here: kiln.items (capability `kiln.items`) with item instances (capability...

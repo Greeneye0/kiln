@@ -224,6 +224,58 @@ int main(int argc, char** argv) {
     CHECK(why.find("equip_last") != std::string::npos);
     CHECK(!derive_layout({0x1a68, 0x1a68, 0x1dec, 0x1e28, 0x1e38, 0x1e44, 0x1e50, 0x38}, &l, &why));
     CHECK(why.find("equip1") != std::string::npos);
+    CHECK(key_ok("mod:_e1.ring") && key_ok("mod:_e1." + std::string(32, 'a')));
+    CHECK(!key_ok("mod:_e1.") && !key_ok("mod:_e1.-x") && !key_ok("mod:_e2.ring") && !key_ok("mod:_bag"));
+    {
+        Player p;
+        p.applied = p.restored = true;
+        p.source = KIS_SOURCE_SERVER;
+        Entry e{stored_entry("mod:_e1.ring", KIS_ENTRY_PARKED, 1, KIS_PARK_UNREGISTERED, 0, 1), {stored(0, 23, 1)}};
+        CHECK(!equipment_return_due(p, e, 0)); // unpaired
+        p.paired = true;
+        CHECK(equipment_return_due(p, e, 0));
+        p.equipment_retry[e.row.key] = 250;
+        CHECK(!equipment_return_due(p, e, 249) && equipment_return_due(p, e, 250));
+        e.row.reason = KIS_PARK_FILTER;
+        CHECK(equipment_return_due(p, e, 250));
+        p.leaving = true;
+        CHECK(!equipment_return_due(p, e, 250));
+        p.leaving = false;
+        for (auto why : {KIS_PARK_REQUESTED, KIS_PARK_STALE, KIS_PARK_RETURNED, KIS_PARK_LOCKED}) {
+            e.row.reason = why;
+            CHECK(!equipment_return_due(p, e, 250));
+        }
+        e.row = stored_entry("mod:e1.ring", KIS_ENTRY_PARKED, 1, KIS_PARK_UNREGISTERED, 0, 1);
+        CHECK(!equipment_return_due(p, e, 250)); // ordinary bag
+        e.row = stored_entry("mod:_e1.ring", KIS_ENTRY_QUARANTINE, 1, KIS_PARK_UNREGISTERED, 0, 1);
+        CHECK(!equipment_return_due(p, e, 250));
+    }
+    {
+        Player p;
+        p.applied = p.restored = p.paired = true;
+        auto orphan = [](const char* key, uint32_t reason = KIS_PARK_UNREGISTERED) {
+            return Entry{stored_entry(key, KIS_ENTRY_PARKED, 1, reason, 0, 1), {stored(0, 23, 1)}};
+        };
+        p.entries = {orphan("mod:bag"), orphan("mod:_e1.lock"), orphan("mod:_e1.lock", KIS_PARK_LOCKED),
+                     orphan("mod:_e1.first"), orphan("mod:_e1.second", KIS_PARK_FILTER)};
+        std::vector<std::string> queued;
+        auto full_pack = [&](const std::string& key, bool first) {
+            CHECK(first == (queued.size() < 2));
+            queued.push_back(key);
+            return true; // accepted for a move, but nothing taken without room
+        };
+        schedule_equipment_return(p, 0, full_pack);
+        schedule_equipment_return(p, 1, full_pack);
+        schedule_equipment_return(p, 249, full_pack);
+        CHECK(queued.size() == 2 && queued[0] == "mod:_e1.first" && queued[1] == "mod:_e1.second");
+        schedule_equipment_return(p, 250, full_pack);
+        CHECK(queued.size() == 3 && queued.back() == "mod:_e1.first");
+        for (const auto& e : p.entries)
+            CHECK(e.records.size() == 1 && e.records.front().count == 1);
+        p.entries.erase(p.entries.begin() + 3, p.entries.end()); // the return transaction consumed both
+        schedule_equipment_return(p, 1000, full_pack);
+        CHECK(queued.size() == 3);
+    }
     CHECK(key_ok("mod:quiver") && !key_ok("Mod:quiver") && !key_ok("mod:a:b") && !key_ok("mod:") &&
           !key_ok(std::string(65, 'a') + ":q"));
     Filter filter;
@@ -264,6 +316,18 @@ int main(int argc, char** argv) {
     def.slots = 9;
     def.key = {"mod:bag", 7};
     def.filter.size = sizeof def.filter;
+    {
+        Model slots;
+        auto extra = def;
+        extra.key = {"mod:_e1.ring", 12};
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        extra.slots = 1;
+        extra.death = KIS_DEATH_GRAVE;
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        extra.death = KIS_DEATH_KEEP;
+        CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle);
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+    }
     CHECK(m.register_def(10, def, &handle) == KILN_OK && handle);
     CHECK(m.register_def(11, def, &handle) == KILN_ERR_INVALID_ARGUMENT);
     auto join = m.join(0, 55, {}, 123, 1);

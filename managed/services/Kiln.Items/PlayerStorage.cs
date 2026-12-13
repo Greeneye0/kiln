@@ -300,6 +300,8 @@ public sealed class PlayerStorage
     /// <summary>The capability row of player storage: <c>items.storage</c>.</summary>
     public const string Capability = "items.storage";
 
+    internal ExtraEquipmentSlot? Equipment;
+    internal uint[]? CompiledItems;
     internal readonly ulong Owner;
     internal readonly ModContext? Mod;
     internal uint Handle;                 // 0 until kiln.items.storage took the registration
