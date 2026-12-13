@@ -180,6 +180,8 @@ int main() {
     assert(unwraps == 2 && !g_wraps[0].before && !g_wraps[0].after);
     assert(!g_ctable.any() && t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE);
     assert(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION);
+    assert(t_set_creature_rates(nullptr, 0) == KILN_OK);
+    assert(g_cdetail.find("actor_simulation_start") != std::string::npos);
     wrap_state = KILN_WRAP_ACTIVE;
     wrap_disabled = KILN_WRAP_BUDGET;
     assert(!creature_wraps(KILN_WORLD_CLIENT));

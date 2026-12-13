@@ -861,8 +861,8 @@ void refresh_local_player() {
 // ---- creature attack speed: the table, the attack index, the Pre (tick thread) ----
 
 // The attack sequence ids of every row's arsenal, as kiln.creatures reads it now (tick thread). Returns how many rows
-// have their attacks known; `why` says what was missing for the others.
-uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<cs::RowInput>* out, std::string* why, bool reuse_stock) {
+// have their attacks known. Missing per-actor data must not overwrite a service failure.
+uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<cs::RowInput>* out, bool reuse_stock) {
     out->clear();
     uint32_t known = 0;
     std::unordered_map<std::string, std::vector<uint32_t>> by_arsenal;  // one arsenal_info per arsenal and call
@@ -892,7 +892,6 @@ uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<
                 }
                 if (rc != KILN_OK || !cs::attack_sequences(std::string_view(buf.data(), std::min(len, buf.size())), &ids)) {
                     ids.clear();
-                    if (why && why->empty()) *why = "kiln.creatures did not describe an arsenal (" + std::to_string(rc) + ")";
                     it = by_arsenal.emplace(key, std::vector<uint32_t>{0}).first;  // {0}: not known (0 is never an id)
                 } else {
                     it = by_arsenal.emplace(key, std::move(ids)).first;
@@ -903,8 +902,6 @@ uint32_t creature_inputs(const std::vector<KilnCreatureRate>& rows, std::vector<
                 in.attacks_known = true;
                 ++known;
             }
-        } else if (why && why->empty()) {
-            *why = "a creature's arsenal is not known yet (kiln.creatures arsenal_of)";
         }
         out->push_back(std::move(in));
     }
@@ -938,13 +935,11 @@ void creatures_refresh_locked(bool force) {
                    std::memcmp(guid.b, row.arsenal.b, sizeof guid.b) == 0;
         })) return;
     std::vector<cs::RowInput> next;
-    std::string why;
-    creature_inputs(g_crows, &next, &why, !layered && !was_layered);
+    creature_inputs(g_crows, &next, !layered && !was_layered);
     if (!force && same_inputs(next, g_cinputs)) return;
     if (next.empty() && g_ctable.any()) g_crec_auth.clear();
     g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
     g_cinputs = std::move(next);
-    g_cdetail = why;
 }
 
 // Immediate registration failures and later refusals have the same effect. Do not
@@ -969,7 +964,8 @@ void refuse_creature_wrap(WrapSpec& w) {
         g_cinputs.clear();
         g_ctable.replace(nullptr, 0);
     }
-    g_cdetail = std::string("kiln.world refused or disabled the wrap of ") + w.program;
+    if (!g_cdetail.empty()) g_cdetail += "; ";
+    g_cdetail += std::string("kiln.world refused or disabled the wrap of ") + w.program;
 }
 
 // Wrap registration queues stages. Pending is a valid request, but hooks must stay
