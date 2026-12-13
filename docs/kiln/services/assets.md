@@ -128,9 +128,16 @@ public override void OnLoad()
     var item = Assets.Reflect(new AssetKey(guid, AssetKey.ItemInfoType));  // the same resource as a reflected struct: item["maxStackSize"]
     IReadOnlyList<BlobEntry> mine = Assets.ListBlobs();       // the blobs this mod added or overrode (ListAllBlobs: every mod's)
     string report = Assets.LoadManifest(Context.Directory);   // register this folder's assets/assets.json
-    string dumpReport = Assets.Dump($"{guid}:keen::RenderModel");  // plain-text summary or error; files go to kiln/data/assets/dump/
+    string dumpReport = Assets.Dump($"{guid}:keen::RenderModel");  // plain-text summary or error
 }
 ```
+- `Assets.Dump(spec)` writes files under `kiln/data/assets/dump/` and returns a report. A successful list
+  reports the resource count. A failed dump returns an error message.
+  - Use `<guid>[:<type>[:<part>]]` for a resource. The default type is `keen::RenderModel` and the default
+    part is `0`. For example, `$"{guid}:keen::RenderModel:1"` selects part 1.
+  - Use `list` for a JSON list of UI textures or `type:<type>` to list another resource type. Both resource
+    and list selectors accept a qualified type name or a hexadecimal type hash beginning with `0x`.
+  - Use `blob:<size>-<h0>-<h1>-<h2>` for a blob. Write the byte count in decimal and the three hash words in hex.
 - If Kiln cannot read the game's list for a type, `Assets.ListResources` throws `KilnUnavailableException`
   (native `resource_list` returns `KILN_ERR_UNAVAILABLE` with count zero). Earlier versions could silently
   list just the keys added by mods. A readable list with no keys still succeeds.
