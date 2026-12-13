@@ -619,8 +619,8 @@
       },
       "evidence": [
         "native/services/build/build.cpp:614-619",
-        "native/services/build/props.cpp:193-204",
-        "native/services/build/props.cpp:79"
+        "native/services/build/props.cpp:220-231",
+        "native/services/build/props.cpp:83"
       ],
       "confidence": "checked",
       "note": "ItemFind + reads at the item offsets (g38_items::ItemRegistry singleton by name); the template it yields feeds kiln.build's prop spawn (class 4 on kiln.build)"
@@ -767,7 +767,7 @@
             "keen::WorldTransform.scale",
             "keen::ecs::ScaleComponent.uniformScale"
           ],
-          "at": "native/services/build/props.cpp:280-318"
+          "at": "native/services/build/props.cpp:307-345"
         }
       ],
       "api": [
@@ -776,7 +776,7 @@
       ],
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
-        "native/services/build/props.cpp:152-185",
+        "native/services/build/props.cpp:179-212",
         "docs/re/build.md:739-794"
       ],
       "confidence": "checked",
@@ -1143,10 +1143,10 @@
             "build/item.material_ref"
           ],
           "literals": [
-            "native/services/build/props.cpp:30 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
-            "native/services/build/props.cpp:34 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+            "native/services/build/props.cpp:33 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
+            "native/services/build/props.cpp:38 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
           ],
-          "at": "native/services/build/props.cpp:285"
+          "at": "native/services/build/props.cpp:312"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -1179,7 +1179,7 @@
       "evidence": [
         "native/services/build/build.cpp:523-552",
         "native/services/build/build.cpp:662-683",
-        "native/services/build/props.cpp:215-326",
+        "native/services/build/props.cpp:242-353",
         "native/core/abi/services/kiln_build.h:48"
       ],
       "confidence": "checked",
@@ -1258,15 +1258,18 @@
     "build.prop_model_bounds": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 1,
       "inputs": {
         "capabilities": [
           "kiln.build",
+          "build.read",
           "kiln.spawn",
           "kiln.world",
+          "world.entities",
           "kiln.types",
           "visuals.model_ref"
         ],
@@ -1281,44 +1284,24 @@
         "KilnBuildApi.prop_geometry"
       ],
       "evidence": [
-        "native/services/build/props.cpp:528",
-        "native/services/build/props.cpp:554",
-        "native/services/build/props.cpp:419",
-        "native/services/build/props.cpp:639",
-        "native/services/build/props.cpp:715",
-        "native/services/build/prop_bounds_core.h:59",
-        "native/services/build/prop_bounds_core.h:148"
+        "native/services/build/props.cpp:591",
+        "native/services/build/props.cpp:628",
+        "native/services/build/props.cpp:444",
+        "native/services/build/props.cpp:459",
+        "native/services/build/props.cpp:664",
+        "native/services/build/props.cpp:763",
+        "native/services/build/props.cpp:875",
+        "native/services/build/prop_bounds_core.h:49",
+        "native/services/build/prop_bounds_core.h:146"
       ],
       "confidence": "checked",
-      "note": "since 33.x (api-geometry). Each part's keen::RenderModel.boundingBox (kiln.internal.model_ref, TEMPLATE) moved by its own CurrentTransform (kiln.world transform: all eight corners, per-axis scale, rotation, position) and united; Hide.isHidden read through kiln.types. Read only. A dedicated server has no RenderModel data: unavailable (wrong-side) there, unknown never guessed; a hosted world's server step has it"
-    },
-    "build.prop_collider_bounds": {
-      "kind": "service-row",
-      "sides": [
-        "server"
-      ],
-      "producer": "kiln.build",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "kiln.build"
-        ]
-      },
-      "api": [
-        "PropGeometry.Collider",
-        "PropExtent.Collider"
-      ],
-      "evidence": [
-        "native/services/build/props.cpp:715",
-        "docs/re/collider-registration.md:1-14"
-      ],
-      "confidence": "checked",
-      "note": "since 33.x (api-geometry). Reported unavailable on every build: no qualified reading of prop physics shapes or their local transforms yet. PropGeometry.Collider stays null and Collider/Either overlap answers stay incomplete"
+      "note": "A hosted server step transforms the eight corners of every loaded part's model box by its CurrentTransform. Hide affects visibility only. When the incarnation ledger is available, the reader checks each measured part for replacement. A dedicated server lacks RenderModel resources and reports unknown."
     },
     "build.props_overlap": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.build",
       "class": 1,
@@ -1335,14 +1318,14 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:469",
-        "native/services/build/props.cpp:656",
-        "native/services/build/props.cpp:692",
-        "native/services/build/props.cpp:621",
-        "native/services/build/prop_bounds_core.h:204"
+        "native/services/build/props.cpp:512",
+        "native/services/build/props.cpp:792",
+        "native/services/build/props.cpp:718",
+        "native/services/build/props.cpp:852",
+        "native/services/build/prop_bounds_core.h:201"
       ],
       "confidence": "checked",
-      "note": "since 33.x (api-geometry). Every loaded top-level prop of the filter compared by its extent (never by origin), closed boxes, ascending entity id; Complete only when every candidate's requested extent is known and kiln.queries coverage proves every streaming cell within 256 m of the box resident on that step"
+      "note": "Compares the model bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. Complete requires an intact scan, known extents and resident query cells in one running session. It cannot establish collision clearance."
     }
   }
 }

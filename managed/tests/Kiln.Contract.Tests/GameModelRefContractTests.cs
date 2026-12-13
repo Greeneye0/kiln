@@ -64,6 +64,18 @@ public sealed class GameModelRefContractTests
     }
 
     [Fact]
+    public void GameModelRef_RejectsLossyOrUnstampedIdentities()
+    {
+        Assert.False(GameModelRef.TryParse("item:1\0", out _));
+        Assert.False(GameModelRef.TryParse("prop:\ud800", out _));
+        Assert.Throws<ArgumentException>(() => GameModelRef.Prop("\udfff"));
+        var child = new EntityId(4321);
+        Assert.Throws<ArgumentException>(() => GameModelRef.Live(new EntityRef(child, 1), 0, false, null));
+        Assert.Throws<ArgumentException>(() => GameModelRef.Live(new EntityRef(child, 1UL << 32), 1, false, null));
+        Assert.Equal("prop:🌱", GameModelRef.Prop("🌱").Key);
+    }
+
+    [Fact]
     public void GameModelRef_TryParseRefusesEverythingElse()
     {
         foreach (var bad in new[] { null, "", "live", "item:", "item:0", "item:0x", "item:0x123456789", "item:-1",

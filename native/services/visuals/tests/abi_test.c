@@ -34,9 +34,8 @@ _Static_assert(offsetof(KilnVisualColors, color0) == 0, "color0");
 _Static_assert(offsetof(KilnVisualColors, color1) == 4, "color1");
 _Static_assert(offsetof(KilnVisualColors, color2) == 8, "color2");
 _Static_assert(offsetof(KilnVisualColors, reserved) == 12, "reserved");
-_Static_assert(sizeof(KilnVisualsApi) == 104, "KilnVisualsApi size == 104 (v2 + 33.x attachments)");
+_Static_assert(sizeof(KilnVisualsApi) == 96, "v2 plus one read-only list member");
 _Static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "creature_attachments slot (33.x)");
-_Static_assert(offsetof(KilnVisualsApi, attachment_check) == 96, "attachment_check slot (33.x)");
 _Static_assert(sizeof(KilnVisualsAttachment) == 232, "KilnVisualsAttachment size == 232");
 _Static_assert(offsetof(KilnVisualsAttachment, child) == 4, "child");
 _Static_assert(offsetof(KilnVisualsAttachment, slot) == 20, "slot");
@@ -46,7 +45,6 @@ _Static_assert(offsetof(KilnVisualsAttachment, model_guid) == 56, "model_guid");
 _Static_assert(offsetof(KilnVisualsAttachment, point) == 72, "point");
 _Static_assert(offsetof(KilnVisualsAttachment, template_name) == 104, "template_name");
 _Static_assert(sizeof(KilnVisualsAttachmentList) == 24, "KilnVisualsAttachmentList size == 24");
-_Static_assert(sizeof(KilnVisualsAttachmentState) == 16, "KilnVisualsAttachmentState size == 16");
 _Static_assert(KILN_VISUALS_ATTACH_SERVER_SLOT == 16u && KILN_VISUALS_ATTACH_MODEL == 8, "attachment flag and reason values");
 
 _Static_assert(offsetof(KilnVisualsApi, set) == 8, "set slot");

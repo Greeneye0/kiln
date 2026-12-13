@@ -5,6 +5,7 @@
 // PropBoundsContractTests, the geometry native/services/build/tests/prop_bounds_test.sh.
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;
 
@@ -15,36 +16,122 @@ public sealed unsafe class PropBoundsNativeTests
     private static PlacedProp Lantern() => new(new EntityId(5001), Guid.Empty, "Prop_Lantern_01", new WorldPosition(10, 20, 30),
         Quaternion.Identity, Vector3.One, 0, default, PropFlags.Placed);
 
+    private static PropGeometryNative.Geometry Measured(uint flags) =>
+        new() { Size = 288, Prop = new() { Size = 216 }, Parts = 1, Flags = flags };
+
     [Fact]
     public void PropBounds_NativeMirrorsMatchKilnBuildH()
     {
-        Assert.Equal(336, Unsafe.SizeOf<PropGeometryNative.Geometry>());
+        Assert.Equal(216, Unsafe.SizeOf<BuildNative.PropInfo>());
+        Assert.Equal(288, Unsafe.SizeOf<PropGeometryNative.Geometry>());
         Assert.Equal(64, Unsafe.SizeOf<PropGeometryNative.OverlapQuery>());
         Assert.Equal(24, Unsafe.SizeOf<PropGeometryNative.OverlapResult>());
         Assert.Equal(256, Unsafe.SizeOf<PropGeometryNative.Table>());
         // KILN_BUILD_EXTENT_* and the managed enum are the same numbers
         Assert.Equal(1, (int)PropExtent.Model);
-        Assert.Equal(2, (int)PropExtent.Collider);
-        Assert.Equal(3, (int)PropExtent.Either);
         Assert.Null(PropGeometryNative.Of(null));
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Bounds(uint id, PropGeometryNative.Geometry* result) => BuildNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Overlap(PropGeometryNative.OverlapQuery* query, PropGeometryNative.Geometry* rows,
+        nuint capacity, PropGeometryNative.OverlapResult* result) => BuildNative.Ok;
+
+    [Fact]
+    public void PropBounds_RequiresBothAppendedMembersAndTheFullTable()
+    {
+        PropGeometryNative.Table table = default;
+        var prefix = (BuildNative.Table*)&table;
+        prefix->Header.Version = 1;
+        table.PropGeometry = &Bounds;
+        table.PropsOverlapping = &Overlap;
+        Assert.Equal(240, Marshal.OffsetOf<PropGeometryNative.Table>(nameof(table.PropGeometry)).ToInt32());
+        Assert.Equal(248, Marshal.OffsetOf<PropGeometryNative.Table>(nameof(table.PropsOverlapping)).ToInt32());
+        foreach (var size in new uint[] { 136, 184, 240, 248, 255 })
+        {
+            prefix->Header.Size = size;
+            Assert.True(PropGeometryNative.Of(prefix) == null);
+        }
+        prefix->Header.Size = 256;
+        Assert.True(PropGeometryNative.Of(prefix) == &table);
+        table.PropsOverlapping = null;
+        Assert.True(PropGeometryNative.Of(prefix) == null);
+        table.PropsOverlapping = &Overlap;
+        table.PropGeometry = null;
+        Assert.True(PropGeometryNative.Of(prefix) == null);
+    }
+
+    [Fact]
+    public void PropBounds_UnqualifiedOrCorruptRowsCannotCertifyVisibilityOrCompleteness()
+    {
+        var g = new PropGeometryNative.Geometry
+        {
+            Size = 288, Prop = new() { Size = 216 }, Parts = 1,
+            Flags = PropGeometryNative.FModel | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible |
+                    PropGeometryNative.FMatchModel, ModelReason = 9,
+        };
+        var row = PropGeometryNative.ToGeometry(&g, Lantern(), true);
+        Assert.False(row.ModelKnown);
+        Assert.Null(row.HasVisibleModel);
+        Assert.Null(row.MatchedBy);
+        g.ModelReason = 0;
+        g.ModelMin[0] = double.NaN;
+        Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), true).Model);
+        var invalid = PropGeometryNative.ToOverlap([row], new() { Size = 24, Complete = 1, Scanned = 1, Count = 1 });
+        Assert.False(invalid.Complete);
+        Assert.Empty(invalid.Matches);
+        var valid = new PropGeometry(Lantern(), new(default, new(1, 1, 1)), true, "") { MatchedBy = PropExtent.Model };
+        var reply = new PropGeometryNative.OverlapResult { Size = 24, Complete = 1, Scanned = 3, Count = 3 };
+        var partial = PropGeometryNative.ToOverlap([row, valid, valid], reply);
+        Assert.False(partial.Complete);
+        Assert.Same(valid, Assert.Single(partial.Matches));
+        Assert.Empty(PropGeometryNative.ToOverlap([valid], reply, new(new(2, 2, 2), new(3, 3, 3))).Matches);
+        g.Flags = PropGeometryNative.FModelNone | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible;
+        Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), false).HasVisibleModel);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Size = 24, Complete = 1, Undecided = 1 }).Complete);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Size = 24, Complete = 2 }).Complete);
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Size = 24, Complete = 1, Count = 1 }).Complete);
+    }
+
+    [Theory]
+    [InlineData(287, 216, 1)]
+    [InlineData(288, 215, 1)]
+    [InlineData(288, 216, 0)]
+    public void PropBounds_RejectsTruncatedOrUnmeasuredRows(int size, int propSize, int parts)
+    {
+        var g = new PropGeometryNative.Geometry
+        {
+            Size = (uint)size, Prop = new() { Size = (uint)propSize }, Parts = (uint)parts,
+            Flags = PropGeometryNative.FModel | PropGeometryNative.FMatchModel |
+                    PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible,
+        };
+        var row = PropGeometryNative.ToGeometry(&g, Lantern(), true);
+        Assert.False(row.ModelKnown);
+        Assert.Null(row.HasVisibleModel);
+        Assert.Null(row.MatchedBy);
+    }
+
+    [Fact]
+    public void PropBounds_TruncatedSummaryCannotProveEmpty() =>
+        Assert.False(PropGeometryNative.ToOverlap([], new() { Size = 23, Complete = 1 }).Complete);
 
     [Fact]
     public void PropBounds_UnknownIsNullAndKnownEmptyIsFalse()
     {
         // unknown model (a dedicated server): null box, not known, visibility unknown, the reason says why
-        var g = new PropGeometryNative.Geometry { ModelReason = 1, ColliderReason = 9, Parts = 2 };
+        var g = new PropGeometryNative.Geometry { Size = 288, Prop = new() { Size = 216 }, ModelReason = 1, Parts = 2 };
         var unknown = PropGeometryNative.ToGeometry(&g, Lantern(), matchable: false);
         Assert.Null(unknown.Model);
         Assert.False(unknown.ModelKnown);
         Assert.Null(unknown.HasVisibleModel);
         Assert.Contains("dedicated server", unknown.Reason);
-        Assert.Contains("collider: not qualified", unknown.Reason);
         Assert.Equal(2, unknown.Parts);
         Assert.Null(unknown.MatchedBy);
 
         // known no model: null box but known, and known not visible (false, never null)
-        g = new PropGeometryNative.Geometry { Flags = PropGeometryNative.FModelNone | PropGeometryNative.FVisibleKnown, ColliderReason = 9 };
+        g = Measured(PropGeometryNative.FModelNone | PropGeometryNative.FVisibleKnown);
         var none = PropGeometryNative.ToGeometry(&g, Lantern(), matchable: false);
         Assert.Null(none.Model);
         Assert.True(none.ModelKnown);
@@ -52,26 +139,20 @@ public sealed unsafe class PropBoundsNativeTests
         Assert.DoesNotContain("model:", none.Reason);
 
         // known box, visible
-        g = new PropGeometryNative.Geometry { Flags = PropGeometryNative.FModel | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible };
+        g = Measured(PropGeometryNative.FModel | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible);
         g.ModelMin[0] = -1; g.ModelMin[1] = 0; g.ModelMin[2] = -2;
         g.ModelMax[0] = 1; g.ModelMax[1] = 3; g.ModelMax[2] = 2;
         var known = PropGeometryNative.ToGeometry(&g, Lantern(), matchable: false);
         Assert.Equal(new WorldAabb(new(-1, 0, -2), new(1, 3, 2)), known.Model);
         Assert.True(known.ModelKnown);
         Assert.True(known.HasVisibleModel);
-        Assert.Null(known.Collider);
-        Assert.False(known.ColliderKnown);
     }
 
     [Fact]
     public void PropBounds_MatchedByFollowsTheMatchBits()
     {
-        var g = new PropGeometryNative.Geometry { Flags = PropGeometryNative.FModel | PropGeometryNative.FMatchModel };
+        var g = Measured(PropGeometryNative.FModel | PropGeometryNative.FMatchModel);
         Assert.Equal(PropExtent.Model, PropGeometryNative.ToGeometry(&g, Lantern(), matchable: true).MatchedBy);
-        g.Flags = PropGeometryNative.FMatchCollider;
-        Assert.Equal(PropExtent.Collider, PropGeometryNative.ToGeometry(&g, Lantern(), matchable: true).MatchedBy);
-        g.Flags = PropGeometryNative.FMatchModel | PropGeometryNative.FMatchCollider;
-        Assert.Equal(PropExtent.Either, PropGeometryNative.ToGeometry(&g, Lantern(), matchable: true).MatchedBy);
         Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), matchable: false).MatchedBy);
     }
 
@@ -79,24 +160,24 @@ public sealed unsafe class PropBoundsNativeTests
     public void PropBounds_OverlapIsCompleteOnlyWithNoReason()
     {
         var empty = Array.Empty<PropGeometry>();
-        var done = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult { Complete = 1, Scanned = 4 });
+        var done = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult { Size = 24, Complete = 1, Scanned = 4 });
         Assert.True(done.Complete);
         Assert.Equal("", done.Reason);
         Assert.Equal(4, done.Scanned);
 
         var partial = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult
         {
-            Complete = 0, Undecided = 3,
-            Incomplete = PropGeometryNative.IModelUnknown | PropGeometryNative.IColliderUnknown | PropGeometryNative.IUnloaded |
+            Size = 24, Complete = 0, Undecided = 3,
+            Incomplete = PropGeometryNative.IModelUnknown | PropGeometryNative.IUnloaded |
                          PropGeometryNative.IUnproved | PropGeometryNative.IParts,
         });
         Assert.False(partial.Complete);
         Assert.Equal(3, partial.Undecided);
-        foreach (var part in (string[])["model extents are unknown", "collider extents", "not loaded", "residency", "parts"])
+        foreach (var part in (string[])["model extents are unknown", "not loaded", "residency", "parts"])
             Assert.Contains(part, partial.Reason);
 
         // a native "complete" with a reason bit is not complete (never trust one half)
-        var odd = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult { Complete = 1, Incomplete = PropGeometryNative.IUnloaded });
+        var odd = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult { Size = 24, Complete = 1, Incomplete = PropGeometryNative.IUnloaded });
         Assert.False(odd.Complete);
         // incomplete without a bit still says something
         var bare = PropGeometryNative.ToOverlap(empty, new PropGeometryNative.OverlapResult());

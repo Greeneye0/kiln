@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// kiln.visuals creature attachments (attachment_visibility_core.h): which direct child of a creature is listed as a rigid
+// kiln.visuals creature attachments (creature_attachments_core.h): which direct child of a creature is listed as a rigid
 // visual attachment (fixtures: a stock weapon, a lantern, a weak spot, a VFX link, a merged/skinned part, a dedicated
 // server without model data, a resolver that cannot answer), the typed slot catalog and the component hashes against the
 // server type dump (sigdb/types/server/41bef056...json). Host-only.
 #include <cstdio>
 #include <cstring>
 
-#include "../attachment_visibility_core.h"
+#include "../creature_attachments_core.h"
 
 namespace {
 int g_checks = 0;
@@ -35,7 +35,6 @@ ChildFacts read_model(uint32_t flags, int slot_component = 1) {
 
 int test_hashes() {
     // The type dump's hashes of the components Kiln reads.
-    CHECK(kav::ecs_hash("Hide") == 0xCD07B9F7u);
     CHECK(kav::ecs_hash("ServerSlotAttachment") == 0x430F162Du);
     CHECK(kav::ecs_hash("SlotAttachment") == 0x09561436u);
     CHECK(kav::ecs_hash("CombatFlags") == 0x8CF98906u);
@@ -45,7 +44,7 @@ int test_hashes() {
 }
 
 int test_fixtures() {
-    // A stock weapon (Visuals_Sword_*: ModelResource, SlotAttachment HandR, Hide; docs/re/models.md): listed, rigid.
+    // A stock weapon (Visuals_Sword_*: ModelResource, SlotAttachment HandR; docs/re/models.md): listed, rigid.
     {
         const auto c = classify(read_model(KILN_MODEL_HAS_GEOMETRY, 1));
         CHECK(c.verdict == Verdict::List);
@@ -72,12 +71,17 @@ int test_fixtures() {
         f.model_flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_NO_MODEL;
         CHECK(classify(f).verdict == Verdict::Skip);
     }
+    {
+        ChildFacts f = read_model(KILN_MODEL_HAS_GEOMETRY);
+        f.model_reason = KILN_MODEL_REASON_LAYOUT;
+        CHECK(classify(f).verdict == Verdict::Fail);
+        CHECK(classify(read_model(0)).verdict == Verdict::Fail);
+    }
     // A merged/skinned part (its model has a skeleton): part of the body, skipped.
     CHECK(classify(read_model(KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_SKINNED)).verdict == Verdict::Skip);
     // A model with no renderable LOD 0 mesh: nothing drawn, skipped.
     CHECK(classify(read_model(KILN_MODEL_EMPTY)).verdict == Verdict::Skip);
-    // The dedicated server: the template names a model, the model is not resident (NO_MODEL_DATA): listed, skeleton
-    // unknown (RIGID_UNKNOWN), never claimed rigid.
+    // The dedicated server: the template names a model, the model is not resident (NO_MODEL_DATA): unknown.
     {
         ChildFacts f;
         f.has_template = true;
@@ -86,25 +90,24 @@ int test_fixtures() {
         f.model_flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL;
         f.model_reason = KILN_MODEL_REASON_NO_MODEL_DATA;
         const auto c = classify(f);
-        CHECK(c.verdict == Verdict::List);
-        CHECK(c.flags == (KILN_VISUALS_ATTACH_RIGID_UNKNOWN | KILN_VISUALS_ATTACH_SERVER_SLOT));
+        CHECK(c.verdict == Verdict::Fail);
+        CHECK(c.reason == KILN_VISUALS_ATTACH_MODEL);
         CHECK(!(c.flags & KILN_VISUALS_ATTACH_RIGID));
     }
-    // No template, no slot component: not an attachment.
+    // A slot without a template has unknown geometry. An entity without a slot is unrelated.
     {
         ChildFacts f = read_model(KILN_MODEL_HAS_GEOMETRY);
         f.has_template = false;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
         f = read_model(KILN_MODEL_HAS_GEOMETRY, 0);
         CHECK(classify(f).verdict == Verdict::Skip);
     }
-    // A template kiln.gamedata does not know: skipped (no model Kiln can name).
+    // A missing template cannot prove absence.
     {
         ChildFacts f;
         f.has_template = true;
         f.slot_component = 1;
-        f.template_unknown = true;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
     }
     // A resolver that cannot answer now: the whole list fails with MODEL (unsupported, never a shorter list).
     {
@@ -115,11 +118,11 @@ int test_fixtures() {
         CHECK(c.verdict == Verdict::Fail);
         CHECK(c.reason == KILN_VISUALS_ATTACH_MODEL);
     }
-    // Resolved but neither a model nor a known absence: skipped, never listed on a guess.
+    // Resolved but neither a model nor a known absence: unknown.
     {
         ChildFacts f = read_model(0);
         f.model_flags = KILN_MODEL_HAS_TEMPLATE;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
     }
     return 0;
 }
@@ -131,6 +134,8 @@ int test_slot_catalog() {
     cat.add(0, "Root");
     cat.add(8, "HandR");
     cat.add(9, "HandL");
+    cat.add(36, "Count");  // the enum's exclusive bound is not an attachment point
+    CHECK(!cat.point(36, out, sizeof out));
     cat.add(8, "Other");   // a second name for a value: the first stays
     cat.add(-1, "Bad");    // out of a u8's range: ignored
     cat.add(256, "Bad");
@@ -153,10 +158,8 @@ int test_slot_catalog() {
 int test_abi() {
     CHECK(sizeof(KilnVisualsAttachment) == 232);
     CHECK(sizeof(KilnVisualsAttachmentList) == 24);
-    CHECK(sizeof(KilnVisualsAttachmentState) == 16);
     CHECK(offsetof(KilnVisualsApi, creature_attachments) == 88);
-    CHECK(offsetof(KilnVisualsApi, attachment_check) == 96);
-    CHECK(sizeof(KilnVisualsApi) == 104);
+    CHECK(sizeof(KilnVisualsApi) == 96);
     return 0;
 }
 }  // namespace
@@ -166,6 +169,6 @@ int main() {
     if (int rc = test_fixtures()) return rc;
     if (int rc = test_slot_catalog()) return rc;
     if (int rc = test_abi()) return rc;
-    std::printf("attachment-visibility: %d checks passed\n", g_checks);
+    std::printf("creature-attachments: %d checks passed\n", g_checks);
     return 0;
 }

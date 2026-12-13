@@ -9,8 +9,7 @@ namespace kb {
 KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out);
 KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t capacity,
                              KilnBuildOverlapResult* result);
-// build.prop_model_bounds, build.prop_collider_bounds, build.props_overlap: from props_scale_caps (on_ready, then every
-// Pre until each is decided; cheap once decided).
+// Refresh build.prop_model_bounds and build.props_overlap from props_scale_caps at on_ready and Pre.
 void props_geometry_caps();
 
 }  // namespace kb

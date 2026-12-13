@@ -3,7 +3,7 @@
  * registry and hooks for armor/shield/mainhand transmog, mask recomputation, and glider spawn template substitution.
  * v2 (since 0.2.0-dev.32.35): custom tint colours (KilnVisualColors, set_ex / set_batch_ex / get_effective_ex at the
  * table's tail), KILN_VISUAL_KEEP (keep the worn item, change only its dye or colours) and KILN_VISUAL_FLAG_BASE_LAYER.
- * Since 0.2.0-dev.33 (version still 2; check header.size): creature_attachments / attachment_check list a creature's rigid
+ * Since 33.x (version still 2; check header.size): creature_attachments lists a creature's rigid
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  *
  * Results:
@@ -97,28 +97,22 @@ typedef struct KilnVisualsStatus {
     char     detail[128];
 } KilnVisualsStatus;
 
-/* ---- since 0.2.0-dev.33 (api-geometry): creature attachments (creature_attachments, attachment_check) ---- */
-/* KilnVisualsAttachment.flags and KilnVisualsAttachmentState.flags */
+/* ---- since 33.x (api-geometry): creature attachments ---- */
+/* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
-    KILN_VISUALS_ATTACH_HAS_HIDE      = 1u << 0, /* the child has keen::ecs::Hide: its isHidden can be written */
-    KILN_VISUALS_ATTACH_HIDDEN        = 1u << 1, /* Hide.isHidden is set now */
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
-    KILN_VISUALS_ATTACH_RIGID_UNKNOWN = 1u << 3, /* this process has no RenderModel data (a dedicated server): the model
-                                                    is named, its skeleton was not read */
     KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4  /* the slot came from ServerSlotAttachment (else SlotAttachment) */
 };
 
-/* KilnVisualsAttachmentList.reason and KilnVisualsAttachmentState.reason */
+/* KilnVisualsAttachmentList.reason */
 enum KilnVisualsAttachmentReason {
     KILN_VISUALS_ATTACH_OK             = 0,
     KILN_VISUALS_ATTACH_NO_WORLD       = 1, /* no server world runs in this process (a joined client, the menu) */
     KILN_VISUALS_ATTACH_INCARNATION    = 2, /* kiln.internal.world.lifetime does not cover the server world now */
-    KILN_VISUALS_ATTACH_LAYOUT         = 3, /* kiln.types lacks SlotAttachmentBase.attachmentSlot, keen::AttachmentSlot
-                                               or Hide.isHidden as Kiln reads them on this build */
+    KILN_VISUALS_ATTACH_LAYOUT         = 3, /* kiln.types lacks the slot layout or catalog needed to read attachments */
     KILN_VISUALS_ATTACH_SERVICES       = 4, /* kiln.spawn, kiln.world or kiln.internal.model_ref is missing */
     KILN_VISUALS_ATTACH_NOT_FOUND      = 5, /* the creature is not loaded */
     KILN_VISUALS_ATTACH_NOT_A_CREATURE = 6, /* a player, prop or other entity: only creature and NPC templates list */
-    KILN_VISUALS_ATTACH_STALE          = 7, /* attachment_check: the child, its parent, its slot or the session changed */
     KILN_VISUALS_ATTACH_MODEL          = 8  /* a child's model could not be told now (kiln.internal.model_ref not ready) */
 };
 
@@ -147,16 +141,9 @@ typedef struct KilnVisualsAttachmentList {
     uint32_t ok;       /* 1: a valid list (total may be 0); 0: no list, see reason */
     uint32_t reason;   /* KILN_VISUALS_ATTACH_* when ok == 0 */
     uint32_t total;    /* rigid attachments found; only min(total, capacity) rows were written */
-    uint32_t skipped;  /* direct children left out: no model, a skeleton, no slot component, or a hit zone */
+    uint32_t skipped;  /* slotted children excluded by the attachment filters */
     uint32_t reserved; /* 0 */
 } KilnVisualsAttachmentList;
-
-typedef struct KilnVisualsAttachmentState {
-    uint32_t size;   /* sizeof(KilnVisualsAttachmentState) = 16 */
-    uint32_t same;   /* 1: as listed (child and parent incarnations, slot, session) */
-    uint32_t flags;  /* HAS_HIDE and HIDDEN now (when same) */
-    uint32_t reason; /* KILN_VISUALS_ATTACH_* when same == 0 */
-} KilnVisualsAttachmentState;
 
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
@@ -181,18 +168,14 @@ typedef struct KilnVisualsApi {
     KilnResult (KILN_CALL* get_effective_ex)(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out,
                                              KilnVisualColors* out_colors);
 
-    /* ---- since 0.2.0-dev.33 (api-geometry; check header.size >= offsetof(KilnVisualsApi, attachment_check) +
+    /* ---- since 33.x (api-geometry; check header.size >= offsetof(KilnVisualsApi, creature_attachments) +
      * sizeof(void*)): a creature's rigid attachment children, see KilnVisualsAttachment ----
      * creature_attachments: the server world's direct children of `creature` that are rigid visual attachments, ascending
      *   child id. Tick thread (KILN_ERR_WRONG_THREAD otherwise). KILN_ERR_INVALID_ARGUMENT: a bad size, result NULL, or
      *   out NULL with capacity > 0. Otherwise KILN_OK and *result says whether the list is valid (ok 1, possibly empty)
-     *   or why there is none (ok 0, reason KILN_VISUALS_ATTACH_*); the first min(total, capacity) rows are written.
-     * attachment_check: is the listed child still that incarnation, under that incarnation of its parent, on that slot,
-     *   in that server world session; and its Hide now. Tick thread. KILN_OK with out->same 0 or 1. */
+     *   or why there is none (ok 0, reason KILN_VISUALS_ATTACH_*); the first min(total, capacity) rows are written. */
     KilnResult (KILN_CALL* creature_attachments)(KilnEntity creature, KilnVisualsAttachment* out, uint32_t capacity,
                                                  KilnVisualsAttachmentList* result);
-    KilnResult (KILN_CALL* attachment_check)(const KilnVisualsAttachment* attachment,
-                                             KilnVisualsAttachmentState* out);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -202,12 +185,11 @@ static_assert(sizeof(KilnVisualColors) == 16, "KilnVisualColors ABI v2 size mism
 static_assert(offsetof(KilnVisualsApi, status) == 56, "KilnVisualsApi v1 tail (status) moved");
 static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex after the v1 table");
 static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 33.x tail after the v2 table");
-static_assert(sizeof(KilnVisualsApi) == 104, "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsApi) == 96, "KilnVisualsApi size mismatch");
 static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&
                   offsetof(KilnVisualsAttachment, point) == 72 && offsetof(KilnVisualsAttachment, template_name) == 104,
               "KilnVisualsAttachment layout (x64)");
 static_assert(sizeof(KilnVisualsAttachmentList) == 24, "KilnVisualsAttachmentList layout");
-static_assert(sizeof(KilnVisualsAttachmentState) == 16, "KilnVisualsAttachmentState layout");
 }
 #endif
 #endif /* KILN_VISUALS_H */

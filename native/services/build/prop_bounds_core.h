@@ -6,13 +6,14 @@
 // docs/re/mounts.md, the Root fallback copies the parent's whole CurrentTransform). Point p of the local box goes to
 // position + R(q) * (scale ∘ p): nonuniform scale in the model's frame, then the rotation, then the translation. All
 // eight corners are moved and enclosed, so a rotated box gives its true enclosing world box, never a moved local one.
-// Each source (model, collider) is united separately. Unknown is never empty: a part whose model or placement is not
+// Unknown is never empty: a part whose model or placement is not
 // known makes the whole prop's model extent unknown (null), and an overlap query that met it is incomplete.
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace kpb {
@@ -30,33 +31,31 @@ struct Pose {
 
 inline bool finite3(const double* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
 
-// A usable pose: finite position and scale, a quaternion of nonzero finite length (normalised here). Nonuniform and
-// negative scales are kept (a mirrored part still has eight corners).
-inline bool normalise(Pose* p) {
-    if (!finite3(p->pos)) return false;
-    for (float s : p->scale)
+// Validate the original pose. Rounding a normalised quaternion back to float can move a touching face.
+inline bool valid_pose(const Pose& p) {
+    if (!finite3(p.pos)) return false;
+    for (float s : p.scale)
         if (!std::isfinite(s)) return false;
-    double q[4] = {p->rot[0], p->rot[1], p->rot[2], p->rot[3]};
-    const double len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    if (!std::isfinite(len) || !(len > 1e-6)) return false;
-    for (int i = 0; i < 4; ++i) p->rot[i] = static_cast<float>(q[i] / len);
-    return true;
+    double norm2 = 0;
+    for (float q : p.rot) {
+        if (!std::isfinite(q)) return false;
+        norm2 += static_cast<double>(q) * q;
+    }
+    return norm2 > 1e-12;  // retain the minimum usable length of 1e-6
 }
 
-// v rotated by the unit quaternion q (x y z w).
-inline void rotate(const float q[4], const double v[3], double out[3]) {
-    const double x = q[0], y = q[1], z = q[2], w = q[3];
-    // t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
-    const double tx = 2 * (y * v[2] - z * v[1]);
-    const double ty = 2 * (z * v[0] - x * v[2]);
-    const double tz = 2 * (x * v[1] - y * v[0]);
-    out[0] = v[0] + w * tx + (y * tz - z * ty);
-    out[1] = v[1] + w * ty + (z * tx - x * tz);
-    out[2] = v[2] + w * tz + (x * ty - y * tx);
-}
-
-// The world box enclosing the local box [lmin, lmax] under `pose` (normalised). False for an inverted or non-finite box.
+// Build the rotation in double from the original float lanes. Form each coefficient before applying scale:
+// for a quarter turn the zero coefficient stays exactly zero even on very long, thin, mirrored models.
 inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose, Box* out) {
+    if (!valid_pose(pose)) return false;
+    const double x = pose.rot[0], y = pose.rot[1], z = pose.rot[2], w = pose.rot[3];
+    const double xx = x * x, yy = y * y, zz = z * z, ww = w * w;
+    const double norm2 = xx + yy + zz + ww;
+    const double rotation[3][3] = {
+        {(ww + xx) - (yy + zz), 2 * (x * y - w * z), 2 * (x * z + w * y)},
+        {2 * (x * y + w * z), (ww + yy) - (xx + zz), 2 * (y * z - w * x)},
+        {2 * (x * z - w * y), 2 * (y * z + w * x), (ww + zz) - (xx + yy)},
+    };
     for (int a = 0; a < 3; ++a)
         if (!std::isfinite(lmin[a]) || !std::isfinite(lmax[a]) || lmin[a] > lmax[a]) return false;
     Box b{{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
@@ -64,10 +63,9 @@ inline bool world_box(const float lmin[3], const float lmax[3], const Pose& pose
         const double local[3] = {static_cast<double>((c & 1) ? lmax[0] : lmin[0]) * pose.scale[0],
                                  static_cast<double>((c & 2) ? lmax[1] : lmin[1]) * pose.scale[1],
                                  static_cast<double>((c & 4) ? lmax[2] : lmin[2]) * pose.scale[2]};
-        double w[3];
-        rotate(pose.rot, local, w);
         for (int a = 0; a < 3; ++a) {
-            const double v = pose.pos[a] + w[a];
+            const auto& r = rotation[a];
+            const double v = pose.pos[a] + (r[0] * local[0] + r[1] * local[1] + r[2] * local[2]) / norm2;
             b.min[a] = std::min(b.min[a], v);
             b.max[a] = std::max(b.max[a], v);
         }
@@ -100,7 +98,7 @@ inline bool overlaps(const Box& b, const double qmin[3], const double qmax[3]) {
 
 // What the resolver said about one part's model (kiln.internal.model_ref, a TEMPLATE reference).
 enum class PartModel : uint8_t {
-    None,     // known: the part has no model (no template, no ModelResource, or an empty model reference)
+    None,     // known: the part has no model (no ModelResource or an empty model reference)
     Bounds,   // the model's local box is known (lmin/lmax); geometry says whether LOD 0 draws anything
     Unknown,  // not known here (no model data in this process, layout, not ready, missing resource, no resolver)
 };
@@ -108,7 +106,7 @@ enum class PartModel : uint8_t {
 enum class Hidden : uint8_t { No, Yes, Unknown };
 
 struct Part {
-    bool placed = false;  // the part's CurrentTransform was read (pose is valid after normalise)
+    bool placed = false;  // the part's CurrentTransform was read (world_box validates the pose)
     Pose pose{};
     PartModel model = PartModel::Unknown;
     uint32_t model_reason = 0;  // the caller's reason code when model == Unknown (first one wins)
@@ -162,14 +160,18 @@ inline Geometry measure(const Part* parts, size_t count) {
             if (!reason) reason = p.model_reason;
             break;
         case PartModel::Bounds: {
-            Pose pose = p.pose;
+            if (p.geometry_known && !p.geometry) break;
             Box b{};
             if (!p.placed) {
                 model_known = false;
+                invisible_known = false;
                 if (!reason) reason = kReasonUnplaced;
-            } else if (!normalise(&pose) || !world_box(p.lmin, p.lmax, pose, &b)) {
+                break;
+            } else if (!world_box(p.lmin, p.lmax, p.pose, &b)) {
                 model_known = false;
+                invisible_known = false;
                 if (!reason) reason = kReasonBadBox;
+                break;
             } else {
                 unite(&u, &any_box, b);
             }
@@ -191,43 +193,22 @@ inline Geometry measure(const Part* parts, size_t count) {
 
 // ---- overlap bookkeeping ----------------------------------------------------------------------------------------------
 
-// Which extents decide a match.
-enum Extents : uint32_t { kModel = 1, kCollider = 2, kEither = 3 };
-
 struct Decision {
-    bool match_model = false, match_collider = false;
-    bool undecided = false;  // neither a match nor a proven miss for the requested extents
+    bool match_model = false;
+    bool undecided = false;
 };
 
-// A candidate's decision against the closed query box. Either: a known overlap of one extent is a match even when the
-// other is unknown; a miss needs every requested extent known and missing.
-inline Decision decide(uint32_t extents, const Extent& model, const Extent& collider, const double qmin[3],
-                       const double qmax[3]) {
-    Decision d{};
-    bool unknown = false;
-    if (extents & kModel) {
-        if (!model.known) unknown = true;
-        else if (model.any && overlaps(model.box, qmin, qmax)) d.match_model = true;
-    }
-    if (extents & kCollider) {
-        if (!collider.known) unknown = true;
-        else if (collider.any && overlaps(collider.box, qmin, qmax)) d.match_collider = true;
-    }
-    d.undecided = unknown && !d.match_model && !d.match_collider;
-    return d;
+inline Decision decide(const Extent& model, const double qmin[3], const double qmax[3]) {
+    return {model.known && model.any && overlaps(model.box, qmin, qmax), !model.known};
 }
 
 // Distinct props by (entity, incarnation): an entity id the engine reused for a new incarnation is a different prop;
 // the same incarnation reached twice (a child and its parent both in the scan) is one.
 struct Seen {
-    std::vector<uint64_t> keys;
+    std::unordered_set<uint64_t> keys;
     static uint64_t key(uint32_t entity, uint32_t incarnation) { return (uint64_t{incarnation} << 32) | entity; }
     bool insert(uint32_t entity, uint32_t incarnation) {
-        const uint64_t k = key(entity, incarnation);
-        auto it = std::lower_bound(keys.begin(), keys.end(), k);
-        if (it != keys.end() && *it == k) return false;
-        keys.insert(it, k);
-        return true;
+        return keys.insert(key(entity, incarnation)).second;
     }
 };
 

@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:693-719",
+        "native/services/queries/queries.cpp:670-696",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -209,7 +209,7 @@
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
         "native/services/queries/queries.cpp:305-329",
-        "native/services/queries/queries.cpp:668-671"
+        "native/services/queries/queries.cpp:648-651"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -697,13 +697,14 @@
           "at": "native/services/queries/residency.cpp:167-173"
         }
       ],
-      "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement"],
+      "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement", "KilnQueriesApi.coverage"],
       "evidence": [
         "sigdb/symbols/server.d/placement-colliders.json:131-161",
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",
-        "native/services/queries/queries.cpp:515-523"
+        "native/services/queries/queries.cpp:515-523",
+        "native/services/queries/queries.cpp:544"
       ],
       "confidence": "checked",
       "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
@@ -730,41 +731,11 @@
         "native/services/queries/queries.cpp:368-385",
         "native/services/queries/queries.cpp:403",
         "native/services/queries/queries.cpp:487",
-        "native/services/queries/queries.cpp:624-637",
+        "native/services/queries/queries.cpp:604-617",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",
       "note": "Available only while kiln.internal.world.lifetime covers the server world. Both native placement entry points take an exclusion only for an ID with an incarnation now (EntityLifetimeUnverified otherwise), before charging their budget; the managed entry points validate each handle's (ID, incarnation) in the same step. The batch origin scanner takes no exclusions: a query with exclusions uses the checked scan. creature_control.flight.landing depends on this row."
-    },
-    "queries.collider_ray": {
-      "kind": "service-row",
-      "sides": [
-        "server"
-      ],
-      "producer": "kiln.queries",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "kiln.queries",
-          "queries.collider_residency"
-        ]
-      },
-      "api": [
-        "Queries.RaycastColliders",
-        "ColliderRayResult",
-        "KilnQueriesApi.ray_colliders_by",
-        "KilnQueriesApi.coverage"
-      ],
-      "evidence": [
-        "native/services/queries/queries.cpp:579",
-        "native/services/queries/queries.cpp:677",
-        "native/services/queries/queries.cpp:544",
-        "native/services/queries/queries.cpp:566",
-        "native/services/queries/collider_ray_core.h:97",
-        "native/services/queries/collider_ray_core.h:32"
-      ],
-      "confidence": "checked",
-      "note": "since 33.x (api-geometry). Reported unavailable on every build: no qualified narrow-phase collider cast with owner mapping yet; ray_colliders_by validates and refuses with ColliderRayUnavailable, never a clear. coverage (one queries.collider_residency probe per terrain cell) is served and is what a future cast needs for a proven clear"
     }
   }
 }

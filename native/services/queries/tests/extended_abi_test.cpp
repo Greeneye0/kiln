@@ -18,9 +18,9 @@ int main() {
         offsetof(KilnQueriesApi, placement_origins_by) != 176 || offsetof(KilnQueriesApi, placement_volume_by) != 184) {
         std::puts("FAIL: the G2/dev.33 slots (playable_bounds, shroud_sample, placement_origins_by, placement_volume_by) were not appended after the doors"); ++failed;
     }
-    if (offsetof(KilnQueriesApi, coverage) != 192 || offsetof(KilnQueriesApi, ray_colliders_by) != 200 ||
-        sizeof(KilnQueriesApi) != 208 || sizeof(KilnQueryCoverage) != 32 || sizeof(KilnQueryColliderRayResult) != 88) {
-        std::puts("FAIL: the 33.x slots (coverage, ray_colliders_by) were not appended after placement_volume_by"); ++failed;
+    if (offsetof(KilnQueriesApi, coverage) != 192 ||
+        sizeof(KilnQueriesApi) != 200 || sizeof(KilnQueryCoverage) != 32) {
+        std::puts("FAIL: the 33.x slots (coverage) were not appended after placement_volume_by"); ++failed;
     }
     std::printf("extended_abi_test: 5 checks, %d failures\n", failed);
     return failed ? 1 : 0;
