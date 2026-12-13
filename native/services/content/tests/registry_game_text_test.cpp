@@ -856,23 +856,48 @@ void case_wait_pair() {
 
 void case_reuse_lookup() {
     client_world();
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    auto leave = [] {
+        KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, fake::client_session, fake::kClientWorld};
+        kc::on_world(&stop, nullptr);
+        fake::client_world_live = false;
+    };
+    auto enter = [&](uint32_t session) {
+        fake::client_world_live = true;
+        ws.world = fake::kClientWorld;  // same world, registry and record addresses across sessions
+        ws.ireg = fake::current_registry;
+        ws.session = fake::client_session = session;
+        kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    };
+
+    fake::client_world_live = false;
     std::map<std::string, std::string> failed;
-    submit_and_step(frost_lance(), &failed);
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(failed.empty() && !fake::puts, "a menu declaration does not touch either item");
+    enter(1);  // host A
     const auto own = tag_at(g_lvl5, 0x48);
     const auto before = kc::g_text_arena.size();
     const auto* view = kc::text_for(own, fake::pool);
-    for (uint32_t session = 1; session <= 4; ++session) {
-        KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, session, fake::kClientWorld};
-        kc::on_world(&stop, nullptr);
-        check(!kc::text_for(own, fake::pool) && tag_at(g_lvl5, 0x48) == kNameTag, "the old world releases its lookup");
-        auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
-        ws.world = fake::kClientWorld;
-        ws.ireg = reinterpret_cast<uintptr_t>(fake::registry);
-        ws.session = fake::client_session = session + 1;
-        kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    check(view && fake::ui_draws(own) == "Frost Lance", "host A presents its local translation");
+    leave();
+    check(!kc::text_for(own, fake::pool) && tag_at(g_lvl5, 0x48) == kNameTag, "returning to menu releases the first lookup");
+
+    fake::during_lookup = leave;  // the join stops before preflight can finish
+    enter(2);
+    check(!ws.world && fake::puts == 2 && !kc::text_for(own, fake::pool) && tag_at(g_lvl5, 0x48) == kNameTag,
+          "an interrupted join cannot resume its lookup after teardown");
+    for (uint32_t session : {3u, 4u}) {  // host B, then A again without restarting or redeclaring
+        enter(session);
+        fake::client_world_thread = false;
+        kc::nc_world_stopping(fake::kClientWorld);  // the hosted server takes over the store
+        kc::fake_store_reset();
+        fake::client_world_thread = true;
+        check(tag_at(g_lvl5, 0x48) == own && kc::text_for(own, fake::pool) == view && kc::g_text_arena.size() == before,
+              "each host keeps the client lookup and reuses its backing");
+        leave();
+        check(!kc::text_for(own, fake::pool) && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl6, 0x48) == kNameTag,
+              "each client releases its own lookup and leaves the shared twin alone");
     }
-    check(view && kc::text_for(own, fake::pool) == view && kc::g_text_arena.size() == before,
-          "the same plan across host and join sessions reuses the original immutable backing");
 }
 
 void case_offer_collision() {
