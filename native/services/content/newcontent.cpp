@@ -608,6 +608,7 @@ void fill_text_entry(TextEntry* e, uint32_t tag, const TextSet& texts, const std
 struct GameTextBinding {
     const TextEntry* entry = nullptr;
     uint32_t fallback = 0;
+    bool original_only = false;  // the slot could not be restored. Never show or reassign its translation.
 };
 using GameTextMap = std::unordered_map<uint32_t, GameTextBinding>;
 std::atomic<std::shared_ptr<const GameTextMap>> g_game_text_maps[kShards];
@@ -631,7 +632,8 @@ const TextEntry* definition_text(uint32_t tag) {
 
 const TextEntry* text_entry(uint32_t tag) {
     if (const auto* entry = definition_text(tag)) return entry;
-    return game_text_binding(tag).entry;
+    const auto binding = game_text_binding(tag);
+    return binding.original_only ? nullptr : binding.entry;
 }
 
 // Sets the texts of one tag (empty set: nothing). Unchanged texts keep their entry. Texts in some languages only, with no "en" or "*" (a German
@@ -1097,12 +1099,23 @@ struct NameRec {
     uint8_t guid[16];
     uintptr_t info;
 };
+// An undo belongs to the world/session that made it. Its registry can also be replaced
+// within the session. No process-wide table holds a writable item address.
+using GameTextKey = std::pair<uint32_t, int>;  // item number, slot
+struct GameTextApplied {
+    uintptr_t registry = 0, addr = 0;
+    uint32_t tag = 0, fallback = 0;
+    const TextEntry* entry = nullptr;
+    uint8_t item[16] = {}, original[16] = {}, written[16] = {};
+    bool retiring = false;
+};
 struct WorldState {
     uintptr_t world = 0;
     uint32_t session = 0;
     uint64_t game_text_done = 0;  // last text plan applied on this client session
     uint64_t game_text_search = 0;
-    std::map<std::pair<uint32_t, int>, uint64_t> game_text_attempts;
+    std::map<GameTextKey, uint64_t> game_text_attempts;
+    std::map<GameTextKey, GameTextApplied> game_text_applied;
     uint64_t done = 0;  // the definition version fully handled in this world
     uintptr_t ireg = 0, rreg = 0;
     bool names_built = false;
@@ -1162,8 +1175,20 @@ std::map<std::string, missing::Texts> g_missing_langs;
 // The client world's copies and lacking set (the "ids this game does not know" section below): states other code reads.
 std::atomic<bool> g_prepare_wanted{false};  // the lacking set or a copy may have changed: the client world's Pre does missing_prepare_step
 
+void drop_game_text(const GameTextApplied& a, bool original_only = false);
+
+// A failed STOPPING undo or a registry replacement without STOPPING can leave a resident
+// tag. Retain only its fallback and forget every write target. Called under store_mutex.
+void abandon_game_texts(WorldState& ws) {
+    if (ws.game_text_applied.empty()) return;
+    LOGW("registry texts: lost the client registry with unresolved tags, keeping their original translations until restart");
+    for (const auto& [key, a] : ws.game_text_applied) drop_game_text(a, true);
+    ws.game_text_applied.clear();
+}
+
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
     std::lock_guard store_lock(store_mutex());  // nc_export_fingerprint / nc_definitions_json may read membership on any thread
+    abandon_game_texts(g_ws[kind]);
     std::lock_guard lock(g_ui_mu);
     if (!g_ws[kind].items.empty() || !g_ws[kind].recipes.empty()) ++g_export_changes;
     g_ws[kind] = WorldState{};
@@ -5777,15 +5802,7 @@ struct GameTextWant {
     std::array<uint8_t, 16> guid;
     bool operator==(const GameTextWant&) const = default;
 };
-using GameTextKey = std::pair<uint32_t, int>;  // item, slot
-struct GameTextApplied {
-    uintptr_t addr = 0;
-    uint32_t tag = 0, fallback = 0, session = 0;
-    const TextEntry* entry = nullptr;
-    uint8_t item[16] = {}, original[16] = {}, written[16] = {};
-};
 std::vector<GameTextWant> g_game_text_want;
-std::map<GameTextKey, GameTextApplied> g_game_text_applied;
 std::atomic<uint64_t> g_game_text_gen{0};
 std::map<std::string, std::string> g_game_text_failed;  // registry|id -> reason
 decltype(&write_batch) g_game_text_write = nullptr;  // installed with the handoff, as for the menu writer
@@ -5793,9 +5810,10 @@ bool g_game_text_linked = false;
 
 // A clone of a stock item must still inherit the unmodified tag, even on the hosted server thread.
 void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy) {
+    const auto& applied = g_ws[KILN_WORLD_CLIENT].game_text_applied;
     for (int slot : {0, 2}) {
-        const auto it = g_game_text_applied.find({id, slot});
-        if (it == g_game_text_applied.end()) continue;
+        const auto it = applied.find({id, slot});
+        if (it == applied.end()) continue;
         const auto& a = it->second;
         const auto off = slot == 0 ? L.i_name : L.i_desc;
         if (a.addr == info + off && !std::memcmp(copy + L.i_guid, a.item, 16) && !std::memcmp(copy + off, a.written, 16))
@@ -5824,15 +5842,17 @@ const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, ui
 }
 
 // A later definition owns its own lookup and fallback, even if the numeric tag was reused.
-void drop_game_text(const GameTextApplied& a) {
+void drop_game_text(const GameTextApplied& a, bool original_only) {
     std::lock_guard lock(g_text_mu);
     auto& shard = g_game_text_maps[a.tag & (kShards - 1)];
     const auto cur = shard.load();
     if (!cur || !cur->count(a.tag) || cur->at(a.tag).entry != a.entry) return;
+    if (original_only && cur->at(a.tag).original_only) return;
     auto next = std::make_shared<GameTextMap>(*cur);
-    next->erase(a.tag);
+    if (original_only) next->at(a.tag).original_only = true;
+    else next->erase(a.tag);
     shard.store(std::move(next), std::memory_order_release);
-    g_game_text_count.fetch_sub(1, std::memory_order_release);
+    if (!original_only) g_game_text_count.fetch_sub(1, std::memory_order_release);
     g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
@@ -5882,7 +5902,8 @@ bool game_texts_here(const WorldState& ws) {
     KilnSessionInfo si{};
     si.size = sizeof si;
     return g_api->session && g_api->session(&si) == KILN_OK && si.lifecycle && si.worlds[KILN_WORLD_CLIENT] == ws.world &&
-           si.sessions[KILN_WORLD_CLIENT] == ws.session;
+           si.sessions[KILN_WORLD_CLIENT] == ws.session && g_api->singleton &&
+           g_api->singleton(ws.world, KilnStr{"g38_items::ItemRegistry", 23}) == ws.ireg;
 }
 
 bool write_game_tag(uintptr_t addr, const uint8_t bytes[16]) {
@@ -5891,39 +5912,46 @@ bool write_game_tag(uintptr_t addr, const uint8_t bytes[16]) {
     return g_game_text_write && g_game_text_write(writes, nullptr) == 1;
 }
 
-// Resolve through the current map before touching a record. Never revert another writer or a recycled address.
-// A failed undo keeps both the original bytes and the lookup alive for a retry.
-bool game_texts_restore(const WorldState& ws, uint32_t only_item = 0) {
+// No cached address is read until the current registry resolves this exact record.
+enum class GameTagState { Owned, Replaced, Detached, Unreadable };
+GameTagState game_tag_state(const WorldState& ws, const GameTextKey& key, const GameTextApplied& a) {
+    if (a.registry != ws.ireg) return GameTagState::Detached;
+    const auto info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, key.first));
+    if (!info) return GameTagState::Unreadable;
+    if (info + (key.second == 0 ? L.i_name : L.i_desc) != a.addr) return GameTagState::Detached;
+    uint32_t id = 0;
+    uint8_t item[16], now[16];
+    if (!rdv(info + L.i_id, id) || !rd(info + L.i_guid, item, 16) || !rd(a.addr, now, 16)) return GameTagState::Unreadable;
+    if (std::memcmp(now, a.written, 16)) return GameTagState::Replaced;
+    return id == key.first && !std::memcmp(item, a.item, 16) ? GameTagState::Owned : GameTagState::Detached;
+}
+
+// Retire both slots together. A transient read or write failure is retried only in this
+// client session. Until then a surviving private tag resolves to its original translation.
+bool game_texts_restore(WorldState& ws, uint32_t only_item = 0) {
     if (!game_texts_here(ws)) return false;
-    for (auto it = g_game_text_applied.begin(); it != g_game_text_applied.end();) {
-        const auto& [key, a] = *it;
-        if (only_item && key.first != only_item) { ++it; continue; }
-        const auto info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, key.first));
-        const auto off = key.second == 0 ? L.i_name : L.i_desc;
-        uint8_t item[16], now[16];
-        if (!info && ws.session == a.session) { ++it; continue; }
-        if (info && info + off == a.addr) {
-            uint32_t id = 0;
-            if (!rdv(info + L.i_id, id) || !rd(info + L.i_guid, item, 16) || !rd(a.addr, now, 16) ||
-                (!std::memcmp(now, a.written, 16) &&
-                 (id != key.first || std::memcmp(item, a.item, 16) || !write_game_tag(a.addr, a.original)))) {
-                ++it;
-                continue;
-            }
+    auto& slots = ws.game_text_applied;
+    bool done = true;
+    auto it = slots.lower_bound({only_item, 0});
+    while (it != slots.end() && (!only_item || it->first.first == only_item)) {
+        auto& a = it->second;
+        const auto state = game_tag_state(ws, it->first, a);
+        if (state == GameTagState::Unreadable || (state == GameTagState::Owned && !write_game_tag(a.addr, a.original))) {
+            a.retiring = true;
+            drop_game_text(a, true);
+            done = false;
+            ++it;
+            continue;
         }
-        drop_game_text(a);
-        it = g_game_text_applied.erase(it);
+        drop_game_text(a, state == GameTagState::Detached);
+        it = slots.erase(it);
     }
-    if (!only_item) return g_game_text_applied.empty();
-    const auto left = g_game_text_applied.lower_bound({only_item, 0});
-    return left == g_game_text_applied.end() || left->first.first != only_item;
+    return done;
 }
 
 void game_texts_stop(WorldState& ws) {
     std::lock_guard lock(store_mutex());
-    if (g_game_text_applied.empty()) return;
-    if (!game_texts_here(ws) || !game_texts_restore(ws))
-        LOGW("registry texts: could not restore all client tags at world stop, keeping their lookups");
+    if (!ws.game_text_applied.empty()) game_texts_restore(ws);
 }
 
 void game_texts_sync(uint32_t kind, WorldState& ws) {
@@ -5932,7 +5960,28 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         !g_api->on_world_thread(KILN_WORLD_CLIENT)) return;
     std::lock_guard lock(store_mutex());
     const auto generation = g_game_text_gen.load();
-    if (ws.game_text_done == generation || !game_texts_here(ws)) return;
+    auto& slots = ws.game_text_applied;
+    const bool current = ws.game_text_done == generation;
+    if (current && slots.empty()) return;
+    if (!game_texts_here(ws)) {
+        abandon_game_texts(ws);
+        return;
+    }
+    if (current) {
+        // Even an unchanged plan loses ownership when a number is recycled. Check only
+        // published slots, never scan the full registry on steady-state steps.
+        for (auto it = slots.begin(); it != slots.end();) {
+            if (!it->second.retiring && game_tag_state(ws, it->first, it->second) == GameTagState::Owned) {
+                ++it;
+                continue;
+            }
+            const auto id = it->first.first;
+            if (!it->second.retiring) LOGW("registry texts: item %u changed or disappeared, retiring its text edits", id);
+            game_texts_restore(ws, id);
+            it = slots.upper_bound({id, 2});
+        }
+        return;
+    }
     struct Guard {
         bool& active;
         explicit Guard(bool& flag) : active(flag) { active = true; }
@@ -5983,7 +6032,11 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         }
         static const uint8_t none[16] = {};
         const uint32_t original = std::memcmp(applied.original, none, 16) ? fnv1a(applied.original, 16) : 0;
-        applied.session = ws.session;
+        if (game_text_binding(original).original_only) {
+            fail("a previous client could not restore this tag, restart before editing the item");
+            continue;
+        }
+        applied.registry = ws.ireg;
         applied.fallback = original;
         // A loading table, a failed call or an unknown status cannot establish that the tag is free.
         // Retry at the next client step without exposing any unbacked reference.
@@ -6003,7 +6056,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             if (!r.error) continue;
             std::lock_guard text_lock(g_text_mu);
             // The downstream lookup bypasses Kiln's prompt hook. Reserve its keys explicitly.
-            if (text_entry(tag) || text_fallback(tag) || offer_text_for(tag) || g_retained_offer_texts.count(tag)) continue;
+            if (definition_text(tag) || game_text_binding(tag).entry || text_fallback(tag) || offer_text_for(tag) || g_retained_offer_texts.count(tag)) continue;
             reserved.insert(tag);
             applied.tag = tag;
             break;
@@ -6026,14 +6079,14 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
                      rd(addr, now, 16) && !std::memcmp(now, applied.original, 16);
         if (ready) {
             std::lock_guard text_lock(g_text_mu);
-            ready = !text_entry(applied.tag) && !text_fallback(applied.tag) &&
+            ready = !definition_text(applied.tag) && !game_text_binding(applied.tag).entry && !text_fallback(applied.tag) &&
                     !offer_text_for(applied.tag) && !g_retained_offer_texts.count(applied.tag);
             if (ready) applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback);
         }
         if (ready) {
-            auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
+            auto [it, inserted] = slots.emplace(GameTextKey{w.num, w.slot}, applied);
             if (inserted && write_game_tag(addr, applied.written)) continue;
-            if (inserted) g_game_text_applied.erase(it);
+            if (inserted) slots.erase(it);
             drop_game_text(applied);
         }
         refuse(w, "the item's tag changed or could not be written");
@@ -6112,8 +6165,8 @@ uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* 
     if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", KILN_CAP_REASON_SYMBOL_MISSING;
     KilnSessionInfo si{};
     si.size = sizeof si;
-    if (!g_game_text_linked || !g_api->on_world_thread || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)
-        return *why = "client world steps and stops are required to restore item texts", KILN_CAP_REASON_SYMBOL_MISSING;
+    if (!g_game_text_linked || !g_api->on_world_thread || !g_api->singleton || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)
+        return *why = "client world steps, stops and registry access are required to restore item texts", KILN_CAP_REASON_SYMBOL_MISSING;
     const auto* id = L.item.find("itemId");
     const auto* guid = L.item.find("objectId");
     if (!id || id->bytes != 4 || id->vt != KILN_CV_INT || id->offset != L.i_id || L.i_id > L.item.size - 4 ||

@@ -352,6 +352,7 @@ uint32_t keys[kCap] = {};
 uint64_t values[kCap] = {};
 constexpr size_t kItemSize = 0x200;
 std::map<uint32_t, std::vector<uint8_t>> infos;  // id -> its ItemInfo
+uintptr_t current_registry = reinterpret_cast<uintptr_t>(registry);
 void map_init() {
     const uint64_t cap = kCap, b = reinterpret_cast<uint64_t>(bits), k = reinterpret_cast<uint64_t>(keys), v = reinterpret_cast<uint64_t>(values);
     std::memcpy(registry + 0x10, &cap, 8);
@@ -385,6 +386,9 @@ KilnApi api = [] {
     a.service = &service;
     a.side = &side;
     a.world = &world;
+    a.singleton = [](uintptr_t w, KilnStr name) -> uintptr_t {
+        return w == kClientWorld && std::string_view(name.ptr, name.len) == "g38_items::ItemRegistry" ? current_registry : 0;
+    };
     a.session = [](KilnSessionInfo* s) -> KilnResult {
         s->lifecycle = lifecycle;
         s->sessions[KILN_WORLD_CLIENT] = client_session;
@@ -675,6 +679,59 @@ Rows frost_lance(const std::map<std::string, std::string>& name = {{"en", "Frost
     return {{"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "name", name, "frost-mod", kLvl5Guid}};
 }
 
+void case_lost_stop() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    fake::refuse_puts = true;
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);
+    check(own != kNameTag && fake::ui_draws(own) == "Ice Bolt", "a failed stop retires mod text and keeps only the original fallback");
+    fake::refuse_puts = false;
+    auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    ws.world = fake::kClientWorld;
+    ws.ireg = fake::current_registry;
+    ws.session = fake::client_session = 2;
+    kc::nc_registry_game_texts({}, &failed);
+    check(fake::puts == 1 && tag_at(g_lvl5, 0x48) == own, "the next world cannot execute the old undo even at identical addresses");
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(fake::puts == 1 && !failed.empty(), "refuse to layer a new edit on an unresolved private tag");
+    check(tag_at(g_lvl6, 0x48) == kNameTag && fake::ui_draws(kNameTag) == "Ice Bolt", "the shared twin is unchanged");
+}
+
+void case_registry_swap() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    fake::during_lookup = [] { fake::current_registry = 0; };
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!fake::puts && tag_at(g_lvl5, 0x48) == kNameTag, "a cached world state is insufficient after the registry changes");
+}
+
+void case_stale_registry_undo() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    fake::current_registry = 0;
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);
+    check(fake::puts == 1 && tag_at(g_lvl5, 0x48) == own && fake::ui_draws(own) == "Ice Bolt",
+          "stop cannot write through a stale registry, and releases the old translation");
+}
+
+void case_identity_reuse() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    g_lvl5[4] ^= 1;
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(fake::puts == 1 && fake::ui_draws(own) == "Ice Bolt", "a reused item cannot display the prior identity's text");
+    kc::nc_registry_game_texts({}, &failed);
+    check(fake::puts == 1 && !kc::text_for(own, fake::pool), "withdrawal leaves the other identity alone");
+}
+
 void case_identity_undo() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -727,7 +784,7 @@ void case_slot_failure() {
     fake::refuse_addr = reinterpret_cast<uintptr_t>(g_lvl5 + 0x68);
     kc::nc_registry_game_texts(rows, &failed);
     check(!failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag && tag_at(g_lvl5, 0x68) == kDescTag &&
-          kc::g_game_text_applied.empty(), "a refused pair leaves neither a changed name nor an orphan lookup");
+          kc::g_ws[KILN_WORLD_CLIENT].game_text_applied.empty(), "a refused pair leaves neither a changed name nor an orphan lookup");
 }
 
 void case_wait_pair() {
@@ -741,7 +798,7 @@ void case_wait_pair() {
         fake::tables[1][kc::fnv1a(guid, 16)] = "Taken";
     }
     kc::nc_registry_game_texts(rows, &failed);
-    check(!fake::puts && kc::g_game_text_applied.empty(), "a pending slot keeps the whole plan private");
+    check(!fake::puts && kc::g_ws[KILN_WORLD_CLIENT].game_text_applied.empty(), "a pending slot keeps the whole plan private");
     kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
     check(fake::puts == 2 && fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Frost Lance" &&
           fake::ui_draws(tag_at(g_lvl5, 0x68)) == "Details", "the retry commits both slots once");
@@ -1040,12 +1097,12 @@ void case_guarded_undo() {
     const auto tag = tag_at(g_lvl5, 0x48);
     fake::refuse_puts = true;
     kc::nc_registry_game_texts({}, &failed);
-    check(tag != kNameTag && tag_at(g_lvl5, 0x48) == tag && fake::ui_draws(tag) == "Frost Lance", "failed undo keeps the lookup");
+    check(tag != kNameTag && tag_at(g_lvl5, 0x48) == tag && fake::ui_draws(tag) == "Ice Bolt", "failed undo keeps only the original fallback");
     fake::refuse_puts = false;
     const auto bits = fake::bits[0];
     fake::bits[0] = 0;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
-    check(kc::text_for(tag, fake::pool), "missing map data cannot discard an outstanding undo");
+    check(kc::text_fallback(tag) == kNameTag && !ws.game_text_applied.empty(), "missing map data cannot discard an outstanding undo");
     fake::bits[0] = bits;
     kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
     check(tag_at(g_lvl5, 0x48) == kNameTag && !kc::text_for(tag, fake::pool), "a later client step retries undo");
@@ -1146,6 +1203,10 @@ void case_no_field() {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
+        {"a published tag loses its item", &case_identity_reuse},
+        {"live singleton replaced before stop", &case_stale_registry_undo},
+        {"live singleton replaced during lookup", &case_registry_swap},
+        {"a failed stop cannot authorize another session", &case_lost_stop},
         {"identity during undo", &case_identity_undo},
         {"identity after the downstream lookup", &case_identity_lookup},
         {"withdrawn during the downstream lookup", &case_new_plan_lookup},
