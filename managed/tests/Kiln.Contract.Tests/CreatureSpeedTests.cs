@@ -331,7 +331,9 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         _joined = true;
         Assert.False(CreatureAttackSpeed.Available);
         Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 2.0));
-        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Clear(C(Wolf)));
+        var pushes = CreatureSpeedFake.Pushed.Count;
+        CreatureAttackSpeed.Clear(C(Wolf));  // nothing of this mod's here: a quiet no-op (cleanup code runs on clients too)
+        Assert.Equal(pushes, CreatureSpeedFake.Pushed.Count);
         Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
         Assert.StartsWith("a joined client", CreatureAttackSpeed.Reason);
     }
@@ -678,6 +680,7 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         // join someone's server
         _joined = true;
         Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 2.0));
+        CreatureAttackSpeed.Clear(C(Wolf));
         CreatureAttackSpeedRelay.Receive(Msg(0xBEEF, 5, true, R(Bat, Seq2, 50, 2.0f)));
         Assert.Equal([(Bat, Seq2, 50L)], CreatureAttackSpeedRelay.Playing.Keys);
         CreatureAttackSpeedRelay.ClearRemote();  // leaving it (kiln.net's Disconnected)

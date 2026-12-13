@@ -25,7 +25,7 @@ namespace Kiln;
 /// // a "chill" debuff: the creature attacks at 60 % speed while it lasts
 /// void Chill(EntityRef creature)
 /// {
-///     if (!CreatureAttackSpeed.Available) { Log.Warn($"creature attack speed: {CreatureAttackSpeed.Reason}"); return; }
+///     if (!Capabilities.Is("combat.creature_speed")) { Log.Warn($"creature attack speed: {CreatureAttackSpeed.Reason}"); return; }
 ///     CreatureAttackSpeed.Set(creature, 0.6);
 /// }
 ///
@@ -70,9 +70,9 @@ public static class CreatureAttackSpeed
     [RequiresCapability(CreatureAttackSpeedState.Capability)]
     public static void Set(EntityRef creature, double multiplier) => CreatureAttackSpeedState.Set(creature, multiplier);
 
-    /// <summary>Removes this mod's multiplier for the creature (the other mods' stay). Nothing to clear is fine. Server or
-    /// host only, tick thread.</summary>
-    /// <exception cref="InvalidOperationException">Called on a joined client, or not on the tick thread.</exception>
+    /// <summary>Removes this mod's multiplier for the creature (the other mods' stay). Nothing to clear is fine, also on a
+    /// joined client (where a mod never has one). Server or host, tick thread.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [ServerOnly]
     public static void Clear(EntityRef creature) => CreatureAttackSpeedState.Clear(creature);

@@ -41,6 +41,6 @@ public sealed class TkCreatureSpeedMod : Mod
     public override void OnUnload()
     {
         // Kiln drops a mod's values when it unloads; clearing what it set is harmless and reads well
-        if (!_last.IsNone && CreatureAttackSpeed.Available) CreatureAttackSpeed.Clear(_last);
+        if (!_last.IsNone) CreatureAttackSpeed.Clear(_last);
     }
 }
