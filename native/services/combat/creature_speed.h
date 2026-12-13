@@ -371,6 +371,7 @@ public:
         s->rate.store(bits(c.rate), std::memory_order_release);
         s->cached.store(c.valid ? 1u : 0u, std::memory_order_release);
         s->step.store(step, std::memory_order_release);
+        s->touched.store(1, std::memory_order_relaxed);
         s->ver.store(v + 2, std::memory_order_release);
         return true;
     }
@@ -409,15 +410,19 @@ public:
         return static_cast<uint32_t>(all.size());
     }
 
-    // The world's Pre, outside its programs: frees the slots of creatures no step recorded within `max_age` steps, and
-    // those `drop` names. Returns how many were freed.
+    // The world's Pre, outside its programs (one thread): frees the slots of creatures no step recorded through more
+    // than `max_idle` sweeps, and those `drop` names. Counted in sweeps, not steps: no clock of the world is assumed.
+    // Returns how many were freed.
     template <class Drop>
-    uint32_t sweep(uint32_t step, uint32_t max_age, Drop drop) {
+    uint32_t sweep(uint32_t max_idle, Drop drop) {
         uint32_t freed = 0;
         for (Slot& s : slots_) {
             const uint32_t e = s.key.load(std::memory_order_relaxed);
             if (!e) continue;
-            if (step - s.step.load(std::memory_order_relaxed) <= max_age && !drop(e)) continue;
+            if (s.touched.exchange(0, std::memory_order_relaxed)) s.idle = 0;
+            else ++s.idle;
+            if (s.idle <= max_idle && !drop(e)) continue;
+            s.idle = 0;
             const uint32_t v = s.ver.load(std::memory_order_relaxed);
             s.ver.store(v + 1, std::memory_order_relaxed);
             s.rate.store(kOneBits, std::memory_order_release);
@@ -433,7 +438,7 @@ public:
 
     // Everything goes (a world stopped). The writers' world is outside its programs.
     void clear() {
-        sweep(0, 0, [](uint32_t) { return true; });
+        sweep(0, [](uint32_t) { return true; });
     }
 
     uint32_t used() const {
@@ -450,6 +455,8 @@ private:
         std::atomic<int64_t> trigger{0};
         std::atomic<uint32_t> rate{kOneBits};
         std::atomic<uint32_t> step{0};
+        std::atomic<uint32_t> touched{0};  // put since the last sweep
+        uint32_t idle = 0;                 // sweeps without a put (the sweeping thread's alone)
     };
     static uint32_t hash(uint32_t e) { return (e * 0x9E3779B1u) >> 20; }  // 12 bits: kSlots
     const Slot* find(uint32_t e) const {

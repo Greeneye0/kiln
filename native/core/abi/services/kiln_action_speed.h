@@ -31,7 +31,8 @@
  * original impact before damage (docs/kiln/services/combat.md, "Melee contact sampling"). kiln/config/combat.json
  * {"meleeSampling": false} switches it off.
  * Capabilities (Kiln.Combat): combat.action_speed (SEQUENCE and GRAPH), combat.bow_timing (BOW),
- * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION).
+ * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION); since 0.2.0-dev.33
+ * combat.creature_speed (KILN_CREATURE_SPEED_AUTHORITY) and combat.creature_speed.client (KILN_CREATURE_SPEED_PRESENTATION).
  *
  * Weapon classes (since 0.2.0-dev.32.9, kiln#172; members after set_item_kinds, version stays 1: check header.size):
  * the game's own weapon classes (keen::ItemRegistryResource.weaponCategories, one per keen::WeaponCategoryType; an item's
@@ -175,6 +176,78 @@ typedef struct KilnActionSpeedStatus {
 /* KilnActionSpeedStatus up to detail: the size status() accepted before 0.2.0-dev.32.37. */
 #define KILN_ACTION_SPEED_STATUS_V1_SIZE 328u
 
+/* ---- creature attack speed (since 0.2.0-dev.33; members appended to the table below, version stays 1) ----
+ * A creature's attacks (any entity outside the players' 1..1023) at a rate of their own, apart from its locomotion and
+ * every other action it plays. Managed face: Kiln.CreatureAttackSpeed (Kiln.Combat); docs/kiln/services/
+ * creature-attack-speed.md. The authority (the server world of a dedicated server or a host) scales the sequence clock
+ * and the graph delta of a creature's current sequence when all of these hold:
+ *  1. the table has a row for the creature (set_creature_rates);
+ *  2. kiln.world's entity lifetime ledger says the body is still the row's incarnation (asked every step; an id reused
+ *     for another body never keeps the rate);
+ *  3. the sequence's id is one of the attacks of the arsenal the creature's AI reads (kiln.creatures' arsenal_of and
+ *     arsenal_info: read when the table is set and again at the server's Pre while rows exist);
+ *  4. the sequence's trigger is not the game's HitReaction or Death.
+ * Every other sequence (hit reactions, stuns, deaths, emotes, unknown ones) and locomotion (not a sequence) keep the
+ * game's timing. The classification is cached with the instance (sequence id, trigger time) and made again on any
+ * transition or table change.
+ * A game client's client world scales a creature's sequence only when its replicated runtime id (sequence id and trigger
+ * time) is an instance the authority scaled: on a host the authority's own records or the instances set here, on a
+ * joined client the instances set with set_remote_creature_instances (Kiln.Combat's kiln:speed relay). Local serials
+ * of two machines are never compared. Players never read this table and their rates (set_rates) never reach creatures.
+ * Prediction (a guest's own player) never scales a creature.
+ */
+#define KILN_CREATURE_SPEED_ROWS_MAX 1024u      /* set_creature_rates' row limit */
+#define KILN_CREATURE_SPEED_INSTANCES_MAX 4096u /* set_remote_creature_instances' row limit */
+#define KILN_CREATURE_SPEED_RATE_FLOOR 1e-6f    /* rates are saturated to [FLOOR, CEIL] (the clock's arithmetic, not a */
+#define KILN_CREATURE_SPEED_RATE_CEIL 1e6f      /* balance limit: the players' MIN and MAX do not apply) */
+
+/* KilnCreatureSpeedStatus.parts */
+enum {
+    KILN_CREATURE_SPEED_AUTHORITY = 1u << 0,    /* this process can scale creatures' attacks in its server world: the
+                                                   sequence and graph sites (combat.action_speed), kiln.world's wraps, the
+                                                   ActionSequence fields, kiln.creatures' arsenals and kiln.world's
+                                                   lifetime ledger are there */
+    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* a game client: its client world plays the authority's scaled instances
+                                                   (the presentation sites, combat.action_speed.client) */
+    KILN_CREATURE_SPEED_LEDGER = 1u << 2,       /* the lifetime ledger covers the server world now (a running world) */
+};
+
+/* One creature's effective attack rate at the authority. */
+typedef struct KilnCreatureRate {
+    KilnEntity entity;    /* not 0 and not a player (1..1023) */
+    uint32_t incarnation; /* the body the rate is for: creature_incarnation()'s answer (!= 0) */
+    float rate;           /* finite and > 0; 1 = the game's timing (the row is dropped) */
+    uint32_t reserved;    /* 0 */
+} KilnCreatureRate;
+
+/* One attack instance the authority plays at a rate: the sequence runtime id the game replicates. */
+typedef struct KilnCreatureInstance {
+    KilnEntity entity;
+    uint32_t sequence;    /* ActionSequence sequenceRuntimeId.sequenceId (FNV-1a-32 of the sequence resource's GUID) */
+    int64_t trigger_time; /* ActionSequence sequenceRuntimeId.triggerTime (keen::Time, ns) */
+    float rate;
+    uint32_t reserved;    /* 0 */
+} KilnCreatureInstance;
+
+typedef struct KilnCreatureSpeedStatus {
+    uint32_t size;      /* set by the caller: sizeof(KilnCreatureSpeedStatus) */
+    uint32_t parts;     /* KILN_CREATURE_SPEED_* */
+    uint32_t rows;      /* creatures with a rate in the authority's table */
+    uint32_t attacks;   /* of them, rows whose arsenal attacks are known */
+    uint32_t instances; /* attack instances the authority plays at a rate now */
+    uint32_t remote;    /* instances set with set_remote_creature_instances, kept here */
+    uint32_t dropped;   /* rows or arsenals the last table left out (its bounds) */
+    uint32_t reserved;
+    uint64_t authority_scaled;    /* authority sequence steps scaled */
+    uint64_t presentation_scaled; /* client world sequence steps scaled */
+    uint64_t kept;                /* rated creatures' steps of a sequence that is no attack (or a hit or a death) */
+    uint64_t gone;                /* steps of an id whose body is not the row's any more */
+    uint64_t busy;                /* steps a table or the ledger gave no answer: the game's timing */
+    uint64_t full;                /* steps with no record slot free: the game's timing */
+    uint64_t unmarked;            /* creature steps outside any wrapped run (left alone) */
+    char detail[256];             /* why a part is off, in words, NUL-terminated; "" when everything works */
+} KilnCreatureSpeedStatus;
+
 typedef struct KilnActionSpeedApi {
     KilnServiceHeader header; /* { sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION } */
     /* Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and `count` per-player sets
@@ -235,6 +308,29 @@ typedef struct KilnActionSpeedApi {
     /* The items registry's factors here (its attackSpeed field, through kiln.internal.actionspeed): *count = how many;
      * up to `capacity` copied, in item order; *generation (optional) changes with every change. Any thread. */
     KilnResult(KILN_CALL* registry_item_rates)(KilnActionItemRate* out, uint32_t capacity, uint32_t* count, uint32_t* generation);
+
+    /* ---- creature attack speed: appended since 0.2.0-dev.33 (version stays 1). Check header.size ---- */
+
+    /* Replaces the authority's creature table: `count` rows (count <= KILN_CREATURE_SPEED_ROWS_MAX; entity not 0, not a
+     * player and not twice; incarnation != 0; rate finite and > 0, else KILN_ERR_INVALID_ARGUMENT). A row at 1 is
+     * dropped; rates are saturated to [RATE_FLOOR, RATE_CEIL]. Each row's attacks are read from kiln.creatures now (a
+     * creature whose arsenal is not known yet has a row and no attack until a later Pre reads it). The first row installs
+     * the links, as set_rates. KILN_ERR_UNAVAILABLE without KILN_CREATURE_SPEED_AUTHORITY (nothing is kept). Tick thread,
+     * outside game programs (KILN_ERR_WRONG_THREAD). */
+    KilnResult(KILN_CALL* set_creature_rates)(const KilnCreatureRate* rows, uint32_t count);
+    /* The body `entity` is now, by kiln.world's lifetime ledger: KILN_OK with *incarnation != 0; KILN_ERR_NOT_FOUND (no
+     * entity, or born before the ledger covered it); KILN_ECS_ERR_BUSY (no answer now, ask again); KILN_ERR_UNAVAILABLE (no
+     * ledger, or it does not cover a server world here); KILN_ERR_INVALID_ARGUMENT for 0 and players. Any thread. */
+    KilnResult(KILN_CALL* creature_incarnation)(KilnEntity entity, uint32_t* incarnation);
+    /* The attack instances the authority plays at a rate now: *count = how many; up to `capacity` copied, in entity
+     * order. Any thread. */
+    KilnResult(KILN_CALL* creature_instances)(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count);
+    /* A game client: replaces the instances its client world may play at a rate (the server's, relayed; a host's own,
+     * kept a while after they end). count <= KILN_CREATURE_SPEED_INSTANCES_MAX; rows with entity 0, sequence 0 or a rate
+     * that is 1, not finite or not > 0 are left out. KILN_ERR_UNAVAILABLE on a dedicated server or without
+     * KILN_CREATURE_SPEED_PRESENTATION. The first row installs the links. A world's thread outside its programs. */
+    KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
+    KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
 } KilnActionSpeedApi;
 
 /* set_class_rates' row limit: a default and 64 players for each of the 32 classes. */
@@ -243,6 +339,13 @@ typedef struct KilnActionSpeedApi {
 #ifdef __cplusplus
 static_assert(sizeof(KilnActionSpeedStatus) == 344 && offsetof(KilnActionSpeedStatus, kinds) == KILN_ACTION_SPEED_STATUS_V1_SIZE,
               "KilnActionSpeedStatus layout (managed mirror: Kiln.Combat/ActionSpeedNative.cs)");
+static_assert(sizeof(KilnCreatureRate) == 16 && sizeof(KilnCreatureInstance) == 24 && offsetof(KilnCreatureInstance, trigger_time) == 8,
+              "creature rows (managed mirror: Kiln.Combat/ActionSpeedNative.cs)");
+static_assert(sizeof(KilnCreatureSpeedStatus) == 344 && offsetof(KilnCreatureSpeedStatus, authority_scaled) == 32 &&
+                  offsetof(KilnCreatureSpeedStatus, detail) == 88,
+              "KilnCreatureSpeedStatus layout (managed mirror: Kiln.Combat/ActionSpeedNative.cs)");
+static_assert(offsetof(KilnActionSpeedApi, set_creature_rates) == sizeof(KilnServiceHeader) + 11 * sizeof(void*),
+              "kiln.combat.speed members are appended (managed mirror: Kiln.Combat/ActionSpeedNative.cs)");
 #endif
 
 #ifdef __cplusplus

@@ -349,7 +349,7 @@ static void transitions() {
     w.rows({});
     CHECK(step(seq_of(1), 10, kExternalTrigger, 102) == 33'333'333);
     // the server's Pre sweeps the records of creatures without a row (nothing reads them meanwhile: no table, no links)
-    CHECK(w.authority.sweep(102, 30, [&](uint32_t e) {
+    CHECK(w.authority.sweep(30, [&](uint32_t e) {
         cs::Hit h;
         return !w.table.find(e, 0, &h);
     }) == 1);
@@ -639,10 +639,15 @@ static void records() {
     uint32_t ok = 0, full = 0;
     for (uint32_t e = 100000; e < 100000 + cs::Records::kSlots + 64; ++e) (r.put(e, c, 1) ? ok : full)++;
     CHECK(ok <= cs::Records::kSlots && full >= 64);
-    // the sweep frees the stale ones (age) and those the table no longer names
-    CHECK(r.sweep(100, 30, [](uint32_t) { return false; }) == ok && r.used() == 0);
+    // the sweep frees the idle ones (no put through more than max_idle sweeps) and those the table no longer names
+    const auto keep = [](uint32_t) { return false; };
+    CHECK(r.sweep(2, keep) == 0);  // put since the last sweep: idle 0
+    CHECK(r.sweep(2, keep) == 0 && r.sweep(2, keep) == 0);  // idle 1, 2
+    CHECK(r.sweep(2, keep) == ok && r.used() == 0);         // idle 3: freed
     r.put(5000, c, 200), r.put(5001, c, 200), r.put(5002, c, 150);
-    CHECK(r.sweep(201, 30, [](uint32_t e) { return e == 5001; }) == 2 && r.used() == 1);
+    CHECK(r.sweep(0, [](uint32_t e) { return e == 5001; }) == 1 && r.used() == 2);
+    r.put(5000, c, 201);  // 5002 had no step since
+    CHECK(r.sweep(0, keep) == 1 && r.used() == 1);
     cs::Instance list[4];
     CHECK(r.instances(list, 4, [](const cs::Instance&) { return true; }) == 1 && list[0].entity == 5000 && list[0].rate == 2.0f &&
           list[0].sequence == 9 && list[0].trigger == 4);
