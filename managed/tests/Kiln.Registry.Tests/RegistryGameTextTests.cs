@@ -68,6 +68,28 @@ public sealed class RegistryGameTextTests
     }
 
     [Fact]
+    public void ExactAdditionsUseTheExistingEditWithoutAStockCapability()
+    {
+        var alter = Frame(RegistryPhase.Alter); using var scope = alter.Enter(); var view = DataRegistry.For(alter);
+        var id = new RegistryId("test:wood");
+        var texts = new RegistryTexts { Name = "Plank" };
+        view.Alter(stage =>
+        {
+            stage.Items.SetTexts(id, texts);
+            stage.Perks.SetTexts(id, texts);
+            stage.Buffs.SetTexts(id, texts);
+        });
+        var edits = JsonNode.Parse(alter.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(new[] { "items", "perks", "buffs" }, edits.Select(e => e!["registry"]!.GetValue<string>()));
+        Assert.All(edits, edit =>
+        {
+            Assert.Equal(id.Value, edit!["select"]!.GetValue<string>());
+            Assert.Null(edit["gameTexts"]);
+        });
+        alter.Close();
+    }
+
+    [Fact]
     public void ADefaultIdOrNoTextIsRefusedBeforeAnythingIsRecorded()
     {
         static void Refused<TException>(Action<RegistryStage> edit) where TException : Exception

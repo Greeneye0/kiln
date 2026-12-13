@@ -316,6 +316,11 @@ public sealed class RegistryStage
     internal void SetTexts(string registry, RegistryId id, RegistryTexts texts)
     {
         if (id.Value is null) throw new ArgumentException("give an entry's id (RegistryId.Game(\"<name>\") or \"<mod>:<name>\")", nameof(id));
+        if (!id.IsGame)
+        {
+            SetTexts(registry, id.Value, texts);
+            return;
+        }
         ArgumentNullException.ThrowIfNull(texts);
         var edit = new JsonObject { ["registry"] = registry, ["select"] = id.Value, ["gameTexts"] = true };
         texts.WriteTo(edit, nameof(texts));
