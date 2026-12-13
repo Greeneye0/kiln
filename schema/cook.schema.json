@@ -412,6 +412,7 @@
             "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves.",
             "required": ["name", "skeleton"],
             "anyOf": [ { "required": ["states"] }, { "required": ["raw"] } ],
+            "not": { "required": ["raw", "flightRoles"] },
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -423,7 +424,7 @@
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
               "flightRoles": {
                 "type": "object",
-                "description": "Exact cooked state names for native flight animation roles.",
+                "description": "Exact cooked state names for native flight animation roles. Requires a graph compiled from declared states.",
                 "required": ["grounded", "takeoff", "hover", "forward", "touchdown"],
                 "additionalProperties": false,
                 "properties": {
