@@ -469,7 +469,7 @@ typedef struct KilnBuildOverlapQuery {
 /* KilnBuildOverlapResult.incomplete: why complete is 0 (any number of bits) */
 enum {
     KILN_BUILD_OVERLAP_MODEL_UNKNOWN = 1u << 0,    /* some candidate's model extent is unknown */
-    KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell near the box is not loaded now */
+    KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell of the box is not loaded now */
     KILN_BUILD_OVERLAP_UNPROVED = 1u << 3,         /* residency could not be checked (queries.collider_residency off,
                                                       kiln.queries missing, out of the world grid or not between steps) */
     KILN_BUILD_OVERLAP_PARTS = 1u << 4,            /* an entity's parent chain could not be followed */
@@ -477,7 +477,7 @@ enum {
 
 typedef struct KilnBuildOverlapResult {
     uint32_t size;       /* in: sizeof(KilnBuildOverlapResult) = 24 */
-    uint32_t complete;   /* 1: the matches are every prop of this filter whose requested extent meets the box */
+    uint32_t complete;   /* 1: all loaded candidates decided and the requested cells resident, never proof of clearance */
     uint32_t incomplete; /* KILN_BUILD_OVERLAP_* (0 when complete) */
     uint32_t scanned;    /* top-level candidates examined */
     uint32_t count;      /* matches; more than capacity = KILN_ERR_BUFFER_TOO_SMALL (ask again with count) */

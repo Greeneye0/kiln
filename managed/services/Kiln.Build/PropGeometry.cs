@@ -75,9 +75,8 @@ public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVi
 /// <summary>The props whose extent meets a box (<see cref="Build.PropsOverlapping"/>). Since 33.x.</summary>
 /// <param name="Matches">Every prop known to match, ascending entity id. Known matches are listed even when the answer is
 /// incomplete.</param>
-/// <param name="Complete">True: <paramref name="Matches"/> are all the props of the filter whose requested extent meets the
-/// box (every candidate's extent was known, and every streaming cell within 256 m of the box is loaded). False: there may
-/// be more; <paramref name="Reason"/> says why.</param>
+/// <param name="Complete">True when every loaded candidate was decided and the query cells were resident. An unloaded
+/// prop outside those cells might still reach the box. This does not establish placement clearance.</param>
 /// <param name="Reason">Why the answer is incomplete, as players read it; empty when <paramref name="Complete"/>.</param>
 public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)
 {
@@ -270,7 +269,7 @@ internal static unsafe class PropGeometryNative
     {
         var parts = new List<string>();
         if ((r.Incomplete & IModelUnknown) != 0) parts.Add("some props' model extents are unknown");
-        if ((r.Incomplete & IUnloaded) != 0) parts.Add("a streaming cell within 256 m of the box is not loaded");
+        if ((r.Incomplete & IUnloaded) != 0) parts.Add("a streaming cell of the box is not loaded");
         if ((r.Incomplete & IUnproved) != 0) parts.Add("cell residency could not be checked");
         if ((r.Incomplete & IParts) != 0) parts.Add("a prop's parts could not be followed");
         var complete = r.Complete != 0 && r.Incomplete == 0;

@@ -102,5 +102,11 @@ int main() {
     auto query = [&] { return kb::props_overlapping(&q, &hit, 1, &r); };
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
+    q.min.x = -1;
+    assert(query() == KILN_OK && !r.complete && r.count == 1);
+    q.min.x = 0;
+    queries.header.size = 192;
+    assert(query() == KILN_OK && !r.complete && r.count == 1);
+    queries.header.size = sizeof queries;
     std::puts("prop bounds runtime: PASS");
 }

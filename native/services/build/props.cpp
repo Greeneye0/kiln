@@ -401,9 +401,6 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
 namespace {
 
 constexpr uint32_t kMaxDepth = 32;           // parent-chain hops followed before giving up (KILN_BUILD_GEO_REASON_PARTS)
-constexpr double kNeighbourMetres = 256.0;   // one scene cell around the box must be resident for a complete answer
-constexpr double kGridWidth = 10240.0, kGridHeight = 2560.0;  // the overworld's streaming grid (40 x 256 m; queries)
-
 struct HideView {
     bool ok = false;
     uint32_t hash = 0;
@@ -632,20 +629,19 @@ void geometry_init(KilnBuildPropGeometry* out, KilnEntity e) {
     out->prop.entity = e;
 }
 
-// kiln.queries coverage of the box widened by one scene cell around it (clamped to the grid). 0 = resident; else a
-// KILN_BUILD_OVERLAP_* bit.
-uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
+// Check the actual query. A clipped or padded box cannot prove coverage of the requested cells.
+const KilnQueriesApi* coverage_api() {
     const auto* q = static_cast<const KilnQueriesApi*>(g_api->service(kstr(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
-    if (!q || q->header.size < offsetof(KilnQueriesApi, coverage) + sizeof q->coverage || !q->coverage)
-        return KILN_BUILD_OVERLAP_UNPROVED;
-    if (hi.x < 0 || hi.z < 0 || lo.x >= kGridWidth || lo.z >= kGridWidth) return KILN_BUILD_OVERLAP_UNPROVED;
-    auto clamp = [](double v, double limit) { return std::min(std::max(v, 0.0), std::nextafter(limit, 0.0)); };
-    const KilnVec3 a{clamp(lo.x - kNeighbourMetres, kGridWidth), clamp(lo.y, kGridHeight), clamp(lo.z - kNeighbourMetres, kGridWidth)};
-    const KilnVec3 b{clamp(hi.x + kNeighbourMetres, kGridWidth), clamp(hi.y, kGridHeight), clamp(hi.z + kNeighbourMetres, kGridWidth)};
+    return q && q->header.size >= offsetof(KilnQueriesApi, coverage) + sizeof q->coverage && q->coverage &&
+           g_api->feature && g_api->feature(kstr("qualified/queries.collider_residency")) ? q : nullptr;
+}
+
+uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
+    const auto* q = coverage_api();
     KilnQueryCoverage c{};
     c.size = sizeof c;
-    if (q->coverage(0, &a, &b, &c) != KILN_OK) return KILN_BUILD_OVERLAP_UNPROVED;
-    if (c.resident) return 0;
+    if (!q || q->coverage(0, &lo, &hi, &c) != KILN_OK) return KILN_BUILD_OVERLAP_UNPROVED;
+    if (c.resident == 1 && c.cells && !c.reason.len) return 0;
     const std::string_view why = sv(c.reason);
     return why == "NotResident" ? KILN_BUILD_OVERLAP_UNLOADED : KILN_BUILD_OVERLAP_UNPROVED;
 }
