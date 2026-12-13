@@ -36,7 +36,7 @@
 namespace ka {
 
 std::atomic<uintptr_t> g_S{0};
-uint16_t g_container_index = 0xFFFF;
+std::atomic<uint16_t> g_container_index{0xFFFF};
 std::wstring g_container_path;
 
 namespace {
@@ -284,13 +284,14 @@ struct Merged {
     uint64_t gen = ~0ull;
     const void* src = nullptr;
     const uint8_t* map = nullptr;
+    uint16_t index;
 };
 std::atomic<const Merged*> g_merged{nullptr};
 std::mutex g_merge_mu;
 std::atomic<const void*> g_game_map{nullptr};
 std::atomic<uintptr_t> g_reader{0};
 
-const uint8_t* build_merged(const MapView& src, const ContentSnap& cs) {
+const uint8_t* build_merged(const MapView& src, const ContentSnap& cs, uint16_t index) {
     struct E {
         uint8_t key[16];
         uint8_t val[16];
@@ -308,7 +309,7 @@ const uint8_t* build_merged(const MapView& src, const ContentSnap& cs) {
         std::memcpy(&hk, e.key, 16);
         auto it = cs.entries.find(hk);
         if (it != cs.entries.end()) {  // an override of a game blob: point it at Kiln's container
-            const uint64_t v = (it->second & 0xFFFFFFFFFFFFull) | static_cast<uint64_t>(g_container_index) << 48;
+            const uint64_t v = (it->second & 0xFFFFFFFFFFFFull) | static_cast<uint64_t>(index) << 48;
             std::memset(e.val, 0, 16);
             std::memcpy(e.val, &v, 8);
             pos[hk] = i;
@@ -320,7 +321,7 @@ const uint8_t* build_merged(const MapView& src, const ContentSnap& cs) {
         E e;
         std::memcpy(e.key, &h, 16);
         std::memset(e.val, 0, 16);
-        const uint64_t v = (off & 0xFFFFFFFFFFFFull) | static_cast<uint64_t>(g_container_index) << 48;
+        const uint64_t v = (off & 0xFFFFFFFFFFFFull) | static_cast<uint64_t>(index) << 48;
         std::memcpy(e.val, &v, 8);
         all.push_back(e);
     }
@@ -398,24 +399,25 @@ void on_cmap_after(gf::assets::kfcContentMap::AfterEvent& ev) {
     if (!g_game_map.load(std::memory_order_relaxed)) note_game_map(game, reader);
     ReadGuard g;
     const ContentSnap* cs = g_content.load(std::memory_order_acquire);
-    if (!cs || cs->entries.empty() || g_container_index == 0xFFFF) return;
+    const uint16_t index = g_container_index.load();
+    if (!cs || cs->entries.empty() || index == 0xFFFF) return;
     const Merged* m = g_merged.load(std::memory_order_acquire);
-    if (m && m->gen == cs->gen && m->src == game) {
+    if (m && m->index == index && m->gen == cs->gen && m->src == game) {
         ev.set_result(m->map);
         return;
     }
     std::lock_guard lock(g_merge_mu);
     m = g_merged.load(std::memory_order_acquire);
     cs = g_content.load(std::memory_order_acquire);
-    if (m && m->gen == cs->gen && m->src == game) {
+    if (m && m->index == index && m->gen == cs->gen && m->src == game) {
         ev.set_result(m->map);
         return;
     }
     MapView v;
     if (!view_map(game, &v)) return;
-    const uint8_t* built = build_merged(v, *cs);
-    if (!built) return;
-    auto* nm = new Merged{cs->gen, game, built};  // the old ones stay valid: a reader may still use them
+    const uint8_t* built = build_merged(v, *cs, index);
+    if (!built || g_container_index.load() != index) return;
+    auto* nm = new Merged{cs->gen, game, built, index};  // the old ones stay valid: a reader may still use them
     g_merged.store(nm, std::memory_order_release);
     LOGI("assets: content map rebuilt: %u game blobs + %zu Kiln entries (generation %llu)", v.nk, cs->entries.size(),
          static_cast<unsigned long long>(cs->gen));
@@ -462,8 +464,7 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // The disk container (assets.disk_container, kiln.json "ioRing": "disk"): the game keeps its ring and opens Kiln's own
     // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
-    static std::string disk_utf8;  // the queue copies its paths; kept for the process anyway
-    disk_utf8 = ioring_disk_path();
+    const std::string& disk_utf8 = ioring_disk_path();
     if (!hidden && disk_utf8.empty()) {
         (void)ev.call_original();
         LOGI("assets: async IO queue: %llu game container(s), Kiln's left out: nothing for Kiln to serve this start",
@@ -471,7 +472,7 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         return;
     }
     const bool disk = !disk_utf8.empty();
-    if (disk) {
+    if (disk && !g_disk_on.load(std::memory_order_acquire)) {
         g_disk_path = widen(disk_utf8);
         g_disk_on.store(true, std::memory_order_release);
     }
@@ -495,7 +496,8 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     } restore_cfg{cfg, old_paths, old_count};
     cfg->paths = paths.data();
     cfg->count = paths.size();
-    g_container_index = static_cast<uint16_t>(old_count);
+    // Never publish the disk index while the game can still refuse the queue or skip the open.
+    if (!disk) g_container_index = static_cast<uint16_t>(old_count);
     const KilnResult orig_rc = ev.call_original();
     restore_cfg.restore();
     void* q = orig_rc == KILN_OK ? ev.result() : nullptr;
@@ -503,19 +505,24 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         // Kiln's container broke the queue (should not happen: an empty file opens like the game's empty ones). Try
         // again without it so the game still starts.
         g_container_index = 0xFFFF;
+        if (disk) disk_report_queue(false);
         LOGE("assets: the async IO queue refused Kiln's container; content blobs are off");
         const auto retry = gf::assets::asyncIoCreate::call_downstream(g_self, 0, ev.platform, ev.cfg);
         ev.set_result(retry.ok() ? retry.value : nullptr);
         return;
     }
-    LOGI("assets: async IO queue %p: %llu game container(s) + Kiln's as #%u (%s%s)", q,
-         static_cast<unsigned long long>(old_count), g_container_index, kiln_path.c_str(), disk ? ", on disk" : "");
     if (disk) {
-        if (!g_disk_open.load())
-            LOGW("assets: the game's async IO did not open Kiln's content file %s: the blobs Kiln serves may not load",
-                 disk_utf8.c_str());
-        return;
+        const bool opened = g_disk_open.load(std::memory_order_acquire) != nullptr;
+        g_container_index = opened ? static_cast<uint16_t>(old_count) : 0xFFFF;
+        disk_report_queue(opened);
+        if (!opened) {
+            LOGW("assets: the game's async IO did not open Kiln's content file %s: content blobs are off", disk_utf8.c_str());
+            return;
+        }
     }
+    LOGI("assets: async IO queue %p: %llu game container(s) + Kiln's as #%u (%s%s)", q,
+         static_cast<unsigned long long>(old_count), static_cast<unsigned>(old_count), kiln_path.c_str(), disk ? ", on disk" : "");
+    if (disk) return;
     // The game's ReadFile + IOCP queue joins every container to its port while it makes the queue (the line above follows
     // "joined the IO completion port"). A queue that joined none reads the containers some other way (the I/O ring:
     // ioring_gate.h), and Kiln answers none of those reads: every blob it serves reads as the end of an empty file.
@@ -601,10 +608,10 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     // violation). Every other file opens as the game asked.
     if (g_disk_on.load(std::memory_order_acquire) && same_path(name, g_disk_path)) {
         HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
-        if (d && d != INVALID_HANDLE_VALUE) {
+        if (d && d != INVALID_HANDLE_VALUE && (flags & FILE_FLAG_OVERLAPPED) && (access & GENERIC_READ)) {
             g_disk_open.store(d, std::memory_order_release);
             if (g_disk_opens.fetch_add(1, std::memory_order_relaxed) == 0)
-                LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx): its I/O ring reads it", d, flags);
+                LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx)", d, flags);
         }
         return d;
     }
@@ -647,7 +654,9 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
         cur = h;
         if (g_port.load(std::memory_order_relaxed) == h) g_port.compare_exchange_strong(cur, nullptr);
         cur = h;
-        if (g_disk_open.load(std::memory_order_relaxed) == h) g_disk_open.compare_exchange_strong(cur, nullptr);
+        if (g_disk_open.load(std::memory_order_relaxed) == h && g_disk_open.compare_exchange_strong(cur, nullptr) &&
+            g_container_index.exchange(0xFFFF) != 0xFFFF)
+            disk_report_queue(false);
     }
     return g_CloseHandle(h);
 }
@@ -1034,7 +1043,7 @@ std::string hooks_status_json() {
                   "\"uiIcons\":%s,\"uiWhy\":\"%s\",\"uiCache\":%s,\"populates\":%llu,\"service\":\"%p\","
                   "\"resourceHooks\":\"%s\",\"ioRing\":\"%s\",\"diskContainer\":%s,\"diskOpen\":%s}",
                   g_res_on ? "true" : "false", g_res_why.c_str(), g_content_on ? "true" : "false", g_content_why.c_str(),
-                  g_container_index == 0xFFFF ? -1 : g_container_index, g_file.load() ? "true" : "false",
+                  g_container_index == 0xFFFF ? -1 : static_cast<int>(g_container_index.load()), (g_file.load() || g_disk_open.load()) ? "true" : "false",
                   g_port.load() ? "true" : "false", static_cast<unsigned long long>(g_reads.load()),
                   static_cast<unsigned long long>(g_read_bytes.load()), static_cast<unsigned long long>(g_read_misses.load()),
                   g_ui_on ? "true" : "false", g_ui_why.c_str(), g_ui_cache.load() ? "true" : "false",

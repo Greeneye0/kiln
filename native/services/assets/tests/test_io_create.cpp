@@ -36,7 +36,9 @@ void log_line(char kind, const char* fmt, ...) {
 namespace ka {
 namespace gf = kiln::gate::functions;
 KilnOwner g_self = 1;
-uint16_t g_container_index = 0xFFFF;
+std::atomic<uint16_t> g_container_index{0xFFFF};
+int queue_state = -1;
+void disk_report_queue(bool opened) { queue_state = opened; }
 std::atomic<HANDLE> g_port{nullptr};
 bool g_hidden = true;  // the start's I/O ring decision (assets.cpp's ioring_hidden): hidden = Kiln serves files
 int g_decisions = 0;
@@ -47,7 +49,7 @@ bool ioring_hidden() {
 // The disk container (assets.disk_container): the decision's path ("" when this start does not use it) and what
 // hk_CreateFileW reads (defined beside it in hooks.cpp, outside io_create.inc).
 std::string g_disk_test_path;
-std::string ioring_disk_path() { return g_disk_test_path; }
+const std::string& ioring_disk_path() { return g_disk_test_path; }
 std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 std::atomic<bool> g_disk_on{false};
 std::wstring g_disk_path;
@@ -97,6 +99,8 @@ int main() {
                     snap.emplace_back(cfg->paths[i].ptr, cfg->paths[i].len);
             }
             seen_paths.push_back(snap);
+            if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
+                log_line('E', "published before open");
             if (fail_all) return nullptr;
             if (fail_with_kiln_container && cfg && cfg->count > 1) return nullptr;
             return (fail_with_kiln_container && cfg && cfg->count == 1) ? fallback_queue : ok_queue;
@@ -338,6 +342,7 @@ int main() {
         check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
                   game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
               "io_create.disk: the queue gets Kiln's disk file as #2, cfg restored");
+        check(ka::queue_state == 1 && !log_has('E', "published before open"), "io_create.disk: admission follows the open");
         check(ka::g_disk_on.load() && ka::g_disk_path == ka::widen(ka::g_disk_test_path),
               "io_create.disk: hk_CreateFileW is armed for the disk file's path");
         check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && log_has('I', "on disk"),
@@ -349,6 +354,13 @@ int main() {
         ka::g_disk_open.store(nullptr);
         (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
         check(log_has('W', "did not open Kiln's content file"), "io_create.disk: a queue that never opened the file is warned");
+        check(ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: no map entries without a game read handle");
+        game.fail_with_kiln_container = true;
+        ka::queue_state = -1;
+        ka::IoCfg one{p, 1};
+        check(invoke_live(reinterpret_cast<void*>(1), &one) == game.fallback_queue &&
+                  ka::queue_state == 0 && ka::g_container_index == 0xFFFF, "io_create.disk: fallback refuses disk admission");
+        game.fail_with_kiln_container = false;
         // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
         g_logs.clear();
         game.seen_paths.clear();

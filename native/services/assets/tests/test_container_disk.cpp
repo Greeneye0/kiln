@@ -227,6 +227,10 @@ int main(int argc, char** argv) {
               "disk.span: extents take whole 16 KiB steps");
         ka::disk::Container none(nullptr, "none");
         check(none.publish(0, nullptr, 0).why == ka::disk::Why::NotOpen, "disk.open: a container without a file refuses");
+        c.queue_result(false);
+        check(c.publish(kAlign, nullptr, 0).why == ka::disk::Why::NotOpen && f->writes == 1,
+              "disk.queue: later publications refused without a game queue");
+        c.queue_result(true);
         f->align = 8192;
         const auto b = bytes(100, 9);
         check(c.publish(kAlign, b.data(), b.size()).ok() && !f->misaligned, "disk.align: the staging buffers follow the volume's sector size");

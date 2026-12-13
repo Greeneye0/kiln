@@ -119,10 +119,13 @@ class Container {
     std::string path_;  // UTF-8, for the game's queue and the log
     Staging out_, back_;
     std::atomic<uint64_t> published_{0}, bytes_{0}, failures_{0}, end_{0};
+    std::atomic<bool> refused_{false};
     std::mutex mu_;  // publish() calls (the store already serializes them; tests call it directly)
 
 public:
     Container(std::unique_ptr<File> file, std::string path) : file_(std::move(file)), path_(std::move(path)) {}
+    void queue_result(bool opened) { refused_.store(!opened, std::memory_order_release); }
+    bool refused() const { return refused_.load(std::memory_order_acquire); }
     const std::string& path() const { return path_; }
     uint64_t published() const { return published_.load(std::memory_order_relaxed); }
     uint64_t bytes() const { return bytes_.load(std::memory_order_relaxed); }
@@ -148,7 +151,7 @@ public:
 
 private:
     Result publish_locked(uint64_t off, const uint8_t* data, size_t len) {
-        if (!file_) return {Why::NotOpen, 0};
+        if (!file_ || refused()) return {Why::NotOpen, 0};
         if (off % kAlign) return {Why::Offset, 0};
         const uint64_t span = extent_span(len);
         if (off > kMaxOffset || span > kMaxOffset - off + 1) return {Why::Range, 0};  // the extent ends at 2^48 at most

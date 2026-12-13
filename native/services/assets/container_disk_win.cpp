@@ -117,9 +117,7 @@ void disk_report_capability() {
 void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting, const std::string& no_ring, const std::string& disk_why) {
     switch (d.why) {
         case IoRingWhy::Disk:
-            report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
-                   std::string("the game's Windows 11 I/O ring reads Kiln's container from its own file (\"ioRing\": \"") +
-                       ioring_mode_name(setting.mode) + "\")");
+            report(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the game's queue to open Kiln's content file");
             return;
         case IoRingWhy::Server:
             report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "a dedicated server reads Kiln's container through the queue Kiln serves");
@@ -137,6 +135,15 @@ void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting,
                        "\"}: the disk container is used with \"disk\" (not the default until the ring's reads are observed on Windows 11)");
             return;
     }
+}
+
+// A successful disk write alone says nothing about the game's ability to read this generation.
+void disk_report_queue(bool opened) {
+    if (auto* c = disk::active().load(std::memory_order_acquire)) c->queue_result(opened);
+    if (opened)
+        report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "the game's async queue opened Kiln's verified content file");
+    else
+        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the game's async queue has no handle to Kiln's content file");
 }
 
 // Makes this process's disk container (once; assets.cpp's I/O ring decision): the file is created empty and kept open.

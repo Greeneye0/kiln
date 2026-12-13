@@ -57,9 +57,10 @@ fallback queue can try `"disk"`, which keeps the game's own ring.
   bytes are padded with zeros, written, read back and compared. Only then does the game's content map list the blob.
 - **Refusal.** A failed or short write, a failed read-back or a mismatch is logged with the reason. The blob is then
   refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
-  listed. A mod never gets success for a blob the game cannot read. The extent's offset is burned, never handed out again.
+  listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
 - **Admission.** The file is made when the game builds its async I/O. If it cannot be made, Kiln logs `DiskFailed` and that
-  start decides as `"auto"` does.
+  start decides as `"auto"` does. The disk capability stays pending until the game opens the file for its queue.
+  If the queue fails or skips that open, the map omits Kiln's entries and later disk registrations fail.
 - **Lifetime.**
   - There is one file per game process: `kiln/data/assets/kiln-content-<pid>-<stamp>.dat`. Parallel starts never share one.
   - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in

@@ -139,7 +139,7 @@ int ioring_decided();  // -1 not yet, 0 the game keeps its own file loading (Kil
 // This start's Kiln container is the disk one (assets.disk_container; ioring_gate.h IoRingMode::Disk): the game keeps its
 // I/O ring and reads Kiln's blobs from the file itself. Decided with ioring_hidden (call that first).
 bool ioring_disk();
-std::string ioring_disk_path();  // the disk container's path (UTF-8), "" when none
+const std::string& ioring_disk_path();  // the disk container's path (UTF-8), "" when none
 // The disk container (container_disk.h): the Windows file (container_disk_win.cpp, once per process) and the store's
 // admission of it (store.cpp: every blob so far written and read back, then every later one before it is advertised).
 namespace disk {
@@ -149,6 +149,7 @@ disk::Container* disk_container_open(std::string* why);
 bool store_disk_admit(disk::Container* c, std::string* why);
 // The assets.disk_container row (container_disk_win.cpp): pending on a client from on_ready, decided with the I/O ring.
 void disk_report_capability();
+void disk_report_queue(bool opened);
 struct IoRingDecision;
 struct IoRingSetting;
 void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting, const std::string& no_ring, const std::string& disk_why);
@@ -281,7 +282,7 @@ constexpr uint32_t kResHooksRetries = 8;
 void set_res_hooks_sync(ResHooksSyncFn fn);
 extern std::atomic<const ContentSnap*> g_content;
 extern std::atomic<uint64_t> g_content_gen;
-extern uint16_t g_container_index;  // Kiln's container index (the game's count), 0xFFFF until the IO queue opened it
+extern std::atomic<uint16_t> g_container_index;  // Kiln's container index (the game's count), 0xFFFF until the IO queue opened it
 extern std::wstring g_container_path;
 
 constexpr uint32_t kSynthBase = 0x70000000u;

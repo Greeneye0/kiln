@@ -45,6 +45,7 @@ using LPOVERLAPPED = OVERLAPPED*;
 #define EXCEPTION_EXECUTE_HANDLER 1
 static HANDLE const INVALID_HANDLE_VALUE = reinterpret_cast<HANDLE>(~uintptr_t{0});
 constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784;
+constexpr DWORD GENERIC_READ = 0x80000000, FILE_FLAG_OVERLAPPED = 0x40000000;
 constexpr DWORD FILE_SHARE_WRITE = 0x2;
 
 namespace {
@@ -96,6 +97,9 @@ struct ContentSnap {
     std::vector<Extent> extents;
 };
 std::atomic<const ContentSnap*> g_content{nullptr};
+std::atomic<uint16_t> g_container_index{0xFFFF};
+bool queue_open = true;
+void disk_report_queue(bool opened) { queue_open = opened; }
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
 
 HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
@@ -231,6 +235,10 @@ int main() {
     ka::hk_CloseHandle(before);
     ka::g_disk_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content-7-a.dat";
     ka::g_disk_on.store(true);
+    next_handles = {H(0x4090)};
+    HANDLE probe = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, 3, 0x2000080, nullptr);
+    check(!ka::g_disk_open.load(), "disk.open: an initial probe is not the queue's read handle");
+    ka::hk_CloseHandle(probe);
     next_handles = {H(0x4100)};
     HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
@@ -241,7 +249,9 @@ int main() {
     real_reads.clear();
     check(read(disk, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == disk && buf[0] == 0xAB,
           "disk.read: a read of the disk file is the file's own (Kiln never answers it)");
+    ka::g_container_index = 2;
     ka::hk_CloseHandle(disk);
+    check(!ka::queue_open && ka::g_container_index == 0xFFFF, "disk.close: retire the map index and capability");
     check(ka::g_disk_open.load() == nullptr, "disk.close: the game's close of the disk file is forgotten");
     return failures ? 1 : 0;
 }

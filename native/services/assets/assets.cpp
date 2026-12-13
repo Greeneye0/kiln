@@ -1444,7 +1444,10 @@ int ioring_decided() {
 }
 
 bool ioring_disk() { return ioring_decided() >= 0 && g_ioring_disk.load(); }
-std::string ioring_disk_path() { return ioring_disk() ? g_disk_path : std::string(); }
+const std::string& ioring_disk_path() {
+    static const std::string empty;
+    return ioring_disk() ? g_disk_path : empty;
+}
 
 void ioring_note_files(KilnOwner owner, const std::string& mod_in, bool icon) {
     std::string label;
