@@ -100,6 +100,8 @@ bool ensure_layout() {
         return ok;
     };
     l.model_size = kiln::game_enum::type_size(t, "keen::RenderModel");
+    l.material_size = kiln::game_enum::type_size(t, "keen::RenderModelMaterial");
+    need(l.material_size != 0, "keen::RenderModelMaterial");
     l.mesh_size = kiln::game_enum::type_size(t, "keen::RenderModelMesh");
     l.lod_size = kiln::game_enum::type_size(t, "keen::RenderModelLod");
     need(l.model_size && l.mesh_size && l.lod_size, "keen::RenderModel, RenderModelMesh or RenderModelLod");

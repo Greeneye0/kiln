@@ -30,11 +30,12 @@ kmr::ModelLayout layout() {
     l.bounds_min = 0;
     l.bounds_max = 12;
     l.materials = 0x5c;
+    l.material_size = 20;
     l.meshes = 0x6c;
     l.lods = 0x74;
     l.hierarchy = 0x80;
     l.mesh_size = 56;
-    l.mesh_index_count = 24;  // after boundingSphere (16), materialIndex, vertexCount
+    l.mesh_index_count = 28;  // after boundingSphere, materialIndex, vertexCount and indexOffset
     l.lod_size = 12;
     l.lod_mesh_offset = 0;
     l.lod_mesh_count = 4;
@@ -131,6 +132,11 @@ int main() {
         KilnModelDescriptor d = fresh();
         CHECK(!kmr::read_model(m.b.data(), 360, l, &d));
         CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && !(d.flags & KILN_MODEL_HAS_BOUNDS));
+        // A truncated final material or a mesh array aliasing the header isn't usable geometry.
+        CHECK(!kmr::read_model(m.b.data(), m.b.size() - 1, l, &d));
+        Model alias = m;
+        alias.put_i(l.meshes, 0);
+        CHECK(!kmr::read_model(alias.b.data(), alias.b.size(), l, &d));
         // shorter than the struct
         d = fresh();
         CHECK(!kmr::read_model(m.b.data(), 100, l, &d));

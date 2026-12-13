@@ -26,12 +26,14 @@ struct ModelLayout {
     uint32_t bounds = 0;                     // RenderModel.boundingBox (AxisAlignedBox: min float3, max float3)
     uint32_t bounds_min = 0, bounds_max = 12;  // AxisAlignedBox.min / .max inside it
     uint32_t materials = 0, meshes = 0, lods = 0, hierarchy = 0;
+    uint32_t material_size = 0;
     uint32_t hierarchy_bytes = 16;           // ObjectReference: a 16-byte GUID
     uint32_t mesh_size = 0, mesh_index_count = 0;  // RenderModelMesh and its indexCount (u32)
     uint32_t lod_size = 0, lod_mesh_offset = 0, lod_mesh_count = 0;  // RenderModelLod
     bool ok() const {
         auto in = [&](uint32_t off, uint32_t w, uint32_t size) { return size >= w && off <= size - w; };
-        return model_size > 0 && in(bounds, 24, model_size) && bounds_min + 12 <= 24 && bounds_max + 12 <= 24 &&
+        return model_size > 0 && in(bounds, 24, model_size) && in(bounds_min, 12, 24) && in(bounds_max, 12, 24) &&
+               bounds_min != bounds_max && material_size > 0 && hierarchy_bytes == 16 &&
                in(materials, 8, model_size) && in(meshes, 8, model_size) && in(lods, 8, model_size) &&
                in(hierarchy, hierarchy_bytes, model_size) && mesh_size >= 4 && in(mesh_index_count, 4, mesh_size) &&
                lod_size >= 8 && in(lod_mesh_offset, 4, lod_size) && in(lod_mesh_count, 4, lod_size);
@@ -53,7 +55,7 @@ inline bool blob_array(const uint8_t* data, size_t len, uint32_t field, uint32_t
     }
     const int64_t at = static_cast<int64_t>(field) + rel;
     if (at < 0 || static_cast<uint64_t>(at) > len) return false;
-    if (stride && n > (len - static_cast<uint64_t>(at)) / stride) return false;
+    if (!stride || n > (len - static_cast<uint64_t>(at)) / stride) return false;
     *first = static_cast<size_t>(at);
     return true;
 }
@@ -76,7 +78,9 @@ inline bool read_model(const uint8_t* data, size_t len, const ModelLayout& l, Ki
     size_t mesh_at = 0, lod_at = 0, mat_at = 0;
     uint32_t meshes = 0, lods = 0, mats = 0;
     if (!blob_array(data, len, l.meshes, l.mesh_size, &mesh_at, &meshes) ||
-        !blob_array(data, len, l.lods, l.lod_size, &lod_at, &lods) || !blob_array(data, len, l.materials, 0, &mat_at, &mats)) {
+        !blob_array(data, len, l.lods, l.lod_size, &lod_at, &lods) ||
+        !blob_array(data, len, l.materials, l.material_size, &mat_at, &mats) ||
+        (meshes && mesh_at < l.model_size) || (lods && lod_at < l.model_size) || (mats && mat_at < l.model_size)) {
         out->reason = KILN_MODEL_REASON_LAYOUT;
         return false;
     }
