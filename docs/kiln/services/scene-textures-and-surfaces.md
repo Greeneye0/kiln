@@ -26,7 +26,7 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 
 | Row | Side | Available when | Otherwise |
 |---|---|---|---|
-| `render.capture_world` | client | render textures work and the world-faces depth tap is installed (it `requires` `ui.world_faces.depth`) | unavailable with the tap's reason. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
+| `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
@@ -125,17 +125,17 @@ without a native image) `DrawSurface` still returns a `SurfaceDraw`, `Unavailabl
 ## C table (kiln.render, appended at 312)
 
 ```c
-KilnResult surface_create(KilnOwnerId owner, const KilnRenderSurface* in, KilnHandle* out);   // 128-byte record
+KilnResult surface_create(KilnOwner owner, const KilnRenderSurface* in, KilnHandle* out);     // 128-byte record
 KilnResult surface_info(KilnHandle surface, KilnRenderSurfaceInfo* out);                       // 160 bytes
 KilnResult surface_release(KilnHandle surface);
-KilnResult surface_clear(KilnOwnerId owner);
+KilnResult surface_clear(KilnOwner owner);
 KilnResult surface_status(KilnRenderSurfaceStatus* out);                                       // 160 bytes
 ```
 
 `in->replaces` names a live surface of the same owner that ends `REPLACED` when the new one is made (else
 `NOT_FOUND`, and nothing is made). `texture` is a kiln.render texture handle of any owner. A refused create on an
-unavailable backend still makes an `UNAVAILABLE` record so `surface_info` can say why. Results: `OK`, `INVALID_ARGUMENT`,
-`NOT_FOUND`, `UNAVAILABLE`, `REVOKED` (the owner is retiring). Callers probe the members by the header's size and
+unavailable backend still returns `OK` with an `UNAVAILABLE` record so `surface_info` can say why. Results: `OK`,
+`INVALID_ARGUMENT`, `NOT_FOUND`, `REVOKED` (the owner is retiring). Callers probe the members by the header's size and
 non-null pointers; the version stays 9.
 
 ## Held
