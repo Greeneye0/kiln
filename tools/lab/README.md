@@ -90,8 +90,12 @@ its inventory starts empty again: the game keeps a character's save on its clien
 ### Movement and offers (dev.33)
 
 ```python
-bot.ready()                         # the first character's spawn intro must finish before it can move
-bot.look(yaw=90, pitch=0)           # keeps the existing synthetic camera
+from verify_ride_inputs import wait_for
+
+bot.ready()
+wait_for(bot.motion, lambda m: m.get("ready") and m.get("spawning") is False,
+         "ready after the spawn intro", seconds=60)
+bot.look(yaw=90, pitch=0)           # set the synthetic camera direction
 command = bot.drive(y=1, sprint=True)
 print(bot.motion())                 # position, HP, simulation steps and observed local movement
 bot.drive()                         # zero axes and release all held actions

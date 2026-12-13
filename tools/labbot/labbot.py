@@ -405,7 +405,7 @@ class Bot:
         return self.lab.call("buffs", id=self.id)["buffs"]
 
     def stay(self, seconds):
-        """Keeps the bot in the world, doing nothing, for `seconds` (it only moves when moved); returns its info.
+        """Waits `seconds` without changing the bot's held input and returns its info.
         Asks for the bot's info every KEEPALIVE seconds meanwhile, which keeps this lab peer known to kiln.net, and
         raises LabBotError when the bot left or failed during the stay."""
         end = time.time() + seconds
