@@ -628,6 +628,9 @@ public enum ToastKind
 /// <summary>Options of a Kiln window.</summary>
 public sealed record UiWindowOptions
 {
+    /// <summary>A description for settings and logs, available before the window has a title. Never blank.</summary>
+    public string DisplayName => AutoResize ? "Auto-sized window" : "Window";
+
     /// <summary>While open, Kiln takes mouse and keyboard from the game (a screen). False: an overlay panel the player
     /// only looks at (no input).</summary>
     public bool Interactive { get; init; } = true;
@@ -641,7 +644,7 @@ public sealed record UiWindowOptions
     /// <summary>Initial size in pixels at scale 1 (0 = fit the contents).</summary>
     public float Height { get; init; }
 
-    /// <summary>Initial position as a fraction of the screen (0..1), the window's centre placed there; null = ImGui's default.</summary>
+    /// <summary>Initial position as a fraction of the screen (0..1), placing its <see cref="FirstUsePivot"/> (default centre). Null uses ImGui's default.</summary>
     public (float X, float Y)? Position { get; init; }
 
     /// <summary>The window grows and shrinks with its contents. Default false.</summary>
@@ -771,6 +774,9 @@ public sealed partial class UiWindow : IDisposable
 
     /// <summary>The window's title (the last <see cref="Retitle"/>, else the one it was created with).</summary>
     public string Title => Volatile.Read(ref _title).Title;
+    /// <summary>The visible title without its note or hidden ID. Falls back to "Window" when the title has no visible text.</summary>
+    [AnyThread]
+    public string DisplayName => UiWindowChrome.Caption(Title) is { Length: > 0 } name ? name : "Window";
     /// <summary>The options the window was created with.</summary>
     public UiWindowOptions Options { get; }
     internal Action<UiDraw> Draw { get; }
@@ -791,7 +797,7 @@ public sealed partial class UiWindow : IDisposable
     /// <param name="title">The new title. As at creation, a "##" part is not shown.</param>
     /// <exception cref="ArgumentException"><paramref name="title"/> is null, empty or white space.</exception>
     /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
-    [AnyThread]
+    [ClientOnly, AnyThread]
     public void Retitle(string title)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
@@ -813,7 +819,7 @@ public sealed partial class UiWindow : IDisposable
     /// the caption's style (capitals); a muted colour of its own needs a kiln.ui that draws notes (not yet). Any thread.
     /// </summary>
     /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
-    [AnyThread]
+    [ClientOnly, AnyThread]
     public string? TitleNote
     {
         get => Volatile.Read(ref _title).Note;
@@ -836,7 +842,7 @@ public sealed partial class UiWindow : IDisposable
     /// yet). Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
     /// was removed. A placement an older Kiln remembered reads as its centre (pivot 0.5, 0.5). Any thread.</summary>
     /// <remarks>Since 33.x. Client only.</remarks>
-    [AnyThread]
+    [ClientOnly, AnyThread]
     public SavedWindowPlacement? RememberedPlacement => Disposed ? null : Placer.Saved;
 
     /// <summary>The title of one frame: the title, the note and the ImGui name and caption made from both.</summary>

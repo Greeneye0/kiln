@@ -146,6 +146,18 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
     // ---- the options ----
 
     [Fact]
+    public void Window_and_option_display_names_are_never_blank()
+    {
+        var w = Window(new UiWindowOptions(), "##technical");
+        Assert.Equal("Window", w.DisplayName);
+        Assert.False(string.IsNullOrWhiteSpace(w.Options.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(Corner.DisplayName));
+        w.Retitle("Coffre##hidden");
+        w.TitleNote = "3";
+        Assert.Equal("Coffre", w.DisplayName);
+    }
+
+    [Fact]
     public void The_new_options_are_off_by_default_and_change_nothing()
     {
         var o = new UiWindowOptions();

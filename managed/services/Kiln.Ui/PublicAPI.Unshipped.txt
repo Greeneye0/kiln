@@ -38,10 +38,12 @@ Kiln.UiTableColumn.Sizing.init -> void
 Kiln.UiTableColumn.UiTableColumn(string! Name, float Width = 0, Kiln.UiColumnSizing Sizing = Kiln.UiColumnSizing.Stretch, bool NoResize = false, Kiln.TextAlign HeaderAlign = Kiln.TextAlign.Left) -> void
 Kiln.UiTableColumn.Width.get -> float
 Kiln.UiTableColumn.Width.init -> void
+Kiln.UiWindow.DisplayName.get -> string!
 Kiln.UiWindow.RememberedPlacement.get -> Kiln.SavedWindowPlacement?
 Kiln.UiWindow.Retitle(string! title) -> void
 Kiln.UiWindow.TitleNote.get -> string?
 Kiln.UiWindow.TitleNote.set -> void
+Kiln.UiWindowOptions.DisplayName.get -> string!
 Kiln.UiWindowOptions.FirstUsePivot.get -> (float X, float Y)?
 Kiln.UiWindowOptions.FirstUsePivot.init -> void
 Kiln.UiWindowOptions.RememberPivot.get -> (float X, float Y)?
