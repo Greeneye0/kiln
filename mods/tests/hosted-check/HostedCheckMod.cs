@@ -91,7 +91,7 @@ public sealed class HostedCheckMod : Mod
         Log.Info($"hosted-check BEGIN step={tick.Step}");
         foreach (var key in new[] { "world.entity_incarnation", "attachments.visuals", "world.rider_realm",
             "world.rider_teleport", "world.rider_fall", "queries.collider_volume", "queries.collider_residency",
-            "items.gear.perks", "taming.native_observe" })
+            "items.storage", "items.storage.persist", "saves.player_storage", "items.gear.perks", "taming.native_observe" })
             Check(key, Capabilities.Is(key), Capabilities.Why(key));
         try { Check("perk registry", Items.PerkWriteAvailable); }
         catch (Exception ex) { Check("perk registry", false, ex.Message); }
@@ -142,7 +142,7 @@ public sealed class HostedCheckMod : Mod
             Check("round trip", false, "need restored empty slot");
             return;
         }
-        Check("local sheet", Items.LocalEquipment.Any(s => s.FullId == _slot.FullId && s.Item.IsNone));
+        Check("local sheet", Items.LocalExtraEquipment.Any(s => s.FullId == _slot.FullId && s.Item.IsNone));
         var bag = Items.Read(_owner);
         var twig = bag?.Slots.FirstOrDefault(s => s.Item == Twigs && s.Category == InventoryCategory.Generic && !s.IsEquipped);
         if (twig == null) { Check("round trip", false, "put twigs in backpack"); return; }
@@ -158,13 +158,13 @@ public sealed class HostedCheckMod : Mod
         if (!_returning)
         {
             var placed = result.Succeeded && result.Done == 1 && cell is { Count: 1 } && cell.Item == Twigs;
-            Check("equip", placed, result.Status.ToString());
+            Check("equip", placed, $"{result.Status} {result.Message}");
             if (!placed) { Check("round trip", false); return; }
             _returning = true;
             _move = _slot.Unequip(_owner);
             return;
         }
         Check("round trip", result.Succeeded && result.Done == 1 && cell == null &&
-            Items.Read(_owner)?.Slots.Where(s => s.Item == Twigs).Sum(s => s.Count) == _before, result.Status.ToString());
+            Items.Read(_owner)?.Slots.Where(s => s.Item == Twigs).Sum(s => s.Count) == _before, $"{result.Status} {result.Message}");
     }
 }
