@@ -313,6 +313,26 @@ public sealed class BlockRangeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("body")]
+    [InlineData("animation")]
+    [InlineData("ai")]
+    [InlineData("behaviour")]
+    public void Null_inline_parts_are_reported_at_their_own_field(string field)
+    {
+        // A typed null converts to a non-null PartRef with neither a block nor a name.
+        var mod = new ModBlocks("null-inline", 1);
+        var creature = new CreatureBlock { Body = Bodies.Vukah };
+        creature = field switch
+        {
+            "body" => creature with { Body = (BodyBlock)null! },
+            "animation" => creature with { Animation = (AnimationBlock)null! },
+            "ai" => creature with { AI = (AIBlock)null! },
+            _ => creature with { Behaviour = (BehaviourBlock)null! },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+    }
+
+    [Theory]
     [InlineData("behaviour.rules[0]")]
     [InlineData("behaviour.attacks[0]")]
     [InlineData("behaviour.rules[0].when")]

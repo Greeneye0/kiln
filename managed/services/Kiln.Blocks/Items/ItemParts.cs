@@ -32,6 +32,8 @@ internal static class ItemParts
     /// <summary>What a part-typed field means.</summary>
     public static T Part<T>(this BlockContext ctx, PartRef<T> r, string path) where T : class, IBlock
     {
+        if (r is null or { Name: null, Inline: null })
+            throw new BlockError(ctx.Block, path, $"a {KindOf(typeof(T))} block or its name is required");
         if (r.Name == null) return r.Inline!;
         foreach (var p in Premades<T>())
             if (p is IPremade m && m.Key == r.Name) return p;

@@ -266,11 +266,6 @@ internal static class NpcCompiler
     /// 0.2.0-dev.30.6 checked them only where a creature used it.</param>
     private static void CheckBehaviour(BlockContext ctx, BehaviourBlock b, string path, bool used)
     {
-        T RequiredPart<T>(PartRef<T>? part, string at) where T : class, IBlock =>
-            part == null || (part.Inline == null && part.Name == null)
-                ? throw new BlockError(ctx.Block, at, $"a {KindOf(typeof(T))} block or its name is required")
-                : ctx.Part(part, at);
-
         if (b.Brain != null && b.BrainName != null) throw new BlockError(ctx.Block, Join(path, "brain"), "a brain from code or by name, not both");
         if (b.BrainName is { } bn && NpcRuntime.Lookup(NpcRuntime.Brains, bn) == null)
             throw new BlockError(ctx.Block, Join(path, "brain"), $"no brain \"{bn}\": register it with Blocks.Brain(\"{bn}\", () => new MyBrain()) in OnLoad");
@@ -283,15 +278,15 @@ internal static class NpcCompiler
         foreach (var (rule, i) in (b.Rules ?? []).Select((r, i) => (r, i)))
         {
             var at = Join(path, $"rules[{i}]");
-            if (used) CheckRule(ctx, RequiredPart(rule, at), at, used: true);
+            if (used) CheckRule(ctx, ctx.Part(rule, at), at, used: true);
             else
-                try { CheckRule(ctx, RequiredPart(rule, at), at, used: false); }
+                try { CheckRule(ctx, ctx.Part(rule, at), at, used: false); }
                 catch (BlockError e) { ctx.Tolerate(e.Field ?? at, $"{e.Problem}{UnusedRule}"); }
         }
         var names = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < attacks.Count; i++)
         {
-            var a = RequiredPart(attacks[i], Join(path, $"attacks[{i}]"));
+            var a = ctx.Part(attacks[i], Join(path, $"attacks[{i}]"));
             CheckAttack(ctx, a, Join(path, $"attacks[{i}]"), i);
             if (!names.Add(a.Name ?? $"attack{i}")) throw new BlockError(ctx.Block, Join(path, $"attacks[{i}].name"), $"two attacks are called {a.Name}");
         }

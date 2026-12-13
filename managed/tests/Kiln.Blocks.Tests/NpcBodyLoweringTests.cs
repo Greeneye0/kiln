@@ -577,11 +577,13 @@ public sealed class NpcBodyLoweringTests : IDisposable
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature, AttackBlock? attack = null)
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            PartRef<BehaviourBlock>? behaviour = null;
+            if (attack != null) behaviour = new BehaviourBlock { Attacks = [attack] };
             var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
             {
                 Name = "Tobin Steed",
                 Body = body,
-                Behaviour = attack == null ? null : new BehaviourBlock { Attacks = [attack] },
+                Behaviour = behaviour,
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 AI = ai,
             });
