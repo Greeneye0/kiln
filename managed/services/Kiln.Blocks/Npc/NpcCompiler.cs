@@ -126,13 +126,16 @@ internal static class NpcCompiler
     {
         if (b.Template == null && b.Model == null) throw new BlockError(ctx.Block, Join(path, "model"), "a body is a model of the mod (a glTF file) or a game creature's: say model, or start from a premade (like)");
         if (b.Template != null && b.Model != null) throw new BlockError(ctx.Block, Join(path, "model"), $"a body is the game's {b.Template} or a model of yours, not both");
-        if (b.Scale is { } scale && (!double.IsFinite(scale) || scale is <= 0 or > 20))
+        // The game consumes these dimensions as floats. A finite double can still
+        // become infinity or lose a required positive extent during conversion.
+        if (b.Scale is { } scale && (!double.IsFinite(scale) || (float)scale <= 0 || scale > 20))
             throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0 and at most 20");
         if (b.Model != null)
         {
             CheckFile(ctx, b.Model, Join(path, "model"));
             // MovementColliderConfig.width is the full diameter.
-            if (b.Size is { } s && (!double.IsFinite(s.Radius * 2) || s.Radius < 0 || !double.IsFinite(s.Height) || s.Height <= 0))
+            if (b.Size is { } s && (!float.IsFinite((float)(s.Radius * 2)) || s.Radius < 0 ||
+                !float.IsFinite((float)s.Height) || (float)s.Height <= 0))
                 throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
         else if (b.Colliders != null || b.Slots != null || b.Size != null)
@@ -141,7 +144,8 @@ internal static class NpcCompiler
         {
             if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
             if (c.Shape is not ("capsule" or "sphere")) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}].shape"), $"\"{c.Shape}\": capsule or sphere");
-            if (!double.IsFinite(c.Radius) || !double.IsFinite(c.Height) || c.Radius <= 0 || c.Height < c.Radius * 2 && c.Shape == "capsule")
+            if (!float.IsFinite((float)c.Radius) || (float)c.Radius <= 0 || !double.IsFinite(c.Height) ||
+                c.Shape == "capsule" && (c.Height < c.Radius * 2 || !float.IsFinite((float)(c.Height - c.Radius * 2))))
                 throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a finite radius above 0, a finite height of 0 or more, and a capsule at least as high as it is wide");
             // a capsule below 0 is refused above (under twice its radius); a sphere's height is not used (lowered: length 0, offset its radius)
             if (c.Height < 0) ctx.Tolerate(Join(path, $"colliders[{i}].height"), $"{c.Height} must be at least 0; a sphere does not use its height, so it is ignored");
@@ -719,7 +723,7 @@ internal static class NpcCompiler
             {
                 var min = At("min", axis, i);
                 var max = At("max", axis, i);
-                if (!double.IsFinite(min) || !double.IsFinite(max) || min > max)
+                if (!float.IsFinite((float)min) || !float.IsFinite((float)max) || min > max)
                     throw new BlockError(ctx.Block, "body.model", $"the cooked model needs finite, ordered {axis} bounds after scaling");
                 t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMin.{axis}"] = min;
                 t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMax.{axis}"] = max;

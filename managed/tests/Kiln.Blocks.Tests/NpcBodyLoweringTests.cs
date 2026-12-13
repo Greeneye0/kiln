@@ -183,6 +183,7 @@ public sealed class NpcBodyLoweringTests
     [InlineData("missing")]
     [InlineData("inverted")]
     [InlineData("overflow")]
+    [InlineData("floatOverflow")]
     public void Creature_bounds_reject_invalid_axes_before_emitting_template_fields(string fault)
     {
         using var fixture = new CookedBody();
@@ -193,6 +194,7 @@ public sealed class NpcBodyLoweringTests
             case "missing": box["max"]!.AsObject().Remove("z"); break;
             case "inverted": box["min"]!["x"] = 5; break;
             case "overflow": box["max"]!["x"] = double.MaxValue; break;
+            case "floatOverflow": box["max"]!["x"] = float.MaxValue; break;
         }
         fixture.Write();
         var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with { Scale = 2 };
@@ -260,6 +262,10 @@ public sealed class NpcBodyLoweringTests
     [InlineData("scale", "body.scale")]
     [InlineData("size", "body.size")]
     [InlineData("widthOverflow", "body.size")]
+    [InlineData("floatWidthOverflow", "body.size")]
+    [InlineData("floatHeightOverflow", "body.size")]
+    [InlineData("floatScaleUnderflow", "body.scale")]
+    [InlineData("floatColliderOverflow", "body.colliders[0]")]
     [InlineData("sizeHeight", "body.size")]
     [InlineData("radius", "body.colliders[0]")]
     [InlineData("height", "body.colliders[0]")]
@@ -273,6 +279,10 @@ public sealed class NpcBodyLoweringTests
             "scale" => body with { Scale = double.NaN },
             "size" => body with { Size = new BodySize(double.NaN, 2) },
             "widthOverflow" => body with { Size = new BodySize(double.MaxValue, 2) },
+            "floatWidthOverflow" => body with { Size = new BodySize(float.MaxValue, 2) },
+            "floatHeightOverflow" => body with { Size = new BodySize(0.5, double.MaxValue) },
+            "floatScaleUnderflow" => body with { Scale = double.Epsilon },
+            "floatColliderOverflow" => body with { Colliders = [Sphere.Of(1e50)] },
             "sizeHeight" => body with { Size = new BodySize(0.5, double.PositiveInfinity) },
             "radius" => body with { Colliders = [Sphere.Of(double.PositiveInfinity)] },
             "null" => body with { Colliders = [null!] },
