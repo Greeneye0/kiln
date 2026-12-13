@@ -45,7 +45,7 @@ using LPOVERLAPPED = OVERLAPPED*;
 #define EXCEPTION_EXECUTE_HANDLER 1
 static HANDLE const INVALID_HANDLE_VALUE = reinterpret_cast<HANDLE>(~uintptr_t{0});
 constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784;
-constexpr DWORD GENERIC_READ = 0x80000000, FILE_FLAG_OVERLAPPED = 0x40000000;
+constexpr DWORD GENERIC_READ = 0x80000000, FILE_FLAG_OVERLAPPED = 0x40000000, OPEN_EXISTING = 3;
 constexpr DWORD FILE_SHARE_WRITE = 0x2;
 
 namespace {
@@ -98,6 +98,7 @@ struct ContentSnap {
 };
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint16_t> g_container_index{0xFFFF};
+std::atomic<bool> g_disk_admitting{false};  // owned by on_io_create_override outside container_handle.inc
 bool queue_open = true;
 void disk_report_queue(bool opened) { queue_open = opened; }
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
@@ -235,6 +236,11 @@ int main() {
     ka::hk_CloseHandle(before);
     ka::g_disk_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content-7-a.dat";
     ka::g_disk_on.store(true);
+    next_handles = {H(0x4080)};
+    HANDLE early = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    check(!ka::g_disk_open.load(), "disk.open: an unrelated overlapped read before queue creation is ignored");
+    ka::hk_CloseHandle(early);
+    ka::g_disk_admitting = true;
     next_handles = {H(0x4090)};
     HANDLE probe = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, 3, 0x2000080, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an initial probe is not the queue's read handle");
@@ -243,6 +249,11 @@ int main() {
     HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
           "disk.share: the game's open of Kiln's disk file shares writing too (Kiln's handle writes it)");
+    ka::g_disk_admitting = false;
+    next_handles = {H(0x4110)};
+    HANDLE late = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    ka::hk_CloseHandle(late);
+    check(ka::g_disk_open.load() == disk, "disk.open: an unrelated later open and close cannot replace the queue handle");
     next_handles = {H(0x4200)};
     HANDLE g2 = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(g2 == H(0x4200) && real_shares.back() == 1u, "disk.share: a game container still opens sharing reading only");
