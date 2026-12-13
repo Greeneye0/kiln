@@ -126,7 +126,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_players.h:35",
-        "native/services/players/players.cpp:916-943"
+        "native/services/players/players.cpp:920-947"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -251,7 +251,7 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:932-935",
+        "native/services/players/players.cpp:936-939",
         "native/services/players/players.cpp:356"
       ],
       "confidence": "checked",
@@ -286,7 +286,7 @@
             "native/services/players/players.cpp:351 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
             "native/services/players/players.cpp:355 the entry names its entity at +0 (not info.handle)"
           ],
-          "at": "native/plugins/emf/src/commands.cpp:293"
+          "at": "native/plugins/emf/src/commands.cpp:295"
         },
         {
           "what": "Kiln.Skills' /talents grant by a player whose game admin bit is set (TalentCommands.MayGrant): the bit chooses the grant; refused while this row is off",
@@ -310,11 +310,11 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1021",
-        "native/services/players/players.cpp:1089",
-        "native/plugins/emf/src/commands.cpp:286",
-        "native/plugins/emf/src/commands.cpp:503",
-        "native/plugins/emf/src/commands.cpp:720",
+        "native/services/players/players.cpp:1025",
+        "native/services/players/players.cpp:1093",
+        "native/plugins/emf/src/commands.cpp:288",
+        "native/plugins/emf/src/commands.cpp:505",
+        "native/plugins/emf/src/commands.cpp:722",
         "native/plugins/emf/src/api_net.cpp:303",
         "native/plugins/emf/src/net/net_service.cpp:270",
         "managed/services/Kiln.Skills/TreeNet.cs:298"
@@ -457,7 +457,7 @@
         "native/services/players/gear_visibility.cpp:426-461",
         "native/services/players/gear_visibility.cpp:482-483",
         "native/services/players/gear_visibility.cpp:536",
-        "native/services/players/players.cpp:956",
+        "native/services/players/players.cpp:960",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:142-143",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:815-887",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:889-963"
@@ -903,7 +903,7 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:916-931",
+        "native/services/players/players.cpp:920-935",
         "native/services/players/players.cpp:223-228"
       ],
       "confidence": "checked",
@@ -956,7 +956,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1077"
+          "at": "native/services/players/players.cpp:1081"
         }
       ],
       "api": [
@@ -964,8 +964,8 @@
       ],
       "evidence": [
         "native/services/players/players.cpp:223-228",
-        "native/services/players/players.cpp:936-940",
-        "native/services/players/players.cpp:1076-1083"
+        "native/services/players/players.cpp:940-944",
+        "native/services/players/players.cpp:1080-1087"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"

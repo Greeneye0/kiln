@@ -12,7 +12,7 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/rider-fall.json:5",
-        "docs/re/rider-fall.md:21"
+        "docs/re/rider-fall.md:26"
       ],
       "confidence": "checked",
       "note": "The core composes this feature on both sides. The exact profile must qualify on the machine running the server world. The live attachment guard reports readiness under world.rider_fall."
