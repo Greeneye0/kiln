@@ -628,6 +628,10 @@ public static class Commands
 
         /// <summary>Runs once a shared command is gone.</summary>
         public Action? Removed { get; init; }
+
+        /// <summary>A command a native owner declared through <c>kiln.chat.commands</c> (<see cref="NativeCommands"/>): it
+        /// has no mod, its <see cref="CommandInfo.Owner"/> is the native owner's name.</summary>
+        public bool Native { get; init; }
     }
 
     private sealed class SharedHold(Entry entry, ModContext? mod)
@@ -637,6 +641,7 @@ public static class Commands
     }
 
     private static readonly object Lock = new();
+    private static long _version;
     private static readonly Dictionary<string, Entry> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Entry> All = new();
     private static (Func<CommandSource, bool> Check, ModContext? Owner)? _adminCheck;
@@ -980,7 +985,11 @@ public static class Commands
     // The command browser needs the owning mod's display name, never its id as a UI fallback.
     internal static string OwnerDisplayName(CommandInfo command)
     {
-        lock (Lock) return All.FirstOrDefault(e => ReferenceEquals(e.Info, command))?.Owner?.Info.Name ?? "Kiln";
+        lock (Lock)
+        {
+            var e = All.FirstOrDefault(e => ReferenceEquals(e.Info, command));
+            return e is { Native: true } ? e.Info.Owner : e?.Owner?.Info.Name ?? "Kiln";
+        }
     }
 
     /// <summary>Every command (visible to <paramref name="visibleTo"/>) as JSON: name, usage lines, node, tree.</summary>
@@ -1274,8 +1283,30 @@ public static class Commands
         return word.Length > 0 && word.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':' or '?');
     }
 
+    /// <summary>Changes with every command added or removed (the native mirror retries a refused name when it moves).</summary>
+    internal static long Version => Volatile.Read(ref _version);
+
+    /// <summary>Adds a command a native owner declared (<see cref="NativeCommands"/>). It has no mod: its owner is the native
+    /// owner's name and it never replaces another command; a name or alias that is taken throws, whoever has it. Removed by
+    /// disposing the registration (the mirror does, when the owner removes or retires the command).</summary>
+    internal static CommandRegistration AddNative(CommandInfo info, CommandHandler handler)
+    {
+        var entry = new Entry(info, handler, null) { Native = true };
+        lock (Lock)
+        {
+            if (ByName.TryGetValue(info.Name, out var other))
+                throw new InvalidOperationException($"command '{info.Name}' is already registered by {other.Info.Owner}");
+            AddLocked(entry);
+        }
+        RegisterNode(info.PermissionNode, info.Permission, $"{Prefix}{info.Name}");
+        EnsureSummarySubscription();
+        Chat.EnsureSubscribed();  // its owner wants players' lines, as a mod that registers a command does
+        return new CommandRegistration(info);
+    }
+
     private static void AddLocked(Entry e)
     {
+        Interlocked.Increment(ref _version);
         All.Add(e);
         ByName[e.Info.Name] = e;
         foreach (var a in e.Info.Aliases) ByName[a] = e;
@@ -1283,6 +1314,7 @@ public static class Commands
 
     private static void RemoveLocked(Entry e)
     {
+        Interlocked.Increment(ref _version);
         All.Remove(e);
         foreach (var key in ByName.Where(kv => ReferenceEquals(kv.Value, e)).Select(kv => kv.Key).ToList()) ByName.Remove(key);
     }
@@ -1295,6 +1327,7 @@ public static class Commands
             foreach (var e in All.Where(e => e.Info.Owner != "kiln" || e.Owner is not null || e.Holds is not null).ToList()) RemoveLocked(e);
             _adminCheck = null;
         }
+        NativeCommands.ResetForTests();
         _unknownCommands = UnknownCommandPolicy.PassThrough;
         ChatConfig.ResetForTests();
         Interlocked.Exchange(ref _summaryLoggedSession, -1);

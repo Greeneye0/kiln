@@ -480,7 +480,7 @@ A native owner (a plugin, kiln-emf and its mods) declares chat commands in a sma
 table in `native/core/abi/services/kiln_chat_commands.h` (`kiln.chat.commands`, `native/core/src/services/chat_commands.cpp`).
 It changes no slot of `kiln.chat`. Kiln.Chat reads the registry and runs each declared command through its own command
 system, so a native command shows in `/help`, `Commands.Describe`, the command index, the console folder and `kilnctl
-cmd`, and answers to Kiln's permissions.
+cmd`, and answers to Kiln's permissions (Kiln.Chat's side: [Native commands in Kiln.Chat](#native-commands-in-kilnchat)).
 The owner no longer claims "/name" lines in its own `kiln.chat` subscription.
 
 | Function | Contract |
@@ -504,6 +504,39 @@ source (`CONSOLE`, `PLAYER`, `REMOTE`), the player's entity and account, and whe
 admin. Kiln has already let the sender run it; the owner may still refuse (`REFUSED`).
 
 Host evidence: `native/core/tests/test-chat-commands.sh` (C11 header, production service, registry and fault boundary).
+
+### Native commands in Kiln.Chat
+
+Kiln.Chat (`NativeCommands.cs`) mirrors the registry into its own: on each service tick it reads the registry's revision,
+and when it moved it adds, replaces and removes the matching commands, so a native command is an ordinary command with
+no mod behind it.
+
+- **What it is.** Owner: the native owner's name (`emf:<mod>` for a kiln-emf mod, kiln-emf's own name for its built-ins).
+  Name: the declared name in lower case. Permission node: `<owner>.command.<name>` (its owner part cut to what
+  Kiln.Permissions takes, so `emf:my mod` gives `emf:my_mod.command.heal`), level `Everyone` with the PLAYERS flag, else
+  `Admin`. The description and usage are the declared ones. It is in `/help`, `Commands.Find`, `Commands.List`,
+  `Commands.Describe`, the command index of Kiln clients, the console folder and `kilnctl cmd`, and its node is in
+  `permissions.json` like any other.
+- **Who may run it.** Kiln's rule alone, before the owner is called: the node, else the level (Admin: the sender's user
+  group may kick and ban, or a `permissions.json` group says so; the console and the control folder always). Kiln then tells
+  the owner whether it counts the sender an admin; the owner may still refuse, and answers "refused" with its reason.
+- **The run.** The handler asks the owner's function to run (`dispatch`, tick thread) with the argument line as typed
+  (`ctx.Rest(0)`: not split, so the owner reads quotes its own way), the source (console, player or remote), the player's
+  entity and account. The result is open until the owner's final reply: the run is an async command (`Completion`), so the
+  console folder and `kilnctl cmd` wait for it (the console folder at most 10 s, as for any async command), and a late
+  line still reaches a player's chat. Lines are told to the source as `ctx.Reply` does (Kiln's server prefix, no line cap).
+  `refused` and `failed` end it with the reason as the error, which the sender is told. A run the owner never ends, after
+  30 s, ends with "did not answer in time", and a world that stops ends every open run with "the world it was meant for is
+  gone"; later answers of the owner are dropped.
+- **Name clashes.** A name is one command in Kiln: if another command (a mod's, Kiln's, another native owner's, the first
+  in registration order wins) has it, the native one is not added and Kiln.Chat logs why once
+  (`kiln.chat: /heal of emf:alpha is not available: command 'heal' is already registered by legacy`). It is tried again
+  whenever the commands change, so it takes the name when the other one goes.
+- **Chat lines.** Declaring a command asks for players' lines, as a mod registering one does (Kiln.Chat subscribes to
+  `kiln.chat` then and takes the lines that name a command). A native owner does not subscribe for them.
+- **Tests.** `managed/tests/Kiln.Api.Tests/NativeCommandsTests.cs` (the mirror, the node, the rule, answers at once and
+  later, refusal, a dispatch that does not start, clashes and their retry, timeout, a stopping world, answers from another
+  thread) over `NativeCommands.SnapshotOverride` and `DispatchOverride`.
 
 ## C (native plugins)
 ```c
