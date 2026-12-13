@@ -114,6 +114,8 @@ bool KILN_CALL t_table_header_label(int32_t column, KilnStr l, float align) {
     c->ContentMaxXHeadersUsed = std::max(c->ContentMaxXHeadersUsed, std::min(c->WorkMinX + size.x + reserved, cell.Max.x));
     c->ContentMaxXHeadersIdeal = std::max(c->ContentMaxXHeadersIdeal, c->WorkMinX + size.x + reserved);
     const ImVec2 bottom_right(cell.Max.x, std::max(cell.Max.y, cell.Min.y + h + g.Style.CellPadding.y * 2.0f));  // TableHeader's bb
+    // ImGui excludes NoHeaderLabel names when computing the row height. Reserve the lines we actually draw.
+    table->RowPosY2 = std::max(table->RowPosY2, bottom_right.y);
     // Select just the draw channel and clip, leaving TableHeadersRow's cursor on the last column.
     // Otherwise the caller's first TableNextColumn can append to the header instead of starting a body row.
     ImGui::TablePushColumnChannel(column);

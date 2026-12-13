@@ -204,6 +204,17 @@ int main() {
         ImGui::EndTable();
     });
 
+    // NoHeaderLabel omits this name from ImGui's header height calculation.
+    frame([&] {
+        header_table("multi-line", [&](ImGuiTable* t) {
+            const char* lines = "First\nSecond";
+            const float bottom = t->RowPosY1 + t->RowCellPaddingY + ImGui::CalcTextSize(lines).y;
+            CHECK(kui_draw::t_table_header_label(1, S(lines), 0.5f));
+            kui_draw::t_table_next_row();
+            CHECK(t->RowPosY1 >= bottom);
+        });
+    });
+
     // ---- a label wider than its cell: cut with an ellipsis at the cell's edge, from the cell's left ----
     const char* long_label = "AVeryLongHeaderLabel";
     for (int i = 0; i < 2; ++i)
