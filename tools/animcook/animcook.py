@@ -15,8 +15,8 @@
     animcook.py clip FILE.bin             one cooked clip: frames, segments, tracks, keys, error-free rebuild
     animcook.py gen-types                 refresh types/anim-types.json from the installed game's exe (maintainers)
 
-No game install is needed unless a step names a game input (a game skeleton, an override): a cook of your own glTF uses the bundled
-reflection. With a game, its reflection is used and compared with the bundled one, so a game update that changes a format stops here.
+Standalone glTF recipes can use bundled reflection. Graphs with flightRoles need game reflection for actor sequences,
+and steps using game assets need the game archive. With game reflection, the tool reports changes to known layouts.
 Common options: --game DIR (default Steam's Enshrouded), --exe EXE (read only), --no-game.
 """
 import argparse
