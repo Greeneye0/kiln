@@ -497,6 +497,8 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot*
     const KilnVec3 zero{0, 0, 0};
     KilnResult rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
     if (rc == KILN_ERR_BUFFER_TOO_SMALL || (rc == KILN_OK && n > ids.size())) {
+        // The spawn scanner rejects maps over 2^26 slots. A retry must grow and fit its source.
+        if (n <= ids.size() || n > (size_t{1} << 26)) return KILN_ERR_UNAVAILABLE;
         ids.resize(n);
         rc = g_spawn->find(nullptr, KilnStr{"", 0}, zero, 0, ids.data(), ids.size(), &n);
     }
@@ -682,6 +684,7 @@ uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
     KilnQueryCoverage c{};
     c.size = sizeof c;
     if (!q || q->coverage(0, &lo, &hi, &c) != KILN_OK) return KILN_BUILD_OVERLAP_UNPROVED;
+    if (c.size < sizeof c || c.cells > KILN_QUERY_COVERAGE_MAX_CELLS) return KILN_BUILD_OVERLAP_UNPROVED;
     if (c.resident == 1 && c.cells && !c.reason.len) return 0;
     const std::string_view why = sv(c.reason);
     return why == "NotResident" ? KILN_BUILD_OVERLAP_UNLOADED : KILN_BUILD_OVERLAP_UNPROVED;

@@ -11,6 +11,9 @@ KilnSpawnApi spawn{};
 KilnWorldApi world{};
 KilnQueriesApi queries{};
 KilnModelRefApi model{};
+bool bad_count = false, bad_size = false;
+uint32_t coverage_cells = 1;
+bool short_coverage = false;
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
 uintptr_t storage_world = 100;
@@ -80,6 +83,9 @@ int main() {
     spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
     spawn.find = [](const KilnGuid*, KilnStr, KilnVec3, double radius, KilnEntity* out, size_t cap, size_t* n) -> KilnResult {
         ++walks;
+        if (bad_count) { *n = SIZE_MAX; return KILN_OK; }
+        if (bad_size && cap) { *n = 0; return KILN_ERR_BUFFER_TOO_SMALL; }
+        if (bad_size) { *n = 0; return KILN_OK; }
         if (count > 8192) {
             *n = count;
             for (size_t i = 0; i < cap && i < count; ++i) out[i] = static_cast<KilnEntity>(5000 + i);
@@ -106,7 +112,8 @@ int main() {
     queries.header = {sizeof queries, KILN_QUERIES_VERSION};
     queries.coverage = [](uint32_t, const KilnVec3* lo, const KilnVec3*, KilnQueryCoverage* c) -> KilnResult {
         c->resident = lo->x >= 0;
-        c->cells = c->resident;
+        c->cells = c->resident ? coverage_cells : 0;
+        if (short_coverage) --c->size;
         if (expired) ++session;
         return KILN_OK;
     };
@@ -236,6 +243,17 @@ int main() {
     session = 12;
     count = 3;
     assert(query() == KILN_OK && r.complete && r.count == 1);
+    for (auto* flag : {&bad_count, &bad_size}) {
+        *flag = true;
+        assert(query() == KILN_ERR_UNAVAILABLE && !r.complete);
+        *flag = false;
+    }
+    short_coverage = true;
+    assert(query() == KILN_OK && !r.complete && (r.incomplete & KILN_BUILD_OVERLAP_UNPROVED) && r.count == 1);
+    short_coverage = false;
+    coverage_cells = KILN_QUERY_COVERAGE_MAX_CELLS + 1;
+    assert(query() == KILN_OK && !r.complete && (r.incomplete & KILN_BUILD_OVERLAP_UNPROVED) && r.count == 1);
+    coverage_cells = 1;
     count = 9001;
     walks = transforms = reads = item_reads = resolves = 0;
     assert(query() == KILN_OK && r.complete && r.scanned == count && r.count == 1);
