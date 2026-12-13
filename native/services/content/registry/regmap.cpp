@@ -566,7 +566,7 @@ bool RegMap::not_read_here(const std::string& registry, const std::string& field
     const std::string q = registry + "." + field;
     const auto nr = not_read.find(q);
     if (nr == not_read.end() || std::find(nr->second.exes.begin(), nr->second.exes.end(), exe_sha256) == nr->second.exes.end()) return false;
-    if (!verified() || build.exe_sha256 != exe_sha256) return false;
+    if (!verified() || common_digest.empty() || build.exe_sha256 != exe_sha256 || build.side != side) return false;
     const auto reg = registries.find(registry);
     if (reg == registries.end()) return false;
     const auto row = reg->second.rows.find(field);

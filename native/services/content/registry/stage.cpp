@@ -1496,7 +1496,8 @@ struct Runner::Impl {
                     coverage = mapping == map::Mapping::Mapped ? CapCoverage::Verified :
                                mapping == map::Mapping::Unproven ? CapCoverage::Unverified : CapCoverage::Unmapped;
                     // The evidence includes private layout details. Only report the conclusion.
-                    if (mapping == map::Mapping::Unproven && rm.not_read_here(reg.name, f.path, nullptr))
+                    if (mapping == map::Mapping::Unproven && rm.side == env.side && rm.exe_sha256 == env.exe_sha256 &&
+                        rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
                     ++here_fields;
                 }

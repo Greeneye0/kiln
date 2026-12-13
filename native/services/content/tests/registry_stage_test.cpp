@@ -204,6 +204,12 @@ void registry_caps(const std::string& dir) {
         for (auto& [q, nr] : rm.not_read) nr.exes = {std::string(64, 'c')};
     });
     expect(other_exe, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    const auto stale = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime"})(rm);
+        rm.exe_sha256 = rm.build.exe_sha256 = std::string(64, 'c');
+        rm.not_read.at("items.fuel.burnTime").exes = {rm.exe_sha256};
+    });
+    expect(stale, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
     const auto unread_unverified = run("server", kExe, [&](map::RegMap& rm) {
         unproven_on_build({"items.fuel.burnTime"})(rm);
         rm.build.verified = false;

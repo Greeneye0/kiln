@@ -202,6 +202,8 @@ int main(int argc, char** argv) {
             CHECK(!rm.not_read_here("movement", "slide.downhillFactor", &ev));
             CHECK(!rm.not_read_here("perks", "damage.fire", &ev));
             CHECK(rm.mapping("items", "fuel.burnTime", &ev) == map::Mapping::Unproven);
+            rm.build.side = server ? "client" : "server";
+            CHECK(!rm.not_read_here("items", "fuel.burnTime", nullptr));
         }
     }
     // ---- source availability is explicit, defaults to both, and rejects unknown sides
