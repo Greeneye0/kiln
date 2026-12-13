@@ -265,10 +265,12 @@ public static unsafe class GrappleTargets
         Decide(player, target, original, flyingEnemy, out _);
 
     internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy, out bool fault,
-        IGrappleWorld? expected = null)
+        IGrappleWorld? expected = null, nint? nativeLink = null)
     {
         fault = false;
         var subs = Volatile.Read(ref _subs);
+        // Read the list first so an old link cannot pass validation and then pick up its successor's list.
+        if (nativeLink is { } link && !NativeGrappleWorld.Instance.CurrentLink(link)) return GrappleDecision.Original;
         if (subs.Length == 0 || !player.IsPlayer || target.IsNone) return GrappleDecision.Original;  // unknown identity: the game's
         var world = World;
         if ((expected is not null && !ReferenceEquals(expected, world)) || !world.DispatchEnabled) return GrappleDecision.Original;

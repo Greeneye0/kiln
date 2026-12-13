@@ -120,7 +120,8 @@ internal static unsafe class GrappleNative
         try
         {
             if (c == null || c->Size < (uint)sizeof(Candidate) || c->Anchor == 0 || c->FlyingEnemy > 1 || c->Original > 1) return Original;
-            var answer = GrappleTargets.Decide(new EntityId(c->Player), new EntityId(c->Target), c->Original != 0, c->FlyingEnemy != 0, out var fault);
+            var answer = GrappleTargets.Decide(new EntityId(c->Player), new EntityId(c->Target), c->Original != 0, c->FlyingEnemy != 0, out var fault,
+                nativeLink: (nint)user);
             if (fault) return Abort;
             return answer switch
             {
@@ -143,7 +144,10 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
 
     private readonly object _gate = new();
     private ulong _handle, _owner;
+    private nint _nextLink, _activeLink;
     private IKilnBackend? _backend;
+
+    internal bool CurrentLink(nint link) => link != 0 && link == Volatile.Read(ref _activeLink);
 
     public bool DispatchEnabled => true;
 
@@ -181,18 +185,24 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
             if (!ReferenceEquals(_backend, backend))
             {
                 _backend = backend;
+                Volatile.Write(ref _activeLink, 0);
                 _owner = _handle = 0;
             }
             if (_handle != 0) return true;
             if (_owner == 0) _owner = backend.OwnerCreate("kiln.gameplay.grapple");
             ulong handle = 0;
-            var rc = t->SetDecider(_owner, &GrappleNative.Dispatch, null, &handle);
+            // An admitted callback can arrive after a BUSY clear and a new installation.
+            // Use a generation as the opaque cookie. It holds no pointer to reclaim on clear.
+            var link = ++_nextLink;
+            if (link == 0) link = ++_nextLink;
+            var rc = t->SetDecider(_owner, &GrappleNative.Dispatch, (void*)link, &handle);
             if (rc != GrappleNative.Ok || handle == 0)
             {
                 why = $"{Reason} (kiln.gameplay.grapple set_decider: {rc})";
                 return false;
             }
             _handle = handle;
+            Volatile.Write(ref _activeLink, link);
             return true;
         }
     }
@@ -202,6 +212,7 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
         lock (_gate)
         {
             if (_handle == 0) return;
+            Volatile.Write(ref _activeLink, 0);
             var t = ReferenceEquals(_backend, Backend.Current) ? GrappleNative.T : null;
             if (t != null) _ = t->Clear(_handle);  // BUSY: it is removed, a call inside it still returns
             _handle = 0;

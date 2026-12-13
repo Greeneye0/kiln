@@ -1198,7 +1198,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         => GrappleNative.Unavailable;
 
     private static GrappleNative.Table* _table;
-    private static readonly List<(ulong Handle, ulong Owner, nint Fn)> Deciders = [];
+    private static readonly List<(ulong Handle, ulong Owner, nint Fn, nint User)> Deciders = [];
     private static uint _state = GrappleNative.StateReady;
 
     private static void MakeTable()
@@ -1224,7 +1224,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     private static int SetDecider(ulong owner, delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint> fn, void* user, ulong* handle)
     {
         var h = (ulong)Deciders.Count + 40;
-        Deciders.Add((h, owner, (nint)fn));
+        Deciders.Add((h, owner, (nint)fn, (nint)user));
         *handle = h;
         _state = GrappleNative.StateInstalled;
         return 0;
@@ -1242,6 +1242,35 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         var text = "the Grounding Hook's pull-target check resolves on this build"u8;
         for (var i = 0; i < text.Length; i++) s->Reason[i] = text[i];
         return 0;
+    }
+
+    [Fact]
+    public void ADelayedNativeCallCannotEnterAReplacementDecider()
+    {
+        MakeTable();
+        var native = NativeGrappleWorld.Instance;
+        var calls = 0;
+        _world.Peers = Clients((P1, [Reg("a/x")]));
+        var first = Mod("a", 91);
+        using var original = Sub(first, "x", _ => GrappleDecision.Reject);
+        Assert.True(native.SetDecider(out _));
+        var previous = Assert.Single(Deciders);
+        // Native admission happened before clear. The callback itself may reach managed code after BUSY.
+        first.Retire();
+        native.ClearDecider();
+        using var replacement = Sub(Mod("a", 92), "x", _ => { calls++; return GrappleDecision.Accept; });
+        Assert.True(native.SetDecider(out _));
+        try
+        {
+            var current = Assert.Single(Deciders);
+            var c = new GrappleNative.Candidate { Size = 20, Player = P1.Value, Target = Wolf.Value, Anchor = 16 };
+            var fn = (delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint>)previous.Fn;
+            Assert.Equal(GrappleNative.Original, fn(&c, (void*)previous.User));
+            Assert.Equal(0, calls);
+            Assert.Equal(GrappleNative.Accept, fn(&c, (void*)current.User));
+            Assert.Equal(1, calls);
+        }
+        finally { native.ClearDecider(); }
     }
 
     [Fact]
@@ -1279,30 +1308,31 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         _world.Peers = Clients((P1, [Reg("a/x")]));
         using var x = Sub(Mod("a", 91), "x", c => c.FlyingEnemy == false ? GrappleDecision.Reject : GrappleDecision.Accept);
         var fn = (delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint>)Deciders[0].Fn;
+        var user = (void*)Deciders[0].User;
         var c = new GrappleNative.Candidate { Size = 20, Player = P1.Value, Target = Wolf.Value, Anchor = 0x9000, Original = 1 };
-        Assert.Equal(GrappleNative.Reject, fn(&c, null));
+        Assert.Equal(GrappleNative.Reject, fn(&c, user));
         c.FlyingEnemy = 1;
-        Assert.Equal(GrappleNative.Accept, fn(&c, null));
+        Assert.Equal(GrappleNative.Accept, fn(&c, user));
         c.Anchor = 0;
-        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        Assert.Equal(GrappleNative.Original, fn(&c, user));
         c.Anchor = 0x9000;
         c.Player = 0;
-        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        Assert.Equal(GrappleNative.Original, fn(&c, user));
         c.Player = P1.Value;
         c.FlyingEnemy = 2;
-        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        Assert.Equal(GrappleNative.Original, fn(&c, user));
         c.FlyingEnemy = 1;
         c.Original = 2;
-        Assert.Equal(GrappleNative.Original, fn(&c, null));
+        Assert.Equal(GrappleNative.Original, fn(&c, user));
         c.Original = 1;
         c.Size = 8;  // short, with every other field valid
-        Assert.Equal(GrappleNative.Original, fn(&c, null));
-        Assert.Equal(GrappleNative.Original, fn(null, null));
+        Assert.Equal(GrappleNative.Original, fn(&c, user));
+        Assert.Equal(GrappleNative.Original, fn(null, user));
         c.Size = 20;
-        Assert.Equal(GrappleNative.Accept, fn(&c, null));
+        Assert.Equal(GrappleNative.Accept, fn(&c, user));
         _world.Peers = Clients((P1, [Reg("a/x"), Reg("b/y")]));
         using var y = Sub(Mod("b", 92), "y", _ => throw new InvalidOperationException("bad answer"));
-        Assert.Equal(GrappleNative.Abort, fn(&c, null));
+        Assert.Equal(GrappleNative.Abort, fn(&c, user));
 
         native.ClearDecider();
         native.ClearDecider();
