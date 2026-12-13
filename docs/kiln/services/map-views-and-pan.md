@@ -116,7 +116,9 @@ fake game UI. The real adapter passes when it behaves as the double:
 | `shape = CIRCLE` | drawn as its rectangle (Kiln clips to rectangles only; EMF paints the corners itself) |
 | other command kinds | EMF's own overlay; Kiln is not involved |
 | an EMF mod unloaded | its Kiln canvases destroyed; the plugin's owner retiring ends every canvas it made |
-| bad numbers or a bad id | false, nothing changes |
+| invalid id or rectangle, more than 32 distinct ids per mod or a refused producer update | false, keep the last accepted snapshot |
+| command replacement | copy up to 2048 commands, skipping bad numbers. The last usable MAP wins. Preserve overlay order and copy UTF-8 text and image references for the full snapshot lifetime |
+| client world exit | destroy all producer handles and drop all EMF snapshots before the next world |
 
 ## Pan limits
 

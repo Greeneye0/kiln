@@ -105,18 +105,27 @@ struct Adapter {
             return true;
         }
         if (!numbers_ok(*c)) return false;
-        Entry& e = canvases[key];
+        const auto it = canvases.find(key);
+        if (it == canvases.end()) {
+            size_t count = 0;
+            for (const auto& item : canvases)
+                if (item.first.first == mod) ++count;
+            if (count >= 32) return false;
+        }
+        Entry e = it == canvases.end() ? Entry{} : it->second;
         e.c = *c;
-        return sync(mod, key.second, e) || !e.has_map;
+        if (!sync(mod, key.second, e)) return false;
+        canvases[key] = e;
+        return true;
     }
     // EMF v35 canvas_draw: the last MAP command with good numbers decides the map; false for an unknown canvas, or a
     // MAP command where Kiln cannot draw one.
     bool canvas_draw(int mod, const char* id, const EmfCanvasCmd* cmds, uint32_t count) {
         const auto it = canvases.find(std::make_pair(mod, std::string(id ? id : "")));
-        if (it == canvases.end()) return false;
-        Entry& e = it->second;
+        if (it == canvases.end() || (!cmds && count)) return false;
+        Entry e = it->second;
         e.has_map = false;
-        for (uint32_t i = 0; i < count && cmds; ++i) {
+        for (uint32_t i = 0; i < count && i < 2048; ++i) {
             const EmfCanvasCmd& m = cmds[i];
             if (m.kind != EMF_CANVAS_MAP || !std::isfinite(m.a[0]) || !std::isfinite(m.a[1]) || !std::isfinite(m.a[2]) ||
                 !(m.a[2] > 0))
@@ -124,7 +133,12 @@ struct Adapter {
             e.has_map = true;
             std::memcpy(e.a, m.a, sizeof e.a);
         }
-        return sync(mod, it->first.second, e);
+        if (!sync(mod, it->first.second, e)) return false;
+        it->second = e;
+        return true;
+    }
+    void world_ended() {
+        while (!canvases.empty()) mod_unloaded(canvases.begin()->first.first);
     }
     void mod_unloaded(int mod) {
         for (auto it = canvases.begin(); it != canvases.end();) {
@@ -202,6 +216,15 @@ void contract() {
     i = cnv::info(before);
     CHECK(cnv::near(i.clip_x, 1920 - 40 - 260) && cnv::near(i.visible.min_x, 3100 - 520), "moved and re-centred next frame");
 
+    EmfCanvasCmd sequence[] = {map_cmd(100, 100, 10), step, map_cmd(NAN, 0, 4)};
+    CHECK(ad.canvas_draw(1, "mini", sequence, 3), "the last usable MAP wins");
+    sequence[1].a[0] = 0;
+    EmfCanvasCmd huge = map_cmd(1e9f, 4000, 4);
+    const EmfCanvas outside = canvas(1e9f, 0, 260, 260);
+    CHECK(!ad.canvas_draw(1, "mini", nullptr, 1) && !ad.canvas_draw(1, "mini", &huge, 1) &&
+              !ad.canvas_set(1, "mini", &outside) && e.a[0] == 3100 && e.c.x == 40 && e.h == before,
+          "keep a copy of the last accepted commands and rectangle across refused replacements");
+
     // hidden
     const EmfCanvas hid = canvas(40, 20, 260, 260, EMF_CANVAS_TOP_RIGHT, 1);
     CHECK(ad.canvas_set(1, "mini", &hid), "hidden");
@@ -236,6 +259,18 @@ void contract() {
     ad.mod_unloaded(2);
     cnv::info(h2, &rc);
     CHECK(rc == KILN_ERR_NOT_FOUND && cnv::info(0).canvases == 0, "a mod unloaded: its Kiln canvases are gone");
+
+    for (int n = 0; n < 32; ++n)
+        CHECK(ad.canvas_set(1, std::to_string(n).c_str(), &mini), "accept up to 32 ids per mod");
+    CHECK(!ad.canvas_set(1, "extra", &mini) && ad.canvas_set(1, "0", &moved) && ad.canvas_set(2, "extra", &mini),
+          "at the v35 id limit allow replacement and other mods");
+    std::vector<EmfCanvasCmd> long_list(2049);
+    long_list[2047] = step;
+    long_list[2048] = m2;
+    CHECK(ad.canvas_draw(1, "0", long_list.data(), 2049) && ad.canvases[K(1, "0")].a[0] == 3100,
+          "v35 ignores commands after the first 2048");
+    ad.world_ended();
+    CHECK(ad.canvases.empty() && cnv::info(0).canvases == 0, "EMF ends all snapshots before the next client world");
 
     // the plugin's owner retires (EMF unloaded): Kiln ends every canvas itself
     CHECK(ad.canvas_set(3, "m", &mini) && ad.canvas_draw(3, "m", &step, 1) && cnv::info(0).canvases == 1, "one more");
