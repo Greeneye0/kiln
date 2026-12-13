@@ -171,6 +171,7 @@ struct Fake {
     std::vector<KilnEntity> walker_marks;
     bool archetype_known = true;
     int finds = 0;
+    std::set<std::string> no_fields;  // reflected fields this build's layout lacks
 } g;
 
 }  // namespace
@@ -215,6 +216,7 @@ bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     return false;
 }
 bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, uint32_t* size) {
+    if (g.no_fields.count(std::string(name))) return false;
     if (t.qname == "keen::ecs::DynamicPathWalker") {
         if (name == "state") {
             *offset = kWalkerState;
@@ -1320,6 +1322,37 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     stop_world();
 }
 
+// A build whose layout lacks a field the walk to a post needs: the call answers UNAVAILABLE, and kiln.log says so once
+// (VillagerCombat goes on without the walk, so a Hold would otherwise stay where he stands without a word).
+void test_a_layout_without_the_walk_says_so_once() {
+    Fake f;
+    f.no_fields = {"returnHomeStartTime"};
+    fresh(std::move(f));
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    const KilnVec3 post{1.0, 2.0, 3.0};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_ERR_UNAVAILABLE);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_ERR_UNAVAILABLE);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle && kcr::g_returns.empty());
+    int lines = 0;
+    for (auto& l : kcr::g_logs)
+        if (l.second.rfind("villagers.combat: no walk to a post", 0) == 0) {
+            ++lines;
+            CHECK(l.first == KILN_LOG_WARN && says(l, "DynamicEnemy01BehaviorState.returnHomeStartTime"));
+        }
+    CHECK(lines == 1);
+    // the brain gate itself goes on
+    CHECK(g.ents[10].enabled() == 1);
+    stop_world();
+}
+
 }  // namespace
 
 int main() {
@@ -1344,6 +1377,7 @@ int main() {
     test_return_to_post_validation_cleanup_and_pre_fallback();
     test_a_null_post_ends_the_walk_home();
     test_a_walk_to_the_post_starts_from_a_clean_walk_request();
+    test_a_layout_without_the_walk_says_so_once();
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

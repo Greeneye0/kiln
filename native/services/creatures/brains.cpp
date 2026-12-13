@@ -207,19 +207,33 @@ void resolve_walker_layout() {
         if (field_layout(t, r.name, &off, &sz) && sz == r.size) r.off = static_cast<int64_t>(off);
 }
 
+// Once per process. A build whose layout lacks a field the walk to a post needs says so once in kiln.log: else
+// villager_return_to_post answers UNAVAILABLE, VillagerCombat goes on without it, and a Hold quietly stays where he stands.
 void resolve_return_layout() {
     resolve_walker_layout();
     if (g_return_tried) return;
     g_return_tried = true;
     TypeInfo t;
     std::string err;
-    if (!type_info("keen::ecs::DynamicEnemy01BehaviorState", &t, &err)) return;
-    uint32_t off = 0, sz = 0;
-    if (field_layout(t, "state", &off, &sz) && sz == 1) g_off_state = static_cast<int64_t>(off);
-    if (field_layout(t, "homeZonePosition", &off, &sz) && sz == 12) g_off_home = static_cast<int64_t>(off);
-    if (field_layout(t, "movementTargetIsValid", &off, &sz) && sz == 1) g_off_target_valid = static_cast<int64_t>(off);
-    if (field_layout(t, "movementTarget", &off, &sz) && sz == 12) g_off_move_target = static_cast<int64_t>(off);
-    if (field_layout(t, "returnHomeStartTime", &off, &sz) && sz == 8) g_off_return_start = static_cast<int64_t>(off);
+    if (type_info("keen::ecs::DynamicEnemy01BehaviorState", &t, &err)) {
+        uint32_t off = 0, sz = 0;
+        if (field_layout(t, "state", &off, &sz) && sz == 1) g_off_state = static_cast<int64_t>(off);
+        if (field_layout(t, "homeZonePosition", &off, &sz) && sz == 12) g_off_home = static_cast<int64_t>(off);
+        if (field_layout(t, "movementTargetIsValid", &off, &sz) && sz == 1) g_off_target_valid = static_cast<int64_t>(off);
+        if (field_layout(t, "movementTarget", &off, &sz) && sz == 12) g_off_move_target = static_cast<int64_t>(off);
+        if (field_layout(t, "returnHomeStartTime", &off, &sz) && sz == 8) g_off_return_start = static_cast<int64_t>(off);
+    }
+    std::string missing;
+    for (const auto& [off, name] : {std::pair{g_off_state, "state"}, std::pair{g_off_home, "homeZonePosition"},
+                                    std::pair{g_off_target_valid, "movementTargetIsValid"},
+                                    std::pair{g_off_move_target, "movementTarget"},
+                                    std::pair{g_off_return_start, "returnHomeStartTime"}})
+        if (off < 0) missing += (missing.empty() ? "DynamicEnemy01BehaviorState." : ", DynamicEnemy01BehaviorState.") + std::string(name);
+    if (g_off_walker_state < 0) missing += (missing.empty() ? "" : ", ") + std::string("DynamicPathWalker.state");
+    if (!missing.empty())
+        KC_W("villagers.combat: no walk to a post on this build (a Hold or an alarmed Watch stays where he stands): the "
+             "game's layout has no %s",
+             missing.c_str());
 }
 
 bool return_layout_ok() {
