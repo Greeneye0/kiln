@@ -15,7 +15,7 @@
         "docs/re/rider-fall.md:21"
       ],
       "confidence": "checked",
-      "note": "The core composes this feature on both sides. Only the listed dedicated build qualifies. The live attachment guard reports readiness under world.rider_fall."
+      "note": "The core composes this feature on both sides. Only the listed dedicated builds qualify. The live attachment guard reports readiness under world.rider_fall."
     },
     "world.rider_fall": {
       "kind": "service-row",
