@@ -444,6 +444,58 @@ internal sealed unsafe class WorldStore
         return man;
     }
 
+    // The serializer gets its full 64 levels inside a mod value. Kiln adds a bundle
+    // and a key map, plus one array and object per entity, holder or item record.
+    // Keep in sync with mod_value_depth in restore_inventory.h.
+    private static int ModValueDepth(string scope)
+    {
+        var slash = scope.IndexOf('/');
+        if (slash < 0) return 0;
+        return scope.AsSpan(0, slash) switch
+        {
+            "world" or "player" or "character" or "carried" or "server-character" or "server-carried" => 2,
+            "entity" => 4,
+            "instances" or "character-instances" => 6,
+            _ => 0,
+        };
+    }
+
+    private static JsonObject ParseBlob(string scope, byte[] bytes)
+    {
+        var depth = ModValueDepth(scope);
+        var options = new JsonDocumentOptions { MaxDepth = 64 + depth, AllowDuplicateProperties = false };
+        try
+        {
+            return JsonNode.Parse(bytes, documentOptions: options)?.AsObject() ?? throw new InvalidDataException("empty blob");
+        }
+        catch (JsonException) when (depth != 0)
+        {
+            // JsonDocument and extension data can serialize repeated names. Only the
+            // contents of a mod's individual values are opaque, never the keys themselves.
+            options.AllowDuplicateProperties = true;
+            var root = JsonElement.Parse(bytes, options);
+            CheckNames(root, depth);
+            return JsonObject.Create(root) ?? throw new InvalidDataException("empty blob");
+        }
+
+        static void CheckNames(JsonElement element, int remaining, bool keyMap = false)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray()) CheckNames(item, remaining - 1);
+            }
+            else if (element.ValueKind == JsonValueKind.Object)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw new InvalidDataException("duplicate bundle property");
+                    if (!keyMap) CheckNames(property.Value, remaining - 1, remaining == 2 && property.NameEquals("keys"));
+                }
+            }
+        }
+    }
+
     internal static JsonObject ReadBlob(string scope, JsonNode? entry, byte[] bytes)
     {
         var sha = BlobHash(scope, entry);
@@ -451,8 +503,7 @@ internal sealed unsafe class WorldStore
             throw new InvalidDataException($"{scope}: incorrect bundle size");
         var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
         if (actual != sha) throw new InvalidDataException($"blob {sha[..12]} has sha256 {actual[..12]}");
-        var doc = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
-                  ?? throw new InvalidDataException("empty blob");
+        var doc = ParseBlob(scope, bytes);
         if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal)) return doc; // opaque core document
         if (doc.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1)
             throw new InvalidDataException($"{scope}: unsupported bundle format");

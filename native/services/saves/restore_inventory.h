@@ -23,16 +23,33 @@ inline std::string digest(const std::string& bytes) {
     return hash.hex();
 }
 
-// nlohmann defaults to the last value of a duplicate property. Match the managed reader instead.
-inline Json object(const std::string& bytes) {
+// Match WorldStore.ModValueDepth. Service records, inventory metadata, manifests
+// and the transaction journal have no opaque mod values.
+inline int mod_value_depth(std::string_view scope) {
+    if (scope.starts_with("world/") || scope.starts_with("player/") || scope.starts_with("character/") ||
+        scope.starts_with("carried/") || scope.starts_with("server-character/") || scope.starts_with("server-carried/")) return 2;
+    if (scope.starts_with("entity/")) return 4;
+    if (scope.starts_with("instances/") || scope.starts_with("character-instances/")) return 6;
+    return 0;
+}
+
+inline Json object(const std::string& bytes, int value_depth = 0) {
     require(bytes.find('\0') == std::string::npos, "unexpected NUL in restore document");
     std::vector<std::set<std::string>> keys;
+    bool in_key_map = false;
     auto check = [&](int depth, Json::parse_event_t event, Json& value) {
         using E = Json::parse_event_t;
-        if (event == E::object_start || event == E::array_start) require(depth < 64, "restore document too deep");
+        if (event == E::object_start || event == E::array_start) require(depth < 64 + value_depth, "restore document too deep");
         if (event == E::object_start) keys.emplace_back();
         if (event == E::object_end) keys.pop_back();
-        if (event == E::key) require(keys.back().insert(value.get<std::string>()).second, "duplicate restore property");
+        if (event == E::key) {
+            // Only values inside "keys" can repeat names. Restore copies their
+            // original bytes, never the parser's last-property representation.
+            const auto& name = value.get_ref<const std::string&>();
+            if (depth < value_depth) in_key_map = depth == value_depth - 1 && name == "keys";
+            if (!in_key_map || depth <= value_depth)
+                require(keys.back().insert(name).second, "duplicate restore property");
+        }
         return true;
     };
     auto doc = Json::parse(bytes, check);
@@ -40,12 +57,12 @@ inline Json object(const std::string& bytes) {
     return doc;
 }
 
-inline Json document(const fs::path& path, const std::string& expected = {}) {
+inline Json document(const fs::path& path, const std::string& expected = {}, int value_depth = 0) {
     std::ifstream in(path, std::ios::binary);
     require(in.good(), "cannot open restore document");
     const std::string bytes{std::istreambuf_iterator<char>(in), {}};
     require(expected.empty() || digest(bytes) == expected, "restore document changed since staging");
-    return object(bytes);
+    return object(bytes, value_depth);
 }
 
 inline bool present(const fs::path& path) {
@@ -386,7 +403,7 @@ Backup validate(const fs::path& backups, const Json& request, ReadHeader header)
         const auto rel = b.side() + "blobs/" + sha.substr(0, 2) + "/" + sha + ".json";
         require(b.hashes.at(rel) == sha && (!entry.contains("size") || number(entry.at("size"), INT32_MAX) == fs::file_size(dir / rel)),
                 "blob index mismatch");
-        const auto blob = document(dir / rel, sha);
+        const auto blob = document(dir / rel, sha, mod_value_depth(scope));
         if (!scope.starts_with("gate/")) {
             require(!blob.contains("format") || number(blob.at("format")) == 1, "unsupported bundle format");
             require(!blob.contains("scope") || blob.at("scope") == scope, "wrong blob scope");

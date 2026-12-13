@@ -661,6 +661,29 @@ public class WriterOrderTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpaqueModValueCannotRollBackAnotherModsSave(bool deep)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        // JsonDocument is a supported mod value. Its property names belong to the mod,
+        // and the serializer's depth limit applies before Kiln wraps it in a bundle.
+        var json = deep ? new string('[', 64) + "1" + new string(']', 64) : """{"data":[{"x":1,"x":2}]}""";
+        using var payload = System.Text.Json.JsonDocument.Parse(json);
+        TestMods.As(_h.Mod, () => WorldData.Set("state", payload));
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(json, Store.FindBundle("world/" + _h.Mod.Info.Id)!.Keys["state"].Json);
+        _h.Save(3);
+        Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(json, Store.FindBundle("world/" + _h.Mod.Info.Id)!.Keys["state"].Json);
+    }
+
+    [Theory]
     [InlineData("size")]
     [InlineData("scope")]
     [InlineData("duplicate key")]

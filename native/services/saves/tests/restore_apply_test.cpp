@@ -241,6 +241,18 @@ int main() {
     reject("bad item metadata", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["seen"] = "bad"; replace_bundle("instances/test", doc.dump()); });
     reject("bad witness", [] { auto doc = item_bundle(); doc["holders"][0]["witness"] = json::array(); replace_bundle("instances/test", doc.dump()); });
     reject("slot overflow", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["slot"] = UINT32_MAX; replace_bundle("instances/test", doc.dump()); });
+    reject("duplicate bundle key", [] { replace_bundle("world/test", R"({"keys":{"v":1,"v":2}})"); });
+    reject("duplicate entity key", [] { replace_bundle("entity/test", R"({"entities":[{"pos":[1,2,3],"keys":{"v":1,"v":2}}]})"); });
+    reject("duplicate service value", [] { replace_bundle("service/test", R"({"keys":{"v":{"x":1,"x":2}}})"); });
+    for (const auto& payload : {std::string(R"({"data":[{"x":1,"x":2}]})"), std::string(64, '[') + "1" + std::string(64, ']')}) {
+        fixture();
+        replace_bundle("world/test", R"({"keys":{"v":)" + payload + "}}");
+        apply_staged_restore();
+        if (read(cur) != header(2) || read(live / manifest) != read(source / side / manifest)) {
+            std::cerr << "FAIL opaque mod payload " << payload << '\n';
+            ++failed;
+        }
+    }
     reject("unknown format", [] { replace_bundle("world/test", R"({"format":2,"keys":{}})"); });
     reject("trailing bytes", [] { replace_bundle("world/test", body + std::string("\0!", 2)); });
     reject("invalid item", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["rec"] = {0}; replace_bundle("instances/test", doc.dump()); });
