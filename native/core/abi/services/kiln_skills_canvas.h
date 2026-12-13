@@ -40,7 +40,7 @@ extern "C" {
 #define KILN_SKILLS_CANVAS_DEMAND_MS 5000u
 #define KILN_SKILLS_CANVAS_OPEN_MS 250u
 #define KILN_SKILLS_CANVAS_GLIDE_WAIT_MS 2000u
-#define KILN_SKILLS_CANVAS_MAX_NODES 1024u
+#define KILN_SKILLS_CANVAS_MAX_NODES 4096u
 
 typedef struct KilnSkillsCanvasNode {
     uint32_t id;    /* 0: the game's SkillNodeId */
