@@ -254,7 +254,7 @@ internal sealed class VillagerWalks
     internal Func<EntityId, WorldPosition, WorldPosition, (ulong Request, Task<QueryPathResult> Result)?> RequestPath = static (e, from, to) =>
     {
         var t = Queries.RequestPath(new QueryPathRequest(e, from, to));
-        return t.Ok ? (t.Request, t.Completion) : null;
+        return (t.Request, t.Completion);  // even immediate refusals carry a specific terminal status
     };
     internal Action<ulong> CancelPath = static request => Queries.CancelPath(request);
     /// <summary>A Follow, Stay or HoldAt of his that steers him again once the walk ends.</summary>
@@ -465,7 +465,7 @@ internal sealed class VillagerWalks
         {
             if (w.Settled)
             {
-                if (!t.Result.IsCompleted && t.Request != 0) CancelPath(t.Request);
+                if (!t.Result.IsCompleted && t.Request != 0) CancelTicket(w, t.Request);
                 return;
             }
             w.PathRequest = t.Request;
@@ -487,11 +487,14 @@ internal sealed class VillagerWalks
             if (!w.Settled) w.State = VillagerWalkState.Walking;  // no answer in time: walk and judge by headway
             return null;
         }
+        var request = w.PathRequest;
         w.Path = null;
         w.PathRequest = 0;
         QueryPathResult r;
         try { r = task.GetAwaiter().GetResult(); }
-        catch (Exception) { w.State = VillagerWalkState.Walking; return null; }
+        catch (OperationCanceledException) { return (VillagerWalkState.Canceled, "the path request was canceled"); }
+        catch (Exception) { return (VillagerWalkState.Unavailable, "the path request failed"); }
+        if (r.Request != request) return (VillagerWalkState.Interrupted, "the path ticket changed");
         switch (r.Status)
         {
             case QueryPathStatus.Found when r.ReachesTarget:
@@ -501,11 +504,19 @@ internal sealed class VillagerWalks
                 return (VillagerWalkState.Unreachable, r.Status == QueryPathStatus.Partial || r.Status == QueryPathStatus.Found
                     ? "the navigation grid's route ends short of the point"
                     : $"the navigation grid has no route there ({r.Status})");
-            case QueryPathStatus.NoStartNode or QueryPathStatus.NotLoadedOrUnknown:
+            case QueryPathStatus.NoStartNode:
                 return (VillagerWalkState.NoGrid, $"no navigation grid here ({r.Status}): it exists near players");
             case QueryPathStatus.OwnerGone:
                 return (VillagerWalkState.Gone, "he left the world");
-            default:  // Refused, TimedOut, IterationLimit, OutOfMemory, Truncated, UnsupportedTraversal, MalformedResult, ...
+            case QueryPathStatus.Cancelled or QueryPathStatus.OwnerRetired:
+                return (VillagerWalkState.Canceled, $"the path request ended ({r.Status})");
+            case QueryPathStatus.WorldClosed:
+                return (VillagerWalkState.Interrupted, "the path's server world closed");
+            case QueryPathStatus.OutOfGrid or QueryPathStatus.UnsupportedTraversal:
+                return (VillagerWalkState.Unreachable, $"no walking route here ({r.Status})");
+            case QueryPathStatus.NotLoadedOrUnknown or QueryPathStatus.MalformedResult or QueryPathStatus.Pending:
+                return (VillagerWalkState.Unavailable, $"no reliable path answer ({r.Status})");
+            default:  // no search result, e.g. a search budget or a saved NPC with no SpawnTime
                 w.State = VillagerWalkState.Walking;
                 return null;
         }
@@ -583,9 +594,19 @@ internal sealed class VillagerWalks
         var request = w.Path is { IsCompleted: false } ? w.PathRequest : 0;
         w.Path = null;
         w.PathRequest = 0;
-        if (request != 0)
-            try { CancelPath(request); }
-            catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
+        if (request != 0) CancelTicket(w, request);
+    }
+
+    private void CancelTicket(VillagerWalk w, ulong request)
+    {
+        // PathPump keys cancellation by the submitting mod and server session. A pump or a different
+        // mod's explicit order usually has a different ambient caller. Closed worlds retire their own tickets.
+        if (w.Session != Session() || w.Mod is { Alive: false }) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = w.Mod;
+        try { CancelPath(request); }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     // Ends a walk exactly once: query, hold, layer, the fighter's post walk, then the completion.

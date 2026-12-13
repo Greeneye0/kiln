@@ -143,7 +143,12 @@ public sealed class VillagerWalkTests
     [InlineData(QueryPathStatus.Partial, VillagerWalkState.Unreachable)]
     [InlineData(QueryPathStatus.NoTargetNode, VillagerWalkState.Unreachable)]
     [InlineData(QueryPathStatus.NoStartNode, VillagerWalkState.NoGrid)]
-    [InlineData(QueryPathStatus.NotLoadedOrUnknown, VillagerWalkState.NoGrid)]
+    [InlineData(QueryPathStatus.NotLoadedOrUnknown, VillagerWalkState.Unavailable)]
+    [InlineData(QueryPathStatus.WorldClosed, VillagerWalkState.Interrupted)]
+    [InlineData(QueryPathStatus.OwnerRetired, VillagerWalkState.Canceled)]
+    [InlineData(QueryPathStatus.Cancelled, VillagerWalkState.Canceled)]
+    [InlineData(QueryPathStatus.OutOfGrid, VillagerWalkState.Unreachable)]
+    [InlineData(QueryPathStatus.UnsupportedTraversal, VillagerWalkState.Unreachable)]
     public void The_path_answer_ends_a_walk_that_cannot_arrive(QueryPathStatus status, VillagerWalkState end)
     {
         var s = new Script();
@@ -712,5 +717,34 @@ public sealed class VillagerWalkTests
         s.W.IncarnationOf = _ => 0;
         Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Post, 1)).State);
         Assert.Equal(1, s.Holds);
+    }
+
+    [Fact]
+    public void Path_cancel_uses_the_original_mod_and_restores_the_caller()
+    {
+        var s = new Script { Mod = TestMod("a") };
+        var outer = ModContext.CurrentMod;
+        var w = s.W.Start(Ann, Far, 1);
+        ModContext? owner = null;
+        s.W.CancelPath = _ => owner = ModContext.CurrentMod;
+        s.W.Supersede(Ann.Entity, "Release");
+        Assert.Same(s.Mod, owner);
+        Assert.Same(outer, ModContext.CurrentMod);
+        Assert.Equal(VillagerWalkState.Superseded, Result(w).State);
+    }
+
+    [Fact]
+    public void An_immediate_out_of_grid_answer_or_mismatched_ticket_never_drives()
+    {
+        foreach (var request in new ulong[] { 0, 100 })
+        {
+            var s = new Script();
+            s.W.RequestPath = (_, _, _) => (0, Task.FromResult(new QueryPathResult(false, "refused", request, 0,
+                QueryPathStatus.OutOfGrid, null, false, [], 0, 0)));
+            var w = s.W.Start(Ann, Far, 1);
+            s.Step();
+            Assert.Equal(request == 0 ? VillagerWalkState.Unreachable : VillagerWalkState.Interrupted, Result(w).State);
+            Assert.Empty(s.GoTos);
+        }
     }
 }
