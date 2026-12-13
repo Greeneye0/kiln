@@ -1241,6 +1241,7 @@ void KILN_CALL on_ready(void*) {
         lock.unlock();
         if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
             lock.lock();
+            g_started = true;  // no callback can consume further boot declarations
             villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
             villager_publish();
             write_status();
@@ -1254,6 +1255,7 @@ void KILN_CALL on_ready(void*) {
     lock.unlock();  // assets may call on_resources_ready synchronously, and it takes g_mu itself
     if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
         lock.lock();
+        g_started = true;
         go_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
         villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);

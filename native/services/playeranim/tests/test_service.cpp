@@ -792,6 +792,17 @@ int main(int argc, char** argv) {
         });
     std::cout << (multi_pose ? "PASS" : "FAIL") << " multiple OnBoot poses from one mod merge into one ModStates entry" << std::endl;
     g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
+    g_started = false;
+    g_caps = nullptr;
+    assets.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    on_ready(nullptr);
+    const bool with_file = define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
+    g_mods.clear();
+    g_started = false;
+    fs::remove(root + "/mods/a/assets/player-states.json");
+    on_ready(nullptr);
+    const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
+    std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
     fs::remove_all(root);
-    return numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }
