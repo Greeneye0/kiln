@@ -639,8 +639,10 @@ Argument: name (48 B), kind (128 B), description (256 B), u8 flags (1 = optional
 Parenthesised sizes/counts are maxima. The server derives `CommandSource.ForPlayer(ctx.Player)`
 on the tick thread: no player means no answer. `Commands.List`, `CommandTree.Usage` and a walk
 through `CommandTree.Permitted` supply only permitted commands, usage and argument metadata.
-Permission nodes and levels are never encoded. Display names come from the owning mod's
-`ModInfo.Name`, or "Kiln" for built-ins. Choices and enums carry option values separately.
+Permission nodes and levels are never encoded. The browser shows the owning mod's
+`ModInfo.Name` or "Kiln" for built-ins. If a native owner has no distinct mod name, Kiln derives a
+readable label from its ID, such as "Alpha (EMF)" for `emf:alpha`. Choices and enums carry option
+values separately.
 
 One request per two seconds per peer is accepted. Entries are serialized in command-name order,
 stopping before the next entry would exceed 64 KiB. Text is shortened on Unicode scalar boundaries;
