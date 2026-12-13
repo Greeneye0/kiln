@@ -41,9 +41,10 @@ The base ID identifies the preference independently of the loaded entity.
    `AltarActionEvent` with action `SetAsSpawn` follows. As with a menu action, a handler subscribed with
    `receiveCanceled` can change the cancellation decision.
 3. Refuse recursive changes during that event. Recheck the server session, player connection, character, rights,
-   altar and prior preference. An unchanged choice succeeds without writing when no earlier change is pending.
+   altar and prior preference. The player, altar and progress entity must retain their original generations.
+   An unchanged choice succeeds without writing when no earlier change is pending.
 4. Submit one tracked write of the 16-byte base ID under the service's declared name. Kiln does not edit save files.
-   The server service tick checks the same progress entity, live altar and preferred ID before returning success.
+   The server step verifies the original progress and altar generations and the preferred ID before returning success.
    Loss of confirmation, a changed world or a conflicting readback yields `Uncertain`. A refused write has a reason.
    On success, `Current` identifies the checked altar. A later getter resolves the shared base ID to a loaded altar.
 
@@ -55,7 +56,7 @@ through the game's tracking still need live observation.
 | Row | Kind | Class | On when |
 |---|---|---|---|
 | `players.preferred_altar` | sigdb feature | 1 | `@players/PreferredSpawnAltarWrite` resolves with both fixed constants (16, 16); kiln.world and the reflected `BaseIdComponent.baseId` (16 bytes) and `PlayerSpawnPoint.target` (one byte at 0) are there. Lowered by Kiln.Players otherwise. |
-| `players.respawn_choice` | managed row | 4 | `players.preferred_altar`, `players.records`, `characters.id`, `gameplay.altar_actions`, the gameplay protection table, `world.tracked_writes`, and kiln.players' tracked write of `DynamicServerProgress` is Ready (at least 16 bytes). Session row while no server world runs. |
+| `players.respawn_choice` | managed row | 4 | `players.preferred_altar`, `players.records`, `characters.id`, `gameplay.altar_actions`, the gameplay protection table, `world.tracked_writes`, `world.ecs_read`, `world.entity_incarnation` and kiln.players’ tracked write of `DynamicServerProgress` is Ready (at least 16 bytes). Session row while no server world runs. |
 
 Qualified statically on server 27235125 and client 27234833 (`sigdb/symbols/{server,client}.d/respawn-choice.json`).
 The client fragment serves a host's server world; a joined client has no server world, so the row stays off there.

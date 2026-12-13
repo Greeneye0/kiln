@@ -16,6 +16,8 @@ public sealed class RespawnChoiceTests
     private sealed class World : IRespawnChoiceWorld
     {
         public long Session { get; set; } = 7;
+        public readonly Dictionary<EntityId, uint> Generations = [];
+        public uint IncarnationOf(EntityId id) => Generations.GetValueOrDefault(id, 1u);
         public bool OnTickThread { get; set; } = true;
         public bool ProgressOk = true;
         public Guid Preferred;
@@ -578,5 +580,37 @@ public sealed class RespawnChoiceTests
         var result = await Set(w, AltarB);
         Assert.True(result.Uncertain);
         Assert.False(result.Ok);
+    }
+
+    [Theory]
+    [InlineData("altar")]
+    [InlineData("progress")]
+    [InlineData("player")]
+    [InlineData("unknown")]
+    public async Task Reusing_an_id_with_identical_facts_cannot_inherit_the_veto(string change)
+    {
+        var w = new World { Preferred = BaseA };
+        var replaced = change switch { "player" => Player, "progress" => Progress, _ => AltarB };
+        if (change == "unknown") w.Generations[replaced] = 0;
+        else w.VetoBy = (_, _, _) => { w.Generations[replaced] = 2; return null; };
+        Assert.False((await Set(w, AltarB)).Ok);
+        Assert.Empty(w.Writes);
+        if (change == "unknown") Assert.Empty(w.Vetoes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_matching_base_id_on_a_reused_entity_cannot_confirm_a_pending_choice(bool altar)
+    {
+        var replies = new RespawnChoiceReplies();
+        var done = new TaskCompletionSource<RespawnChoiceWrite>();
+        var w = new World { WriteBy = (_, _) => done.Task };
+        var task = RespawnChoiceCore.Set(w, Player, AltarB, replies);
+        w.Preferred = BaseB;
+        done.SetResult(new(true, false, null));
+        w.Generations[altar ? AltarB : Progress] = 2;
+        replies.Pump(w.Session);
+        Assert.True((await task).Uncertain);
     }
 }

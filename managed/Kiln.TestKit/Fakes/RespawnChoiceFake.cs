@@ -38,6 +38,7 @@ internal sealed class RespawnChoiceFake : IKitFake
         private readonly Dictionary<(EntityId, uint, ulong), Guid> _characters = [];
         private Guid _preferred;
         public long Session => Lifecycle.ServerSession;
+        public uint IncarnationOf(EntityId entity) => entity.Value; // one incarnation per ID in this harness
         internal bool HasServer;
         public bool OnTickThread => HasServer && Game.IsTickThread && Lifecycle.Phase is ServerPhase.Starting or ServerPhase.Running;
 

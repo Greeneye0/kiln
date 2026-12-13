@@ -62,6 +62,8 @@ internal interface IRespawnChoiceWorld
     long Session { get; }
     /// <summary>True on the server tick thread.</summary>
     bool OnTickThread { get; }
+    /// <summary>The live server entity generation, or zero when identity is unverified.</summary>
+    uint IncarnationOf(EntityId entity);
     /// <summary>The player's live record; null when no player in game has that entity.</summary>
     RespawnChoicePlayer? Player(EntityId player);
     /// <summary>The altar's base id, spawn kind and position; null when the entity has no base id (not a Flame Altar).</summary>
@@ -127,6 +129,11 @@ internal static class RespawnChoiceCore
             return Refused("the altar's position is unavailable for the protection check");
         var before = w.Progress();
         if (!before.Ok) return Refused(before.Why ?? "the world's progress entity was not found");
+        var actor = w.IncarnationOf(player);
+        var baseEntity = w.IncarnationOf(altar);
+        var progress = w.IncarnationOf(before.Entity);
+        if (actor == 0 || baseEntity == 0 || progress == 0)
+            return Refused("the player, altar or progress entity could not be identified");
         string? veto;
         _posting = true;
         try { veto = w.Veto(player, altar, a.Position); }
@@ -136,7 +143,8 @@ internal static class RespawnChoiceCore
         if (caller is { Alive: false } or { Unloading: true } || !ReferenceEquals(caller, ModContext.CurrentMod))
             return Refused("the calling mod changed or unloaded during the altar action");
         if (veto != null) return Refused(veto, Current(w));
-        if (w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
+        if (w.IncarnationOf(player) != actor || w.IncarnationOf(altar) != baseEntity ||
+            w.IncarnationOf(before.Entity) != progress || w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
             return Refused("the player, altar or world preference changed during the altar action");
         // The field can still read A while a change to B waits in the tracked writer. Queue A
         // behind it as well, so the last accepted choice wins even within the same step.
@@ -168,7 +176,8 @@ internal static class RespawnChoiceCore
             if (!w.OnTickThread) return Unconfirmed("the write completed off the server tick thread, where the value cannot be read back");
             var after = w.Progress();
             if (!after.Ok) return Unconfirmed(after.Why ?? "the world's progress entity could not be read back");
-            if (after.Entity != before.Entity || w.Altar(altar) is not { Kind: RespawnKind.Base } live || live.BaseId != a.BaseId)
+            if (after.Entity != before.Entity || w.IncarnationOf(after.Entity) != progress ||
+                w.IncarnationOf(altar) != baseEntity || w.Altar(altar) is not { Kind: RespawnKind.Base } live || live.BaseId != a.BaseId)
                 return Unconfirmed("the progress entity or altar changed before confirmation", CurrentOf(w, after));
             if (after.BaseId != a.BaseId)
                 return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
@@ -186,6 +195,16 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
 {
     internal static readonly GameRespawnChoiceWorld Instance = new();
     internal readonly Lazy<RespawnChoiceReplies> Replies = new(RespawnChoiceReplies.Start);
+
+    private ulong _identityOwner;
+
+    public uint IncarnationOf(EntityId entity)
+    {
+        if (!Capabilities.Is("world.entity_incarnation")) return 0;
+        if (_identityOwner == 0) _identityOwner = Backend.Current.OwnerCreate("kiln.players.respawn");
+        var live = WorldConcurrent.OpenForService(_identityOwner, entity);
+        return live.IsOk ? live.Value.Generation : 0;
+    }
 
     public long Session => Lifecycle.ServerSession;
     public bool OnTickThread => Game.IsTickThread && Backend.Current.OnServerWorldThread &&
@@ -350,7 +369,7 @@ public static partial class Players
     /// canceled events can change that decision. A canceled action leaves the choice unchanged.
     /// The preference is shared by the world. The player's own last respawn
     /// point (<see cref="RespawnPointOf"/>) is unchanged. A tracked write is confirmed by reading the server value
-    /// back in the same session. Confirmation covers the server value only. Server tick thread, including a host's
+    /// back in the same session with the original progress entity and altar. Confirmation covers the server value only. Server tick thread, including a host's
     /// server world. A joined client has no authority.</summary>
     /// <param name="player">The in-game player making the choice. Their character identity must be available.</param>
     /// <param name="altar">A Flame Altar in the server world now (an entity with the game's base id and a Base spawn point).</param>
@@ -400,7 +419,8 @@ public static partial class Players
         }
         if (_respawnChoiceLowered) ServiceCaps.TakeBackOff(PreferredAltarCapability);
         _respawnChoiceLowered = false;
-        string[] needs = [PreferredAltarCapability, "players.records", "characters.id", "gameplay.altar_actions", World.TrackedWritesCapability];
+        string[] needs = [PreferredAltarCapability, "players.records", "characters.id", "gameplay.altar_actions",
+            World.TrackedWritesCapability, WorldConcurrent.Capability, "world.entity_incarnation"];
         if (RespawnChoiceVeto == null || RespawnProtectionReady?.Invoke() != true ||
             !TableHere || !PlayerCharacters.Available)
         {

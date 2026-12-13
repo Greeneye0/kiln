@@ -1428,6 +1428,8 @@
         "capabilities": [
           "kiln.world",
           "world.tracked_writes",
+          "world.ecs_read",
+          "world.entity_incarnation",
           "kiln.gameplay.protect",
           "gameplay.altar_actions"
         ],
