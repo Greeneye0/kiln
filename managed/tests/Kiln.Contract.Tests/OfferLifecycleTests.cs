@@ -27,6 +27,7 @@ public sealed class OfferLifecycleTests : ContractTest
     {
         private readonly List<(uint Hash, byte[]? Data)> _changes = [];
         internal readonly Dictionary<uint, byte[]> Components = [];
+        internal int Capacity = 256;
 
         public bool Available => true;
         public bool Exists(uint entity) => entity == Target.Value;
@@ -40,6 +41,7 @@ public sealed class OfferLifecycleTests : ContractTest
 
         public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
         {
+            if (_changes.Count >= Capacity) return 5; // KILN_ERR_BUFFER_TOO_SMALL
             _changes.Add((hash, data));
             return 0;
         }
@@ -76,5 +78,21 @@ public sealed class OfferLifecycleTests : ContractTest
         Assert.False(Offers.Wanted);
         Assert.False(Offers.Available);
         Assert.False(Offers.TryAdd(Target, "Inspect", 0, _ => { }, out _));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Partially_queued_offers_are_refused_and_cleaned_up(int room)
+    {
+        _world.Capacity = room;
+        var accepted = Offers.TryAdd(Target, "Inspect", 0, _ => { }, out var reason);
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.False(accepted);
+        Assert.Contains("5", reason);
+        Assert.Empty(_world.Components);
+        Assert.False(Offers.Wanted);
     }
 }

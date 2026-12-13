@@ -310,13 +310,27 @@ public static class Offers
             Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
             Owner = owner, Spec = spec, Handler = handler,
         };
-        var rc = w.Change(owner?.Owner ?? 0, entity, InteractionOfferRuntime, RuntimeBytes(spec), true);
-        if (rc != 0) return $"changing components was refused (kiln error {rc})";
-        entry.Pending.Add(new Change(InteractionOfferRuntime, true));
-        if (!w.Has(entity, ClientInteractionOffer) && w.Change(owner?.Owner ?? 0, entity, ClientInteractionOffer, new byte[12], true) == 0)
-            entry.Pending.Add(new Change(ClientInteractionOffer, true));
-        if (!w.Has(entity, CheckPlayerInRange) && w.Change(owner?.Owner ?? 0, entity, CheckPlayerInRange, [spec.Range], true) == 0)
-            entry.Pending.Add(new Change(CheckPlayerInRange, true));
+        int AddComponent(uint hash, byte[] data)
+        {
+            var result = w.Change(owner?.Owner ?? 0, entity, hash, data, true);
+            if (result == 0) entry.Pending.Add(new Change(hash, true));
+            return result;
+        }
+
+        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(spec));
+        if (rc == 0 && !w.Has(entity, ClientInteractionOffer))
+            rc = AddComponent(ClientInteractionOffer, new byte[12]);
+        if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
+            rc = AddComponent(CheckPlayerInRange, [spec.Range]);
+        var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
+        if (rc != 0)
+        {
+            if (entry.Pending.Count == 0) return reason;
+            // The queue can fill partway through an offer. Track the accepted changes
+            // until they land so Step can undo them without ever activating the offer.
+            entry.Removing = entry.Lost = true;
+            entry.Handler = static _ => { };
+        }
         Entries[entity] = entry;
         Watch(owner);
         if (_tick is null || _tickGeneration != ServiceTick.Generation)
@@ -325,7 +339,7 @@ public static class Offers
             _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
         }
         Gameplay.Enable();
-        return "";
+        return reason;
     }
 
     private static void Watch(ModContext? owner)
