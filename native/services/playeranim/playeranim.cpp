@@ -1165,7 +1165,7 @@ Config read_config() {
 ModStates refused_file(const std::string& text, const std::string& mod, const std::string& why) {
     std::set<std::string> names;
     bool states = false;
-    (void)ojson::parse(text, [&](int depth, ojson::parse_event_t event, ojson& value) {
+    [[maybe_unused]] const auto diagnostic = ojson::parse(text, [&](int depth, ojson::parse_event_t event, ojson& value) {
         if (event == ojson::parse_event_t::key) {
             if (depth == 1) states = value == "states";
             else if (depth == 2 && states) names.insert(value.get<std::string>());
