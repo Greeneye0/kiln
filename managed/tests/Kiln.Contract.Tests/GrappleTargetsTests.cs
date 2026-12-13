@@ -544,6 +544,52 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
+    public void LostRenewalsExpireAndAnOlderDeclarationCannotRestoreTheMatch()
+    {
+        long now = 1;
+        var hs = new GrappleHandshake(() => now);
+        var peer = Peer(8, P2.Value);
+        var registration = new GrappleHello(1, 8, 7, [Reg("a/x")]);
+        var reply = new GrappleHello(1, 7, 8, [Reg("a/x")]);
+        Assert.True(hs.FromClient(peer, registration));
+        Assert.Single(hs.Snapshot([peer]).ByPlayer);
+        now += GrappleHandshake.RenewMs * 3;
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        Assert.Null(hs.Reply(peer, reply));
+        Assert.False(hs.FromClient(peer, registration));
+        Assert.True(hs.FromClient(peer, registration with { Seq = 8 }));
+        Assert.Single(hs.Snapshot([peer]).ByPlayer);
+    }
+
+    [Fact]
+    public void APaddedChannelRoundTripPreservesTheAcknowledgementAndAuthorityOrder()
+    {
+        var channel = new NetChannel(GrappleNet.ChannelName, "1", false, null, 0).RegisterJson<GrappleHello>();
+        var codec = channel.ByType[typeof(GrappleHello)];
+        GrappleHello Send(GrappleHello message)
+        {
+            var writer = new NetWriter();
+            codec.Encode(message, writer);
+            byte[] body = [.. writer.WrittenSpan, 0, 0, 0];
+            return Assert.IsType<GrappleHello>(codec.Decode(body));
+        }
+        var peer = Peer(8, P2.Value);
+        var link = Peer(NetNative.PeerServer);
+        var server = new GrappleHandshake();
+        var client = new GrappleHandshake();
+        var request = new GrappleHello(1, 8, 3, [Reg("a/x"), Reg("b/y")]);
+        var declaration = new GrappleHello(1, 7, 5, [Reg("b/y"), Reg("a/x")]);
+        client.Request(link, request);
+        Assert.True(server.FromClient(peer, Send(request)));
+        Assert.True(client.FromServer(link, Send(server.Reply(peer, declaration)!)));
+        Assert.Equal(declaration.Regs, client.Snapshot([]).Server);
+        client.Request(link, request with { Seq = 4 });
+        Assert.Equal(declaration.Regs, client.Snapshot([]).Server); // identical renewal in flight
+        client.Request(link, request with { Seq = 5 });
+        Assert.Null(client.Snapshot([]).Server); // missed reply
+    }
+
+    [Fact]
     public void APublishedMatchStopsAtDisconnectSlotReassignmentChannelLossOrWorldChange()
     {
         var hs = new GrappleHandshake();

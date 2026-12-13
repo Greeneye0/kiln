@@ -60,11 +60,13 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
 }
 
 /// <summary>The handshake's state (no network: GrappleNet feeds it; the tests drive it). Not thread-safe: the caller locks.</summary>
-internal sealed class GrappleHandshake
+internal sealed class GrappleHandshake(Func<long>? clock = null)
 {
     public const int Format = 1;
 
-    private readonly Dictionary<NetPeer, GrappleHello> _byPeer = new();
+    internal const int RenewMs = 10000;
+    private long Now => clock?.Invoke() ?? Environment.TickCount64;
+    private readonly Dictionary<NetPeer, (GrappleHello Hello, long Until)> _byPeer = new();
     private NetPeer? _link;
     private GrappleHello? _request, _server;
     private uint _serverWorld, _clientWorld;
@@ -99,14 +101,15 @@ internal sealed class GrappleHandshake
     public bool FromClient(NetPeer peer, GrappleHello? hello)
     {
         if (peer.IsServer || !GrapplePeers.Live(peer) || hello is null || !Valid(hello)) return false;
-        if (_byPeer.TryGetValue(peer, out var had) && (had.Session != hello.Session || hello.Seq <= had.Seq)) return false;
-        _byPeer[peer] = hello;
+        if (_byPeer.TryGetValue(peer, out var had) && (had.Hello.Session != hello.Session || hello.Seq <= had.Hello.Seq)) return false;
+        // Keep the sequence watermark on expiry. A delayed duplicate cannot revive an old match.
+        _byPeer[peer] = (hello, Now + 3 * RenewMs);
         return true;
     }
 
     public GrappleHello? Reply(NetPeer peer, GrappleHello declaration) =>
-        _byPeer.TryGetValue(peer, out var request) && GrapplePeers.Live(peer)
-            ? declaration with { AckSession = request.Session, AckSeq = request.Seq } : null;
+        _byPeer.TryGetValue(peer, out var request) && request.Until > Now && GrapplePeers.Live(peer)
+            ? declaration with { AckSession = request.Hello.Session, AckSeq = request.Hello.Seq } : null;
 
     public bool FromServer(NetPeer link, GrappleHello? hello)
     {
@@ -133,7 +136,7 @@ internal sealed class GrappleHandshake
             if (!player.IsPlayer) continue;
             // During reassignment, two connections claiming the same player are ambiguous.
             if (!sources.TryAdd(player.Value, peer)) byPlayer.Remove(player.Value);
-            else if (_byPeer.TryGetValue(peer, out var d)) byPlayer[player.Value] = d.Regs;
+            else if (_byPeer.TryGetValue(peer, out var d) && d.Until > Now) byPlayer[player.Value] = d.Hello.Regs;
         }
         return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld);
     }
@@ -225,7 +228,7 @@ internal static class GrappleNet
             if (peer.IsServer)
             {
                 if (!ReferenceEquals(link, peer) || !State.FromServer(peer, hello)) return;
-                _nextRequest = Environment.TickCount64 + 10000;
+                _nextRequest = Environment.TickCount64 + GrappleHandshake.RenewMs;
             }
             else
             {
