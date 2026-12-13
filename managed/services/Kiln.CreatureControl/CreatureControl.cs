@@ -290,6 +290,7 @@ public static unsafe partial class CreatureControl
         lock (Gate)
         {
             var tracked = TrackLocked(lease.Value, 0, now.Body, null, mine: false, now);
+            WatchRetirement(wait.Mod);
             tracked.Waiters.Add(wait);
         }
         EnsureTick();
@@ -337,6 +338,7 @@ public static unsafe partial class CreatureControl
         lock (Gate)
         {
             var tracked = TrackLocked(lease.Value, owner, now.Body, null, mine: false, now);
+            WatchRetirement(wait.Mod);
             tracked.Waiters.Add(wait);
         }
         EnsureTick();
@@ -390,6 +392,7 @@ public static unsafe partial class CreatureControl
     private static Lease TrackLocked(ulong handle, ulong owner, ControlBodyKey body, CreatureControlNative.BodyKey? native, bool mine,
         ControlLeaseSnapshot last, ModContext? mod = null)
     {
+        WatchRetirement(mod);
         if (Tracked.TryGetValue(handle, out var have))
         {
             if (mine && !have.Mine)
@@ -408,8 +411,14 @@ public static unsafe partial class CreatureControl
         var lease = new Lease(handle, owner, key, mod, mine, last);
         Tracked[handle] = lease;
         if (mine) Bind(owner, key, +1);
-        if (mine && mod is not null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
         return lease;
+    }
+
+    // Called under Gate. Native owner retirement disposes of permanent movers.
+    // Their managed waits still need cancellation, even without a temporary binding.
+    private static void WatchRetirement(ModContext? mod)
+    {
+        if (mod is not null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
     }
 
     private static int Bind(ulong owner, CreatureControlNative.BodyKey key, int delta)
@@ -534,10 +543,10 @@ public static unsafe partial class CreatureControl
                     lease.Waiters.Remove(w);
                     ended.Add(w);
                 }
-                if (lease.Mine && ReferenceEquals(lease.Mod, mod))
+                if (ReferenceEquals(lease.Mod, mod))
                 {
                     lease.Mod = null;
-                    release.Add(lease);
+                    if (lease.Mine) release.Add(lease);
                 }
             }
         }

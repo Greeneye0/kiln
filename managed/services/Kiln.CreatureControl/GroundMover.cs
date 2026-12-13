@@ -55,7 +55,9 @@ public static unsafe partial class CreatureControl
         Services.RequireTickThread("CreatureControl.SpawnGroundMover");
 
         var table = MoverTable();
-        if (table == null || table->SpawnMover == null) return new(null, "ground movers are unavailable");
+        if (table == null || table->SpawnMover == null || table->RetireMover == null ||
+            table->Ground.DriveGround == null || table->Ground.Base.QueryControl == null)
+            return new(null, "ground movers are unavailable");
         var request = new CreatureControlNative.MoverSpawnCommand
         {
             Size = (uint)sizeof(CreatureControlNative.MoverSpawnCommand),

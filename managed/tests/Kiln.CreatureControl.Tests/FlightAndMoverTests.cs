@@ -37,6 +37,7 @@ public sealed unsafe class FlightAndMoverTests
         public CreatureControlNative.GroundCommand LastGroundCommand;
         public uint NextGroundResult;
 
+        public bool PendingMover;
         public int SpawnMoverCalls;
         public CreatureControlNative.MoverSpawnCommand LastMoverSpawn;
         public int NextSpawnRc = CreatureControlNative.Ok;
@@ -67,7 +68,12 @@ public sealed unsafe class FlightAndMoverTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int StubQueryControl(ulong owner, ulong lease, CreatureControlNative.State* state)
     {
-        return CreatureControlNative.NotFound;
+        if (_stub is not { PendingMover: true } s || lease != s.NextSpawnLease) return CreatureControlNative.NotFound;
+        state->Lease = lease;
+        state->LeaseState = (uint)ControlLeaseState.Pending;
+        state->RequestedRole = (uint)ControlRole.Vehicle;
+        state->Body = new CreatureControlNative.BodyKey { WorldEpoch = 7, BodyGeneration = 99, Entity = 3001 };
+        return CreatureControlNative.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -308,6 +314,74 @@ public sealed unsafe class FlightAndMoverTests
             CreatureControlNative.ReportCapForTest("creature_control.flight.profiles", false);
             _stub = null;
             CreatureControlNative.SwapTableForTest(prev.Table, prev.Overridden);
+        }
+    }
+
+    [Theory]
+    [InlineData("retire")]
+    [InlineData("drive")]
+    [InlineData("query")]
+    [InlineData("inspect")]
+    [InlineData("steer")]
+    public void AdmissionRequiresTheRestOfTheController(string missing)
+    {
+        using var kiln = BootHarness();
+        _stub = new StubState();
+        var table = MakeFullTable((uint)sizeof(CreatureControlNative.LandingTable));
+        switch (missing)
+        {
+            case "retire": table.Flight.Mover.RetireMover = null; break;
+            case "drive": table.Flight.Mover.Ground.DriveGround = null; break;
+            case "query": table.Flight.Mover.Ground.Base.QueryControl = null; break;
+            case "inspect": table.Flight.Inspect = null; break;
+            case "steer": table.Flight.Drive = null; break;
+        }
+        var prev = CreatureControlNative.SwapTableForTest((CreatureControlNative.Table*)&table);
+        try
+        {
+            kiln.Run(() =>
+            {
+                if (missing is "inspect" or "steer")
+                {
+                    Assert.Equal(FlightResult.Unavailable, CreatureControl.StartFlight(SampleAuthority, ValidProfile).Result);
+                    Assert.Equal(0, _stub.StartCalls);
+                    if (missing == "inspect")
+                        Assert.Equal(FlightResult.Unavailable, CreatureControl.LandFlight(SampleAuthority, default).Result);
+                    return;
+                }
+                Assert.False(CreatureControl.SpawnGroundMover(Guid.NewGuid(), "Cart", default).Ok);
+                Assert.Equal(0, _stub.SpawnMoverCalls);
+            });
+        }
+        finally
+        {
+            CreatureControlNative.SwapTableForTest(prev.Table, prev.Overridden);
+            _stub = null;
+        }
+    }
+
+    [Fact]
+    public void UnloadingAMoverOnlyModCancelsItsPendingWait()
+    {
+        using var kiln = BootHarness();
+        var mod = kiln.Load<CreatureControlTests.EmptyMod>(new ModManifest("cart-owner"));
+        _stub = new StubState { PendingMover = true, NextSpawnLease = 777 };
+        var table = MakeFullTable((uint)sizeof(CreatureControlNative.LandingTable));
+        var prev = CreatureControlNative.SwapTableForTest((CreatureControlNative.Table*)&table);
+        try
+        {
+            var mover = kiln.As(mod, () => CreatureControl.SpawnGroundMover(Guid.NewGuid(), "Cart", default)).Mover!;
+            var wait = kiln.As(mod, () => CreatureControl.WaitActive(mover.Lease));
+            Assert.False(wait.IsCompleted);
+            kiln.Unload(mod);
+            Assert.True(wait.IsCanceled);
+            _stub.PendingMover = false;
+            kiln.Step();
+        }
+        finally
+        {
+            CreatureControlNative.SwapTableForTest(prev.Table, prev.Overridden);
+            _stub = null;
         }
     }
 

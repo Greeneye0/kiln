@@ -126,7 +126,8 @@ public static unsafe partial class CreatureControl
         Services.RequireTickThread(momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight");
 
         var table = FlightTable();
-        if (table == null || table->Start == null) return UnavailableFlight();
+        if (table == null || table->Start == null || table->Drive == null || table->Inspect == null)
+            return UnavailableFlight();
         var key = FlightKey(authority);
         var request = new CreatureControlNative.FlightProfile
         {
@@ -204,7 +205,7 @@ public static unsafe partial class CreatureControl
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
         var landing = (CreatureControlNative.LandingTable*)table;
-        if (landing->Land == null) return UnavailableFlight();
+        if (landing->Land == null || landing->Flight.Inspect == null) return UnavailableFlight();
         var key = FlightKey(authority);
         var request = new CreatureControlNative.FlightSite { X = site.X, Y = site.Y, Z = site.Z };
         CreatureControlNative.FlightState state = default;
