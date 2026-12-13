@@ -470,7 +470,7 @@ public sealed class RespawnChoiceTests
         done.SetResult(new(true, false, null));
         if (end == "success") Assert.False(task.IsCompleted);
         replies.Pump(w.Session);
-        var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(end == "success", result.Ok);
         Assert.Equal(end != "success", result.Uncertain);
     }
