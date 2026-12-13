@@ -42,7 +42,8 @@ OriginClock clock(const KilnWorldPlacementOriginRequest& request, KilnWindowStat
         !kiln_window_world_safe(&state, GetCurrentThreadId())) return {};
     KilnSessionInfo info{};
     info.size = sizeof info;
-    if (g_api->session(&info) != KILN_OK || !info.lifecycle || info.state != KILN_SESSION_DEDICATED ||
+    if (g_api->session(&info) != KILN_OK || !info.lifecycle ||
+        (info.state != KILN_SESSION_DEDICATED && info.state != KILN_SESSION_HOST) ||
         info.sessions[KILN_WORLD_SERVER] != request.session || info.steps[KILN_WORLD_SERVER] != request.step) return {};
     const auto world = info.worlds[KILN_WORLD_SERVER];
     if (!world || world != g_api->server_world() || world != g_world.load(std::memory_order_acquire)) return {};
@@ -58,7 +59,8 @@ bool profile_has_origins() {
     image.size = sizeof image;
     return engine->identity(&image) == KILN_OK && image.status == KILN_ENGINE_EXACT &&
         (std::strncmp(image.profile_id, "enshrouded-server-27054986", sizeof image.profile_id) == 0 ||
-         std::strncmp(image.profile_id, "enshrouded-server-27235125", sizeof image.profile_id) == 0);
+         std::strncmp(image.profile_id, "enshrouded-server-27235125", sizeof image.profile_id) == 0 ||
+         std::strncmp(image.profile_id, "enshrouded-client-27234833", sizeof image.profile_id) == 0);
 }
 
 bool checked_layout(placement::Layout& out, const KilnEcsRegistrationDetail& reg) {

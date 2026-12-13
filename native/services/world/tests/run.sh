@@ -28,6 +28,7 @@ printf '%s\n' '#pragma once' 'inline unsigned long GetCurrentThreadId() { return
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$out/origin-stubs" -I"$here/../../../core/abi" \
     -DKILN_WORLD_ORIGIN_BUDGET_MS=250 "$here/placement_origins_boundary_test.cpp" "$here/../placement_origins.cpp" -o "$out/placement_origins_boundary_test"
 "$out/placement_origins_boundary_test"
+"$out/placement_origins_boundary_test" hosted
 # Every product build targets Windows (clang-cl defines _WIN32) and keeps the provider's 3 ms deadline: there the host
 # tests' longer deadline is a compile error, whatever CXXFLAGS a build inherits. Preprocessed only, as for Windows.
 origin_pp=(g++ -std=c++20 -E -D_WIN32 -I"$out/origin-stubs" -I"$here/../../../core/abi" "$here/../placement_origins.cpp")
