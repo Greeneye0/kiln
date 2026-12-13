@@ -689,13 +689,26 @@ internal static class NpcCompiler
         var scale = body.Scale ?? 1;
         if (body.Scale is { } s) t["ScaleComponent.uniformScale"] = s;
         // what the server culls and aims by: the model's own bounds
-        if (box?["min"] is { } mn && box["max"] is { } mx)
+        if (box != null)
         {
-            static double At(JsonNode v, string axis, int i) => (v is JsonArray a ? a[i] : v[axis])?.GetValue<double>() ?? 0;
+            double At(string end, string axis, int i)
+            {
+                var coordinate = (box as JsonObject)?[end] switch
+                {
+                    JsonArray { Count: >= 3 } a => a[i],
+                    JsonObject v => v[axis],
+                    _ => null,
+                };
+                return coordinate is JsonValue n && n.TryGetValue<double>(out var value) ? value * scale : double.NaN;
+            }
             foreach (var (axis, i) in new[] { ("x", 0), ("y", 1), ("z", 2) })
             {
-                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMin.{axis}"] = At(mn, axis, i) * scale;
-                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMax.{axis}"] = At(mx, axis, i) * scale;
+                var min = At("min", axis, i);
+                var max = At("max", axis, i);
+                if (!double.IsFinite(min) || !double.IsFinite(max) || min > max)
+                    throw new BlockError(ctx.Block, "body.model", $"the cooked model needs finite, ordered {axis} bounds after scaling");
+                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMin.{axis}"] = min;
+                t[$"Enemy01BehaviorState.defaultLocalBoundingBoxMax.{axis}"] = max;
             }
         }
         if (body.Size is { } size)

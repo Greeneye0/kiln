@@ -155,6 +155,41 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Theory]
+    [InlineData("short")]
+    [InlineData("missing")]
+    [InlineData("inverted")]
+    [InlineData("overflow")]
+    public void Creature_bounds_reject_invalid_axes_before_emitting_template_fields(string fault)
+    {
+        using var fixture = new CookedBody();
+        var box = fixture.Vector["model"]!["boundingBox"]!;
+        switch (fault)
+        {
+            case "short": box["min"] = new JsonArray(0); break;
+            case "missing": box["max"]!.AsObject().Remove("z"); break;
+            case "inverted": box["min"]!["x"] = 5; break;
+            case "overflow": box["max"]!["x"] = double.MaxValue; break;
+        }
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with { Scale = 2 };
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
+        Assert.Equal("body.model", error.Field);
+    }
+
+    [Fact]
+    public void Array_bounds_keep_their_order_and_scale_once()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["model"]!["boundingBox"] = JsonNode.Parse("""{"min":[-1,0,-2],"max":[1,3,2]}""");
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString()) with { Scale = 2 };
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false });
+        var fields = low.Json["templates"]![0]!["fields"]!;
+        Assert.Equal(-4, (double)fields["Enemy01BehaviorState.defaultLocalBoundingBoxMin.z"]!);
+        Assert.Equal(6, (double)fields["Enemy01BehaviorState.defaultLocalBoundingBoxMax.y"]!);
+    }
+
+    [Theory]
     [InlineData(true, "missing")]
     [InlineData(false, "missing")]
     [InlineData(true, "negative")]
