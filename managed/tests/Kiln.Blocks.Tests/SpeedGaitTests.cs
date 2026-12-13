@@ -99,8 +99,11 @@ public sealed class SpeedGaitTests
     [Theory]
     [InlineData(double.NaN, 0, "speed")]
     [InlineData(double.PositiveInfinity, 0, "speed")]
+    [InlineData(double.MaxValue, 0, "speed")]
+    [InlineData(double.Epsilon, 0, "speed")]
     [InlineData(1, double.NaN, "blendIn")]
     [InlineData(1, double.PositiveInfinity, "blendIn")]
+    [InlineData(1, double.MaxValue, "blendIn")]
     public void Gaits_require_finite_clip_timing(double speed, double blendIn, string field)
     {
         var animation = new AnimationBlock

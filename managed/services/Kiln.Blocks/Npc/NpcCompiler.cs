@@ -212,13 +212,13 @@ internal static class NpcCompiler
     {
         if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
         if (c.Name is { Length: 0 }) ctx.Tolerate(path, "a glTF animation's name, or a blend; no glTF animation has an empty name, so the cook makes no clip of it");
-        if (c.BlendIn is { } blendIn && !double.IsFinite(blendIn))
-            throw new BlockError(ctx.Block, $"{path}.blendIn", "a finite number of seconds is required");
+        if (c.BlendIn is { } blendIn && !float.IsFinite((float)blendIn))
+            throw new BlockError(ctx.Block, $"{path}.blendIn", "the blend time must be finite at game precision");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
         // play state only at the clip's end, so after the first hit the creature would stay in that pose
-        if (c.Speed is { } speed && (!double.IsFinite(speed) || speed <= 0))
-            throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite");
+        if (c.Speed is { } speed && (!float.IsFinite((float)speed) || (float)speed <= 0))
+            throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite at game precision");
         if (c.Blend is { } b)
         {
             if (c.Name != null) throw new BlockError(ctx.Block, $"{path}.blend", "choose either a clip or a blend");
