@@ -147,13 +147,15 @@ public sealed class VillagerWalk : IDisposable
     };
 
     // ---- the controller's state (tick thread) ----
+    private static long _nextOwner;
+    internal readonly Creatures.OwnerKey NativeOwner = Creatures.OwnerKey.Named($"kiln.villagers:walk:{Interlocked.Increment(ref _nextOwner)}");
     internal readonly ModContext? Mod;
     internal readonly long Session;
     internal uint NpcId;
     internal bool Fighter, Held, Widened, Reached, Sent, Settled;
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
-    internal VillagerCombatMode? Mode;
+    internal object? OrderGeneration;
     internal ulong PathRequest;
     internal Task<QueryPathResult>? Path;
     internal long PathSinceMs, NextMs, ResendAtMs, TryMs, NextReturnMs;
@@ -212,7 +214,7 @@ internal sealed class VillagerWalks
     internal const double StoodMetres = 1, JumpMetres = 12, FighterArriveMetres = 2, ProgressMetres = 1;
     internal const long JumpMs = 2500;
 
-    internal readonly record struct Fight(VillagerCombatMode Mode, VillagerFightOrder Order, EntityId Target);
+    internal readonly record struct Fight(VillagerCombatMode Mode, VillagerFightOrder Order, EntityId Target, object? Generation = null);
 
     private static readonly GameVillagers Leash = new("kiln.villagers:walk");
 
@@ -229,7 +231,8 @@ internal sealed class VillagerWalks
     internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
     internal Func<EntityId, Fight?> FightOf = static e => VillagerCombat.Fights.WalkView(e);
     internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
-    internal Action<EntityId, WorldPosition> FighterWalk = static (e, at) => VillagerCombat.Fights.WalkToward(e, at);
+    internal Func<VillagerWalk, bool> FighterWalk = VillagerWalkDriver.Queue;
+    internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
     internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
     internal Action<Villager> Hold = static v => Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
     internal Action<EntityId> Unhold = static e => Villagers.Holds.Drop(e, VillagerHolds.ForWalk);
@@ -259,6 +262,12 @@ internal sealed class VillagerWalks
 
     /// <summary>A walk leases him now: his Follow, HoldAt and post walk wait.</summary>
     internal bool IsWalking(EntityId e) => _walks.TryGetValue(e, out var w) && w.Session == Session();
+
+    internal bool LeadsOrder(EntityId e, object generation) =>
+        _walks.TryGetValue(e, out var w) && w.Session == Session() && w.Fighter && ReferenceEquals(w.OrderGeneration, generation);
+
+    private static bool SameOrder(VillagerWalk w, Fight live) =>
+        ReferenceEquals(w.Order, live.Order) && ReferenceEquals(w.OrderGeneration, live.Generation);
 
     internal VillagerWalk Start(Villager v, WorldPosition point, double arriveRadius)
     {
@@ -295,7 +304,7 @@ internal sealed class VillagerWalks
                     break;
             }
             walk.Order = f.Order;
-            walk.Mode = f.Mode;
+            walk.OrderGeneration = f.Generation;
         }
         if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
         if (Arrived(walk, at)) return Done(walk, VillagerWalkState.Arrived, at, null);
@@ -392,14 +401,14 @@ internal sealed class VillagerWalks
         if (w.Fighter)
         {
             if (f is not { } live) return (VillagerWalkState.Superseded, "his fight order ended", false);
-            if (!ReferenceEquals(live.Order, w.Order)) return (VillagerWalkState.Superseded, "a new fight order", false);
+            if (!SameOrder(w, live)) return (VillagerWalkState.Superseded, "a new fight order", false);
             if (live.Mode == VillagerCombatMode.Downed) return (VillagerWalkState.Interrupted, "he was downed", false);
             if (live.Mode != VillagerCombatMode.Fighting) return (VillagerWalkState.Interrupted, "his Watch calmed down", false);
             if (!live.Target.IsNone) return (VillagerWalkState.Interrupted, "a fight", false);
         }
         else if (f is { } live)
         {
-            if (w.Order is null || !ReferenceEquals(live.Order, w.Order)) return (VillagerWalkState.Superseded, "a fight order", false);
+            if (w.Order is null || !SameOrder(w, live)) return (VillagerWalkState.Superseded, "a fight order", false);
             if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
         }
         else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
@@ -475,7 +484,12 @@ internal sealed class VillagerWalks
             w.Stalls = w.LastAway >= 0 && w.LastAway - away < ProgressMetres ? w.Stalls + 1 : 0;
             if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({away:F1} m away)";
             w.LastAway = away;
-            FighterWalk(e, w.Target);
+            if (!FighterWalk(w))
+            {
+                End(w, VillagerWalkState.Unavailable, "the enemy brain refused the walk");
+                return null;
+            }
+            w.Sent = true;
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
@@ -547,10 +561,16 @@ internal sealed class VillagerWalks
         var at = sameWorld ? PositionOf(e) : null;
         if (w.Widened && (!sameWorld || !Narrow(w.Villager))) _narrowAll = true;
         if (w.Held) Unhold(e);
-        if (sameWorld && state != VillagerWalkState.Superseded)
+        if (w.Fighter)
         {
-            if (w.Fighter) FighterResume(e);  // his Hold or Watch walks him back to the post now
-            else if (stop && w.State == VillagerWalkState.Walking && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
+            var sameOrder = sameWorld && at != null && NpcOf(e) == w.NpcId &&
+                FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
+            FighterRelease(w, sameOrder);
+            if (sameOrder) FighterResume(e);
+        }
+        else if (sameWorld && state != VillagerWalkState.Superseded)
+        {
+            if (stop && w.State == VillagerWalkState.Walking && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
                 SendGoTo(w.NpcId, here);  // he stops where he is instead of walking on
         }
         w.Settle(state, at, why);

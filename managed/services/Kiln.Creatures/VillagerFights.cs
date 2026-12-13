@@ -113,6 +113,7 @@ internal sealed class VillagerFights
         public ModContext? Mod;
         public required VillagerFightOrder Order;
         public required VillagerFightOptions Options;
+        public object OrderGeneration = new();
         public VillagerCombatMode Mode;
         public long Session;
         public bool WorkerSkipped, BrainOn;  // the two halves of the switch as Kiln made them
@@ -263,7 +264,9 @@ internal sealed class VillagerFights
         {
             if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
             if (from == VillagerCombatMode.Downed) GetUp(f);
-            if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order)) _game.StopOrders(v.Entity);
+            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) ||
+                Villagers.Walks.LeadsOrder(v.Entity, f.OrderGeneration))) _game.StopOrders(v.Entity);
+            f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
@@ -714,7 +717,7 @@ internal sealed class VillagerFights
     {
         var e = f.V.Entity;
         if (now < f.NextReturnMs) return;
-        if (Villagers.Walks.IsWalking(e)) return;  // since dev.33: a WalkTo leads him; AfterWalk starts the walk back
+        if (Villagers.Walks.LeadsOrder(e, f.OrderGeneration)) return;  // since dev.33: a WalkTo leads him; AfterWalk starts the walk back
         if (!_game.Target(e).IsNone)
         {
             f.ReturnAway = -1;  // a fight moves him: the next walk starts afresh
@@ -742,11 +745,8 @@ internal sealed class VillagerFights
     internal VillagerWalks.Fight? WalkView(EntityId e)
     {
         Sync();
-        return _all.TryGetValue(e, out var f) ? new VillagerWalks.Fight(f.Mode, f.Order, _game.Target(e)) : null;
+        return _all.TryGetValue(e, out var f) ? new VillagerWalks.Fight(f.Mode, f.Order, _game.Target(e), f.OrderGeneration) : null;
     }
-
-    /// <summary>Since dev.33: a WalkTo of a fighter: his enemy brain's walk (ReturnHome) toward <paramref name="at"/>.</summary>
-    internal void WalkToward(EntityId e, WorldPosition at) => _game.ReturnToPost(e, at);
 
     /// <summary>Since dev.33: a WalkTo of his ended: the walk back to his held post starts at the next look.</summary>
     internal void AfterWalk(EntityId e)

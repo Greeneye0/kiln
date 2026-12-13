@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>The enemy brain's temporary walk. ReleaseOwner removes this request even while the brain is waiting
+/// to start. The hold's own home layer is underneath ours and becomes effective again on release.</summary>
+internal static unsafe class VillagerWalkDriver
+{
+    internal static bool Queue(VillagerWalk walk)
+    {
+        var e = walk.Villager.Entity;
+        var owner = walk.NativeOwner.Native;
+        if (!walk.Sent)
+        {
+            // Put the current home on the stack unchanged. ReturnHome subsequently writes the destination
+            // directly to the component. Popping this layer restores the winning order, even during combat.
+            var t = CreaturesNative.T;
+            var home = new CreaturesNative.Value();
+            if (t == null || t->Get(e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok ||
+                t->Set(owner, e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok) return false;
+        }
+        return VillagerPostNative.ReturnToPost(owner, e, walk.Target);
+    }
+
+    internal static bool ShouldStop(EnemyState state, WorldPosition home, WorldPosition target, WorldPosition post) =>
+        state == EnemyState.ReturnHome && home.DistanceTo(target) <= 0.05 && home.DistanceTo(post) > 0.05;
+
+    internal static void Release(VillagerWalk walk, bool sameOrder)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return;
+        var owner = walk.NativeOwner.Native;
+        try
+        {
+            // A null post ends ANY return toward the current home, including the game's own walk after a fight.
+            // Only stop our active destination. A pending request only needs ReleaseOwner.
+            var e = walk.Villager.Entity;
+            if (sameOrder && walk.Sent && new CreatureRef(e, walk.NativeOwner).Inspect() is { } info &&
+                ShouldStop(info.State, info.Home, walk.Target, walk.Order is VillagerFightOrder.Hold h
+                    ? h.Post : ((VillagerFightOrder.Watch)walk.Order!).Post))
+                VillagerPostNative.Clear(owner, e);
+        }
+        finally { t->ReleaseOwner(owner); }
+    }
+}
