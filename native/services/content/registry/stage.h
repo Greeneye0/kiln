@@ -135,6 +135,11 @@ struct Env {
     // Effect replay (replay.h) reads it in each start to see whether anything changed since its records were taken; only
     // when something did is archive_journal asked. Unset: archive_journal is asked (its generation is cheap: kiln-eml's).
     std::function<std::optional<std::string>(std::string* why)> archive_journal_text;
+    // #272: gamedata.template_span_overflow is active in this process, so the game's template span arena spills into
+    // Kiln-owned slabs and the template-count warning is no longer true. Asked when the journal is read (the stage's
+    // resources-ready run, after kiln.content's on_ready armed it), never when the Env is made (kiln_plugin_main, before
+    // on_ready). Unset or false: the warning stays (overflow held, unavailable on this build, or not armed).
+    std::function<bool()> template_span_overflow;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old
@@ -231,8 +236,6 @@ struct LiveHandoff {
     const std::map<std::string, uint8_t>* generations = nullptr;
     // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
     bool partial_base = false;
-    // #272: true when gamedata.template_span_overflow is active on this process (suppresses the 72-template span warning)
-    bool template_span_overflow = false;
 };
 
 class Runner {

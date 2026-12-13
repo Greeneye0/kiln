@@ -747,8 +747,9 @@ struct Runner::Impl {
     // is active, Kiln spills overflow spans into Kiln-owned slabs so the 72-template
     // warning is no longer needed; keep it whenever overflow is unavailable or held.
     bool template_pressure(const ArchiveJournal& j) const {
-        return !env.template_span_overflow && env.side == "client" && rm.verified() && rm.build.template_advisory_at &&
-               j.state == "read" && j.template_creators.size() >= rm.build.template_advisory_at;
+        if (env.template_span_overflow && env.template_span_overflow()) return false;
+        return env.side == "client" && rm.verified() && rm.build.template_advisory_at && j.state == "read" &&
+               j.template_creators.size() >= rm.build.template_advisory_at;
     }
     void warn_templates(const ArchiveJournal& j) {
         std::map<std::string, size_t> counts;

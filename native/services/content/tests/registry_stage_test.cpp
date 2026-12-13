@@ -2993,7 +2993,10 @@ void template_pressure(const std::string& dir) {
         stage::Env e = env_of(&view, &files, dir, &no_sections);
         e.side = "client";
         e.exe_sha256 = exe;
-        e.template_span_overflow = overflow;
+        // kiln.content makes its Env in kiln_plugin_main and arms the overflow at on_ready, before the stage runs: the
+        // runner must ask when it reads the journal, not keep what was true when it was made
+        auto armed = std::make_shared<bool>(false);
+        e.template_span_overflow = [armed] { return *armed; };
         e.regmap = [&](map::RegMap* out, std::vector<std::string>* errs) {
             return map::load_dir(dir, "client", exe, out, errs);
         };
@@ -3006,6 +3009,7 @@ void template_pressure(const std::string& dir) {
         };
         files.log.clear();
         stage::Runner runner(std::move(e));
+        *armed = overflow;
         runner.run({});
         runner.finish({});
         const auto base = json::parse(files.report).at("base");

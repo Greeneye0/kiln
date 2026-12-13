@@ -557,7 +557,7 @@ Env make_env() {
     e.owner_alive = &owner_alive_now;
     e.names = &report_name;  // state/registry.json's names (dev.32): kiln.registry set_names' callback
     e.prepare_live = true;
-    e.template_span_overflow = gd::span_arena::active();
+    e.template_span_overflow = [] { return gd::span_arena::active(); };  // asked at the journal read, after on_ready armed it
     e.owner_gone = &registry_live_owner_gone;
     e.pid = GetCurrentProcessId();
     e.now = &utc_now;
