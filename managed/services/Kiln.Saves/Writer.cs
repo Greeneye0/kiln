@@ -775,6 +775,8 @@ internal sealed unsafe class SaveWriter
     /// (<see cref="TryExclusive{T}"/>).</summary>
     public bool WriteFailed(string root, uint gen) => _files.Failed(root, gen);
 
+    internal JsonObject ReadLiveBlob(string path, string sha, byte[] bytes) => _files.ReadLiveBlob(path, sha, bytes);
+
     private sealed class ReaderJob : Job;
 
     /// <summary>What <see cref="_running"/> holds while <see cref="TryExclusive{T}"/> reads.</summary>

@@ -32,6 +32,21 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     private readonly Dictionary<string, (long Size, DateTime Written, WorldStore.Header Header)> _headers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Size, DateTime Written, string[] Blobs)> _blobLists = new(StringComparer.Ordinal);
 
+    // Reading the live sidecar is serialized with the writer. If a load or a prune finds
+    // bytes that do not match their name, existence alone cannot justify reusing them on
+    // a later save. Only replace them when the exact original content is staged again.
+    private readonly HashSet<string> _damaged = new(StringComparer.Ordinal);
+
+    public JsonObject ReadLiveBlob(string path, string sha, byte[] bytes)
+    {
+        try { return WorldStore.ReadBlob(sha, bytes); }
+        catch (InvalidDataException)
+        {
+            _damaged.Add(path);
+            throw;
+        }
+    }
+
     /// <summary>Generations whose newest staging is not on disk because every try to write it failed (review 2: a backup
     /// of such a generation would carry no mod data, or an older staging's). Process-wide, by folder; under its own lock
     /// (read by a backup while the writer is idle).</summary>
@@ -126,7 +141,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     /// two tries (then twice that): 3 tries with 0.25 s and 0.5 s between them, plus the tries' own file time.</summary>
     internal static int WriteAttempts = 3, RetryMs = 250;
 
-    /// <summary>The blobs that are not on disk, then the pending manifest (unless the same manifest is already in its file).</summary>
+    /// <summary>New or known damaged blobs, then the pending manifest (unless the same manifest is already in its file).</summary>
     private (int Fresh, long Bytes) WriteBlobsAndManifest(StageJob job, StageJob? before, ref DiskTime disk, out bool unchanged, out bool same)
     {
         var entries = new SortedDictionary<string, (string Sha, int Size)>(StringComparer.Ordinal);
@@ -143,13 +158,14 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var sha = Convert.ToHexStringLower(SHA256.HashData(data));
             disk.CpuMs += Since(t);
             var path = WorldStore.BlobPath(job.Root, sha);
-            if (!disk.Exists(path))
+            if (_damaged.Contains(path) || !disk.Exists(path))
             {
                 disk.CreateFolder(Path.GetDirectoryName(path)!);
                 // Written through, not forced (saves-io): the pending manifest's forced write after them is the save's one
                 // FlushFileBuffers. A blob is content-addressed and checked (sha256) by every load, so one the disk lost
                 // makes its manifest unusable, never wrong, and no older manifest names a blob new in this one.
                 WorldStore.WriteAtomic(path, data, ref disk, WorldStore.Durability.Through);
+                _damaged.Remove(path);
                 fresh++;
                 bytes += data.Length;
             }
@@ -178,7 +194,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var pending = WorldStore.PendingPath(job.Root, job.Gen);
         // The same manifest is already in that file (the save request's staging, one simulation step before the snapshot
         // staging, found nothing changed): writing it again would only change its creation time, which nothing reads.
-        // Blobs are content-addressed (only a blob that is not on disk is written). So a crash at any point finds the same
+        // Blobs are content-addressed (only missing or known damaged blobs are written). So a crash at any point finds the same
         // files as after a rewrite: that manifest was renamed into place before this staging, as before.
         unchanged = before is { Written: true } b && b.Content == job.Content && disk.Exists(pending);
         // The save request's staging of a generation with the bundles of the previous one (confirmed by this process, still
@@ -266,7 +282,8 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 foreach (var (scope, entry) in man["bundles"]!.AsObject())
                 {
                     var sha = WorldStore.BlobHash(scope, entry);
-                    WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(job.Root, sha)));
+                    var path = WorldStore.BlobPath(job.Root, sha);
+                    ReadLiveBlob(path, sha, disk.ReadAll(path));
                 }
             }
             if (unix == 0 && job.OwnedRecords != null)
@@ -496,7 +513,9 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 foreach (var sha in names)
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
-                    if (verified.Add(sha)) WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(root, sha)));
+                    if (!verified.Add(sha)) continue;
+                    var path = WorldStore.BlobPath(root, sha);
+                    ReadLiveBlob(path, sha, disk.ReadAll(path));
                 }
             }
             var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
@@ -529,6 +548,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
                     disk.Delete(f);
+                    _damaged.Remove(f);
                     blobsDropped++;
                 }
             }

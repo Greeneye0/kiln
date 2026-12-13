@@ -775,6 +775,29 @@ public class WriterOrderTests : IDisposable
         Assert.True(File.Exists(Pending(1)));
     }
     [Fact]
+    public void SavingKnownGoodBytesAgainRepairsAnEarlierCorruptBlob()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Assert.Single(Store.BlobsOf(Confirmed(2, 1002)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        var bytes = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, new byte[bytes.Length]);
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Set(0, 42);
+        FakeSavesTable.WriteWorldHeader(file, world, 3, 1003);
+        _h.Save(3);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();
