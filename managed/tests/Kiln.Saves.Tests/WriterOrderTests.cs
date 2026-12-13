@@ -613,6 +613,11 @@ public class WriterOrderTests : IDisposable
 
     [Theory]
     [InlineData("entity/test", """{"entities":[{"pos":[0,null,2],"keys":{}}]}""")]
+    [InlineData("entity/test", """{"entities":[{"pos":[0,1,2],"template":"broken","keys":{}}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"character"},"records":[]}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1,2,3]},"records":[],"witness":42}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1,2,3]},"records":[{"slot":1,"rec":[1,1,0,0,0,0,0,0,0,0,0,0],"seen":"bad","keys":{}}]}]}""")]
+    [InlineData("world/test", """{"format":2,"keys":{}}""")]
     [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1]},"records":[]}]}""")]
     [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[0,1,2]},"records":[{"slot":1,"rec":[0],"keys":{}}]}]}""")]
     public void ATruncatedRecordCannotDisplaceAnOlderCompleteGeneration(string scope, string json)

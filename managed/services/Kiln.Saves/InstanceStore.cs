@@ -1514,20 +1514,56 @@ internal sealed partial class InstanceStore
 
     // Only the wire structure is examined here. Character ownership and matching
     // depend on the live world and stay on the tick thread in Absorb.
-    internal static void ValidateHolders(JsonObject doc)
+    internal static void ValidateHolders(string scope, JsonObject doc)
     {
+        var player = scope.StartsWith(CharacterPrefix, StringComparison.Ordinal);
+        var server = scope.StartsWith(ServerPrefix, StringComparison.Ordinal);
+        CharacterKey owner = default;
+        if (player)
+        {
+            var rest = scope[(server ? ServerPrefix : CharacterPrefix).Length..];
+            var slash = rest.IndexOf('/');
+            if (slash <= 0 || slash == rest.Length - 1 || !CharacterKey.TryParse(rest[..slash], out owner) ||
+                owner.IsNone || (!server && owner.IsAccountOnly))
+                throw new InvalidDataException("invalid character scope");
+            if (server && (!Guid.TryParse(doc["inventory"]?.GetValue<string>(), out _) ||
+                           !Guid.TryParse(doc["equipment"]?.GetValue<string>(), out _)))
+                throw new InvalidDataException("missing server item origins");
+        }
         if (doc["holders"] is not JsonArray holders) throw new InvalidDataException("missing holders");
         foreach (var holder in holders)
         {
             if (holder is not JsonObject o || o["holder"] is not JsonObject h || o["records"] is not JsonArray records)
                 throw new InvalidDataException("incomplete holder");
-            if (h["kind"]?.GetValue<string>() != "character" &&
-                (!Guid.TryParse(h["template"]?.GetValue<string>(), out _) || h["pos"] is not JsonArray { Count: 3 } pos ||
-                 pos.Any(p => !double.IsFinite(p?.GetValue<double>() ?? double.NaN))))
+            var kind = h["kind"]?.GetValue<string>();
+            if (player)
+            {
+                // Older per-character holders inherit their id from the scope. An account-only
+                // scope always needs the particular character that supplied these items.
+                var actual = owner;
+                if (kind != "character" ||
+                    (h["character"] is { } key && !CharacterKey.TryParse(key.GetValue<string>(), out actual)) ||
+                    actual.Id == Guid.Empty || actual.Account != owner.Account || (!owner.IsAccountOnly && actual != owner))
+                    throw new InvalidDataException("item holder does not belong to its character scope");
+            }
+            else if (kind is not (null or "world") || !Guid.TryParse(h["template"]?.GetValue<string>(), out _) ||
+                     h["pos"] is not JsonArray { Count: 3 } pos || pos.Any(p => !double.IsFinite(p?.GetValue<double>() ?? double.NaN)))
                 throw new InvalidDataException("invalid holder position or template");
+            // AbsorbHolder skips the rest of this holder on a type error. Check its optional
+            // fields here, before this generation can displace the complete one.
+            _ = h["mobile"]?.GetValue<bool>();
+            _ = h["name"]?.GetValue<string>();
+            _ = o["missed"]?.GetValue<int>();
+            _ = o["crowded"]?.GetValue<bool>();
+            _ = o["aside"]?.GetValue<string>();
+            _ = o["last"]?.GetValue<uint>();
+            _ = o["joins"]?.GetValue<uint>();
+            if (o["witness"] is not (null or JsonObject)) throw new InvalidDataException("invalid witness map");
             if (o["witness"] is JsonObject witnesses)
-                foreach (var (_, node) in witnesses)
+                foreach (var (obs, node) in witnesses)
                 {
+                    if (!uint.TryParse(obs, out _)) throw new InvalidDataException("invalid witness generation");
+                    if (node is JsonObject witness) _ = witness["settled"]?.GetValue<bool>();
                     var items = node as JsonArray ?? node?["items"] as JsonArray ?? throw new InvalidDataException("missing witness items");
                     foreach (var item in items)
                     {
@@ -1542,6 +1578,16 @@ internal sealed partial class InstanceStore
                     r["rec"] is not JsonArray fields || r["keys"] is not JsonObject)
                     throw new InvalidDataException("incomplete item record");
                 _ = ReadFields(fields, 0);
+                _ = r["id"]?.GetValue<string>();
+                _ = r["seen"]?.GetValue<uint>();
+                _ = r["state"]?.GetValue<string>();
+                _ = r["why"]?.GetValue<string>();
+                _ = r["missed"]?.GetValue<int>();
+                _ = r["since"]?.GetValue<uint>();
+                _ = r["gone"]?.GetValue<bool>();
+                _ = r["lastSlot"]?.GetValue<int>();
+                _ = r["partOnly"]?.GetValue<bool>();
+                if (r["alt"] is not (null or JsonArray)) throw new InvalidDataException("invalid item observations");
                 if (r["alt"] is JsonArray alternatives)
                     foreach (var alt in alternatives)
                         if (alt is not JsonArray { Count: >= 2 } a || a[0]?.GetValue<uint>() == null || a[1]?.GetValue<int>() == null)

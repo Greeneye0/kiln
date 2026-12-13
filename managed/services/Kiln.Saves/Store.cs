@@ -425,13 +425,15 @@ internal sealed unsafe class WorldStore
         var doc = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
                   ?? throw new InvalidDataException("empty blob");
         if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal)) return doc; // opaque core document
+        if (doc.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1)
+            throw new InvalidDataException($"{scope}: unsupported bundle format");
         if (doc.TryGetPropertyValue("scope", out var declared) && declared?.GetValue<string>() != scope)
             throw new InvalidDataException($"{scope}: bundle belongs to another scope");
         if (scope.StartsWith("entity/", StringComparison.Ordinal))
             EntityTable.ValidateRecords(doc);
         else if (scope.StartsWith(InstanceStore.WorldPrefix, StringComparison.Ordinal) ||
                  scope.StartsWith(InstanceStore.CharacterPrefix, StringComparison.Ordinal))
-            InstanceStore.ValidateHolders(doc);
+            InstanceStore.ValidateHolders(scope, doc);
         else if (doc["keys"] is not JsonObject)
             throw new InvalidDataException($"{scope}: missing bundle contents");
         return doc;

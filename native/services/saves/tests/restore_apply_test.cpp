@@ -235,6 +235,14 @@ int main() {
     reject("changed index", [] { write(index_file, read(index_file) + " "); });
     reject("bad time", [] { auto bytes = header(2); bytes[32] = 9; write(source / save, bytes); index_backup(); });
     reject("invalid entity", [] { replace_bundle("entity/test", R"({"entities":[{"pos":[0,null,2],"keys":{}}]})"); });
+    reject("broken template", [] { replace_bundle("entity/test", R"({"entities":[{"template":"bad","pos":[0,1,2],"keys":{}}]})"); });
+    reject("bad scope", [] { replace_bundle("character-instances/test", item_bundle().dump()); });
+    reject("bad holder metadata", [] { auto doc = item_bundle(); doc["holders"][0]["crowded"] = 1; replace_bundle("instances/test", doc.dump()); });
+    reject("bad item metadata", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["seen"] = "bad"; replace_bundle("instances/test", doc.dump()); });
+    reject("bad witness", [] { auto doc = item_bundle(); doc["holders"][0]["witness"] = json::array(); replace_bundle("instances/test", doc.dump()); });
+    reject("slot overflow", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["slot"] = UINT32_MAX; replace_bundle("instances/test", doc.dump()); });
+    reject("unknown format", [] { replace_bundle("world/test", R"({"format":2,"keys":{}})"); });
+    reject("trailing bytes", [] { replace_bundle("world/test", body + std::string("\0!", 2)); });
     reject("invalid item", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["rec"] = {0}; replace_bundle("instances/test", doc.dump()); });
     fixture();
     replace_bundle("instances/test", item_bundle().dump());

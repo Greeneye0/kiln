@@ -247,7 +247,9 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         {
             if (n is not JsonObject o || o["pos"] is not JsonArray { Count: 3 } pos || o["keys"] is not JsonObject)
                 throw new InvalidDataException("incomplete entity");
-            _ = ReadRecord(o, pos);
+            if (o["template"] is { } template && !Guid.TryParse(template.GetValue<string>(), out _))
+                throw new InvalidDataException("invalid entity template");
+            if (!float.IsFinite(ReadRecord(o, pos).Yaw)) throw new InvalidDataException("invalid entity yaw");
         }
     }
 

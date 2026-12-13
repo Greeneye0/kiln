@@ -3,6 +3,8 @@
 #include "restore_policy.h"
 #include "nlohmann/json.hpp"
 #include <charconv>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -22,6 +24,7 @@ inline std::string digest(const std::string& bytes) {
 
 // nlohmann defaults to the last value of a duplicate property. Match the managed reader instead.
 inline Json object(const std::string& bytes) {
+    require(bytes.find('\0') == std::string::npos, "unexpected NUL in restore document");
     std::vector<std::set<std::string>> keys;
     auto check = [&](int depth, Json::parse_event_t event, Json& value) {
         using E = Json::parse_event_t;
@@ -138,45 +141,98 @@ inline void position(const Json& pos) {
     require(pos.is_array() && pos.size() == 3, "invalid position");
     for (const auto& v : pos) require(v.is_number(), "invalid coordinate");
 }
+inline void signed_field(const Json& v) {
+    if (v.is_number_unsigned()) number(v, INT32_MAX);
+    else require(v.is_number_integer() && v.get<int64_t>() >= INT32_MIN && v.get<int64_t>() <= INT32_MAX,
+                 "invalid signed field");
+}
 inline void item_fields(const Json& fields, size_t offset) {
     require(fields.is_array() && fields.size() >= 12 + offset, "truncated item fields");
     for (size_t i = 0; i < 12 + offset; ++i) {
         const auto& v = fields.at(i);
         if (i == offset || i == 7 + offset || i == 10 + offset) number(v);
-        else if (v.is_number_unsigned()) number(v, INT32_MAX);
-        else require(v.is_number_integer() && v.get<int64_t>() >= INT32_MIN && v.get<int64_t>() <= INT32_MAX,
-                     "invalid item field");
+        else signed_field(v);
     }
 }
-inline void records(const Json& list, bool entities) {
+inline bool has(const Json& obj, const char* key) { return obj.contains(key) && !obj.at(key).is_null(); }
+inline void metadata(const Json& obj, std::initializer_list<const char*> strings, std::initializer_list<const char*> flags,
+                     std::initializer_list<const char*> signedFields, std::initializer_list<const char*> unsignedFields) {
+    for (auto key : strings) if (has(obj, key)) require(obj.at(key).is_string(), "bad record text");
+    for (auto key : flags) if (has(obj, key)) require(obj.at(key).is_boolean(), "bad record flag");
+    for (auto key : signedFields) if (has(obj, key)) signed_field(obj.at(key));
+    for (auto key : unsignedFields) if (has(obj, key)) number(obj.at(key));
+}
+inline void records(const Json& blob, std::string_view scope, bool entities) {
+    const bool player = scope.starts_with("character-instances/");
+    const bool server = scope.starts_with("character-instances/server/");
+    std::string_view owner;
+    if (player) {
+        scope.remove_prefix(server ? sizeof("character-instances/server/") - 1 : sizeof("character-instances/") - 1);
+        const auto slash = scope.find('/');
+        require(slash != std::string_view::npos && slash + 1 < scope.size(), "invalid character scope");
+        owner = scope.substr(0, slash);
+        require(owner.size() > 17 && hex(owner.substr(0, 16), 16) && owner[16] == '.' &&
+                ((server && owner.substr(17) == "account") || hex(owner.substr(17), 32)), "invalid character key");
+        if (server) {
+            compact_guid(blob.at("inventory").get<std::string>());
+            compact_guid(blob.at("equipment").get<std::string>());
+        }
+    }
+    if (entities) metadata(blob, {}, {"strict"}, {}, {});
+    const auto& list = blob.at(entities ? "entities" : "holders");
     require(list.is_array(), "missing records");
     for (const auto& row : list) {
         if (entities) {
             position(row.at("pos"));
             require(row.at("keys").is_object(), "missing entity keys");
+            metadata(row, {"name", "waiting"}, {}, {"missed"}, {});
+            if (has(row, "template")) compact_guid(row.at("template").get<std::string>());
+            if (has(row, "yaw"))
+                require(row.at("yaw").is_number() && std::abs(row.at("yaw").get<double>()) <= (std::numeric_limits<float>::max)(),
+                        "invalid entity yaw");
             continue;
         }
         const auto& holder = row.at("holder");
-        if (holder.value("kind", "") != "character") {
+        metadata(row, {"aside"}, {"crowded"}, {"missed"}, {"last", "joins"});
+        metadata(holder, {"name"}, {"mobile"}, {}, {});
+        if (player) {
+            const auto actual = holder.value("character", std::string(owner));
+            require(holder.at("kind") == "character" && actual.size() == 49 && actual.starts_with(owner.substr(0, 17)) &&
+                    hex(actual.substr(17), 32) && actual.substr(17) != std::string(32, '0') &&
+                    (owner.ends_with(".account") || owner == actual), "wrong character holder");
+        } else {
+            require(!has(holder, "kind") || holder.at("kind") == "world", "wrong world holder");
             position(holder.at("pos"));
-            require(holder.at("template").is_string(), "missing holder template");
+            compact_guid(holder.at("template").get<std::string>());
         }
         const auto& items = row.at("records");
         require(items.is_array(), "missing item records");
         for (const auto& item : items) {
-            require(item.at("keys").is_object() && item.at("slot").is_number_integer(), "incomplete item");
+            require(item.at("keys").is_object(), "incomplete item");
+            signed_field(item.at("slot"));
+            metadata(item, {"id", "state", "why"}, {"gone", "partOnly"}, {"missed", "lastSlot"}, {"seen", "since"});
             item_fields(item.at("rec"), 0);
-            if (item.contains("alt"))
-                for (const auto& alt : item.at("alt"))
-                    require(alt.is_array() && alt.size() >= 2 && alt.at(0).is_number_unsigned() && alt.at(1).is_number_integer(),
-                            "incomplete item observation");
+            if (has(item, "alt")) {
+                require(item.at("alt").is_array(), "invalid item observations");
+                for (const auto& alt : item.at("alt")) {
+                    require(alt.is_array() && alt.size() >= 2, "incomplete item observation");
+                    number(alt.at(0));
+                    signed_field(alt.at(1));
+                }
+            }
         }
-        if (row.contains("witness"))
-            for (const auto& node : row.at("witness")) {
+        if (has(row, "witness")) {
+            require(row.at("witness").is_object(), "invalid witness map");
+            for (const auto& [obs, node] : row.at("witness").items()) {
+                uint32_t gen = 0;
+                auto parsed = std::from_chars(obs.data(), obs.data() + obs.size(), gen);
+                require(parsed.ec == std::errc{} && parsed.ptr == obs.data() + obs.size(), "invalid witness generation");
+                metadata(node, {}, {"settled"}, {}, {});
                 const auto& entries = node.is_array() ? node : node.at("items");
                 require(entries.is_array(), "missing witness items");
                 for (const auto& entry : entries) item_fields(entry, 1);
             }
+        }
     }
 }
 
@@ -257,10 +313,11 @@ Backup validate(const fs::path& backups, const Json& request, ReadHeader header)
                 "blob index mismatch");
         const auto blob = document(dir / rel, sha);
         if (!scope.starts_with("gate/")) {
+            require(!blob.contains("format") || number(blob.at("format")) == 1, "unsupported bundle format");
             require(!blob.contains("scope") || blob.at("scope") == scope, "wrong blob scope");
             const bool entities = scope.starts_with("entity/");
             const bool instances = scope.starts_with("instances/") || scope.starts_with("character-instances/");
-            if (entities || instances) records(blob.at(entities ? "entities" : "holders"), entities);
+            if (entities || instances) records(blob, scope, entities);
             else require(blob.at("keys").is_object(), "incomplete bundle");
         }
         used.insert(rel);
