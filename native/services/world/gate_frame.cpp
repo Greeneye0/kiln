@@ -28,7 +28,8 @@ std::unique_ptr<gateframe::Binder> g_binder;
 const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
 }
-// The frame generation (raw game generation + 1, 0 reserved for absent); without verified reads, 1 for an entity now.
+// Frame keys use generation + 1, reserving 0 for absence. The legacy fallback
+// of 1 applies only without both verified reads and lifetime coverage.
 // Under kiln.world's lifetime ledger the raw generation is the entity's incarnation, and an entity without one (from
 // before coverage, or forgotten) answers 0: no key that names a generation can name it.
 uint32_t f_generation(void*, uint32_t entity) {
@@ -41,7 +42,13 @@ uint32_t f_generation(void*, uint32_t entity) {
         if (ref.generation == lifetime::kNone && lifetime::ledger().started()) return 0;
         return gateframe::entity_generation(ref.generation);
     }
-    return exists(entity) ? 1 : 0;
+    if (!exists(entity)) return 0;
+    if (!lifetime::ledger().started()) return 1;
+    // Lifetime coverage is independent of the full ECS read profile. Never
+    // give every incarnation the same legacy key once the ledger has started.
+    uint32_t serial = lifetime::kNone;
+    if (lifetime_current(entity, &serial) != KILN_OK || serial == lifetime::kNone) return 0;
+    return gateframe::entity_generation(serial);
 }
 bool f_exists(void*, uint32_t entity) { return exists(entity); }
 // the Kiln identity stamp an entity carries now (GateKey.Of(EntityRef)'s keys: kiln.players' session, kiln.spawn's SpawnTime
