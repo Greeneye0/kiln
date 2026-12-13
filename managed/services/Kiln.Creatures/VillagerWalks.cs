@@ -72,7 +72,7 @@ public sealed record VillagerWalkResult(VillagerWalkState State, WorldPosition? 
     public bool Ok => State == VillagerWalkState.Arrived;
 
     /// <summary>In words, never null or empty: "Arrived", "No route", ...</summary>
-    public string DisplayName => VillagerWalk.Words(State);
+    public string DisplayName => State.DisplayName();
 
     /// <summary>A one-line description.</summary>
     public override string ToString() => Reason is null ? DisplayName : $"{DisplayName}: {Reason}";
@@ -117,7 +117,7 @@ public sealed class VillagerWalk : IDisposable
     public Task<VillagerWalkResult> Completion => _done.Task;
 
     /// <summary>In words, never null or empty: "Walk of villager 1234: walking".</summary>
-    public string DisplayName => $"Walk of villager {Villager.Entity.Value}: {Words(State).ToLowerInvariant()}";
+    public string DisplayName => $"Walk of villager {Villager.Entity.Value}: {State.DisplayName().ToLowerInvariant()}";
 
     /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already; he stops where he is and his
     /// order goes on. From another thread it ends on the next server step.</summary>
@@ -128,23 +128,6 @@ public sealed class VillagerWalk : IDisposable
 
     /// <summary>A one-line description.</summary>
     public override string ToString() => DisplayName;
-
-    internal static string Words(VillagerWalkState s) => s switch
-    {
-        VillagerWalkState.PathPending => "Finding a path",
-        VillagerWalkState.Walking => "Walking",
-        VillagerWalkState.Arrived => "Arrived",
-        VillagerWalkState.NoGrid => "No navigation grid",
-        VillagerWalkState.Unreachable => "No route",
-        VillagerWalkState.Stalled => "Stalled",
-        VillagerWalkState.Busy => "Busy",
-        VillagerWalkState.Canceled => "Canceled",
-        VillagerWalkState.Superseded => "Superseded",
-        VillagerWalkState.Interrupted => "Interrupted",
-        VillagerWalkState.Gone => "Gone",
-        VillagerWalkState.Unavailable => "Unavailable",
-        _ => "Unknown",
-    };
 
     // ---- the controller's state (tick thread) ----
     private static long _nextOwner;
@@ -168,7 +151,7 @@ public sealed class VillagerWalk : IDisposable
     internal VillagerWalkResult Settle(VillagerWalkState state, WorldPosition? at, string? reason)
     {
         State = state;
-        var r = new VillagerWalkResult(state, at, state == VillagerWalkState.Arrived ? null : reason ?? Words(state));
+        var r = new VillagerWalkResult(state, at, state == VillagerWalkState.Arrived ? null : reason ?? state.DisplayName());
         _done.TrySetResult(r);
         return r;
     }
@@ -196,6 +179,24 @@ public sealed partial class Villager
 
 public static partial class Villagers
 {
+    /// <summary>The walk state in words, or "Unknown" for an unrecognized value. Never null or empty.</summary>
+    public static string DisplayName(this VillagerWalkState state) => state switch
+    {
+        VillagerWalkState.PathPending => "Finding a path",
+        VillagerWalkState.Walking => "Walking",
+        VillagerWalkState.Arrived => "Arrived",
+        VillagerWalkState.NoGrid => "No navigation grid",
+        VillagerWalkState.Unreachable => "No route",
+        VillagerWalkState.Stalled => "Stalled",
+        VillagerWalkState.Busy => "Busy",
+        VillagerWalkState.Canceled => "Canceled",
+        VillagerWalkState.Superseded => "Superseded",
+        VillagerWalkState.Interrupted => "Interrupted",
+        VillagerWalkState.Gone => "Gone",
+        VillagerWalkState.Unavailable => "Unavailable",
+        _ => "Unknown",
+    };
+
     /// <summary>Villager walks (<see cref="Villager.WalkTo"/>): kiln.routines' holds and the path query. Since dev.33.</summary>
     public const string WalkCapability = "villagers.walk";
 

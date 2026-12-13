@@ -43,3 +43,4 @@ override Kiln.VillagerWalkResult.GetHashCode() -> int
 override Kiln.VillagerWalkResult.ToString() -> string!
 static Kiln.VillagerWalkResult.operator !=(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
 static Kiln.VillagerWalkResult.operator ==(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
+static Kiln.Villagers.DisplayName(this Kiln.VillagerWalkState state) -> string!

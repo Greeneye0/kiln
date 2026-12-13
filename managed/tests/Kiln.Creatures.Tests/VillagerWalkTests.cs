@@ -512,9 +512,10 @@ public sealed class VillagerWalkTests
         foreach (var state in Enum.GetValues<VillagerWalkState>())
         {
             Assert.False(string.IsNullOrWhiteSpace(new VillagerWalkResult(state, null, null).DisplayName));
-            Assert.False(string.IsNullOrWhiteSpace(VillagerWalk.Words(state)));
+            Assert.False(string.IsNullOrWhiteSpace(state.DisplayName()));
         }
         var s = new Script();
+        Assert.Equal("Unknown", ((VillagerWalkState)999).DisplayName());
         Assert.StartsWith("Walk of villager 41", s.W.Start(Ann, Far, 1).DisplayName);
     }
 
