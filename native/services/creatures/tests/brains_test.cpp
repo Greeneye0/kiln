@@ -32,8 +32,9 @@ bool seh_read(const void* p, void* out, size_t n) {
     std::memcpy(out, p, n);
     return true;
 }
+void* fail_write_at = nullptr;
 bool seh_write(void* p, const void* in, size_t n) {
-    if (!p) return false;
+    if (!p || p == fail_write_at) return false;
     std::memcpy(p, in, n);
     return true;
 }
@@ -171,6 +172,7 @@ struct Fake {
     std::vector<KilnEntity> walker_marks;
     bool archetype_known = true;
     int finds = 0;
+    uint32_t walker_size = sizeof(Entity::walker);
     std::set<std::string> no_fields;  // reflected fields this build's layout lacks
 } g;
 
@@ -192,7 +194,7 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
         return it->second.npc_state;
     }
     if (hash == H::PathWalker) {
-        if (size) *size = sizeof it->second.walker;
+        if (size) *size = g.walker_size;
         return it->second.walker;
     }
     return nullptr;
@@ -368,7 +370,7 @@ void* KILN_CALL f_slice_slot(KilnGameSlice* s, const uint64_t* iter, int32_t lis
         return x.dyn;
     }
     if (i == 4) {  // DynamicPathWalker is write[4]
-        *size = sizeof x.walker;
+        *size = g.walker_size;
         *writable = 1;
         return x.walker;
     }
@@ -1288,6 +1290,11 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     const KilnVec3 post{125.5, 42.0, -310.25};
     CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
     g.walker_marks.clear();
+    // A short walker view cannot reset the whole request. Retry once the view is usable.
+    g.walker_size = kQueryOptions;
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle && g.ents[10].max_iterations() == 2000);
+    g.walker_size = sizeof g.ents[10].walker;
     slice({10}, kVillagerArchetype);
     CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == kWalkerStateUnknown);
     CHECK(g.ents[10].request_reset());
@@ -1316,6 +1323,14 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     g.ents[10].set_other_request();
     g.ents[10].walker_state() = 8;  // TargetReached, left by that request
     CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    g.walker_size = kQueryOptions;
+    pre();
+    CHECK(g.ents[10].state() == kStateIdle && g.ents[10].walker_state() == 8 && !kcr::g_returns.empty());
+    g.walker_size = sizeof g.ents[10].walker;
+    kcr::fail_write_at = g.ents[10].walker + kMaxIterations;
+    pre();
+    CHECK(g.ents[10].state() == kStateIdle && g.ents[10].walker_state() == 8 && !kcr::g_returns.empty());
+    kcr::fail_write_at = nullptr;
     pre();
     CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == kWalkerStateUnknown);
     CHECK(g.ents[10].request_reset() && g.ents[10].max_arrive() == 1.0f);
@@ -1324,9 +1339,9 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
 
 // A build whose layout lacks a field the walk to a post needs: the call answers UNAVAILABLE, and kiln.log says so once
 // (VillagerCombat goes on without the walk, so a Hold would otherwise stay where he stands without a word).
-void test_a_layout_without_the_walk_says_so_once() {
+void test_a_layout_without_the_walk_says_so_once(const char* field, const char* label) {
     Fake f;
-    f.no_fields = {"returnHomeStartTime"};
+    f.no_fields = {field};
     fresh(std::move(f));
     g.directory = true;
     villager(10, /*enabled=*/0);
@@ -1345,7 +1360,7 @@ void test_a_layout_without_the_walk_says_so_once() {
     for (auto& l : kcr::g_logs)
         if (l.second.rfind("villagers.combat: no walk to a post", 0) == 0) {
             ++lines;
-            CHECK(l.first == KILN_LOG_WARN && says(l, "DynamicEnemy01BehaviorState.returnHomeStartTime"));
+            CHECK(l.first == KILN_LOG_WARN && says(l, label));
         }
     CHECK(lines == 1);
     // the brain gate itself goes on
@@ -1377,7 +1392,8 @@ int main() {
     test_return_to_post_validation_cleanup_and_pre_fallback();
     test_a_null_post_ends_the_walk_home();
     test_a_walk_to_the_post_starts_from_a_clean_walk_request();
-    test_a_layout_without_the_walk_says_so_once();
+    test_a_layout_without_the_walk_says_so_once("returnHomeStartTime", "DynamicEnemy01BehaviorState.returnHomeStartTime");
+    test_a_layout_without_the_walk_says_so_once("maxIterations", "DynamicPathWalker.maxIterations");
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

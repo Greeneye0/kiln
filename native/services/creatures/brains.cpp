@@ -111,7 +111,7 @@ int64_t g_off_walking = -1;                     // DynamicPathWalker.isWalkingAc
 int64_t g_off_target = -1;                      // DynamicPathWalker.targetPosition (float3, 12 bytes)
 int64_t g_off_look = -1;                        // DynamicPathWalker.lookAtTarget (float3, 12 bytes)
 // DynamicPathWalker's walk request as every enemy01 state change leaves it (walker_as_state_change): the field, its size,
-// the value of its first byte (every other byte 0) and its offset (-1: not in this build's reflection, left as it is).
+// the value of its first byte (every other byte 0) and its offset (-1: missing, so the walk is unavailable).
 // Resolved once with the walker's layout, on the tick before the stage is wrapped; read-only afterwards (slices read it).
 struct WalkerReset {
     const char* name;
@@ -229,7 +229,12 @@ void resolve_return_layout() {
                                     std::pair{g_off_move_target, "movementTarget"},
                                     std::pair{g_off_return_start, "returnHomeStartTime"}})
         if (off < 0) missing += (missing.empty() ? "DynamicEnemy01BehaviorState." : ", DynamicEnemy01BehaviorState.") + std::string(name);
-    if (g_off_walker_state < 0) missing += (missing.empty() ? "" : ", ") + std::string("DynamicPathWalker.state");
+    auto walker_field = [&](int64_t off, const char* name) {
+        if (off < 0) missing += (missing.empty() ? "DynamicPathWalker." : ", DynamicPathWalker.") + std::string(name);
+    };
+    walker_field(g_off_walker_state, "state");
+    walker_field(g_off_walking, "isWalkingActive");
+    for (const auto& r : g_walker_reset) walker_field(r.off, r.name);
     if (!missing.empty())
         KC_W("villagers.combat: no walk to a post on this build (a Hold or an alarmed Watch stays where he stands): the "
              "game's layout has no %s",
@@ -237,8 +242,10 @@ void resolve_return_layout() {
 }
 
 bool return_layout_ok() {
+    for (const auto& r : g_walker_reset)
+        if (r.off < 0) return false;
     return g_off_state >= 0 && g_off_home >= 0 && g_off_target_valid >= 0 && g_off_move_target >= 0 &&
-           g_off_return_start >= 0 && g_off_walker_state >= 0;
+           g_off_return_start >= 0 && g_off_walker_state >= 0 && g_off_walking >= 0;
 }
 
 bool same_post(const float a[3], const float b[3]) {
@@ -255,6 +262,13 @@ void reset_value(const WalkerReset& r, uint8_t out[24]) {
     out[0] = r.first;
 }
 
+// A partial reset can leave a civilian's old path query in force. Defer before touching the request or the brain.
+bool walker_fits(uint32_t wn) {
+    for (const auto& r : g_walker_reset)
+        if (!fits(r.off, r.size, wn)) return false;
+    return fits(g_off_walker_state, 1, wn) && fits(g_off_walking, 1, wn);
+}
+
 // enemy01's state change (SetState, server 41bef0566 0x12ce80 / client 598f0973 twin) does two things to the path walker
 // on every change, whatever the states: its state = Unknown (0x16b230 / client 0x3c2720) and a reset of the walk request
 // (0x16b1c0 / client 0x3c26b0) to g_walker_reset's values: no target, lookAtMovementTarget 1, queryPriority 1, the rest 0
@@ -263,31 +277,31 @@ void reset_value(const WalkerReset& r, uint8_t out[24]) {
 // last user left there. The villager side's own requests set other values (server 0x1ef3a0: queryScoreType 7; 0x1eeb89:
 // maxIterations 2000 to 10000 and queryOptions bits), and his enemy brain sits in Idle, with no state change, while he
 // lives his own life (between a Watch's alarms, or a Stand and a later order). True (stage) when a byte differs.
-bool walker_differs(const uint8_t* pw, uint32_t wn) {
-    if (fits(g_off_walker_state, 1, wn) && pw[g_off_walker_state] != kWalkerStateUnknown) return true;
+bool walker_differs(const uint8_t* pw) {
+    if (pw[g_off_walker_state] != kWalkerStateUnknown) return true;
     for (const auto& r : g_walker_reset) {
         uint8_t v[24];
         reset_value(r, v);
-        if (fits(r.off, r.size, wn) && std::memcmp(pw + r.off, v, r.size) != 0) return true;
+        if (std::memcmp(pw + r.off, v, r.size) != 0) return true;
     }
     return false;
 }
 
 // Writes the walker as enemy01's state change leaves it (above): through seh_write on the tick (Pre), straight into the
 // slice's slot in the stage (marked by the caller).
-void walker_as_state_change(uint8_t* pw, uint32_t wn, bool seh) {
+bool walker_as_state_change(uint8_t* pw, bool seh) {
     auto put = [&](int64_t off, const uint8_t* v, uint32_t len) {
-        if (!fits(off, len, wn)) return;
-        if (seh) seh_write(pw + off, v, len);
-        else std::memcpy(pw + off, v, len);
+        if (seh) return seh_write(pw + off, v, len);
+        std::memcpy(pw + off, v, len);
+        return true;
     };
     const uint8_t unknown = kWalkerStateUnknown;
-    put(g_off_walker_state, &unknown, 1);
     for (const auto& r : g_walker_reset) {
         uint8_t v[24];
         reset_value(r, v);
-        put(r.off, v, r.size);
+        if (!put(r.off, v, r.size)) return false;
     }
+    return put(g_off_walker_state, &unknown, 1);
 }
 
 // Pre-write fallback (tick, no slice running) when the enemy01 stage is not yet active. Returns true once handled
@@ -314,15 +328,15 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
     } else if (st != kStateIdle && st != kStateWaitAtHome) {
         return false;
     }
+    uint32_t wn = 0;
+    auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
+    if (!pw || !walker_fits(wn) || !walker_as_state_change(pw, /*seh=*/true)) return false;
     const uint8_t ret = kStateReturnHome, one = 1;
     const uint64_t zero_time = 0;
     if (!seh_write(d + g_off_home, post, 12) || !seh_write(d + g_off_move_target, post, 12) ||
         !seh_write(d + g_off_target_valid, &one, 1) || !seh_write(d + g_off_return_start, &zero_time, 8) ||
         !seh_write(d + g_off_state, &ret, 1))
         return false;
-    uint32_t wn = 0;
-    auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
-    if (pw) walker_as_state_change(pw, wn, /*seh=*/true);
     return true;
 }
 
@@ -539,22 +553,17 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
                 consumed = true;
             }
             if (write_return) {
-                if (!marked_dyn) {
-                    W->game_slice_mark(c.slice, iter, g_list, g_slot);
-                    marked_dyn = true;
+                if (!pw || !ww || !walker_fits(wn)) return 0;
+                if (!marked_dyn) W->game_slice_mark(c.slice, iter, g_list, g_slot);
+                if (walker_differs(pw)) {
+                    if (!marked_walker) W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
+                    walker_as_state_change(pw, /*seh=*/false);
                 }
                 std::memcpy(d + c.off_home, post, 12);
                 std::memcpy(d + c.off_move_target, post, 12);
                 d[c.off_target_valid] = 1;
                 std::memset(d + c.off_return_start, 0, 8);
                 d[c.off_state] = kStateReturnHome;
-                if (pw && ww && walker_differs(pw, wn)) {
-                    if (!marked_walker) {
-                        W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
-                        marked_walker = true;
-                    }
-                    walker_as_state_change(pw, wn, /*seh=*/false);
-                }
             }
             if (consumed) c.list->return_done[ridx].store(1, std::memory_order_release);
         }
