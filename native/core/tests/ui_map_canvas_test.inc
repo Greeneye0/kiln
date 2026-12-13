@@ -904,6 +904,35 @@ void shared_install_gate() {
     }
 }
 
+void pan_changed_during_read() {
+    for (bool change_world : {false, true}) {
+        reset();
+        FakeGame g;
+        const KilnMapWorldBounds b{1000, 1000, 9000, 9000};
+        static KilnHandle h;
+        map_table()->pan_limit(9, &b, &h);
+        fake::tick();
+        pan_view(g, 500, 500);
+        static auto read = env().read;
+        static uintptr_t drag;
+        static bool leave;
+        drag = reinterpret_cast<uintptr_t>(g.view + 0x30);
+        leave = change_world;
+        env().read = [](void* dst, uintptr_t src, size_t n) {
+            const bool ok = read(dst, src, n);
+            if (src == drag) {
+                if (leave) ++fake::client.session;
+                else map_table()->pan_limit_remove(h);
+            }
+            return ok;
+        };
+        merge(g, kMenuRet);
+        env().read = read;
+        CHECK(at(g, 0x20) == 500 && at(g, 0x24) == 500 && at(g, 0x30) == 493 && !pan_info().moves,
+              "a limit retired before the view was sampled cannot write (world switch %d)", change_world);
+    }
+}
+
 void pan_rollback() {
     reset();
     FakeGame g;
@@ -950,6 +979,14 @@ void world_publication() {
     CHECK(t->pan_limit(9, &b, &h) == KILN_OK, "a registration after client STOPPING belongs to the next world");
     s.worlds[KILN_WORLD_CLIENT] = 0;
     CHECK(pan_info().limits == 1, "clearing the departing world's pointer leaves the new limit alone");
+    map_world_event(&event, nullptr);
+    event.event = KILN_WORLD_STARTED;
+    event.session = 2;
+    map_world_event(&event, nullptr);
+    event.event = KILN_WORLD_STOPPING;
+    event.session = 1;
+    map_world_event(&event, nullptr);
+    CHECK(pan_info().limits == 1 && canvas_session() == 2, "late client stops cannot end a newer session");
     s.lifecycle = 0;
     CHECK(pan_info().state == KILN_MAP_PAN_OFF, "no world destruction events means no pan service");
     install();
@@ -1138,6 +1175,7 @@ void run() {
     skipped_hud();
     world_publication();
     pan_world_lifetime();
+    pan_changed_during_read();
     pan_rollback();
     shared_install_gate();
     owner_race();

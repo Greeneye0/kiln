@@ -94,13 +94,13 @@ void on_pan_merge_impl(uintptr_t rsp, uintptr_t view) {
     if (!rsp || !view) return;
     uintptr_t ret = 0;
     if (!game_read(rsp + static_cast<uintptr_t>(g_ps.ret_slot), &ret) || ret != g_ps.menu_return) return;
-    KilnMapWorldBounds b{};
+    uint64_t world = 0;
     {
         std::lock_guard lk(pan_mu());
         bool live = false;
         if (!pan_state().have) return;
-        if (!pan_world_locked(pan_state(), &live) || !live || !pan_state().have) return;
-        b = pan_state().bounds;
+        world = pan_world_locked(pan_state(), &live);
+        if (!world || !live || !pan_state().have) return;
     }
     mappan::ViewNow v;
     float base[2] = {};
@@ -112,8 +112,15 @@ void on_pan_merge_impl(uintptr_t rsp, uintptr_t view) {
                       env().read(base, view + static_cast<uintptr_t>(g_ps.base), sizeof base);
     float delta[2] = {};
     bool moved = false;
-    if (!read || !mappan::clamp(v, b, delta, &moved)) return;  // leave an uninitialized view alone
-    bool wrote = true;
+    if (!read) return;
+    // A worker may have removed a limit during the view reads. Use the current intersection
+    // and serialize only the two guarded copies with removal and client world transitions.
+    std::unique_lock lk(pan_mu());
+    bool live = false;
+    auto& state = pan_state();
+    if (pan_world_locked(state, &live) != world || !live || !state.have ||
+        !mappan::clamp(v, state.bounds, delta, &moved)) return;
+    bool wrote = true, base_restored = true, centre_restored = true;
     if (moved) {
         const float centre[2] = {v.centre[0] + delta[0], v.centre[1] + delta[1]};
         const float nbase[2] = {base[0] + delta[0], base[1] + delta[1]};
@@ -124,21 +131,22 @@ void on_pan_merge_impl(uintptr_t rsp, uintptr_t view) {
         wrote = env().write && env().write(at_centre, centre, sizeof centre);
         if (wrote && !env().write(at_base, nbase, sizeof nbase)) {
             wrote = false;
-            if (!env().write(at_base, base, sizeof base))
-                logf(KILN_LOG_ERROR, "kiln.map: could not restore the drag base after a failed write");
+            base_restored = env().write(at_base, base, sizeof base);
         }
-        if (!wrote && env().write && !env().write(at_centre, v.centre, sizeof v.centre))
-            logf(KILN_LOG_ERROR, "kiln.map: could not restore the centre after a failed write");
+        if (!wrote && env().write) centre_restored = env().write(at_centre, v.centre, sizeof v.centre);
     }
     if (!wrote) {
-        logf(KILN_LOG_ERROR, "kiln.map: writing the map's centre failed: pan limits are off for this session");
+        state.why = "writing the world map's centre failed: pan limits are off until the game restarts";
+        g_pan_plan.store(-1, std::memory_order_release);
+        lk.unlock();
+        if (!base_restored) logf(KILN_LOG_ERROR, "kiln.map: could not restore the drag base after a failed write");
+        if (!centre_restored) logf(KILN_LOG_ERROR, "kiln.map: could not restore the centre after a failed write");
+        logf(KILN_LOG_ERROR, "kiln.map: writing the map's centre failed: pan limits are off until restart");
         if (env().row_off) env().row_off(kPanRow, "writing the world map's centre failed (kiln.log)");
-        pan_set_off("writing the world map's centre failed: pan limits are off until the game restarts");
         return;
     }
-    std::lock_guard lk(pan_mu());
-    ++pan_state().frames;
-    if (moved) ++pan_state().moves;
+    ++state.frames;
+    if (moved) ++state.moves;
 }
 void KILN_CALL on_pan_merge(KilnRegisters* r, void*) {
     if (r && g_pan_plan.load(std::memory_order_acquire) == 1) on_pan_merge_impl(r->rsp, r->rsi);
@@ -147,6 +155,36 @@ void KILN_CALL on_pan_merge(KilnRegisters* r, void*) {
 bool pan_usable() { return env().client_side && env().client_side(); }
 
 }  // namespace
+
+// tick::begin_world increments the counter before publishing the pointer, and STOPPING runs before
+// the pointer is cleared. A worker can sample either gap. Use the two client events as the boundaries,
+// storing the number and live bit together. The host's server and prediction events never change them.
+static std::atomic<uint64_t> g_map_world{0};
+
+void KILN_CALL map_world_event(const KilnWorldEvent* event, void*) {
+    if (!event || event->kind != KILN_WORLD_CLIENT) return;
+    if (event->event != KILN_WORLD_STARTED && event->event != KILN_WORLD_STOPPING) return;
+    const uint64_t epoch = static_cast<uint64_t>(event->session) << 1;
+    std::lock_guard lk(pan_mu());
+    const uint64_t previous = g_map_world.load(std::memory_order_relaxed);
+    // A late event from a previous client or a duplicate stop must not retire a newer limit.
+    if ((previous >> 1) > event->session ||
+        ((previous >> 1) == event->session && ((previous & 1) == 0 || event->event == KILN_WORLD_STARTED))) return;
+    g_map_world.store(epoch | (event->event == KILN_WORLD_STARTED), std::memory_order_release);
+    auto& state = pan_state();
+    if (state.have && (event->event == KILN_WORLD_STOPPING || state.limits.front().world != event->session)) {
+        state.limits.clear();
+        state.have = false;
+    }
+}
+
+bool map_world_sample(const KilnSessionInfo& s, uint64_t* session, bool* live) {
+    if (!s.lifecycle) return false;
+    const uint64_t epoch = g_map_world.load(std::memory_order_acquire);
+    *session = epoch >> 1;
+    *live = (epoch & 1) != 0;
+    return true;
+}
 
 // plan_map (inst_mu; nothing patched): map.pan_bounds resolved, qualified for this build, and its sites and offsets sane.
 void map_pan_plan() {
@@ -206,6 +244,7 @@ void map_pan_owner_retired(KilnOwner owner) {
 
 void map_pan_reset_for_tests() {
     std::lock_guard lk(pan_mu());
+    g_map_world = 0;
     pan_state() = PanState{};
     g_ps = PanSites{};
     g_pan_plan = 0;
@@ -221,6 +260,7 @@ KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bo
         std::lock_guard lk(pan_mu());
         // Retirement may have swept this owner's entries before we acquired the lock.
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        if (g_pan_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
         PanState& s = pan_state();
         bool live = false;
         const uint64_t world = pan_world_locked(s, &live);
