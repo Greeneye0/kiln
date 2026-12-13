@@ -382,6 +382,8 @@ public class WriterOrderTests : IDisposable
     [InlineData("wrong world")]
     [InlineData("wrong revision")]
     [InlineData("wrong timestamp")]
+    [InlineData("null revision")]
+    [InlineData("unknown format")]
     [InlineData("duplicate bundles")]
     public void ABackupAndReloadRejectTheSameDamagedConfirmation(string damage)
     {
@@ -404,6 +406,8 @@ public class WriterOrderTests : IDisposable
             case "wrong world": manifest["world"] = Guid.NewGuid().ToString(); break;
             case "wrong revision": manifest["revision"] = 2; break;
             case "wrong timestamp": manifest["worldUnix"] = 1002; break;
+            case "null revision": manifest["revision"] = null; break;
+            case "unknown format": manifest["format"] = 999; break;
         }
         File.WriteAllText(path, damage == "duplicate bundles" ? "{\"bundles\":{},\"bundles\":{}}" : manifest.ToJsonString());
         var backup = SavesBackups.Create("recover", 1, 1001, SaveReason.Backup);

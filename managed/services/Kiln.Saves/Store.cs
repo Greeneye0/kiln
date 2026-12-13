@@ -397,11 +397,12 @@ internal sealed unsafe class WorldStore
     {
         var man = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
                   ?? throw new InvalidDataException("empty manifest");
-        if ((man["world"] is { } id && !string.Equals(id.GetValue<string>(), world, StringComparison.OrdinalIgnoreCase)) ||
-            (man["revision"] is { } revision && revision.GetValue<uint>() != file.Revision) ||
-            (man["worldUnix"] is { } unix && unix.GetValue<uint>() != file.Unix) ||
-            (man["state"] is { } state && state.GetValue<string>() != (file.Pending ? "pending" : "committed")))
-            throw new InvalidDataException("manifest does not match its world, revision, timestamp or state");
+        if ((man.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1) ||
+            (man.TryGetPropertyValue("world", out var id) && (id == null || !string.Equals(id.GetValue<string>(), world, StringComparison.OrdinalIgnoreCase))) ||
+            (man.TryGetPropertyValue("revision", out var revision) && revision?.GetValue<uint>() != file.Revision) ||
+            (man.TryGetPropertyValue("worldUnix", out var unix) && unix?.GetValue<uint>() != file.Unix) ||
+            (man.TryGetPropertyValue("state", out var state) && state?.GetValue<string>() != (file.Pending ? "pending" : "committed")))
+            throw new InvalidDataException("unsupported manifest or mismatched world, revision, timestamp or state");
         if (man["bundles"] is not JsonObject list) throw new InvalidDataException("missing bundles");
         foreach (var (scope, entry) in list) BlobHash(scope, entry);
         return man;
