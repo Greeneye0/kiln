@@ -283,7 +283,7 @@ void repro_red_and_green_tests() {
     const uintptr_t holder = reinterpret_cast<uintptr_t>(&storage_ptr);
 
     // 1. Prove RED without the fix: vanilla fills 331 of 340, then the first 12-entry creature hits BaseDynamicArray fatal.
-    world.register_template(0, 200, 131);
+    world.register_template(0, 166, 165);
     assert(world.arena()->count == 331);
     bool threw_base_dynamic_array = false;
     try {
@@ -293,7 +293,7 @@ void repro_red_and_green_tests() {
     }
     assert(threw_base_dynamic_array && world.fatal_hit);
 
-    // 2. Prove GREEN with the fix: 331 vanilla + 85 creature templates (~1,020 entries -> 4 overflow slabs of 256).
+    // 2. Prove GREEN with the fix: 331 vanilla + 85 creatures (21 per 256-entry slab, then one more in a fifth slab).
     world.reset_ctor();
     CountingAllocator ca;
     Manager mgr(l, 256, kc::gd::span_arena::default_memory_ops(), ca.ops());
@@ -301,13 +301,13 @@ void repro_red_and_green_tests() {
     std::vector<FakeTemplateInfo> all;
     // Vanilla fits in inline buffer -> zero slabs allocated!
     FakeTemplateResource res{};
-    res.comp_count = 165;  // worst-case 330 <= 340
+    res.comp_count = 166;  // worst-case 332 <= 340
     const EnsureOutcome vanilla_o = mgr.ensure_room(holder, reinterpret_cast<uintptr_t>(&res));
     assert(vanilla_o.result == EnsureResult::OkFast);
     assert(ca.total_allocs.load() == 0);
-    all.push_back(world.register_template(0, 200, 131));
+    all.push_back(world.register_template(0, 166, 165));
 
-    // Add 85 creature templates (60 components -> worst case 120, actual 12 per template in scaled test).
+    // Add 85 creature templates.
     for (uint32_t i = 1; i <= 85; ++i) {
         res.comp_count = 8;  // worst case 16, actual 6+6=12
         const EnsureOutcome o = mgr.ensure_room(holder, reinterpret_cast<uintptr_t>(&res));
@@ -317,7 +317,7 @@ void repro_red_and_green_tests() {
         all.push_back(world.register_template(i, 6, 6));
     }
     assert(mgr.stats().active_worlds == 1);
-    assert(mgr.stats().live_slabs >= 4);
+    assert(mgr.stats().live_slabs == 5);
     assert(ca.live_allocs.load() == mgr.stats().live_slabs);
 
     // Every single TemplateInfo from vanilla (inline) through the last overflow slab must remain 100% intact.
@@ -330,7 +330,7 @@ void repro_red_and_green_tests() {
 
     // Post-dtor releases every Kiln slab cleanly.
     const size_t freed = mgr.release_storage(world.ts_ptr());
-    assert(freed >= 4);
+    assert(freed == 5);
     assert(ca.live_allocs.load() == 0 && ca.live_bytes.load() == 0);
     assert(mgr.stats().active_worlds == 0 && mgr.stats().live_slabs == 0);
 
@@ -351,7 +351,7 @@ void repro_red_and_green_tests() {
 
 void full_scale_issue_272_test() {
     // Exact numbers from GitHub #272: inline_cap = 340,000, vanilla = 331,176, +85 creature templates @ 118 entries each
-    // (= 10,030 extra -> 341,206 total), plus 450 more creature clones (~53,100 entries) up to the 13,000 table cap.
+    // (= 10,030 extra -> 341,206 total), plus 460 more creature clones (54,280 entries) up to the 13,000 table cap.
     const Layout l = make_layout(340000, 0x280, 0x2155e8);
     FakeWorldStorage world(l);
     uintptr_t storage_ptr = world.base();
@@ -375,7 +375,7 @@ void full_scale_issue_272_test() {
         assert(o.result == EnsureResult::OkFast || o.result == EnsureResult::OkSwitched);
         tracked.push_back(world.register_template(1000 + i, 59, 59));
     }
-    assert(mgr.stats().live_slabs == 1);  // 545 * 118 = 64,310; 8,824 fit inline -> ~55,600 in 1x 65,536-entry slab!
+    assert(mgr.stats().live_slabs == 1);  // 545 * 118 = 64,310; 74 fit inline -> 55,578 entries in one slab.
     verify_all_templates(tracked);
 
     world.destroy_storage();
