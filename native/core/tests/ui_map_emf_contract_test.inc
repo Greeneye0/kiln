@@ -27,7 +27,10 @@ struct Adapter {
     };
     std::map<std::pair<int, std::string>, Entry> canvases;  // (EMF mod, canvas id)
 
-    bool backend() const { return map && map->header.size >= KILN_MAP_V5_SIZE && map->canvas_create; }
+    bool backend() const {
+        return map && map->header.version >= 4 && map->header.size >= KILN_MAP_V5_SIZE && map->canvas_create &&
+               map->canvas_update && map->canvas_destroy && map->canvas_info;
+    }
     static bool id_ok(const char* id) {
         const size_t n = id ? std::strlen(id) : 0;
         if (n < 1 || n > 48) return false;
@@ -251,6 +254,12 @@ void no_backend() {
     EmfCanvasCmd m = map_cmd(3000, 4000, 4);
     CHECK(ad.canvas_set(1, "mini", &mini) && !ad.canvas_draw(1, "mini", &m, 1) && cnv::info(0).canvases == 0,
           "kiln.map v4 only: canvas_draw with MAP answers false, no Kiln canvas");
+    v4 = *map_table();
+    v4.canvas_info = nullptr;
+    CHECK(!ad.canvas_draw(1, "mini", &m, 1) && cnv::info(0).canvases == 0, "a partial v5 tail cannot run the producer");
+    v4 = *map_table();
+    v4.header.version = 3;
+    CHECK(!ad.canvas_draw(1, "mini", &m, 1), "size alone does not qualify an older ABI");
     // v5 there, map.canvas off on this build
     cnv::reset();
     fake::rows.erase("map.canvas");

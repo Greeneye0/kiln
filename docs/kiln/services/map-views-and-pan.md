@@ -105,7 +105,7 @@ fake game UI. The real adapter passes when it behaves as the double:
 
 | EMF | kiln.map v5 |
 |---|---|
-| backend | `header.size >= KILN_MAP_V5_SIZE` (else nothing of Kiln is called); a drawing with a MAP command answers false (unsupported) without v5 or when `canvas_create` / `canvas_update` answers `UNAVAILABLE` (`map.canvas` off: `canvas_info(0)` says why) |
+| backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present (else no call); a drawing with a MAP command answers false (unsupported) without v5 or when `canvas_create` / `canvas_update` answers `UNAVAILABLE` (`map.canvas` off: `canvas_info(0)` says why) |
 | one canvas per (EMF mod, canvas id) whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`; name e.g. `"EMF <mod>:<id>"` |
 | `EmfCanvas` x, y, w, h (units of a 1080-high screen, from `corner`) | UI units: `k = UI canvas height / 1080`, the EMF screen is `UI canvas width / k` wide; `TOP_RIGHT`/`BOTTOM_RIGHT`: `x0 = width - x - w`; `BOTTOM_*`: `y0 = 1080 - y - h`; `clip = (x0, y0, w, h) * k` |
 | the UI canvas's size | `canvas_width` / `canvas_height` of any drawn canvas's `canvas_info`; 1920 x 1080 until one is known |
