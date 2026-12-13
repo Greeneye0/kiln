@@ -448,6 +448,53 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
     }
 
     [Fact]
+    public void An_explicit_resize_is_used_when_clamping_the_saved_point_on_open()
+    {
+        UiPlacements.Put("busyhands", true, "Hands", new UiPlacements.Entry(0.9f, 0.9f, 100, 80)
+            { Anchor = (0.85f, 0.85f, 0, 0) });
+        var w = Window(Corner with { AutoResize = false });
+        w.Resize(400, 300);
+        var (pos, size) = Frame(w);
+        Assert.Equal((400f, 300f, Always), size);
+        At((1520f, 780f, Appearing, 0, 0), pos);
+    }
+
+    [Fact]
+    public void A_saved_size_larger_than_the_new_contents_does_not_push_a_corner_away_from_the_edge()
+    {
+        UiPlacements.Put("busyhands", true, "Hands", new UiPlacements.Entry(0.9f, 0.9f, 500, 400)
+            { Anchor = (0.8f, 0.8f, 0, 0) });
+        Viewport(1000, 800, 1);
+        var w = Window(Corner);
+        _rect = (800, 640, 180, 120);
+        At((800, 640, Appearing, 0, 0), Frame(w).Pos);
+        Assert.Equal(Appearing, Frame(w).Pos!.Value.Cond);
+    }
+
+    [Fact]
+    public void A_reopened_window_is_clamped_after_its_new_contents_are_measured()
+    {
+        var w = Window(Corner);
+        _rect = (1632, 918, 200, 100);
+        Frame(w);
+        w.Hide();
+        w.Show();
+        _rect = (1632, 918, 400, 300);
+        Frame(w);
+        At((1520, 780, Always, 0, 0), Frame(w).Pos);
+    }
+
+    [Fact]
+    public void A_non_remembering_first_use_pivot_still_clamps_its_content_size_once()
+    {
+        var w = Window(new UiWindowOptions { AutoResize = true, Position = (0.9f, 0.9f), FirstUsePivot = (0, 0) });
+        _rect = (1728, 972, 400, 300);
+        Frame(w);
+        At((1520, 780, Always, 0, 0), Frame(w).Pos);
+        Assert.Equal(FirstUseEver, Frame(w).Pos!.Value.Cond);
+    }
+
+    [Fact]
     public void The_placement_measures_the_window_not_a_child_region_its_draw_opens()
     {
         var w = Window(Corner, draw: _ => _inner = (130, 90, 200, 120));  // UiKit.BeginBody's child region

@@ -302,33 +302,27 @@ internal sealed class UiPlacer
         if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s, UiPlan.FirstUseEver);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
-        if (o.Position is { } p)
+        if (remembered is { } saved && !o.AutoResize)
         {
-            if (o.FirstUsePivot is { } fp)
-            {
-                // 33.x opt-in: the option's point of the window at Position. A remembering window with nothing remembered yet
-                // takes it whenever it appears (its first use is its own mod and id's, not an imgui.ini slot another window of
-                // an earlier session may have used); otherwise on ImGui's first use as before
-                var first = Id is not null && remembered is null;
-                var (x, y) = first ? ClampAnchor(vp, p.X * vp.Width, p.Y * vp.Height, fp.X, fp.Y, known) : (p.X * vp.Width, p.Y * vp.Height);
-                plan = plan.WithPos(x, y, first ? UiPlan.Appearing : UiPlan.FirstUseEver, fp.X, fp.Y);
-                if (first && appearing && known is null) _clampPending = true;
-            }
-            else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
+            known = ClampSize(vp, saved.Width * s, saved.Height * s);
+            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Appearing);
         }
+        if (size is { } z)
+        {
+            known = ClampSize(vp, z.W * s, z.H * s);
+            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Always);
+        }
+
+        // A previous content size can be wrong in either direction. Place the requested point first and
+        // use the actual outer rect for the one-time correction, even on a reopen or after a scale change.
+        var firstPivot = remembered is null && o.Position != null && o.FirstUsePivot != null;
+        var pivotPlacement = remembered != null && RememberPivot != null || firstPivot;
+        if (pivotPlacement && o.AutoResize && size is null) known = null;
+        if (appearing && pivotPlacement && (remembered != null || Id != null || _last is null))
+            _clampPending = true;
+
         if (remembered is { } r)
         {
-            if (!o.AutoResize)
-            {
-                var (w, h) = ClampSize(vp, r.Width * s, r.Height * s);
-                plan = plan.WithSize(w, h, UiPlan.Appearing);
-                known = (w, h);
-            }
-            else if (RememberPivot is not null && known is null && vp.Valid)
-            {
-                known = ClampSize(vp, r.Width * s, r.Height * s);  // the size it had: a guess until ImGui sizes it this frame
-                if (appearing) _clampPending = true;
-            }
             var (ax, ay, px, py) = AnchorOf(r, RememberPivot, vp);
             var x = ax * vp.Width;
             var y = ay * vp.Height;
@@ -340,12 +334,17 @@ internal sealed class UiPlacer
             (x, y) = ClampAnchor(vp, x, y, px, py, known);
             plan = plan.WithPos(x, y, UiPlan.Appearing, px, py);
         }
-        if (size is { } z)
+        else if (o.Position is { } p)
         {
-            var (w, h) = ClampSize(vp, z.W * s, z.H * s);
-            plan = plan.WithSize(w, h, UiPlan.Always);
+            if (o.FirstUsePivot is { } fp)
+            {
+                // Remembering windows use their mod and placement ID, independent of ImGui's creation-order settings.
+                var (x, y) = ClampAnchor(vp, p.X * vp.Width, p.Y * vp.Height, fp.X, fp.Y, known);
+                plan = plan.WithPos(x, y, Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing, fp.X, fp.Y);
+            }
+            else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
         }
-        (float, float)? effective = size is not null ? (plan.W, plan.H) : !appearing && _last is { } last ? (last.W, last.H) : known;
+        var effective = size is null && !appearing && _last is { } last ? (last.W, last.H) : known;
         if (clampAfter && _last is { } drawn && vp.Valid)
         {
             // the first frame after a pivot placement whose size was a guess: ImGui has the real size now. Moved back inside
