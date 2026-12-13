@@ -122,7 +122,8 @@ uses a teleport or edits the saved home, bed or order options.
 The navigation query checks one walk-profile route within 200 m. The game's worker or enemy path walker does the
 steering. Kiln does not replay waypoints. A missing start node gives `NoGrid`. Ambiguous or malformed results give
 `Unavailable`. No route, a partial route, unsupported traversal, a missing target node or over 200 m gives
-`Unreachable`. When a search cannot run or exceeds its budget or 15-second wait, the driver can try walking and
+`Unreachable`. A generic refusal (including an unsupported realm) gives `Unavailable`. On a full queue,
+a timeout or an exhausted search budget, including the 15-second wait, the driver can try walking and
 measure headway. An owner without a legacy SpawnTime marker still needs the server incarnation ledger.
 
 | State | Meaning |

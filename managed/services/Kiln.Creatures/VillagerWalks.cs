@@ -20,7 +20,7 @@
 //     steers him with the guard order or a held target every few seconds: Busy, not overridden.
 // Arrival is the villager's own 3D distance to the point, also when he already stands there; never a ticket. Before
 // the drive one walk-profile query checks the grid. NoStartNode yields NoGrid. An ambiguous or malformed answer is
-// Unavailable. A route ending elsewhere or none is Unreachable. A query without a search result (refused,
+// Unavailable. A route ending elsewhere or none is Unreachable. A query without a search result (queue full,
 // timed out, too long a search) leaves the judgement to the walk itself. A point farther than one query
 // (Queries.MaxPathDistance) is Unreachable at once: routes in legs are not built.
 //
@@ -570,7 +570,9 @@ internal sealed class VillagerWalks
                 return (VillagerWalkState.Interrupted, "the path's server world closed");
             case QueryPathStatus.OutOfGrid or QueryPathStatus.UnsupportedTraversal:
                 return (VillagerWalkState.Unreachable, $"no walking route here ({r.Status})");
-            case QueryPathStatus.Refused or QueryPathStatus.TimedOut or QueryPathStatus.IterationLimit or
+            // Refused includes an unsupported realm, a lost service or a malformed native update.
+            // Only explicit no-answer statuses let the driver judge progress.
+            case QueryPathStatus.TimedOut or QueryPathStatus.IterationLimit or
                 QueryPathStatus.OwnerIdentityUnavailable or QueryPathStatus.QueueFull:
                 // No search result, e.g. a search budget or a saved NPC without SpawnTime.
                 w.State = VillagerWalkState.Walking;

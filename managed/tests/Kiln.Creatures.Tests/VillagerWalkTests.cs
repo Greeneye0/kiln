@@ -165,7 +165,6 @@ public sealed class VillagerWalkTests
     }
 
     [Theory]
-    [InlineData(QueryPathStatus.Refused)]
     [InlineData(QueryPathStatus.TimedOut)]
     [InlineData(QueryPathStatus.IterationLimit)]
     [InlineData(QueryPathStatus.OwnerIdentityUnavailable)]
@@ -1058,5 +1057,20 @@ public sealed class VillagerWalkTests
             Assert.Equal(0, s.W.Count);
         }
         finally { ModContext.CurrentMod = saved; }
+    }
+
+    [Theory]
+    [InlineData("RealmUnsupported")]
+    [InlineData("ServiceUnavailable")]
+    [InlineData("MalformedNativeUpdate")]
+    public void The_path_pumps_generic_failure_never_drives(string reason)
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.PathDone!.SetResult(new QueryPathResult(false, reason, 70, 1, QueryPathStatus.Refused, null, false, [], 0, 0));
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, w.State);
+        Assert.Empty(s.GoTos);
+        Assert.Equal(1, s.Unholds);
     }
 }
