@@ -12,6 +12,14 @@
         }
       ]
     },
+    "@map/canvas.scissors": {
+      "comment": "ClipPush calls the draw list's scissor push at 0x11f3590. A successful append uses the low 16 bits of the rectangle count minus one. Failed growth can still push a fallback index.",
+      "find": [
+        {
+          "pattern": "0F B7 9E {map/canvas.scissor_count:d32} 66 FF CB 48 8B 56 58 4C 8D 46 60 48 FF C2"
+        }
+      ]
+    },
     "@map/canvas.window": {
       "comment": "MapCanvasDraw calls this window getter before it clips to the window node. An empty stack would dereference null. Its last 24-byte entry points to the window.",
       "find": [
@@ -96,6 +104,7 @@
     "map/canvas.terrain": {"min_votes": 1},
     "map/canvas.fog": {"min_votes": 1},
     "map/canvas.scissor_depth": {"min_votes": 1},
+    "map/canvas.scissor_count": {"min_votes": 1},
     "map/canvas.hud_flags": {"min_votes": 1},
     "map/canvas.hide_hud": {"min_votes": 1},
     "ui/ctx.clip_depth": {"min_votes": 1},
@@ -121,6 +130,7 @@
         "map/FitBase",
         "@map/canvas.hud",
         "@map/canvas.window",
+        "@map/canvas.scissors",
         "@map/canvas.fog",
         "@map/canvas.world",
         "@map/canvas.reads",
@@ -131,6 +141,7 @@
         "map/canvas.hud_flags",
         "map/canvas.hide_hud",
         "map/canvas.scissor_depth",
+        "map/canvas.scissor_count",
         "map/canvas.windows",
         "map/canvas.window_count",
         "map/canvas.window_node",
@@ -169,6 +180,7 @@
               "map/canvas.hud_flags": 176,
               "map/canvas.hide_hud": 4096,
               "map/canvas.scissor_depth": 88,
+              "map/canvas.scissor_count": 200984,
               "map/canvas.windows": 18064,
               "map/canvas.window_count": 18072,
               "map/canvas.window_node": 80,

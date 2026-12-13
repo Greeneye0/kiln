@@ -43,7 +43,10 @@ struct UiCtx {
     uintptr_t windows[3] = {}, window[11] = {};
     uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
-    uint16_t index = 0;
+    float child[4] = {};
+    uint16_t indices[2] = {};
+    uint64_t rectangles = 1;
+    bool no_rect = false, wrong_index = false, clipped_out = false;
     bool partial = false;
     void initialize() {
         windows[0] = reinterpret_cast<uintptr_t>(window);
@@ -53,7 +56,7 @@ struct UiCtx {
         FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
-        list[10] = reinterpret_cast<uintptr_t>(&index);
+        list[10] = reinterpret_cast<uintptr_t>(indices);
         list[11] = 1;
     }
     void wire(bool drawing) {
@@ -109,7 +112,13 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         pushes.push_back(r);
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data()) || c != 1) return false;
         FakeGame::put(g_ui.ctx.data(), kDepth, g_ui.depth() + 1);
-        if (!g_ui.partial) ++g_ui.list[11];
+        std::memcpy(g_ui.child, r.data(), sizeof g_ui.child);
+        if (g_ui.clipped_out) g_ui.child[2] = 0;
+        if (!g_ui.partial) {
+            ++g_ui.list[11];
+            g_ui.indices[1] = g_ui.wrong_index ? 0 : static_cast<uint16_t>(g_ui.rectangles);
+            if (!g_ui.no_rect) ++g_ui.rectangles;
+        }
         calls.emplace_back("push");
     } else if (fn == kPop) {
         if (a != reinterpret_cast<uintptr_t>(g_ui.ctx.data())) return false;
@@ -167,6 +176,7 @@ void measured() {
     fake::symbols["map/FitBase"] = reinterpret_cast<uintptr_t>(&g_mc.fit_base);
     fake::constants["ui/ctx.clip_depth"] = kDepth;
     fake::constants["map/canvas.scissor_depth"] = 0x58;
+    fake::constants["map/canvas.scissor_count"] = offsetof(UiCtx, rectangles) - offsetof(UiCtx, list);
     fake::constants["map/canvas.windows"] = 0x4690;
     fake::constants["map/canvas.window_count"] = 0x4698;
     fake::constants["map/canvas.window_node"] = 0x50;
@@ -1014,6 +1024,25 @@ void skipped_hud() {
     g_passes = {true};
 }
 
+void scissor_entries() {
+    for (int mode = 0; mode < 4; ++mode) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Clip", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        if (mode == 0) g_ui.no_rect = true;  // the game can push its fallback index after allocation fails
+        if (mode == 1) g_ui.wrong_index = true;
+        if (mode == 2) g_ui.rectangles = 65536;  // the index is only 16 bits
+        if (mode == 3) g_ui.clipped_out = true;
+        frame(g);
+        CHECK(drawn.empty() && info(h).state != KILN_MAP_CANVAS_DRAWN && info(h).reason[0] &&
+                  g_ui.depth() == 1 && g_ui.list[11] == 1 && count("pop") == count("push"),
+              "a missing, wrong, wrapped or empty scissor cannot draw (mode %d)", mode);
+    }
+}
+
 void clip_failures() {
     reset();
     FakeGame g;
@@ -1058,6 +1087,7 @@ void run() {
     faults_and_owners();
     pan();
     focus_and_glide();
+    scissor_entries();
     clip_failures();
     skipped_hud();
     world_publication();

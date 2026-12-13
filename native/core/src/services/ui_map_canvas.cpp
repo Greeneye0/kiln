@@ -36,7 +36,7 @@ struct CanvasSites {
     uintptr_t submitted = 0;
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
-    int64_t scissor_depth = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
+    int64_t scissor_depth = 0, scissor_count = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
@@ -208,7 +208,7 @@ bool canvas_window(uintptr_t ctx) {
 // scissor index unconditionally. Never pop an outer clip after a partial push or a change of draw list.
 struct CanvasClip {
     uintptr_t ctx, list;
-    uint64_t clips = 0, scissors = 0;
+    uint64_t clips = 0, scissors = 0, rectangles = 0;
 
     bool depths(uint64_t* a, uint64_t* b) const {
         uintptr_t current = 0;
@@ -222,10 +222,29 @@ struct CanvasClip {
         uintptr_t rects = 0, indices = 0;
         float parent[4];
         uint16_t index = 0;
-        return game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
+        return game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
+               game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
                env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
+               std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
+               std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
                game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
                game_read(indices + (scissors - 1) * sizeof index, &index);
+    }
+
+    // The game can push a fallback index when allocating the scissor rectangle failed. Check
+    // the actual appended entry, and skip the terrain pass if the intersection has no area.
+    bool has_area() const {
+        uintptr_t rects = 0, indices = 0;
+        uint64_t count = 0;
+        uint16_t index = 0;
+        float clip[4];
+        return game_read(list + g_cs.scissor_count, &count) && count == rectangles + 1 &&
+               game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
+               game_read(indices + scissors * sizeof index, &index) && index == rectangles &&
+               game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
+               env().read(clip, rects + clips * sizeof clip, sizeof clip) &&
+               std::isfinite(clip[0]) && std::isfinite(clip[1]) &&
+               std::isfinite(clip[2]) && clip[2] > 0 && std::isfinite(clip[3]) && clip[3] > 0;
     }
 
     bool at(uint64_t extra) const {
@@ -282,7 +301,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 *fault = "ClipPush faulted";
             } else if (!stack.at(1)) {
                 *fault = "the UI clip and scissor stacks did not both grow by one";
-            } else {
+            } else if (stack.has_area()) {
                 t_expected_list = list;
                 t_submitted = false;
                 map_set_canvas_call(true);
@@ -461,6 +480,7 @@ void map_canvas_plan() {
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
                             {"ui/ctx.draw_list", &s.draw_list, 0x100000}, {"ui/ctx.clip_depth", &s.clip_depth, 0x100000},
                             {"map/canvas.scissor_depth", &s.scissor_depth, 0x100000},
+                            {"map/canvas.scissor_count", &s.scissor_count, 0x100000},
                             {"map/canvas.windows", &s.windows, 0x100000}, {"map/canvas.window_count", &s.window_count, 0x100000},
                             {"map/canvas.window_node", &s.window_node, 0x1000},
                             {"map/canvas.terrain", &s.terrain, 0x1000}, {"map/canvas.fog", &s.fog, 0x1000},
