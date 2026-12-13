@@ -12,7 +12,7 @@
 //      draws the same nodes with the same widget ids, hover flags, respec marks and animation, the same links, plays the
 //      hover sound and sets the hover timer on the same frames, writes the same hover offset, and leaves the same r13,
 //      active, hovered, selected and badge as the game alone.
-//   2. kiln#274: a 264-node tree (21 Kiln nodes first, so 8 game nodes fall off): the game alone draws 256; with Kiln
+//   2. kiln#274: a 264-node tree (6 game and 2 Kiln nodes past the cap): the game alone draws 256; with Kiln
 //      all 264 draw, link, hover, select, learn (with the animation), take the gamepad, count for the badge and the HUD,
 //      and answer the respec check like a brute-force reference; SkillTreeCanvas gets all 264.
 //   3. Records that change under an open page (rebuild by id, back to the game's own page when it fits), a tree that
@@ -1053,19 +1053,20 @@ void test_equivalence() {
 
 Tree tree_264() {
     Tree t = make_tree(264, 6, 70, 274, 8, 1);
-    // 21 Kiln nodes take the first 21 slots (as shadow nodes did in kiln#274); the last 8 game nodes fall off the page
+    // Put two mod nodes among the eight missing entries, including the one used for the learn check.
     for (uint32_t i = 0; i < 21; ++i) {
+        Node& node = t.nodes[i < 19 ? i : (i == 19 ? 260 : 263)];
         for (auto& [a, b] : t.links) {
-            if (a == t.nodes[i].id) a = 0x10001 + i;
-            if (b == t.nodes[i].id) b = 0x10001 + i;
+            if (a == node.id) a = 0x10001 + i;
+            if (b == node.id) b = 0x10001 + i;
         }
-        t.nodes[i].id = 0x10001 + i;
+        node.id = 0x10001 + i;
     }
     return t;
 }
 
 void test_274() {
-    std::puts("== kiln#274: 264 nodes (21 Kiln + 243 game, 8 game nodes past the page's 256)");
+    std::puts("== kiln#274: 264 nodes (21 Kiln + 243 game, both kinds past the page's 256)");
     const PageLayout l = client_layout();
     Tree t = tree_264();
     // the dropped nodes: [260] reachable and locked with the highest cost (the badge), [258] for the gamepad
@@ -1085,6 +1086,7 @@ void test_274() {
     const auto o = k.order();
     CHECK(o.size() == 264);
     std::set<uint32_t> dropped(o.begin() + 256, o.end());
+    CHECK(std::count_if(dropped.begin(), dropped.end(), [](uint32_t id) { return id > 0x10000; }) == 2);
     for (World* w : {&v, &k}) w->in.view_half = 1e9f;
 
     const Frame fv = v.frame(), fk = k.frame();
@@ -1107,6 +1109,7 @@ void test_274() {
     CHECK(fv.links.size() == want_links - to_dropped && to_dropped > 0);
     std::set<std::pair<uint32_t, uint32_t>> drawn_k(fk.links.begin(), fk.links.end());
     CHECK(drawn_k.size() == want_links);
+    CHECK(fk.links == t.links);
     // the badge counts the dropped node (cost 99), on the page and in the HUD
     CHECK(fk.badge == 99 && fv.badge != 99);
     CHECK(k.hud_badge() == 99 && v.hud_badge() != 99);

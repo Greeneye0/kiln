@@ -713,10 +713,9 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
   the respec walk with `CanUnlearn` over the whole tree. Between frames the block holds only the nodes the page points
   at (the active, picked, selected, hovered and nearest ones), so the tooltip, the learn and unlearn input and the
   gamepad pick read the right node. Hover timing, the hover sound and the selection lock behave as in the game.
-- **When the tree changes** (a world change, mods reloaded) Kiln rebuilds its copy by node id and keeps the hover and
-  selection; a tree that shrinks back under the caps goes back to the game's own page. Learning or unlearning a node
-  needs no rebuild: Kiln reads every node's state each frame, as the game's page does. A page not drawn
-  for a while gives its copy up and is rebuilt by the game's `Init` when it opens again.
+- **When the open tree changes**, Kiln keeps hover and selection by node ID for nodes that remain. A tree that
+  shrinks under the caps returns to the game's own page. Learning and unlearning update each frame without a rebuild.
+  After a world change or an idle page eviction, the page starts with fresh picks when its records are available.
 - **A fault** (a read or write Kiln could not make) turns the feature off until the game restarts: the open page is
   rebuilt by the game's own `Init`, so it shows the first 256 nodes again, and kiln.log says so.
 
@@ -724,10 +723,9 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 `skills.page_overflow` (class 4, client only) is qualified (static) on clients 27054636, 27063612, 27093864 and
 27234833: the hooks' behaviour was read on 27093864, and on the other three the hooked functions and every function they
 call are the same instructions (`native/services/skills/tests/page_overflow_sigdb_test.py`); 26430625 stays off.
-Proven against an emulation of the page's code in host tests (`native/services/skills/tests/test_page_overflow.cpp`: the
-same frames as the game's page on a tree under the caps, and every node drawn, hovered, learned and linked on a
-264-node tree), not yet in a real game. Open: a request to centre the page on a node (the game's own focus on opening)
-finds only the first 256 nodes.
+The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compares frames under the caps, checks all
+264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
+confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
 
 ### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.14)
 `SkillTreeCanvas` (`Kiln.Skills`; native `kiln.skills.canvas`, `native/core/abi/services/kiln_skills_canvas.h`) works on
