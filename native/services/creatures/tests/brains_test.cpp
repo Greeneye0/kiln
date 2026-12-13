@@ -1346,7 +1346,14 @@ void test_a_walk_to_the_post_starts_from_a_clean_walk_request() {
     g.walker_size = kQueryOptions;
     pre();
     CHECK(g.ents[10].state() == kStateIdle && g.ents[10].walker_state() == 8 && !kcr::g_returns.empty());
+    g.walker_size = 0;
+    pre();
+    CHECK(g.ents[10].state() == kStateIdle && !kcr::g_returns.empty());
     g.walker_size = sizeof g.ents[10].walker;
+    g.ents[10].walking() = 0;
+    kcr::fail_write_at = g.ents[10].walker + kWalkingActive;
+    pre();
+    CHECK(g.ents[10].state() == kStateIdle && !kcr::g_returns.empty());
     kcr::fail_write_at = g.ents[10].walker + kMaxIterations;
     pre();
     CHECK(g.ents[10].state() == kStateIdle && g.ents[10].walker_state() == 8 && !kcr::g_returns.empty());

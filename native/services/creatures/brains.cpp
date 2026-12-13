@@ -313,7 +313,7 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
     if (!return_layout_ok()) return false;
     uint32_t dn = 0;
     auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &dn));
-    if (!d || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
+    if (!d || !dn || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
         !fits(g_off_move_target, 12, dn) || !fits(g_off_return_start, 8, dn))
         return false;
     uint8_t st = 0;
@@ -331,7 +331,12 @@ bool apply_return_pre(KilnEntity e, const float post[3]) {
     }
     uint32_t wn = 0;
     auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
-    if (!pw || !walker_fits(wn) || !walker_as_state_change(pw, /*seh=*/true)) return false;
+    // Pre has live component sizes, unlike a slice whose reflected size may be unknown. The switch's
+    // attempt to wake a dormant walker may have failed. Leave the request pending until it is active.
+    uint8_t walking = 0;
+    if (!pw || !wn || !walker_fits(wn) || !seh_read(pw + g_off_walking, &walking, 1) || !walking ||
+        !walker_as_state_change(pw, /*seh=*/true))
+        return false;
     const uint8_t ret = kStateReturnHome, one = 1;
     const uint64_t zero_time = 0;
     if (!seh_write(d + g_off_home, post, 12) || !seh_write(d + g_off_move_target, post, 12) ||
@@ -353,7 +358,7 @@ void end_return_walk(KilnEntity e) {
     if (!return_layout_ok()) return;
     uint32_t dn = 0;
     auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &dn));
-    if (!d || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
+    if (!d || !dn || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
         !fits(g_off_move_target, 12, dn))
         return;
     uint8_t st = 0;
@@ -366,7 +371,7 @@ void end_return_walk(KilnEntity e) {
     uint32_t wn = 0;
     auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
     static constexpr uint8_t kZero[12] = {};
-    if (pw && g_off_target >= 0 && fits(g_off_target, 12, wn)) seh_write(pw + g_off_target, kZero, 12);
+    if (pw && wn && g_off_target >= 0 && fits(g_off_target, 12, wn)) seh_write(pw + g_off_target, kZero, 12);
 }
 
 // When enemy01 switches from on to off (downed, standing down, AI switch off), enemy01 skips its update and never
