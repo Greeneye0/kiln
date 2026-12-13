@@ -102,7 +102,8 @@ KilnResult find_complete(uintptr_t world, uint32_t hash, KilnEntity* out, uint32
                 !read_at(values, slot * sizeof record, record) ||
                 !read_at(record, L.entity_id, named) || named != entity) return KILN_ERR_NOT_FOUND;
             Slice value{};
-            if (!seh_get_component(world, hash, entity, &value)) return KILN_ERR_NOT_FOUND;
+            if (!gf::world::getComponent::call(g_owner, &value, reinterpret_cast<void*>(world), hash, entity).ok())
+                return KILN_ERR_NOT_FOUND;  // a failed lookup proves nothing: the bounded scan gives no answer
             if (value.ptr) out[found++] = entity;
         }
     }

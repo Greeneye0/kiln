@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
+#include "services/game_functions_core.h"
 #include "../entities.cpp"
 
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 
 namespace kw {
 const KilnApi* g_api;
-Fns fn;
+KilnOwner g_owner = 1;
 Layout L;
 Features F;
 std::atomic<uintptr_t> g_world{0};
@@ -19,14 +21,6 @@ bool seh_copy(void* out, const void* source, size_t size) {
     std::memcpy(out, source, size);
     return true;
 }
-bool seh_get_component(uintptr_t, uint32_t, uint32_t entity, Slice* out) {
-    if (entity == failed_component) return false;
-    static const uint64_t sample = 0;
-    *out = entity == 1 ? Slice{&sample, sizeof sample} : Slice{};
-    return true;
-}
-bool seh_get_transform(uintptr_t, uint32_t, const void**) { return false; }
-bool seh_get_template_component(uintptr_t, uint32_t, uint32_t, const void**) { return false; }
 void logf(int, const char*, ...) {}
 }
 
@@ -48,9 +42,42 @@ void check(bool condition, const char* message) {
     std::fprintf(stderr, "%s\n", message);
     std::exit(1);
 }
+
+// world.getComponent through the Gate's game functions (as kiln.world calls it): entity 1 has the component, any
+// other entity has none, and kw::failed_component faults (the engine call did not complete).
+std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf;
+void init_gf() {
+    kiln::gate::functions::bind(nullptr);
+    kiln::gate::GameFunctionsEnv env{};
+    env.side = KILN_SIDE_SERVER;
+    env.resolve_symbol = [](void*, std::string_view, uintptr_t* out) -> bool {
+        *out = 0x2000;
+        return true;
+    };
+    env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 1;
+        return KILN_OK;
+    };
+    g_gf = std::make_unique<kiln::gate::GameFunctionsCore>(env);
+    kiln::gate::functions::bind(g_gf->table());
+    KilnHandle fake = 0;
+    g_gf->set_fake(
+        kiln::gate::functions::world::getComponent::kStableId,
+        [](KilnCallFrame* frame, void*) -> KilnResult {
+            const auto entity = static_cast<uint32_t>(frame->gpr[3]);
+            if (entity == kw::failed_component) return KILN_GF_ERR_FAULTED;
+            static const uint64_t sample = 0;
+            auto* out = reinterpret_cast<kw::Slice*>(frame->gpr[0]);
+            *out = entity == 1 ? kw::Slice{&sample, sizeof sample} : kw::Slice{};
+            frame->rax = frame->gpr[0];
+            return KILN_OK;
+        },
+        nullptr, &fake);
+}
 }
 
 int main() {
+    init_gf();
     const uint64_t present = 1, absent = 0, occupied = 3, one_key = 2;
     const uint32_t ids[] = {1, 2}, component_keys[] = {0, 1};
     const uint16_t component_types[] = {0, 0};
