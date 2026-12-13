@@ -81,91 +81,95 @@ Kiln operations. A crash or an unrelated writer can still require manual recover
 
 ## Before each Play
 
-`doctor_quick(gameId)` runs before every start that goes through `launchWithPreflight`: Play, Play once, the Deck's
-Home and a modpack's Launch. It runs after the unverified-build question and before the start is prepared. It reads
-only. It hashes no file and uses no network.
+`doctor_quick(gameId)` runs before every prepare in `launchWithPreflight`, after any unverified-build question.
+Profile and Play once starts show all applicable problems and warnings. Vanilla and no-mods starts show only
+game-data problems. This also covers Deck Home and a modpack's Launch.
 
-- `game-data-not-steam` by size only. The page's full check also compares the SHA-1 of `enshrouded.kfc`.
-- `outside-loader-<engine>` on Windows. Under Proton or Wine it depends on the last start, so only the page shows it.
-- `chain-missing`.
-- `kiln-files` by presence and by `dinput8.dll` still being Kiln's. A changed file is the full check's.
+- Compare sizes with the current Steam list. The full page also checks the SHA-1 of `enshrouded.kfc`.
+  Missing Steam evidence or a failure on an earlier start cannot trigger the data warning. An active Steam update
+  or inability to confirm the game is closed skips the check.
+- On Windows, inspect local proxy DLLs and relative chain entries against enabled profile kinds. The check skips
+  DLLs over 8 MiB and profiles or receipts over 2 MiB. It does not enumerate mod folders, hash DLLs or read
+  archives. Under Wine and Proton only the full page considers previous loader activity.
+- Check for missing relative chain entries, missing installed files and a replaced `dinput8.dll`.
 
-Only a mismatch with Steam's file list now counts. A missing list, a missing or different Steam record, a Steam
-update, and an earlier start's ShroudForge failure show nothing before Play; they are logged as skipped. Findings
-carry no plan token: **Fix** (focused) drops the start and opens `/doctor?fix=<finding>`, where the page checks again
-and opens that finding's normal confirmation. **Play anyway** starts. **Cancel** starts nothing. The Deck offers Play
-anyway and Cancel.
+The quick result has no repair token. **Fix** cancels this start and opens `/doctor?fix=<finding>&game=<id>`.
+Only a successful fresh scan of the same game can open a repair confirmation. On Deck this switches to the
+desktop view without changing the preferred UI. **Cancel** drops this start. **Play anyway** continues through
+the normal launch checks, including required mod warnings.
 
-The check never blocks a start. Each step runs inside a panic guard. The check stops after 1.5 s
-(`quick::BUDGET`) and skips the remaining steps; the launcher waits at most 2.5 s. An error, a timeout, a missing
-dialog host or notes only: the start goes on. Every run writes one line to `launcher.log`, for example
-`doctor: quick check before Play in client-steam: chain-missing (6 ms)`. Measured on a full-sized fixture (48 GiB
-resources file, 40 Kiln files, 25 mods): about 6 ms median in a debug build.
+The worker has a cooperative 100 ms budget. It drops partial findings when it runs out of time. The UI waits
+at most 250 ms for the command, so a slow filesystem call can finish in the background. Missing hosts, errors,
+panics, stale results and timeouts let Play continue. The worker writes a result line to `launcher.log`, for example
+`doctor: quick check before Play in client-steam: chain-missing (6 ms)`. The recorded duration covers the Rust
+check, excluding IPC and game lookup. Debug fixture measurements on Windows were 9 ms first and 7 ms median
+over five repeats (9.4 MB header, 64 MiB resources, 40 installed files, 25 mods).
 
 ## Restore the game's data
 
 The recovery for archive files another loader left in the game folder (see [engines](../engines.md), "Restore the
 game's data") is on the Doctor page since 0.2.0-dev.33. It was on Logs, Engines, which now shows a pointer with
 **Open Kiln Doctor** when the last start reported unproven data. It runs only when the player selects **Check the
-game's data**: never in `doctor_scan` or before Play. The plan, the Steam confirmation, the move into
-`kiln/eml/displaced/` and **Undo move** are unchanged (`eml_data_plan`, `eml_data_apply`, `eml_data_undo`,
-`eml_data_latest`).
+game's data** or asks to check again. A fresh request refreshes the plan, recovery history and applicable base
+evidence. Focus and reconnect events do not trigger the check. Confirmation of Steam verification belongs to the
+displayed plan fingerprint. The move into `kiln/eml/displaced/` and **Undo move** use the existing writer lock,
+journal and no-overwrite checks. The Doctor scan and Play never request this recovery plan.
 
 ## Servers on this PC
 
-`doctor_servers()` checks each dedicated server this launcher runs on this PC whose files SteamCMD keeps (runners
-`kilnctl` and `windows`, with a folder). It compares the files' sizes with SteamCMD's depot manifest of app 2278520:
-the server folder's `steamapps` and `depotcache`, SteamCMD's own folder, then the Steam roots. The depot and manifest
-IDs must match. `enshrouded_server.kfc` and its resources file may carry mods when their `.bak` copies have Steam's
-sizes. States: `ok`, `differs` (at most 20 files listed, with the count) and `unknown` (no usable manifest). A missing
-`enshrouded_server.exe` or an unfinished SteamCMD run (`StateFlags` not 4) counts as `differs` without a manifest.
-A server process running from the folder, whoever started it, shows as running (`adopt::identify`, fails closed).
+`doctor_servers()` checks local SteamCMD servers with a folder and the `kilnctl` or `windows` runner. It reads
+`steamapps/appmanifest_2278520.acf` and searches `depotcache` and `steamapps/depotcache` under the server,
+SteamCMD program and Steam roots. A match requires the named depots, consistent IDs, a stable fully installed
+app record without an update error, and a usable list including the executable and both game-data files.
+The check compares nonzero file sizes. It lists up to 20 differences and counts the rest. Missing evidence
+gives **Can't compare** unless the program is missing or the installation record shows an unfinished update.
+On a normal scan, nonempty modded game data can coexist with a matching pair of backups.
 
-`doctor_server_repair(serverId, token)` is a task. It runs `app_update 2278520 validate`, the same SteamCMD run as the
-server's **Update game** (`steamcmd::update`), for the one server the confirmation names with its folder.
+`doctor_server_repair(serverId, token)` runs `app_update 2278520 validate` through the same task as **Update game**.
 
-- It takes `<launcher data>/doctor/servers/<id>.lock`, then the server folder's `kiln/state/cook.lock` when Kiln is
-  installed there (a start with Kiln and Kiln's installer hold it). Under both it requires the server stopped, a
-  readable history and the previewed plan (`token`). It checks the server is stopped again right before SteamCMD runs.
-  The page offers the server's own **Stop** first, with its own confirmation.
-- Backup policy: SteamCMD changes only files Steam lists. The `kiln` folder, worlds, settings and logs are not among
-  them. Kiln's own files next to the server program (its install receipt, outside `kiln/`) are copied first to
-  `<launcher data>/doctor/servers/<id>/<record id>/files/`, each copy checked by SHA-256, in a folder that is never
-  reused. A failed copy stops the repair before SteamCMD runs. The confirmation lists these files or says that nothing
-  needs a copy. The data files are not copied: when they carry mods, SteamCMD may put Steam's back, the `.bak` copies
-  stay and the next start with mods writes them again.
-- There is no Undo. Like **Update game**, the repair does not install Kiln. When Kiln's files are missing or replaced
-  afterwards, the result names them and the page opens the server, where **Install Kiln** is.
-- The record is **Done** only when the check afterwards matches Steam's list. When Kiln cannot compare, it is
-  **Waiting** until a later check matches. Otherwise it is **Failed** with the reason. Errors are kept to one line of
-  at most 400 characters.
+- The repair locks the server's history, the canonical folder shared with local launcher starts and updates,
+  and the game's Kiln lock if installed. The folder lock works even without Kiln and across alias server IDs.
+  The launcher checks the instance and the running process under lock and again before SteamCMD. Stopping a
+  server needs its own confirmation. Starting a process outside the launcher bypasses the folder lock.
+- The preview covers the folder, server identity, app record, full differences and the sizes and SHA-256 hashes
+  of Kiln's files outside `kiln/`. An unsafe receipt blocks repair. Exclusive copies go to
+  `<launcher data>/doctor/servers/<id>/<record id>/files/`. Doctor verifies both sides and rechecks the plan.
+  Unused copies are removed on preflight failure. A provisional record protects the backup location if a run
+  stops unexpectedly. Copies made for attempted validations remain available for manual recovery.
+- **No server Undo** is offered. SteamCMD can replace the game's data. The next modded start must verify the
+  base before rebuilding it. Doctor leaves mod backups and player data alone. As with **Update game**, it does
+  not reinstall Kiln. The page points to **Install Kiln** if files went missing or changed.
+- A completion message for this app, no reported failure and matching live sizes are required for **Done**.
+  Matching backups alone cannot prove success. Incomplete comparisons show **Waiting** until a later check of
+  this stopped server can confirm the match. Errors and remaining mismatches give **Failed**.
 
-Records go to `<launcher data>/doctor/servers/<id>.json` (the history format, up to 50), never into the server
-folder. An unreadable history blocks the repair. The page runs the repair as a server flow, so its progress also
-shows in the server's activity. Rented and remote servers are not checked.
+The server activity shows progress. Up to 50 records live in `<launcher data>/doctor/servers/<id>.json`.
+An unreadable history blocks repair. Rented and remote servers are excluded.
 
 ## Windows settings (administrator)
 
-Windows only (catalog #23). `doctor_admin_scan(gameId)` reads HKLM in the 64-bit view without elevation. A fix or an
-Undo writes a plan file (`<launcher data>/doctor/admin/plan-<request>.json`, removed afterwards) and starts the
-launcher's own exe as `--kiln-doctor-elevated <plan>` through `ShellExecuteExW` with `runas`, which shows Windows'
-administrator prompt. That mode runs first in `main.rs`. It reads the plan (at most 16 KiB; unknown fields are
-refused), checks it against the fixed allowlist below and against the registry as it is now (each value the preview
-showed, by hash), writes the undo record, makes the change and reads it back. Exit codes: 0 done, 2 changed since the
-check, 3 not allowed, 4 failed (what it wrote is put back). No at the prompt is `declined`: nothing changed, shown
-as a note, not an error.
+`doctor_admin_scan(gameId)` reads the 64-bit HKLM view without elevation. A missing value and a failed read
+are different outcomes. The launcher runs its own exe as `--kiln-doctor-elevated <choice> <hex-plan>` through
+`ShellExecuteExW` with `runas`. A declined prompt returns `declined` with nothing changed. There is no plan file.
+The helper runs before normal startup. It requires the exact argument count, an explicit matching choice
+(`fix`, `undo` or one protection action ID), and a strictly parsed plan of at most 8 KiB before hex encoding.
+It serializes registry operations, derives entries from its allowlist and live registry, checks the complete set
+against the preview, and verifies both the Undo record and every write. Exit codes are 0 for done, 2 for refused,
+3 for invalid input, 4 for failure and 5 for incomplete rollback or record cleanup.
 
 | Action | Registry (HKLM) | What the fix does | Lowers a protection? | Undo |
 |---|---|---|---|---|
 | `ifeo-debugger` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\enshrouded.exe` `Debugger` (and `UseFilter` subkeys whose `FilterFullPath` is this game's exe) | Removes the value | No | Writes the old value back |
 | `ifeo-verifier` | Same keys: `VerifierDlls`, `GlobalFlag` bit 0x100 | Removes `VerifierDlls`; clears bit 0x100 (the value goes when nothing is left) | No | Old values back |
-| `appcompat-layer` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, the value named by this game's exe path | Removes compatibility modes and RUNASADMIN; display flags stay | No | Old string back |
-| `knowndlls-dinput8` | `SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs`, a value whose data is `dinput8.dll` | Removes it (Windows' default; takes effect after a restart) | **Yes**, for every program | The value back |
+| `appcompat-layer` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, the value named by this game's exe path | Removes compatibility modes and RUNASADMIN; other flags stay | No | Old string back |
+| `knowndlls-dinput8` | `SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs`, `DINPUT8` or `dinput8.dll` with data `dinput8.dll` | Removes it (Windows' default; takes effect after a restart) | **Yes**, for every program | The value back |
 | `mitigation-prefer-system32` | IFEO `enshrouded.exe` `MitigationOptions` (QWORD or binary) with "Prefer System32 images" always on | Clears those two bits; other mitigations stay | **Yes**, for `enshrouded.exe` only | Old data back |
 
 Nothing else is written: no other key, no antivirus or Defender setting. Undo records live in
 `HKLM\SOFTWARE\Kiln\Doctor\Undo\<request>` (value `record`: each changed value before and after). Undo is another
-elevated run. It refuses when a value changed since the fix and removes the record when done.
+elevated run bound to the previewed record digest. It verifies the target, allowed transition and post-fix values
+including absence before restoring the exact prior data. It removes the record on success. KnownDLLs changes
+and their Undo need a Windows restart.
 
 IFEO and compatibility-layer fixes use the normal confirmation. The two that lower a protection have their own
 confirmation: what is lowered, for which programs, why, and a box the player ticks. They are never offered together
@@ -178,11 +182,11 @@ the prompt names a program the player installed, with the same trust as the laun
 
 - `crates/kiln-manage/src/doctor/` contains the checks, Steam reader, transaction code and fixture tests.
 - `doctor/quick.rs`, `doctor/server.rs` and `doctor/admin.rs` (with `admin/win.rs`, the registry behind a trait and
-  the elevated helper) hold the 0.2.0-dev.33 additions, each with fixture tests; no test writes the real registry.
+  the elevated helper) hold the 0.2.0-dev.33 additions, with fake registry and temporary HKCU tests. Tests never write HKLM.
 - The launcher uses `commands/doctor.rs`, `doctor_quick.rs`, `doctor_server.rs`, `doctor_admin.rs`, `DoctorPage.tsx`
   and `pages/doctor/` (the restore, server and Windows sections). The quick check's dialog is in
-  `SfiWarningDialog.tsx`. The `doctor.*` page keys currently use English in every locale. MCP confirmations have
-  localized strings.
+  `SfiWarningDialog.tsx`. The Doctor page and MCP confirmation strings are localized. Quick checks, server validation,
+  data recovery and Windows actions have no new MCP tools.
 - [MCP](mcp.md) exposes the read-only scan and two destructive tools. Each write needs `confirm: true` and
   the player's Yes. A popup that cannot display a complete name or list refuses the request.
 - The [support report](support-report.md) includes a redacted summary of known repairs. It omits the private

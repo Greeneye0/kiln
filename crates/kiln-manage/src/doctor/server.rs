@@ -104,8 +104,7 @@ pub struct ServerCheck {
     /// folder before SteamCMD runs. Empty: nothing of Kiln's is where SteamCMD writes.
     #[serde(default)]
     pub kept: Vec<String>,
-    /// The data files carry mods beside Steam's clean copy: SteamCMD may put Steam's back; the next start with mods
-    /// writes them again.
+    /// Possible modded data or backups. The next modded start must verify the base again.
     #[serde(default)]
     pub data_mods: bool,
     /// The plan's fingerprint: [`repair`] runs only for this one.
