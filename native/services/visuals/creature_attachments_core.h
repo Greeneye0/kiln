@@ -59,7 +59,8 @@ struct SlotCatalog {
     uint32_t count = 0;
 
     void add(int64_t value, std::string_view name) {
-        if (value < 0 || value > 255 || name.empty() || !names[static_cast<size_t>(value)].empty()) return;
+        // The reflected Count sentinel follows the last selectable slot.
+        if (value < 0 || value > 255 || name.empty() || name == "Count" || !names[static_cast<size_t>(value)].empty()) return;
         names[static_cast<size_t>(value)] = std::string(name);
         ++count;
     }

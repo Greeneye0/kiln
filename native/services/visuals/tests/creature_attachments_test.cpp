@@ -134,6 +134,8 @@ int test_slot_catalog() {
     cat.add(0, "Root");
     cat.add(8, "HandR");
     cat.add(9, "HandL");
+    cat.add(36, "Count");  // the enum's exclusive bound is not an attachment point
+    CHECK(!cat.point(36, out, sizeof out));
     cat.add(8, "Other");   // a second name for a value: the first stays
     cat.add(-1, "Bad");    // out of a u8's range: ignored
     cat.add(256, "Bad");
