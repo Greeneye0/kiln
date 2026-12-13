@@ -106,48 +106,49 @@ bool verify_original_code(const KilnHooksApi* hooks, uintptr_t reg_addr, uintptr
 
     uint8_t dtor_code[kDtorCheckSize]{};
     if (hooks->read_original(dtor_addr, dtor_code, sizeof dtor_code) != KILN_OK) return false;
-    // +0x1e: xor r8d,r8d; lea rcx,[rdi+ts_span_arena]; xor edx,edx; call setcap_addr
-    // +0x36: mov [rdi+ts_span_alloc],rsi; mov rcx,rdi; mov [rdi+ts_span_grow],rsi
-    if (!eq3(dtor_code, 0x1e, 0x45, 0x33, 0xc0) || !eq3(dtor_code, 0x21, 0x48, 0x8d, 0x8f) ||
-        rd_u32(dtor_code, 0x24) != static_cast<uint32_t>(l.ts_span_arena) ||
-        !eq2(dtor_code, 0x28, 0x33, 0xd2) || dtor_code[0x2a] != 0xe8)
-        return false;
-    const uintptr_t dtor_target = dtor_addr + 0x2f + static_cast<intptr_t>(rd_i32(dtor_code, 0x2b));
-    if (dtor_target != setcap_addr) return false;
-    if (!eq3(dtor_code, 0x36, 0x48, 0x89, 0xb7) ||
-        rd_u32(dtor_code, 0x39) != static_cast<uint32_t>(l.ts_span_alloc) ||
-        !eq3(dtor_code, 0x3d, 0x48, 0x8b, 0xcf) || !eq3(dtor_code, 0x40, 0x48, 0x89, 0xb7) ||
-        rd_u32(dtor_code, 0x43) != static_cast<uint32_t>(l.ts_span_grow))
-        return false;
+    // kiln-game-value: sigdb gamedata/DestroyTemplateStorage (xor r8d,r8d; lea rcx,[rdi+ts_span_arena]; xor edx,edx; call setcap)
+    const bool dtor_call_ok =
+        eq3(dtor_code, 0x1e, 0x45, 0x33, 0xc0) && eq3(dtor_code, 0x21, 0x48, 0x8d, 0x8f) &&
+        rd_u32(dtor_code, 0x24) == static_cast<uint32_t>(l.ts_span_arena) &&
+        eq2(dtor_code, 0x28, 0x33, 0xd2) && dtor_code[0x2a] == 0xe8 &&
+        (dtor_addr + 0x2f + static_cast<intptr_t>(rd_i32(dtor_code, 0x2b))) == setcap_addr;
+    // kiln-game-value: sigdb gamedata/DestroyTemplateStorage (zeroing span_alloc and span_grow after setCapacity)
+    const bool dtor_clear_ok =
+        eq3(dtor_code, 0x36, 0x48, 0x89, 0xb7) &&
+        rd_u32(dtor_code, 0x39) == static_cast<uint32_t>(l.ts_span_alloc) &&
+        eq3(dtor_code, 0x3d, 0x48, 0x8b, 0xcf) && eq3(dtor_code, 0x40, 0x48, 0x89, 0xb7) &&
+        rd_u32(dtor_code, 0x43) == static_cast<uint32_t>(l.ts_span_grow);
+    if (!dtor_call_ok || !dtor_clear_ok) return false;
 
     uint8_t sc_code[kSetCapHeadSize]{};
     if (hooks->read_original(setcap_addr, sc_code, sizeof sc_code) != KILN_OK) return false;
-    // +0x09: mov r14,[rcx+sarr_cap]; mov rsi,rdx; mov rdi,rcx; cmp rdx,r14; jne +0xb
-    if (!eq3(sc_code, 0x09, 0x4c, 0x8b, 0x71) || sc_code[0x0c] != static_cast<uint8_t>(l.sarr_cap) ||
-        !eq3(sc_code, 0x0d, 0x48, 0x8b, 0xf2) || !eq3(sc_code, 0x10, 0x48, 0x8b, 0xf9) ||
-        !eq3(sc_code, 0x13, 0x49, 0x3b, 0xd6) || !eq2(sc_code, 0x16, 0x75, 0x0b))
-        return false;
-    // +0x2d: test r14,r14; je +9; test byte [rcx+sarr_alloc],1; mov rdx,r14; je +5; mov edx,inline_cap
-    if (!eq3(sc_code, 0x2d, 0x4d, 0x85, 0xf6) || !eq2(sc_code, 0x30, 0x74, 0x09) ||
-        !eq2(sc_code, 0x32, 0xf6, 0x41) || sc_code[0x34] != static_cast<uint8_t>(l.sarr_alloc) ||
-        sc_code[0x35] != 0x01 || !eq3(sc_code, 0x36, 0x49, 0x8b, 0xd6) || !eq2(sc_code, 0x39, 0x74, 0x05) ||
-        sc_code[0x3b] != 0xba || rd_u32(sc_code, 0x3c) != static_cast<uint32_t>(l.inline_cap))
-        return false;
-    // +0x54: cmp r14,inline_cap; ja +0x22; cmp rsi,rdx; ja +0x1d; xor ebx,ebx;
-    //        mov [rcx+sarr_count],r15; test rsi,rsi; mov [rcx+sarr_cap],rsi;
-    //        lea rax,[rcx+sarr_inline_buf]; cmovne rbx,rax; mov [rcx],rbx; jmp epilogue
-    if (!eq3(sc_code, 0x54, 0x49, 0x81, 0xfe) ||
-        rd_u32(sc_code, 0x57) != static_cast<uint32_t>(l.inline_cap) ||
-        !eq2(sc_code, 0x5b, 0x77, 0x22) || !eq3(sc_code, 0x5d, 0x48, 0x3b, 0xf2) ||
-        !eq2(sc_code, 0x60, 0x77, 0x1d) || !eq2(sc_code, 0x62, 0x33, 0xdb) ||
-        !eq3(sc_code, 0x64, 0x4c, 0x89, 0x79) || sc_code[0x67] != static_cast<uint8_t>(l.sarr_count) ||
-        !eq3(sc_code, 0x68, 0x48, 0x85, 0xf6) || !eq3(sc_code, 0x6b, 0x48, 0x89, 0x71) ||
-        sc_code[0x6e] != static_cast<uint8_t>(l.sarr_cap) || !eq3(sc_code, 0x6f, 0x48, 0x8d, 0x41) ||
-        sc_code[0x72] != static_cast<uint8_t>(l.sarr_inline_buf) || !eq3(sc_code, 0x73, 0x48, 0x0f, 0x45) ||
-        sc_code[0x76] != 0xd8 || !eq3(sc_code, 0x77, 0x48, 0x89, 0x19) || sc_code[0x7a] != 0xe9)
-        return false;
+    // kiln-game-value: sigdb @gamedata/SpanArenaSetCapacity.entry (oldCap = [rcx+sarr_cap], newCap = rdx)
+    const bool sc_entry_ok =
+        eq3(sc_code, 0x09, 0x4c, 0x8b, 0x71) && sc_code[0x0c] == static_cast<uint8_t>(l.sarr_cap) &&
+        eq3(sc_code, 0x0d, 0x48, 0x8b, 0xf2) && eq3(sc_code, 0x10, 0x48, 0x8b, 0xf9) &&
+        eq3(sc_code, 0x13, 0x49, 0x3b, 0xd6) && eq2(sc_code, 0x16, 0x75, 0x0b);
+    // kiln-game-value: sigdb @gamedata/SpanArenaSetCapacity.inline_reset (alloc bit0 test and inline_cap load)
+    const bool sc_alloc_ok =
+        eq3(sc_code, 0x2d, 0x4d, 0x85, 0xf6) && eq2(sc_code, 0x30, 0x74, 0x09) &&
+        eq2(sc_code, 0x32, 0xf6, 0x41) && sc_code[0x34] == static_cast<uint8_t>(l.sarr_alloc) &&
+        sc_code[0x35] == 0x01 && eq3(sc_code, 0x36, 0x49, 0x8b, 0xd6) && eq2(sc_code, 0x39, 0x74, 0x05) &&
+        sc_code[0x3b] == 0xba && rd_u32(sc_code, 0x3c) == static_cast<uint32_t>(l.inline_cap);
+    // kiln-game-value: sigdb @gamedata/SpanArenaSetCapacity.inline_reset (inline-reset fast path zeroes data/count/cap and jumps to epilogue)
+    const bool sc_inline_ok =
+        eq3(sc_code, 0x54, 0x49, 0x81, 0xfe) &&
+        rd_u32(sc_code, 0x57) == static_cast<uint32_t>(l.inline_cap) &&
+        eq2(sc_code, 0x5b, 0x77, 0x22) && eq3(sc_code, 0x5d, 0x48, 0x3b, 0xf2) &&
+        eq2(sc_code, 0x60, 0x77, 0x1d) && eq2(sc_code, 0x62, 0x33, 0xdb) &&
+        eq3(sc_code, 0x64, 0x4c, 0x89, 0x79) && sc_code[0x67] == static_cast<uint8_t>(l.sarr_count) &&
+        eq3(sc_code, 0x68, 0x48, 0x85, 0xf6) && eq3(sc_code, 0x6b, 0x48, 0x89, 0x71) &&
+        sc_code[0x6e] == static_cast<uint8_t>(l.sarr_cap) && eq3(sc_code, 0x6f, 0x48, 0x8d, 0x41) &&
+        sc_code[0x72] == static_cast<uint8_t>(l.sarr_inline_buf) && eq3(sc_code, 0x73, 0x48, 0x0f, 0x45) &&
+        sc_code[0x76] == 0xd8 && eq3(sc_code, 0x77, 0x48, 0x89, 0x19) && sc_code[0x7a] == 0xe9;
+    if (!sc_entry_ok || !sc_alloc_ok || !sc_inline_ok) return false;
+    // kiln-game-value: sigdb @gamedata/SpanArenaSetCapacity.inline_reset (rel32 target of jmp to return-true epilogue)
     const int32_t ep_rel = rd_i32(sc_code, 0x7b);
     if (ep_rel < 0 || static_cast<size_t>(ep_rel) > 4096) return false;
+    // kiln-game-value: sigdb @gamedata/SpanArenaSetCapacity.inline_reset (next IP after 5-byte jmp at +0x7a)
     const uintptr_t ep_addr = setcap_addr + 0x7f + static_cast<uintptr_t>(ep_rel);
     const size_t sc_span = static_cast<size_t>(ep_addr - setcap_addr) + kEpilogueSize;
     if (sc_span > KILN_HOOKS_CODE_RANGE_MAX) return false;
@@ -160,17 +161,19 @@ bool verify_original_code(const KilnHooksApi* hooks, uintptr_t reg_addr, uintptr
 
     uint8_t alloc_code[kAllocCheckSize]{};
     if (hooks->read_original(alloc_addr, alloc_code, sizeof alloc_code) != KILN_OK) return false;
-    // +0x3d: mov rdx,[rcx+sarr_count]; lea r8,[rcx+sarr_cap]; add rdx,rsi; ... cmp rdx,[r8]; jbe +0x31
-    // +0x83: mov rcx,[rdi+sarr_count]; ... shl rcx,entry_shift; add rcx,[rdi]; mov [rdi+sarr_count],rax; ... ret
-    if (!eq3(alloc_code, 0x3d, 0x48, 0x8b, 0x51) || alloc_code[0x40] != static_cast<uint8_t>(l.sarr_count) ||
-        !eq3(alloc_code, 0x41, 0x4c, 0x8d, 0x41) || alloc_code[0x44] != static_cast<uint8_t>(l.sarr_cap) ||
-        !eq3(alloc_code, 0x45, 0x48, 0x03, 0xd6) || !eq3(alloc_code, 0x4d, 0x49, 0x3b, 0x10) ||
-        !eq2(alloc_code, 0x50, 0x76, 0x31) || !eq3(alloc_code, 0x83, 0x48, 0x8b, 0x4f) ||
-        alloc_code[0x86] != static_cast<uint8_t>(l.sarr_count) || !eq3(alloc_code, 0x94, 0x48, 0xc1, 0xe1) ||
-        alloc_code[0x97] != static_cast<uint8_t>(l.entry_shift) || !eq3(alloc_code, 0x98, 0x48, 0x03, 0x0f) ||
-        !eq3(alloc_code, 0x9b, 0x48, 0x89, 0x47) || alloc_code[0x9e] != static_cast<uint8_t>(l.sarr_count) ||
-        alloc_code[0xaf] != 0xc3)
-        return false;
+    // kiln-game-value: sigdb @gamedata/SpanArenaAlloc.fields (capacity check before bump fast path)
+    const bool alloc_cmp_ok =
+        eq3(alloc_code, 0x3d, 0x48, 0x8b, 0x51) && alloc_code[0x40] == static_cast<uint8_t>(l.sarr_count) &&
+        eq3(alloc_code, 0x41, 0x4c, 0x8d, 0x41) && alloc_code[0x44] == static_cast<uint8_t>(l.sarr_cap) &&
+        eq3(alloc_code, 0x45, 0x48, 0x03, 0xd6) && eq3(alloc_code, 0x4d, 0x49, 0x3b, 0x10) &&
+        eq2(alloc_code, 0x50, 0x76, 0x31);
+    // kiln-game-value: sigdb @gamedata/SpanArenaAlloc.fast (bump pointer fast path returning data + (count << entry_shift))
+    const bool alloc_fast_ok =
+        eq3(alloc_code, 0x83, 0x48, 0x8b, 0x4f) && alloc_code[0x86] == static_cast<uint8_t>(l.sarr_count) &&
+        eq3(alloc_code, 0x94, 0x48, 0xc1, 0xe1) && alloc_code[0x97] == static_cast<uint8_t>(l.entry_shift) &&
+        eq3(alloc_code, 0x98, 0x48, 0x03, 0x0f) && eq3(alloc_code, 0x9b, 0x48, 0x89, 0x47) &&
+        alloc_code[0x9e] == static_cast<uint8_t>(l.sarr_count) && alloc_code[0xaf] == 0xc3;
+    if (!alloc_cmp_ok || !alloc_fast_ok) return false;
 
     if (!code_state_is(hooks, dtor_addr, kDtorCheckSize, KILN_CODE_ORIGINAL) ||
         !code_state_is(hooks, setcap_addr, sc_span, KILN_CODE_ORIGINAL) ||

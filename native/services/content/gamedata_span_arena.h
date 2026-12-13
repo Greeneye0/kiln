@@ -318,6 +318,7 @@ class Manager {
             uint64_t count;
             uint64_t cap;
         };
+        // kiln-game-value: sigdb gamedata/sarr.cap (verified contiguous 3-word header in Layout::valid)
         static_assert(sizeof(HeadWrite) == 3 * sizeof(uint64_t));
         const HeadWrite next{reinterpret_cast<uintptr_t>(slab_mem), 0, slab_cap};
         if (!mem_.write(arena, &next, sizeof next, mem_.user)) {
@@ -399,6 +400,7 @@ class Manager {
         uintptr_t grow = 0;
         uint64_t alloc = 0;
     };
+    // kiln-game-value: sigdb gamedata/sarr.inline_buf (verified contiguous 5-word SmallDynamicArray header)
     static_assert(sizeof(ArenaHeader) == 5 * sizeof(uint64_t));
 
     struct Slab {
