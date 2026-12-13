@@ -1,5 +1,9 @@
 # Ground ride seats
 
+**Player carry is off by default.** A server may support ground drive and attachments while refusing a player
+seat. Handle `RideReason.ProtectionUnavailable` by leaving the player on foot. Direct attachment checks the
+same protection and recovery requirements.
+
 `RideSeats` coordinates one driver on a creature. Capture the body with
 `Attachments.Capture` for the current world and pass the resulting key to `RideSeat` with a local offset and
 boarding distance. Root carry requires explicit scale inheritance. Call `RideSeats.Board` on the server tick,

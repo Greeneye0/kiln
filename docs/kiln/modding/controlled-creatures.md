@@ -2,11 +2,11 @@
 
 Use the creature-control lease for movement and an attachment handle for a relation. A mod can use either by itself.
 
-## Dedicated server 27054986
+## Check the running server
 
-The mapped ECS generation field is the parent ID. That field and the entity allocation counter leave open whether a nonplayer ID still names the same spawn. The integrated runtime holds direct root and point attachment, ground drive and jump, and owned mover admission until it can verify that lifetime through the write and cleanup. Keep saved owned-body records. `OwnedEntityRecords.Restore` returns `OwnedLifetimeUnverified` before it creates a body. Mortal root boarding also requires qualified terminal recovery. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
+Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. If `OwnedEntityRecords.Restore` reports `OwnedLifetimeUnverified`, keep the saved record and wait for a supported build. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
 
-The two demonstrations below exercised native behavior in disposable research builds before these holds. The example commands check the reported capabilities before creating any transients. On the integrated build, expect a capability refusal and report it to the operator.
+Player carry has a separate safety check. It stays off by default while rider recovery is being qualified. A server can support driving a creature and attaching a prop while refusing to board a player. Handle that refusal before starting the rider's pose or camera. The examples below report measurements from earlier disposable servers.
 
 ## Drive an unseated actor
 

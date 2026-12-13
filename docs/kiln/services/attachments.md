@@ -6,7 +6,7 @@ The [creature author guide](../modding/controlled-creatures.md#attach-a-cosmetic
 
 Capture both endpoints in the active server world with `Attachments.Capture`. The key makes a later relation specific to that world session and entity generation. A player's key also includes that incarnation of the login. Capture again after a respawn, a reconnect or a world change.
 
-Root and point attachment writes require an exact entity lifetime witness for both endpoints. On server build 27054986 the mapped generation is the entity's parent ID, so the service refuses capture and attachment on that build.
+Both root and point attachments require Kiln to track the lifetime of each endpoint. Check `world.entity_incarnation` in the running world. When Kiln cannot distinguish the original body from a new spawn that reused its ID, capture and attachment are unavailable.
 
 ```csharp
 if (!Attachments.RootAvailable) return;
