@@ -205,6 +205,30 @@ public sealed unsafe class PadRumbleTests : IDisposable
     }
 
     [Fact]
+    public void Background_rumble_uses_the_collectible_callers_owner_and_stops_on_retirement()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("pad-worker", "Worker", "1.0", "."), 71, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-worker", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(PadWorker).Assembly.Location);
+            ModContext.Remember(code, mod);
+            var run = code.GetType(typeof(PadWorker).FullName!)!.GetMethod(nameof(PadWorker.PlayAndStop))!;
+            Assert.Null(HostAccess.Current);
+            Assert.True((bool)run.Invoke(null, null)!);
+            mod.Retire();
+            var got = Got();
+            Assert.StartsWith("play owner 71 ", got[0]);
+            Assert.StartsWith("play owner 71 ", got[2]);
+            Assert.Equal("stop_owner 71", got[1]);
+            Assert.Equal("stop_owner 71", got[3]);
+            Assert.False((bool)run.Invoke(null, null)!);
+            Assert.Equal(got, Got());
+        }
+        finally { mod.Retire(); load.Unload(); }
+    }
+
+    [Fact]
     public void State_reads_the_motors()
     {
         _state = new UiNative.RumbleState { Low = 0.75f, High = 0.25f, Effects = 2, LastResult = 1167, Sets = 40 };
@@ -322,5 +346,15 @@ public sealed unsafe class PadRumbleTests : IDisposable
         _input->Header.Size = UiNative.InputRumbleSize;
         PlayerLook.Use(LookSettings.Default with { Rumble = true });
         Assert.Equal(["set_game_rumble 1 1"], Got());
+    }
+}
+
+public static class PadWorker
+{
+    public static bool PlayAndStop()
+    {
+        if (!PadRumble.Play(0, 1f, 1f, TimeSpan.Zero).IsValid) return false;
+        PadRumble.StopAll();
+        return PadRumble.Play(0, 1f, 1f, TimeSpan.Zero).IsValid;
     }
 }

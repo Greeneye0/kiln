@@ -5,6 +5,9 @@
 // setting (LookSettings.Rumble) turns the game's own vibration sounds into rumble (Kiln.Audio GameRumble). Since
 // 0.2.0-dev.33 (kiln#271) a wired DualSense, which the game reads through DirectInput, is a controller slot of its own:
 // Kiln sets its motors over USB HID (native/services/ui/dualsense.h); PadRumbleState.Backend says which way a slot goes.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>An effect <see cref="PadRumble.Play"/> started: pass it to <see cref="PadRumble.Stop"/>. The default (0) is no
@@ -142,6 +145,7 @@ public static unsafe class PadRumble
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or
     /// <see cref="ActiveController"/>; <paramref name="duration"/> is negative; a strength is not a number.</exception>
     /// <exception cref="ArgumentException"><paramref name="fade"/> with a zero <paramref name="duration"/>.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static RumbleHandle Play(int controller, float low, float high, TimeSpan duration, bool fade = false)
     {
         if (controller != ActiveController)
@@ -165,8 +169,17 @@ public static unsafe class PadRumble
             Flags = fade ? UiNative.RumbleFade : 0,
         };
         var handle = 0UL;
-        var rc = UiNative.Input->RumblePlay(Owner(), &r, &handle);
-        return rc == UiNative.Ok ? new RumbleHandle(handle) : default;
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        if (mod is not null && !Watch(mod)) return default;
+        var rc = UiNative.Input->RumblePlay(UiModCalls.OwnerId(mod), &r, &handle);
+        if (rc != UiNative.Ok) return default;
+        if (mod is { Unloading: true } or { Alive: false })
+        {
+            // The retirement callback may have run before this worker entered the native mixer.
+            UiNative.Input->RumbleStop(handle);
+            return default;
+        }
+        return new RumbleHandle(handle);
     }
 
     /// <summary>Ends <paramref name="effect"/> at once: its controller's motors follow its other effects, or stop. False when
@@ -178,10 +191,12 @@ public static unsafe class PadRumble
     }
 
     /// <summary>Ends every effect the calling mod plays; how many. Any thread.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;
-        return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(UiModCalls.Caller));
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly());
+        return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(mod));
     }
 
     /// <summary>Controller <paramref name="controller"/>'s motors as Kiln last set them, where its rumble goes
@@ -265,12 +280,10 @@ public static unsafe class PadRumble
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The calling mod's owner (0: Kiln's own); a mod's effects stop when it unloads (the core ends them too when
-    /// it revokes the owner).</summary>
-    private static ulong Owner()
+    /// <summary>Stop the calling mod's effects on retirement, including effects started off the tick thread.</summary>
+    private static bool Watch(ModContext mod)
     {
-        var mod = UiModCalls.Caller;
-        if (mod is null) return 0;
+        if (mod.Unloading || !mod.Alive) return false;
         lock (Watched)
         {
             if (Watched.Add(mod))
@@ -279,8 +292,10 @@ public static unsafe class PadRumble
                     if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
                     lock (Watched) Watched.Remove(mod);
                 };
+            if (mod.Alive && !mod.Unloading) return true;
+            if (!mod.Alive) Watched.Remove(mod);  // retirement may have already taken its callback snapshot
+            return false;
         }
-        return mod.Owner;
     }
 
     /// <summary>Tests: forget the mods watched.</summary>
