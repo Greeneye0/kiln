@@ -801,6 +801,19 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void ABackupCannotSilentlySkipAnUnreadableCharacterStore()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        File.WriteAllText(Path.Combine(_h.Root, ServerCharacterStore.Folder), "not a directory");
+        Assert.ThrowsAny<IOException>(() => SavesBackups.Create("missing", 1, 1001, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
     public void AFailedReplayCannotBackUpThePreviousConfirmation()
     {
         using var native = new FakeSavesTable();

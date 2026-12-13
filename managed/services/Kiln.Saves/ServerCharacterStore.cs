@@ -108,7 +108,13 @@ internal sealed class ServerCharacterStore(string worldRoot, bool byAccount)
     internal static void Backup(string root, string worldId, Action<string, string> add)
     {
         var dir = Path.Combine(root, Folder);
-        if (!Directory.Exists(dir)) return;
+        // Directory.Exists also reports false on access errors. Only an absent
+        // store means there are no characters to include in this generation.
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(dir); }
+        catch (FileNotFoundException) { return; }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new IOException("Cannot back up a linked or invalid server character folder");
         foreach (var path in Directory.EnumerateFiles(dir, "*.ksc*"))
         {
             string name = Path.GetFileName(path);
