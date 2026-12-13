@@ -32,6 +32,9 @@ namespace gf = kiln::gate::functions;
 struct Entry { void* record; uint8_t fresh; };
 static bool qualified = true;
 static bool fail_install = true, fault_retire = false;
+static bool collider_enabled = true, collider_fault = false;
+static int64_t box_type = 7;
+static unsigned collider_calls = 0;
 
 int main() {
     KilnApi api{};
@@ -45,7 +48,7 @@ int main() {
         else if (name == "queries/box.bytes") *out = 96;
         else if (name == "queries/box.half") *out = 80;
         else if (name == "queries/hit.stride") *out = 104;
-        else if (name == "speed/cast.box") *out = 7;
+        else if (name == "speed/cast.box") *out = box_type;
         else *out = 4;
         return KILN_OK;
     };
@@ -63,7 +66,15 @@ int main() {
         *out = name == "world/EntityMapEmplace" ? 0x2000 : 0x1000;
         return true;
     };
-    env.feature_on = [](void*, std::string_view) { return true; };
+    env.feature_on = [](void*, std::string_view name) { return name != "queries.collider_volume" || collider_enabled; };
+    env.call_with_frame = [](void*, uintptr_t target, KilnCallFrame* f, uint32_t nstack) {
+        assert(target == 0x1000 && nstack == 4 && f->stack);
+        assert(f->gpr[0] && f->gpr[1] == 0x20000 && f->gpr[2] == UINT32_MAX && f->gpr[3] == UINT32_MAX);
+        assert(f->stack[0] == 7 && f->stack[1] && f->stack[2] && !f->stack[3]);
+        ++collider_calls;
+        f->rax = 1;
+        return !collider_fault;
+    };
     env.install_entry_hook = [](void*, uint32_t, uintptr_t at, uint32_t, uint32_t, bool checked, KilnTypedFn, void*, KilnHandle* h) -> KilnResult {
         assert(checked);
         if (fail_install && at == 0x2000) return KILN_ERR_UNAVAILABLE;
@@ -195,9 +206,29 @@ int main() {
     complete = false;
     auto unknown = kq::check_collider_volume(box, nullptr, 0);
     assert(!unknown.known && std::string_view(unknown.reason) == "ColliderHitLimit");
+    // Fakes bypass feature checks. Exercise a real GF refusal and a guarded
+    // call fault separately, through the register and stack transport.
+    overlap.reset();
+    collider_enabled = false;
+    const auto held = kq::check_collider_volume(box, nullptr, 0);
+    assert(!held.known && !collider_calls);
+    collider_enabled = true;
+    assert(kq::check_collider_volume(box, nullptr, 0).known && collider_calls == 1);
+    assert(std::string_view(held.reason) == "ColliderQueryUnavailable");
     qualified = false;
     kq::resolve_collider_volume();
     assert(!kq::check_collider_volume(box, nullptr, 0).known);
+    qualified = true;
+    box_type = (int64_t{1} << 32) + 7;
+    kq::resolve_collider_volume();
+    assert(!kq::check_collider_volume(box, nullptr, 0).known && collider_calls == 1);
+    box_type = 7;
+    kq::resolve_collider_volume();
+    collider_fault = true;
+    const auto fault = kq::check_collider_volume(box, nullptr, 0);
+    assert(!fault.known && std::string_view(fault.reason) == "ColliderQueryFault" && collider_calls == 2);
+    collider_fault = false;
+    assert(!kq::check_collider_volume(box, nullptr, 0).known && collider_calls == 2);
     gf::bind(nullptr);
     std::puts("lifetime and placement hooks passed");
 }

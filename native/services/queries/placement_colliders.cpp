@@ -24,7 +24,7 @@ Layout layout;
 bool available{};
 bool failed{};
 constexpr size_t capacity = 32;
-constexpr size_t max_hit_bytes = 128, max_shape_bytes = 128;
+constexpr int64_t max_hit_bytes = 128, max_shape_bytes = 128;
 KilnStr str(const char* s) {return {s, std::strlen(s)};}
 
 bool within(int64_t offset, size_t width, int64_t bytes) {
@@ -46,7 +46,8 @@ void resolve_collider_volume() {
         !constant("queries/box.half", layout.half) || !constant("queries/box.bytes", layout.shape_bytes) ||
         !constant("queries/box.max_skin_um", layout.skin_um) || layout.skin_um < 1 || layout.skin_um > 100000 ||
         !constant("queries/hit.entity", layout.entity) || !constant("queries/hit.stride", layout.stride) ||
-        layout.physics <= 0 || layout.physics > 65536 || layout.shape_bytes > max_shape_bytes ||
+        layout.physics <= 0 || layout.physics > 65536 || layout.box_type < 0 || layout.box_type > UINT32_MAX ||
+        layout.shape_bytes > max_shape_bytes ||
         layout.stride > max_hit_bytes || !within(layout.entity, 4, layout.stride) ||
         !within(layout.mask, 4, layout.shape_bytes) || !within(layout.rotation, 4, layout.shape_bytes) ||
         !within(layout.half, 12, layout.shape_bytes)) return;
@@ -82,10 +83,13 @@ VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const Kiln
     Buffer out{contacts, 0, capacity, nullptr};
     const auto result = overlap::call(g_owner, &out, reinterpret_cast<void*>(system), UINT32_MAX, UINT32_MAX,
                                       static_cast<uint32_t>(layout.box_type), &ref, &pair, 0);
-    if (!result.ok()) {
+    // A policy or thread refusal never entered the game. Only a fault in the
+    // actual call permanently disables this query.
+    if (result.status == KILN_GF_ERR_FAULTED) {
         failed = true;
         return {false, false, "ColliderQueryFault"};
     }
+    if (!result.ok()) return {false, false, "ColliderQueryUnavailable"};
     if (out.data != contacts || out.capacity != capacity) return {false, false, "InvalidColliderBuffer"};
     return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, result.value, excluded, count);
 }
