@@ -79,7 +79,9 @@ internal static unsafe class CreatureSpeedNative
         {
             var t = SpeedNative.T;
             if (t == null || t->Header.Size < Through(PlayerMembers + 5)) return null;
-            return (Members*)((byte*)t + Through(PlayerMembers));
+            var m = (Members*)((byte*)t + Through(PlayerMembers));
+            return m->SetCreatureRates != null && m->CreatureIncarnation != null && m->CreatureInstances != null &&
+                m->SetRemoteCreatureInstances != null && m->CreatureStatus != null ? m : null;
         }
     }
 

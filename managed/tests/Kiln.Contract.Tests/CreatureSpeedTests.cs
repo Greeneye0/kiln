@@ -304,6 +304,23 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void An_incomplete_v1_extension_leaves_the_player_prefix_intact()
+    {
+        var t = CreatureSpeedFake.Make();
+        Serve("kiln.combat.speed", t, typeof(SpeedNative), "_t");
+        var m = (CreatureSpeedNative.Members*)((byte*)t + sizeof(SpeedNative.Table));
+        t->Header.Size--;
+        Assert.False(CreatureAttackSpeed.Available);
+        t->Header.Size++;
+        m->SetCreatureRates = null;
+        Assert.False(CreatureAttackSpeed.Available);
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2));
+        var s = new SpeedNative.Status { Size = (uint)sizeof(SpeedNative.Status) };
+        Assert.Equal(0, t->GetStatus(&s));
+        Assert.Equal(0u, s.Parts);
+    }
+
+    [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
         Assert.True(CreatureAttackSpeed.Available);
