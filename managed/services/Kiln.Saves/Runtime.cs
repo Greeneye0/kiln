@@ -14,7 +14,7 @@ internal static unsafe class SavesRuntime
     private static int _state;  // 0 not tried, 1 active, 2 unavailable
     private static ulong _lastSeq;
     private static string? _worldFile;
-    private static bool _loadedEventSeen, _labHosted;
+    private static bool _loadedEventSeen, _boundFromSave, _labHosted;
     internal static bool NewWorldSession { get; private set; }
     internal static bool TerrainPersistenceAvailable(uint features) =>
         (features & (SavesNative.CanLoad | SavesNative.CanWrite)) == (SavesNative.CanLoad | SavesNative.CanWrite);
@@ -142,8 +142,8 @@ internal static unsafe class SavesRuntime
         return Store.Root;
     }
 
-    private static bool _shutdownAnnounced;
-    private static ulong _savingSeq, _snapshotSeq;
+    private static bool _shutdownAnnounced, _closingHosted;
+    private static ulong _savingSeq, _snapshotSeq, _hostLoadSeq;
 
     /// <summary>The game's load was reported while the world's mod data could not be read yet (a deferred load): its
     /// WorldLoadedEvent goes when the data is read (the pump), so a mod never takes "no data" for the world's data.</summary>
@@ -175,22 +175,31 @@ internal static unsafe class SavesRuntime
         CharacterSync.OnWorldSaving(SaveReason.Shutdown);
     }
 
-    /// <summary>The closed world's last events first: they commit its save, into its own store. Without the game's load hook nothing
-    /// would ever open the next world, so it stays as it was there.</summary>
+    /// <summary>Drain the closed world's last events before detaching its store and completing its requests.</summary>
     private static void CloseHostedWorld()
     {
-        DrainEvents();
+        lock (Gate) _closingHosted = true;
+        try
+        {
+            DrainEvents();
+            // The native queue coalesces backup and save callers. It drops the request at
+            // world stop, even if no failure event reaches this pump before the close.
+            CompleteRequests(default, false, "the hosted world closed before the save completed", closing: true);
+            _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
+            _savingRevision = 0;
+            DetachHostedWorld();
+        }
+        finally { lock (Gate) _closingHosted = false; }
+    }
+
+    private static void DetachHostedWorld()
+    {
         NewWorldSession = false;
         _worldFile = null;
-        if (SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.CanLoad) == 0)
-        {
-            Log(LogLevel.Warn, "Kiln.Saves: hosted world closed; this build has no load hook, so mod data stays open for the next world");
-            return;
-        }
         var closed = Store.WorldId;
         _loadedEventDeferred = null;
         Store.CloseWorld();
-        _loadedEventSeen = false;
+        _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
         InstanceCapabilities.Refresh();
         Log(LogLevel.Info, $"Kiln.Saves: hosted world {closed ?? "(no id yet)"} closed after its shutdown save; the next world opens its own mod data when the game loads it");
@@ -225,11 +234,11 @@ internal static unsafe class SavesRuntime
         Store.CloseWorld();
         Store.Reopenable();
         _shutdownAnnounced = false;
-        _loadedEventSeen = false;
+        _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
         _labHosted = false;
         _worldFile = null;
-        _savingSeq = _snapshotSeq = 0;
+        _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
         _savingRevision = 0;
         _loadedEventDeferred = null;
         lock (Gate)
@@ -248,12 +257,54 @@ internal static unsafe class SavesRuntime
         get
         {
             if (!Ensure()) return true;
-            if (Store.LoadDeferred) return false;  // not read yet: the writer is still busy with the world's folder
+            if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
-            return !hosted || (st is { } c && (c.Features & SavesNative.CanLoad) == 0) || _loadedEventSeen;
+            return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
         }
+    }
+
+    // SetPump starts at the current sequence. A late binding misses LOADED even on
+    // builds that support it. Never adopt an existing hosted world as an empty one.
+    private static bool NeedsHostedLoad => !_loadedEventSeen && Store.WorldId == null &&
+        SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.ClientHosted) != 0;
+
+    // The items service delivers its capture on a separate queue. Check its
+    // originating SAVING before it can displace the current frozen storage.
+    internal static bool BindStorageBatch(Guid world, ulong seq, uint revision)
+    {
+        if ((_hostLoadSeq != 0 && seq <= _hostLoadSeq) ||
+            (_savingSeq != 0 && (seq < _savingSeq || (seq == _savingSeq && revision != _savingRevision))))
+            return false;
+        var id = world == Guid.Empty ? null : world.ToString();
+        if (id != null && Store.WorldId is { } current && !string.Equals(current, id, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (NeedsHostedLoad)
+        {
+            if (id == null && revision != 1) return false;
+            OpenBeforeSave(id, revision);
+        }
+        else if (id != null) Store.AdoptWorld(id);
+        return true;
+    }
+
+    private static void OpenBeforeSave(string? id, uint revision)
+    {
+        if (Store.ProvisionalWorld == Guid.Empty)
+        {
+            var prior = revision - 1;
+            uint unix = 0;
+            if (prior != 0 && Guid.TryParse(id, out var world) &&
+                WorldStore.ReadHeader(WorldFile) is { } header && header.Guid == world && header.Revision == prior)
+                unix = header.Unix;
+            Store.OnWorldLoaded(prior == 0 ? null : id, prior, unix, prior == 0);
+        }
+        if (id != null) Store.AdoptWorld(id);
+        _boundFromSave = true;
+        if (_loadedEventDeferred != null) _loadedEventSeen = true;
+        if (Store.LoadDeferred) InstanceCapabilities.Refresh();
+        else LoadedAfterAll();
     }
 
     internal static string? WorldId => Store.WorldId ?? GuidOf(SavesNative.ReadStatus())?.ToString();
@@ -286,22 +337,32 @@ internal static unsafe class SavesRuntime
         if (!Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         var p = Enqueue(reason, out var error);
         if (p == null) return Task.FromResult(new SaveResult(false, reason, 0, TimeSpan.Zero, error));
-        p.Save = new TaskCompletionSource<SaveResult>();
-        return p.Save.Task;
+        return p.Save!.Task;
     }
 
     internal static Task<BackupInfo> Backup(string name)
     {
         if (!Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         SavesBackups.CheckName(name);
-        var p = Enqueue(SaveReason.Backup, out var error);
+        var p = Enqueue(SaveReason.Backup, out var error, name);
         if (p == null) return Task.FromException<BackupInfo>(new InvalidOperationException($"backup '{name}' not started: {error}"));
-        p.BackupName = name;
-        p.Backup = new TaskCompletionSource<BackupInfo>();
-        return p.Backup.Task;
+        return p.Backup!.Task;
     }
 
-    private static Pending? Enqueue(SaveReason reason, out string? error)
+    private static Pending? Enqueue(SaveReason reason, out string? error, string? name = null)
+    {
+        lock (Gate)
+        {
+            if (_closingHosted)
+            {
+                error = "the hosted world is closing";
+                return null;
+            }
+            return EnqueueLocked(reason, name, out error);
+        }
+    }
+
+    private static Pending? EnqueueLocked(SaveReason reason, string? name, out string? error)
     {
         var t = SavesNative.T!;
         var st = SavesNative.ReadStatus();
@@ -319,19 +380,22 @@ internal static unsafe class SavesRuntime
         }
         var mod = ModContext.CurrentMod;
         var p = new Pending { Reason = reason, AfterSeq = s.LastSeq, Mod = mod };
-        lock (Gate)
+        if (name == null) p.Save = new TaskCompletionSource<SaveResult>();
+        else
         {
-            Requests.Add(p);
-            if (mod != null && Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    lock (Gate)
-                    {
-                        Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
-                        Watched.Remove(mod);
-                    }
-                };
+            p.BackupName = name;
+            p.Backup = new TaskCompletionSource<BackupInfo>();
         }
+        Requests.Add(p);
+        if (mod != null && Watched.Add(mod))
+            mod.Retiring += () =>
+            {
+                lock (Gate)
+                {
+                    Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
+                    Watched.Remove(mod);
+                }
+            };
         return p;
     }
 
@@ -416,6 +480,11 @@ internal static unsafe class SavesRuntime
         if ((ev.Flags & SavesNative.FlagHasGuid) != 0)
             fixed (byte* g = ev.Guid) guid = SavesNative.ToGuid(g);
         var id = guid is { } x && x != Guid.Empty ? x.ToString() : null;
+        // A delayed completion must not confirm another world's staging, including
+        // its storage and owned records, even if the revisions happen to coincide.
+        if (ev.Kind is SavesNative.EvSaving or SavesNative.EvSnapshot or SavesNative.EvWritten &&
+            id != null && Store.WorldId is { } current && !string.Equals(current, id, StringComparison.OrdinalIgnoreCase))
+            return;
         switch (ev.Kind)
         {
             case SavesNative.EvSaving:
@@ -423,6 +492,13 @@ internal static unsafe class SavesRuntime
                 _savingSeq = ev.Seq;
                 _savingRevision = ev.Revision;
                 _snapshotSeq = 0;
+                // Without the load event, native SAVING is the first proof of which
+                // world is open. Its revision is the upcoming one, not the loaded one.
+                if (NeedsHostedLoad)
+                {
+                    if (ev.Revision == 0 || (id == null && ev.Revision != 1)) break;
+                    OpenBeforeSave(id, ev.Revision);
+                }
                 Store.EnsureOpen();
                 if (id != null) Store.AdoptWorld(id);
                 var sync = (ev.Flags & SavesNative.FlagSync) != 0;
@@ -443,7 +519,17 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvWritten:
             {
+                // Reopening the same GUID cannot make a previous visit's write current.
+                // drop_world can clear the native request sequence before the callback.
+                if (_hostLoadSeq != 0 && ev.SaveSeq <= _hostLoadSeq) break;
+                if (_savingSeq != 0 && ev.SaveSeq != 0 &&
+                    (ev.SaveSeq < _savingSeq || (ev.SaveSeq == _savingSeq && _savingRevision != 0 && ev.Revision != _savingRevision))) break;
                 _worldFile = null;
+                if (NeedsHostedLoad)
+                {
+                    if (id == null || ev.Revision == 0 || ev.SaveSeq == 0 || ev.SaveSeq != _savingSeq) break;
+                    OpenBeforeSave(id, ev.Revision);
+                }
                 if (id != null) Store.AdoptWorld(id);
                 var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
@@ -464,7 +550,8 @@ internal static unsafe class SavesRuntime
             case SavesNative.EvFailed:
             {
                 var timeout = (ev.Flags & SavesNative.FlagTimeout) != 0;
-                if (timeout) CompleteRequests(ev, false, "the game did not accept the save request within 60 s");
+                CompleteRequests(ev, false, timeout ? "the game did not accept the save request within 60 s" :
+                    $"the game could not write the save (result {ev.Result})");
                 Log(LogLevel.Warn, $"Kiln.Saves: save {(timeout ? "request timed out" : $"write failed (result {ev.Result})")} ({Saves.Text(reason)})");
                 if (Events.HasSubscribers<WorldSavedEvent>())
                     Events.Post(new WorldSavedEvent(reason, false, ev.Revision, Store.WorldId, WorldFile,
@@ -474,9 +561,18 @@ internal static unsafe class SavesRuntime
             case SavesNative.EvLoaded:
             {
                 _worldFile = null;
-                _loadedEventSeen = true;
+                const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
+                _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;
                 var newWorld = (ev.Flags & SavesNative.FlagNewWorld) != 0;
                 NewWorldSession = newWorld;
+                // The slot or account may be ambiguous before native can provide
+                // the identity. Only NEW_WORLD authorizes a fresh provisional store.
+                if (!newWorld && id == null && NeedsHostedLoad)
+                {
+                    _loadedEventDeferred = (ev.Revision, false);
+                    break;
+                }
+                _loadedEventSeen = true;
                 Store.OnWorldLoaded(id, ev.Revision, ev.WorldUnix, newWorld);
                 InstanceCapabilities.Refresh();
                 if (Store.LoadDeferred) _loadedEventDeferred = (ev.Revision, newWorld);
@@ -499,16 +595,15 @@ internal static unsafe class SavesRuntime
             Events.Post(new WorldLoadedEvent(Store.WorldId, e.Revision, e.NewWorld, WorldFile, Store.Match));
     }
 
-    private static void CompleteRequests(in SavesNative.Event ev, bool success, string? error)
+    private static void CompleteRequests(in SavesNative.Event ev, bool success, string? error, bool closing = false)
     {
         List<Pending> done;
-        var saveSeq = ev.SaveSeq;
-        var kind = ev.Kind;
-        var reason = (SaveReason)ev.Reason;
+        // A failure before acceptance (timeout or world stop) has only its event sequence.
+        // Later requests must survive an older write's delayed failure.
+        var cutoff = !success && ev.SaveSeq == 0 ? ev.Seq : ev.SaveSeq;
         lock (Gate)
         {
-            // Written: every request made before the save was accepted. Timeout: the requests of that reason.
-            done = Requests.Where(p => kind == SavesNative.EvWritten ? saveSeq > p.AfterSeq : p.Reason == reason).ToList();
+            done = Requests.Where(p => closing || cutoff > p.AfterSeq).ToList();
             foreach (var p in done) Requests.Remove(p);
         }
         foreach (var p in done)
@@ -518,7 +613,7 @@ internal static unsafe class SavesRuntime
             try
             {
                 if (p.Save != null)
-                    p.Save.TrySetResult(new SaveResult(success, (SaveReason)ev.Reason, ev.Revision, TimeSpan.FromMilliseconds(ev.DurationMs), error));
+                    p.Save.TrySetResult(new SaveResult(success, closing ? p.Reason : (SaveReason)ev.Reason, ev.Revision, TimeSpan.FromMilliseconds(ev.DurationMs), error));
                 if (p.Backup != null)
                 {
                     if (!success) p.Backup.TrySetException(new InvalidOperationException($"backup '{p.BackupName}' failed: {error}"));

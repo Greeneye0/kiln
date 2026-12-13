@@ -2,7 +2,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using static Kiln.SaveWriter;
 
@@ -21,6 +20,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
 
     private int _epoch = -1;
     private readonly Dictionary<uint, StageJob> _byGen = [];
+    private (uint Revision, string Bundles)? _latest;
     private (uint Revision, uint Unix, string Bundles)? _confirmed;  // the newest generation this session confirmed
     private (uint Revision, uint Unix)? _forced;                     // the newest confirmation forced to disk
     private bool _pruneDue;                                          // retry a deferred pruning at the next confirmation
@@ -29,7 +29,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     /// <summary>What a pruning read, per version of the file (its size and last write time): the world files' and backups'
     /// headers, the kept manifests' blob names. The next pruning reads only files that changed (inbox 50, a hard disk:
     /// "165 read in 18392.0 ms" at the first pruning, 13324.9 ms again at the 11th, the save folder on the game's disk).
-    /// Process-wide (the paths name their world); a file that could not be read is not kept here.</summary>
+    /// Within one world session. Refresh before retiring manifests even if a backup rotated with the same stamps.</summary>
     private readonly Dictionary<string, (long Size, DateTime Written, WorldStore.Header Header)> _headers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Size, DateTime Written, string[] Blobs)> _blobLists = new(StringComparer.Ordinal);
 
@@ -50,18 +50,37 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             else _failed.Remove((root, gen));
     }
 
+    // Read only by an exclusive backup after draining the queue. Same-second replays
+    // can have a different timeline's confirmation at exactly the expected path.
+    public string? LatestBundles(int session, uint gen) =>
+        _epoch == session && _latest is { } s && s.Revision == gen ? s.Bundles : null;
+
     public void Run(Job job)
     {
         if (job.Epoch != _epoch)
         {
             _epoch = job.Epoch;  // another world session: nothing of the last one counts here
             _byGen.Clear();
+            _latest = null;
             _confirmed = null;
             _forced = null;
             _pruneDue = false;
             _folders.Clear();
+            _headers.Clear();
+            _blobLists.Clear();
         }
-        if (job is StageJob s) WriteStaging(s);
+        if (job is StageJob s)
+        {
+            try { WriteStaging(s); }
+            catch
+            {
+                // The writer logs unexpected failures (including instance encoding). Its
+                // confirmation must not promote the preceding snapshot from memory or disk.
+                _byGen.Remove(s.Gen);
+                MarkFailed(s.Root, s.Gen, true);
+                throw;
+            }
+        }
         else if (job is CommitJob c) WriteConfirmation(c);
     }
 
@@ -125,7 +144,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     /// two tries (then twice that): 3 tries with 0.25 s and 0.5 s between them, plus the tries' own file time.</summary>
     internal static int WriteAttempts = 3, RetryMs = 250;
 
-    /// <summary>The blobs that are not on disk, then the pending manifest (unless the same manifest is already in its file).</summary>
+    /// <summary>New or damaged blobs, then the pending manifest (unless the same manifest is already in its file).</summary>
     private (int Fresh, long Bytes) WriteBlobsAndManifest(StageJob job, StageJob? before, ref DiskTime disk, out bool unchanged, out bool same)
     {
         var entries = new SortedDictionary<string, (string Sha, int Size)>(StringComparer.Ordinal);
@@ -142,7 +161,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var sha = Convert.ToHexStringLower(SHA256.HashData(data));
             disk.CpuMs += Since(t);
             var path = WorldStore.BlobPath(job.Root, sha);
-            if (!disk.Exists(path))
+            if (!disk.Exists(path) || !disk.Matches(path, data))
             {
                 disk.CreateFolder(Path.GetDirectoryName(path)!);
                 // Written through, not forced (saves-io): the pending manifest's forced write after them is the save's one
@@ -177,17 +196,37 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var pending = WorldStore.PendingPath(job.Root, job.Gen);
         // The same manifest is already in that file (the save request's staging, one simulation step before the snapshot
         // staging, found nothing changed): writing it again would only change its creation time, which nothing reads.
-        // Blobs are content-addressed (only a blob that is not on disk is written). So a crash at any point finds the same
+        // Blobs are content-addressed (compare the actual bytes before reuse). So a crash at any point finds the same
         // files as after a rewrite: that manifest was renamed into place before this staging, as before.
-        unchanged = before is { Written: true } b && b.Content == job.Content && disk.Exists(pending);
+        unchanged = before is { Written: true } b && b.Content == job.Content && disk.Exists(pending) &&
+                    disk.Matches(pending, Encoding.UTF8.GetBytes(b.Manifest!.ToJsonString()));
+        if (unchanged) job.Manifest = before!.Manifest;
         // The save request's staging of a generation with the bundles of the previous one (confirmed by this process, still
         // on disk) and no new blob: not forced to disk (WorldStore's remarks). The snapshot staging, a late staging and every
         // staging with a change force their write as before.
         same = !unchanged && !job.Snapshot && !job.Late && fresh == 0 && _confirmed is { } c && c.Revision == job.Gen - 1 &&
                c.Bundles == job.Key && disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
-        if (!unchanged) WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
+        if (!unchanged)
+        {
+            if (before is not { Written: true }) PreserveCollision(pending, ref disk);
+            _blobLists.Remove(pending);
+            WorldStore.WriteAtomic(pending, text, ref disk, same ? WorldStore.Durability.Lazy : WorldStore.Durability.Forced);
+        }
+        _latest = (job.Gen, job.Key);
         job.Written = true;
         return (fresh, bytes);
+    }
+
+    // Restaging in the same save replaces its request snapshot. A pre-existing name on
+    // the first staging, or a repeated confirmation name, can be a different timeline's
+    // only manifest. Preserve the complete bytes before replacing it. Repeated attempts
+    // use the same name. The normal retention pass accounts for the referenced blobs.
+    private static void PreserveCollision(string path, ref DiskTime disk)
+    {
+        if (!disk.Exists(path)) return;
+        var bytes = disk.ReadAll(path);
+        var saved = path[..^5] + ".saved-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".json";
+        WorldStore.WriteAtomic(saved, bytes, ref disk, WorldStore.Durability.Through);
     }
 
     /// <summary>Keeps the generation's staging for its confirmation (its manifest; its bundles only while not written).</summary>
@@ -237,13 +276,25 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             }
             else
             {
-                // Not staged in this session (kept beyond the newest few): its pending manifest, as written.
-                if (!disk.Exists(pending))
+                // Beyond the in-memory window. Never promote a failed staging's predecessor
+                // or a damaged pending file, even when it happens to parse as a JSON object.
+                if (Failed(job.Root, job.Rev) || !disk.Exists(pending))
                 {
-                    SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {job.Rev} has no pending manifest; not confirmed");
+                    SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {job.Rev} has no current pending manifest; not confirmed");
                     return;
                 }
-                man = JsonNode.Parse(disk.ReadAll(pending))!.AsObject();
+                man = WorldStore.ReadManifest(disk.ReadAll(pending), new(pending, job.Rev, 0, true), job.WorldId);
+            }
+            // A receipt confirms a usable generation. A damaged or missing blob
+            // between staging and confirmation must leave the change pending.
+            if (staged == null || (exactOwnedStage && job.OwnedRecords != null))
+            {
+                foreach (var (scope, entry) in man["bundles"]!.AsObject())
+                {
+                    var sha = WorldStore.BlobHash(scope, entry);
+                    var path = WorldStore.BlobPath(job.Root, sha);
+                    WorldStore.ReadBlob(scope, entry, disk.ReadAll(path));
+                }
             }
             if (unix == 0 && job.OwnedRecords != null)
             {
@@ -263,17 +314,20 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                    disk.Exists(WorldStore.CommittedPath(job.Root, c.Revision, c.Unix));
             // Written through, not explicitly flushed (saves-io): its data AND final name (MOVEFILE_WRITE_THROUGH on
             // Windows) precede the pending manifest's delete. The pending manifest's flush is not a volume-wide barrier.
-            WorldStore.WriteAtomic(WorldStore.CommittedPath(job.Root, job.Rev, unix), text, ref disk,
+            var committed = WorldStore.CommittedPath(job.Root, job.Rev, unix);
+            PreserveCollision(committed, ref disk);
+            _blobLists.Remove(committed);
+            WorldStore.WriteAtomic(committed, text, ref disk,
                                    same ? WorldStore.Durability.Lazy : WorldStore.Durability.Through);
             if (exactOwnedStage) job.OwnedWorldUnix = unix;
             disk.Delete(pending);
             _confirmed = (job.Rev, unix, bundles);
             if (!same) _forced = (job.Rev, unix);
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception e) when (WorldStore.Unreadable(e))
         {
             _confirmed = null;
-            SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (it stays staged; loading still finds it)");
+            SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (pending file left in place)");
             SavesIoNative.Report(SavesIoNative.Confirmation, disk, queued, Since(t0), job.Inline, failed: true);
             return;
         }
@@ -328,7 +382,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var dir = Path.Combine(root, "manifests");
             return disk.List(() => WorldStore.ListManifestFiles(dir)).Count(m => !m.Name.Pending);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return -1;
         }
@@ -345,22 +399,24 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var dir = new DirectoryInfo(job.SaveDir);
         var files = disk.List(() =>
         {
-            var found = new List<(FileInfo File, bool Live)>();
-            foreach (var entry in dir.EnumerateFileSystemInfos())
+            var found = new List<(FileInfo File, bool Live, bool Active)>();
+            IEnumerable<DirectoryInfo> folders = job.Hosted ? HostedSaveFolders.Inventory(dir) : [dir];
+            foreach (var folder in folders)
+            foreach (var entry in folder.EnumerateFileSystemInfos())
             {
                 if (entry.Name.Equals("backup", StringComparison.OrdinalIgnoreCase))
                 {
                     if (entry is not DirectoryInfo backup) throw new IOException($"{entry.FullName} is not a backup folder");
-                    foreach (var copy in backup.EnumerateFiles()) found.Add((copy, false));
+                    foreach (var copy in backup.EnumerateFiles()) found.Add((copy, false, false));
                 }
                 else if (entry is FileInfo file && file.Name.StartsWith("world", StringComparison.OrdinalIgnoreCase) &&
-                         file.Name.EndsWith(".ksd", StringComparison.OrdinalIgnoreCase)) found.Add((file, true));
+                         file.Name.EndsWith(".ksd", StringComparison.OrdinalIgnoreCase)) found.Add((file, true, ReferenceEquals(dir, folder)));
             }
             return found;
         });
         if (_headers.Count > 4096) _headers.Clear();
         var current = false;
-        foreach (var (file, live) in files)
+        foreach (var (file, live, active) in files)
         {
             if (stagingWaiting()) return PruneResult.Staging;
             var path = file.FullName;
@@ -382,10 +438,20 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 return PruneResult.Unverified;
             if (header.Guid != world) continue;
             if (header.Revision == 0 || header.Unix == 0) return PruneResult.Unverified;
-            if (live && header.Revision == job.Rev && (unix == 0 || unix == header.Unix)) current = true;
+            if (active && header.Revision == job.Rev && (unix == 0 || unix == header.Unix)) current = true;
             wanted.Add((header.Revision, header.Unix));
         }
         return current ? PruneResult.Done : PruneResult.Unverified;
+    }
+
+    private string[] ReadReferences(WorldStore.ManifestName file, (long Size, DateTime Written) stamp, string? world, ref DiskTime disk, out JsonObject bundles)
+    {
+        _blobLists.Remove(file.Path);
+        var man = WorldStore.ReadManifest(disk.ReadAll(file.Path), file, world);
+        bundles = man["bundles"]!.AsObject();
+        var names = bundles.Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
+        _blobLists[file.Path] = (stamp.Size, stamp.Written, names);
+        return names;
     }
 
     /// <summary>Drops manifests no world file needs any more, then blobs no kept manifest names.</summary>
@@ -394,24 +460,94 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         var root = job.Root;
         try
         {
+            var dir = Path.Combine(root, "manifests");
+            var files = disk.List(() => WorldStore.ListManifestFiles(dir));
+            if (stagingWaiting()) return PruneResult.Staging;
+            var all = files.Select(m => m.Name).ToList();
+            var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
+            var keep = new HashSet<string>(StringComparer.Ordinal);
+            var confirmed = all.Where(m => !m.Pending && !m.Displaced).OrderByDescending(m => m.Revision).ToList();
+            // A replay can have many dates for one revision. Count each revision once
+            // and keep all of its dates, including in the active rollback window.
+            var generations = confirmed.Select(m => m.Revision).Distinct().ToArray();
+            var window = generations.Take(WorldStore.KeepGenerations).ToHashSet();
+            window.UnionWith(generations.Where(r => r <= job.Rev).Take(WorldStore.KeepGenerations));
+            foreach (var m in confirmed.Where(m => window.Contains(m.Revision))) keep.Add(m.Path);
+            // Reusing an unchanged header is fine until a manifest could actually be deleted.
+            // A backup slot can rotate in place, including on a coarse or reset clock.
+            var retiring = all.Any(m => !keep.Contains(m.Path) && (!m.Pending || m.Revision <= job.Rev));
+            if (retiring) _headers.Clear();
             var wanted = new HashSet<(uint Revision, uint Unix)>();
             var inventory = Inventory(job, unix, wanted, ref disk);
             if (inventory != PruneResult.Done) return inventory;
             if (_blobLists.Count > 4096) _blobLists.Clear();
-            var dir = Path.Combine(root, "manifests");
-            var files = disk.List(() => WorldStore.ListManifestFiles(dir));
-            var all = files.Select(m => m.Name).ToList();
-            var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
-            var keep = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var m in all.Where(m => !m.Pending).OrderByDescending(m => m.Revision).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
             if (_forced is { } fb) keep.Add(WorldStore.CommittedPath(root, fb.Revision, fb.Unix));  // what the unforced generations after it fall back to
             // An unresolved folder can also leave a confirmation with no file time, or only a pending manifest.
             // Once the path returns, keep those candidates for revisions still in the backup rotation.
             var revisions = wanted.Select(w => w.Revision).ToHashSet();
             foreach (var m in all)
                 if (wanted.Contains((m.Revision, m.Unix)) || (m.Unix == 0 && revisions.Contains(m.Revision))) keep.Add(m.Path);
-            var newest = all.Where(m => !m.Pending).Select(m => m.Revision).DefaultIfEmpty(0u).Max();
-            foreach (var m in all.Where(m => m.Pending && m.Revision > newest)) keep.Add(m.Path);
+            var retained = confirmed.Where(m => keep.Contains(m.Path)).Select(m => m.Revision).ToHashSet();
+            foreach (var m in all.Where(m => m.Displaced && (retained.Contains(m.Revision) || revisions.Contains(m.Revision))))
+                keep.Add(m.Path);
+            // The writer prioritizes stagings over confirmations. After rollback a higher revision
+            // on disk can belong to the old timeline, even while this world's next write is pending.
+            foreach (var m in all.Where(m => m.Pending && m.Revision > job.Rev)) keep.Add(m.Path);
+            // Plan the entire sweep before the first delete. A world saved without Kiln may have no
+            // matching manifest at all. Protect what Load would use, including an older fallback. If a
+            // kept manifest is unreadable we cannot know which blobs are free, so defer the sweep.
+            var check = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (rev, time) in wanted)
+            {
+                if (!confirmed.Any(m => m.Revision < rev && !keep.Contains(m.Path))) continue;
+                foreach (var (candidate, _) in WorldStore.Candidates(all, rev, time, older: true))
+                {
+                    keep.Add(candidate.Path);
+                    check.Add(candidate.Path);
+                    break; // if this candidate is damaged the validation below stops all deletion
+                }
+            }
+            if (!stamps.ContainsKey(WorldStore.CommittedPath(root, job.Rev, unix))) return PruneResult.Unverified;
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            var verified = new HashSet<(string Scope, string Sha, int? Size)>();
+            var cached = new List<WorldStore.ManifestName>();
+            foreach (var m in all.Where(m => keep.Contains(m.Path)))
+            {
+                if (stagingWaiting()) return PruneResult.Staging;
+                var p = m.Path;
+                var stamp = stamps[p];
+                if (!check.Contains(p) && _blobLists.TryGetValue(p, out var known) && known.Size == stamp.Size && known.Written == stamp.Written)
+                {
+                    referenced.UnionWith(known.Blobs);
+                    cached.Add(m);
+                    continue;
+                }
+                var names = ReadReferences(m, stamp, job.WorldId, ref disk, out var bundles);
+                referenced.UnionWith(names);
+                if (!check.Contains(p)) continue;
+                foreach (var (scope, entry) in bundles)
+                {
+                    if (stagingWaiting()) return PruneResult.Staging;
+                    var sha = WorldStore.BlobHash(scope, entry);
+                    if (!verified.Add((scope, sha, entry!["size"]?.GetValue<int>()))) continue;
+                    var path = WorldStore.BlobPath(root, sha);
+                    WorldStore.ReadBlob(scope, entry, disk.ReadAll(path));
+                }
+            }
+            var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
+            var blobs = disk.List(() => Directory.EnumerateFiles(Path.Combine(root, "blobs"), "*", SearchOption.AllDirectories)
+                .Where(f => File.GetLastWriteTimeUtc(f) < cutoff).ToList());
+            // A restored manifest can have the same size and timestamp as its predecessor.
+            // A cache hit may spare a blob, but a miss must never authorize its deletion.
+            if (blobs.Any(f => !Path.GetFileName(f).Contains(".tmp-", StringComparison.Ordinal) &&
+                               !referenced.Contains(Path.GetFileNameWithoutExtension(f))))
+            {
+                foreach (var m in cached)
+                {
+                    if (stagingWaiting()) return PruneResult.Staging;
+                    referenced.UnionWith(ReadReferences(m, stamps[m.Path], job.WorldId, ref disk, out _));
+                }
+            }
             int dropped = 0, blobsDropped = 0;
             foreach (var m in all.Where(m => !keep.Contains(m.Path)))
             {
@@ -419,40 +555,12 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 disk.Delete(m.Path);
                 dropped++;
             }
-            var referenced = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var p in keep)
-            {
-                if (stagingWaiting()) return PruneResult.Staging;
-                var stamped = stamps.TryGetValue(p, out var stamp);
-                if (stamped && _blobLists.TryGetValue(p, out var known) && known.Size == stamp.Size && known.Written == stamp.Written)
-                {
-                    referenced.UnionWith(known.Blobs);
-                    continue;
-                }
-                try
-                {
-                    var named = new List<string>();
-                    if (JsonNode.Parse(disk.ReadAll(p))?["bundles"] is JsonObject list)
-                        foreach (var (_, e) in list)
-                            if (e?["sha256"]?.GetValue<string>() is { } sha) named.Add(sha);
-                    referenced.UnionWith(named);
-                    if (stamped) _blobLists[p] = (stamp.Size, stamp.Written, named.ToArray());
-                }
-                catch (Exception e) when (e is IOException or JsonException)
-                {
-                    _blobLists.Remove(p);
-                    return PruneResult.Done;  // unsure what is referenced: keep every blob
-                }
-            }
-            var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
-            var blobs = disk.List(() => Directory.EnumerateFiles(Path.Combine(root, "blobs"), "*", SearchOption.AllDirectories)
-                .Select(f => (f, File.GetLastWriteTimeUtc(f))).ToList());
-            foreach (var (f, written) in blobs)
+            foreach (var f in blobs)
             {
                 var name = Path.GetFileName(f);
                 var tmp = name.Contains(".tmp-", StringComparison.Ordinal);
                 var sha = tmp ? "" : Path.GetFileNameWithoutExtension(name);
-                if ((tmp || !referenced.Contains(sha)) && written < cutoff)
+                if (tmp || !referenced.Contains(sha))
                 {
                     if (stagingWaiting()) return PruneResult.Staging;
                     disk.Delete(f);
@@ -474,6 +582,11 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: pruning the sidecar failed: {e.Message}");
             return PruneResult.IoError;
+        }
+        catch (Exception e) when (WorldStore.Unreadable(e))
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: deferring pruning because a retained generation could not be verified: {e.Message}");
+            return PruneResult.Unverified;
         }
     }
 }

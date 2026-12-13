@@ -44,23 +44,25 @@ internal static class SavesBackups
         var h = WorldStore.ReadHeader(world) ?? throw new InvalidOperationException($"{world} is not readable");
         if (h.Revision != rev) throw new InvalidOperationException($"{Path.GetFileName(world)} is at revision {h.Revision}, expected {rev}");
         var id = h.Guid.ToString();
-        // Its mod data, decided before anything is copied: its confirmation, else its pending manifest (the same generation,
-        // when its confirmation could not be written; a restore loads it as staged), one that reads and names only blobs
-        // that are there. A generation whose newest staging could not be written has neither that is its own.
-        string? manifest = null;
-        if (store.WorldId == id && store.Root is { } root)
-        {
-            if (store.Writer.WriteFailed(root, rev))
-                throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
-                                                    "the error); the backup would bring the world back without its mods' data");
-            manifest = store.UsableManifest(rev, h.Unix)
+        if (h.Guid == Guid.Empty || store.WorldId != id || store.Root is not { } root || (unix != 0 && h.Unix != unix))
+            throw new InvalidOperationException($"backup '{name}' not made: the world file does not match the completed save");
+        if (store.Writer.WriteFailed(root, rev))
+            throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
+                                                "the error); the backup would bring the world back without its mods' data");
+        // During a deferred load neither Stage nor Commit writes this generation. A
+        // previous timeline can still match every field of the current world header.
+        var expected = store.Writer.LatestBundles(store.Session, rev)
+                       ?? throw new InvalidOperationException($"backup '{name}' not made: generation {rev} was not staged in this session");
+        var manifest = store.UsableManifest(rev, h.Unix, expected)
                        ?? throw new InvalidOperationException($"backup '{name}' not made: mod data generation {rev} has no usable manifest on disk");
-        }
         var created = DateTimeOffset.UtcNow;
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";
+        // Keep completed names distinct from the marker for interrupted backups. Never
+        // resume a previous attempt's scratch directory, even after a clock rollback.
+        if (folder.EndsWith('.') || folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
         var dest = Path.Combine(Dir, folder);
         for (var n = 2; Directory.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
-        var tmp = dest + ".partial";
+        var tmp = Path.Combine(Dir, $"_{Guid.NewGuid():N}.partial");
         Directory.CreateDirectory(Path.Combine(tmp, "savegame"));
         var files = new JsonArray();
         long bytes = 0;
@@ -76,23 +78,21 @@ internal static class SavesBackups
         var worldName = Path.GetFileName(world);
         Add(world, Path.Combine("savegame", worldName));
         var copied = WorldStore.ReadHeader(Path.Combine(tmp, "savegame", worldName));
-        if (copied is not { } c || c.Revision != rev || c.Guid != h.Guid)
+        if (copied != h)
         {
             Directory.Delete(tmp, true);
             throw new InvalidOperationException("the world file changed while it was copied");
         }
         var bundles = 0;
-        if (manifest != null)
+        Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
+        var copiedBlobs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var blob in store.BlobsOf(manifest))
         {
-            Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
-            foreach (var blob in store.BlobsOf(manifest))
-            {
-                Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
-                bundles++;
-            }
+            bundles++;
+            if (!copiedBlobs.Add(blob)) continue;
+            Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
         }
-        if (store.WorldId == id && store.Root is { } directory)
-            ServerCharacterStore.Backup(directory, id, Add);
+        ServerCharacterStore.Backup(root, id, Add);
         var info = new JsonObject
         {
             ["format"] = 1,
@@ -103,16 +103,19 @@ internal static class SavesBackups
             ["worldUnix"] = h.Unix,
             ["reason"] = Saves.Text(reason),
             ["saveFiles"] = new JsonArray(worldName),
-            ["dataManifest"] = manifest != null ? Path.GetFileName(manifest) : null,
+            ["dataManifest"] = Path.GetFileName(manifest),
             ["dataBundles"] = bundles,
             ["files"] = files,
             ["bytes"] = bytes,
             ["kiln"] = Game.KilnVersion,
         };
         File.WriteAllText(Path.Combine(tmp, "backup.json"), info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // Check the finished copy. A source that changed between selection and copying
+        // must not turn into a completed but unusable backup.
+        ValidateRestore(Read(tmp) ?? throw new InvalidDataException("Unreadable backup index"));
         Directory.Move(tmp, dest);
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: backup {folder}: {worldName} revision {rev} + mod data generation " +
-                                        $"{(manifest != null ? rev.ToString() : "none")} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
+                                        $"{rev} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
         return Read(dest)!;
     }
 
@@ -127,7 +130,7 @@ internal static class SavesBackups
                 reason ?? SaveReason.Unknown, (j["files"] as JsonArray)?.Count ?? 0, j["bytes"]?.GetValue<long>() ?? 0,
                 j["dataBundles"]?.GetValue<int>() ?? 0);
         }
-        catch (Exception e) when (e is IOException or JsonException or NullReferenceException or FormatException or InvalidOperationException)
+        catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
         {
             return null;
         }
@@ -141,6 +144,90 @@ internal static class SavesBackups
             .Select(Read).OfType<BackupInfo>().OrderBy(b => b.Created).ToList();
     }
 
+    // Check for missing and extra files throughout the backup before publishing it or replacing a request.
+    private static IEnumerable<string> Inventory(string dir, int depth = 0)
+    {
+        if (depth > 4) throw new InvalidDataException("Unexpected backup folder");
+        foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+        {
+            if (item.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Linked backup entry");
+            if (item is DirectoryInfo sub)
+            {
+                foreach (var path in Inventory(sub.FullName, depth + 1)) yield return path;
+            }
+            else yield return item.FullName;
+        }
+    }
+
+    private static string ValidateRestore(BackupInfo backup)
+    {
+        var dir = backup.Directory;
+        if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Linked backup");
+        var index = File.ReadAllBytes(Path.Combine(dir, "backup.json"));
+        var doc = JsonNode.Parse(index,
+            documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })!.AsObject();
+        if (doc["format"]?.GetValue<int>() != 1 || doc["worldId"]?.GetValue<string>() != backup.WorldId ||
+            backup.Revision == 0 || doc["revision"]?.GetValue<uint>() != backup.Revision ||
+            doc["worldUnix"]?.GetValue<uint>() != backup.WorldUnix || doc["dataBundles"]?.GetValue<int>() != backup.DataBundles ||
+            !Guid.TryParseExact(backup.WorldId, "D", out var world) || world == Guid.Empty || world.ToString() != backup.WorldId ||
+            doc["saveFiles"] is not JsonArray { Count: 1 } saves || saves[0]?.GetValue<string>() is not { Length: > 0 } name ||
+            name.Length != 10 || !name.StartsWith("world", StringComparison.Ordinal) || !char.IsAsciiDigit(name[5]) ||
+            !name.EndsWith(".ksd", StringComparison.Ordinal) || doc["files"] is not JsonArray files)
+            throw new InvalidDataException("Incomplete world backup");
+        var expected = new Dictionary<string, (long Size, string Hash)>(StringComparer.Ordinal);
+        foreach (var row in files)
+        {
+            var rel = row!["path"]!.GetValue<string>();
+            var value = (row["size"]!.GetValue<long>(), row["sha256"]!.GetValue<string>());
+            if (!expected.TryAdd(rel, value)) throw new InvalidDataException($"Duplicate backup entry {rel}");
+        }
+        var side = Path.Combine(dir, "worlds", backup.WorldId);
+        var save = Path.Combine(dir, "savegame", name);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        long total = 0;
+        foreach (var path in Inventory(dir))
+        {
+            var rel = Path.GetRelativePath(dir, path).Replace('\\', '/');
+            if (rel == "backup.json") continue;
+            if (!seen.Add(rel) || !expected.TryGetValue(rel, out var recorded)) throw new InvalidDataException($"Unexpected backup file {rel}");
+            using var stream = File.OpenRead(path);
+            total += stream.Length;
+            if (stream.Length != recorded.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != recorded.Hash)
+                throw new InvalidDataException($"Damaged backup file {rel}");
+        }
+        if (seen.Count != expected.Count || doc["bytes"]?.GetValue<long>() != total || !expected.Remove($"savegame/{name}") ||
+            WorldStore.ReadHeader(save) != new WorldStore.Header(world, backup.Revision, backup.WorldUnix))
+            throw new InvalidDataException("Missing backup files or mismatched world header");
+        var manifests = WorldStore.ListManifests(Path.Combine(side, "manifests"));
+        if (manifests.Count != 1 || Path.GetFileName(manifests[0].Path) != doc["dataManifest"]?.GetValue<string>() ||
+            !WorldStore.Candidates(manifests, backup.Revision, backup.WorldUnix).Any() ||
+            manifests[0].Path != (manifests[0].Pending ? WorldStore.PendingPath(side, backup.Revision) :
+                WorldStore.CommittedPath(side, backup.Revision, manifests[0].Unix)) ||
+            !expected.Remove($"worlds/{backup.WorldId}/manifests/{Path.GetFileName(manifests[0].Path)}"))
+            throw new InvalidDataException("Missing or mismatched sidecar manifest");
+        var man = WorldStore.ReadManifest(File.ReadAllBytes(manifests[0].Path), manifests[0], backup.WorldId);
+        if (man["world"] is { } id && id.GetValue<string>() != backup.WorldId)
+            throw new InvalidDataException("Noncanonical backup world id");
+        var bundles = man["bundles"]!.AsObject();
+        if (bundles.Count != backup.DataBundles) throw new InvalidDataException("Wrong number of sidecar bundles");
+        var blobs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (scope, entry) in bundles)
+        {
+            var sha = WorldStore.BlobHash(scope, entry);
+            if (blobs.Add(sha) && !expected.Remove($"worlds/{backup.WorldId}/blobs/{sha[..2]}/{sha}.json"))
+                throw new InvalidDataException("Unindexed sidecar blob");
+            WorldStore.ReadBlob(scope, entry, File.ReadAllBytes(WorldStore.BlobPath(side, sha)));
+        }
+        var prefix = $"worlds/{backup.WorldId}/{ServerCharacterStore.Folder}/";
+        foreach (var rel in expected.Keys)
+        {
+            if (!rel.StartsWith(prefix, StringComparison.Ordinal) || rel.AsSpan(prefix.Length).Contains('/'))
+                throw new InvalidDataException($"Missing or unexpected backup entry {rel}");
+            ServerCharacterStore.ValidateCopy(Path.Combine(dir, rel));
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(index));
+    }
+
     internal static BackupInfo StageRestore(string name)
     {
         if (!SavesRuntime.Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
@@ -151,9 +238,25 @@ internal static class SavesBackups
         var all = List();
         var b = all.LastOrDefault(x => Path.GetFileName(x.Directory) == name) ?? all.LastOrDefault(x => x.Name == name)
                 ?? throw new ArgumentException($"no backup '{name}' in {Dir}", nameof(name));
+        string indexHash;
+        try
+        {
+            // The native reader accepts a single portable directory name. Reject
+            // a renamed or imported backup it cannot consume before superseding a request.
+            var leaf = Path.GetFileName(b.Directory);
+            if (leaf.Length == 0 || leaf[0] is '.' or '_' || leaf.EndsWith('.') ||
+                leaf.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+                throw new InvalidDataException("Unsupported backup folder name");
+            indexHash = ValidateRestore(b);
+        }
+        catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
+        {
+            throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);
+        }
         var req = new JsonObject
         {
             ["backup"] = Path.GetFileName(b.Directory),
+            ["indexSha256"] = indexHash,
             ["worldId"] = b.WorldId,
             ["revision"] = b.Revision,
             ["staged"] = DateTimeOffset.UtcNow.ToString("O"),
@@ -179,9 +282,10 @@ internal static class SavesBackups
         var p = Path.Combine(d, "restore.json");
         try
         {
-            return File.Exists(p) ? JsonNode.Parse(File.ReadAllText(p))?["backup"]?.GetValue<string>() : null;
+            return File.Exists(p) ? JsonNode.Parse(File.ReadAllText(p),
+                documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?["backup"]?.GetValue<string>() : null;
         }
-        catch (Exception e) when (e is IOException or JsonException)
+        catch (Exception e) when (WorldStore.Unreadable(e))
         {
             return null;
         }

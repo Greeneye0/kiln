@@ -251,12 +251,34 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(3, link.Updates.Count);
     }
 
+    [Fact]
+    public void ATemporaryRosterGapCannotLoseTheLastSheetClear()
+    {
+        Ready();
+        var link = Connect(false);
+        var first = Assert.Single(link.Updates);
+        PlayerStorageMirror.ReceiveSheet(first);
+        PlayerStorageMirror.AckSheet(_player.Entity, new(first.View, first.Seq));
+        Assert.Single(Items.LocalExtraEquipment);
+        link.Listed = false;
+        Pass();
+        _kit.Run(_mod.Retire);
+        link.Listed = true;
+        Pass();
+        var clear = link.Updates.Last();
+        Assert.Empty(clear.Slots);
+        Assert.NotEqual(first.View, clear.View);
+        PlayerStorageMirror.ReceiveSheet(clear);
+        Assert.Empty(Items.LocalExtraEquipment);
+    }
+
     private sealed class Link(StorageMirrorViewer viewer) : IStorageMirrorLink
     {
         internal readonly List<EquipmentSheet> Updates = [];
         public bool Hosting => viewer.Local;
         public EntityId LocalPlayer => viewer.Local ? viewer.Player : default;
-        public IReadOnlyList<StorageMirrorViewer> Viewers() => [viewer];
+        public bool Listed = true;
+        public IReadOnlyList<StorageMirrorViewer> Viewers() => Listed ? [viewer] : [];
         public bool Online = true;
         public bool CanSend(EntityId player) => Online && player == viewer.Player;
         public bool Send(EntityId player, StorageMirrorUpdate update)

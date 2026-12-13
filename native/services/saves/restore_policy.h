@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include <cstdint>
+#include "../ui/sha256.h"
 #include <filesystem>
-#include <iterator>
+#include <fstream>
+#include <stdexcept>
 
 namespace ksaves {
-// A staged restore (saves.cpp apply_staged_restore) copies the backup's sidecar files, relative to
-// kiln/data/worlds/<id>/, over what is there; each copy is atomic (a temp name, then a write-through rename). True: the
-// file already there is kept. Only blobs are content-addressed (blobs/ab/<sha256>.json: the name is the hash of the
-// bytes), so a blob already there with the same size is the same file. A manifest's name is only its revision (and file
-// time): one already there with the same size can be another timeline's (a pending manifest of the same revision staged
-// after an older world file was restored, review 2), and a restore that kept it would load that one. Manifests are
-// always replaced.
-inline bool restore_keeps(const std::filesystem::path& rel, bool exists, uintmax_t have, uintmax_t want) {
-    return exists && have == want && !rel.empty() && *rel.begin() == std::filesystem::path("blobs") &&
-           std::distance(rel.begin(), rel.end()) > 1;
+inline std::string file_sha256(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot open restore file");
+    kui::Sha256 hash;
+    char bytes[32768];
+    while (in.read(bytes, sizeof bytes) || in.gcount())
+        hash.update(bytes, static_cast<size_t>(in.gcount()));
+    if (!in.eof() || in.bad()) throw std::runtime_error("cannot read restore file");
+    return hash.hex();
+}
+
+// A matching length alone says nothing about the contents of a damaged local blob.
+inline bool restore_keeps(const std::filesystem::path& rel, const std::filesystem::path& local, const std::string& sha) {
+    return !rel.empty() && *rel.begin() == "blobs" && rel.filename() == sha + ".json" &&
+           std::filesystem::is_regular_file(local) && file_sha256(local) == sha;
 }
 }  // namespace ksaves

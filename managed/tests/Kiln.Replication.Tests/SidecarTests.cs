@@ -222,6 +222,26 @@ public sealed class SidecarTests : IDisposable
         Assert.Null(client.Get(point.Id, 5000));
     }
 
+    [Fact]
+    public void A_native_track_gap_cannot_undo_an_ordered_clear()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        var value = new SidecarWire.Value(5000, 104, point.Id, new byte[point.Size]);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        client.OnUpdate([value], 1, 105);
+        Assert.NotNull(client.Get(point.Id, 5000));
+        client.OnClear([new(5000, 104, point.Id)], 107);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 104);
+        client.OnUpdate([value], 2, 106);
+        Assert.Null(client.Get(point.Id, 5000));
+        client.OnUpdate([value], 3, 108);
+        Assert.Equal(104u, client.Get(point.Id, 5000)?.Ct);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -365,6 +385,39 @@ public sealed class SidecarTests : IDisposable
         Assert.Empty(host.Of(peer, SidecarWire.Update));
         Assert.Equal(new SidecarWire.Key(child, 100, ext.Id), Assert.Single(Clears(host, peer)));
         Assert.False(ext.TryGet(new(child), out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_refused_final_provider_withdrawal_is_not_lost(bool settled)
+    {
+        const uint entity = 5000, peer = 0x10003;
+        var ext = Replication.Extension<Water>(_name, 1);
+        _dispose.Add(ext);
+        using var provider = ext.On<FakeFuel>((EntityId _, ref Water value) =>
+        {
+            value = new Water { Charges = 5, Max = 6 };
+            return true;
+        });
+        var host = new Host();
+        host.WithFuel.Add(entity);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        var server = new SidecarServerCore(host, settled);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, entity, 100)]);
+        server.Step(1, 101);
+        Assert.Single(host.Of(peer, SidecarWire.Update));
+        provider.Dispose();
+        server.ProvidersChanged();
+        host.RefuseOnce = SidecarWire.Clear;
+        server.Step(2, 102);
+        Assert.Empty(Clears(host, peer));
+        Assert.False(ext.TryGet(new(entity), out _));
+        Assert.True(server.OnResync(peer, [new(entity, 100)], 3));
+        server.Step(3, 103);
+        server.Step(4, 104);
+        Assert.Equal(new SidecarWire.Key(entity, 100, ext.Id), Assert.Single(Clears(host, peer)));
+        Assert.Empty(server.PeerStates[peer].Queue);
     }
 
     [Fact]

@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
-// kiln.saves' staged restore: which sidecar files already in place it keeps (restore_policy.h).
 #include "../restore_policy.h"
+#include <chrono>
 #include <cstdio>
 
 int main() {
     int failures = 0;
     const auto check = [&](bool ok, const char* what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what); failures += !ok; };
-    using std::filesystem::path;
-    check(ksaves::restore_keeps(path("blobs") / "9f" / "9f3c.json", true, 120, 120),
-          "a blob already there with the same size is the same file (content-addressed): kept");
-    check(!ksaves::restore_keeps(path("blobs") / "9f" / "9f3c.json", true, 119, 120), "a blob of another size is replaced");
-    check(!ksaves::restore_keeps(path("blobs") / "9f" / "9f3c.json", false, 0, 120), "a missing blob is copied");
-    check(!ksaves::restore_keeps(path("manifests") / "0000000002.pending.json", true, 512, 512),
-          "a pending manifest of the same revision and size (another timeline's) is replaced by the backup's");
-    check(!ksaves::restore_keeps(path("manifests") / "0000000002-1002.json", true, 512, 512),
-          "a confirmed manifest of the same name and size is replaced too");
-    check(!ksaves::restore_keeps(path("blobs.json"), true, 10, 10), "only the blobs folder is content-addressed");
+    namespace fs = std::filesystem;
+    const std::string sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const fs::path rel = fs::path("blobs") / "ba" / (sha + ".json");
+    const auto local = fs::temp_directory_path() / ("kiln-restore-test-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    check(!ksaves::restore_keeps(rel, local, sha), "missing");
+    std::ofstream(local, std::ios::binary) << "abx";
+    check(!ksaves::restore_keeps(rel, local, sha), "same size, corrupt");
+    std::ofstream(local, std::ios::binary) << "abc";
+    check(ksaves::restore_keeps(rel, local, sha), "verified contents");
+    check(!ksaves::restore_keeps("manifests/0000000001.pending.json", local, sha), "replace manifests");
+    fs::remove(local);
     return failures ? 1 : 0;
 }

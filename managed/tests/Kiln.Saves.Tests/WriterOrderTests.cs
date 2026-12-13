@@ -114,11 +114,11 @@ public class WriterOrderTests : IDisposable
     }
 
     /// <summary>The next start, on that folder, with the world file of <paramref name="revision"/> on disk.</summary>
-    private static WorldStore StartOn(string folder, uint revision)
+    private static WorldStore StartOn(string folder, uint revision, string world = "instances-unit")
     {
         var store = new WorldStore();
         typeof(WorldStore).GetProperty("Root")!.SetValue(store, folder);
-        typeof(WorldStore).GetProperty("WorldId")!.SetValue(store, "instances-unit");
+        typeof(WorldStore).GetProperty("WorldId")!.SetValue(store, world);
         typeof(WorldStore).GetField("_opened", Hidden)!.SetValue(store, true);
         typeof(WorldStore).GetMethod("Load", Hidden)!.Invoke(store, [revision, 1000 + revision]);
         return store;
@@ -262,7 +262,10 @@ public class WriterOrderTests : IDisposable
             freeze.Reached();
             WorldStore.IoHook = op =>
             {
-                if (op is "list" or "read") Thread.Sleep(400);  // the rest of pruning is slow
+                // The first existence check starts the staging. Delay only the pruning under
+                // test, leaving that staging's own blob verification at normal speed.
+                if (op == "check") WorldStore.IoHook = _hook;
+                else if (op is "list" or "read") Thread.Sleep(400);
             };
             Set(0, 50);
             Dispatch(SavesNative.EvSaving, 300, 3);           // a staging comes while pruning runs
@@ -378,6 +381,890 @@ public class WriterOrderTests : IDisposable
     }
 
     [Theory]
+    [InlineData("corrupt blob")]
+    [InlineData("wrong world")]
+    [InlineData("wrong revision")]
+    [InlineData("wrong timestamp")]
+    [InlineData("null revision")]
+    [InlineData("unknown format")]
+    [InlineData("duplicate bundles")]
+    public void ABackupAndReloadRejectTheSameDamagedConfirmation(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(1);
+        Written();
+        var path = Confirmed(1, 1001);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        switch (damage)
+        {
+            case "corrupt blob":
+                var blob = Assert.Single(Store.BlobsOf(path).Except(Store.BlobsOf(Pending(1))));
+                File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+                break;
+            case "wrong world": manifest["world"] = Guid.NewGuid().ToString(); break;
+            case "wrong revision": manifest["revision"] = 2; break;
+            case "wrong timestamp": manifest["worldUnix"] = 1002; break;
+            case "null revision": manifest["revision"] = null; break;
+            case "unknown format": manifest["format"] = 999; break;
+        }
+        File.WriteAllText(path, damage == "duplicate bundles" ? "{\"bundles\":{},\"bundles\":{}}" : manifest.ToJsonString());
+        var backup = SavesBackups.Create("recover", 1, 1001, SaveReason.Backup);
+        var copy = Path.Combine(backup.Directory, "worlds", world.ToString());
+        Assert.True(File.Exists(Path.Combine(copy, "manifests", Path.GetFileName(Pending(1)))));
+        var restored = StartOn(copy, 1, world.ToString());
+        Assert.Equal(DataMatch.Staged, restored.Match);
+        Assert.Equal(22, Value(restored, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(22, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABackupRefusesADifferentWorldFileAtTheSameRevision(bool otherWorld)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        FakeSavesTable.WriteWorldHeader(file, otherWorld ? Guid.NewGuid() : world, 1, 1001);
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("stale", 1, otherWorld ? 1001u : 2001u, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
+    public void AnUnknownClockCannotPromoteAnOldTimelineOverAStaging()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Written();
+        Assert.Equal(Pending(2), Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Store.Commit(2, 0, SaveReason.Request);
+        Written();
+        Assert.Equal(Confirmed(2, 0), Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
+    public void AClockRollbackDoesNotMakeTheLargestTimestampAnExactMatch()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Store.Commit(2, 100, SaveReason.Request);
+        Written();
+        Assert.Null(Store.UsableManifest(2, 0));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), unix: 0, tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), unix: 100, tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData("absent")]
+    [InlineData("partial")]
+    [InlineData("bad hash")]
+    [InlineData("corrupt blob")]
+    [InlineData("repaired blob")]
+    public void PruningPreservesTheOnlyLoadableFallbackOfAGameBackup(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(13);
+        _h.Save(1);
+        Set(0, 20);
+        _h.Save(2);
+        var first = Confirmed(1, 1001);
+        var second = Confirmed(2, 1002);
+        var only = Assert.Single(Store.BlobsOf(first).Except(Store.BlobsOf(second)));
+        File.SetLastWriteTimeUtc(only, DateTime.UtcNow.AddDays(-1));
+        switch (damage)
+        {
+            case "absent": File.Delete(second); break;
+            case "partial": File.WriteAllText(second, "{}"); break;
+            case "bad hash": File.WriteAllText(second, "{\"bundles\":{\"world/mod-0\":{\"sha256\":\"bad\"}}}"); break;
+            case "repaired blob":
+            case "corrupt blob":
+                var blob = Assert.Single(Store.BlobsOf(second).Except(Store.BlobsOf(first)));
+                File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+                break;
+        }
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-3"), world, 2, 1002);
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(13, Value(Store, 0));
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            // Recreating precisely the original bytes repairs the bad blob. Keep all
+            // other writes distinct so that the fallback really is the only good copy.
+            Set(0, damage == "repaired blob" && gen == 20 ? 20 : 100 + (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        if (damage == "repaired blob")
+        {
+            Assert.False(File.Exists(first));
+            Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+            Assert.Equal(20, Value(Store, 0));
+            return;
+        }
+        Assert.True(File.Exists(first), "pruning lost the only readable generation for the backup");
+        Assert.True(File.Exists(only));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(13, Value(Store, 0));
+    }
+
+    [Fact]
+    public void PruningOneSteamAccountRespectsAnotherAccountsWorldAndBackups()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        var users = Path.Combine(Temp("steam"), "userdata");
+        var first = Path.Combine(users, "1", "1203620", "remote");
+        var second = Path.Combine(users, "2", "1203620", "remote");
+        var local = new DirectoryInfo(Temp("other-backend"));
+        HostedSaveFolders.OtherRoots = () => [local];
+        FakeSavesTable.WriteWorldHeader(Path.Combine(local.FullName, "world0.ksd"), world, 4, 1004);
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = first;
+        FakeSavesTable.WriteWorldHeader(Path.Combine(second, "world0.ksd"), world, 2, 1002);
+        FakeSavesTable.WriteWorldHeader(Path.Combine(second, "backup", "world0.ksd.backup-3"), world, 1, 1001);
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(Confirmed(1, 1001)));
+        Assert.True(File.Exists(Confirmed(2, 1002)));
+        Assert.False(File.Exists(Confirmed(3, 1003)));
+        Assert.True(File.Exists(Confirmed(4, 1004)));
+        Store.CloseWorld();
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = second;
+        OpenFolder(_h.Root, world.ToString());
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
+    public void PruningRechecksARotatedBackupBeforeReclaimingASave()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        var backup = Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-3");
+        FakeSavesTable.WriteWorldHeader(backup, world, 1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(backup);
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 41; gen++)
+        {
+            if (gen == 32)
+            {
+                FakeSavesTable.WriteWorldHeader(backup, world, 2, 1002);
+                File.SetLastWriteTimeUtc(backup, stamp);
+            }
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+    }
+
+    [Fact]
+    public void ABackupRequiresEvidenceOfStagingInThisSession()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        // During a deferred read, Stage and Commit both return early. The file can
+        // still match an earlier timeline down to the second.
+        typeof(WorldStore).GetField("_deferred", Hidden)!.SetValue(Store, (1u, 1001u));
+        Store.Stage(2, SaveReason.Backup, false);
+        Store.Commit(2, 1002, SaveReason.Backup);
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("stale", 2, 1002, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
+    public void AStagingChecksSameLengthBlobsEvenBeforeALoadReportsDamage()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        var blob = Store.BlobsOf(Confirmed(1, 1001)).First();
+        var bytes = File.ReadAllBytes(blob);
+        var stamp = File.GetLastWriteTimeUtc(blob);
+        File.WriteAllBytes(blob, new byte[bytes.Length]);
+        File.SetLastWriteTimeUtc(blob, stamp);
+        _h.Save(2);
+        Assert.Equal(bytes, File.ReadAllBytes(blob));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData("entity/test", """{"entities":[{"pos":[0,null,2],"keys":{}}]}""")]
+    [InlineData("entity/test", """{"entities":[{"pos":[0,1,2],"template":"broken","keys":{}}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"character"},"records":[]}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1,2,3]},"records":[],"witness":42}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1,2,3]},"records":[{"slot":1,"rec":[1,1,0,0,0,0,0,0,0,0,0,0],"seen":"bad","keys":{}}]}]}""")]
+    [InlineData("world/test", """{"format":2,"keys":{}}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1]},"records":[]}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[0,1,2]},"records":[{"slot":1,"rec":[0],"keys":{}}]}]}""")]
+    public void ATruncatedRecordCannotDisplaceAnOlderCompleteGeneration(string scope, string json)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var data = System.Text.Encoding.UTF8.GetBytes(json);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+        manifest["bundles"]![scope] = new System.Text.Json.Nodes.JsonObject { ["sha256"] = hash, ["size"] = data.Length };
+        Directory.CreateDirectory(Path.GetDirectoryName(Store.BlobPath(hash))!);
+        File.WriteAllBytes(Store.BlobPath(hash), data);
+        File.WriteAllText(path, manifest.ToJsonString());
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Null(Store.UsableManifest(2, 1002));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpaqueModValueCannotRollBackAnotherModsSave(bool deep)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        // JsonDocument is a supported mod value. Its property names belong to the mod,
+        // and the serializer's depth limit applies before Kiln wraps it in a bundle.
+        var json = deep ? new string('[', 64) + "1" + new string(']', 64) : """{"data":[{"x":1,"x":2}]}""";
+        using var payload = System.Text.Json.JsonDocument.Parse(json);
+        TestMods.As(_h.Mod, () => WorldData.Set("state", payload));
+        _h.Save(2);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(json, Store.FindBundle("world/" + _h.Mod.Info.Id)!.Keys["state"].Json);
+        _h.Save(3);
+        Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(json, Store.FindBundle("world/" + _h.Mod.Info.Id)!.Keys["state"].Json);
+    }
+
+    [Theory]
+    [InlineData("size")]
+    [InlineData("scope")]
+    [InlineData("duplicate key")]
+    [InlineData("missing keys")]
+    public void AValidHashCannotHideAnIncompleteOrSwappedBundle(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var list = manifest["bundles"]!;
+        var entry = list["world/mod-0"]!;
+        if (damage == "size") entry["size"] = 0;
+        else if (damage == "scope") list["world/mod-0"] = list["world/mod-1"]!.DeepClone();
+        else
+        {
+            var data = System.Text.Encoding.UTF8.GetBytes(damage == "duplicate key"
+                ? """{"scope":"world/mod-0","keys":{"state":{},"state":{}}}"""
+                : """{"scope":"world/mod-0","format":1}""");
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+            entry["sha256"] = hash;
+            entry["size"] = data.Length;
+            Directory.CreateDirectory(Path.GetDirectoryName(Store.BlobPath(hash))!);
+            File.WriteAllBytes(Store.BlobPath(hash), data);
+        }
+        File.WriteAllText(path, manifest.ToJsonString());
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("damaged", 2, 1002, SaveReason.Backup));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData("world name")]
+    [InlineData("folder name")]
+    [InlineData("missing format")]
+    [InlineData("missing time")]
+    [InlineData("missing count")]
+    [InlineData("extra world")]
+    [InlineData("indexed extra")]
+    [InlineData("duplicate row")]
+    [InlineData("incomplete row")]
+    public void APartialIndexDoesNotReplaceThePendingRestore(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("bad", 1, 1001, SaveReason.Backup);
+        var index = Path.Combine(bad.Directory, "backup.json");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(index))!.AsObject();
+        var rows = doc["files"]!.AsArray();
+        var save = Path.Combine(bad.Directory, "savegame", "world0.ksd");
+        switch (damage)
+        {
+            case "world name":
+                File.Move(save, Path.Combine(bad.Directory, "savegame", "other.ksd"));
+                doc["saveFiles"]![0] = "other.ksd";
+                rows[0]!["path"] = "savegame/other.ksd";
+                break;
+            case "folder name": break;
+            case "missing format": doc.Remove("format"); break;
+            case "missing time": doc.Remove("worldUnix"); break;
+            case "missing count": doc.Remove("dataBundles"); break;
+            case "extra world": File.Copy(save, Path.Combine(bad.Directory, "savegame", "world1.ksd")); break;
+            case "indexed extra":
+                var rel = $"worlds/{world}/unexpected.json";
+                File.Copy(save, Path.Combine(bad.Directory, rel));
+                var row = rows[0]!.DeepClone();
+                row["path"] = rel;
+                rows.Add(row);
+                doc["bytes"] = bad.Bytes + new FileInfo(save).Length;
+                break;
+            case "duplicate row": rows.Add(rows[0]!.DeepClone()); break;
+            case "incomplete row": rows[0] = null; break;
+        }
+        File.WriteAllText(index, doc.ToJsonString());
+        if (damage == "folder name") Directory.Move(bad.Directory, bad.Directory + " imported");
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("bad"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+    }
+
+    [Theory]
+    [InlineData("close")]
+    [InlineData("failed")]
+    [InlineData("timeout")]
+    public async Task ABackupCannotFollowTheHostIntoAnotherWorld(string ending)
+    {
+        using var native = new FakeSavesTable(hosted: true, requests: true);
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        var save = SavesRuntime.Request(SaveReason.Request);
+        var backup = SavesRuntime.Backup("first");
+        Assert.False(save.IsCompleted);
+        Assert.False(backup.IsCompleted);
+        if (ending == "close") SavesRuntime.LabCloseWorld();
+        else
+        {
+            var ev = new SavesNative.Event { Kind = SavesNative.EvFailed, Seq = 12, Reason = (uint)SaveReason.Request,
+                Flags = ending == "timeout" ? SavesNative.FlagTimeout : 0, SaveSeq = ending == "timeout" ? 0ul : 11ul };
+            typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
+        }
+        Assert.True(save.IsCompletedSuccessfully);
+        Assert.False((await save).Success);
+        Assert.True(backup.IsFaulted);
+        Assert.IsType<InvalidOperationException>(backup.Exception!.InnerException);
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
+    public void RetentionCountsDistinctRevisionsEvenWhenTheClockRepeats()
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        var first = Confirmed(1, 1001);
+        for (uint time = 100; time < 140; ++time)
+            File.WriteAllText(Confirmed(2, time), """{"bundles":{}}""");
+        typeof(WorldStore).GetField("_commits", Hidden)!.SetValue(Store, 10);
+        _h.WriteCurrentWorld(3);
+        _h.Save(3);
+        Assert.True(File.Exists(first));
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Fact]
+    public void APreparationFailureCannotPromoteTheSupersededStaging()
+    {
+        var files = new SidecarFiles(() => false);
+        SaveWriter.StageJob Stage() => new()
+        {
+            Root = _h.Root, WorldId = Store.WorldId, Epoch = Store.Session, Gen = 2, Reason = SaveReason.Request,
+            Late = false, Snapshot = true, Bundles = [], CreatedUnixMs = 1, Kiln = "test",
+        };
+        files.Run(Stage());
+        var next = Stage();
+        next.PrepareBundles = () => throw new InvalidDataException("cannot encode instances");
+        Assert.Throws<InvalidDataException>(() => files.Run(next));
+        files.Run(new SaveWriter.CommitJob
+        {
+            Root = _h.Root, WorldId = Store.WorldId, Epoch = Store.Session, Rev = 2, Unix = 1002, Reason = SaveReason.Request,
+            Prune = false,
+        });
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        Assert.True(files.Failed(_h.Root, 2));
+    }
+
+    [Fact]
+    public void AnAlteredDisplacedCopyIsNotLoaded()
+    {
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var bytes = File.ReadAllBytes(path);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var displaced = path[..^5] + ".saved-" + hash + ".json";
+        File.Move(path, displaced);
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        File.WriteAllText(displaced, """{"bundles":{}}""");
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{\"backup\":123}")]
+    [InlineData("{\"backup\":\"first\",\"backup\":\"second\"}")]
+    public void PartialRestoreRequestsCannotBreakTheStatusRead(string text)
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        File.WriteAllText(Path.Combine(FakeSavesTable.Paths[SavesNative.PathBackups], "restore.json"), text);
+        Assert.Null(SavesBackups.PendingRestore());
+    }
+
+    [Fact]
+    public void ABackupChecksCharacterUploadsAndTheirNamesBeforePublicationAndRestore()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        var characters = new ServerCharacterStore(_h.Root, byAccount: true);
+        var key = new CharacterKey(1, Guid.NewGuid());
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 2; ++i)
+            characters.Write(key, "test", "fresh", 1, now, now, 1, 1, [1, 2, 3]);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("bad", 1, 1001, SaveReason.Backup);
+        var path = characters.FileName(key);
+        var bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        Assert.Throws<InvalidDataException>(() => SavesBackups.Create("corrupt", 1, 1001, SaveReason.Backup));
+        Assert.Equal(2, SavesBackups.List().Count);
+        // An importer can hash a damaged copy or file a valid upload under the wrong account.
+        var index = Path.Combine(bad.Directory, "backup.json");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(index))!;
+        var row = doc["files"]!.AsArray().Single(r => r!["path"]!.GetValue<string>().EndsWith(".ksc.1"))!;
+        var from = row["path"]!.GetValue<string>();
+        var to = from.Replace("0001.ksc", "0002.ksc");
+        File.Move(Path.Combine(bad.Directory, from), Path.Combine(bad.Directory, to));
+        row["path"] = to;
+        File.WriteAllText(index, doc.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("bad"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+    }
+
+    [Fact]
+    public void ABackupCannotSilentlySkipAnUnreadableCharacterStore()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        File.WriteAllText(Path.Combine(_h.Root, ServerCharacterStore.Folder), "not a directory");
+        Assert.ThrowsAny<IOException>(() => SavesBackups.Create("missing", 1, 1001, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
+    [Fact]
+    public void AFailedReplayCannotBackUpThePreviousConfirmation()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.StageOnly(1);
+        Written();
+        WorldStore.IoHook = op => { if (op == "rename") throw new IOException("cannot publish confirmation"); };
+        Store.Commit(1, 1001, SaveReason.Backup);
+        Written();
+        WorldStore.IoHook = _hook;
+        var info = SavesBackups.Create("replay", 1, 1001, SaveReason.Backup);
+        var restored = StartOn(Path.Combine(info.Directory, "worlds", world.ToString()), 1, world.ToString());
+        Assert.Equal(42, Value(restored, 0));
+        Assert.Equal(DataMatch.Staged, restored.Match);
+    }
+
+    [Fact]
+    public void ACompletedBackupNamedPartialCanBeListedAndRestored()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backup = SavesBackups.Create("restore.partial", 1, 1001, SaveReason.Backup);
+        Assert.Equal(backup, Assert.Single(SavesBackups.List()));
+        Assert.Equal(backup, SavesBackups.StageRestore("restore.partial"));
+    }
+
+    [Theory]
+    [InlineData("world")]
+    [InlineData("manifest")]
+    [InlineData("blob")]
+    [InlineData("extra")]
+    [InlineData("missing")]
+    public void APartialRestoreCannotReplaceAnAlreadyStagedGoodBackup(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("damaged", 1, 1001, SaveReason.Backup);
+        var copy = Path.Combine(bad.Directory, "worlds", world.ToString());
+        var manifest = Directory.GetFiles(Path.Combine(copy, "manifests")).Single();
+        switch (damage)
+        {
+            case "world": File.AppendAllText(Path.Combine(bad.Directory, "savegame", "world0.ksd"), "short"); break;
+            case "manifest": File.WriteAllText(manifest, "{}"); break;
+            case "blob": File.WriteAllText(Directory.GetFiles(Path.Combine(copy, "blobs"), "*.json", SearchOption.AllDirectories)[0], "{}"); break;
+            case "extra": File.Copy(manifest, Path.Combine(copy, "manifests", "0000000010.pending.json")); break;
+            case "missing": File.Delete(manifest); break;
+        }
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("damaged"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(17, Value(Store, 0));
+    }
+
+    [Fact]
+    public void RestagingAfterRollbackKeepsTheOnlyPendingGenerationOfABackup()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(2);
+        Written(); // crash after world write but before confirmation
+        var oldBlob = Assert.Single(Store.BlobsOf(Pending(2)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        File.SetLastWriteTimeUtc(oldBlob, DateTime.UtcNow.AddDays(-1));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 2, 777);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        for (uint gen = 2; gen <= 41; gen++)
+        {
+            Set(0, 100 + (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(oldBlob));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), unix: 777, tick: false));
+        Assert.Equal(22, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1002u)]
+    public void ReusingAConfirmationNameDoesNotDestroyTheEarlierCopy(uint time)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(2);
+        Store.Commit(2, time, SaveReason.Request);
+        Written();
+        var before = File.ReadAllBytes(Confirmed(2, time));
+        var oldBlob = Assert.Single(Store.BlobsOf(Confirmed(2, time)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        File.SetLastWriteTimeUtc(oldBlob, DateTime.UtcNow.AddDays(-1));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 2, 1002);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Set(0, 42);
+        _h.StageOnly(2);
+        Store.Commit(2, time, SaveReason.Request);
+        Written();
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            Set(0, 100 + (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(oldBlob));
+        Assert.Contains(Directory.GetFiles(Path.Combine(_h.Root, "manifests")), p => File.ReadAllBytes(p).SequenceEqual(before));
+        Assert.Equal(time == 0 ? DataMatch.Staged : DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+
+    [Fact]
+    public void PruningRechecksCachedReferencesBeforeDeletingAnAgedBlob()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 1, 1001);
+        FiveBundles(1);
+        _h.WriteCurrentWorld(1);
+        _h.Save(1); // warm both caches
+        var first = Confirmed(1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(first);
+        Set(0, 9);
+        _h.Save(2);
+        var second = Confirmed(2, 1002);
+        var old = Assert.Single(Store.BlobsOf(first).Except(Store.BlobsOf(second)));
+        var replacement = Assert.Single(Store.BlobsOf(second).Except(Store.BlobsOf(first)));
+        var text = File.ReadAllText(first);
+        File.WriteAllText(first, text.Replace(Path.GetFileNameWithoutExtension(old), Path.GetFileNameWithoutExtension(replacement)));
+        File.SetLastWriteTimeUtc(first, stamp);
+        File.Delete(second);
+        File.SetLastWriteTimeUtc(replacement, DateTime.UtcNow.AddDays(-1));
+        for (uint gen = 3; gen <= 11; gen++)
+        {
+            Set(0, 100 + (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(replacement));
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(9, Value(Store, 0));
+    }
+
+    [Fact]
+    public void ACrashBetweenAnyTwoPruneDeletesPreservesBothTheCurrentAndFallbackSaves()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 40; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-1"), world, 4, 1004);
+        File.Delete(Confirmed(4, 1004)); // revision 3 is the only usable fallback after revision 2 ages out
+        var orphan = Assert.Single(Store.BlobsOf(Confirmed(2, 1002)).Except(Store.BlobsOf(Confirmed(3, 1003))));
+        var live = Assert.Single(Store.BlobsOf(Confirmed(3, 1003)).Except(Store.BlobsOf(Confirmed(2, 1002))));
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddDays(-1));
+        File.SetLastWriteTimeUtc(live, DateTime.UtcNow.AddDays(-1));
+        var crashes = new List<string>();
+        Set(0, 41);
+        _h.WriteCurrentWorld(41);
+        WorldStore.IoHook = op =>
+        {
+            if (op == "delete") crashes.Add(CopyAsACrashLeavesIt());
+        };
+        _h.Save(41);
+        WorldStore.IoHook = _hook;
+        Assert.True(crashes.Count >= 3); // pending, retired manifest, orphan
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        foreach (var folder in crashes.Append(_h.Root))
+        {
+            var current = StartOn(folder, 41, world.ToString());
+            Assert.Equal(DataMatch.Exact, current.Match);
+            Assert.Equal(41, Value(current, 0));
+            var prior = StartOn(folder, 4, world.ToString());
+            Assert.Equal(DataMatch.Older, prior.Match);
+            Assert.Equal(3, Value(prior, 0));
+        }
+    }
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"bundles\":{},\"revision\":55}")]
+    [InlineData("corrupt blob")]
+    public void ADelayedConfirmationCannotPromoteADamagedPendingFile(string damage)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 5; gen++) _h.StageOnly(gen);
+        Written(); // generation 1 is on disk only
+        if (damage == "corrupt blob") File.WriteAllText(Store.BlobsOf(Pending(1)).First(), "{}");
+        else File.WriteAllText(Pending(1), damage);
+        Store.Commit(1, 1001, SaveReason.Request);
+        Written();
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.True(File.Exists(Pending(1)));
+    }
+    [Fact]
+    public void SavingKnownGoodBytesAgainRepairsAnEarlierCorruptBlob()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Assert.Single(Store.BlobsOf(Confirmed(2, 1002)).Except(Store.BlobsOf(Confirmed(1, 1001))));
+        var bytes = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, new byte[bytes.Length]);
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Set(0, 42);
+        FakeSavesTable.WriteWorldHeader(file, world, 3, 1003);
+        _h.Save(3);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(42, Value(Store, 0));
+    }
+    [Fact]
+    public void AHostSwitchingWorldsAndBackPrunesOnlyTheActiveWorldsRetiredSaves()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var root = FakeSavesTable.Paths[SavesNative.PathData] = Temp("worlds");
+        var saves = FakeSavesTable.Paths[SavesNative.PathSaveDir] = Temp("savegame");
+        var backup = Path.Combine(saves, "backup", "world0.ksd.backup-1");
+        void Switch(Guid world, uint gen)
+        {
+            Store.CloseWorld();
+            FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "world0.ksd"), world, gen, 1000 + gen);
+            Store.OnWorldLoaded(world.ToString(), gen, 1000 + gen, false);
+            Assert.Equal(Path.Combine(root, world.ToString()), Store.Root);
+        }
+        Switch(a, 1);
+        FiveBundles(42);
+        _h.Save(1);
+        FakeSavesTable.WriteWorldHeader(backup, a, 1, 1001);
+        Switch(b, 1);
+        Assert.Equal(DataMatch.None, Store.Match);
+        FiveBundles(17);
+        _h.Save(1);
+        Switch(a, 1);
+        Assert.Equal(42, Value(Store, 0));
+        for (uint gen = 2; gen <= 42; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.False(File.Exists(WorldStore.CommittedPath(Store.Root!, 2, 1002)));
+        Switch(b, 1);
+        Assert.Equal(DataMatch.Exact, Store.Match);
+        Assert.Equal(17, Value(Store, 0));
+        Switch(a, 1);
+        Assert.Equal(DataMatch.Exact, Store.Match);
+        Assert.Equal(42, Value(Store, 0));
+    }
+    [Fact]
+    public void AnIncompleteConfirmationCannotHideThePendingGeneration()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(7);
+        _h.StageOnly(1);
+        Written();
+        var confirmation = Confirmed(1, 1001);
+        File.WriteAllText(confirmation, "{\"bundles\":{\"world/mod-0\":{\"sha256\":\"a\"}}}");
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(7, Value(Store, 0));
+
+        File.WriteAllText(confirmation, "{}");
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(7, Value(Store, 0));
+    }
+
+    [Fact]
+    public void ABackupNeverBorrowsADatedConfirmationFromAnotherTimeline()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Assert.Null(Store.UsableManifest(1, 2001));
+        Set(0, 2);
+        _h.StageOnly(1);
+        Written();
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 2001));
+        Assert.Equal(Confirmed(1, 1001), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), unix: 2001, tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
+    public void AnUndatedConfirmationStillLoadsAfterTheBackupRegainsItsTimestamp()
+    {
+        using var native = new FakeSavesTable();
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.StageOnly(2);
+        Store.Commit(2, 0, SaveReason.Autosave); // the account folder is not yet known
+        Written();
+        var undated = Confirmed(2, 0);
+        Assert.True(File.Exists(undated));
+
+        // Rotate it out of the newest 30. Only the game's backup now names generation 2.
+        var saves = Temp("resolved");
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "backup", "world0.ksd.backup-9"), world, 2, 1002);
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.Equal(undated, Store.UsableManifest(2, 1002));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Theory]
     [InlineData("unknown")]
     [InlineData("missing")]
     [InlineData("other world")]
@@ -487,6 +1374,40 @@ public class WriterOrderTests : IDisposable
         Written();
         Assert.False(File.Exists(Confirmed(2, 1002)));       // it did prune (beyond the newest 30, no backup needs it)
         Assert.True(File.Exists(Confirmed(1, 1001)), "the generation of the game's backup was pruned");
+    }
+
+    [Fact]
+    public void AReloadRechecksRestoredBackupHeadersEvenWithTheSameSizeAndWriteTime()
+    {
+        using var native = new FakeSavesTable();
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        var saves = Temp("restored");
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        var backup = Path.Combine(saves, "backup", "world0.ksd.backup-9");
+        FakeSavesTable.WriteWorldHeader(backup, world, 1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(backup);
+        FiveBundles(1);
+        _h.WriteCurrentWorld(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.WriteCurrentWorld(2);
+        _h.Save(2);
+
+        // A restored folder can preserve timestamps across leaving and reopening a hosted world.
+        FakeSavesTable.WriteWorldHeader(backup, world, 2, 1002);
+        File.SetLastWriteTimeUtc(backup, stamp);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        for (uint gen = 3; gen <= 42; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(Confirmed(2, 1002)), "pruning reused the previous session's backup header");
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
     }
 
     [Fact]
@@ -745,6 +1666,45 @@ public class WriterOrderTests : IDisposable
         {
             SaveWriter.DrainLimit = limit;
         }
+    }
+
+    [Fact]
+    public void ATruncatedManifestFilenameCannotShadowARestoredStaging()
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(10);
+        _h.Save(1);
+        // Native retires the canonical exact confirmation when restoring pending.
+        // A shortened copy of the old filename must not win the next managed load.
+        File.Move(Confirmed(1, 1001), Path.Combine(_h.Root, "manifests", "1-1001.json"));
+        Assert.Throws<InvalidDataException>(() => WorldStore.ListManifestFiles(Path.Combine(_h.Root, "manifests")));
+        FiveBundles(20);
+        _h.StageOnly(1);
+        InstanceHarness.Written();
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(20, Value(Store, 0));
+    }
+
+    [Theory]
+    [InlineData("list")]
+    [InlineData("read")]
+    public void ATransientLoadFailureCannotBeSavedAsAnEmptyWorld(string operation)
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(32);
+        _h.Save(1);
+        WorldStore.IoHook = op => { if (op == operation) throw new IOException("temporarily locked"); };
+        _h.Restart(1, new FakeInstanceWorld(), tick: false);
+        WorldStore.IoHook = _hook;
+        Assert.False(SavesRuntime.WorldDataReady);
+        _h.Save(2);
+        Assert.False(File.Exists(Pending(2)));
+        Assert.False(File.Exists(Confirmed(2, 1002)));
+        Assert.True(Store.RetryLoad());
+        Assert.True(SavesRuntime.WorldDataReady);
+        Assert.Equal(32, Value(Store, 0));
     }
 
     private (Guid World, string File) BackupSetup()

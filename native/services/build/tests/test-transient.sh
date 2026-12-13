@@ -32,7 +32,7 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -pthread \
     -o "$out/stage_barrier_test" "$here/../../saves/tests/stage_barrier_test.cpp"
 "$out/stage_barrier_test"
-# kiln.saves' staged restore: only content-addressed blobs are kept by size; manifests are always replaced.
+# kiln.saves' staged restore reuses only blobs with a verified SHA-256 digest and always replaces manifests.
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
     -o "$out/restore_policy_test" "$here/../../saves/tests/restore_policy_test.cpp"
 "$out/restore_policy_test"

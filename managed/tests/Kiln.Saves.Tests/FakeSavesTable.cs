@@ -43,10 +43,12 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     private static readonly FieldInfo LookedField = typeof(SavesNative).GetField("_looked", BindingFlags.Static | BindingFlags.NonPublic)!;
     private static long _issued, _done, _progressCalls;
     private static uint _features;
+    private static bool _requests;
 
     /// <summary>What path(kind) answers (KILN_SAVES_PATH_*); a kind not here is NOT_FOUND.</summary>
     public static readonly Dictionary<int, string> Paths = [];
 
+    private readonly Func<IEnumerable<DirectoryInfo>> _roots = HostedSaveFolders.OtherRoots;
     private readonly Table* _table;
     private readonly object? _oldTable;
     private readonly object? _oldLooked;
@@ -60,16 +62,21 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <param name="appended">The table has the stage_progress entry (a kiln.saves of 0.2.0-dev.29.3 or later).</param>
     /// <param name="io">The table has gate_table and hands over kiln.internal.saves.io (saves-io), whose reports go to
     /// <see cref="IoSamples"/>.</param>
-    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false)
+    /// <param name="hosted">The game owns a local or Steam save folder.</param>
+    /// <param name="requests">Accept queued save requests for the runtime lifecycle tests.</param>
+    /// <param name="load">Report the game's load events.</param>
+    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false, bool load = true)
     {
+        HostedSaveFolders.OtherRoots = static () => [];
         _oldTable = TableField.GetValue(null);
         _oldLooked = LookedField.GetValue(null);
         Interlocked.Exchange(ref _issued, 0);
         Interlocked.Exchange(ref _done, 0);
         Interlocked.Exchange(ref _progressCalls, 0);
         Paths.Clear();
-        _features = SavesNative.CanRequest | SavesNative.CanWrite | SavesNative.CanLoad | SavesNative.CanSnapshotStage |
-                    (barrier ? StageBarrierFeature : 0u);
+        _requests = requests;
+        _features = SavesNative.CanRequest | SavesNative.CanWrite | (load ? SavesNative.CanLoad : 0u) | SavesNative.CanSnapshotStage |
+                    (barrier ? StageBarrierFeature : 0u) | (hosted ? SavesNative.ClientHosted : 0u);
         _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
         _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io ? 0 : appended ? 1 : 2));
         IoSamples.Clear();
@@ -97,6 +104,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     public void Dispose()
     {
         Paths.Clear();
+        HostedSaveFolders.OtherRoots = _roots;
         TableField.SetValue(null, _oldTable);
         LookedField.SetValue(null, _oldLooked);
         NativeMemory.Free(_table);
@@ -141,7 +149,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Request(uint reason) => SavesNative.Unavailable;
+    private static int Request(uint reason) => _requests ? SavesNative.Ok : SavesNative.Unavailable;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NextEvent(ulong after, SavesNative.Event* ev) => SavesNative.NotFound;

@@ -186,6 +186,106 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Create(Hero));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hosted_switch_opens_only_the_matching_sidecar_even_without_load_events(bool load)
+    {
+        using var native = new FakeSavesTable(hosted: true, load: load);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        foreach (var (world, seq, rev) in new[] { (first, 10ul, 1u), (second, 20ul, 1u), (first, 30ul, 2u) })
+        {
+            Assert.Null(InstanceHarness.Store.WorldId);
+            Assert.False(SavesRuntime.WorldDataReady);
+            if (load) Dispatch(SavesNative.EvLoaded, seq - 1, rev - 1, world, unix: rev > 1 ? 1001u : 0);
+            Dispatch(SavesNative.EvSaving, seq, rev, world);
+            Assert.Equal(world.ToString(), InstanceHarness.Store.WorldId);
+            Assert.True(SavesRuntime.WorldDataReady);
+            var bundle = InstanceHarness.Store.GetBundleRaw("world/unit", "unit");
+            if (rev == 1) Assert.Empty(bundle.Keys);
+            else Assert.Equal("10", bundle.Keys["seq"].Json);
+            bundle.Keys["seq"] = new WorldStore.Slot { Json = seq.ToString() };
+            Dispatch(SavesNative.EvSnapshot, seq + 1, rev, world, saveSeq: seq);
+            Dispatch(SavesNative.EvWritten, seq + 2, rev, world, saveSeq: seq, unix: 1000 + rev);
+            SavesRuntime.LabCloseWorld();
+        }
+    }
+
+    [Fact]
+    public void A_late_hosted_pump_opens_the_previous_revision_if_the_load_event_was_missed()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var world = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, world);
+        Dispatch(SavesNative.EvSaving, 10, 1, world);
+        InstanceHarness.Store.GetBundleRaw("world/unit", "unit").Keys["seq"] = new WorldStore.Slot { Json = "10" };
+        Dispatch(SavesNative.EvSnapshot, 11, 1, world, saveSeq: 10);
+        Dispatch(SavesNative.EvWritten, 12, 1, world, saveSeq: 10, unix: 1001);
+        SavesRuntime.LabCloseWorld();
+        // SetPump starts after the most recent event, including LOADED.
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+        Assert.True(SavesRuntime.WorldDataReady);
+        Dispatch(SavesNative.EvWritten, 21, 2, world, saveSeq: 20, unix: 1002);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 30, 2, world, unix: 1002);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALateHostedIdentityUsesTheMatchingWorldFileDate(bool unidentifiedLoad)
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var world = Guid.NewGuid();
+        var file = Path.Combine(_h.Root, "savegame", "world0.ksd");
+        FakeSavesTable.Paths[SavesNative.PathWorldFile] = file;
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, world);
+        var key = InstanceHarness.Store.GetBundleRaw("world/unit", "unit").Keys["seq"] = new WorldStore.Slot { Json = "10" };
+        _h.Save(1);
+        key.Json = "20";
+        _h.StageOnly(1);
+        InstanceHarness.Store.Commit(1, 900, SaveReason.Request);
+        InstanceHarness.Written();
+        SavesRuntime.LabCloseWorld();
+        if (unidentifiedLoad) Dispatch(SavesNative.EvLoaded, 19, 1, Guid.Empty);
+        Assert.False(SavesRuntime.WorldDataReady);
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+        Assert.True(SavesRuntime.WorldDataReady);
+    }
+
+    [Theory]
+    [InlineData(10ul)]
+    [InlineData(0ul)]
+    public void A_delayed_write_from_a_previous_visit_cannot_replace_the_reopened_world(ulong oldSeq)
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, a);
+        Dispatch(SavesNative.EvSaving, 10, 1, a);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 15, 0, b);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 19, 0, a);
+        Dispatch(SavesNative.EvWritten, 20, 1, a, saveSeq: oldSeq, unix: 1001);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(InstanceHarness.Store.Root!, 1, 1001)));
+        Assert.Equal(0u, InstanceHarness.Store.Generation);
+    }
+
     [Fact]
     public void Receipt_requires_the_matching_game_save_and_world()
     {
@@ -196,10 +296,16 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Dispatch(SavesNative.EvSaving, 10, 1, world);
         Dispatch(SavesNative.EvWritten, 11, 1, world, saveSeq: 9, unix: 1001);
         Assert.False(horse.Receipt.IsCompleted);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(_h.Root, 1, 1001)));
+        Assert.True(File.Exists(WorldStore.PendingPath(_h.Root, 1)));
 
         Dispatch(SavesNative.EvSaving, 20, 2, world);
         Dispatch(SavesNative.EvWritten, 21, 2, Guid.NewGuid(), saveSeq: 20, unix: 1002);
         Assert.False(horse.Receipt.IsCompleted);
+        InstanceHarness.Written();
+        Assert.False(File.Exists(WorldStore.CommittedPath(_h.Root, 2, 1002)));
+        Assert.True(File.Exists(WorldStore.PendingPath(_h.Root, 2)));
 
         Dispatch(SavesNative.EvSaving, 30, 3, world);
         Dispatch(SavesNative.EvWritten, 31, 3, world, saveSeq: 30, unix: 1003);
@@ -240,6 +346,26 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_staged_blob_cannot_get_an_owned_receipt()
+    {
+        var change = Create(Hero);
+        _h.StageOnly(1);
+        InstanceHarness.Written();
+        var store = InstanceHarness.Store;
+        var pending = WorldStore.PendingPath(_h.Root, 1);
+        var blob = Assert.Single(store.BlobsOf(pending));
+        File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+        store.Commit(1, 1001, SaveReason.Request);
+        InstanceHarness.Written();
+        Assert.False(change.Receipt.IsCompleted);
+        Assert.True(File.Exists(pending));
+        _h.Save(2);
+        Assert.Equal(2u, Receipt(change)!.WorldRevision);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.NotNull(Find(Hero, change.Record.Id));
+    }
+
+    [Fact]
     public void A_failed_confirmation_never_acknowledges_and_the_next_real_save_can_retry()
     {
         var horse = Create(Hero);
@@ -274,6 +400,26 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         _h.Save(2);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(future), _h.Bundle(2, scope)!["keys"]![id.ToString("N")]));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(pet), _h.Bundle(2, ServiceCharacters.Scope("kiln.pets", Hero))!["keys"]!["record"]));
+    }
+
+    [Fact]
+    public void A_saved_utf8_payload_at_the_limit_is_readable_after_two_restarts()
+    {
+        var payload = "\"" + new string('é', 4095) + "\"";
+        var change = Create(Hero, payload: payload);
+        for (uint gen = 1; gen <= 2; ++gen)
+        {
+            _h.Save(gen);
+            Assert.NotNull(Receipt(change));
+            Assert.Equal(DataMatch.Exact, _h.Restart(gen, new FakeInstanceWorld(), tick: false));
+            Assert.Equal(payload, Find(Hero, change.Record.Id)?.PayloadJson);
+        }
+    }
+
+    [Fact]
+    public void A_duplicate_payload_property_cannot_invalidate_the_entire_world_save()
+    {
+        Assert.Throws<ArgumentException>(() => Create(Hero, payload: """{"data":{"k":1,"k":2}}"""));
     }
 
     [Fact]

@@ -265,6 +265,7 @@ internal sealed unsafe class SaveWriter
         public string? WorldFile;  // when the event had no file time: its header is read here
         public OwnedRecordStore.Batch? OwnedRecords;
         public uint OwnedWorldUnix;
+        public bool Hosted;
         public string? SaveDir;    // pruning keeps the generations of the world files in it (and its backup/)
     }
 
@@ -774,6 +775,8 @@ internal sealed unsafe class SaveWriter
     /// (<see cref="TryExclusive{T}"/>).</summary>
     public bool WriteFailed(string root, uint gen) => _files.Failed(root, gen);
 
+    public string? LatestBundles(int session, uint gen) => _files.LatestBundles(session, gen);
+
     private sealed class ReaderJob : Job;
 
     /// <summary>What <see cref="_running"/> holds while <see cref="TryExclusive{T}"/> reads.</summary>
@@ -1075,6 +1078,34 @@ internal struct DiskTime
         Checks++;
         Note("checking", path, ms);
         return r;
+    }
+
+    // Compare against the immutable staging without allocating another copy of a large bundle.
+    public bool Matches(string path, ReadOnlySpan<byte> expected)
+    {
+        var t = Now();
+        try
+        {
+            WorldStore.Io("read");
+            using var input = File.OpenRead(path);
+            if (input.Length != expected.Length) return false;
+            Span<byte> buffer = stackalloc byte[8192];
+            while (!expected.IsEmpty)
+            {
+                var part = buffer[..Math.Min(buffer.Length, expected.Length)];
+                input.ReadExactly(part);
+                if (!part.SequenceEqual(expected[..part.Length])) return false;
+                expected = expected[part.Length..];
+            }
+            return true;
+        }
+        finally
+        {
+            var ms = Since(t);
+            ReadMs += ms;
+            Reads++;
+            Note("reading", path, ms);
+        }
     }
 
     public byte[] ReadAll(string path)

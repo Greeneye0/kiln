@@ -176,6 +176,8 @@ internal sealed class SidecarClientCore
                 DropAll();
                 break;
             case ReplNetNative.TrackGap:
+                // Only the native create/destroy track lost events. The sidecar frame order
+                // still holds, including CLEARs that must survive a replay of the same create.
                 _createdAfterGap ??= [];
                 _createdAfterGap.Clear();
                 foreach (var key in _resyncOnCreate.Keys.ToArray()) AwaitCreate(key, 0);
@@ -193,7 +195,6 @@ internal sealed class SidecarClientCore
                         AwaitCreate(key.Entity, _pending[key].CreateTick);
                         _pending.Remove(key);
                     }
-                    foreach (var key in _ordered.Keys.Where(k => k.Ext == id).ToArray()) _ordered.Remove(key);
                 }
                 break;
         }

@@ -297,9 +297,10 @@ public static unsafe class LabBots
     private static LabBotNative.TableV3* DriveTable(string api)
     {
         var t = Require(api);
-        if (t->Header.Size < (uint)sizeof(LabBotNative.TableV3))
+        var drive = (LabBotNative.TableV3*)t;
+        if (t->Header.Size < (uint)sizeof(LabBotNative.TableV3) || drive->Drive == null || drive->DriveSample == null)
             throw new KilnUnavailableException(Capability, $"LabBots.{api} needs dev.33 kiln.labbot synthetic input");
-        return (LabBotNative.TableV3*)t;
+        return drive;
     }
 
     private static long Fixed(double metres) => checked((long)Math.Round(metres * 4294967296.0));  // keen::WorldPosition 32.32

@@ -15,7 +15,8 @@
 #include <windows.h>
 #include "snapshot_stage.h"
 #include "stage_barrier.h"
-#include "restore_policy.h"
+#include "restore_transaction.h"
+#include "kiln_boot_collector.hpp"
 #include "new_world.h"
 #include "io_stats.h"
 #include "world_save_identity.h"
@@ -725,9 +726,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
 }
 
 // ---- staged restore (Saves.RestoreOnNextStart -> kiln/backups/restore.json) ----
-// Runs in kiln_plugin_main, before the game's entry point: the game has not opened its save yet. Copies the backup's
-// world file(s) into the save directory (the files it replaces go to kiln/backups/_before-restore-<stamp>/ first) and
-// its sidecar generation into kiln/data/worlds/<id>/ (content-addressed files: existing ones are kept).
+// Runs in kiln_plugin_main, before the game opens its save.
 std::string stamp_now() {
     SYSTEMTIME t;
     GetSystemTime(&t);
@@ -736,115 +735,66 @@ std::string stamp_now() {
     return b;
 }
 
-bool copy_atomic(const std::filesystem::path& from, const std::filesystem::path& to, std::string& err) {
-    std::error_code ec;
-    std::filesystem::create_directories(to.parent_path(), ec);
-    const std::filesystem::path tmp = to.wstring() + L".kiln-restore.tmp";
-    if (!std::filesystem::copy_file(from, tmp, std::filesystem::copy_options::overwrite_existing, ec)) {
-        err = "copy " + u8s(from) + ": " + ec.message();
-        return false;
-    }
-    if (!MoveFileExW(tmp.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        err = "replace " + u8s(to) + ": error " + std::to_string(GetLastError());
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    return true;
+// An interrupted transaction must be undone before the server can open either side.
+// Merely refusing the plugin would still let the game write to a mixed generation.
+[[noreturn]] void restore_blocked(const std::string& error) {
+    const auto reason = "Kiln.Saves: cannot recover the interrupted restore. Keep the safety copy and "
+                        "restore.active.json, correct the disk or folder error and restart: " + error;
+    logf(KILN_LOG_ERROR, "%s", reason.c_str());
+    kiln::boot::stop_start(g_api, g_owner, "", reason, KILN_BOOT_EXIT_CODE);
+    // Older cores have no stop_start. Called only on the boot thread, before game entry.
+    ExitProcess(KILN_BOOT_EXIT_CODE);
 }
 
 void apply_staged_restore() {
-    const std::filesystem::path req = g_backups / "restore.json";
+    namespace restore = ksaves::restore;
+    const auto req = g_backups / "restore.json";
     std::error_code ec;
-    if (!std::filesystem::exists(req, ec)) return;
-    if (g_client) {  // never write into a client's Steam cloud / local save folders
-        const std::filesystem::path refused = g_backups / ("restore.refused-" + stamp_now() + ".json");
+    if (g_client) {
+        if (!std::filesystem::exists(req, ec)) return;
+        const auto refused = g_backups / ("restore.refused-" + stamp_now() + ".json");
         std::filesystem::rename(req, refused, ec);
-        logf(KILN_LOG_WARN, "saves: a staged restore is for dedicated servers; refused on a game client (kept as %s)",
-             u8s(refused.filename()).c_str());
+        logf(KILN_LOG_WARN, "saves: refused dedicated restore on client (%s)", ec ? "request retained" : "request archived");
         return;
     }
-    nlohmann::json result = {{"requested", req.filename().string()}, {"ok", false}};
-    std::string err;
-    std::vector<std::string> done;
-    auto finish = [&](bool ok) {
-        result["ok"] = ok;
-        result["error"] = err;
-        result["files"] = done;
-        result["finished"] = stamp_now();
-        const std::filesystem::path out = g_backups / ("restore.result-" + stamp_now() + ".json");
-        std::ofstream(out, std::ios::binary) << result.dump(2);
-        std::filesystem::remove(req, ec);
-        if (ok)
-            logf(KILN_LOG_INFO, "saves: restore applied before the game started: %s (%zu files)",
-                 result.value("backup", std::string("?")).c_str(), done.size());
-        else
-            logf(KILN_LOG_ERROR, "saves: staged restore NOT applied: %s (the save was left as it was)", err.c_str());
+    const restore::Transaction transaction{g_backups, g_save_dir, g_data_root, [](const auto& path) {
+        Header h;
+        if (!read_header(path, &h) || zero16(h.guid)) return restore::Identity{};
+        return restore::Identity{guid_text(h.guid), h.revision, h.unix_s};
+    }};
+    const auto recover = [&]() {
+        try {
+            if (!restore::present(transaction.marker())) return false;
+            transaction.recover();
+            return true;
+        } catch (const std::exception& e) {
+            restore_blocked(e.what());
+        }
     };
-    try {
-        std::ifstream rf(req, std::ios::binary);
-        std::stringstream rs;
-        rs << rf.rdbuf();
-        rf.close();
-        const auto r = nlohmann::json::parse(rs.str(), nullptr, false);
-        if (!r.is_object() || !r.contains("backup") || !r["backup"].is_string()) return err = "bad restore.json", finish(false);
-        const std::string name = r["backup"].get<std::string>();
-        result["backup"] = name;
-        if (name.empty() || name.find_first_of("/\\") != std::string::npos || name.rfind("..", 0) == 0)
-            return err = "bad backup name", finish(false);
-        const std::filesystem::path dir = g_backups / u8p(name);
-        std::ifstream bf(dir / "backup.json", std::ios::binary);
-        std::stringstream bs;
-        bs << bf.rdbuf();
-        const auto b = nlohmann::json::parse(bs.str(), nullptr, false);
-        if (!b.is_object() || !b.contains("worldId") || !b.contains("revision") || !b.contains("saveFiles"))
-            return err = "backup.json missing or incomplete in " + u8s(dir), finish(false);
-        const std::string world = b["worldId"].get<std::string>();
-        const uint32_t rev = b["revision"].get<uint32_t>();
-        // Check every world file first: header GUID + revision as recorded.
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path src = dir / "savegame" / u8p(f.get<std::string>());
-            Header h;
-            if (!read_header(src, &h)) return err = "unreadable world file " + u8s(src), finish(false);
-            if (guid_text(h.guid) != world || h.revision != rev)
-                return err = "world file " + u8s(src) + " is " + guid_text(h.guid) + " rev " + std::to_string(h.revision) +
-                             ", backup.json says " + world + " rev " + std::to_string(rev),
-                       finish(false);
+    nlohmann::json result = {{"requested", "restore.json"}, {"ok", false}, {"files", nlohmann::json::array()}};
+    if (recover()) {
+        result["error"] = "interrupted restore rolled back before startup";
+        logf(KILN_LOG_WARN, "saves: interrupted restore rolled back before startup");
+    } else {
+        if (!std::filesystem::exists(req, ec)) return;
+        try {
+            transaction.apply(result, stamp_now());
+            result["ok"] = true;
+            result["error"] = "";
+            logf(KILN_LOG_INFO, "saves: restore applied before startup: %s", result["backup"].get<std::string>().c_str());
+        } catch (const std::exception& e) {
+            const bool rolledBack = recover();
+            if (!rolledBack) std::filesystem::remove(req, ec);
+            result["error"] = e.what();
+            logf(KILN_LOG_ERROR, "saves: restore %s: %s", rolledBack ? "rolled back" : "refused", e.what());
         }
-        const std::filesystem::path safety = g_backups / ("_before-restore-" + stamp_now()) / "savegame";
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path name_f = u8p(f.get<std::string>());
-            const std::filesystem::path cur = g_save_dir / name_f;
-            if (std::filesystem::exists(cur, ec)) {
-                std::filesystem::create_directories(safety, ec);
-                std::filesystem::copy_file(cur, safety / name_f, std::filesystem::copy_options::overwrite_existing, ec);
-                if (ec) return err = "safety copy of " + u8s(cur) + ": " + ec.message(), finish(false);
-            }
-        }
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path name_f = u8p(f.get<std::string>());
-            if (!copy_atomic(dir / "savegame" / name_f, g_save_dir / name_f, err)) return finish(false);
-            done.push_back("savegame/" + f.get<std::string>());
-        }
-        const std::filesystem::path wsrc = dir / "worlds" / u8p(world);
-        if (std::filesystem::exists(wsrc, ec)) {
-            for (auto& e : std::filesystem::recursive_directory_iterator(wsrc, ec)) {
-                if (!e.is_regular_file()) continue;
-                const auto rel = std::filesystem::relative(e.path(), wsrc, ec);
-                const auto dst = g_data_root / u8p(world) / rel;
-                const bool have = std::filesystem::exists(dst, ec);
-                if (ksaves::restore_keeps(rel, have, have ? std::filesystem::file_size(dst, ec) : 0, e.file_size())) continue;
-                if (!copy_atomic(e.path(), dst, err)) return finish(false);
-                done.push_back("worlds/" + world + "/" + u8s(rel.generic_wstring()));
-            }
-        }
-        result["worldId"] = world;
-        result["revision"] = rev;
-        result["safetyCopy"] = u8s(safety.parent_path());
-        finish(true);
-    } catch (const std::exception& e) {
-        err = e.what();
-        finish(false);
     }
+    result["finished"] = stamp_now();
+    const auto out = g_backups / ("restore.result-" + stamp_now() + ".json");
+    std::ofstream report(out, std::ios::binary);
+    report << result.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+    report.close();
+    if (!report) logf(KILN_LOG_WARN, "saves: cannot write restore result");
 }
 
 // ---- tick ----

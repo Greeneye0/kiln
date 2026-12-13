@@ -64,6 +64,24 @@ public sealed unsafe class PlayerStorageNativeTests : IDisposable
         Assert.True(Capabilities.Is("saves.player_storage"));
     }
 
+    [Fact]
+    public void AForeignStorageBatchCannotStageOverTheCurrentWorld()
+    {
+        var current = Guid.NewGuid();
+        InstanceHarness.OpenFolder(_h.Root, current.ToString());
+        Register();
+        Join();
+        _fake.WorldGuid = Guid.NewGuid();
+        Capture(1, 0x456);
+        InstanceHarness.Written();
+        Assert.Empty(_fake.BatchTags);
+        Assert.Null(Store.Native!.Freeze(Character, new EntityId(1), 1));
+        Assert.False(File.Exists(WorldStore.PendingPath(_h.Root, 1)));
+        _fake.WorldGuid = current;
+        Capture(1, 0x789);
+        Assert.NotNull(Store.Native!.Freeze(Character, new EntityId(1), 1));
+    }
+
     private static void Register(string key = "mod:bag", uint slots = 8)
     {
         var bytes = Encoding.UTF8.GetBytes(key);

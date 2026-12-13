@@ -71,7 +71,7 @@ public static partial class OwnedEntityRecords
 
     /// <summary>Creates an independent record for a definition in the calling mod's namespace.</summary>
     /// <remarks>The name must contain 1–128 characters after trimming. Payloads are limited to 8 KiB of UTF-8 JSON,
-    /// 16 nested levels and a positive payload version.</remarks>
+    /// 16 nested levels and a positive payload version. Each object must have unique property names.</remarks>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange Create(CharacterKey owner, string definition, string displayName,

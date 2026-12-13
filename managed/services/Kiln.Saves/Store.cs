@@ -79,8 +79,8 @@ internal sealed unsafe class WorldStore
     /// <summary>Writes every file of the save path, off the tick thread (one writer for the process).</summary>
     internal SaveWriter Writer => SaveWriter.Shared;
 
-    /// <summary>The load of the open world could not read its folder (the writer was still busy with it after
-    /// <see cref="SaveWriter.DrainLimit"/>): its revision and file time, to read it later (<see cref="RetryLoad"/>).</summary>
+    /// <summary>The load could not read its folder (busy writer or disk error). Keep the revision and file time
+    /// to read it later (<see cref="RetryLoad"/>).</summary>
     private (uint Revision, uint Unix)? _deferred;
 
     /// <summary>The game has loaded this world (its matching starts when the data is read).</summary>
@@ -102,7 +102,7 @@ internal sealed unsafe class WorldStore
             Instances.StartMatching();
             GateRecords.StartMatching();
         }
-        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId}: mod data read now that the writer is done: generation {Generation} ({Match})");
+        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId}: mod data read on retry: generation {Generation} ({Match})");
         return true;
     }
 
@@ -168,6 +168,9 @@ internal sealed unsafe class WorldStore
         if (_opened || _closed) return;
         _opened = true;
         if (SavesNative.ReadStatus() is not { HasGuid: not 0 } s) return;  // new world: the id comes with the first save
+        // Hosted status can already describe a later save by the time the pump
+        // handles a load. Bind only from the session's event, including on first use.
+        if ((s.Features & SavesNative.ClientHosted) != 0) return;
         var id = SavesNative.ToGuid(s.Guid).ToString();
         Open(id, s.Revision, s.WorldUnix);
     }
@@ -178,8 +181,6 @@ internal sealed unsafe class WorldStore
         if (root == null) return;
         WorldId = id;
         Root = Path.Combine(root, id);
-        Directory.CreateDirectory(Path.Combine(Root, "manifests"));
-        Directory.CreateDirectory(Path.Combine(Root, "blobs"));
         Load(revision, unix);
         WorldConfigs.Announce(Root);
     }
@@ -205,7 +206,7 @@ internal sealed unsafe class WorldStore
             Open(id, revision, unix);
         }
         else if (!string.Equals(WorldId, id, StringComparison.OrdinalIgnoreCase) || revision != _loadedRevision ||
-                 (unix != 0 && _loadedUnix != 0 && unix != _loadedUnix))
+                 unix != _loadedUnix)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the game loaded world {id} revision {revision}, Kiln had opened " +
                                             $"{WorldId} revision {_loadedRevision}: reloading mod data (objects mods already hold are detached)");
@@ -219,7 +220,7 @@ internal sealed unsafe class WorldStore
         GateRecords.StartMatching();
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId} revision {revision} loaded by the game; mod data " +
                                         (_deferred != null
-                                            ? "not read yet (Kiln.Saves' writer is still busy with this folder): unavailable until it is"
+                                            ? "not read yet (folder unavailable): waiting to retry"
                                             : $"generation {Generation} ({Match}), {_bundles.Count} bundles, {Entities.Summary}, {Instances.Summary}"));
     }
 
@@ -304,30 +305,46 @@ internal sealed unsafe class WorldStore
         _loadedUnix = unix;
         NewSession();
         DetachAll();
+        try
+        {
+            LoadFromDisk(revision, unix);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A temporarily locked listing, manifest or blob is no evidence for selecting
+            // an older save, or for allowing an empty generation to overwrite this one.
+            if (_deferred == null)
+                SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: cannot read world {WorldId} revision {revision}: {ex.Message}. Deferring mod data and saves until it can be read.");
+            _deferred = (revision, unix);
+            Generation = 0;
+            Match = DataMatch.None;
+            Instances.OnLoaded(0, DataMatch.None, true);
+        }
+    }
+
+    private void LoadFromDisk(uint revision, uint unix)
+    {
         var dir = Path.Combine(Root!, "manifests");
         // One stable read (review 1): only once the writer has every file it was handed on disk, and with nothing written
         // while it reads, so a confirmation that is still being written cannot make it take an older generation.
         if (!Writer.TryExclusive("loading mod data", SaveWriter.DrainLimit, () =>
         {
+            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(Path.Combine(Root!, "blobs"));
             Io("list");
             var all = ListManifests(dir);
-            var order = new List<(ManifestName m, DataMatch match)>();
-            foreach (var m in all.Where(m => !m.Pending && m.Revision == revision && (unix == 0 || m.Unix == unix)).OrderByDescending(m => m.Unix))
-                order.Add((m, DataMatch.Exact));
-            foreach (var m in all.Where(m => m.Pending && m.Revision == revision)) order.Add((m, DataMatch.Staged));
-            foreach (var m in all.Where(m => !m.Pending && m.Revision < revision).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
-                order.Add((m, DataMatch.Older));
+            var order = Candidates(all, revision, unix, older: true);
             var unusable = new List<string>();
             foreach (var (m, match) in order)
             {
-                if (!TryLoadManifest(m.Path, out var bundles, out var error))
+                if (!TryLoadManifest(m, out var bundles, out var error, loading: true))
                 {
                     unusable.Add($"Kiln.Saves: manifest {Path.GetFileName(m.Path)} is unusable ({error}); trying an older one");
                     continue;
                 }
                 return (Manifest: (ManifestName?)m, Match: match, Bundles: bundles, Newer: all.Any(x => x.Revision > m.Revision), Count: all.Count, Unusable: unusable);
             }
-            return (Manifest: null, Match: DataMatch.None, Bundles: new List<(string, JsonObject)>(), Newer: all.Count > 0, Count: all.Count, Unusable: unusable);
+            return (Manifest: null, Match: DataMatch.None, Bundles: new List<LoadedBundle>(), Newer: all.Count > 0, Count: all.Count, Unusable: unusable);
         }, out var found))
         {
             // Review 2: the writer is still busy with this folder (a disk that does not answer). Reading it now could take an
@@ -347,7 +364,7 @@ internal sealed unsafe class WorldStore
         foreach (var line in found.Unusable) SavesRuntime.Log(LogLevel.Error, line);
         if (found.Manifest is { } chosen)
         {
-            foreach (var (scope, doc) in found.Bundles) Absorb(scope, doc);
+            foreach (var (scope, doc, original) in found.Bundles) Absorb(scope, doc, original);
             GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
@@ -376,12 +393,22 @@ internal sealed unsafe class WorldStore
         if (!Writer.Idle) throw new StorageRestoreDeferredException("the writer is busy; player storage restore deferred");
         if (!Writer.TryExclusive("reading pending player storage", TimeSpan.Zero, () =>
         {
-            var values = new List<string>();
-            foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending))
-                if (TryLoadManifest(manifest.Path, out var bundles, out _))
-                    foreach (var (name, data) in bundles)
-                        if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
-            return values;
+            try
+            {
+                // After a crash, a pending manifest may be the only copy paired with the
+                // character. A temporary access failure must not start an empty visit.
+                Io("list");
+                var values = new List<string>();
+                foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending && !m.Displaced))
+                    if (TryLoadManifest(manifest, out var bundles, out _, loading: true))
+                        foreach (var (name, data, _) in bundles)
+                            if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
+                return values;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new StorageRestoreDeferredException($"cannot read pending player storage: {e.Message}; restore deferred");
+            }
         }, out var result))
         {
             throw new StorageRestoreDeferredException("player storage pending candidates are not available yet; restore deferred");
@@ -389,35 +416,146 @@ internal sealed unsafe class WorldStore
         return result;
     }
 
-    private bool TryLoadManifest(string path, out List<(string scope, JsonObject doc)> bundles, out string error)
+    internal static string BlobHash(string scope, JsonNode? entry)
+    {
+        var sha = entry?["sha256"]?.GetValue<string>();
+        if (sha is not { Length: 64 } || !sha.All(char.IsAsciiHexDigitLower))
+            throw new InvalidDataException($"{scope}: invalid sha256");
+        if (entry!.AsObject().TryGetPropertyValue("size", out var size) && size?.GetValue<int>() is not > 0)
+            throw new InvalidDataException($"{scope}: invalid bundle size");
+        return sha;
+    }
+
+    // Older manifests can lack metadata. When present it must agree with the file the loader selected.
+    internal static JsonObject ReadManifest(byte[] bytes, ManifestName file, string? world)
+    {
+        if (file.Displaced && !file.Path.EndsWith(".saved-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".json", StringComparison.Ordinal))
+            throw new InvalidDataException("displaced manifest checksum mismatch");
+        var man = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
+                  ?? throw new InvalidDataException("empty manifest");
+        if ((man.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1) ||
+            (man.TryGetPropertyValue("world", out var id) && (id == null || !string.Equals(id.GetValue<string>(), world, StringComparison.OrdinalIgnoreCase))) ||
+            (man.TryGetPropertyValue("revision", out var revision) && revision?.GetValue<uint>() != file.Revision) ||
+            (man.TryGetPropertyValue("worldUnix", out var unix) && unix?.GetValue<uint>() != file.Unix) ||
+            (man.TryGetPropertyValue("state", out var state) && state?.GetValue<string>() != (file.Pending ? "pending" : "committed")))
+            throw new InvalidDataException("unsupported manifest or mismatched world, revision, timestamp or state");
+        if (man["bundles"] is not JsonObject list) throw new InvalidDataException("missing bundles");
+        foreach (var (scope, entry) in list) BlobHash(scope, entry);
+        return man;
+    }
+
+    // The serializer gets its full 64 levels inside a mod value. Kiln adds a bundle
+    // and a key map, plus one array and object per entity, holder or item record.
+    // Keep in sync with mod_value_depth in restore_inventory.h.
+    private static int ModValueDepth(string scope)
+    {
+        var slash = scope.IndexOf('/');
+        if (slash < 0) return 0;
+        return scope.AsSpan(0, slash) switch
+        {
+            "world" or "player" or "character" or "carried" or "server-character" or "server-carried" => 2,
+            "entity" => 4,
+            "instances" or "character-instances" => 6,
+            _ => 0,
+        };
+    }
+
+    private static JsonObject ParseBlob(string scope, byte[] bytes)
+    {
+        var depth = ModValueDepth(scope);
+        var options = new JsonDocumentOptions { MaxDepth = 64 + depth, AllowDuplicateProperties = false };
+        try
+        {
+            return JsonNode.Parse(bytes, documentOptions: options)?.AsObject() ?? throw new InvalidDataException("empty blob");
+        }
+        catch (JsonException) when (depth != 0)
+        {
+            // JsonDocument and extension data can serialize repeated names. Only the
+            // contents of a mod's individual values are opaque, never the keys themselves.
+            options.AllowDuplicateProperties = true;
+            var root = JsonElement.Parse(bytes, options);
+            CheckNames(root, depth);
+            return JsonObject.Create(root) ?? throw new InvalidDataException("empty blob");
+        }
+
+        static void CheckNames(JsonElement element, int remaining, bool keyMap = false)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray()) CheckNames(item, remaining - 1);
+            }
+            else if (element.ValueKind == JsonValueKind.Object)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name)) throw new InvalidDataException("duplicate bundle property");
+                    if (!keyMap) CheckNames(property.Value, remaining - 1, remaining == 2 && property.NameEquals("keys"));
+                }
+            }
+        }
+    }
+
+    internal static JsonObject ReadBlob(string scope, JsonNode? entry, byte[] bytes)
+    {
+        var sha = BlobHash(scope, entry);
+        if (entry!.AsObject().TryGetPropertyValue("size", out var size) && size?.GetValue<int>() != bytes.Length)
+            throw new InvalidDataException($"{scope}: incorrect bundle size");
+        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (actual != sha) throw new InvalidDataException($"blob {sha[..12]} has sha256 {actual[..12]}");
+        var doc = ParseBlob(scope, bytes);
+        if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal)) return doc; // opaque core document
+        if (doc.TryGetPropertyValue("format", out var format) && format?.GetValue<uint>() != 1)
+            throw new InvalidDataException($"{scope}: unsupported bundle format");
+        if (doc.TryGetPropertyValue("scope", out var declared) && declared?.GetValue<string>() != scope)
+            throw new InvalidDataException($"{scope}: bundle belongs to another scope");
+        if (scope.StartsWith("entity/", StringComparison.Ordinal))
+            EntityTable.ValidateRecords(doc);
+        else if (scope.StartsWith(InstanceStore.WorldPrefix, StringComparison.Ordinal) ||
+                 scope.StartsWith(InstanceStore.CharacterPrefix, StringComparison.Ordinal))
+            InstanceStore.ValidateHolders(scope, doc);
+        else if (doc["keys"] is not JsonObject)
+            throw new InvalidDataException($"{scope}: missing bundle contents");
+        return doc;
+    }
+
+    internal static bool Unreadable(Exception e) =>
+        e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException;
+
+    private readonly record struct LoadedBundle(string Scope, JsonObject Doc, byte[]? Original);
+
+    private bool TryLoadManifest(ManifestName file, out List<LoadedBundle> bundles, out string error, string? expected = null, bool loading = false)
     {
         bundles = [];
         error = "";
         try
         {
             Io("read");
-            var man = JsonNode.Parse(File.ReadAllBytes(path))?.AsObject() ?? throw new InvalidDataException("empty");
-            if (man["bundles"] is not JsonObject list) return true;
-            foreach (var (scope, entry) in list)
+            var man = ReadManifest(File.ReadAllBytes(file.Path), file, WorldId);
+            if (expected != null && BundlesKey(man["bundles"]!.AsObject()) != expected)
+                throw new InvalidDataException("the manifest belongs to a previous staging");
+            foreach (var (scope, entry) in man["bundles"]!.AsObject())
             {
-                var sha = entry?["sha256"]?.GetValue<string>() ?? throw new InvalidDataException($"{scope}: no sha256");
+                var sha = BlobHash(scope, entry);
                 Io("read");
-                var bytes = File.ReadAllBytes(BlobPath(sha));
-                var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
-                if (actual != sha) throw new InvalidDataException($"{scope}: blob {sha[..12]} has sha256 {actual[..12]}");
-                var doc = JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException($"{scope}: empty blob");
-                bundles.Add((scope, doc));
+                var path = BlobPath(sha);
+                var bytes = File.ReadAllBytes(path);
+                bundles.Add(new(scope, ReadBlob(scope, entry, bytes),
+                    scope.StartsWith(ServiceCharacters.Prefix + OwnedRecordStore.Service + "/character/", StringComparison.Ordinal) ? bytes : null));
             }
             return true;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (Unreadable(e))
         {
+            // A missing blob makes this generation incomplete. Access failures need a retry.
+            if (loading && (e is UnauthorizedAccessException || e is IOException and not (FileNotFoundException or DirectoryNotFoundException)))
+                throw;
             error = e.Message;
             return false;
         }
     }
 
-    private void Absorb(string scope, JsonObject doc)
+    private void Absorb(string scope, JsonObject doc, byte[]? original)
     {
         if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal))
         {
@@ -436,7 +574,15 @@ internal sealed unsafe class WorldStore
         }
         var mod = ModOf(scope);
         var b = new Bundle(scope, mod);
-        if (doc["keys"] is JsonObject keys)
+        // Re-encoding a UTF-8 payload can turn a two-byte character into a six-byte
+        // escape and make a valid owned record exceed its 8 KiB limit on reload.
+        if (original != null)
+        {
+            using var raw = JsonDocument.Parse(original);
+            foreach (var key in raw.RootElement.GetProperty("keys").EnumerateObject())
+                b.Keys[key.Name] = new Slot { Json = key.Value.GetRawText() };
+        }
+        else if (doc["keys"] is JsonObject keys)
             foreach (var (k, v) in keys)
                 b.Keys[k] = new Slot { Json = v?.ToJsonString() ?? "null" };
         _bundles[scope] = b;
@@ -597,7 +743,7 @@ internal sealed unsafe class WorldStore
         {
             // Not read yet (review 2): an empty store must never be staged over the data on disk. The world file of this
             // save gets no generation of its own; loading it takes the newest one on disk, which is the data this world had.
-            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {gen} not staged: this world's mod data is not read yet (the writer is still busy)");
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {gen} not staged: this world's mod data is not read yet");
             return;
         }
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -767,40 +913,57 @@ internal sealed unsafe class WorldStore
         else owned?.Finish(0);
         // Refresh the native path without disk I/O. A pruning interrupted by a staging or an unknown save folder
         // retries at the next confirmation, using that confirmation's folder and world identity.
-        job.SaveDir = Saves.SaveDirectory;
+        if (SavesNative.ReadStatus() is { } status)
+        {
+            job.SaveDir = Saves.SaveDirectory;
+            job.Hosted = (status.Features & SavesNative.ClientHosted) != 0;
+        }
         Generation = rev;
         Match = DataMatch.Exact;
         _loadedRevision = rev;
-        if (unix != 0) _loadedUnix = unix;
+        _loadedUnix = unix;
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
     }
 
     // ---- files ----
-    internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending);
+    internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending, bool Displaced = false);
 
-    internal static List<ManifestName> ListManifests(string dir) => ListManifestFiles(dir).Select(m => m.Name).ToList();
+    internal static List<ManifestName> ListManifests(string dir) => ListManifestFiles(dir, selecting: true).Select(m => m.Name).ToList();
 
     /// <summary>The manifests with each file's size and last write time, from the one listing (pruning keeps what it read of a
     /// manifest per version of the file).</summary>
-    internal static List<(ManifestName Name, long Size, DateTime Written)> ListManifestFiles(string dir)
+    internal static List<(ManifestName Name, long Size, DateTime Written)> ListManifestFiles(string dir, bool selecting = false)
     {
         var list = new List<(ManifestName, long, DateTime)>();
         var folder = new DirectoryInfo(dir);
-        if (!folder.Exists) return list;
         foreach (var info in folder.EnumerateFiles("*.json"))
         {
             var f = System.IO.Path.Combine(dir, info.Name);
             var n = System.IO.Path.GetFileNameWithoutExtension(f);
-            if (n.EndsWith(".pending", StringComparison.Ordinal))
+            var saved = n.IndexOf(".saved-", StringComparison.Ordinal);
+            if (saved > 0)
             {
-                if (uint.TryParse(n[..^8], out var r)) list.Add((new ManifestName(f, r, 0, true), info.Length, info.LastWriteTimeUtc));
-                continue;
+                if (n.Length != saved + 7 + 64 || !n[(saved + 7)..].All(char.IsAsciiHexDigitLower)) continue;
+                n = n[..saved];
             }
+            var pending = n.EndsWith(".pending", StringComparison.Ordinal);
             var dash = n.IndexOf('-');
-            if (dash > 0 && uint.TryParse(n[..dash], out var rev) && uint.TryParse(n[(dash + 1)..], out var unix))
-                list.Add((new ManifestName(f, rev, unix, false), info.Length, info.LastWriteTimeUtc));
+            uint rev, unix = 0;
+            if (pending)
+            {
+                if (!uint.TryParse(n[..^8], out rev)) continue;
+            }
+            else if (dash <= 0 || !uint.TryParse(n[..dash], out rev) || !uint.TryParse(n[(dash + 1)..], out unix)) continue;
+            // Native restore retires competing canonical names. A shortened copy must
+            // never win the next load. Keep its data for inspection by deferring GC.
+            if (n != (pending ? $"{rev:D10}.pending" : $"{rev:D10}-{unix}"))
+            {
+                if (selecting) continue;
+                throw new InvalidDataException($"Noncanonical manifest name {info.Name}");
+            }
+            list.Add((new ManifestName(f, rev, unix, pending, saved > 0), info.Length, info.LastWriteTimeUtc));
         }
         return list;
     }
@@ -808,7 +971,6 @@ internal sealed unsafe class WorldStore
     internal static string PendingPath(string root, uint rev) => Path.Combine(root, "manifests", $"{rev:D10}.pending.json");
     internal static string CommittedPath(string root, uint rev, uint unix) => Path.Combine(root, "manifests", $"{rev:D10}-{unix}.json");
     internal static string BlobPath(string root, string sha) => Path.Combine(root, "blobs", sha[..2], sha + ".json");
-    private string CommittedPath(uint rev, uint unix) => CommittedPath(Root!, rev, unix);
     internal string BlobPath(string sha) => BlobPath(Root!, sha);
 
     internal static void WriteAtomic(string path, byte[] data)
@@ -941,44 +1103,59 @@ internal sealed unsafe class WorldStore
             if (f.Read(b) != b.Length || b[0] != (byte)'S' || b[1] != (byte)'V' || b[2] != (byte)'2' || b[3] != (byte)'C') return null;
             return new Header(new Guid(b.Slice(0x0C, 16)), BitConverter.ToUInt32(b[0x1C..]), BitConverter.ToUInt32(b[0x20..]));
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
 
-    /// <summary>The manifest of generation <paramref name="rev"/> a backup carries: its confirmation of that world file time,
-    /// else another confirmation of the revision, else its pending manifest (the same generation, when its confirmation
-    /// could not be written; a restore loads it as staged). Only one that reads and names blobs that are all there.</summary>
-    internal string? UsableManifest(uint rev, uint unix)
+    // Backups must carry a generation the loader will actually use. A pending manifest can be a newer
+    // staging of the same revision after rollback. An undated confirmation has only the same evidence
+    // as a staging once the game file's time is known. Never substitute a different known timestamp.
+    internal static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix, bool older = false)
+    {
+        var same = all.Where(m => m.Revision == rev && !m.Displaced).ToList();
+        if (unix != 0)
+            foreach (var m in same.Where(m => !m.Pending && m.Unix == unix))
+                yield return (m, DataMatch.Exact);
+        foreach (var m in same.Where(m => m.Pending))
+            yield return (m, DataMatch.Staged);
+        foreach (var m in same.Where(m => !m.Pending && m.Unix == 0))
+            yield return (m, DataMatch.Staged);
+        if (unix == 0)
+        {
+            // A lost header cannot distinguish a replay from an earlier branch of this revision.
+            // The largest timestamp need not be the last save (a clock can run backwards).
+            var dated = same.Where(m => m.Unix != 0).Take(2).ToArray();
+            if (dated.Length == 1) yield return (dated[0], DataMatch.Staged);
+        }
+        if (!older) yield break;
+        if (unix != 0)
+        {
+            // A rollback can reuse the only pending filename before the previous write was
+            // confirmed. Recover one displaced staging, never guess between several copies.
+            var saved = all.Where(m => m.Displaced && m.Revision == rev && (m.Unix == 0 || m.Unix == unix)).Take(2).ToArray();
+            if (saved.Length == 1) yield return (saved[0], DataMatch.Staged);
+        }
+        foreach (var m in all.Where(m => !m.Pending && !m.Displaced && m.Revision < rev).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
+            yield return (m, DataMatch.Older);
+    }
+
+    /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>
+    internal string? UsableManifest(uint rev, uint unix, string? expected = null)
     {
         if (Root == null) return null;
-        var exact = CommittedPath(rev, unix);
-        var candidates = new List<string> { exact };
-        candidates.AddRange(ListManifests(Path.Combine(Root, "manifests")).Where(m => !m.Pending && m.Revision == rev && m.Path != exact)
-            .OrderByDescending(m => m.Unix).Select(m => m.Path));
-        candidates.Add(PendingPath(Root, rev));
-        foreach (var p in candidates)
-        {
-            try
-            {
-                if (!File.Exists(p) || JsonNode.Parse(File.ReadAllBytes(p))?["bundles"] is not JsonObject list) continue;
-                if (list.All(kv => kv.Value?["sha256"]?.GetValue<string>() is { } sha && File.Exists(BlobPath(sha)))) return p;
-            }
-            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                // not usable: the next one
-            }
-        }
+        var all = ListManifests(Path.Combine(Root, "manifests"));
+        foreach (var (candidate, _) in Candidates(all, rev, unix))
+            if (TryLoadManifest(candidate, out _, out _, expected)) return candidate.Path;
         return null;
     }
 
     internal IEnumerable<string> BlobsOf(string manifest)
     {
         if (JsonNode.Parse(File.ReadAllBytes(manifest))?["bundles"] is not JsonObject list) yield break;
-        foreach (var (_, e) in list)
-            if (e?["sha256"]?.GetValue<string>() is { } sha)
-                yield return BlobPath(sha);
+        foreach (var (scope, entry) in list)
+            yield return BlobPath(BlobHash(scope, entry));
     }
 }
 

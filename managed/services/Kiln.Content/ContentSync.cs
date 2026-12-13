@@ -414,7 +414,7 @@ public static unsafe class ContentSync
                         OfferTextSync.Ack.Decode, OfferTextSync.Acknowledge, NetDirection.ToServer);
                 _channel.Ready += peer =>
                 {
-                    if (OfferTextSync.PeerReady(peer)) _offerJoinExport = JoinExport.Immediate;
+                    if (OfferTextSync.PeerReady(peer)) RequestOfferExport();
                 };
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
@@ -610,6 +610,7 @@ public static unsafe class ContentSync
     private static bool _serving;
     private enum JoinExport { None, Immediate, Retry }
     private static JoinExport _offerJoinExport;
+    internal static void RequestOfferExport() => _offerJoinExport = JoinExport.Immediate;
 
     /// <summary>Whether this process serves content states now (dedicated server, or a hosting client).</summary>
     internal static bool ServerRole => !Kiln.Client.IsClient || Kiln.Client.IsHosting;
@@ -970,7 +971,7 @@ public static unsafe class ContentSync
         else
         {
             var packed = Compress(raw);
-            var partBytes = PartSize();
+            var partBytes = PartSize(Network.Status.MaxFrame, _channel?.MaxMessageBytes ?? int.MaxValue);
             var n = (packed.Length + partBytes - 1) / partBytes;
             if (n > MaxParts) notSynced = $"the server's content changes are too big ({packed.Length / 1024} KiB compressed)";
             else
@@ -1222,10 +1223,10 @@ public static unsafe class ContentSync
         return (defined, skipped, errors);
     }
 
-    /// <summary>Compressed bytes per part: one frame (kiln.net's max frame minus the DATA and part headers).</summary>
-    private static int PartSize()
+    /// <summary>Keep each part inside both the frame and the configured message limit, including headers.</summary>
+    internal static int PartSize(uint maxFrame, int maxMessageBytes)
     {
-        var max = (int)Math.Max(1024, Network.Status.MaxFrame);
+        var max = Math.Min((int)Math.Max(1024, maxFrame), maxMessageBytes);
         return Math.Clamp(max - 64, 512, PartBytes);
     }
 

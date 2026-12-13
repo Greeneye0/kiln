@@ -142,6 +142,49 @@ public sealed unsafe class LabBotsTests : IDisposable
 
     public void Dispose() => LabBotNative.UseTable(null);
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDrive(uint id, float x, float y, uint held, uint* command)
+    {
+        if (id != 5 || x != -0.5f || y != 1 || held != 9) return 1;
+        *command = 12;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSample(uint entity, uint connection, LabBotNative.Sample* sample)
+    {
+        if (entity != 16 || connection != ((0x55u << 6) | 15) || sample->Size != 24) return 1;
+        sample->Command = 12;
+        sample->ProducerStep = 64;
+        sample->CommandStep = 42;
+        return 0;
+    }
+
+    [Fact]
+    public void SyntheticDriveChecksTheAppendedCallbacksBeforeUsingTheTable()
+    {
+        Assert.Throws<KilnUnavailableException>(() => LabBots.SetDriveInput(5, 0, 0));
+        Assert.Throws<KilnUnavailableException>(() => LabBots.DriveSample(5));
+        var table = new LabBotNative.TableV3 { Base = *(LabBotNative.TableV2*)Table };
+        *(uint*)&table = (uint)sizeof(LabBotNative.TableV3);
+        LabBotNative.UseTable(&table.Base.Base);
+        try
+        {
+            // No such bot. The incomplete table must be refused before the info lookup.
+            Assert.Throws<KilnUnavailableException>(() => LabBots.DriveSample(99));
+            table.DriveSample = &FakeSample;
+            Assert.Throws<KilnUnavailableException>(() => LabBots.DriveSample(99));
+            table.DriveSample = null;
+            table.Drive = &FakeDrive;
+            Assert.Throws<KilnUnavailableException>(() => LabBots.DriveSample(99));
+            table.DriveSample = &FakeSample;
+            Assert.Equal(12u, LabBots.SetDriveInput(5, -0.5f, 1, jump: true, glider: true));
+            Assert.Equal((12u, 64UL, 42UL), LabBots.DriveSample(5));
+            Assert.Null(LabBots.DriveSample(99));
+        }
+        finally { LabBotNative.UseTable(Table); }
+    }
+
     [Fact]
     public void TheLayoutsAreTheHeaders()
     {
