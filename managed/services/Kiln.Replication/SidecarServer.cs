@@ -580,7 +580,7 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         var sent = host.Send(p, SidecarWire.Update, w.ToArray());
         if (sent) p.FramesSent++;
         foreach (var item in items)
-            if (sent || Sidecars.ById(item.ExtId) is not { StrictOrder: true })
+            if (sent || !RetryRefused(item.ExtId))
                 Commit(p, item.Entity, item.ExtId);
         items.Clear();
     }
@@ -593,10 +593,15 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         var sent = host.Send(p, SidecarWire.Clear, w.ToArray());
         if (sent) p.FramesSent++;
         foreach (var item in keys)
-            if (sent || Sidecars.ById(item.ExtId) is not { StrictOrder: true })
+            if (sent || !RetryRefused(item.ExtId))
                 Commit(p, item.Entity, item.ExtId);
         keys.Clear();
     }
+
+    // A refused ordinary item still commits and raises Changed: its provider's next change goes out. Ordered points, and a
+    // registered extension whose last provider went, get no later comparison, so their refused item stays queued.
+    private static bool RetryRefused(ushort extension) =>
+        Sidecars.ById(extension) is { } ext && (ext.StrictOrder || ext.Providers.Count == 0);
 
     private static void Commit(SidecarPeer peer, uint entity, ushort extension)
     {
