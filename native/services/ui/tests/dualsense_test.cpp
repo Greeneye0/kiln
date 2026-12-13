@@ -307,6 +307,29 @@ int main() {
         CHECK(m.rumble(0, 1, 0, &result) && !result && t.ports["background"]->writes.size() == 1);
         m.shutdown();
     }
+    // Keep crash cleanup armed when the final zero was not acknowledged.
+    {
+        FakeTransport t;
+        t.devices = {usb("retry")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        kui::active_manager = &m;
+        kui::rumble_focus(true);
+        KilnUiRumble effect{};
+        effect.size = sizeof effect;
+        effect.low = 1;
+        KilnHandle h{};
+        CHECK(kui::rumble_play(17, &effect, &h) == KILN_OK);
+        auto p = t.ports["retry"];
+        p->write_result = 31;
+        CHECK(kui::rumble_stop(h) == KILN_OK && kui::g_any_running.load());
+        p->write_result = 0;
+        const auto attempts = p->writes.size();
+        kui::pass();
+        CHECK(!kui::g_any_running.load() && p->writes.size() == attempts + 1 && is_zero_report(p->writes.back()));
+        m.shutdown();
+        kui::active_manager = nullptr;
+    }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
         CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);

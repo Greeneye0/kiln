@@ -163,7 +163,9 @@ public:
     }
     void sent(uint32_t c, Motors m, bool ok) {
         if (c >= kControllers) return;
-        stop_due_[c] = false;
+        // A failed write cannot confirm that a previously started motor stopped.
+        // Keep that obligation across subsequent errors, including a failed zero.
+        stop_due_[c] = !ok && (stop_due_[c] || (valid_[c] && (speed(last_[c].low) || speed(last_[c].high))));
         last_[c] = m;
         valid_[c] = ok;
         tried_[c] = true;

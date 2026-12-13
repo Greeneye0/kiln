@@ -93,6 +93,12 @@ int main() {
         s.sent(1, {}, false);
         CHECK(!s.differs(1, {}));  // 0 failed and 0 asked: nothing to stop
         CHECK(!s.differs(7, {1.f, 1.f}));
+        s.sent(2, {1.f, 0.f}, true);
+        s.sent(2, {.25f, 0.f}, false);
+        s.sent(2, {}, false);
+        CHECK(s.any_running() && s.differs(2, {}));
+        s.sent(2, {}, true);
+        CHECK(!s.any_running() && !s.differs(2, {}));
     }
     {  // a slot change while a pass can already write to its new owner
         Sent s;
