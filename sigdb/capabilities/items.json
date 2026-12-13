@@ -1815,7 +1815,8 @@
     "items.gear.perks": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.items",
       "class": 4,
@@ -1883,7 +1884,7 @@
         "native/services/items/tests/perk_slots_sigdb_test.py:31-66"
       ],
       "confidence": "checked",
-      "note": "Dedicated servers. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
+      "note": "Hosted and dedicated server worlds. Requires exact build qualification and three checked mid links. Availability and unlock counts remain game-owned."
     },
     "items.gear.power": {
       "kind": "sigdb-feature",

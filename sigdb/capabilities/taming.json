@@ -77,7 +77,8 @@
     "taming.native_observe": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "Kiln.Taming",
       "class": 1,

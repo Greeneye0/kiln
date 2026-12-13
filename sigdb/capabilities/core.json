@@ -2649,7 +2649,8 @@
     "taming.native_flow": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 1,

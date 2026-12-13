@@ -51,7 +51,7 @@
     "native/services/queries/path_core.h:47": "if (count != 8 || counter",
     "native/services/queries/path_core.h:55": "struct RawPoint { //",
     "native/services/queries/placement_colliders.cpp:35-55": "void resolve_collider_volume",
-    "native/services/queries/placement_colliders.cpp:75-94": "const PosePair pair{",
+    "native/services/queries/placement_colliders.cpp:78-97": "const PosePair pair{",
     "native/services/queries/queries.cpp:101": "for (const char* name",
     "native/services/queries/queries.cpp:114-133": "bool resolve_ray(const",
     "native/services/queries/queries.cpp:248": "const uint8_t options",
