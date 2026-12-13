@@ -1,1 +1,36 @@
 #nullable enable
+Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Mage = 2 -> Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Melee = 0 -> Kiln.VillagerFightClass
+Kiln.VillagerFightClass.Ranger = 1 -> Kiln.VillagerFightClass
+Kiln.VillagerFightOptions.Range.get -> Kiln.VillagerFightRange?
+Kiln.VillagerFightOptions.Range.init -> void
+Kiln.VillagerFightRange
+Kiln.VillagerFightRange.<Clone>$() -> Kiln.VillagerFightRange!
+Kiln.VillagerFightRange.AttackFrom.get -> double?
+Kiln.VillagerFightRange.AttackFrom.init -> void
+Kiln.VillagerFightRange.AttackTo.get -> double?
+Kiln.VillagerFightRange.AttackTo.init -> void
+Kiln.VillagerFightRange.Class.get -> Kiln.VillagerFightClass
+Kiln.VillagerFightRange.Class.init -> void
+Kiln.VillagerFightRange.DisplayName.get -> string!
+Kiln.VillagerFightRange.DisplayName.init -> void
+Kiln.VillagerFightRange.Engaged.get -> double
+Kiln.VillagerFightRange.Engaged.init -> void
+Kiln.VillagerFightRange.EngagedVariation.get -> double
+Kiln.VillagerFightRange.EngagedVariation.init -> void
+Kiln.VillagerFightRange.Equals(Kiln.VillagerFightRange? other) -> bool
+Kiln.VillagerFightRange.Preferred.get -> double
+Kiln.VillagerFightRange.Preferred.init -> void
+Kiln.VillagerFightRange.Variation.get -> double
+Kiln.VillagerFightRange.Variation.init -> void
+Kiln.VillagerFightRange.VillagerFightRange() -> void
+const Kiln.VillagerFightRange.MaxDistance = 60 -> double
+override Kiln.VillagerFightRange.Equals(object? obj) -> bool
+override Kiln.VillagerFightRange.GetHashCode() -> int
+override Kiln.VillagerFightRange.ToString() -> string!
+static Kiln.VillagerFightRange.FromTemplate(string! template) -> Kiln.VillagerFightRange?
+static Kiln.VillagerFightRange.Mage(double preferred = 12, double variation = 3) -> Kiln.VillagerFightRange!
+static Kiln.VillagerFightRange.Ranger(double preferred = 10, double variation = 2) -> Kiln.VillagerFightRange!
+static Kiln.VillagerFightRange.operator !=(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
+static Kiln.VillagerFightRange.operator ==(Kiln.VillagerFightRange? left, Kiln.VillagerFightRange? right) -> bool
