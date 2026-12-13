@@ -223,6 +223,66 @@ public sealed class BlockRangeTests
         Assert.Contains("more than 0 and at most 30", error.Problem, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("range")]
+    [InlineData("minRange")]
+    [InlineData("cooldown")]
+    [InlineData("chance")]
+    [InlineData("length")]
+    [InlineData("hitAt")]
+    public void Nonfinite_attack_values_are_refused_at_the_declared_field(string field)
+    {
+        var mod = new ModBlocks("attack-values", 1) { ManifestClients = "mod" };
+        var attack = new AttackBlock { Plays = AnimState.Idle, OnHit = [new EffectBlock { Heal = 1 }] };
+        attack = field switch
+        {
+            "range" => attack with { Range = double.NaN },
+            "minRange" => attack with { MinRange = double.NaN },
+            "cooldown" => attack with { Cooldown = double.PositiveInfinity },
+            "chance" => attack with { Chance = double.NaN },
+            "length" => attack with { Length = double.NaN },
+            _ => attack with { HitAt = double.NaN },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "slam", attack)).Field);
+    }
+
+    [Theory]
+    [InlineData("every")]
+    [InlineData("cooldown")]
+    [InlineData("chance")]
+    public void Nonfinite_rule_values_warn_alone_and_fail_when_used(string field)
+    {
+        var mod = new ModBlocks("rule-values", 1) { ManifestClients = "mod" };
+        var rule = new RuleBlock { Do = [Act.SetPhase("hurt")] };
+        rule = field switch
+        {
+            "every" => rule with { Every = double.NaN },
+            "cooldown" => rule with { Cooldown = double.PositiveInfinity },
+            _ => rule with { Chance = double.NaN },
+        };
+        Assert.Equal(field, Assert.Single(Compiler.Lower(mod, "alone", rule).Low.Tolerated).Field);
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Behaviour = new BehaviourBlock { Rules = [rule] } };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "uses-it", creature));
+        Assert.Equal($"behaviour.rules[0].{field}", error.Field);
+    }
+
+    [Fact]
+    public void Nonfinite_behaviour_interval_is_refused()
+    {
+        var mod = new ModBlocks("creature-values", 1) { ManifestClients = "mod" };
+        var behaviour = new BehaviourBlock { PickEvery = double.NaN };
+        Assert.Equal("pickEvery", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "picker", behaviour)).Field);
+    }
+
+    [Fact]
+    public void Nonfinite_spawn_chance_does_not_reach_registration()
+    {
+        var mod = new ModBlocks("spawn-values", 1) { ManifestClients = "mod" };
+        var spawn = new SpawnBlock { Replaces = "Enemy_Vukah_Melee", Chance = double.NaN };
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Spawns = [spawn] };
+        Assert.Equal("spawns[0].chance", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "spawn", creature)).Field);
+    }
+
     [Fact]
     public void An_angle_that_is_not_a_number_is_refused_rather_than_reaching_all_around()
     {

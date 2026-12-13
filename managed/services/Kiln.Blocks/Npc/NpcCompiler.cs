@@ -262,7 +262,7 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, Join(path, "brain"), $"no brain \"{bn}\": register it with Blocks.Brain(\"{bn}\", () => new MyBrain()) in OnLoad");
         if (b.PickAttackName is { } pn && NpcRuntime.Lookup(NpcRuntime.AttackPicks, pn) == null)
             throw new BlockError(ctx.Block, Join(path, "pickAttack"), $"no attack picker \"{pn}\": register it with Blocks.AttackPicker(\"{pn}\", npc => ...) in OnLoad");
-        if (b.PickEvery is <= 0 or > 60) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{b.PickEvery} must be more than 0 and at most 60 seconds");
+        if (b.PickEvery is double.NaN or <= 0 or > 60) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{b.PickEvery} must be more than 0 and at most 60 seconds");
         var attacks = b.Attacks ?? [];
         if (attacks.Count > 32) throw new BlockError(ctx.Block, Join(path, "attacks"), $"{attacks.Count} attacks: an arsenal holds 32");
         if ((b.Rules?.Count ?? 0) > 32) throw new BlockError(ctx.Block, Join(path, "rules"), $"{b.Rules!.Count} rules: an arsenal holds 32");
@@ -287,16 +287,16 @@ internal static class NpcCompiler
     {
         if (a.Name is { } n && (n.Length == 0 || n.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.')))
             throw new BlockError(ctx.Block, Join(path, "name"), "letters, digits, '-', '_' and '.'");
-        if (a.Range <= 0 || a.Range > 200) throw new BlockError(ctx.Block, Join(path, "range"), $"{a.Range} must be more than 0 and at most 200 metres");
-        if (a.MinRange is { } min && (min < 0 || min >= a.Range)) throw new BlockError(ctx.Block, Join(path, "minRange"), $"{min} must be at least 0 and less than its range {a.Range}");
-        if (a.Cooldown is < 0) throw new BlockError(ctx.Block, Join(path, "cooldown"), $"{a.Cooldown} is less than 0");
-        if (a.Chance is < 0 or > 1) throw new BlockError(ctx.Block, Join(path, "chance"), $"{a.Chance} is outside 0..1");
+        if (a.Range is double.NaN or <= 0 or > 200) throw new BlockError(ctx.Block, Join(path, "range"), $"{a.Range} must be more than 0 and at most 200 metres");
+        if (a.MinRange is { } min && (!double.IsFinite(min) || min < 0 || min >= a.Range)) throw new BlockError(ctx.Block, Join(path, "minRange"), $"{min} must be at least 0 and less than its range {a.Range}");
+        if (a.Cooldown is { } cd && (!double.IsFinite(cd) || cd < 0)) throw new BlockError(ctx.Block, Join(path, "cooldown"), $"{a.Cooldown} must be finite and at least 0");
+        if (a.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, Join(path, "chance"), $"{a.Chance} is outside 0..1");
         // NaN fails every comparison: written this way it is refused, not taken for a full circle
         if (!(a.Angle > 0 && a.Angle <= 360)) throw new BlockError(ctx.Block, Join(path, "angle"), $"{a.Angle} must be more than 0 and at most 360 degrees");
         if (a.Sequence == null)
         {
-            if (a.Length is <= 0 or > 30) throw new BlockError(ctx.Block, Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds");
-            if (a.HitAt < 0) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be at least 0 seconds");
+            if (a.Length is double.NaN or <= 0 or > 30) throw new BlockError(ctx.Block, Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds");
+            if (!double.IsFinite(a.HitAt) || a.HitAt < 0) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be finite and at least 0 seconds");
             if (a.Length is { } len && a.HitAt >= len) throw new BlockError(ctx.Block, Join(path, "hitAt"), $"{a.HitAt} must be less than the attack's length {len} seconds");
         }
         else
@@ -304,8 +304,8 @@ internal static class NpcCompiler
             if (a.Plays != null || a.OnHit != null || a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "sequence"), "a game sequence plays as it is: no plays, onHit or delivery with it");
             // 0.2.0-dev.30.6 returned here before checking them: a game sequence plays as it is and uses neither
             const string unused = "; a game sequence plays as it is, so it is ignored";
-            if (a.Length is <= 0 or > 30) ctx.Tolerate(Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds{unused}");
-            if (a.HitAt < 0) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be at least 0 seconds{unused}");
+            if (a.Length is double.NaN or <= 0 or > 30) ctx.Tolerate(Join(path, "length"), $"{a.Length} must be more than 0 and at most 30 seconds{unused}");
+            if (!double.IsFinite(a.HitAt) || a.HitAt < 0) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be finite and at least 0 seconds{unused}");
             else if (a.Length is { } slen && a.HitAt >= slen) ctx.Tolerate(Join(path, "hitAt"), $"{a.HitAt} must be less than the attack's length {slen} seconds{unused}");
             return;
         }
@@ -329,9 +329,9 @@ internal static class NpcCompiler
             if (used) throw new BlockError(ctx.Block, Join(path, field), problem);
             ctx.Tolerate(Join(path, field), problem + UnusedRule);
         }
-        if (r.Every <= 0 || r.Every > 3600) Bad("every", $"{r.Every} must be more than 0 and at most 3600 seconds");
-        if (r.Cooldown < 0) Bad("cooldown", $"{r.Cooldown} is less than 0");
-        if (r.Chance is < 0 or > 1) Bad("chance", $"{r.Chance} is outside 0..1");
+        if (r.Every is double.NaN or <= 0 or > 3600) Bad("every", $"{r.Every} must be more than 0 and at most 3600 seconds");
+        if (!double.IsFinite(r.Cooldown) || r.Cooldown < 0) Bad("cooldown", $"{r.Cooldown} must be finite and at least 0");
+        if (r.Chance is double.NaN or < 0 or > 1) Bad("chance", $"{r.Chance} is outside 0..1");
         if (r.Do.Count == 0) Bad("do", "a rule that does nothing");
     }
 
@@ -618,7 +618,7 @@ internal static class NpcCompiler
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
-            if (s.Chance is < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
+            if (s.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
             if (s.NightOnly && s.DayOnly) throw new BlockError(ctx.Block, $"spawns[{i}]", "night only or day only, not both");
             if (Creatures.Available && Creatures.Template(s.Replaces) is null) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", $"the game has no creature \"{s.Replaces}\"");
         }
