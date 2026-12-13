@@ -793,6 +793,19 @@ void t_input() {
     uint64_t original = uint64_t{1} << 25;
     std::memcpy(player.data() + movement.digital, &original, sizeof original);
     CHECK(!write_input(player.data(), player.size(), L, drive), "drive refuses a missing layout");
+    const auto before = player;
+    for (int64_t field : {movement.camera_position, movement.camera_orientation, movement.camera_distance, movement.ready}) {
+        auto overlap = movement;
+        overlap.stick = field - 1;
+        CHECK(!write_input(player.data(), player.size(), overlap, drive) && player == before && !overlap.drive_valid(),
+              "a stick overlapping another client field cannot change any bytes");
+        player = before;
+        overlap = movement;
+        overlap.digital = field - 1;
+        CHECK(!write_input(player.data(), player.size(), overlap, drive) && player == before && !overlap.drive_valid(),
+              "a button mask overlapping another client field cannot change any bytes");
+        player = before;
+    }
     CHECK(write_input(player.data(), player.size(), movement, drive), "write drive input");
     float stick[2];
     uint64_t actions;
