@@ -1563,8 +1563,10 @@ int main() {
         box->queue_result(true);
         g_fake_ioring = 1;
         op_icon_remove(o, disk_icon);
-        for (KilnContentHash* x : {&b, &c, &d, &e, &g, &empty}) op_blob_remove(o, x);
-        op_blob_remove(o, &game);
+        const auto pending = offset_of(g);
+        op_revert_owner(o);
+        check(offset_of(g) == -1 && mem->bytes(pending, G.size()) == G && mem->bytes(old, 4) == "NEW2",
+              "disk.retire: removal of the owner preserves bytes at both old and pending offsets");
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
 

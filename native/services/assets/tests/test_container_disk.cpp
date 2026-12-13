@@ -137,6 +137,11 @@ int main(int argc, char** argv) {
         const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
         check(fd >= 0, "disk.posix: the temporary container file is created");
         ka::disk::Container c(std::make_unique<PosixFile>(fd), path);
+        const int rd = open(path.c_str(), O_RDONLY);  // opened before the first write, as the game's queue can be
+        const std::string next = scratch + "/" + ka::disk::file_name(4243, 0x1f);
+        std::remove(next.c_str());
+        const int second = open(next.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+        ka::disk::Container other(std::make_unique<PosixFile>(second), next);
         std::mt19937 rng(7);
         uint64_t cursor = 0;
         std::vector<std::pair<uint64_t, std::vector<uint8_t>>> blobs;
@@ -146,11 +151,23 @@ int main(int argc, char** argv) {
             cursor += kAlign * (rng() % 3);                              // holes: burned offsets of refused blobs
             auto b = bytes(n, 100 + i);
             all &= c.publish(cursor, b.data(), b.size()).ok();
+            const auto different = bytes(n, 900 + i);
+            all &= other.publish(cursor, different.data(), different.size()).ok();
+            if (n) {
+                const size_t start = rng() % n;
+                const size_t len = 1 + rng() % (n - start);
+                std::vector<uint8_t> slice(len);
+                all &= pread(rd, slice.data(), len, cursor + start) == static_cast<ssize_t>(len) &&
+                       std::equal(slice.begin(), slice.end(), b.begin() + start);
+                all &= pread(second, slice.data(), len, cursor + start) == static_cast<ssize_t>(len) &&
+                       std::equal(slice.begin(), slice.end(), different.begin() + start);
+            }
             blobs.emplace_back(cursor, std::move(b));
             cursor += ka::disk::extent_span(n);
         }
         bool same = true;
-        const int rd = open(path.c_str(), O_RDONLY);  // another handle, as the game's
+        check(all && other.published() == 40, "disk.posix: simultaneous generations, arbitrary slices on a pre-opened reader");
+        std::remove(next.c_str());
         for (const auto& [off, b] : blobs) {
             std::vector<uint8_t> got(b.size());
             const ssize_t r = pread(rd, got.data(), got.size(), static_cast<off_t>(off));
