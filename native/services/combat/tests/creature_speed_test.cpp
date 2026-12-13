@@ -302,9 +302,16 @@ static void bodies() {
         return f.elapsed;
     };
     CHECK(step(seq_of(1), 10, 100) == 66'666'666);
-    // the ledger is busy: the instance already classified for this body goes on
+    // Neither the graph nor the host viewer can inherit the record before the next sequence call.
+    ledger_set(5000, 8);
+    CHECK(cs::graph_rate(kAuthority, 5000, 101, w.cenv()) == 1.0f);
+    SeqFrame reused(5000, seq_of(1), 10);
+    seq_clock_all(reused.r, w.L, w.env(kPresentation, kProgSim, 101), w.counters, w.cenv(), w.cc);
+    CHECK(reused.elapsed == 33'333'333);
+    ledger_set(5000, 7);
+    // A busy ledger cannot vouch for the old key after reuse.
     g_ledger_busy = true;
-    CHECK(step(seq_of(1), 10, 101) == 66'666'666);
+    CHECK(step(seq_of(1), 10, 101) == 33'333'333);
     // ... a new instance is not classified while it gives no answer
     const uint64_t busy = w.cc.busy.load();
     CHECK(step(seq_of(1), 11, 102) == 33'333'333 && w.cc.busy == busy + 1);
@@ -358,6 +365,9 @@ static void transitions() {
     // cleared: the same instance goes back to the game's
     w.rows({});
     CHECK(step(seq_of(1), 10, kExternalTrigger, 102) == 33'333'333);
+    w.rows({row(1024, 1, 2.0f, {1})});
+    CHECK(cs::graph_rate(kAuthority, 5000, 102, w.cenv()) == 1.0f);
+    w.rows({});
     // the server's Pre sweeps the records of creatures without a row (nothing reads them meanwhile: no table, no links)
     CHECK(w.authority.sweep(30, [&](uint32_t e) {
         cs::Hit h;
@@ -546,9 +556,18 @@ static void graphs() {
     bind(kAuthority, 6000, other, 60, 3002);
     CHECK(eval(other, 0.02f, 3003) == 0.02f);
     // presentation: the client world's own records
-    w.presentation.put(5000, cs::Records::Cache{seq_of(1), 0, 0, 10, 3.0f, true}, 70);
+    w.rows({});
+    const cs::Instance present{5000, seq_of(1), 10, 3.0f};
+    w.remote.replace(&present, 1);
+    SeqFrame visible(5000, seq_of(1), 10);
+    seq_clock_all(visible.r, w.L, w.env(kPresentation, kProgSim, 70), w.counters, w.cenv(), w.cc);
+    CHECK(visible.elapsed == 99'999'999);
     bind(kPresentation, 5000, inst, 70, 4000);
     CHECK(eval(inst, 0.02f, 4001) == 0.02f * 3.0f);
+    w.remote.replace(nullptr, 0);
+    w.rows({row(5000, 7, 2.0f, {1})});
+    bind(kPresentation, 5000, inst, 71, 4010);
+    CHECK(eval(inst, 0.02f, 4011) == 0.02f);
     // prediction: a creature's graph is never bound at a rate
     w.authority.put(5000, cs::Records::Cache{seq_of(1), 7, 0, 10, 2.0f, true}, 80);
     bind(kPrediction, 5000, inst, 80, 5000);

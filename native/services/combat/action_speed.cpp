@@ -1097,7 +1097,8 @@ KilnResult KILN_CALL t_creature_incarnation(KilnEntity entity, uint32_t* incarna
 KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count) {
     if (!count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<cs::Instance> got(std::min<uint32_t>(capacity, cs::Records::kSlots));
-    *count = g_crec_auth.instances(got.data(), static_cast<uint32_t>(got.size()), [](const cs::Instance&) { return true; });
+    *count = g_crec_auth.instances(got.data(), static_cast<uint32_t>(got.size()),
+                                   [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
     for (uint32_t i = 0; i < capacity && i < *count && i < got.size(); ++i)
         out[i] = KilnCreatureInstance{got[i].entity, got[i].sequence, got[i].trigger, got[i].rate, 0};
     return KILN_OK;
@@ -1123,7 +1124,7 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     out->parts = parts;
     out->rows = g_ctable.size();
     out->dropped = g_ctable.dropped();
-    out->instances = g_crec_auth.instances(nullptr, 0, [](const cs::Instance&) { return true; });
+    out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
     out->remote = g_cremote.size();
     out->authority_scaled = g_ccounters.authority.load();
     out->presentation_scaled = g_ccounters.presentation.load();

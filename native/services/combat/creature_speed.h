@@ -324,6 +324,7 @@ struct Instance {
     uint32_t entity = 0, sequence = 0;
     int64_t trigger = 0;
     float rate = 1.0f;
+    uint32_t incarnation = 0;  // authority only, never serialized
 };
 
 class Records {
@@ -386,10 +387,11 @@ public:
 
     // The instance `entity` runs now at a rate other than 1, if any (the authority's records: the relay and a host's
     // presentation). Any thread.
-    bool instance(uint32_t entity, Instance* out) const {
+    bool instance(uint32_t entity, Instance* out, const uint32_t* step = nullptr) const {
         uint32_t at = 0;
         Instance in;
         if (!read(entity, &in, &at) || in.rate == 1.0f || !in.sequence) return false;
+        if (step && *step - at > 1u) return false;
         *out = in;
         return true;
     }
@@ -487,6 +489,7 @@ private:
             if (v1 & 1u) continue;
             Instance in;
             in.entity = s->key.load(std::memory_order_acquire);
+            in.incarnation = s->incarnation.load(std::memory_order_acquire);
             in.sequence = s->sequence.load(std::memory_order_acquire);
             in.trigger = s->trigger.load(std::memory_order_acquire);
             in.rate = from_bits(s->rate.load(std::memory_order_acquire));
@@ -635,10 +638,9 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     Records::Cache cache = env.authority->cached(entity);
     const bool same_instance = cache.valid && cache.sequence == sequence && cache.trigger == trigger &&
                                cache.incarnation == hit.incarnation && cache.generation == hit.generation;
-    // the body, every step (bounded, no lock): an id reused for another body never keeps this row's rate. No answer now:
-    // only the instance already classified for this body goes on (a new body runs other instances: other trigger times).
+    // A cached sequence never proves the body is still alive. A busy or unavailable ledger skips this step.
     const int alive = env.alive ? env.alive(entity, hit.incarnation) : -1;
-    if (alive == 0 || (alive < 0 && !same_instance)) {
+    if (alive != 1) {
         (alive == 0 ? c.gone : c.busy).fetch_add(1, std::memory_order_relaxed);
         env.authority->put(entity, Records::Cache{}, step);
         return 1.0f;
@@ -665,6 +667,22 @@ inline float authority_clock(uint32_t entity, const uint8_t* seq, int64_t* elaps
     return rate;
 }
 
+// An id can retire after the sequence ran, before a bind, the host viewer or a relay poll.
+inline bool current(const CEnv& env, const Instance& in) {
+    Hit hit;
+    return env.table && env.table->find(in.entity, in.sequence, &hit) && hit.attack && hit.incarnation == in.incarnation &&
+           hit.rate == in.rate && env.alive && env.alive(in.entity, in.incarnation) == 1;
+}
+
+inline float viewer_rate(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger) {
+    if (env.table && env.table->any()) {
+        Instance in;
+        if (!env.authority || !env.authority->instance(entity, &in) || !current(env, in)) return 1.0f;
+        if (in.sequence == sequence && in.trigger == trigger) return in.rate;
+    }
+    return env.remote ? env.remote->rate(entity, sequence, trigger) : 1.0f;
+}
+
 // The same in the client world (site 01 in a CLIENT run): only an instance the authority scaled, matched exactly by
 // {entity, sequence id, trigger time} (a host's own authority records first, then the relayed list).
 inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* elapsed, uint32_t step, const CEnv& env, CCounters& c) {
@@ -676,12 +694,7 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
     int64_t trigger = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
-    float rate = 1.0f;
-    if (sequence && !env.L.excluded(seq)) {
-        Instance in;
-        if (host && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger) rate = in.rate;
-        else if (remote) rate = env.remote->rate(entity, sequence, trigger);
-    }
+    const float rate = sequence && !env.L.excluded(seq) ? viewer_rate(env, entity, sequence, trigger) : 1.0f;
     Records::Cache rec;
     rec.valid = true, rec.sequence = sequence, rec.trigger = trigger, rec.rate = rate;
     if (!env.presentation->put(entity, rec, step)) {
@@ -698,8 +711,12 @@ inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* el
 // The graph binding's rate for a creature's graph (site 06): the run's record of this step or the previous one.
 inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv& env) {
     if (!actor || is_player(actor)) return 1.0f;
-    if (scope == kAuthority && env.authority) return env.authority->recent(actor, step);
-    if (scope == kPresentation && env.presentation && env.presentation_on) return env.presentation->recent(actor, step);
+    Instance in;
+    if (scope == kAuthority && env.authority && env.authority->instance(actor, &in, &step) && current(env, in))
+        return in.rate;
+    if (scope == kPresentation && env.presentation_on && env.presentation && env.presentation->instance(actor, &in, &step) &&
+        viewer_rate(env, actor, in.sequence, in.trigger) == in.rate)
+        return in.rate;
     return 1.0f;
 }
 
