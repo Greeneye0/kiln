@@ -181,6 +181,7 @@ void map_pan_hook() {
         env().hook_mid ? env().hook_mid(g_ps.merge, "map.pan_bounds/MapViewUpdateMerge", &on_pan_merge) : KILN_ERR_UNAVAILABLE;
     if (rc != KILN_OK) {
         logf(KILN_LOG_ERROR, "kiln.map: hooking the map view update failed (%d): pan limits are off", rc);
+        if (env().row_off) env().row_off(kPanRow, "hooking the world map's view update failed (kiln.log)");
         pan_set_off("hooking the world map's view update failed (kiln.log)");
         return;
     }
@@ -208,8 +209,7 @@ KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bo
     try {
         if (!owner || !bounds || !out || !mapcanvas::bounds_ok(*bounds)) return KILN_ERR_INVALID_ARGUMENT;
         if (!pan_usable()) return KILN_ERR_UNAVAILABLE;
-        map_native_ensure();  // kiln.map's plan (map_pan_plan with it); the mid goes in at the next UI tick
-        if (g_pan_plan.load(std::memory_order_acquire) < 0 || map_refused()) return KILN_ERR_UNAVAILABLE;
+        if (!map_native_ensure() || g_pan_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         const uint64_t world = pan_world_now();
         std::lock_guard lk(pan_mu());
@@ -253,9 +253,9 @@ KilnResult KILN_CALL map_pan_info(KilnMapPanInfo* out) {
         std::string why;
         if (!pan_usable()) {
             why = "pan limits act on a client's world map: this is a server";
-        } else {
-            map_native_ensure();
-            if (map_refused() && g_pan_plan.load() >= 0) why = "kiln.map's map view is off on this build (kiln.log says why)";
+        } else if (!map_native_ensure()) {
+            why = map_refused() ? "kiln.map's map view is off on this build (kiln.log says why)"
+                                : "the map view or its UI tick is unavailable";
         }
         const uint64_t world = pan_world_now();
         {

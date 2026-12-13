@@ -736,6 +736,38 @@ void owner_race() {
     env().owner_alive = alive;
 }
 
+void shared_install_gate() {
+    for (const auto site : {kClose, kMerge}) {
+        reset();
+        fake::refused_mid = site;
+        info();
+        fake::tick();
+        fake::refused_mid = 0;
+        const std::string row = site == kClose ? "map.canvas" : "map.pan_bounds";
+        CHECK((site == kClose ? info().state == KILN_MAP_CANVAS_OFF : pan_info().state == KILN_MAP_PAN_OFF) &&
+                  std::find(lay::offs.begin(), lay::offs.end(), row) != lay::offs.end(),
+              "failed mid installation lowers the matching service and capability");
+    }
+    for (bool missing_tick : {false, true}) {
+        reset();
+        const auto* t = map_table();
+        KilnHandle h = 0;
+        auto d = desc("Unavailable", {0, 0, 100, 100}, 20, 20, 50, 50);
+        if (missing_tick) fake::tick_available = false;
+        else fake::rows.erase("map.view");
+        CHECK(info().state == KILN_MAP_CANVAS_OFF && info().reason[0] &&
+                  t->canvas_create(9, &d, &h) == KILN_ERR_UNAVAILABLE && !h,
+              "a missing shared map dependency refuses canvases with a reason (tick missing: %d)", missing_tick);
+        CHECK(pan_info().state == KILN_MAP_PAN_OFF && pan_info().reason[0] &&
+                  t->pan_limit(9, &d.world, &h) == KILN_ERR_UNAVAILABLE && !h,
+              "a missing shared map dependency refuses pan limits with a reason (tick missing: %d)", missing_tick);
+        fake::tick_available = true;
+        fake::rows.insert("map.view");
+        CHECK(t->canvas_create(9, &d, &h) == KILN_OK && t->pan_limit(9, &d.world, &h) == KILN_OK,
+              "a later use retries the shared map dependency");
+    }
+}
+
 void run() {
     install();
     arithmetic();
@@ -745,6 +777,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    shared_install_gate();
     owner_race();
     reserved_fields();
     reset();

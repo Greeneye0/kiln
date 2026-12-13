@@ -320,14 +320,14 @@ bool canvas_feature_off(std::string* why) {
         *why = "map canvases draw on a client's HUD: this is a server";
         return true;
     }
-    map_native_ensure();  // kiln.map's plan (map_canvas_plan with it); the mid goes in at the next UI tick
+    if (!map_native_ensure()) {
+        *why = map_refused() ? "kiln.map's map view is off on this build (kiln.log says why)"
+                             : "the map view or its UI tick is unavailable";
+        return true;
+    }
     if (g_canvas_plan.load(std::memory_order_acquire) < 0) {
         std::lock_guard lk(canvas_mu());
         *why = canvases().why;
-        return true;
-    }
-    if (map_refused()) {
-        *why = "kiln.map's map view is off on this build (kiln.log says why)";
         return true;
     }
     return false;
@@ -395,6 +395,7 @@ void map_canvas_hook() {
         env().hook_mid ? env().hook_mid(g_cs.close, "map.canvas/PlayHudClose", &on_canvas_close) : KILN_ERR_UNAVAILABLE;
     if (rc != KILN_OK) {
         logf(KILN_LOG_ERROR, "kiln.map: hooking the play HUD's close failed (%d): map canvases are off", rc);
+        if (env().row_off) env().row_off(kCanvasRow, "hooking the play HUD's close failed (kiln.log)");
         canvas_set_off("hooking the play HUD's close failed (kiln.log)");
         return;
     }
