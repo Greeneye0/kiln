@@ -83,7 +83,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         {
             if (send && _trackSession != CreatureAttackSpeedState.Session())
             {
-                Generations.Clear();
+                // A hosted process can also receive client-world callbacks. Their server has peer zero.
+                foreach (var peer in Generations.Keys.Where(p => p != 0).ToArray()) Generations.Remove(peer);
                 _trackSession = CreatureAttackSpeedState.Session();
             }
             foreach (var e in events)
