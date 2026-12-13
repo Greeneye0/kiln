@@ -79,8 +79,9 @@ void DrawShelf(UiDraw ui)
 
 - A fixed width is pixels at UI scale 1: Kiln scales it once. A stretch width is a weight and is never scaled.
 - Pass `false` for `showHeaders` to leave the header row out (the names still name the columns in ImGui's column menu).
-- A bad column (negative or non-finite width, an unknown sizing or alignment, a null entry) throws before the table
-  begins, so nothing is left open.
+- Kiln checks the columns before opening the table. Supply non-null names, valid sizing and alignment, and finite,
+  nonnegative widths. The scaled width and stretch weight totals must stay finite. Each nonempty name must start at
+  byte 32767 or earlier in the UTF-8 buffer. Count one terminating byte per nonempty name.
 - On a Kiln whose native UI does not have the aligned header label yet, the labels sit at the left; everything else works.
   For a guaranteed alignment there, draw your own first row with `ui.MeasureText` and `ui.SetCursor`.
 - The old `ui.BeginTable("id", "A", "B")` is unchanged.

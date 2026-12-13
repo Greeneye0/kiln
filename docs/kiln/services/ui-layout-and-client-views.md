@@ -1,10 +1,8 @@
 # Window placement, titles, table columns and client views (33.x)
 
-Contract of the 33.x interface building blocks in Kiln.Ui (client only): remembered window corners and a pre-show read of
-the saved placement (H), stable retitling and a title note (M), table columns with sizing and aligned header labels (O).
-Reading the joined client's own players, knowledge and journal (Q3) and marks on a crafting screen's recipe list (Q5) are
-**not part of this version**: see [Not in this version](#not-in-this-version). How-to with examples:
-[modding/ui-layout-and-client-views.md](../modding/ui-layout-and-client-views.md).
+Kiln.Ui lets a mod remember a window’s corner, read its placement before opening it, change its title
+and choose widths and header alignment for table columns. See the [modding examples](../modding/ui-layout-and-client-views.md)
+and [limits on joined-client data and recipe marks](#not-in-this-version).
 
 | Layer | File |
 |---|---|
@@ -13,8 +11,8 @@ Reading the joined client's own players, knowledge and journal (Q3) and marks on
 | Native | `native/services/ui/draw_slots_blocks.inl` (`t_table_header_label`), `native/services/ui/ui.cpp` (`kBlocksTable`) |
 | Tests | `managed/tests/Kiln.Ui.Tests` (`UiPlacementPivotTests`, `WindowRetitleTests`, `UiTableColumnsTests`), `managed/tests/Kiln.TestKit.Tests` (`UiPlacementPivotKitTests`), `native/services/ui/tests/window_table_test.cpp` (in `run-window-state.sh`: real Dear ImGui 1.93.0, headless, ASan/UBSan) |
 
-Side: client. A dedicated server has no windows; on a hosted world the host's game client draws them like any client.
-Nothing here crosses the network or touches a save.
+The client draws the windows, including on a hosted world. The placement belongs to the player's profile and
+survives world changes. A dedicated server has no window renderer. This API sends no network data and leaves world saves alone.
 
 ## Window placement (H)
 
@@ -23,24 +21,20 @@ Nothing here crosses the network or touches a save.
 | `UiWindowOptions.RememberPivot` `(float X, float Y)?` | any (init) | with `RememberPlacement`: the point of the window Kiln remembers and puts back, as fractions of the window (0, 0 top left; 1, 1 bottom right). Null (default): the centre, as before. Each value 0..1, else `ArgumentOutOfRangeException` when the window is made |
 | `UiWindowOptions.FirstUsePivot` `(float X, float Y)?` | any (init) | the point of the window that `Position` places. Null (default): the centre, as before. Same range check |
 | `UiWindow.RememberedPlacement` `SavedWindowPlacement?` | any | what Kiln has saved for this window, read under the placement store's lock; valid before the window is first shown (`StartOpen = false`) and without a viewport. Null: the window does not remember (`RememberPlacement` false), nothing saved yet, or the window was disposed |
-| `SavedWindowPlacement(X, Y, PivotX, PivotY, Width, Height)` | - | the remembered point (`X`, `Y`: fractions of the screen) and which point of the window it is (`PivotX`, `PivotY`), and the size it was last drawn at, in pixels at UI scale 1 (for an auto-sized window only an estimate Kiln uses to
-place it, never applied as its size). `DisplayName` is never empty ("Saved placement: top left corner at 10%, 20%, 300 x 200") |
+| `SavedWindowPlacement(X, Y, PivotX, PivotY, Width, Height)` | any | `X` and `Y` are fractions of the viewport. `PivotX` and `PivotY` are fractions of the window. Width and height are pixels at UI scale 1. `DisplayName` always describes the placement. |
 
-**Precedence**, highest first: `UiWindow.MoveTo` / `Resize`; the remembered placement; `Position` with `FirstUsePivot`;
-ImGui's default. Docking (`DockTo`) keeps its own placement as before.
+**Precedence.** Explicit `UiWindow.MoveTo` and `Resize` take priority over saved placement, followed by
+`Position` with `FirstUsePivot`, then ImGui's default. Docking keeps its existing placement rules.
 
-**First use.** For a window that remembers (`RememberPlacement`) and has nothing saved yet, `Position` (with
-`FirstUsePivot`) applies when the window appears; Kiln saves where it was drawn, and from then on the saved placement
-wins. First use is scoped by mod and placement id, not by ImGui's settings slot (which follows the order windows were
-made in). For other windows `Position` applies on ImGui's first use, as before.
+**First use.** Set both `Position` and `FirstUsePivot` on a remembering window to scope initial placement to
+the mod and placement ID. Kiln applies them on appearance until it saves the window’s placement. Leaving
+`FirstUsePivot` null preserves ImGui’s original first-use rule and centres the window on `Position`.
 
-**Keeping a corner.** With `RememberPivot = (0, 0)` the top left corner stays where the player left it, so a window that
-grows and shrinks with its contents (`AutoResize`) grows down and right from there instead of drifting around its centre
-on the next start. Kiln saves the remembered point with its pivot. When the saved entry has another pivot (an older
-file, or a window whose pivot option changed), Kiln converts it through the saved size at the current UI scale on the
-first frame with a valid viewport. An auto-sized window's saved size is only that estimate: Kiln never applies it as the
-window's size. When the estimate was wrong, Kiln clamps the window into the screen once, on the first frame after it
-appears with its actual size; it never moves the window while the player drags it.
+**Keeping a corner.** With `RememberPivot = (0, 0)`, a window that follows its contents grows down and right
+from the saved top left corner on the next start. Kiln converts a different pivot, including a legacy centre,
+using the saved dimensions and current UI scale on the first valid viewport. An auto-sized window takes its
+size from its contents. Kiln checks the bounds once after seeing the visible outer rectangle, yielding to a drag,
+resize or explicit move. Older native versions lack the hidden measurement flag and may use a provisional rectangle.
 
 **The placement file** (`ui-placement.json` in the active profile's config folder, beside `keybinds.json`; format 1):
 an entry keeps `x`, `y` (the centre, fractions of the screen), `width` and `height` (pixels at UI scale 1) as before, and
@@ -83,8 +77,7 @@ bool UiDraw.BeginTable(string id, bool showHeaders, params UiTableColumn[] colum
 ```
 
 - **Fixed:** `Width` is pixels at UI scale 1; Kiln multiplies it by `UiDraw.Scale` once. 0 = as wide as the contents.
-- **Stretch:** `Width` is the column's weight among the stretched columns, never scaled. 0 = the same weight as the
-  others.
+- **Stretch.** Kiln uses `Width` as an unscaled weight. Zero selects the default weight of 1.
 - **NoResize:** the player cannot drag the column's edge.
 - **Names** are always registered (ImGui's header context menu and its settings use them), with or without the header
   row. `showHeaders = false` leaves the header row out; draw your own first row if you want one.
@@ -93,9 +86,10 @@ bool UiDraw.BeginTable(string id, bool showHeaders, params UiTableColumn[] colum
   ellipsis at the cell's edge, shown in full under the pointer when cut, and counted in the column's fit-to-contents width
   (the player's double click on the column's edge) as ImGui's own label is (native fixture: the same width to the pixel).
   The header cell stays ImGui's: clicking, the context menu and sorting state are unchanged.
-- **Validation before the table begins:** a null array or element, a `Width` that is negative or not finite, or a
-  `Sizing` / `HeaderAlign` that is no such value throws, and nothing is drawn or left open. No columns: false. If a
-  column's setup throws after the table began, Kiln ends the table before rethrowing.
+- **Validation.** Kiln rejects null arrays, elements or names, invalid sizing or alignment, negative or non-finite
+  widths, and non-finite totals for scaled fixed widths or stretch weights. Each nonempty name has to start at byte
+  32767 or earlier in ImGui's UTF-8 buffer, counting a terminator for each nonempty name. These checks run before
+  opening the table. An empty array returns false. If setup throws after opening the table, Kiln ends it before rethrowing.
 - **Returns** false when the table is hidden; pair a true return with `EndTable` as before.
 - The old `BeginTable(string id, params string[] columns)` keeps its flags (resizable, row backgrounds, lines between
   rows), equal stretch weights and its header row; a null column array now returns false instead of throwing.
@@ -109,10 +103,11 @@ it in the cell).
 
 | Row | Availability |
 |---|---|
-| `kiln.ui` | the window and table calls, as before (client only) |
-| `kiln.ui.blocks` | `table_header_label` when header.size >= 56 (since 0.2.0-dev.33); without it, the left-aligned fallback |
+| `kiln.ui` | Existing client window and table calls. The optional `window_state` reports hidden measurement frames with `KILN_UI_WINDOW_STATE_HIDDEN` |
+| `kiln.ui.chrome` | The game look uses `KILN_UI_CHROME_CLIP_CAPTION` for dynamic captions and muted notes |
+| `kiln.ui.blocks` | A non-null `table_header_label` at header size 56 or greater enables alignment. Earlier versions draw left-aligned headers |
 
-No new capability row: H and M are managed; O's slot is a size-guarded tail of an existing table.
+These additions reuse existing services and need no new capability row.
 
 ## Not in this version
 

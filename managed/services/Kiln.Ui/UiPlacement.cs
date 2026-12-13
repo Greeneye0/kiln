@@ -11,8 +11,8 @@
 // its own minimum size and any size constraints on top (CalcWindowSizeAfterConstraint in Begin).
 //
 // Precedence per frame: an explicit MoveTo / Resize (Always, that frame only), then the remembered placement, then the
-// options (screens: whenever the screen appears; windows: their FirstUseEver options). Managed only: kiln.ui's
-// set_next_window_pos / set_next_window_size / window_rect slots are all it needs.
+// options (screens on appearance, windows on first use). Pivot placement also reads kiln.ui's optional window_state
+// to skip hidden measurement frames and yield to a player drag or resize.
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;

@@ -14,7 +14,7 @@ namespace Kiln;
 public enum UiColumnSizing
 {
     /// <summary>The column shares the table's width with the other stretching columns, in proportion to its weight
-    /// (<see cref="UiTableColumn.Width"/>; 0 = the same weight as the others). The default.</summary>
+    /// (<see cref="UiTableColumn.Width"/>). A zero weight uses the default weight of 1. This is the default sizing.</summary>
     Stretch,
     /// <summary>The column keeps a width of its own, in pixels at UI scale 1 (<see cref="UiTableColumn.Width"/>; 0 = as wide
     /// as its contents and its header).</summary>
@@ -40,7 +40,7 @@ public static class UiColumnSizings
 /// "##" part is not shown; empty is allowed (a column without a label).</param>
 /// <param name="Width">For <see cref="UiColumnSizing.Fixed"/>: the width in pixels at UI scale 1 (Kiln multiplies it by
 /// <see cref="UiDraw.Scale"/>), 0 = as wide as the contents. For <see cref="UiColumnSizing.Stretch"/>: the column's weight
-/// (2 = twice as wide as a column of weight 1; never scaled), 0 = the same weight as the others. A finite number, 0 or more.</param>
+/// (2 = twice the share of weight 1, never scaled). A zero weight selects 1. Use a finite number of 0 or more.</param>
 /// <param name="Sizing">Whether the column stretches with the table or keeps its own width.</param>
 /// <param name="NoResize">The player cannot drag this column's edge (the table's other columns stay resizable).</param>
 /// <param name="HeaderAlign">Where the label sits in its header cell. Right and centre need this Kiln's kiln.ui (an older
@@ -76,7 +76,7 @@ public sealed unsafe partial class UiDraw
     /// column's <see cref="UiTableColumn.HeaderAlign"/>. False: no header row (draw your own first row if you want one); the
     /// names are still the columns' names in the table's right-click menu.</param>
     /// <param name="columns">The columns, left to right: 1 to 64 (kiln.ui's table; none or more: false).</param>
-    /// <exception cref="ArgumentNullException"><paramref name="columns"/> or a column or its name is null.</exception>
+    /// <exception cref="ArgumentNullException">The array, a column or a column name is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A <see cref="UiTableColumn.Width"/> that is negative or not a finite number,
     /// a non-finite total scaled width or stretch weight, a name starting beyond byte 32767 of the table's UTF-8
     /// name buffer (nonempty names include a terminator), or an unknown <see cref="UiTableColumn.Sizing"/> or

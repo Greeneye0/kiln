@@ -677,11 +677,11 @@ public sealed record UiWindowOptions
     public string? PlacementId { get; init; }
 
     /// <summary>The point of the window that <see cref="Position"/> places, as fractions of the window (0, 0 = its top left
-    /// corner; 1, 1 = its bottom right corner); null = its centre, as before. Applies where <see cref="Position"/> applies: the
-    /// window's first use. For a window that <see cref="RememberPlacement">remembers</see> its placement, its first use is
-    /// its own (your mod and its <see cref="PlacementId"/>): Position and this pivot apply whenever it appears until Kiln
-    /// remembers a placement for it, kept inside the viewport (once ImGui knows the size of a window that follows its
-    /// contents, on the frame after). Ignored without <see cref="Position"/>. Precedence:
+    /// corner, 1, 1 = its bottom right corner). Null keeps ImGui's first-use behaviour and places the centre.
+    /// With an explicit pivot and <see cref="RememberPlacement"/>, first use belongs to your mod and its
+    /// <see cref="PlacementId"/>. Position and this pivot apply on appearance until Kiln saves a placement.
+    /// Pivot placement waits for a valid viewport. Kiln checks the bounds once it knows the visible window's size.
+    /// Ignored without <see cref="Position"/>. Precedence:
     /// <see cref="UiWindow.MoveTo"/> / <see cref="UiWindow.Resize"/>, then the remembered placement, then
     /// <see cref="Position"/> with this pivot, then ImGui's default.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
@@ -795,7 +795,8 @@ public sealed partial class UiWindow : IDisposable
     /// one or the old one, never a mix with <see cref="TitleNote"/>). Does nothing on a removed window. Any thread.
     /// </summary>
     /// <param name="title">The new title. As at creation, a "##" part is not shown.</param>
-    /// <exception cref="ArgumentException"><paramref name="title"/> is null, empty or white space.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="title"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="title"/> is empty or white space.</exception>
     /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
     [ClientOnly, AnyThread]
     public void Retitle(string title)
