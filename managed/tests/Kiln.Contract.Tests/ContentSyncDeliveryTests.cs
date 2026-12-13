@@ -222,6 +222,19 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
 
     private static NetChannel ContentChannel => Network.Channels.Single(c => c.Name == ContentSync.ChannelName);
 
+    [Fact]
+    public void Offer_texts_follow_the_shipped_content_messages()
+    {
+        var messages = ContentChannel.ById;
+        Assert.Equal(typeof(ContentSync.PartMsg), messages[0].Type);
+        Assert.Equal(typeof(ContentSync.AckMsg), messages[1].Type);
+        Assert.Equal(typeof(ContentSync.ResendMsg), messages[2].Type);
+        Assert.Equal(typeof(ContentSync.MissingItemsMsg), messages[3].Type);
+        Assert.Equal(NetDirection.ToServer, messages[3].Direction);
+        Assert.Equal(typeof(OfferTextSync.Snapshot), messages[4].Type);
+        Assert.Equal(NetDirection.ToClient, messages[4].Direction);
+    }
+
     /// <summary>A Kiln client joins (HELLO from the game's UI frame, WELCOME back). Returns the server's record of it.</summary>
     private NetPeer Join()
     {

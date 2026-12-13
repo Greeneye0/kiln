@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -8,6 +9,14 @@ namespace QueriesTests;
 public sealed class BodyPlacementTests
 {
     public sealed class PlacementMod : Mod { }
+
+    [Fact]
+    public unsafe void Placement_slots_follow_the_shipped_queries_prefix()
+    {
+        Assert.Equal(176, (int)Marshal.OffsetOf<QueriesNative.PlacementTail>(nameof(QueriesNative.PlacementTail.PlacementOriginsBy)));
+        Assert.Equal(184, (int)Marshal.OffsetOf<QueriesNative.VolumeTail>(nameof(QueriesNative.VolumeTail.Check)));
+        Assert.Equal(192, sizeof(QueriesNative.VolumeTail));
+    }
 
     private static readonly BodyPlacementRequest Spot = new(new WorldPosition(100, 10.05, 200), 0.55, 0.65, 1.8)
     {
