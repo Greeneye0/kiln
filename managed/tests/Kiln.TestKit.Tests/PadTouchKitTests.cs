@@ -110,6 +110,22 @@ public sealed class PadTouchKitTests
     }
 
     [Fact]
+    public void TouchCapabilityFollowsAllWiredSlotsIncludingXInputDisplacement()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        Assert.False(kiln.Capabilities.Is(PadInput.TouchpadCapability));
+        kiln.Input.PlugDualSense(1);
+        Assert.True(kiln.Capabilities.Is(PadInput.TouchpadCapability));
+        Assert.False(kiln.Capabilities.Is(PadRumble.UsbCapability));
+        kiln.Input.PlugDualSense(3);
+        kiln.Input.UnplugDualSense(1);
+        Assert.True(kiln.Capabilities.Is(PadInput.TouchpadCapability));
+        kiln.Input.SetPad(3, PadButtons.A);
+        Assert.False(kiln.Capabilities.Is(PadInput.TouchpadCapability));
+    }
+
+    [Fact]
     public void WithTheTouchRowOffNothingComes()
     {
         using var kiln = new KilnHarness();

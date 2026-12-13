@@ -163,6 +163,7 @@ public sealed class HarnessInput
             p.Polls = polls + 1;
             p.PollMs = (ulong)Environment.TickCount64;
         }
+        UiInputFake.RefreshTouch(_harness);
         if (release) PadTouchPump.Pump();
     }
 
@@ -196,6 +197,7 @@ public sealed class HarnessInput
             var published = t.Published;
             State.Touch[controller] = new UiInputFakeState.Touchpad { DualSense = true, Published = published };
         }
+        UiInputFake.RefreshTouch(_harness);
     }
 
     /// <summary>The wired DualSense at <paramref name="controller"/> is unplugged: Kiln releases a held click or finger
@@ -210,6 +212,7 @@ public sealed class HarnessInput
             UiInputFake.TouchReset(State, controller);
             State.Touch[controller] = new UiInputFakeState.Touchpad { Unplugged = true, Published = t.Published };
         }
+        UiInputFake.RefreshTouch(_harness);
         PadTouchPump.Pump();
     }
 

@@ -90,7 +90,18 @@ internal sealed unsafe class UiInputFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OwnedRow, PadRow, TouchRow]);
+        FakeTables.Features([OwnedRow, PadRow]);
+        FakeTables.Session(TouchRow, false, "no wired DualSense connected");
+        FakeTables.Offline(PadRumble.UsbCapability, "the test kit has no motors");
+    }
+
+    internal static void RefreshTouch(KilnHarness harness)
+    {
+        if (KitBackend.Instance.Harness != harness) return;
+        var state = KitFakes.State<UiInputFakeState>(harness);
+        bool connected;
+        lock (state.Lock) connected = Array.Exists(state.Touch, pad => pad.DualSense);
+        FakeTables.Session(TouchRow, connected, "no wired DualSense connected");
     }
 
     // a mod of an earlier harness has retired: its subscriptions went with it; a harness starts with no press held
@@ -98,6 +109,7 @@ internal sealed unsafe class UiInputFake : IKitFake
     {
         lock (Shared) Subs.Clear();
         PadTouchPump.ResetForTests(manualTick: true);  // its touch samples are numbered from 1 again
+        RefreshTouch(harness);
     }
 
     public void BeforeStep(KilnHarness harness, ulong step) { }
@@ -106,6 +118,7 @@ internal sealed unsafe class UiInputFake : IKitFake
     {
         lock (Shared) Subs.Clear();
         PadTouchPump.ResetForTests();
+        FakeTables.Session(TouchRow, false, "no wired DualSense connected");
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
