@@ -175,14 +175,7 @@ internal static unsafe class CreatureSpeedTable
     private static int CreatureInstances(CreatureSpeedAbi.Instance* out_, uint capacity, uint* count)
     {
         if (count == null || (capacity > 0 && out_ == null)) return FakeTables.InvalidArgument;
-        *count = 0;
-        if (State() is not { } s) return FakeTables.Ok;
-        lock (s.Lock)
-        {
-            var list = s.InstancesLocked();
-            *count = (uint)list.Count;
-            for (var i = 0; i < capacity && i < list.Count; i++) out_[i] = list[i];
-        }
+        *count = 0;  // no sequence clock runs in the kit, so the authority plays no attack at a rate
         return FakeTables.Ok;
     }
 
@@ -203,11 +196,7 @@ internal static unsafe class CreatureSpeedTable
         if (FakeTables.Active(CreatureSpeedAbi.Service) is not { } h) return FakeTables.Ok;  // no harness: no part
         status->Parts = Parts(h);
         var s = KitFakes.State<CreatureSpeedFakeState>(h);
-        lock (s.Lock)
-        {
-            status->Rows = (uint)s.Rows.Count;
-            status->Instances = (uint)s.InstancesLocked().Count;
-        }
+        lock (s.Lock) status->Rows = (uint)s.Rows.Count;
         if (h.Options.Side == HarnessSide.JoinedClient)
         {
             var text = "a joined client uses game timing because the replica tracker cannot verify the body at creation"u8;

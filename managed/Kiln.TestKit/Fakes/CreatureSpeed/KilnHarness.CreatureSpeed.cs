@@ -17,13 +17,12 @@ public sealed partial class KilnHarness
 /// <para><b>Modelled.</b> The bodies of kiln.world's lifetime ledger: a creature the test <see cref="Place"/>s has one;
 /// <see cref="Respawn"/> gives its id to another body (a value set for the last one is gone), <see cref="Remove"/> ends it
 /// (ids Kiln cannot follow are ignored by <c>Set</c>). <see cref="Rate"/> is what Kiln gave the native service for the
-/// creature's body (each mod's value multiplied), <see cref="Pushes"/> how often. An <see cref="Attack"/> is one attack the
-/// creature plays: the authority lists it while the body has a rate. The parts follow
+/// creature's body (each mod's value multiplied), <see cref="Pushes"/> how often. The parts follow
 /// the harness's side. A host has both parts, a dedicated server has authority, and a joined client has neither.
 /// Both capability rows can be switched off.</para>
-/// <para><b>Not modelled.</b> The game's sequence clocks and animation graphs (nothing is timed), which of a creature's
-/// sequences are attacks (its arsenal), the host's playback and players' action speed. The kit has no
-/// kiln.client service, so joined Set reports an unavailable capability.</para>
+/// <para><b>Not modelled.</b> The game's sequence clocks and animation graphs (nothing is timed, so no attack is ever
+/// played at a rate), which of a creature's sequences are attacks (its arsenal), the host's playback and players' action
+/// speed. The kit has no kiln.client service, so joined Set reports an unavailable capability.</para>
 /// </remarks>
 public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
 {
@@ -51,11 +50,7 @@ public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
     {
         Check(creature);
         var s = State;
-        lock (s.Lock)
-        {
-            s.Bodies[creature.Value] = s.NextIncarnation++;
-            s.Attacks.Remove(creature.Value);
-        }
+        lock (s.Lock) s.Bodies[creature.Value] = s.NextIncarnation++;
         return new EntityRef(creature, 0);
     }
 
@@ -63,11 +58,7 @@ public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
     public void Remove(EntityId creature)
     {
         var s = State;
-        lock (s.Lock)
-        {
-            s.Bodies.Remove(creature.Value);
-            s.Attacks.Remove(creature.Value);
-        }
+        lock (s.Lock) s.Bodies.Remove(creature.Value);
     }
 
     /// <summary>The rate the native service holds for the creature's current body (1.0 when none).</summary>
@@ -98,27 +89,6 @@ public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
             var s = State;
             lock (s.Lock) return s.Pushes;
         }
-    }
-
-    /// <summary>The creature starts an attack (one of its arsenal's sequences, <paramref name="sequence"/>: any nonzero
-    /// id); it replaces the attack it played. Listed by the authority while the body has a rate.</summary>
-    public void Attack(EntityId creature, uint sequence)
-    {
-        Check(creature);
-        if (sequence == 0) throw new ArgumentOutOfRangeException(nameof(sequence), "a sequence id is not 0");
-        var s = State;
-        lock (s.Lock)
-        {
-            if (!s.Bodies.ContainsKey(creature.Value)) throw new InvalidOperationException($"{creature} has no body: Place it first");
-            s.Attacks[creature.Value] = (sequence, s.NextTrigger++);
-        }
-    }
-
-    /// <summary>The creature's attack ended (or was interrupted).</summary>
-    public void EndAttack(EntityId creature)
-    {
-        var s = State;
-        lock (s.Lock) s.Attacks.Remove(creature.Value);
     }
 
     /// <summary>While true, kiln.world's lifetime ledger has no answer (it is being written): a <c>Set</c> throws

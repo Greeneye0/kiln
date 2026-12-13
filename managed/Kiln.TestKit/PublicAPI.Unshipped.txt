@@ -1,10 +1,8 @@
 #nullable enable
 Kiln.TestKit.HarnessCreatureAttackSpeed
-Kiln.TestKit.HarnessCreatureAttackSpeed.Attack(Kiln.EntityId creature, uint sequence) -> void
 Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.get -> bool
 Kiln.TestKit.HarnessCreatureAttackSpeed.Busy.set -> void
 Kiln.TestKit.HarnessCreatureAttackSpeed.DisplayName.get -> string!
-Kiln.TestKit.HarnessCreatureAttackSpeed.EndAttack(Kiln.EntityId creature) -> void
 Kiln.TestKit.HarnessCreatureAttackSpeed.HarnessCreatureAttackSpeed(Kiln.TestKit.KilnHarness! harness) -> void
 Kiln.TestKit.HarnessCreatureAttackSpeed.Place(Kiln.EntityId creature) -> Kiln.EntityRef
 Kiln.TestKit.HarnessCreatureAttackSpeed.Pushes.get -> int

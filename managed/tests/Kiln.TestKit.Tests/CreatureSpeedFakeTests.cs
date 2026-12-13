@@ -74,7 +74,6 @@ public sealed class CreatureSpeedFakeTests
         kiln.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
         kiln.Step();
         Run(kiln, $"tk-cs-a-set {wolf.Value} 0.5");
-        kiln.CreatureAttackSpeed.Attack(wolf, 0x9E3779B9);
         Assert.Equal(0.5, kiln.CreatureAttackSpeed.Rate(wolf));
 
         kiln.CreatureAttackSpeed.Respawn(wolf);  // died; the id is another creature's now
