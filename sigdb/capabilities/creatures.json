@@ -377,7 +377,7 @@
       "writes": [
         {
           "what": "villagers ordered to fight, escort or watch (VillagerCombat.Fight/Stand): their AI and moves driven",
-          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs:154"
+          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs:156"
         }
       ],
       "api": [
@@ -385,7 +385,7 @@
         "VillagerCombat.Stand"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerCombat.cs:145-160"
+        "managed/services/Kiln.Creatures/VillagerCombat.cs:147-162"
       ],
       "confidence": "guess",
       "note": "drives creatures through kiln.creatures and creature control; not walked"
@@ -405,11 +405,11 @@
       "writes": [
         {
           "what": "villagers held at a place through kiln.routines (routines.decisions)",
-          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:106-108"
+          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:107-109"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerHolds.cs:106-108"
+        "managed/services/Kiln.Creatures/VillagerHolds.cs:107-109"
       ],
       "confidence": "checked"
     },
@@ -435,6 +435,77 @@
         "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47"
       ],
       "confidence": "checked"
+    },
+    "villagers.walk": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Creatures",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "villagers.hold",
+          "queries.path"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:315"
+        },
+        {
+          "what": "the game's GoTo toward the point",
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:497"
+        },
+        {
+          "what": "his leash widened on the walk's own layer when the point lies beyond it",
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:513"
+        }
+      ],
+      "api": [
+        "Villager.WalkTo"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:263-320",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:468-514"
+      ],
+      "confidence": "guess",
+      "note": "composes villagers.hold, the GoTo command and queries.path; unit-tested over seams, not walked in a game"
+    },
+    "villagers.walk.fighting": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Creatures",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "villagers.walk",
+          "villagers.combat"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a villager under a Hold order, or an alarmed Watch with no target, walked to a point by the game's return-home walk",
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:478"
+        },
+        {
+          "what": "his walk back to the post resumed when the walk ends",
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:552"
+        }
+      ],
+      "api": [
+        "Villager.WalkTo"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Creatures/VillagerFights.cs:748-755",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:468-481"
+      ],
+      "confidence": "guess",
+      "note": "needs kiln.creatures' villager_return_to_post; Escort and Attack orders answer Busy; not walked in a game"
     }
   }
 }
