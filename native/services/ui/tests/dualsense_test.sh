@@ -9,6 +9,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/ui-dualsense-test
 mkdir -p "$out"
 flags=(-pthread -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+# Compile the actual rumble_state writer against the portable mixer and fake device status.
+sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
+flags+=(-I"$out")
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$out/dualsense_test"
 "$out/dualsense_test"
 g++ "${flags[@]}" -fno-sanitize=all -fsanitize=thread -I"$here/../../../core/abi" "$here/dualsense_test.cpp" \

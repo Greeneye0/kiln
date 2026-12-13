@@ -15,9 +15,25 @@
 #include <thread>
 
 #include "../dualsense.h"
+#include "../rumble_mix.h"
 #include "services/kiln_ui_input.h"
 
 using namespace kui::ds;
+
+namespace kui {
+static std::mutex g_mu;
+static rumble::Mix g_mix;
+static rumble::Sent g_sent;
+static uint64_t g_sets[4] = {11};
+static uint32_t g_last_result[4] = {};
+static uint64_t GetTickCount64() { return 100; }
+static void* set_state_fn() { return nullptr; }
+static void dualsense_start() {}
+static bool dualsense_served() { return true; }
+static uint32_t dualsense_slot(uint32_t) { return KILN_UI_PAD_SLOT_READY; }
+static uint32_t input_xinput_connected_mask() { return 0; }
+#include "rumble_state.inc"
+}  // namespace kui
 
 // kiln_ui_input.h's numbers and layouts are dualsense.h's and Kiln.Ui's (UiNative.RumbleState, TouchStatus, TouchSample)
 static_assert(static_cast<uint32_t>(Slot::Absent) == KILN_UI_PAD_SLOT_ABSENT && static_cast<uint32_t>(Slot::Ready) == KILN_UI_PAD_SLOT_READY &&
@@ -141,6 +157,19 @@ static bool is_zero_report(const std::vector<uint8_t>& w) {
 }
 
 int main() {
+    {
+        KilnUiRumbleState s{};
+        s.backend = s.slot = 0xfeedbeef;
+        s.size = 31;
+        CHECK(kui::rumble_state(0, &s) == KILN_ERR_INVALID_ARGUMENT && !s.sets);
+        for (s.size = 32; s.size < 40; ++s.size) {
+            s.sets = 0;
+            CHECK(kui::rumble_state(0, &s) == KILN_OK && s.sets == 11);
+            CHECK(s.backend == 0xfeedbeef && s.slot == 0xfeedbeef);
+        }
+        CHECK(kui::rumble_state(0, &s) == KILN_OK && s.backend == KILN_UI_PAD_BACKEND_DUALSENSE_USB &&
+              s.slot == KILN_UI_PAD_SLOT_READY);
+    }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
         CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);
