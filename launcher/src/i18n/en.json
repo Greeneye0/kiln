@@ -9600,7 +9600,7 @@
       },
       "listAria": "What Kiln Doctor found",
       "note": "Nothing was changed. Fix opens Kiln Doctor, where you see the repair before anything changes. Play anyway starts the game as it is.",
-      "deck": "Nothing was changed. To fix it, open Kiln Doctor in the launcher on the desktop. Play anyway starts the game as it is.",
+      "deck": "Fix opens Kiln Doctor in the desktop view. Nothing changes until you confirm.",
       "playAnyway": "Play anyway",
       "fix": "Fix",
       "open": "Open Kiln Doctor",

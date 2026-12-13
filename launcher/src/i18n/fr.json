@@ -8010,7 +8010,7 @@
       },
       "listAria": "Ce que Kiln Doctor a trouvé",
       "note": "Rien n'a été modifié. Réparer ouvre Kiln Doctor, où vous voyez la réparation avant tout changement. Jouer quand même lance le jeu tel quel.",
-      "deck": "Rien n'a été modifié. Pour le réparer, ouvrez Kiln Doctor dans le lanceur sur le bureau. Jouer quand même lance le jeu tel quel.",
+      "deck": "« Réparer » ouvre Kiln Doctor dans l’interface de bureau. Rien ne change sans votre confirmation.",
       "playAnyway": "Jouer quand même",
       "fix": "Réparer",
       "open": "Ouvrir Kiln Doctor",

@@ -8010,7 +8010,7 @@
       },
       "listAria": "Was Kiln Doctor gefunden hat",
       "note": "Es wurde nichts geändert. Reparieren öffnet Kiln Doctor, wo du die Reparatur siehst, bevor sich etwas ändert. Trotzdem spielen startet das Spiel, wie es ist.",
-      "deck": "Es wurde nichts geändert. Öffne zum Reparieren Kiln Doctor im Launcher auf dem Desktop. Trotzdem spielen startet das Spiel, wie es ist.",
+      "deck": "„Reparieren“ öffnet Kiln Doctor in der Desktop-Ansicht. Erst nach deiner Bestätigung ändert sich etwas.",
       "playAnyway": "Trotzdem spielen",
       "fix": "Reparieren",
       "open": "Kiln Doctor öffnen",

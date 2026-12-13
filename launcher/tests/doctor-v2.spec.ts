@@ -69,6 +69,17 @@ test.describe("quick check before Play", () => {
     expect(await checks(page)).toEqual([]);
   });
 
+  test("Deck Fix opens the desktop Doctor confirmation without preparing a start", async ({ page }) => {
+    await go(page, "/?deck=steamdeck&doctorQuick=1#/");
+    await page.locator('[data-deck-id="mouth"]').click();
+    const d = page.locator('[data-deck-dialog="doctor-quick"]');
+    await expect(d.getByRole("button", { name: "Play anyway" })).toBeVisible();
+    await d.getByRole("button", { name: "Fix", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "The game may need a clean copy of its data" })).toBeVisible();
+    expect(await checks(page)).toEqual([]);
+    expect(await running(page)).toBe(false);
+  });
+
   test("a slow or failing quick check never stops the start", async ({ page }) => {
     await go(page, "/?doctorQuick=1#/");
     await expect(page.locator(".k-door")).toBeEnabled({ timeout: 10_000 });

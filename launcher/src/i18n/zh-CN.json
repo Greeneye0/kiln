@@ -8372,7 +8372,7 @@
       },
       "listAria": "Kiln Doctor 的发现",
       "note": "未做任何更改。“修复”会打开 Kiln Doctor，你可以在任何更改发生前先看到修复内容。“仍然启动”会按现状启动游戏。",
-      "deck": "未做任何更改。要修复，请在桌面上的启动器里打开 Kiln Doctor。“仍然启动”会按现状启动游戏。",
+      "deck": "选择“修复”会在桌面界面打开 Kiln Doctor。确认前不会进行任何更改。",
       "playAnyway": "仍然启动",
       "fix": "修复",
       "open": "打开 Kiln Doctor",

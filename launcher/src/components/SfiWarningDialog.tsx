@@ -6,8 +6,7 @@
 // it and B still cancel. Every warning is listed in full in a scrolling list the keyboard can reach; advisories (shown,
 // never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
 // Kiln Doctor's quick check (0.2.0-dev.33, kind "doctor"): what it found, with Fix (opens the Doctor page at that
-// finding's own confirm; the start is dropped), Play anyway and Cancel. The Deck has no Doctor page: Play anyway or
-// Cancel there.
+// finding's own confirm; the start is dropped), Play anyway and Cancel. On Deck, Fix opens the desktop Doctor for this session.
 import { useNavigate } from "react-router-dom";
 import { useGames } from "../api/hooks";
 import type { DoctorQuick, Preflight } from "../api/commands";
@@ -82,8 +81,8 @@ export function DoctorQuickBody({ quick, deck }: { quick: DoctorQuick; deck?: bo
   );
 }
 
-/** The quick check's desktop dialog: Fix (focused first) opens the Doctor page at the first finding with a fix. */
-function DoctorQuickDialog({ ask }: { ask: Extract<StartAsk, { kind: "doctor" }> }) {
+/** Fix opens the desktop Doctor at the first finding with a fix. No change to the preferred UI. */
+function DoctorQuickDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "doctor" }>; deck?: boolean }) {
   const t = useT();
   const navigate = useNavigate();
   const fixable = ask.quick.findings.find((f) => f.fix && f.fix.kind !== "advice");
@@ -91,6 +90,18 @@ function DoctorQuickDialog({ ask }: { ask: Extract<StartAsk, { kind: "doctor" }>
     ask.answer(false);
     navigate(fixable ? `/doctor?fix=${encodeURIComponent(fixable.id)}&game=${encodeURIComponent(ask.quick.gameId)}` : "/doctor");
   };
+  if (deck) {
+    return (
+      <Dialog key={ask.id} name="doctor-quick" title={t("doctor.quick.title")} onClose={() => ask.answer(false)} backLabel={t("common.cancel")} wide
+        buttons={<>
+          <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
+          <DeckButton onClick={fix}>{fixable ? t("doctor.quick.fix") : t("doctor.quick.open")}</DeckButton>
+          <DeckButton primary onClick={() => ask.answer(true)}>{t("doctor.quick.playAnyway")}</DeckButton>
+        </>}>
+        <DoctorQuickBody quick={ask.quick} deck />
+      </Dialog>
+    );
+  }
   return (
     <Modal key={ask.id} open title={t("doctor.quick.title")} onClose={() => ask.answer(false)} width={600}
       footer={<>
@@ -170,17 +181,7 @@ export function DeckSfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
-  if (ask.kind === "doctor") {
-    return (
-      <Dialog key={ask.id} name="doctor-quick" title={t("doctor.quick.title")} onClose={() => ask.answer(false)} backLabel={t("common.cancel")} wide
-        buttons={<>
-          <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
-          <DeckButton primary onClick={() => ask.answer(true)}>{t("doctor.quick.playAnyway")}</DeckButton>
-        </>}>
-        <DoctorQuickBody quick={ask.quick} deck />
-      </Dialog>
-    );
-  }
+  if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");

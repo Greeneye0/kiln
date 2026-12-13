@@ -8010,7 +8010,7 @@
       },
       "listAria": "Lo que encontró Kiln Doctor",
       "note": "No se cambió nada. Reparar abre Kiln Doctor, donde ves la reparación antes de que cambie algo. Jugar de todos modos inicia el juego tal como está.",
-      "deck": "No se cambió nada. Para repararlo, abre Kiln Doctor en el launcher del escritorio. Jugar de todos modos inicia el juego tal como está.",
+      "deck": "«Reparar» abre Kiln Doctor en la vista de escritorio. No se cambia nada hasta que lo confirmes.",
       "playAnyway": "Jugar de todos modos",
       "fix": "Reparar",
       "open": "Abrir Kiln Doctor",

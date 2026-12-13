@@ -9814,7 +9814,7 @@
       },
       "listAria": "Co znalazł Kiln Doctor",
       "note": "Nic nie zostało zmienione. Napraw otwiera Kiln Doctor, gdzie zobaczysz naprawę, zanim cokolwiek się zmieni. Graj mimo to uruchamia grę taką, jaka jest.",
-      "deck": "Nic nie zostało zmienione. Aby to naprawić, otwórz Kiln Doctor w launcherze na pulpicie. Graj mimo to uruchamia grę taką, jaka jest.",
+      "deck": "„Napraw” otwiera Kiln Doctor w widoku pulpitu. Nic się nie zmieni, dopóki tego nie potwierdzisz.",
       "playAnyway": "Graj mimo to",
       "fix": "Napraw",
       "open": "Otwórz Kiln Doctor",
