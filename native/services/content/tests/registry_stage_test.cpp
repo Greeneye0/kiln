@@ -262,6 +262,24 @@ void registry_caps(const std::string& dir) {
             rm->build.verified = false;
             return ok;
         };
+        auto carry = e;
+        carry.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.proven_by = "carry";
+            return ok;
+        };
+        stage::Runner reads_only(std::move(carry));
+        reads_only.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "a reads-only carry cannot authorize writes to item tags");
+        rows.clear();
+        auto mismatch = e;
+        mismatch.exe_sha256 = std::string(64, 'd');
+        stage::Runner different(std::move(mismatch));
+        different.run({});
+        check(rows.at("registry.items.game_texts").reason == KILN_CAP_REASON_POLICY,
+              "a verified map for another executable cannot authorize the current client");
+        rows.clear();
         stage::Runner unverified(std::move(unknown));
         unverified.run({});
         const auto unavailable = rows.find("registry.items.game_texts");
@@ -481,7 +499,8 @@ void stock_text_stage(const std::string& dir) {
     };
     Files unsupported;
     run(unsupported, "client", "Brett", "", false);
-    Files server, client, changed, personal;
+    Files unproven_server, server, client, changed, personal;
+    run(unproven_server, "server", "Brett", "", false);
     const auto a = run(server, "server", "Brett"), b = run(client, "client", "Brett");
     check(a == b && a.at("fields").contains("items.game_texts"), "joining peers compare the same versioned game texts");
     check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");

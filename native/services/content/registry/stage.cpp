@@ -1417,12 +1417,17 @@ struct Runner::Impl {
         });
     }
 
-    uint32_t game_text_reason(const std::string& name, std::string* why) const {
+    uint32_t game_text_reason(const std::string& name, std::string* why, bool for_plan = false) const {
         if (!env.game_text_support)
             return *why = "no record text backend", KILN_CAP_REASON_SERVICE_MISSING;
         const auto reason = env.game_text_support(name, why);
-        if (reason != KILN_CAP_REASON_NONE) return reason;
-        if (!rm.verified() || rm.build.exe_sha256 != rm.exe_sha256 || rm.build.side != env.side || rm.side != env.side)
+        // A dedicated server has no presentation hook. Its contribution to the join comparison
+        // still needs the same item mapping proof. A read-only layout carry never grants writes.
+        if (reason != KILN_CAP_REASON_NONE && !(for_plan && reason == KILN_CAP_REASON_WRONG_SIDE && env.side == "server" && name == "items"))
+            return reason;
+        if (!rm.verified() || rm.exe_sha256 != env.exe_sha256 || rm.build.exe_sha256 != rm.exe_sha256 ||
+            rm.build.side != env.side || rm.side != env.side || rm.common_digest.empty() ||
+            map::record_rank(rm.build, rm.common_digest, true) < 2 || !rm.build.layouts.count("keen::ItemInfo"))
             return *why = "unverified regmap record for this game build", KILN_CAP_REASON_POLICY;
         const auto it = rm.registries.find(name);
         if (it == rm.registries.end()) return *why = "missing item identity map", KILN_CAP_REASON_SYMBOL_MISSING;
@@ -1430,7 +1435,7 @@ struct Runner::Impl {
         if (src.kind != map::EntryKind::Resource || src.resource_type != "keen::ItemInfo" || src.id != "itemId" ||
             src.guid != "objectId" || src.name != "debugName" || (src.side != "both" && src.side != env.side))
             return *why = "unverified item identity mapping", KILN_CAP_REASON_SYMBOL_MISSING;
-        return KILN_CAP_REASON_NONE;
+        return reason;
     }
 
     // A live report may contain just the fields that changed, or a fresh composition of the original
@@ -2951,7 +2956,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     for (auto it = r.game_texts.begin(); it != r.game_texts.end();) {
         const auto& ref = it->first;
         std::string why;
-        auto reason = d.game_text_reason(ref.registry, &why);
+        auto reason = d.game_text_reason(ref.registry, &why, true);
         if (reason == KILN_CAP_REASON_NONE && d.env.game_text_slot)
             for (const auto& [slot, texts] : it->second.texts)
                 if (!d.env.game_text_slot(slot, texts, &why)) {
