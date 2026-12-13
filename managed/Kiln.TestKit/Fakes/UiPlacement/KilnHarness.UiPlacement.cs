@@ -169,7 +169,7 @@ public sealed class HarnessUiPlacement
             foreach (var window in dock.Order)
             {
                 var w = _windows.GetOrCreateValue(window);
-                var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options));
+                var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options, w.Drag != null || w.Player != null));
                 var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
                 var start = w.Drag is { } d ? DragStart(w, d, content) : ((float, float)?)null;
                 var rect = Draw(w, window.Placer, vp, plan, content, window.Options.AutoResize, start, dock.KeepsPosition(window));

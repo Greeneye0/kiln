@@ -818,7 +818,9 @@ internal static unsafe partial class UiEngine
         var vp = UiViewport.Of(ui);
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
-        var plan = w.Placer.PlanWindow(vp, o);
+        // NewFrame has already applied the player's drag. A pending correction must yield to it or a held grip.
+        var playerPlacing = w.Placer.ClampReady && UiDocking.Live(w) is { Moving: true } or { Resizing: true };
+        var plan = w.Placer.PlanWindow(vp, o, playerPlacing);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
         var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner, classic);  // the game look's frame and title row (UiWindowChrome.cs)

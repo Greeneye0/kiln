@@ -293,7 +293,7 @@ internal sealed class UiPlacer
 
     /// <summary>A window's frame: its FirstUseEver options as before, the remembered placement whenever it appears, the
     /// waiting calls over both.</summary>
-    public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o)
+    public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing) = Take();
         var s = vp.Scale;
@@ -353,7 +353,7 @@ internal sealed class UiPlacer
             // Resize of the mod's own in this frame wins
             _clamp = ClampPhase.None;
             var (cx, cy) = ClampAnchor(vp, drawn.X, drawn.Y, 0, 0, (drawn.W, drawn.H));
-            if (move is null && size is null && (MathF.Abs(cx - drawn.X) >= 0.5f || MathF.Abs(cy - drawn.Y) >= 0.5f))
+            if (!playerPlacing && move is null && size is null && (MathF.Abs(cx - drawn.X) >= 0.5f || MathF.Abs(cy - drawn.Y) >= 0.5f))
                 plan = plan.WithPos(cx, cy, UiPlan.Always, 0, 0);
         }
         return Explicit(plan, vp, move, size, appearing, effective);

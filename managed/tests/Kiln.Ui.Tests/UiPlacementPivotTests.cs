@@ -521,6 +521,21 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
         At((1520, 780, Always, 0, 0), Frame(w).Pos);
     }
 
+    [Theory]
+    [InlineData(UiNative.WindowMoving)]
+    [InlineData(UiNative.WindowResizing)]
+    public void The_one_shot_clamp_does_not_override_a_live_drag_or_resize(uint flags)
+    {
+        var w = Window(Corner with { Position = (0.9f, 0.9f), FirstUsePivot = (0, 0) });
+        _rect = (1728, 972, 400, 300);
+        Frame(w);
+        UiNative.WindowStateOverride = &State;
+        _stateFlags = flags;
+        Assert.Equal(Appearing, Frame(w).Pos!.Value.Cond);
+        _stateFlags = 0;
+        Assert.Equal(Appearing, Frame(w).Pos!.Value.Cond);
+    }
+
     [Fact]
     public void The_placement_measures_the_window_not_a_child_region_its_draw_opens()
     {

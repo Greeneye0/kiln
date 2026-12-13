@@ -79,6 +79,22 @@ public sealed class UiPlacementPivotKitTests
     }
 
     [Fact]
+    public void A_drag_takes_precedence_over_the_clamp_from_a_previous_frame()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<HandsMod>(new ModManifest("kit-drag"));
+        kiln.Step();
+        var kit = kiln.UiPlacement;
+        kit.Restart();
+        using var w = kiln.As(mod, () => Ui.Window("Shelf", _ => { }, Corner with { StartOpen = true, Position = (0.95f, 0.95f) }));
+        kit.FrameWindows();
+        kit.PlayerDrags(w, 0.3f, 0.4f);
+        var drawn = kit.FrameWindows()[w];
+        Assert.Equal(0.3f, drawn.X, 4);
+        Assert.Equal(0.4f, drawn.Y, 4);
+    }
+
+    [Fact]
     public void A_retitled_window_with_a_note_keeps_its_remembered_placement()
     {
         using var kiln = new KilnHarness();
