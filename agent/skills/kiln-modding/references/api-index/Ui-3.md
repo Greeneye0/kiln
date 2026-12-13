@@ -60,6 +60,16 @@
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
 - `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
 
+## Ui.GameHud `upcoming` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
+- `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
+- `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
+- `static Parts { get; } -> IReadOnlyList<GameHudPartInfo>` — A copy of every part, in `GameHudPart` order: where the game laid it out and where it is drawn now.
+- `static PartsAvailable { get; } -> bool` — The parts can be read, moved and hidden here (capability `ui.game_hud_parts`): a game client whose HUD scopes Kiln...
+- `static ScaleAvailable { get; } -> bool` — The parts can be scaled here too (capability `ui.game_hud_scale`); when false a layout's scale is kept but the game...
+- `const ScaleCapability = "ui.game_hud_scale" -> string` — The capability row for scaling the parts: `ui.game_hud_scale`.
+- `static TryGetPart(GameHudPart part, out GameHudPartInfo? info) -> bool` — One part, or false while `GameHud.Parts` is empty.
+- `static UnavailableReason { get; } -> string` — Why `GameHud.PartsAvailable` is false, in plain words; empty when it is true.
+
 ## Ui.GameScreenRows `0.2.43` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
 - `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
 - `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
@@ -371,9 +381,3 @@ enum: Default, Game, GameBold
 ## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
 - `Bytes { get; } -> int` — The size of its file in bytes.
 - `Dispose() -> void` — Frees the font.
-
-## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
-- `Dispose() -> void` — Frees the image.
-- `Height { get; } -> int` — The image's height in pixels.
-- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
-- `Width { get; } -> int` — The image's width in pixels.

@@ -5,6 +5,7 @@
 // screen, the mod's condition, the device in use) and draws the compass marks. After Greeneye's MIT mods (GreeneyeDS /
 // Greeneye0: Quick Deposit, The Worst Map Mod, Find); docs/kiln/services/game-hud.md.
 #pragma warning disable KILNX033 // UiGameLook (scale, art) and UiWidgets.Input (the device in use): Kiln's own experimental surface
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -119,8 +120,142 @@ public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResul
     internal static GameHudResult No(string why) => new(false, why);
 }
 
+/// <summary>The pieces of the game's own HUD that Kiln can move, hide and scale (<see cref="Ui.GameHud"/>). The numbers are
+/// kiln-core's part ids. Since 0.2.0-dev.32.39.</summary>
+public enum GameHudPart
+{
+    /// <summary>Health, mana and stamina.</summary>
+    Vitals = 0,
+    /// <summary>Buffs and food. Sits inside <see cref="Vitals"/>: it moves and scales with it.</summary>
+    Buffs = 1,
+    /// <summary>The hotbar.</summary>
+    Hotbar = 2,
+    /// <summary>The compass strip.</summary>
+    Compass = 3,
+    /// <summary>The shroud timer and meters. Sits inside <see cref="Compass"/>: it moves and scales with it.</summary>
+    Shroud = 4,
+    /// <summary>The quest tracker.</summary>
+    Quests = 5,
+    /// <summary>Oxygen and the glider.</summary>
+    Oxygen = 6,
+    /// <summary>The loot log. Not seen on the current game build.</summary>
+    Loot = 7,
+    /// <summary>The boss bar.</summary>
+    Boss = 8,
+    /// <summary>The crosshair. Its rectangle is not in screen space, so it is not offered to layouts.</summary>
+    Crosshair = 9,
+    /// <summary>The chat.</summary>
+    Chat = 10,
+    /// <summary>The notifications.</summary>
+    Notifications = 11,
+    /// <summary>The multitool. Not seen on the current game build.</summary>
+    Multitool = 12,
+}
+
+/// <summary>One of the game's own HUD parts as <see cref="Ui.GameHud.Parts"/> reports it. A detached copy: read the list
+/// again to see changes. Since 0.2.0-dev.32.39.</summary>
+public sealed class GameHudPartInfo
+{
+    internal GameHudPartInfo(GameHudPart part, bool seen, bool drawn, UiRect gameRect, UiRect? screenRect, bool hidden)
+    {
+        Part = part;
+        Seen = seen;
+        Drawn = drawn;
+        GameRect = gameRect;
+        ScreenRect = screenRect;
+        IsHidden = hidden;
+    }
+
+    /// <summary>Which part.</summary>
+    public GameHudPart Part { get; }
+    /// <summary>The part's word as the game page and the layout file know it: <c>"vitals"</c>, <c>"hotbar"</c>.</summary>
+    public string Name => GameHudPartsPlan.Name(Part);
+    /// <summary>The game has opened the part's scope since Kiln hooked the HUD: the part exists on this build and screen.</summary>
+    public bool Seen { get; }
+    /// <summary>The part was drawn in the latest completed UI frame.</summary>
+    public bool Drawn { get; }
+    /// <summary>The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel
+    /// of a 1920x1080 screen), without Kiln's edits. Empty until the part was drawn once. For a part inside another part
+    /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) the outer part's move is not in it.</summary>
+    public UiRect GameRect { get; }
+    /// <summary>The rectangle where the part is drawn now, in display pixels, with the player's layout applied (and an
+    /// open arrangement's draft): a mod's own panel can sit beside it. For a part inside another part the outer part's move
+    /// and scale are in it. Null while Kiln cannot tell: the part was not seen, its rectangle is not in screen space
+    /// (<see cref="GameHudPart.Crosshair"/>), or no frame has measured the display yet.</summary>
+    public UiRect? ScreenRect { get; }
+    /// <summary>The part is hidden on purpose, by the player's layout or by a mod's <see cref="Ui.GameHud.Hide"/>. False
+    /// while an arrangement is open: it shows the hidden parts.</summary>
+    public bool IsHidden { get; }
+    /// <summary>Readable summary for tools and logs. Never null.</summary>
+    public string DisplayName => $"{Name}{(Seen ? "" : " (not seen)")}{(IsHidden ? " (hidden)" : "")}";
+}
+
 public static partial class Ui
 {
+    /// <summary>The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide
+    /// one while your mod needs the space. The player moves, hides and scales the parts in a HUD editor (a mod using
+    /// <see cref="Hud.BeginArrangement"/>); the parts appear in <see cref="Hud.Panels"/> as entries with
+    /// <see cref="HudPanelSnapshot.GamePart"/> set. Client only; capabilities <c>ui.game_hud_parts</c> and
+    /// <c>ui.game_hud_scale</c> (kiln-core's kiln.ui.gamehud). Kiln hooks the game's HUD only while something needs it: a mod
+    /// reading <see cref="Parts"/>, an open arrangement, a saved layout of a part in the active profile, or a live
+    /// <see cref="Hide"/> handle; a player who uses none of these pays nothing. Seen in a game test on one build (move, hide,
+    /// scale); a read of <see cref="Parts"/> and an arrangement of the parts are not yet seen in a real game. Since
+    /// 0.2.0-dev.32.39.</summary>
+    [ClientOnly]
+    public static class GameHud
+    {
+        /// <summary>The capability row for moving, hiding and reading the parts: <c>ui.game_hud_parts</c>.</summary>
+        public const string Capability = "ui.game_hud_parts";
+
+        /// <summary>The capability row for scaling the parts: <c>ui.game_hud_scale</c>.</summary>
+        public const string ScaleCapability = "ui.game_hud_scale";
+
+        /// <summary>The parts can be read, moved and hidden here (capability <c>ui.game_hud_parts</c>): a game client whose HUD
+        /// scopes Kiln found, with a kiln-core that has the parts. Reading this asks Kiln to hook the HUD (see the class
+        /// remarks), which happens at the next UI frame: until then it can be true while <see cref="Parts"/> is empty.
+        /// <see cref="UnavailableReason"/> says why not. Any thread.</summary>
+        [AnyThread, CapabilityGuard(Capability)]
+        public static bool PartsAvailable => GameHudParts.Available(out _, wantRead: true);
+
+        /// <summary>The parts can be scaled here too (capability <c>ui.game_hud_scale</c>); when false a layout's scale is
+        /// kept but the game draws every part at its own size. Any thread.</summary>
+        [AnyThread, CapabilityGuard(ScaleCapability)]
+        public static bool ScaleAvailable => GameHudParts.ScaleAvailable;
+
+        /// <summary>Why <see cref="PartsAvailable"/> is false, in plain words; empty when it is true. Any thread.</summary>
+        [AnyThread]
+        public static string UnavailableReason => GameHudParts.Available(out var why, wantRead: false) ? "" : why;
+
+        /// <summary>A copy of every part, in <see cref="GameHudPart"/> order: where the game laid it out and where it is
+        /// drawn now. Empty while <see cref="PartsAvailable"/> is false and until the hooks are in (the next UI frame after
+        /// the first read). Reading it keeps the hooks wanted for a few seconds, so read it again when you need it. Any
+        /// thread.</summary>
+        [AnyThread]
+        public static IReadOnlyList<GameHudPartInfo> Parts => GameHudParts.Read();
+
+        /// <summary>One part, or false while <see cref="Parts"/> is empty.</summary>
+        /// <param name="part">Which part.</param>
+        /// <param name="info">Its copy.</param>
+        [AnyThread]
+        public static bool TryGetPart(GameHudPart part, [NotNullWhen(true)] out GameHudPartInfo? info)
+        {
+            info = GameHudParts.Read().FirstOrDefault(i => i.Part == part);
+            return info != null;
+        }
+
+        /// <summary>Hides the game's <paramref name="part"/> for your mod until you dispose the handle or your mod unloads.
+        /// A part is hidden while the player's layout hides it or any mod's handle does, and shown while an arrangement is
+        /// open so an editor can select it. Moving a part you hid is the player's layout's business. A part inside another
+        /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) goes with its outer part. The hide takes effect
+        /// at the next UI frame once the hooks are in. Any thread.</summary>
+        /// <param name="part">Which part.</param>
+        /// <returns>A handle your mod owns: dispose it to show the part again (when nothing else hides it).</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not one of the parts.</exception>
+        /// <exception cref="KilnUnavailableException"><see cref="PartsAvailable"/> is false.</exception>
+        [AnyThread, RequiresCapability(Capability)]
+        public static IDisposable Hide(GameHudPart part) => GameHudParts.Hide(UiModCalls.Caller, part);
+    }
+
     /// <summary>A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of
     /// the game's menu screens (the inventory, a chest, a crafting screen): a key cap or glyph and a label, drawn by the game
     /// like its own, the glyph for the device in use. Entries are kept by id, per mod; each UI frame Kiln shows those whose
@@ -227,9 +362,13 @@ internal static unsafe class GameHudNative
 {
     public const string Service = "kiln.ui.gamehud";
     public const uint Version = 1;
-    public const uint Hints = 1, Compass = 2;
+    public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8;
+    public const uint PartHidden = 1, PartOutline = 2;
+    public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
+    public const int PartCount = 13;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
+    public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.32.39)";
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Hint
@@ -255,6 +394,34 @@ internal static unsafe class GameHudNative
         public delegate* unmanaged[Cdecl]<Hint*, uint, int> SetHints;
     }
 
+    /// <summary>One HUD part as <c>parts</c> reports it (KilnUiGameHudPart, 48 bytes). X, Y, W, H are UI units.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Part
+    {
+        public uint Size, Id, Flags, Reserved;
+        public float X, Y, W, H;
+        public nint NamePtr;
+        public nuint NameLen;
+    }
+
+    /// <summary>One edit of <c>set_part_edits</c> (KilnUiGameHudPartEdit, 24 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PartEdit
+    {
+        public uint Id, Flags;
+        public float Dx, Dy, Scale;
+        public uint Reserved;
+    }
+
+    /// <summary>The 40-byte table: the 24-byte prefix, then the HUD parts' two calls (header.size says whether they are there).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PartsTable
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<Part*, uint, uint*, float*, float*, int> Parts;
+        public delegate* unmanaged[Cdecl]<PartEdit*, uint, int> SetPartEdits;
+    }
+
     private static Table* _t;
     private static int _tried;
 
@@ -271,6 +438,26 @@ internal static unsafe class GameHudNative
             }
             return _t;
         }
+    }
+
+    /// <summary>The 40-byte table, or null where kiln-core's table is the older 24-byte one (hints and compass only): the HUD
+    /// parts then report themselves unavailable and everything built on them stays inert.</summary>
+    internal static PartsTable* P
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(PartsTable)) return null;
+            var p = (PartsTable*)t;
+            return p->Parts != null && p->SetPartEdits != null ? p : null;
+        }
+    }
+
+    /// <summary>Forget the table (tests that hand the binding a fake one).</summary>
+    internal static void ResetForTests()
+    {
+        _t = null;
+        Volatile.Write(ref _tried, 0);
     }
 
     /// <summary>prepare(kinds): installs what they need once; the state now (default when the table is missing or refused).</summary>
@@ -291,9 +478,14 @@ internal static unsafe class GameHudNative
 
     internal static void ReportRows()
     {
-        if (T != null) return;
-        ServiceCaps.LowerOff(Ui.GameHints.Capability, CapabilityReason.ServiceOlder, NoService);
-        ServiceCaps.LowerOff(Ui.GameCompass.Capability, CapabilityReason.ServiceOlder, NoService);
+        if (T == null)
+        {
+            ServiceCaps.LowerOff(Ui.GameHints.Capability, CapabilityReason.ServiceOlder, NoService);
+            ServiceCaps.LowerOff(Ui.GameCompass.Capability, CapabilityReason.ServiceOlder, NoService);
+        }
+        if (P != null) return;
+        ServiceCaps.LowerOff(Ui.GameHud.Capability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
+        ServiceCaps.LowerOff(Ui.GameHud.ScaleCapability, CapabilityReason.ServiceOlder, T == null ? NoService : NoParts);
     }
 }
 

@@ -26,6 +26,17 @@ internal static class HudLayouts
     private static readonly Dictionary<string, Profile> Suspended = new(StringComparer.Ordinal);
     private static Profile? _profile;
     internal static TimeSpan Debounce = TimeSpan.FromSeconds(1);
+    private static long _revision;
+
+    /// <summary>Changes whenever a saved layout or the active profile changes (the game parts' demand rule polls it).</summary>
+    internal static long Revision => Interlocked.Read(ref _revision);
+
+    /// <summary>Whether the active profile has a saved layout whose key matches.</summary>
+    internal static bool Any(Func<HudPanelKey, bool> match)
+    {
+        lock (Gate)
+            return _profile is { } p && p.Directory == KilnPaths.Config && p.Entries.Keys.Any(match);
+    }
 
     internal static bool ValidId(string id)
     {
@@ -64,6 +75,7 @@ internal static class HudLayouts
             {
                 if (_profile is { Pending.Count: > 0 } previous) Suspended[previous.Directory] = previous;
                 _profile = next;
+                Interlocked.Increment(ref _revision);
             }
         }
         // A log listener may itself edit or load a profile. Publish state before calling out.
@@ -110,9 +122,15 @@ internal static class HudLayouts
 
     private static bool Update(Dictionary<HudPanelKey, HudPanelLayout> entries, HudPanelKey key, HudPanelLayout? value)
     {
-        if (value is not { } next) return entries.Remove(key);
+        if (value is not { } next)
+        {
+            var removed = entries.Remove(key);
+            if (removed) Interlocked.Increment(ref _revision);
+            return removed;
+        }
         if (entries.TryGetValue(key, out var old) && old == next) return false;
         entries[key] = next;
+        Interlocked.Increment(ref _revision);
         return true;
     }
 
@@ -182,6 +200,7 @@ internal static class HudLayouts
         {
             _profile?.Worker?.Dispose();
             _profile = null;
+            Interlocked.Increment(ref _revision);
             Suspended.Clear();
             Debounce = TimeSpan.FromSeconds(1);
         }

@@ -34,6 +34,8 @@ internal static unsafe class FakeUiTable
     public static readonly List<string> Texts = [];
     /// <summary>Other services the backend hands out (kiln.set.ui...).</summary>
     public static readonly Dictionary<string, nint> Other = [];
+    /// <summary>The features the backend claims (HasFeature), for a test that needs a capability row on without kiln.caps.</summary>
+    public static readonly HashSet<string> Features = [];
     /// <summary>Keys that "went down" this frame for <see cref="UiDraw.KeyPressed"/>.</summary>
     public static readonly HashSet<UiKey> Pressed = [];
     /// <summary>Modifier keys held this frame for <see cref="UiDraw.HeldMods"/>.</summary>
@@ -57,7 +59,7 @@ internal static unsafe class FakeUiTable
         public readonly List<string> Logs = [];
         public string Version => "test";
         public bool IsTickThread => true;
-        public bool HasFeature(string name) => false;
+        public bool HasFeature(string name) => Features.Contains(name);
         public void Log(ulong owner, LogLevel level, string text) { lock (Logs) Logs.Add($"{level}: {text}"); }
         public nint Service(string name, uint minVersion) =>
             name == "kiln.ui" && Table != null && minVersion <= 4 ? (nint)Table : Other.TryGetValue(name, out var t) ? t : 0;

@@ -128,6 +128,7 @@ internal static unsafe partial class UiEngine
             HudLayouts.Load();  // preload the profile on startup, before a panel can be queried on the render thread
             HudReady = true;
             UiHudNativePanels.Start();  // autostart also serves native clients with no managed drawing callbacks
+            GameHudParts.Startup();  // the game's HUD parts: kiln-core's edits cleared, the saved layouts applied from the tick
         }
         PlayerLook.Start();  // the player's look of Kiln's UI (kiln.json "ui")
         UiLanguage.Start();  // the language of Kiln's own texts (kiln.json "ui.language"), handed to kiln.ui too
@@ -507,6 +508,7 @@ internal static unsafe partial class UiEngine
         UiEntityNav.RemoveOwnedBy(mod);  // its navigation session ends: the game's own bar is back at the next UI frame
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
+        GameHudParts.RemoveOwnedBy(mod);  // its hide handles release: the parts it hid are back at the next UI frame
         GameScreenRowsRuntime.RemoveOwnedBy(mod);  // its rows leave the game's screens (kiln-core drops its owner's too)
         DamageNumbersRuntime.RemoveOwnedBy(mod);   // its handlers and global hide leave damage numbers
         EnemyBarsRuntime.RemoveOwnedBy(mod);       // its global/per-entity enemy bar hides clear
@@ -557,6 +559,7 @@ internal static unsafe partial class UiEngine
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
         if (HudPanels.Arranging) demand++;
+        demand += GameHudParts.Demand;  // a mod reads the game's HUD parts: frames measure the display for their pixel rectangles
         demand += SfiSafetyNotice.Demand;
         // kiln.screen's backdrop, asked for by Kiln.Ui: one more frame after the last window or the menu closes, which lets go of it
         // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)

@@ -1,5 +1,11 @@
 # Ui (Kiln.Ui): part 4 of 4
 
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.
+
 ## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
 - `UiItem()`
 - `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`

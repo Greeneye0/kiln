@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 2 of 4
 
+## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
+enum: Backpack, Chest, All
+
 ## KeyBinding — One registered key binding (Forge: a KeyMapping).
 - `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
 - `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).

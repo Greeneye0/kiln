@@ -272,6 +272,19 @@ enum: Star, Diamond, Dot
 - `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
+## GameHudPart `upcoming` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
+enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool
+
+## GameHudPartInfo `upcoming` — One of the game's own HUD parts as `GameHud.Parts` reports it.
+- `DisplayName { get; } -> string` — Readable summary for tools and logs.
+- `Drawn { get; } -> bool` — The part was drawn in the latest completed UI frame.
+- `GameRect { get; } -> UiRect` — The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel of a...
+- `IsHidden { get; } -> bool` — The part is hidden on purpose, by the player's layout or by a mod's `GameHud.Hide`.
+- `Name { get; } -> string` — The part's word as the game page and the layout file know it: `"vitals"`, `"hotbar"`.
+- `Part { get; } -> GameHudPart` — Which part.
+- `ScreenRect { get; } -> UiRect?` — The rectangle where the part is drawn now, in display pixels, with the player's layout applied (and an open...
+- `Seen { get; } -> bool` — The game has opened the part's scope since Kiln hooked the HUD: the part exists on this build and screen.
+
 ## GameHudResult `0.2.41` — The answer of `GameHints.Set` and `GameCompass.Set`.
 - `GameHudResult()`
 - `GameHudResult(bool Ok, string Reason)`
@@ -456,6 +469,7 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 
 ## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
 - `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
+- `GamePart { get; } -> GameHudPart?` `upcoming` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
 - `HasPreview { get; } -> bool` — Whether a preview callback is available to Kiln.
 - `Id { get; } -> string` — Stable local id.
 - `IsPreview { get; } -> bool` — Whether Kiln selected a preview instead of ordinary drawing this frame.
@@ -509,6 +523,3 @@ enum: Right, Left, Below
 
 ## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
 enum: Backpack, Chest
-
-## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
-enum: Backpack, Chest, All

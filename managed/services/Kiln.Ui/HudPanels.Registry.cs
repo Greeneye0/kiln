@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace Kiln;
 
-internal static class HudPanels
+internal static partial class HudPanels
 {
     // Render and mod threads share handles. This lock guards only in-memory state. Callbacks, owner watch,
     // demand updates and disk operations run outside it. Snapshots carry an identity token, never the handle.
@@ -150,6 +150,7 @@ internal static class HudPanels
             lease = _editor = new(owner);
         }
         UiEngine.Recount();
+        GameHudParts.Want();  // an editor arranges the game's own HUD parts too: they need the hooks
         return lease;
     }
 
@@ -254,10 +255,19 @@ internal static class HudPanels
             if (_frame == frame) return;
             _frame = frame;
             _viewport = viewport;
+            PlanGameGeometry(viewport);
             foreach (var p in Entries.Values)
             {
                 if (!p.Live) continue;
                 p.Frame = frame;
+                if (p.GamePart != null)
+                {
+                    // the game draws it: no ordinary drawing and no preview (PlanGameGeometry measured it)
+                    p.PreviewDrawn = false;
+                    p.PreviewFor = null;
+                    p.CanDraw = false;
+                    continue;
+                }
                 if (p.Group != null)
                 {
                     p.CanDraw = false;
