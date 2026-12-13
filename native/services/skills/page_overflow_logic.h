@@ -835,7 +835,8 @@ public:
             sc = it->second;
         }
         uintptr_t records = 0;
-        RecordsSig sig{};
+        // Snapshot callers can be off the UI thread. Reuse their bounded buffers independently of Update.
+        thread_local RecordsSig sig;
         const bool ok = serving() && m_.rd(at(state, L_.ui_records), &records) && records == sc->sig.ui_records &&
                         read_records_sig(m_, records, L_, sig) && sig == sc->sig &&
                         export_canvas_nodes(m_, *sc, L_, out) && find(state) == sc;
