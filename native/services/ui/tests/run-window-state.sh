@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # kiln.ui's window_state slot and the Dear ImGui behaviour Kiln.Ui's window docking relies on (GitHub issue 149):
-# window_state_test.cpp on a headless ImGui context, ASan/UBSan.
+# window_state_test.cpp on a headless ImGui context, ASan/UBSan. Also Kiln.Ui's table columns (0.2.0-dev.33, issue 276):
+# window_table_test.cpp, the column flags UiDraw.BeginTable passes and kiln.ui.blocks' table_header_label.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
@@ -15,3 +16,6 @@ done
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$imgui" \
     "$here/window_state_test.cpp" "${objs[@]}" -o "$out/window_state_test"
 "$out/window_state_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$imgui" \
+    "$here/window_table_test.cpp" "${objs[@]}" -o "$out/window_table_test"
+"$out/window_table_test"

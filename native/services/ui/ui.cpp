@@ -942,12 +942,14 @@ const KilnUiApi kTable = {
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
                   offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-                  offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48,
+                  offsetof(KilnUiBlocksApi, input_flags) == 40 && offsetof(KilnUiBlocksApi, table_header_label) == 48 &&
+                  sizeof(KilnUiBlocksApi) == 56,
               "KilnUiBlocksApi layout (UiNative.BlocksTable)");
 const KilnUiBlocksApi kBlocksTable = {
     {sizeof(KilnUiBlocksApi), KILN_UI_BLOCKS_VERSION},
     &t_begin_tab_item_ex, &t_set_next_item_open, &t_item_state, &t_input_text_ex,
     &t_input_flags,  // appended (0.2.0-dev.31.33): the flags this table understands, KUI_INPUT_PASSWORD among them
+    &t_table_header_label,  // appended (0.2.0-dev.33): aligned table header labels (Kiln.Ui UiTableColumn.HeaderAlign)
 };
 
 std::string api_path(int kind) {

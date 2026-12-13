@@ -161,10 +161,13 @@ public sealed unsafe partial class UiDraw
     public void Progress(float fraction, string? overlay = null, float width = -1, float height = 0) =>
         T->ProgressBar(Math.Clamp(fraction, 0, 1), width, height, Utf8.Of(overlay ?? ""));
 
-    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true.</summary>
+    /// <summary>A table; returns false when hidden (then skip the rows). Pair with <see cref="EndTable"/> only when true. Every
+    /// column stretches with the same weight and the header row shows the names at the left; for column widths, fixed
+    /// columns, columns the player cannot resize, aligned labels or no header row, see
+    /// <see cref="BeginTable(string, bool, UiTableColumn[])"/>. No columns (or a null array): false.</summary>
     public bool BeginTable(string id, params string[] columns)
     {
-        if (columns.Length == 0) return false;
+        if (columns is null || columns.Length == 0) return false;
         // resizable columns, row backgrounds, lines between rows (as since the table came)
         if (T->BeginTable(Utf8.Of(id), columns.Length, ImGuiFlags.TableResizable | ImGuiFlags.TableRowBg | ImGuiFlags.TableBordersInnerH) == 0) return false;
         foreach (var c in columns) T->TableSetupColumn(Utf8.Of(c), 0, 0);
@@ -183,11 +186,13 @@ public sealed unsafe partial class UiDraw
         }
     }
 
-    /// <summary>Starts a new table row (after <see cref="BeginTable"/>).</summary>
+    /// <summary>Starts a new table row (after <see cref="BeginTable(string, string[])"/> or
+    /// <see cref="BeginTable(string, bool, UiTableColumn[])"/>).</summary>
     public void NextRow() => T->TableNextRow();
     /// <summary>Moves to the next cell of the row; false when that column is not visible.</summary>
     public bool NextColumn() => T->TableNextColumn() != 0;
-    /// <summary>Ends a table that <see cref="BeginTable"/> returned true for.</summary>
+    /// <summary>Ends a table that <see cref="BeginTable(string, string[])"/> or <see cref="BeginTable(string, bool, UiTableColumn[])"/>
+    /// returned true for.</summary>
     public void EndTable() => T->EndTable();
 
     /// <summary>Starts a tab bar; true when it is shown (then add tabs with <see cref="BeginTab"/> and end it with <see cref="EndTabBar"/>).</summary>

@@ -23,7 +23,8 @@ bool image_button(const char*, KilnHandle, float, float) { return false; }
 
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
               offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-              offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48);
+              offsetof(KilnUiBlocksApi, input_flags) == 40 && offsetof(KilnUiBlocksApi, table_header_label) == 48 &&
+              sizeof(KilnUiBlocksApi) == 56);
 static_assert(KUI_TAB_SELECT == 1 && KUI_COND_ALWAYS == 0 && KUI_ITEM_ACTIVE == 1 && KUI_ITEM_DEACTIVATED == 2 &&
               KUI_ITEM_DEACTIVATED_AFTER_EDIT == 4 && KUI_ITEM_EDITED == 8 && KUI_INPUT_ENTER_RETURNS == 1 &&
               KUI_INPUT_READ_ONLY == 2 && KUI_INPUT_MULTILINE == 4 && KUI_INPUT_PASSWORD == 8);

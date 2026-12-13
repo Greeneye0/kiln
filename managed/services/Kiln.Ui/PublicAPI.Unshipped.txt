@@ -17,6 +17,27 @@ Kiln.SavedWindowPlacement.X.get -> float
 Kiln.SavedWindowPlacement.X.init -> void
 Kiln.SavedWindowPlacement.Y.get -> float
 Kiln.SavedWindowPlacement.Y.init -> void
+Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Fixed = 1 -> Kiln.UiColumnSizing
+Kiln.UiColumnSizing.Stretch = 0 -> Kiln.UiColumnSizing
+Kiln.UiColumnSizings
+Kiln.UiDraw.BeginTable(string! id, bool showHeaders, params Kiln.UiTableColumn![]! columns) -> bool
+Kiln.UiTableColumn
+Kiln.UiTableColumn.<Clone>$() -> Kiln.UiTableColumn!
+Kiln.UiTableColumn.Deconstruct(out string! Name, out float Width, out Kiln.UiColumnSizing Sizing, out bool NoResize, out Kiln.TextAlign HeaderAlign) -> void
+Kiln.UiTableColumn.DisplayName.get -> string!
+Kiln.UiTableColumn.Equals(Kiln.UiTableColumn? other) -> bool
+Kiln.UiTableColumn.HeaderAlign.get -> Kiln.TextAlign
+Kiln.UiTableColumn.HeaderAlign.init -> void
+Kiln.UiTableColumn.Name.get -> string!
+Kiln.UiTableColumn.Name.init -> void
+Kiln.UiTableColumn.NoResize.get -> bool
+Kiln.UiTableColumn.NoResize.init -> void
+Kiln.UiTableColumn.Sizing.get -> Kiln.UiColumnSizing
+Kiln.UiTableColumn.Sizing.init -> void
+Kiln.UiTableColumn.UiTableColumn(string! Name, float Width = 0, Kiln.UiColumnSizing Sizing = Kiln.UiColumnSizing.Stretch, bool NoResize = false, Kiln.TextAlign HeaderAlign = Kiln.TextAlign.Left) -> void
+Kiln.UiTableColumn.Width.get -> float
+Kiln.UiTableColumn.Width.init -> void
 Kiln.UiWindow.RememberedPlacement.get -> Kiln.SavedWindowPlacement?
 Kiln.UiWindow.Retitle(string! title) -> void
 Kiln.UiWindow.TitleNote.get -> string?
@@ -28,5 +49,11 @@ Kiln.UiWindowOptions.RememberPivot.init -> void
 override Kiln.SavedWindowPlacement.Equals(object? obj) -> bool
 override Kiln.SavedWindowPlacement.GetHashCode() -> int
 override Kiln.SavedWindowPlacement.ToString() -> string!
+override Kiln.UiTableColumn.Equals(object? obj) -> bool
+override Kiln.UiTableColumn.GetHashCode() -> int
+override Kiln.UiTableColumn.ToString() -> string!
 static Kiln.SavedWindowPlacement.operator !=(Kiln.SavedWindowPlacement? left, Kiln.SavedWindowPlacement? right) -> bool
 static Kiln.SavedWindowPlacement.operator ==(Kiln.SavedWindowPlacement? left, Kiln.SavedWindowPlacement? right) -> bool
+static Kiln.UiColumnSizings.DisplayName(this Kiln.UiColumnSizing sizing) -> string!
+static Kiln.UiTableColumn.operator !=(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
+static Kiln.UiTableColumn.operator ==(Kiln.UiTableColumn? left, Kiln.UiTableColumn? right) -> bool
