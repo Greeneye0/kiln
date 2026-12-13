@@ -116,8 +116,21 @@ public sealed class ExplosionGuardTests
         {
             Assert.Equal(TerrainRefusal.None, r.Refusal);
             // one hit path: the carrier's impact, or the exact program (plus its look and the crater's impacts)
-            if (path == ExplosionPath.Exact) Assert.Single(_w.Programs);
+            var exact = path == ExplosionPath.Exact;
+            if (exact) Assert.Equal(ExplosionCore.Program, Assert.Single(_w.Programs).Program);
             else Assert.Empty(_w.Programs);
+            Assert.Collection(_w.Impacts, first =>
+            {
+                Assert.Equal(_w.Templates["Explosion_Player_Tool_TNT_T3"], first.Template);
+                if (exact) Assert.Equal(ExplosionCore.LookOnlyWait, first.Configs["WaitTime"]);
+                else Assert.False(first.Configs.ContainsKey("WaitTime"));
+            }, crater =>
+            {
+                Assert.Equal(_w.Templates[ExplosionCore.TerraformTemplate], crater.Template);
+                Assert.False(crater.Configs.ContainsKey(ExplosionCore.CanBeBlockedKey));
+                Assert.False(crater.Configs.ContainsKey(ExplosionCore.SetBlockableKey));
+            });
+            Assert.Single(_w.Loads);
             Assert.NotNull(r.Terrain);
             return;
         }
