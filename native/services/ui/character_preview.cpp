@@ -1271,6 +1271,19 @@ void preview_unload() {
     teardown.reset();
     predicate.reset();
 }
+// ui.character_preview.entity: the same on every report (entity_capability_row), so once at ready.
+static void report_entity_capability() {
+    std::lock_guard cap(g_cap_mu);
+    if (!g_caps || !g_caps->report) return;
+    bool client = true;
+    {
+        std::lock_guard lock(g_preview_mu);
+        client = g_cap_client;
+    }
+    const kpreview::CapabilityRow row = kpreview::entity_capability_row(client);
+    constexpr char name[] = "ui.character_preview.entity";
+    g_caps->report(g_preview_owner, KilnStr{name, sizeof name - 1}, row.state, row.reason, KilnStr{row.text, std::strlen(row.text)});
+}
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;
     const KilnGateFunctionsApi* gf_api = kiln::gate::functions::bind_from(api);
@@ -1306,5 +1319,6 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
     // available; again on every change of the overlay's state and after a fault (report_capability_now)
     kui::vk::set_overlay_listener(&on_overlay_changed);
     report_capability_now();
+    report_entity_capability();
 }
 }

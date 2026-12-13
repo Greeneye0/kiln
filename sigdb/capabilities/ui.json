@@ -1454,10 +1454,35 @@
       ],
       "evidence": [
         "native/services/ui/character_preview.cpp:634",
-        "managed/services/Kiln.Ui/UiCharacterPreview.cs:163"
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:172"
       ],
       "confidence": "guess",
       "note": "the managed preview row over kiln.preview"
+    },
+    "ui.character_preview.entity": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.character_preview"
+        ]
+      },
+      "api": [
+        "Ui.CreateCharacterPreview(EntityId, int, int)",
+        "UiCharacterPreview.Subject",
+        "Ui.CharacterPreviewEntityCapability"
+      ],
+      "evidence": [
+        "native/services/ui/character_preview.cpp:1275-1286",
+        "native/services/ui/character_preview_backend.h:245-254",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:206-217"
+      ],
+      "confidence": "guess",
+      "note": "held (reported off, policy): another entity's appearance, skeleton, dyes, hidden slots and equipment inputs to the preview renderer are not proved; the local player's own entity previews under ui.character_preview, any other subject gets an Unavailable preview"
     },
     "ui.character_preview_backend": {
       "kind": "sigdb-feature",
