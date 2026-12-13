@@ -677,6 +677,8 @@ int main(int argc, char** argv) {
     std::ofstream(root + "/mods/a/assets/player-states.json") << R"({"format":1,"states":{"slash":{"clip":"slash","like":"Parry_FullBody"}}})";
     assets.header.size = sizeof assets;
     assets.when_resources_ready = ready;
+    assets.resource_read = res_read;
+    assets.resource_put = res_put;
     assets.ref_declare = ref_declare;
     api.path = path;
     api.service = service;
@@ -685,6 +687,14 @@ int main(int argc, char** argv) {
     api.side = side;
     g_api = &api;
     g_assets = &assets;
+    KilnTypesApi types{};
+    types.header.size = sizeof types;
+    g_types = &types;
+    std::string why;
+    uint32_t code = 0;
+    const bool incomplete = !build_types(&why, &code) && code == KILN_CAP_REASON_SERVICE_MISSING;
+    g_types = nullptr;
+    std::cout << (incomplete ? "PASS" : "FAIL") << " boot layout loading refuses an incomplete type table" << std::endl;
     auto define = [](ojson generation, ojson duration) {
         const auto json = ojson{{"mod", "a"}, {"name", "idle"}, {"generation", generation}, {"duration", duration},
                                 {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
@@ -804,5 +814,5 @@ int main(int argc, char** argv) {
     const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
     fs::remove_all(root);
-    return closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }

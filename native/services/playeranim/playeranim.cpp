@@ -260,7 +260,8 @@ bool live_image(std::string* why) {
 bool build_types(std::string* why, uint32_t* code = nullptr) {
     if (g_db) return true;
     if (code) *code = KILN_CAP_REASON_FAULTED;
-    if (!g_types || g_types->header.size < offsetof(KilnTypesApi, type_at) + sizeof(void*)) {
+    if (!g_types || g_types->header.size < offsetof(KilnTypesApi, type_at) + sizeof(void*) ||
+        !g_types->type_count || !g_types->type_at) {
         *why = "kiln.types isn't there, so the game's type layouts are unknown";
         if (code) *code = KILN_CAP_REASON_SERVICE_MISSING;
         return false;
@@ -1190,11 +1191,11 @@ void KILN_CALL on_ready(void*) {
     g_types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
     playback::bind(g_api, g_self, g_assets, g_types);
     if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*) ||
-        !g_assets->when_resources_ready) {
+        !g_assets->when_resources_ready || !g_assets->resource_read || !g_assets->resource_put) {
         g_assets = nullptr;
-        go_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
+        go_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
-        villager_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
+        villager_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
         return;
     }
