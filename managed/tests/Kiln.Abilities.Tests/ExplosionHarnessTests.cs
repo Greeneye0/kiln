@@ -20,6 +20,20 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
+    public void GuardCapabilitiesFollowEachScriptedInputAcrossSteps()
+    {
+        using var kiln = new KilnHarness();
+        Assert.True(kiln.Run(() => Capabilities.Is(Explosions.GuardExactCapability)));
+        Assert.True(kiln.Run(() => Capabilities.Is(Explosions.GuardCarrierCapability)));
+        kiln.Explosions.GuardCarrier = false;
+        kiln.Step(26);
+        Assert.True(kiln.Run(() => Capabilities.Is(Explosions.GuardExactCapability)));
+        Assert.False(kiln.Run(() => Capabilities.Is(Explosions.GuardCarrierCapability)));
+        kiln.Explosions.GuardExact = false;
+        Assert.False(kiln.Run(() => Capabilities.Is(Explosions.GuardExactCapability)));
+    }
+
+    [Fact]
     public void ADefaultRecordingHasADisplayName() =>
         Assert.False(string.IsNullOrWhiteSpace(default(FakeExplosion).DisplayName));
 

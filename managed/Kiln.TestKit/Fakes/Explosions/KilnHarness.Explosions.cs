@@ -54,14 +54,22 @@ public sealed class HarnessExplosions
     public bool GuardExact
     {
         get { lock (State.Lock) return State.GuardExact; }
-        set { lock (State.Lock) State.GuardExact = value; }
+        set
+        {
+            lock (State.Lock) State.GuardExact = value;
+            ExplosionsFake.Refresh(_harness);
+        }
     }
 
     /// <summary>As <see cref="GuardExact"/>, for the carrier path (row <c>abilities.explosion_guard.carrier</c>).</summary>
     public bool GuardCarrier
     {
         get { lock (State.Lock) return State.GuardCarrier; }
-        set { lock (State.Lock) State.GuardCarrier = value; }
+        set
+        {
+            lock (State.Lock) State.GuardCarrier = value;
+            ExplosionsFake.Refresh(_harness);
+        }
     }
 
     /// <summary>Every blast started so far, in order (a copy). A refused one is not here.</summary>

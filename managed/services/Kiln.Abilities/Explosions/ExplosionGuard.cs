@@ -118,6 +118,17 @@ internal static class ExplosionGuard
     {
         try
         {
+            if (Explosions.WorldOverride is { } scripted)
+            {
+                void Report(string row, ExplosionPath path)
+                {
+                    var missing = scripted.GuardInput(path, null);
+                    ServiceCaps.Static(row, missing is null, CapabilityReason.SymbolMissing, missing ?? "");
+                }
+                Report(Explosions.GuardExactCapability, ExplosionPath.Exact);
+                Report(Explosions.GuardCarrierCapability, ExplosionPath.Carrier);
+                return;
+            }
             var joined = HarvestCaps.IsJoinedClient();
             var basis = AbilitiesCaps.BuffsNow();
             var read = !joined && basis.State == CapabilityState.Available && ExplosionWorld.NativeHere;

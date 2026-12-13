@@ -21,7 +21,16 @@ internal sealed class ExplosionsFake : IKitFake
 
     public void Register() { }
 
-    public void Start(KilnHarness harness) => Explosions.WorldOverride = new World(harness, KitFakes.State<ExplosionsFakeState>(harness));
+    public void Start(KilnHarness harness)
+    {
+        Explosions.WorldOverride = new World(harness, KitFakes.State<ExplosionsFakeState>(harness));
+        ExplosionGuard.Refresh();
+    }
+
+    internal static void Refresh(KilnHarness harness)
+    {
+        if (Explosions.WorldOverride is World w && ReferenceEquals(w.Harness, harness)) ExplosionGuard.Refresh();
+    }
 
     public void BeforeStep(KilnHarness harness, ulong step)
     {
