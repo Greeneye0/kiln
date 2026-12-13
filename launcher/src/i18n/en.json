@@ -9491,11 +9491,17 @@
     "finding": {
       "game-data": {
         "title": "The game may need a clean copy of its data",
-        "text": "{what}. ShroudForge and EML mods need a clean copy. Ask Steam to check the game files and replace any that differ."
+        "text": "ShroudForge and EML mods need a clean copy. Ask Steam to check the game files and replace any that differ.",
+        "startup": "ShroudForge couldn’t use a clean copy at the last start. The backup is incomplete.",
+        "missing": "{file} is missing.",
+        "size": "{file} has {size} bytes. Steam lists {steamSize} bytes.",
+        "different": "The game data differs from Steam’s copy.",
+        "missingBackup": "The backup is incomplete because {backupFile} is missing.",
+        "changedBackup": "The backup also differs from Steam’s copy."
       },
       "outside-loader": {
         "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
-        "text": "Kiln steps aside when {loader} loads from {files}. The fix backs up the loader or switches off its entry in kiln/chain.ini. Undo puts it back."
+        "text": "Kiln steps aside when {loader} loads from {files}. The fix moves the loader into Kiln Doctor's backups or switches off its entry in kiln/chain.ini. Undo puts it back."
       },
       "chain-missing": {
         "title": "Kiln's chain-load list names a file that's gone",
@@ -9512,7 +9518,7 @@
         },
         "both": {
           "title": "Some Kiln files are missing and others have changed",
-          "text": "{missing} missing and {changed} changed. Open Runtime to review the repair options for Kiln {version}."
+          "text": "Missing files – {missing}. Changed files – {changed}. Open Runtime to review the repair options for Kiln {version}."
         },
         "changed": {
           "title": "Some of Kiln's files changed",
@@ -9524,11 +9530,11 @@
           "one": "{count} mod in the game folder doesn't load",
           "other": "{count} mods in the game folder don't load"
         },
-        "text": "{mods}. They're in the game folder, but your profile doesn't load them. On Play, each one has a button to add it."
+        "text": "On Play, you can add the following to your profile from the game folder – {mods}."
       },
       "kiln-update": {
         "title": "Some mods need a newer Kiln",
-        "text": "{mods} need a newer Kiln than {installed}, the one in the game."
+        "text": "Kiln {installed} is installed. A newer version is required for {mods}."
       },
       "steam-system32": {
         "title": "Steam runs with a Windows setting that skips Kiln",
@@ -9582,14 +9588,14 @@
     "history": {
       "title": "Repairs",
       "sub": "What Kiln Doctor did in this game, newest first.",
-      "byAssistant": "asked by your AI assistant",
+      "byAssistant": "Your AI assistant requested this repair.",
       "undo": "Undo",
       "undoAria": "Undo the repair from {when}"
     },
     "quick": {
       "title": "Kiln Doctor found something before this start",
       "lead": {
-        "one": "Kiln Doctor's quick check before Play found a problem that can stop your mods from loading:",
+        "one": "Kiln Doctor's quick check before Play found {count} problem that can stop your mods from loading:",
         "other": "Kiln Doctor's quick check before Play found {count} problems that can stop your mods from loading:"
       },
       "listAria": "What Kiln Doctor found",
@@ -9628,8 +9634,8 @@
       "fileMissing": "{file} is missing",
       "fileSize": "{file} is {size}, Steam's is {steam}",
       "more": {
-        "one": "and {count} more",
-        "other": "and {count} more"
+        "one": "and {count} more file",
+        "other": "and {count} more files"
       },
       "runningHint": "The server is running. Stop it first, then Kiln Doctor can check its files.",
       "stop": "Stop the server first",
@@ -9725,7 +9731,8 @@
         "why": "Kiln is a dinput8.dll in the game folder. With this on, the game never loads Kiln.",
         "scope": "This switches it off for enshrouded.exe only, back to Windows' default. Your other exploit protection settings stay.",
         "tick": "I understand this lowers an exploit protection for enshrouded.exe."
-      }
+      },
+      "undoneRestart": "Put back as it was. Restart Windows for it to take effect."
     }
   },
   "mcpConfirm": {

@@ -160,6 +160,10 @@ fn game_data_compares_with_steams_record_and_its_clean_copy() {
     std::fs::remove_file(fx.game.join("enshrouded.kfc.bak")).unwrap();
     let f = fx.finding("game-data-not-steam").expect("a modded file without a clean copy");
     assert_eq!(f.level, Level::Problem);
+    assert_eq!(f.args["reason"], "size");
+    assert_eq!(f.args["file"], DATA_FILES[0]);
+    assert_eq!(f.args["backupFile"], BACKUP_FILES[0]);
+    assert!(!f.args.contains_key("what"));
     assert!(f.text.contains("enshrouded.kfc.bak is missing"), "{}", f.text);
     let fix = f.fix.as_ref().unwrap();
     assert_eq!((fix.kind, fix.action.as_deref(), fix.undo), (FixKind::Doctor, Some("steam-verify"), false));
@@ -171,6 +175,8 @@ fn game_data_compares_with_steams_record_and_its_clean_copy() {
     // a clean copy that is not Steam's either
     fx.write("enshrouded.kfc.bak", b"another mod's header");
     let f = fx.finding("game-data-not-steam").unwrap();
+    assert_eq!(f.args["reason"], "different");
+    assert!(!f.args.contains_key("backupFile"));
     assert!(f.text.contains("is not Steam's either"), "{}", f.text);
     // a server is not compared (SteamCMD's record is not read)
     let mut server = fx.install.clone();
@@ -837,6 +843,7 @@ fn only_a_client_clean_copy_failure_can_replace_an_unavailable_file_list() {
     assert!(fx.finding("game-data-not-steam").is_none());
     record("enshrouded", &format!("{} {missing}", "x".repeat(350)), "failed");
     let f = fx.finding("game-data-not-steam").expect("use the full recorded cause");
+    assert_eq!(f.args["reason"], "startup");
     assert!(!f.args.contains_key("steamSize"));
     fx.write(BACKUP_FILES[0], b"header");
     fx.write(BACKUP_FILES[1], b"data");

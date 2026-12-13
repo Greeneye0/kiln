@@ -1752,7 +1752,7 @@ function doctorFindings(gameId: string): DoctorFinding[] {
     { id: "game-data-not-steam", check: "game-data", level: "problem",
       title: "The game's data files differ from Steam's files and there is no clean backup.",
       text: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing). ShroudForge and EML mods need a clean copy of the game's data, so they can't load.",
-      args: { what: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing)", size: "9437201", steamSize: "9437184" },
+      args: { reason: "size", file: "enshrouded.kfc", backupFile: "enshrouded.kfc.bak", size: "9437201", steamSize: "9437184" },
       fix: { kind: "doctor", action: "steam-verify", changes: [{ op: "steam-verify", path: "" }], lines: ["Steam checks the game's files (steam://validate/1203620) and downloads the ones that differ. Kiln records the request. Only Steam changes game data."],
         undo: false, gameClosed: true, steps: [], token: "mock-gd-1" } },
     { id: "outside-loader-eml", check: "outside-loader", level: "problem",

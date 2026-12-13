@@ -16,5 +16,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   if (!hasKey(`${base}.title`)) return { title: f.title, text: f.text };
   const count = Number(f.args.count ?? f.args.missing ?? f.args.changed ?? 0);
   const args = { ...f.args, count };
-  return { title: t(`${base}.title`, args), text: t(`${base}.text`, args) };
+  const title = t(`${base}.title`, args);
+  const text = t(`${base}.text`, args);
+  if (f.check !== "game-data") return { title, text };
+  const { reason, backupFile } = f.args;
+  if (!reason || !hasKey(`${base}.${reason}`)) return { title, text };
+  const detail = t(`${base}.${reason}`, args);
+  const backup = reason === "startup" ? "" : t(`${base}.${backupFile ? "missingBackup" : "changedBackup"}`, args);
+  return { title, text: [detail, backup, text].filter(Boolean).join(" ") };
 }

@@ -8265,11 +8265,17 @@
     "finding": {
       "game-data": {
         "title": "游戏可能需要一份干净的数据副本",
-        "text": "{what}。ShroudForge 和 EML 模组需要干净的副本。请让 Steam 检查游戏文件，并替换不一致的文件。"
+        "text": "ShroudForge 和 EML 模组需要干净的副本。请让 Steam 检查游戏文件，并替换不一致的文件。",
+        "startup": "上次启动时，ShroudForge 无法使用干净的副本。备份不完整。",
+        "missing": "缺少文件 {file}。",
+        "size": "{file} 的大小为 {size} 字节，Steam 记录的大小为 {steamSize} 字节。",
+        "different": "游戏数据与 Steam 的副本不一致。",
+        "missingBackup": "由于缺少 {backupFile}，备份不完整。",
+        "changedBackup": "备份也与 Steam 的副本不一致。"
       },
       "outside-loader": {
         "title": "{loader} 自带的加载器让 Kiln 无法加载你的 {loader} 模组",
-        "text": "当 {loader} 从 {files} 加载时，Kiln 会让位。修复会备份该加载器，或在 kiln/chain.ini 中关闭它的条目。撤销可以恢复。"
+        "text": "当 {loader} 从 {files} 加载时，Kiln 会让位。修复会将加载器移至 Kiln Doctor 的备份文件夹，或在 kiln/chain.ini 中关闭它的条目。撤销可以恢复。"
       },
       "chain-missing": {
         "title": "Kiln 的链式加载列表里有一个已不存在的文件",
@@ -8286,7 +8292,7 @@
         },
         "both": {
           "title": "部分 Kiln 文件缺失，另有部分已被改动",
-          "text": "缺少 {missing} 个，改动 {changed} 个。请打开「运行时」，查看 Kiln {version} 的修复选项。"
+          "text": "缺少 {missing} 个文件，另有 {changed} 个文件已更改。请打开「运行时」，查看 Kiln {version} 的修复选项。"
         },
         "changed": {
           "title": "部分 Kiln 文件被改动",
@@ -8297,11 +8303,11 @@
         "title": {
           "other": "游戏目录里有 {count} 个模组未被加载"
         },
-        "text": "{mods}。它们在游戏目录里，但你的配置方案没有加载它们。在「开始游戏」页，每个模组都有一个添加按钮。"
+        "text": "配置方案没有加载游戏文件夹中的这些模组（{mods}）。你可以在「开始游戏」页面逐个添加。"
       },
       "kiln-update": {
         "title": "部分模组需要更新的 Kiln",
-        "text": "{mods} 需要比 {installed}（游戏里的版本）更新的 Kiln。"
+        "text": "当前安装的是 Kiln {installed}，使用 {mods} 需要更新的版本。"
       },
       "steam-system32": {
         "title": "Steam 带着会让 Kiln 失效的 Windows 设置运行",
@@ -8355,7 +8361,7 @@
     "history": {
       "title": "修复记录",
       "sub": "Kiln Doctor 在这个游戏中做过的操作，最新的在前。",
-      "byAssistant": "由你的 AI 助手发起",
+      "byAssistant": "你的 AI 助手请求了此次修复。",
       "undo": "撤销",
       "undoAria": "撤销 {when} 的修复"
     },
@@ -8399,7 +8405,7 @@
       "fileMissing": "缺少 {file}",
       "fileSize": "{file} 为 {size}，Steam 的为 {steam}",
       "more": {
-        "other": "另有 {count} 个"
+        "other": "另有 {count} 个文件"
       },
       "runningHint": "服务器正在运行。请先停止它，Kiln Doctor 才能检查它的文件。",
       "stop": "先停止服务器",
@@ -8438,10 +8444,10 @@
       "clean": "Windows 设置中没有任何内容阻止 Kiln 加载。",
       "fix": "修复",
       "yes": "修复",
-      "uac": "Windows 会请求管理员确认。如果你在那里选择“否”，不会有任何更改。",
+      "uac": "Windows 会请求管理员确认。选择“否”就不会更改任何设置。",
       "undoNote": "可在本页的列表中撤销，恢复原状。",
       "waitingUac": "正在等待 Windows…",
-      "declined": "未做任何更改：Windows 的管理员提示被选择了“否”。",
+      "declined": "你在 Windows 管理员提示中选择了“否”，未更改任何设置。",
       "done": "已修复。撤销可恢复原状。",
       "doneRestart": "已修复。请重启 Windows 使其生效。撤销可恢复原状。",
       "undone": "已恢复原状。",
@@ -8494,7 +8500,8 @@
         "why": "Kiln 是游戏目录中的一个 dinput8.dll。开启它时，游戏永远不会加载 Kiln。",
         "scope": "这只会为 enshrouded.exe 关闭它，恢复为 Windows 默认设置。你其他的 Exploit 防护设置会保留。",
         "tick": "我明白，这会降低 enshrouded.exe 的一项 Exploit 防护。"
-      }
+      },
+      "undoneRestart": "已恢复原状。请重启 Windows 使其生效。"
     }
   },
   "mcpConfirm": {

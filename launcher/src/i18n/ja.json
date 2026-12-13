@@ -7719,11 +7719,17 @@
     "finding": {
       "game-data": {
         "title": "ゲームのデータをクリーンなコピーに戻す必要があるかもしれません",
-        "text": "{what}。ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam にゲームのファイルを確認させ、違うものを置き換えてもらってください。"
+        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam にゲームのファイルを確認させ、違うものを置き換えてもらってください。",
+        "startup": "前回の起動時に ShroudForge はクリーンなコピーを使用できませんでした。バックアップが不完全です。",
+        "missing": "{file} がありません。",
+        "size": "{file} は {size} バイトです。Steam の記録では {steamSize} バイトです。",
+        "different": "ゲームデータが Steam のコピーと異なります。",
+        "missingBackup": "{backupFile} がないため、バックアップが不完全です。",
+        "changedBackup": "バックアップも Steam のコピーと異なります。"
       },
       "outside-loader": {
         "title": "{loader} 独自のローダーが原因で、Kiln が {loader} の Mod を読み込めません",
-        "text": "{loader} が {files} から読み込まれると、Kiln は控えます。修復では、このローダーをバックアップするか、kiln/chain.ini のその項目をオフにします。「元に戻す」で戻せます。"
+        "text": "{loader} が {files} から読み込まれると、Kiln は控えます。修復では、このローダーを Kiln Doctor のバックアップフォルダーに移動するか、kiln/chain.ini のその項目をオフにします。「元に戻す」で戻せます。"
       },
       "chain-missing": {
         "title": "Kiln のチェーンロード一覧に、存在しないファイルがあります",
@@ -7740,7 +7746,7 @@
         },
         "both": {
           "title": "Kiln のファイルが一部ない上に、一部が変更されています",
-          "text": "不足 {missing} 件、変更 {changed} 件です。「ランタイム」を開いて、Kiln {version} の修復オプションを確認してください。"
+          "text": "不足しているファイルは {missing} 件、変更されたファイルは {changed} 件です。「ランタイム」を開いて、Kiln {version} の修復オプションを確認してください。"
         },
         "changed": {
           "title": "Kiln のファイルが一部変更されています",
@@ -7751,11 +7757,11 @@
         "title": {
           "other": "ゲームフォルダー内の Mod {count} 個が読み込まれません"
         },
-        "text": "{mods}。ゲームフォルダーにありますが、プロファイルが読み込んでいません。「プレイ」では、それぞれに追加ボタンがあります。"
+        "text": "プロファイルに含まれないゲームフォルダー内の Mod（{mods}）は「プレイ」で個別に追加できます。"
       },
       "kiln-update": {
         "title": "新しい Kiln が必要な Mod があります",
-        "text": "{mods} には、ゲームに入っている {installed} より新しい Kiln が必要です。"
+        "text": "インストール済みの Kiln は {installed} です。{mods} には新しいバージョンが必要です。"
       },
       "steam-system32": {
         "title": "Steam が Kiln を飛ばす Windows の設定で動いています",
@@ -7809,7 +7815,7 @@
     "history": {
       "title": "修復履歴",
       "sub": "Kiln Doctor がこのゲームで行った操作です。新しい順。",
-      "byAssistant": "AI アシスタントからの依頼",
+      "byAssistant": "AI アシスタントがこの修復を依頼しました。",
       "undo": "元に戻す",
       "undoAria": "{when} の修復を元に戻す"
     },
@@ -7853,7 +7859,7 @@
       "fileMissing": "{file} がありません",
       "fileSize": "{file} は {size}、Steam のものは {steam} です",
       "more": {
-        "other": "ほか {count} 件"
+        "other": "ほかにファイルが {count} 件"
       },
       "runningHint": "サーバーが起動中です。先に停止すると、Kiln Doctor がファイルを確認できます。",
       "stop": "先にサーバーを停止",
@@ -7948,7 +7954,8 @@
         "why": "Kiln はゲームフォルダーにある dinput8.dll です。これが有効な間、ゲームは Kiln を読み込みません。",
         "scope": "これは enshrouded.exe に対してのみオフにし、Windows の既定の状態に戻します。そのほかの Exploit 保護の設定は残ります。",
         "tick": "enshrouded.exe に対する Exploit 保護が弱まることを理解しました。"
-      }
+      },
+      "undoneRestart": "元の状態に戻しました。反映するには Windows を再起動してください。"
     }
   },
   "mcpConfirm": {

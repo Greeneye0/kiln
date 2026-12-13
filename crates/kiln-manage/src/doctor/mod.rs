@@ -452,17 +452,28 @@ fn game_data(input: &ScanInput<'_>, hash: bool) -> std::result::Result<Option<Do
     if (header, resources) == wanted || (backup, backup_resources) == wanted {
         return Ok(None);
     }
-    let what = match header {
-        None => format!("{} is missing", DATA_FILES[0]),
-        Some((s, _)) if s != kfc.size => format!("{} has {s} bytes, Steam's has {}", DATA_FILES[0], kfc.size),
-        _ if resources.is_none() => format!("{} is missing", DATA_FILES[1]),
-        _ => "The game data differs from Steam's copy".into(),
+    let (reason, file, what) = match header {
+        None => ("missing", DATA_FILES[0], format!("{} is missing", DATA_FILES[0])),
+        Some((s, _)) if s != kfc.size => ("size", DATA_FILES[0], format!("{} has {s} bytes, Steam's has {}", DATA_FILES[0], kfc.size)),
+        _ if resources.is_none() => ("missing", DATA_FILES[1], format!("{} is missing", DATA_FILES[1])),
+        _ => ("different", "", "The game data differs from Steam's copy".into()),
     };
-    let bak = if backup.is_none() { "there is no clean copy (enshrouded.kfc.bak is missing)" }
-        else if backup_resources.is_none() { "the backup is missing enshrouded.kfc_resources.bak" }
-        else { "the clean copy (enshrouded.kfc.bak) is not Steam's either" };
+    let (missing_backup, bak) = if backup.is_none() {
+        (Some(BACKUP_FILES[0]), "there is no clean copy (enshrouded.kfc.bak is missing)")
+    } else if backup_resources.is_none() {
+        (Some(BACKUP_FILES[1]), "the backup is missing enshrouded.kfc_resources.bak")
+    } else {
+        (None, "the backup is not Steam's either")
+    };
     let evidence = serde_json::to_string(&(facts, wanted)).expect("file facts serialize");
     let mut f = game_data_finding(input, &format!("{what}, and {bak}"), Some(kfc.size), &evidence);
+    f.args.insert("reason".into(), reason.into());
+    if !file.is_empty() {
+        f.args.insert("file".into(), file.into());
+    }
+    if let Some(name) = missing_backup {
+        f.args.insert("backupFile".into(), name.into());
+    }
     if let Some((s, _)) = header {
         f.args.insert("size".into(), s.to_string());
     }
@@ -482,9 +493,10 @@ fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>,
     let change = Change { op: ChangeOp::SteamVerify, path: String::new(), to: None, size: None, line: None };
     let lines = vec![format!("Steam checks the game's files ({uri}) and downloads the ones that differ. Kiln records the request. Only Steam changes game data.")];
     let mut args = BTreeMap::new();
-    args.insert("what".into(), what.to_string());
     if let Some(s) = steam_size {
         args.insert("steamSize".into(), s.to_string());
+    } else {
+        args.insert("reason".into(), "startup".into());
     }
     DoctorFinding {
         id: "game-data-not-steam".into(),

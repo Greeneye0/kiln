@@ -55,7 +55,7 @@ export function WindowsSection({ gameId }: { gameId: GameId }) {
 
   const outcome = (o: api.DoctorAdminOutcome, undo: boolean) => {
     if (o.state === "declined") toast.info(t("doctor.admin.declined"));
-    else if (undo) toast.ok(t("doctor.admin.undone"));
+    else if (undo) toast.ok(o.action === "knowndlls-dinput8" ? t("doctor.admin.undoneRestart") : t("doctor.admin.undone"));
     else toast.ok(o.action === "knowndlls-dinput8" ? t("doctor.admin.doneRestart") : t("doctor.admin.done"));
   };
   const fix = async (f: DoctorAdminFinding, choice: string) => {
