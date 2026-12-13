@@ -16,7 +16,8 @@ KilnWorldLifetimeInternalApi life{};
 uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
-bool layout_ok = true;
+bool layout_ok = true, replace_child = false, replace_parent = false;
+uint32_t child_epoch = 0, parent_epoch = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool midstep = false, child = true, unreadable = false, truncated = false, fail_model = false;
 struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
@@ -58,15 +59,22 @@ int main() {
     };
     life.header = {sizeof life, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
     life.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
-    life.current = [](KilnEntity, uint32_t* out) -> KilnResult { *out = serial; return KILN_OK; };
-    life.same = [](KilnEntity, uint32_t inc) -> int32_t { return inc == serial; };
+    life.current = [](KilnEntity id, uint32_t* out) -> KilnResult {
+        *out = serial + (id == 6000 ? child_epoch : parent_epoch);
+        return KILN_OK;
+    };
+    life.same = [](KilnEntity id, uint32_t inc) -> int32_t {
+        return inc == serial + (id == 6000 ? child_epoch : parent_epoch);
+    };
     model.header = {sizeof model, KILN_MODEL_REF_VERSION};
     model.resolve = [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult {
+        if (replace_child) ++child_epoch;
         d->flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY;
         return fail_model ? KILN_ERR_NOT_FOUND : KILN_OK;
     };
     spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
     spawn.entity_info = [](KilnEntity id, KilnEntitySnapshot* s) -> KilnResult {
+        if (id == 5000 && replace_parent) ++parent_epoch;
         if (id == 6000) {
             ++visits;
             if (unreadable) return KILN_ERR_UNAVAILABLE;
@@ -109,6 +117,11 @@ int main() {
         *fault = false;
     }
     assert(list() == KILN_OK && result.ok && row.session == 9);
+    for (auto* replace : {&replace_child, &replace_parent}) {
+        *replace = true;
+        assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_INCARNATION);
+        *replace = false;
+    }
     midstep = true;
     assert(list() == KILN_ERR_WRONG_THREAD);
     midstep = false;

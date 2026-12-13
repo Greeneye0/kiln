@@ -264,6 +264,9 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     }
 
     if (creature <= kMaxPlayerEntity) return refuse(result, KILN_VISUALS_ATTACH_NOT_A_CREATURE);
+    // Bind both ends of the snapshot before reading their template and component data.
+    uint32_t parent_inc = 0;
+    const auto parent_stamp = life->current(creature, &parent_inc);
     KilnEntitySnapshot me{};
     me.size = sizeof me;
     if (s->entity_info(creature, &me) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_NOT_FOUND);
@@ -272,8 +275,7 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     if (!me.has_template || s->template_get(&me.template_guid, &ti) != KILN_OK ||
         (ti.kind != KILN_TEMPLATE_CREATURE && ti.kind != KILN_TEMPLATE_NPC))
         return refuse(result, KILN_VISUALS_ATTACH_NOT_A_CREATURE);
-    uint32_t parent_inc = 0;
-    if (life->current(creature, &parent_inc) != KILN_OK || !parent_inc)
+    if (parent_stamp != KILN_OK || !parent_inc || life->same(creature, parent_inc) != 1)
         return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
 
     std::vector<KilnEntity> ids;
@@ -281,6 +283,8 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     uint32_t total = 0, skipped = 0;
     for (KilnEntity e : ids) {
         if (e <= kMaxPlayerEntity || e == creature) continue;
+        uint32_t inc = 0;
+        const auto stamp = life->current(e, &inc);
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
         if (s->entity_info(e, &snap) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
@@ -303,6 +307,8 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
             f.model_flags = d.flags;
             f.model_reason = d.reason;
         }
+        if (stamp != KILN_OK || !inc || life->same(e, inc) != 1)
+            return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
         const Classified c = classify(f);
         if (c.verdict == Verdict::Fail) return refuse(result, c.reason);
         if (c.verdict == Verdict::Skip) {
@@ -311,8 +317,6 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         }
         char point[32] = {};
         if (!l.slots.point(slot, point, sizeof point)) return refuse(result, KILN_VISUALS_ATTACH_LAYOUT);
-        uint32_t inc = 0;
-        if (life->current(e, &inc) != KILN_OK || !inc) return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
         if (total < capacity) {
             KilnVisualsAttachment& a = out[total];
             const uint32_t asize = a.size;
@@ -337,8 +341,10 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     }
     // The creature may have ended while its children were read: answer only for the incarnation that was listed.
     if (!current_world(w, s, session)) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
-    if (life->same(creature, parent_inc) != 1)
-        return refuse(result, KILN_VISUALS_ATTACH_NOT_FOUND);
+    if (life->same(creature, parent_inc) != 1) return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
+    for (uint32_t i = 0; i < total && i < capacity; ++i)
+        if (life->same(out[i].child, out[i].incarnation) != 1)
+            return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
     result->ok = 1;
     result->total = total;
     result->skipped = skipped;
