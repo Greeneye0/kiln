@@ -280,7 +280,7 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
 | World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+); dev.32.12+ the game's own marker under the cursor (`MapView.GameMarker`); the explored map (fog), more zoom steps, hiding/re-typing/showing the game's own map markers (dev.32.13+) | `services/map.md` |
 | Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`, KILNX032); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
-| A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets`, `kiln:movementProfiles` | `modding/registries/declared.md` |
+| A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets` | `modding/registries/declared.md` |
 | Running-world state through the Gate | `services/worldstate.md` |
 | dev.32.2+: personal map pins, saved with the character | `services/pins.md` |
 | dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu (KILNX033) | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
@@ -299,6 +299,13 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | dev.32.30+: cloned crop drop tables (`Drops.AddLike` + clearing copied vanilla entries at `GameStart`), forward template clone refs, `copyComponents` and `growArrays` (`GameDataClone`, `GameDataArrayGrow`) | `modding/registries/drops.md`, `services/gamedata.md`; [data-packs.md](data-packs.md#new-items-and-recipes-add) |
 | dev.32.37+: death loot level and tier (`EntityDropsEvent.LootLevel`, `LootNode`, `LootTier`, `LootTiers`, `Filled`; `CreatureRef.Loot.Level`, `.Node`, `.Tier`): a creature's death container takes the area's tier group (and the creature's level) unless set | `services/combat.md` "What a container fills with", `services/creatures.md`; [api-events.md](api-events.md) |
 | Capability rows and the reason an API is unavailable | `services/caps.md` |
+
+The following pages cover dev.33.
+
+| Question | Page |
+|---|---|
+| Extra Character tab slots (`Items.RegisterEquipmentSlot`, `ExtraEquipmentChangedEvent`) | `modding/inventory.md` under Extra equipment slots, `services/player-storage.md`, [api-items.md](api-items.md) |
+| Hover and momentum profiles (`kiln:movementProfiles`) | `modding/registries/declared.md`, `services/creature-control.md` |
 | Rigid models on animated creature and pet joints (`CreatureVisualBlock`, `CreatureVisuals.Points`) | `modding/creature-attachments.md`, `modding/creature-points.md` |
 | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats (`Attachments`, `RideSeats`, `ActorAnimations`, `OwnedEntityRecords`) | `modding/controlled-creatures.md`, `services/attachments.md`, `services/ride-seats.md`, `services/creature-control.md`, `services/playeranim.md`, `services/character-data.md` |
 | Player action holds, server input samples, and per-slot gear visibility | `services/player-state.md`, `services/players.md` |

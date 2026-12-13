@@ -85,6 +85,12 @@ see what the server did), `Cancelled`, `TimedOut` or `Dropped`. One move per 100
 `ClientItems.MovesAvailable` (capability `items.client_moves`). Not seen in a game yet. Guide:
 `docs/kiln/services/items.md` (From a joined client).
 
+For extra Character tab slots (dev.33+), check `PlayerStorage.Available` and call `Items.RegisterEquipmentSlot`
+in the server mod's `OnLoad`. On the server tick, pass a backpack snapshot from `Items.Read` to
+`await slot.Equip(player, from)` or use `await slot.Unequip(player)`. Check the returned `MoveResult`.
+Use `ExtraEquipmentChangedEvent` for changes, including restores, and supply your own effects. The client
+reads `Items.LocalExtraEquipment`. See Extra equipment slots in `docs/kiln/modding/inventory.md`.
+
 dev.27+ **equip:** `await Items.Equip(player, fromSlot, EquipmentSlot.Ring1)` puts an item from the backpack on (no slot:
 the item's own), `await Items.Unequip(player, slot)` takes one off into a free backpack slot (or clears a storage-selected
 Generic slot in place without moving stacks). The game's own equip runs on the server with all its checks; `EquipResult` says
