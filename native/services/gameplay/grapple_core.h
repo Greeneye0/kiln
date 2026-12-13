@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+// kiln.gameplay.grapple's core (grapple.cpp has the game side): the deciders, how their answers fold, and the type the
+// link gives the game's predicate. No game access here; tests/grapple_test.cpp runs it (host, ASan/UBSan and TSan).
+//
+// The game's predicate (gameplay/GrapplePullCheck, sigdb/symbols/server.d/grapple.json) switches on the anchor's
+// hookShotType: type 1 answers true and type 0 false whatever the other inputs, PullTarget (2) asks the player's skills
+// (grapple_sigdb_test.py evaluates that table from the instructions of both pinned exes). The link changes nothing but
+// that one input, for a PullTarget candidate only.
+#pragma once
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "services/kiln_grapple.h"
+
+namespace kg::grapple {
+
+inline constexpr uint8_t kPullTarget = 2;    // HookShotType::PullTarget (sigdb/types)
+inline constexpr uint8_t kAlwaysAccept = 1;  // HookShotType::PullToggleEntity: the predicate answers true, whatever the facts
+inline constexpr uint8_t kAlwaysReject = 0;  // HookShotType::None: the predicate answers false, whatever the facts
+
+// The type the link hands the predicate for `decision`. Any other anchor kind keeps its own type.
+constexpr uint8_t input_for(uint8_t type, uint32_t decision) {
+    if (type != kPullTarget) return type;
+    if (decision == KILN_GRAPPLE_ACCEPT) return kAlwaysAccept;
+    if (decision == KILN_GRAPPLE_REJECT) return kAlwaysReject;
+    return type;
+}
+
+// One decider's answer folded into the running one: the last explicit answer wins; anything else keeps it.
+constexpr uint32_t fold(uint32_t running, uint32_t answer) {
+    return answer == KILN_GRAPPLE_ACCEPT || answer == KILN_GRAPPLE_REJECT ? answer : running;
+}
+
+// What the game's predicate answers after the link, given its own answer.
+constexpr bool result_of(bool original, uint32_t decision) {
+    return decision == KILN_GRAPPLE_ACCEPT ? true : decision == KILN_GRAPPLE_REJECT ? false : original;
+}
+
+struct Decider {
+    KilnHandle handle = 0;
+    KilnOwner owner = 0;
+    KilnGrappleDecideFn fn = nullptr;
+    void* user = nullptr;
+};
+
+// Writers (set, clear, a revoked owner, a fault) publish a new immutable list under a mutex. Readers (the game's
+// workers, any number at once) count themselves in before they load the list and out after the last call, so a writer
+// frees an old list only when nobody is inside, and clear can wait a bounded time for calls already inside.
+class Registry {
+public:
+    struct List {
+        std::vector<Decider> items;
+    };
+
+    Registry() : current_(std::make_unique<List>()) { live_.store(current_.get()); }
+
+    KilnResult add(KilnOwner owner, KilnGrappleDecideFn fn, void* user, KilnHandle* out) {
+        if (!owner || !fn) return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard<std::mutex> lock(mu_);
+        if (current_->items.size() >= KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) return KILN_ERR_BUFFER_TOO_SMALL;
+        auto next = std::make_unique<List>(*current_);
+        next->items.push_back(Decider{next_handle_++, owner, fn, user});
+        if (out) *out = next->items.back().handle;
+        publish(std::move(next));
+        return KILN_OK;
+    }
+
+    // Removes one decider: no new call reaches it. Waits up to `wait` for calls inside the list to return, unless the
+    // caller is itself inside a decider (it would wait for itself). KILN_GAMEPLAY_GRAPPLE_ERR_BUSY: removed, but a
+    // call was still inside after the wait.
+    KilnResult remove(KilnHandle handle, std::chrono::microseconds wait = std::chrono::microseconds(2000)) {
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            auto next = std::make_unique<List>(*current_);
+            const auto before = next->items.size();
+            std::erase_if(next->items, [&](const Decider& d) { return d.handle == handle; });
+            if (next->items.size() == before) return KILN_ERR_NOT_FOUND;
+            publish(std::move(next));
+        }
+        return settle(wait) ? KILN_OK : KILN_GAMEPLAY_GRAPPLE_ERR_BUSY;
+    }
+
+    // Every decider of `owner` (a revoked owner): removed without a wait.
+    size_t remove_owner(KilnOwner owner) {
+        std::lock_guard<std::mutex> lock(mu_);
+        auto next = std::make_unique<List>(*current_);
+        const auto before = next->items.size();
+        std::erase_if(next->items, [&](const Decider& d) { return d.owner == owner; });
+        const size_t gone = before - next->items.size();
+        if (gone) publish(std::move(next));
+        return gone;
+    }
+
+    size_t size() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return current_->items.size();
+    }
+
+    // Cheap, racy: false when nobody could be asked (the link's fast exit).
+    bool any() const { return any_.load(std::memory_order_acquire); }
+
+    // Asks every decider in order. `call(decider, candidate, &answer)` runs one under the caller's fault guard and
+    // answers false when it faulted: that decider is removed (after the loop, without a wait) and counts in *faults;
+    // its call keeps the running answer. Returns the folded decision (KILN_GRAPPLE_ORIGINAL when nobody spoke).
+    template <class Call>
+    uint32_t decide(const KilnGrappleCandidate& candidate, Call&& call, uint32_t* faults = nullptr) {
+        inside_.fetch_add(1, std::memory_order_seq_cst);
+        ++depth_;
+        const List* list = live_.load(std::memory_order_seq_cst);
+        uint32_t running = KILN_GRAPPLE_ORIGINAL;
+        KilnHandle faulted[KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS] = {};
+        uint32_t nfaulted = 0;
+        for (const Decider& d : list->items) {
+            uint32_t answer = KILN_GRAPPLE_ORIGINAL;
+            if (!call(d, candidate, &answer)) {
+                if (nfaulted < KILN_GAMEPLAY_GRAPPLE_MAX_DECIDERS) faulted[nfaulted++] = d.handle;
+                continue;
+            }
+            running = fold(running, answer);
+        }
+        --depth_;
+        inside_.fetch_sub(1, std::memory_order_seq_cst);
+        for (uint32_t i = 0; i < nfaulted; ++i) (void)remove(faulted[i], std::chrono::microseconds(0));
+        if (faults) *faults = nfaulted;
+        return running;
+    }
+
+    uint32_t inside() const { return inside_.load(std::memory_order_acquire); }
+
+private:
+    // Under mu_. Old lists stay until nobody is inside (a reader counted in before it loaded the pointer).
+    void publish(std::unique_ptr<List> next) {
+        retired_.push_back(std::move(current_));
+        current_ = std::move(next);
+        any_.store(!current_->items.empty(), std::memory_order_release);
+        live_.store(current_.get(), std::memory_order_seq_cst);
+        if (inside_.load(std::memory_order_seq_cst) == 0) retired_.clear();
+    }
+
+    bool settle(std::chrono::microseconds wait) {
+        if (depth_ > 0) return inside_.load(std::memory_order_seq_cst) <= static_cast<uint32_t>(depth_);
+        const auto until = std::chrono::steady_clock::now() + wait;
+        while (inside_.load(std::memory_order_seq_cst) != 0) {
+            if (std::chrono::steady_clock::now() >= until) return false;
+            std::this_thread::yield();
+        }
+        std::lock_guard<std::mutex> lock(mu_);
+        if (inside_.load(std::memory_order_seq_cst) == 0) retired_.clear();
+        return true;
+    }
+
+    mutable std::mutex mu_;
+    std::unique_ptr<List> current_;
+    std::vector<std::unique_ptr<List>> retired_;
+    std::atomic<const List*> live_{nullptr};
+    std::atomic<uint32_t> inside_{0};
+    std::atomic<bool> any_{false};
+    KilnHandle next_handle_ = 1;
+    static inline thread_local int depth_ = 0;
+};
+
+}  // namespace kg::grapple
