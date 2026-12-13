@@ -215,6 +215,29 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_late_hosted_pump_opens_the_previous_revision_if_the_load_event_was_missed()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var world = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 9, 0, world);
+        Dispatch(SavesNative.EvSaving, 10, 1, world);
+        InstanceHarness.Store.GetBundleRaw("world/unit", "unit").Keys["seq"] = new WorldStore.Slot { Json = "10" };
+        Dispatch(SavesNative.EvSnapshot, 11, 1, world, saveSeq: 10);
+        Dispatch(SavesNative.EvWritten, 12, 1, world, saveSeq: 10, unix: 1001);
+        SavesRuntime.LabCloseWorld();
+        // SetPump starts after the most recent event, including LOADED.
+        Dispatch(SavesNative.EvSaving, 20, 2, world);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+        Assert.True(SavesRuntime.WorldDataReady);
+        Dispatch(SavesNative.EvWritten, 21, 2, world, saveSeq: 20, unix: 1002);
+        SavesRuntime.LabCloseWorld();
+        Dispatch(SavesNative.EvLoaded, 30, 2, world, unix: 1002);
+        Assert.Equal("10", InstanceHarness.Store.FindBundle("world/unit")?.Keys["seq"].Json);
+    }
+
+    [Fact]
     public void Receipt_requires_the_matching_game_save_and_world()
     {
         var world = Guid.NewGuid();
