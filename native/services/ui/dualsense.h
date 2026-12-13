@@ -421,6 +421,10 @@ public:
     std::function<void(int)> on_moved;
     // Recheck XInput after slow enumeration, opening or a queued write. Never called under mu_.
     std::function<Precedence()> precedence;
+    // Asks XInput which slots are taken (input.cpp's capabilities probe) only while a wired DualSense is listed or open
+    // (`wired`); without one it forgets earlier probes, so the game's own polls alone decide routing. Returns slots no
+    // poll has announced and refreshes *xinput. Called by rescan after each listing, never under mu_ or output_.
+    std::function<uint32_t(bool wired, uint32_t* xinput)> probe;
 
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
     void rescan(uint32_t xinput, bool steam, uint64_t now, uint32_t unannounced = 0) {
@@ -431,6 +435,15 @@ public:
         // A failed listing is not an unplug: keep the last good one (rescan runs on one thread).
         if (auto listed = t_->enumerate()) listed_ = std::move(*listed);
         const std::vector<Device>& devs = listed_;
+        if (probe) {
+            const auto usb = [](const Device& d) { return classify(d) == Kind::Usb; };
+            bool wired = std::any_of(devs.begin(), devs.end(), usb);
+            if (!wired) {
+                std::lock_guard lk(mu_);
+                wired = !ports_.empty();  // still retiring the port of a pad that left
+            }
+            unannounced |= probe(wired, &xinput);
+        }
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;

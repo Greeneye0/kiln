@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // kiln#271 (0.2.0-dev.33): dualsense.cpp's start and scan loop on the host (extracted by tests/dualsense_test.sh) over the
-// real Manager and a fake transport. Wine/Proton players see no behaviour change: under Wine the Windows HID route is
-// refused before any library, thread or capability probe.
+// real Manager and a fake transport. Players without a wired DualSense and Wine/Proton players see no behaviour change:
+// under Wine the Windows HID route is refused before any library, thread or capability probe, and without a wired
+// DualSense the scan never asks XInput for occupancy (so the active controller and reconnect notices stay the game's
+// polls). With one listed, XInput is probed before the device is placed.
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -60,7 +62,7 @@ static void report_rows() {}
 // XInput as input.cpp sees it: the game's polls, and the probe dualsense.cpp may ask for.
 static uint32_t g_polled = 0, g_probe_answer = 0, g_probed = 0;
 static int g_probes = 0;
-static uint32_t input_probe_xinput(bool wired = true) {
+static uint32_t input_probe_xinput(bool wired) {
     if (!wired) return g_probed = 0, 0u;
     ++g_probes;
     const uint32_t arrived = g_probe_answer & ~g_probed & ~g_polled;
@@ -131,6 +133,19 @@ static void reset() {
 
 using namespace kui;
 
+static ds::Device usb(const std::string& path) {
+    ds::Device d;
+    d.path = path;
+    d.usb_parent = true;
+    d.vid = ds::kSony;
+    d.pid = ds::kDualSense;
+    d.page = ds::kPageDesktop;
+    d.usage = ds::kUsageGamepad;
+    d.in_len = ds::kUsbInputLen;
+    d.out_len = ds::kUsbOutputLen;
+    return d;
+}
+
 int main() {
     // Wine/Proton: refused at attach and at the first rumble or touch call. No HID library, thread or probe.
     {
@@ -145,6 +160,35 @@ int main() {
               g_rows[1].second.reason == KILN_CAP_REASON_SERVICE_MISSING && g_rows[1].second.text.find("Wine") != std::string::npos);
         CHECK(!dualsense_start() && g_loads == 0);  // decided once
         g_wine = false;
+        reset();
+    }
+    // Windows without a wired DualSense: the scan runs, but XInput is never probed. A controller the game has not
+    // polled stays invisible to Kiln, exactly as before this backend.
+    {
+        dualsense_attached();
+        CHECK(g_rows.size() == 2 && g_rows[0].second.state == KILN_CAP_PENDING);
+        CHECK(dualsense_start() && g_state == 1 && g_threads == 1 && g_mgr);
+        g_probe_answer = 1;  // an XInput pad the game has not polled yet
+        g_probed = 1;        // and a stale mask from an earlier scan with a DualSense
+        scan_thread(nullptr);
+        CHECK(g_probes == 0 && g_probed == 0 && input_xinput_connected_mask() == 0 && g_opened.empty());
+        reset();
+    }
+    // A wired DualSense listed: XInput is probed before placement, so the pad avoids an unpolled XInput slot.
+    {
+        CHECK(dualsense_start());
+        g_devices = {usb("\\\\?\\hid#vid_054c&pid_0ce6#wired")};
+        g_probe_answer = 1;
+        scan_thread(nullptr);
+        CHECK(g_probes == 1 && g_opened.size() == 1 && g_mgr->status(1) == ds::Slot::Ready &&
+              g_mgr->status(0) == ds::Slot::Occupied);
+        // Unplugged: the next scans probe while the old port retires, then stop probing and clear the mask.
+        g_devices.clear();
+        g_exit = false;
+        scan_thread(nullptr);
+        g_exit = false;
+        scan_thread(nullptr);
+        CHECK(g_mgr->open_ports() == 0 && g_probed == 0);
         reset();
     }
     std::printf("dualsense_start_test: %d checks, %d failed\n", g_checks, g_fails);

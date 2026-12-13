@@ -1836,7 +1836,13 @@ uint32_t input_rumble_active_pad() {
 
 // Scan thread only. The game may not yet have polled a connected controller, or never
 // poll through a hook. Query the loaded providers without synthesizing a game input poll.
-uint32_t input_probe_xinput() {
+uint32_t input_probe_xinput(bool wired) {
+    if (!wired) {
+        // No wired DualSense to place: the game's polls alone say which pads are connected, as before the probe.
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        g_probed_pads = 0;
+        return 0;
+    }
     struct Caps {
         BYTE type, subtype;
         WORD flags;

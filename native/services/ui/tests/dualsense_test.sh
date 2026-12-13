@@ -25,7 +25,7 @@ g++ "${flags[@]}" "$here/dualsense_io_test.cpp" -o "$out/dualsense_io_test"
 "$out/dualsense_io_test"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$out/dualsense_test"
 "$out/dualsense_test"
-# The production start and scan loop over the real Manager: the Wine/Proton refusal.
+# The production start and scan loop over the real Manager: Wine refusal, and no XInput probe without a wired DualSense.
 sed -n '/^bool dualsense_start() {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_start.inc"
 sed -n '/^DWORD WINAPI scan_thread(void\*) {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_scan.inc"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_start_test.cpp" -o "$out/dualsense_start_test"

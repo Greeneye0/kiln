@@ -376,7 +376,7 @@ KilnResult dualsense_touch_status(uint32_t controller, KilnUiTouchStatus* out);
 KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written);
 // input.cpp (since 0.2.0-dev.33): XInput's connected controllers as the game's last polls found them (bit c), and a
 // wired DualSense at slot c in use (it becomes the active controller, KILN_UI_PAD_ACTIVE). Any thread.
-uint32_t input_probe_xinput();  // scan thread only, returns new slots the poll hook has not announced
+uint32_t input_probe_xinput(bool wired);  // scan thread only: new slots no poll announced (no probe unless wired)
 uint32_t input_xinput_connected_mask();
 void input_pad_moved(uint32_t controller);
 // input.cpp (input_device.h, 0.2.0-dev.32.2): kiln.ui.widgets' input (this overlay frame's snapshot: the device used last,

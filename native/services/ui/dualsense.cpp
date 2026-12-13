@@ -387,8 +387,7 @@ DWORD WINAPI scan_thread(void*) {
         if (g_state.load() != 1) return 0;
     }
     while (!g_exit.load(std::memory_order_acquire)) {
-        const uint32_t arrived = input_probe_xinput();
-        g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64(), arrived);
+        g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
         if (g_exit.load(std::memory_order_acquire)) break;
         report_rows();
         WaitForSingleObject(g_wake, kScanMs);
@@ -433,6 +432,11 @@ bool dualsense_start() {
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
     g_mgr->precedence = [] { return ds::Precedence{input_xinput_connected_mask(), steam_overlay()}; };
+    g_mgr->probe = [](bool wired, uint32_t* xinput) {
+        const uint32_t arrived = input_probe_xinput(wired);
+        *xinput = input_xinput_connected_mask();
+        return arrived;
+    };
     g_mgr->on_slot_changed = [](int c) {
         dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
