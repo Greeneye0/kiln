@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+// Host fixtures for the input copy, event observer and action consumers. All frame pointers are live host memory.
+#include <cassert>
+#include <cstdio>
+#include "../../items/tests/gf_test_shim.h"
+#include "../player_input.cpp"
+#include "../action_holds.cpp"
+
+namespace gf = kiln::gate::functions;
+namespace input = kiln::playerstate::input;
+namespace holds = kiln::actionholds;
+
+namespace {
+constexpr uint64_t Jump = 1ull << 32, Sprint = 1ull << 33, Glide = 1ull << 34, Other = 1ull << 35;
+constexpr uint32_t Buttons = KILN_PLAYER_INPUT_JUMP | KILN_PLAYER_INPUT_SPRINT;
+struct Controls {
+    float move[2]{0.5f, 0};
+    uint64_t digital{};
+} controls[2];
+struct Storage { uint8_t kind = KILN_WORLD_SERVER; uint32_t clock = 100; };
+struct World { uintptr_t pad{}; Storage storage; } world;
+uint64_t step = 10, written = step;
+bool missing = false;
+KilnApi api{};
+KilnPlayersApi players{};
+KilnWorldApi components{};
+KilnLabBotApi lab{};
+KilnWorldEventFn lifecycle{};
+std::string_view view(KilnStr s) { return {s.ptr, s.len}; }
+uintptr_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
+
+void setup() {
+    gf_test_shim::bind();
+    players.header.size = sizeof players;
+    players.get = [](KilnEntity entity, KilnPlayer* out) -> KilnResult {
+        out->state = KILN_PLAYER_IN_GAME;
+        out->flags = KILN_PLAYER_FROM_RECORDS;
+        out->slot = entity - 1;
+        out->handle = 64 + out->slot;
+        out->entity = entity;
+        out->joined_step = 1;
+        return KILN_OK;
+    };
+    players.raw_slot = [](uint32_t slot, KilnPlayerSlotRaw* out) -> KilnResult {
+        out->state = 3;
+        out->entity = slot + 1;
+        out->handle = 64 + slot;
+        out->peer = 128 + slot;
+        return KILN_OK;
+    };
+    components.header.size = sizeof components;
+    components.component_hash = [](KilnStr name) { return view(name) == "PlayerInput" ? 42u : 0u; };
+    components.component = [](KilnEntity entity, uint32_t hash, uint32_t* size) -> const void* {
+        assert(entity >= 1 && entity <= 2 && hash == 42);
+        if (missing) return nullptr;
+        *size = sizeof(Controls);
+        return &controls[entity - 1];
+    };
+    lab.header.size = sizeof lab;
+    lab.list = [](KilnLabBotInfo* out, uint32_t cap, uint32_t* count) -> KilnResult {
+        assert(cap);
+        out->entity = 2;
+        out->machine = 129;
+        *count = 1;
+        return KILN_OK;
+    };
+    lab.drive_sample = [](KilnEntity entity, uint32_t connection, KilnLabBotDriveSample* out) -> KilnResult {
+        assert(entity == 2 && connection == 65);
+        out->producer_step = written;
+        return KILN_OK;
+    };
+    api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (view(name) == KILN_PLAYERS_SERVICE) return &players;
+        if (view(name) == KILN_WORLD_SERVICE) return &components;
+        if (view(name) == KILN_LABBOT_SERVICE) return &lab;
+        return nullptr;
+    };
+    api.feature = [](KilnStr name) { return view(name) != "players.input_capture"; };
+    api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        if (view(name) == "world.storage") *out = offsetof(World, storage);
+        else if (view(name) == "storage.clock") *out = offsetof(Storage, clock);
+        else return KILN_ERR_NOT_FOUND;
+        return KILN_OK;
+    };
+    api.subscribe_world = [](KilnOwner, KilnWorldEventFn fn, void*, KilnHandle* out) -> KilnResult {
+        lifecycle = fn;
+        *out = 1;
+        return KILN_OK;
+    };
+    api.world = [](uint32_t) { return addr(&world); };
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_SERVER; };
+    api.tick_info = [](KilnTickInfo* out) -> KilnResult {
+        out->world_kind = KILN_WORLD_SERVER;
+        out->step = step;
+        return KILN_OK;
+    };
+    api.session = [](KilnSessionInfo* out) -> KilnResult {
+        out->state = KILN_SESSION_HOST;
+        out->worlds[KILN_WORLD_SERVER] = addr(&world);
+        out->sessions[KILN_WORLD_SERVER] = 1;
+        return KILN_OK;
+    };
+}
+
+void capture() {
+    unsigned deliveries = 0;
+    auto deliver = gf::gameplay::deliverEvents::set_fake([&](void* storage, uint64_t a, uint64_t b, uint64_t c) {
+        assert(storage == &world.storage && a == 4 && b == 5 && c == 6);
+        ++deliveries;
+        return uint64_t{99};
+    });
+    input::g_api = &api;
+    input::g_owner = 7;
+    input::g_layout.fields = KILN_PLAYER_INPUT_MOVE | Buttons;
+    input::g_layout.digital = offsetof(Controls, digital);
+    input::g_layout.digital_bits = {Jump, Sprint, 0};
+    gf_test_shim::state().fail_nth_sub = 1;
+    input::install();
+    assert(!input::fields());
+    gf_test_shim::state().fail_nth_sub = 0;
+    input::install();
+    assert(input::fields() == input::g_layout.fields);
+    KilnWorldEvent start{sizeof start, KILN_WORLD_STARTED, KILN_WORLD_SERVER, 1, addr(&world)};
+    lifecycle(&start, nullptr);
+    KilnPlayerInputSession sessions[2]{};
+    assert(input::session(1, &sessions[0]) == KILN_OK && input::session(2, &sessions[1]) == KILN_OK);
+    auto read = [&](int i) {
+        KilnPlayerInputSample sample{};
+        sample.size = sizeof sample;
+        assert(input::read(&sessions[i], &sample) == KILN_OK);
+        return sample;
+    };
+    auto frame = [&](uint64_t keys, uintptr_t storage = addr(&world.storage), uintptr_t destination = addr(&controls[0])) {
+        written = ++step;
+        ++world.storage.clock;
+        for (auto& control : controls) control.digital = keys;
+        KilnRegisters r{};
+        r.r14 = storage;
+        r.rbx = 1;
+        r.r15 = world.storage.clock;
+        r.rsi = addr(&world.storage.clock);
+        r.rsp = addr(&destination);
+        input::on_applied(r);
+        const auto before = deliveries;
+        const auto result = gf::gameplay::deliverEvents::invoke_for_test(&world.storage, 4, 5, 6);
+        assert(result.ok() && result.value == 99 && deliveries == before + 1);
+    };
+    frame(0);
+    frame(Jump | Sprint);
+    assert(read(0).source == KILN_PLAYER_INPUT_REPLICATED && read(1).source == KILN_PLAYER_INPUT_SYNTHETIC);
+    for (int i : {0, 1}) assert(read(i).pressed == Buttons && read(i).move[0] == 0.5f);
+    const auto accepted = step;
+    frame(0, addr(&world));
+    frame(0, 0);
+    frame(0, addr(&world.storage), addr(&controls[1]));
+    assert(read(0).sample_step == accepted && read(0).held == Buttons);
+    frame(Jump | Sprint);
+    missing = true;
+    frame(Jump | Sprint);
+    for (int i : {0, 1}) {
+        const auto lost = read(i);
+        assert(lost.status == KILN_PLAYER_INPUT_UNAVAILABLE && lost.sample_step == step);
+        assert(!lost.fields && !lost.held && !lost.pressed && !lost.released && !lost.move[0]);
+    }
+    missing = false;
+    frame(Jump | Sprint);
+    for (int i : {0, 1}) assert(read(i).status == KILN_PLAYER_INPUT_FRESH && !read(i).held);
+    frame(0);
+    for (int i : {0, 1}) assert(!read(i).released);
+    frame(Jump);
+    for (int i : {0, 1}) assert(read(i).pressed == KILN_PLAYER_INPUT_JUMP);
+    step += 2;
+    const auto result = gf::gameplay::deliverEvents::invoke_for_test(&world.storage, 4, 5, 6);
+    assert(result.ok() && result.value == 99 && read(1).status == KILN_PLAYER_INPUT_STALE);
+    assert(read(0).status == KILN_PLAYER_INPUT_FRESH);
+    written = step;
+    input::capture_synthetic(0);
+    assert(read(1).status == KILN_PLAYER_INPUT_STALE);
+}
+
+void consumers() {
+    constexpr uint64_t Evade = 1ull << 36, Undo = 1ull << 37, Primary = 1ull << 38, Context = 1ull << 39;
+    struct Cursor { uint32_t building; uint8_t dismantle; } cursor{};
+    KilnOwnersInternalApi owners{};
+    owners.grants = [](KilnOwner, uint32_t* out) -> KilnResult { *out = 1; return KILN_OK; };
+    KilnClientApi client{};
+    client.state = [](KilnClientState* out) -> KilnResult {
+        out->session = KILN_SESSION_HOST;
+        out->local_player = 1;
+        return KILN_OK;
+    };
+    holds::g_api = &api;
+    holds::g_owner = 7;
+    holds::g_players = &players;
+    holds::g_owners = &owners;
+    holds::g_client = &client;
+    holds::g_installed = holds::All;
+    holds::g_storage_kind = offsetof(Storage, kind);
+    holds::g_world_storage = offsetof(World, storage);
+    holds::g_layout.digital_input = offsetof(Controls, digital);
+    holds::g_layout.consumed_slot = sizeof(uintptr_t);
+    holds::g_layout.move = Jump | Sprint;
+    holds::g_layout.glide = Glide;
+    holds::g_layout.dodge = Evade;
+    holds::g_layout.cursor_slot = 2 * sizeof(uintptr_t);
+    holds::g_layout.dismantle_method = offsetof(Cursor, dismantle);
+    holds::g_layout.building = Undo;
+    holds::g_layout.building_primary = Primary;
+    holds::g_layout.building_context = Context;
+    holds::g_layout.edges = Jump | Glide | Evade | Undo | Primary | Context;
+    const auto* storage = reinterpret_cast<const uint8_t*>(&world.storage);
+    uintptr_t job = addr(&storage);
+    KilnEntity entity = 1;
+    bool resolved = true;
+    unsigned calls = 0;
+    auto current = gf::world::currentEntityId::set_fake([&](void* ctx, void* out) {
+        assert(ctx == &job);
+        ++calls;
+        *static_cast<KilnEntity*>(out) = entity;
+        return resolved ? out : nullptr;
+    });
+    auto frame = [&](uint64_t raw, uint64_t expected, bool move, bool glide) {
+        Controls physical{{1, 0}, raw};
+        uint64_t logical = raw;
+        uintptr_t slots[]{addr(&physical), addr(&logical), addr(&cursor)};
+        KilnRegisters r{};
+        r.rbx = r.r13 = addr(&job);
+        r.rbp = addr(slots);
+        r.xmm0.bytes[0] = r.xmm2.bytes[0] = 1;
+        r.rcx = 0x101;
+        holds::on_frame(r);
+        holds::on_movement(r);
+        holds::on_glider(r);
+        assert(physical.digital == raw && logical == expected);
+        assert(r.xmm0.bytes[0] == move && r.xmm2.bytes[0] == move);
+        assert(r.rcx == (glide ? 0x101u : 0x100u));
+    };
+    constexpr auto all = Jump | Sprint | Glide | Other;
+    frame(all, all, true, true);
+    assert(!calls);
+    const auto stamp = kiln::entitystamp::player(64, 1);
+    KilnHandle both = 0, glide = 0;
+    assert(holds::acquire(11, 1, stamp, holds::Move | holds::Glide, &both) == KILN_OK);
+    assert(holds::acquire(22, 1, stamp, holds::Glide, &glide) == KILN_OK);
+    resolved = false;
+    frame(all, all, true, true);
+    resolved = true;
+    frame(all, Other, false, false);
+    entity = 2;
+    frame(all, all, true, true);
+    entity = 1;
+    assert(holds::release(22, both) == KILN_ERR_INVALID_ARGUMENT);
+    assert(holds::release(11, both) == KILN_OK && holds::release(11, both) == KILN_OK);
+    frame(all, Sprint | Other, true, false);
+    holds::on_owner_retiring(22, nullptr);
+    frame(all, Sprint | Other, true, true);
+    frame(0, 0, true, true);
+    assert(!holds::g_active.load());
+    frame(all, all, true, true);
+
+    // Primary and contextual keys also perform ordinary actions outside the building cursor.
+    constexpr auto actions = Primary | Context | Evade | Undo;
+    KilnHandle build = 0, dodge = 0;
+    assert(holds::acquire(11, 1, stamp, holds::Build, &build) == KILN_OK);
+    assert(holds::acquire(22, 1, stamp, holds::Dodge, &dodge) == KILN_OK);
+    frame(actions, Primary | Context, true, true);
+    cursor.building = 1;
+    frame(actions, Context, true, true);
+    cursor.dismantle = 1;
+    frame(actions, 0, true, true);
+    assert(holds::release(22, dodge) == KILN_OK);
+    frame(actions, 0, true, true);
+    frame(0, 0, true, true);
+    frame(actions, Evade, true, true);
+    assert(holds::release(11, build) == KILN_OK);
+    frame(0, 0, true, true);
+    frame(actions, actions, true, true);
+}
+} // namespace
+
+int main() {
+    setup();
+    consumers();
+    capture();
+    std::puts("input callback checks passed");
+}

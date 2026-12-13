@@ -106,14 +106,17 @@ void report(std::string_view row, bool on, uint32_t reason, std::string_view det
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
     caps->report(g_owner, str(row), on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-        on ? KILN_CAP_REASON_NONE : reason, on ? KilnStr{} : str(detail));
+        on ? uint32_t{KILN_CAP_REASON_NONE} : reason, on ? KilnStr{} : str(detail));
 }
 
 bool on_server() { return g_api->on_world_thread(KILN_WORLD_SERVER); }
 
-bool current_world(uintptr_t storage) {
-    return fields() && on_server() && g_world && g_api->world(KILN_WORLD_SERVER) == g_world &&
-           (!storage || storage == g_world + g_storage);
+bool current_world() {
+    return fields() && on_server() && g_world && g_api->world(KILN_WORLD_SERVER) == g_world;
+}
+
+bool current_storage(uintptr_t storage) {
+    return storage && current_world() && storage == g_world + g_storage;
 }
 
 KilnResult live_session(KilnEntity entity, KilnPlayerInputSession& session) {
@@ -156,7 +159,13 @@ bool step_now(uint64_t& step) {
 bool component_input(KilnEntity entity, uintptr_t destination, InputValues& values) {
     uint32_t size = 0;
     const uintptr_t component = reinterpret_cast<uintptr_t>(g_components->component(entity, g_layout.component_hash, &size));
-    if (!component || (destination && destination != component)) return false;
+    // A confirmed write with no readable fields must break old holds, just like a short component.
+    // A copy to a different known destination isn't this player's sample at all.
+    if (!component) {
+        values = {};
+        return true;
+    }
+    if (destination && destination != component) return false;
     const uint32_t supported = fields();
     if ((supported & KILN_PLAYER_INPUT_MOVE) && within(g_layout.move, sizeof values.move, size) &&
         guarded_read(component + g_layout.move, values.move)) values.fields |= KILN_PLAYER_INPUT_MOVE;
@@ -175,7 +184,7 @@ bool component_input(KilnEntity entity, uintptr_t destination, InputValues& valu
 // The signature pins the post-copy point and the register producers. The game's queued, time-mapped packet step is
 // relative to RSI, and R15D is the engine's current 60 Hz clock. Observe every accepted packet, including unchanged input.
 void on_applied(KilnRegisters& registers) {
-    if (!current_world(registers.r14)) return;
+    if (!current_storage(registers.r14)) return;
     const auto entity = static_cast<KilnEntity>(registers.rbx);
     const auto clock = static_cast<uint32_t>(registers.r15);
     uint32_t packet_clock = 0;
@@ -192,7 +201,7 @@ void on_applied(KilnRegisters& registers) {
 // Lab-only producer writes the same component in Pre and reports the exact step and connection of the write.
 // Observe after InputApply and before programs. Missing or failed producer writes cannot renew an old sample.
 void capture_synthetic(uintptr_t storage) {
-    if (!current_world(storage)) return;
+    if (!current_storage(storage)) return;
     uint64_t step = 0;
     uint32_t clock = 0;
     if (!step_now(step) || !guarded_read(storage + g_clock, clock)) return;
@@ -292,7 +301,7 @@ KilnResult KILN_CALL session(KilnEntity entity, KilnPlayerInputSession* out) {
     *out = {};
     if (!fields()) return KILN_ERR_UNAVAILABLE;
     if (!on_server()) return KILN_ERR_WRONG_THREAD;
-    if (!current_world(0) || !g_world_session) return KILN_ERR_UNAVAILABLE;
+    if (!current_world() || !g_world_session) return KILN_ERR_UNAVAILABLE;
     return live_session(entity, *out);
 }
 
@@ -303,7 +312,7 @@ KilnResult KILN_CALL read(const KilnPlayerInputSession* session, KilnPlayerInput
     if (!fields()) return KILN_OK;
     if (!on_server()) return KILN_ERR_WRONG_THREAD;
     out->status = KILN_PLAYER_INPUT_STALE;
-    if (!current_world(0) || !g_world_session) return KILN_OK;
+    if (!current_world() || !g_world_session) return KILN_OK;
     uint64_t step = 0;
     uint32_t clock = 0;
     if (!step_now(step) || !guarded_read(g_world + g_storage + g_clock, clock)) {
