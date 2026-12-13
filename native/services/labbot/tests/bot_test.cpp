@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../bot.h"
+#include "../input_services.h"
 
 using namespace labbot;
 
@@ -727,7 +728,39 @@ struct FakeFields final : Fields {
     }
 };
 
+void t_input_services() {
+    KilnTypesApi types{};
+    types.header.size = sizeof types;
+    KilnWorldApi world{};
+    world.header.size = sizeof world;
+    CHECK(input_service_error(&types, &world), "a full-size empty types table cannot resolve input");
+    types.type_by_name = [](KilnStr) -> const KilnType* { return nullptr; };
+    types.type_info = [](const KilnType*, KilnTypeInfo*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    types.type_field = [](const KilnType*, uint32_t, KilnTypeField*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    CHECK(input_service_error(&types, &world), "a full-size empty world table cannot accept input");
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.component = [](KilnEntity, uint32_t, uint32_t*) -> const void* { return nullptr; };
+    CHECK(!input_service_error(&types, &world), "legacy camera input does not require enum reflection");
+    world.header.size = offsetof(KilnWorldApi, component);
+    CHECK(input_service_error(&types, &world), "a truncated world table cannot accept input");
+
+    KilnApi api{};
+    api.size = sizeof api;
+    CHECK(!subscribe_drive(&api, 1, [](const KilnTickInfo*, void*) {}), "a missing Pre callback keeps drive off");
+    api.subscribe_tick = [](KilnOwner, int32_t, KilnTickFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 123;
+        return KILN_ERR_UNAVAILABLE;
+    };
+    CHECK(!subscribe_drive(&api, 1, [](const KilnTickInfo*, void*) {}), "a failed Pre subscription cannot enable drive");
+    api.subscribe_tick = [](KilnOwner, int32_t phase, KilnTickFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 123;
+        return phase == KILN_TICK_PRE ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    };
+    CHECK(subscribe_drive(&api, 1, [](const KilnTickInfo*, void*) {}) == 123, "an accepted Pre subscription enables drive");
+}
+
 void t_input() {
+    t_input_services();
     FakeFields f;
     InputLayout L;
     std::string why;
