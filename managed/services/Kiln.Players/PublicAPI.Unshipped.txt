@@ -1,6 +1,4 @@
 #nullable enable
-[KILNX001]static Kiln.LabBots.DriveSample(int id) -> (uint Command, ulong ProducerStep, ulong CommandStep)?
-[KILNX001]static Kiln.LabBots.SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false) -> uint
 Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.Jump = 4 -> Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.None = 0 -> Kiln.PlayerInputButtons
@@ -64,6 +62,8 @@ static Kiln.PlayerStates.InputSessionOf(Kiln.EntityId player) -> Kiln.PlayerInpu
 ~override Kiln.PlayerInputSample.ToString() -> string
 ~override Kiln.PlayerInputSession.Equals(object obj) -> bool
 ~override Kiln.PlayerInputSession.ToString() -> string
+[KILNX001]static Kiln.LabBots.DriveSample(int id) -> (uint Command, ulong ProducerStep, ulong CommandStep)?
+[KILNX001]static Kiln.LabBots.SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false) -> uint
 Kiln.Player.GetActionHoldAvailability(Kiln.PlayerActions actions) -> Kiln.PlayerActionHoldAvailability
 Kiln.Player.HoldActions(Kiln.PlayerActions actions) -> Kiln.PlayerActionHold!
 Kiln.PlayerActionHold
