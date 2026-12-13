@@ -50,7 +50,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 bool g_hooked = false;
 std::atomic<bool> g_on{false}, g_fault{false};
-std::atomic<uint64_t> g_read_ms{0}, g_draw_ms{0}, g_draws{0}, g_copies{0};
+std::atomic<uint64_t> g_read_ms{0}, g_draws{0}, g_copies{0};
 std::atomic<uint32_t> g_glides_done{0}, g_glides_dropped{0};
 Layout L;
 
@@ -68,6 +68,7 @@ constexpr uint64_t kProbeEveryMs = 2000;
 
 std::mutex g_mu;  // the copy, the glide and the detail
 uint64_t g_world_generation = 0;
+uint64_t g_draw_ms = 0;  // check the open page and queue its glide under the same lock as a world reset
 bool g_expire_tree = false;
 Copy g_copy;
 bool g_have = false;
@@ -300,13 +301,13 @@ void work(bool glide, uint64_t generation) {
 void on_page_before(gf::skills::treePage::BeforeEvent&) {
     g_draws.fetch_add(1, std::memory_order_relaxed);
     const uint64_t now = now_ms();
-    g_draw_ms.store(now, std::memory_order_relaxed);
     if (g_on.load(std::memory_order_relaxed) && !g_fault.load(std::memory_order_relaxed)) {
         bool waiting;
         uint64_t generation;
         {
             std::lock_guard lock(g_mu);
             generation = g_world_generation;
+            g_draw_ms = now;
             if (g_expire_tree) {
                 g_tree = 0;  // only the UI thread touches the kept block
                 g_expire_tree = false;
@@ -323,15 +324,14 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     std::lock_guard lock(g_mu);
     ++g_world_generation;
     g_expire_tree = true;
-    g_draw_ms.store(0, std::memory_order_relaxed);
+    g_draw_ms = 0;
     g_copy = Copy{};  // another session's page must not show
     g_have = false;
     drop_glide_locked("the client world changed");
 }
 
-bool open_now() {
-    const uint64_t d = g_draw_ms.load(std::memory_order_relaxed);
-    return d && now_ms() - d <= KILN_SKILLS_CANVAS_OPEN_MS;
+bool open_now_locked() {
+    return g_draw_ms && now_ms() - g_draw_ms <= KILN_SKILLS_CANVAS_OPEN_MS;
 }
 
 KilnResult gate() {
@@ -344,13 +344,13 @@ KilnResult KILN_CALL t_state(KilnSkillsCanvasState* out) {
     if (!out || out->size != sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
-    out->on = g_on.load() && !g_fault.load();
     const KilnResult g = gate();
-    out->reading = g == KILN_OK;
-    out->open = out->on && open_now();
+    std::lock_guard lock(g_mu);
+    out->on = g_on.load() && !g_fault.load();
+    out->reading = out->on && g == KILN_OK;
+    out->open = out->on && open_now_locked();
     out->draws = g_draws.load();
     out->copies = g_copies.load();
-    std::lock_guard lock(g_mu);
     // a glide the page did not draw in time is dropped here too (the page may never draw again)
     if (g_glide.waiting && glide_expired(g_glide.asked_ms, now_ms())) drop_glide_locked("the page was not drawn in time");
     out->glides_done = g_glides_done.load();
@@ -358,6 +358,7 @@ KilnResult KILN_CALL t_state(KilnSkillsCanvasState* out) {
     out->glide_waiting = g_glide.waiting;
     std::snprintf(out->detail, sizeof out->detail, "%s", !out->on ? g_detail : g_have ? "" : g_skip);
     if (g != KILN_OK) return g;
+    if (!out->on) return KILN_ERR_UNAVAILABLE;
     if (!g_have) return KILN_ERR_NOT_FOUND;
     const KilnSkillsCanvasState& v = g_copy.view;
     out->zoom = v.zoom;
@@ -387,8 +388,9 @@ KilnResult KILN_CALL t_nodes(KilnSkillsCanvasNode* out, uint32_t capacity, uint3
 KilnResult KILN_CALL t_glide(KilnOwner owner, float x, float y) {
     if (!std::isfinite(x) || !std::isfinite(y)) return KILN_ERR_INVALID_ARGUMENT;
     if (KilnResult g = gate(); g != KILN_OK) return g;
-    if (!open_now()) return KILN_ERR_NOT_FOUND;
     std::lock_guard lock(g_mu);
+    if (g_fault.load() || !g_on.load()) return KILN_ERR_UNAVAILABLE;
+    if (!open_now_locked()) return KILN_ERR_NOT_FOUND;
     if (g_glide.waiting) g_glides_dropped.fetch_add(1);  // replaced by the newer one
     g_glide = Glide{true, owner, x, y, now_ms()};
     return KILN_OK;
