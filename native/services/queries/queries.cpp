@@ -42,6 +42,7 @@
 #include "internal.h"
 #include "placement_colliders.h"
 #include "placement_voxels.h"
+#include "collider_ray_core.h"
 
 namespace kq {
 const KilnApi* g_api = nullptr;
@@ -538,19 +539,76 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     return KILN_OK;
 }
 
+// ---- coverage and collider rays (33.x, api-geometry; collider_ray_core.h) -------------------------------------------
+// coverage: one residency probe per terrain cell of the box (queries.collider_residency), all on one step.
+KilnResult KILN_CALL t_coverage(uint32_t realm, const KilnVec3* lo, const KilnVec3* hi, KilnQueryCoverage* out) {
+    if (!lo || !hi || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {sizeof(*out), 0, 0, 0, {}};
+    namespace cr = kq::collider_ray;
+    if (!cr::finite(*lo) || !cr::finite(*hi) || lo->x > hi->x || lo->y > hi->y || lo->z > hi->z)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
+    if (realm) return out->reason = KQ_STR("RealmUnavailable"), KILN_OK;
+    if (!g_api->feature(KQ_STR("qualified/queries.collider_residency"))) return out->reason = KQ_STR("ResidencyUnverified"), KILN_OK;
+    std::vector<cr::Probe> probes;
+    switch (cr::probes(*lo, *hi, KILN_QUERY_COVERAGE_MAX_CELLS, &probes)) {
+    case cr::Cells::OutOfGrid: return out->reason = KQ_STR("OutOfGrid"), KILN_OK;
+    case cr::Cells::TooLarge: return out->reason = KQ_STR("TooLarge"), KILN_OK;
+    case cr::Cells::Ok: break;
+    }
+    const auto clock = now();
+    if (!world_ready(clock)) return out->reason = KQ_STR("WorldNotReady"), KILN_OK;
+    const double y = (lo->y + hi->y) / 2;
+    for (const auto& p : probes) {
+        KilnVec3 c, h;
+        cr::probe_box(p, y, &c, &h);
+        if (!kq::check_collider_residency(clock, 0, c, h)) return out->reason = KQ_STR("NotResident"), KILN_OK;
+        ++out->cells;
+    }
+    const auto after = now();
+    if (!world_ready(after) || after.session != clock.session || after.step != clock.step)
+        return out->reason = KQ_STR("WorldChanged"), KILN_OK;
+    out->resident = 1;
+    return KILN_OK;
+}
+
+// queries.collider_ray: no build has a qualified narrow-phase cast with owner mapping yet (docs/re/collider-registration.md,
+// docs/kiln/services/prop-geometry-and-attachments.md). The member validates and refuses; it never answers "clear".
+constexpr char kColliderRayOff[] = "ColliderRayUnavailable";
+KilnResult KILN_CALL t_ray_colliders_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryColliderRayResult* out) {
+    (void)owner;
+    if (!req || !out || req->size < sizeof(*req) || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof(*out));
+    out->size = sizeof(*out);
+    double length = 0;
+    if (!kq::collider_ray::valid_ray(*req, &length)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
+    if (req->realm) return out->reason = KQ_STR("RealmUnavailable"), KILN_OK;
+    out->reason = KQ_STR(kColliderRayOff);
+    return KILN_OK;
+}
+
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
                                &t_ray_voxels_by, &t_entities_by, &kq::t_water, &kq::t_water_add, &kq::t_water_remove,
                                &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
-                               &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by};
-static_assert(sizeof(KilnQueriesApi) == 192 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
+                               &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
+                               &t_coverage, &t_ray_colliders_by};
+static_assert(sizeof(KilnQueriesApi) == 208 && offsetof(KilnQueriesApi, coverage) == 192 &&
+                  offsetof(KilnQueriesApi, ray_colliders_by) == 200 && sizeof(KilnQueryCoverage) == 32 &&
+                  sizeof(KilnQueryColliderRayResult) == 88 && offsetof(KilnQueryColliderRayResult, position) == 40 &&
+                  offsetof(KilnQueryColliderRayResult, distance) == 80,
+              "kiln.queries is 208 bytes (coverage, ray_colliders_by appended in 33.x; previous prefix 192 bytes)");
+static_assert(offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
                   offsetof(KilnQueriesApi, water_clear_box) == 96 && offsetof(KilnQueriesApi, path_submit_ex) == 104 &&
                   offsetof(KilnQueriesApi, path_poll_ex) == 112 && offsetof(KilnQueriesApi, door_bind) == 120 &&
                   offsetof(KilnQueriesApi, door_state) == 128 && offsetof(KilnQueriesApi, door_set) == 136 &&
                   offsetof(KilnQueriesApi, door_lock) == 144 && offsetof(KilnQueriesApi, door_release_owner) == 152 &&
                   offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168 &&
                   offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184,
-              "kiln.queries v1 is 192 bytes (placement_origins_by, placement_volume_by appended in dev.33; previous prefix 176 bytes; "
+              "kiln.queries v1 was 192 bytes (placement_origins_by, placement_volume_by appended in dev.33; previous prefix 176 bytes; "
               "playable_bounds, shroud_sample appended for kiln#142 G2; previous prefix 160 bytes; "
               "extended paths and doors appended in 0.2.47; previous prefix 104 bytes; "
               "ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
@@ -615,6 +673,9 @@ void KILN_CALL on_ready(void*) {
     kq::water_ready();
     kq::ground_ready();
     kq::doors_ready();
+    if (g_caps && g_caps->report)  // 33.x: no qualified narrow-phase cast on any build yet (t_ray_colliders_by)
+        g_caps->report(g_owner, KQ_STR("queries.collider_ray"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                       KQ_STR("no qualified narrow-phase collider cast with owner mapping on this build"));
 }
 
 }  // namespace

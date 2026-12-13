@@ -272,7 +272,7 @@ static KilnQueryShroudResult shroud(KilnResult want, double x = 1000.5, double y
 // ---- ground_core.h ------------------------------------------------------------------------------------------------------
 static void core() {
     CHECK(sizeof(KilnQueryPlayableBounds) == 88 && sizeof(KilnQueryShroudRequest) == 32 && sizeof(KilnQueryShroudResult) == 104);
-    CHECK(offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168 && sizeof(KilnQueriesApi) == 192);
+    CHECK(offsetof(KilnQueriesApi, playable_bounds) == 160 && offsetof(KilnQueriesApi, shroud_sample) == 168 && sizeof(KilnQueriesApi) == 208);  // 208 since 33.x (coverage, ray_colliders_by)
     // FogSample's captures: two pointer fields of the query, 18 weights before the answer's last qword, inside the scratch
     CHECK(fog_layout_ok(FogLayout{8, 16, 8, 72}));
     CHECK(!fog_layout_ok(FogLayout{8, 8, 8, 72}));     // one field twice
