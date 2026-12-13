@@ -753,6 +753,23 @@ public class WriterOrderTests : IDisposable
             Assert.Equal(3, Value(prior, 0));
         }
     }
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"bundles\":{},\"revision\":55}")]
+    [InlineData("corrupt blob")]
+    public void ADelayedConfirmationCannotPromoteADamagedPendingFile(string damage)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        for (uint gen = 1; gen <= 5; gen++) _h.StageOnly(gen);
+        Written(); // generation 1 is on disk only
+        if (damage == "corrupt blob") File.WriteAllText(Store.BlobsOf(Pending(1)).First(), "{}");
+        else File.WriteAllText(Pending(1), damage);
+        Store.Commit(1, 1001, SaveReason.Request);
+        Written();
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.True(File.Exists(Pending(1)));
+    }
     [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {

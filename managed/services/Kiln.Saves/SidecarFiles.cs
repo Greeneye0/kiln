@@ -2,7 +2,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using static Kiln.SaveWriter;
 
@@ -256,13 +255,19 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             }
             else
             {
-                // Not staged in this session (kept beyond the newest few): its pending manifest, as written.
-                if (!disk.Exists(pending))
+                // Beyond the in-memory window. Never promote a failed staging's predecessor
+                // or a damaged pending file, even when it happens to parse as a JSON object.
+                if (Failed(job.Root, job.Rev) || !disk.Exists(pending))
                 {
-                    SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {job.Rev} has no pending manifest; not confirmed");
+                    SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: generation {job.Rev} has no current pending manifest; not confirmed");
                     return;
                 }
-                man = JsonNode.Parse(disk.ReadAll(pending))!.AsObject();
+                man = WorldStore.ReadManifest(disk.ReadAll(pending), new(pending, job.Rev, 0, true), job.WorldId);
+                foreach (var (scope, entry) in man["bundles"]!.AsObject())
+                {
+                    var sha = WorldStore.BlobHash(scope, entry);
+                    WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(job.Root, sha)));
+                }
             }
             if (unix == 0 && job.OwnedRecords != null)
             {
@@ -292,10 +297,10 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             _confirmed = (job.Rev, unix, bundles);
             if (!same) _forced = (job.Rev, unix);
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception e) when (WorldStore.Unreadable(e))
         {
             _confirmed = null;
-            SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (it stays staged; loading still finds it)");
+            SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: confirming generation {job.Rev} failed: {e.Message} (pending file left in place)");
             SavesIoNative.Report(SavesIoNative.Confirmation, disk, queued, Since(t0), job.Inline, failed: true);
             return;
         }
