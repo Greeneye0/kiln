@@ -337,7 +337,9 @@ void report_rows() {
         else if (s == ds::Slot::Disconnected) failed |= 1u << c;
         else if (g_mgr->steam(c)) steam |= 1u << c;
     }
-    const uint32_t key = ready | bt << 4 | steam << 8 | other << 12 | failed << 16;
+    // A wired device can arrive while all four slots remain occupied by XInput.
+    const uint32_t wired = g_mgr->wired_present();
+    const uint32_t key = ready | bt << 4 | steam << 8 | other << 12 | failed << 16 | wired << 20;
     if (g_caps_said.exchange(key) == key) return;
     std::string text;
     uint32_t state = KILN_CAP_PENDING, reason = KILN_CAP_REASON_SESSION;
@@ -350,6 +352,8 @@ void report_rows() {
         text = "Steam overlay and an XInput controller detected. Kiln leaves the wired DualSense to Steam";
     } else if (failed) {
         text = "a DualSense disconnected or could not be opened";
+    } else if (wired) {
+        text = "a wired DualSense is connected but there is no free controller slot";
     } else if (bt) {
         text = "a DualSense over Bluetooth: Kiln reaches a DualSense on USB only (it never switches the controller's mode)";
     } else if (other) {

@@ -658,6 +658,10 @@ public:
         std::lock_guard lk(mu_);
         return c >= 0 && c < kSlots ? reports_[c] : 0;
     }
+    bool wired_present() const {
+        std::lock_guard lk(mu_);
+        return !enumerated_usb_.empty();
+    }
     size_t open_ports() const {
         std::lock_guard lk(mu_);
         return ports_.size();

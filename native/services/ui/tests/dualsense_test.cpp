@@ -67,7 +67,11 @@ static void kick() { pass(); }
 static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
 static std::mutex g_start_mu;
 static int reentrant_reports = 0;
-static void report_row(const char*, unsigned, unsigned, const char*) {
+static constexpr unsigned KILN_CAP_AVAILABLE = 1, KILN_CAP_REASON_NONE = 0;
+static std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
+static std::string last_reason;
+static void report_row(const char*, unsigned, unsigned, const std::string& text) {
+    last_reason = text;
     std::thread subscriber([] {
         std::unique_lock lk(g_start_mu, std::try_to_lock);
         if (lk) ++reentrant_reports;
@@ -82,6 +86,7 @@ static void SetEvent(int) {}
 static void WaitForSingleObject(int, int) { g_mgr->rescan(0, false, 1); }
 #include "dualsense_exit.inc"
 #include "dualsense_touch_read.inc"
+#include "dualsense_report_rows.inc"
 }  // namespace kui
 
 // kiln_ui_input.h's numbers and layouts are dualsense.h's and Kiln.Ui's (UiNative.RumbleState, TouchStatus, TouchSample)
@@ -365,6 +370,25 @@ int main() {
         CHECK(std::count(changed.begin(), changed.end(), 1) == 1);
         CHECK(!m.rumble(1, 1, 0, &result));
         m.shutdown();
+    }
+    // All four XInput slots are occupied. Arrival of an unplaced device changes the
+    // capability reason even though none of the four slot statuses change.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        kui::g_mgr = &m;
+        m.rescan(15, false, 1);
+        kui::report_rows();
+        CHECK(kui::last_reason == "no wired DualSense connected");
+        t.devices = {usb("waiting")};
+        m.rescan(15, false, 2);
+        kui::report_rows();
+        CHECK(t.opened.empty() && kui::last_reason.find("no free controller slot") != std::string::npos);
+        m.rescan(7, false, 3);
+        kui::report_rows();
+        CHECK(m.open_ports() == 1 && kui::last_reason.find("controller 3") != std::string::npos);
+        m.shutdown();
+        kui::g_mgr = nullptr;
     }
     // No new press across an interrupted reader on a continuously enumerated path.
     enum class Interruption { Steam, AllSlotsTaken, ReadFailure };

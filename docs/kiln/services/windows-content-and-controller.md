@@ -117,7 +117,8 @@ correct with and without served blobs. Proton cannot show this.
 - **Scanning.** Once started, Kiln looks for controllers every second and at each device change. It opens a controller
   after a successful query only, and a controller that failed is retried after 5 s.
 - **The rows.** They are PENDING until a wired DualSense opens and starts its reader, then AVAILABLE ("a wired DualSense at controller
-  N"). The reason names what is there instead: none, Bluetooth, Steam Input, or another Sony controller.
+  N"). When all four slots belong to XInput and a wired pad is waiting, the reason says there is no free slot.
+  Other reasons cover missing devices, Bluetooth, Steam Input, unsupported Sony controllers and failed opens.
 
 ### Controller slots
 

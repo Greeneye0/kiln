@@ -17,6 +17,7 @@ sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_
 sed -n '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"
 sed -n '/^void dualsense_exit(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_exit.inc"
 sed -n '/^KilnResult dualsense_touch_read(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_touch_read.inc"
+sed -n '/^void report_rows(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_report_rows.inc"
 flags+=(-I"$out")
 sed -n '/^    void read_loop() {/,/^    }$/p' "$here/../dualsense.cpp" > "$out/dualsense_reader.inc"
 g++ "${flags[@]}" "$here/dualsense_io_test.cpp" -o "$out/dualsense_io_test"
