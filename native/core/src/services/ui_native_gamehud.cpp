@@ -378,8 +378,9 @@ void parts_notices() {
     }
 }
 
-// The part kinds `want` asks for (g_mu held, the build's layout verified); the bits that came on. The taps serve both kinds
-// (the push and pop are calls, not hooks), so either kind installs them and scale is on wherever its feature resolved.
+// Both part kinds (g_mu held, the build's layout verified, called once: prepare asks for both together); the bits that came
+// on. The taps serve both kinds (the push and pop are calls, not hooks), so they install once and scale is on wherever its
+// feature resolved.
 uint32_t prepare_parts(uint32_t want) {
     std::string why;
     if (!env().feature_open || !env().feature_open(kPartsRow)) {
@@ -414,7 +415,10 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
     if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
     try {
         std::lock_guard lk(g_mu);
-        const uint32_t want = kinds & (kBoth | kPartKinds) & ~g_tried;
+        uint32_t want = kinds & (kBoth | kPartKinds) & ~g_tried;
+        // the two part kinds are one install (one engine, one set of taps): asking for either prepares both, once; a second
+        // install would configure the engine again (a part fault would be forgotten) and subscribe the taps twice
+        if (want & kPartKinds) want |= kPartKinds & ~g_tried;
         if (want) {
             g_tried |= want;
             uint32_t ok = 0;
