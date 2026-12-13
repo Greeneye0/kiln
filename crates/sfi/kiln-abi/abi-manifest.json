@@ -738,7 +738,7 @@
           "size": 336
         }
       },
-      "sha256": "3d359a327bcfb5ca2d6c032188607ac93345b36eacdc9afcc46eff35035df88e"
+      "sha256": "89eeb274823eac75c238e73748fd60326128a929bd90cbfc74036c1afc5c871c"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],
@@ -4862,7 +4862,7 @@
           "size": 208
         }
       },
-      "sha256": "caa0ca8dd684bb6ffd8721f00d76ab71ea49dae2f794d9803e7ec9601ac3162e"
+      "sha256": "4299db3647488f15e209d68a627a6e170be1a390b1b9a2c23751ca351adcc543"
     },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
@@ -8375,7 +8375,7 @@
           "size": 168
         }
       },
-      "sha256": "189c6dd99d73bc074b240c8b1f78893dadfd11da8f9b079e440aa349c4f0b019"
+      "sha256": "569c56e3513bebf14fb73318ba98d041659d7f9dc26a6f5e0e4e18ea632269db"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],

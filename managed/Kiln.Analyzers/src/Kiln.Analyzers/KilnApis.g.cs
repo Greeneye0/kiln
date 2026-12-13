@@ -78,7 +78,7 @@ internal static partial class KilnApis
         "M:Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Int32)", // ActorAnimations.OverrideLocomotion(EntityId, Guid?, Guid?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId,System.Nullable{System.UInt32},System.Nullable{System.UInt32},System.Int32)", // ActorAnimations.OverrideLocomotionStates(EntityId, uint?, uint?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.Caller()
-        "M:Kiln.ActorAnimations.Release(Kiln.AnimationLease)", // ActorAnimations.Release(AnimationLease): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
+        "M:Kiln.ActorAnimations.Release(Kiln.AnimationLease)", // ActorAnimations.Release(AnimationLease): Game.AssertTickThread
         "M:Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease,System.Nullable{System.Guid},System.Nullable{System.Guid})", // ActorAnimations.SetLocomotion(AnimationLease, Guid?, Guid?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
@@ -941,9 +941,9 @@ internal static partial class KilnApis
         "M:Kiln.ReplicationLab.ForceRelevant(System.Int32,Kiln.EntityId)", // ReplicationLab.ForceRelevant(int, EntityId): Services.RequireTickThread
         "M:Kiln.ReplicationLab.LoopbackStats", // ReplicationLab.LoopbackStats(): Services.RequireTickThread
         "M:Kiln.ReplicationLab.RemoveFakePeers", // ReplicationLab.RemoveFakePeers(): Services.RequireTickThread
-        "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.Caller()
-        "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.Caller()
-        "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.Caller()
+        "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.Caller(bool)
+        "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.Caller(bool)
+        "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.Caller(bool)
         "M:Kiln.Routines.Assign(Kiln.Villager,Kiln.BlockHandle{Kiln.RoutineBlock})", // Routines.Assign(Villager, BlockHandle<RoutineBlock>): via Routines.Table(string)
         "M:Kiln.Routines.Inspect(Kiln.Villager)", // Routines.Inspect(Villager): via Routines.Table(string)
         "M:Kiln.Routines.Remove(Kiln.Villager)", // Routines.Remove(Villager): via Routines.Table(string)

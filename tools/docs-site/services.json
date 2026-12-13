@@ -240,6 +240,10 @@
       ],
       "capabilities": [
         {
+          "name": "attachments.visuals",
+          "members": 3
+        },
+        {
           "name": "bases.may_build",
           "members": 2
         },
@@ -1036,7 +1040,7 @@
         },
         {
           "name": "items.move",
-          "members": 8
+          "members": 10
         },
         {
           "name": "items.names",
@@ -1052,7 +1056,7 @@
         },
         {
           "name": "items.storage",
-          "members": 2
+          "members": 3
         },
         {
           "name": "items.storage.client",

@@ -56,6 +56,7 @@ enum: Target, Self
 
 ## NpcHandle `upcoming` — The result of defining a roster NPC block.
 - `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` — The body's verified named points.
+- `DisplayName { get; } -> string` — The NPC's name as players read it, in English (`NpcBlock.Name`).
 - `VisualBounds { get; } -> BodyVisualBounds?` — The body's authored visual extents, when supplied.
 
 ## NpcLineContext `0.2.33` — What a `SpeechPick.By` callback is asked: which of the lines this player sees next.

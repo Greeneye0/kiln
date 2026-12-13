@@ -128,7 +128,7 @@ enum: Walk, Run, Sprint
 
 ## GroundMover `upcoming` — A transient ground body owned by the mod that created it.
 - `Body { get; } -> ControlBodyKey` — The body's world, generation and entity.
-- `DisplayName { get; } -> string` — The name set by the mod that created this mover.
+- `DisplayName { get; } -> string` — The name set by the mod that created this mover, without surrounding white space.
 - `Initial { get; } -> ControlLeaseSnapshot` — The admission snapshot.
 - `Lease { get; } -> ControlLeaseId` — The owned lease, usable for ground input once it becomes active.
 - `Retire() -> bool` — Revokes the mover's lease immediately and requests retirement at the next safe server step.

@@ -53,7 +53,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_enters` @120 `0.2.30` — 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a...
 - kiln_playeranim.h `KilnPlayerAnimApi.capture` @128 `upcoming` — Runtime actor animation.
 - kiln_playeranim.h `KilnPlayerAnimApi.locomotion` @136 `upcoming`
-- kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `upcoming` — Recognises a single animation-only event in a served resource; duration in game-clock units (60 Hz).
+- kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `upcoming` — Looks up a registered actor or pose sequence by its full GUID.
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `upcoming`
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `upcoming` — Start a proven sequence when idle or when the given ticket still owns the actor.
 
