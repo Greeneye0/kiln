@@ -213,6 +213,8 @@ KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bo
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         const uint64_t world = pan_world_now();
         std::lock_guard lk(pan_mu());
+        // Retirement may have swept this owner's entries before we acquired the lock.
+        if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         PanState& s = pan_state();
         pan_world_locked(s, world);  // a past world's limits end first: they never refuse this world's
         KilnMapWorldBounds meet = *bounds;

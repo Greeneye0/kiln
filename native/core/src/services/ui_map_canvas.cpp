@@ -424,6 +424,8 @@ KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc*
         if (canvas_feature_off(&why)) return KILN_ERR_UNAVAILABLE;
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         std::lock_guard lk(canvas_mu());
+        // Retirement may have swept this owner's entries before we acquired the lock.
+        if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
         CanvasState& s = canvases();
         MapCanvas c;
         c.handle = s.next++;

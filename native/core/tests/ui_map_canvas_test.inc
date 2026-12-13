@@ -720,6 +720,22 @@ void reserved_fields() {
     CHECK(pan_info().reserved == 0, "pan info clears its reserved field");
 }
 
+void owner_race() {
+    reset();
+    KilnHandle h = 0;
+    auto d = desc("Retiring", {0, 0, 100, 100}, 20, 20, 50, 50);
+    const auto alive = env().owner_alive;
+    static int checks;
+    env().owner_alive = [](KilnOwner) { return ++checks == 1; };
+    checks = 0;
+    CHECK(map_table()->canvas_create(9, &d, &h) == KILN_ERR_REVOKED && !info().canvases,
+          "owner retired between initial validation and canvas publication");
+    checks = 0;
+    CHECK(map_table()->pan_limit(9, &d.world, &h) == KILN_ERR_REVOKED && !pan_info().limits,
+          "owner retired between initial validation and pan publication");
+    env().owner_alive = alive;
+}
+
 void run() {
     install();
     arithmetic();
@@ -729,6 +745,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    owner_race();
     reserved_fields();
     reset();
 }
