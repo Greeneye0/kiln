@@ -6015,7 +6015,7 @@ uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* 
             return *why = std::string("this build's items have no text tag field ") + kTextKeys[slot], KILN_CAP_REASON_SYMBOL_MISSING;
     if (!g_text_on)
         return *why = "the hook on the game's text lookup (content/LocaLookup) is not in: " + g_text_off,
-               g_text_reason != KILN_CAP_REASON_NONE ? g_text_reason : KILN_CAP_REASON_SYMBOL_MISSING;
+               g_text_reason != KILN_CAP_REASON_NONE ? g_text_reason : uint32_t{KILN_CAP_REASON_SYMBOL_MISSING};
     return KILN_CAP_REASON_NONE;
 }
 bool nc_registry_game_text_support(const std::string& registry, std::string* why) {
