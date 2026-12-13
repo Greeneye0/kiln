@@ -639,9 +639,34 @@ static void replay() {
             const uint64_t before = w.cc.authority.load();
             seq_clock_all(f.r, w.L, w.env(kAuthority, kProgSim, at++), w.counters, w.cenv(), w.cc);
             // the one-step oracle: each call scales its own step exactly once
-            const int64_t want = scale_elapsed(dt, cs::saturate(rate));
+            const int64_t want = static_cast<int64_t>(std::round(static_cast<double>(dt) * rate));
             CHECK(f.elapsed == want);
             CHECK(w.cc.authority == before + (want != dt ? 1u : 0u));
+            // The same attack drives a first graph pass in both worlds. The extra pass is untouched.
+            SeqFrame replica(5000, seq_of(1), 42);
+            replica.elapsed = dt;
+            const auto pres = w.cc.presentation.load();
+            seq_clock_all(replica.r, w.L, w.env(kPresentation, kProgSim, at - 1), w.counters, w.cenv(), w.cc);
+            CHECK(replica.elapsed == want && w.cc.presentation == pres + (want != dt));
+            for (uint8_t scope : {kAuthority, kPresentation}) {
+                uint8_t frame[0x200] = {};
+                const uint32_t actor = 5000;
+                KilnRegisters graph{};
+                graph.rbp = reinterpret_cast<uintptr_t>(frame + 0x100);
+                std::memcpy(frame + 0x100 + (scope == kPresentation ? w.L.client_actor : w.L.server_actor), &actor, 4);
+                graph.rax = graph.rcx = 0x8000 + scope * 0x100;
+                graph_bind_all(graph, w.L, w.env(scope, kProgGraph, at - 1), w.cenv());
+                const float seconds = static_cast<float>(dt * 1e-9);
+                const auto count = w.counters.graph.load();
+                std::memcpy(graph.xmm3.bytes, &seconds, 4);
+                for (unsigned pass = 0; pass < 2; ++pass) {
+                    graph.r8 = pass;
+                    graph_eval_all(graph, w.env(kScopeNone, kProgNone), w.counters, w.cenv());
+                    float got;
+                    std::memcpy(&got, graph.xmm3.bytes, 4);
+                    CHECK(got == seconds * rate && w.counters.graph == count + (rate != 1.0f));
+                }
+            }
             oracle += want;
             spans.emplace_back(t, t + f.elapsed);
             t += f.elapsed;
