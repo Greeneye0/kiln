@@ -9,10 +9,11 @@
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
     <KilnServices>Blocks;Chat;CreatureControl;Creatures;Queries;Spawn;World</KilnServices>
-    <KilnPackExclude>assets/cooked/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
+    <KilnPackExclude>assets/cooked/**;assets/assets.json;blocks/models_*.materials.json;tests/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="models/**" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="tests/**" />
+    <InternalsVisibleTo Include="Paperwing.Tests" />
   </ItemGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

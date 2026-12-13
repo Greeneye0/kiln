@@ -31,7 +31,7 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 [Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
 
-Run these commands from the repository root with a disposable copy of the game data for the cook.
+The source package includes the glTF, blocks and cook recipe. The first command below is optional. It regenerates the checked-in model after edits to the generator. Run the cook from the repository root with a disposable copy of the game data and use matching cooked content on the server and Kiln clients.
 
 ```sh
 python3 mods/samples/Paperwing/make-paperwing.py
@@ -39,9 +39,11 @@ python3 tools/animcook/animcook.py --game /path/to/game-data recipe mods/samples
 dotnet build mods/samples/Paperwing -c Release
 ```
 
-Use matching content on the server and Kiln clients. On a qualified server, an administrator can run `/paperwing hover` or `/paperwing momentum` beside a flat clearing. Both modes use the same route. Each run requests control of a temporary unmounted body, waits for steering to become available, climbs, turns and asks for a controlled landing. A successful result requires motion along both horizontal axes and confirmed ground contact. The command releases its lease and removes the temporary body on exit.
+An in-game administrator can run `/paperwing hover` (the default) or `/paperwing momentum` beside a level clearing. The sample probes 5 m along world +X from the administrator. The voxel ray only locates a possible floor. The full placement check must also clear the wing span, body depth and height. A blocked or unloaded site can fail that check.
 
-The sample requires `creature_control.flight`, `creature_control.flight.landing` and full placement coverage. The voxel ray proposes the floor. A blocked or unloaded site can still fail the volume check. The source tests check how the rig and animation roles fit together. The current build still needs a physical flight and landing test.
+Both modes require `creature_control.flight` and `creature_control.flight.landing`. One temporary, unmounted Paperwing takes off from the ground under a single `PetFollow` grant. The [route check](../../../mods/samples/Paperwing/FlightRun.cs) requires at least 0.5 m of climb after becoming airborne, then a leg along +X and a turn toward +Z. A diagonal drift fails. The command reports success only after the controller confirms supported ground contact. It stops if the administrator leaves or the original control grant expires. On exit it releases that lease and removes the temporary body if its spawn serial still matches.
+
+The automated checks cover the rig, mesh winding, animation roles, command policy and cleanup. Physical takeoff, steering and touchdown still need confirmation on the current build.
 
 ## Attach a cosmetic prop to a joint
 

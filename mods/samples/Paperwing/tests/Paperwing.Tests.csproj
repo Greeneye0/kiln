@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <ProjectReference Include="../Paperwing.csproj" />
+    <ProjectReference Include="../../../../managed/Kiln.Api/Kiln.Api.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Chat/Kiln.Chat.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.CreatureControl/Kiln.CreatureControl.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Creatures/Kiln.Creatures.csproj" />
+    <ProjectReference Include="../../../../managed/services/Kiln.Spawn/Kiln.Spawn.csproj" />
+  </ItemGroup>
+</Project>

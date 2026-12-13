@@ -94,7 +94,10 @@
       "animation": "paperwing-moves",
       "ai": {
         "template": "Enemy_Vulture_Hover_Roaming_Coldheights",
-        "faction": "PlayerAlly"
+        "faction": "PlayerAlly",
+        "tune": {
+          "Flying.flyAfterSpawn": "false"
+        }
       }
     }
   }

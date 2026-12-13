@@ -46,9 +46,9 @@ def part(joint, vertices, indices, material):
     }, 'indices': data([(i,) for i in indices],'H',1,'SCALAR',5123), 'material': material}
 
 hull = [(0,.42,.08),(0,-.44,.02),(-.27,0,0),(0,0,.77),(.27,0,0),(0,0,-.73)]
-hull_tris = [0,3,2,0,4,3,0,5,4,0,2,5,1,2,3,1,3,4,1,4,5,1,5,2]
+hull_tris = [0,2,3,0,3,4,0,4,5,0,5,2,1,3,2,1,4,3,1,5,4,1,2,5]
 foil = [(0,0,.28),(1.55,0,-.47),(0,0,-.6),(.48,.075,-.14),(.46,-.047,-.13)]
-front = [0,3,1,1,3,2,2,3,0,0,1,4,1,2,4,2,0,4]
+front = [0,1,3,1,2,3,2,0,3,0,4,1,1,4,2,2,4,0]
 mirror = [(i//3)*3+(2-i%3) for i in range(len(front))]
 primitives = [part(1,hull,hull_tris,0), part(2,[(-x,y,z) for x,y,z in foil],[front[i] for i in mirror],1), part(3,foil,front,1),
               part(4,[(x*.7,y,z*.7) for x,y,z in hull],hull_tris,0)]
