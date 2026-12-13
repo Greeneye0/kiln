@@ -113,6 +113,17 @@ public sealed class PlayerStorageDocumentTests
     }
 
     [Fact]
+    public void Unchanged_post_return_capture_preserves_exact_revision_acknowledgement()
+    {
+        var doc = Doc("same", 5);
+        doc.Data["returns"] = new JsonArray(new JsonObject { ["revision"] = 4L, ["fromWitness"] = "before", ["toWitness"] = "same" });
+        var known = PlayerStorageDocument.Choose("same", doc, null)!;
+        doc.Capture("same", 4, Storages(), new());
+        var carried = PlayerStorageDocument.Read(doc.Write(8), Character);
+        Assert.True(carried.AcknowledgesAfterReturn(known));
+    }
+
+    [Fact]
     public void Higher_version_is_parked_whole_readonly_and_not_chosen()
     {
         const string raw = "{\"v\":99,\"future\":{\"keep\":true}}";

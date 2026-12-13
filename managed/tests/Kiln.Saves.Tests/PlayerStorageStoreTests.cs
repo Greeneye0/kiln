@@ -397,6 +397,66 @@ public sealed partial class PlayerStorageStoreTests
     }
 
     [Fact]
+    public void Unchanged_autosaves_keep_distinct_witnesses_without_trimming_the_same_history_on_every_save()
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var persist = new Persist { Frozen = new("saved", PlayerStorageDocumentTests.Storages()) };
+        store.Native = persist;
+        var backend = Backend.Current;
+        var tap = new Tap();
+        try
+        {
+            Backend.Current = tap;
+            var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            store.Join(character, new EntityId(1), "join", PlayerStorageDocumentTests.Doc("join", 1).Write(8), true, local: true);
+            for (uint i = 1; i <= 40; ++i) h.Save(i);
+            var server = store.Read(character)!;
+            var carried = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            foreach (var doc in new[] { server, carried })
+            {
+                Assert.Equal(40, doc.Data["current"]!["worldRev"]!.GetValue<int>());
+                Assert.Equal(41, doc.Revision);
+                Assert.Single(doc.Data["current"]!["pairs"]!.AsArray());
+                Assert.True(PlayerStorageDocument.Choose("join", doc, null)!.Paired);
+            }
+            Assert.Empty(tap.With("old history pairs"));
+        }
+        finally { Backend.Current = backend; store.Native = null; }
+    }
+
+    [Fact]
+    public void Carried_history_window_does_not_shrink_server_history_or_log_normal_rotation()
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var persist = new Persist();
+        store.Native = persist;
+        var backend = Backend.Current;
+        var tap = new Tap();
+        try
+        {
+            Backend.Current = tap;
+            var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            store.Join(character, new EntityId(1), "join", PlayerStorageDocumentTests.Doc("join", 1).Write(8), true);
+            for (uint i = 1; i <= 40; ++i)
+            {
+                persist.Frozen = new("saved-" + i, PlayerStorageDocumentTests.Storages());
+                h.Save(i);
+            }
+            var server = store.Read(character)!;
+            var carried = PlayerStorageDocument.Read(store.Carried(character)!, character.Id);
+            Assert.Equal(32, server.Data["current"]!["pairs"]!.AsArray().Count);
+            Assert.Equal(8, carried.Data["current"]!["pairs"]!.AsArray().Count);
+            Assert.True(PlayerStorageDocument.Choose("saved-8", server, null)!.Paired);
+            Assert.False(PlayerStorageDocument.Choose("saved-8", carried, null)!.Paired);
+            Assert.True(PlayerStorageDocument.Choose("saved-32", carried, null)!.Paired);
+            Assert.Empty(tap.With("old history pairs"));
+        }
+        finally { Backend.Current = backend; store.Native = null; }
+    }
+
+    [Fact]
     public void New_visit_never_receives_previous_visits_committed_update_before_its_own_save()
     {
         using var h = new InstanceHarness();

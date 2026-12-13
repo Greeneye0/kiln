@@ -418,8 +418,12 @@ internal sealed class PlayerStorageDocument
             if (equal)
             {
                 var aliases = new JsonArray();
-                foreach (var p in Pairs(old, Revision).Distinct()) aliases.Add(Alias(p));
-                next["pairs"] = aliases;
+                // A new world save alone does not need another copy of the same witness.
+                // After a return, exact revisions can still prove lineage in AcknowledgesAfterReturn.
+                var keepRevisions = LatestReturnRevision > 0;
+                foreach (var p in Pairs(old, Revision).Distinct())
+                    if (keepRevisions || p.Witness != witness) aliases.Add(Alias(p));
+                if (aliases.Count != 0) next["pairs"] = aliases;
             }
             else
             {
@@ -464,9 +468,6 @@ internal sealed class PlayerStorageDocument
         data["history"] = history;
     }
 
-    private static int PairCount(JsonObject data) => Pairs(data["current"]!.AsObject(), Number(data["revision"])).Count()
-        + data["history"]!.AsArray().OfType<JsonObject>().Sum(p => Pairs(p, Number(p["revision"])).Count());
-
     private static bool DropOldest(JsonObject data)
     {
         var choices = new List<(long Revision, Action Remove)>();
@@ -509,17 +510,19 @@ internal sealed class PlayerStorageDocument
     {
         if (ReadOnly) return Original!;
         var copy = (JsonObject)Data.DeepClone();
-        var before = PairCount(copy);
+        // The carried copy routinely selects 8 of the server's 32 historical pairs.
+        // Only byte pressure removes pairs from the requested window.
         Trim(copy, historyLimit);
+        var dropped = 0;
         var json = copy.ToJsonString();
         var bytes = Encoding.UTF8.GetByteCount(json);
         while (bytes > maxBytes && DropOldest(copy))
         {
+            dropped++;
             json = copy.ToJsonString();
             bytes = Encoding.UTF8.GetByteCount(json);
         }
         if (bytes > maxBytes) throw new InvalidDataException($"storage current, newest history and quarantine exceed {maxBytes} bytes; previous copy kept");
-        var dropped = before - PairCount(copy);
         if (dropped > 0) SavesRuntime.Log(LogLevel.Info, $"player-storage: {Data["character"]}: trimmed {dropped} old history pairs; {bytes} bytes");
         return json;
     }
