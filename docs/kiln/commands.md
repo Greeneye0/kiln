@@ -62,7 +62,8 @@ Commands.Register(Commands.Literal("give").Describe("gives items")
 ```
 
 Native plugins declare commands through [`kiln.chat.commands`](services/chat.md#native-commands-kilnchatcommands).
-Kiln.Chat lists them under the native owner (`emf:<mod>` for EMF mods) with the node `<owner>.command.<name>`.
+Kiln.Chat shows the mod's name in help. As an admin, use `/help <name>` to see the exact permission node.
+Kiln [normalizes both parts](services/chat.md#native-commands-in-kilnchat) of `<owner>.command.<name>`.
 You can complete them by name and run them from chat, the console folder or `kilnctl cmd`. The reply may arrive
 on a later step.
 

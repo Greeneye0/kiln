@@ -423,7 +423,8 @@ they run from two places:
   command to Kiln.Chat, which runs it as one of its own. It is in `/help`, `Commands.Describe`, the command index of Kiln
   clients, the console folder and `kilnctl cmd`; a player types `/<command> args` in the game's chat and gets the reply
   there. Its owner is the mod (`emf:<mod id>`; kiln-emf's own name for a command with no package) and its permission node
-  is `<owner>.command.<name>`, so `permissions.json` can grant or take it away like any Kiln command.
+  follows [Kiln's naming rules](services/chat.md#native-commands-in-kilnchat) for `<owner>.command.<name>`.
+  Use the exact node shown by an admin's `/help <name>` in `permissions.json`.
   - **Who may run them:** Kiln's rule decides first. A command a mod marks for players (`EMF_COMMAND_PLAYERS`: `/home`,
     `/unstuck`, `/players`, `/sleep.status`, ...) is level `Everyone`; every other command is level `Admin`: a player whose
     user group may kick and ban, or whom a `permissions.json` group makes an admin. The console, the console folder and
