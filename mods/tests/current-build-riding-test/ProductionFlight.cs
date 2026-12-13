@@ -385,8 +385,9 @@ public sealed partial class CurrentBuildRidingTestMod
                 }
                 if (state is { Phase: FlightPhase.Airborne, Result: FlightResult.Accepted }) break;
                 Require(state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne, $"native takeoff ended as {state}");
-                _ = CreatureControl.DriveFlight(grant, Vector3.UnitZ, Vector3.UnitZ);
-                Require(Read<Vector3>(dragon, "ActorInput", moveField).Length() < 0.01f, "takeoff accepted steering input");
+                Require(CreatureControl.DriveFlight(grant, Vector3.UnitZ, Vector3.UnitZ) == FlightResult.NotReady,
+                    $"steering was not gated during {state.Phase}");
+                Require(Read<Vector3>(dragon, "ActorInput", moveField).Length() < 0.01f, "takeoff wrote steering input");
                 if (state.Phase == FlightPhase.TakingOff) takeoffSteps++;
                 await Context.Scheduler.NextTick();
             }
