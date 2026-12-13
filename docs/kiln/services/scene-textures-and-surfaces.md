@@ -47,8 +47,9 @@ hour) until `StopCapturing`, another request or the texture's end. Both return `
 - **Format.** Kiln's own 8-bit sRGB RGBA whatever the swapchain is; HDR output converts when the overlay draws it.
   Read-back gives the same 8-bit sRGB RGBA as a presented capture.
 - **Publication.** A copy recorded at present K is published at the overlay frame of present K+1 at the earliest, once
-  submitted; the pixels are ready when that submission completes. `WorldCapture` says the waiting or last capture was a
-  world capture.
+  submitted (a frame goes in for it even when the overlay has nothing else to draw); the pixels are ready when that
+  submission completes. `WorldCapture` says the picture the texture holds now is a world capture: while a world capture
+  waits it keeps describing the earlier picture, so `Ready` with `WorldCapture` never means a picture with the HUD.
 - **Refusal.** A world capture due for 2 s that was never copied (no upscaler pass at all) is refused `NoWorldSource`;
   so is any pending one when the frame has no source. A repeat keeps trying at its interval.
 - **No feedback.** World captures copy the upscaler input, before Kiln's overlay draws. A surface showing a capture is

@@ -231,8 +231,11 @@ public sealed unsafe class RenderTexture : IDisposable
     public bool Covered => (Read().Flags & RenderNative.TextureCovered) != 0;
     /// <summary>The last capture's pixels can be read (<see cref="ReadPixels"/>; asked with readBack). Since 0.2.0-dev.32.14.</summary>
     public bool PixelsReady => (Read().Flags & RenderNative.TexturePixels) != 0;
-    /// <summary>The waiting capture, or else the last completed one, is a world capture (<see cref="CaptureWorld"/>): the
-    /// picture of the world before the game's HUD, in Kiln's own 8-bit sRGB format whatever the swapchain. Since 0.2.0-dev.33.</summary>
+    /// <summary>The picture the texture holds now comes from a world capture (<see cref="CaptureWorld"/>): the world before
+    /// the game's HUD and Kiln's overlay, in Kiln's own 8-bit sRGB format whatever the swapchain. A waiting capture changes it
+    /// only when it completes: after <see cref="CaptureWorld"/> it stays false while the texture still holds an earlier
+    /// presented picture (HUD included) or none, so Ready together with WorldCapture means a picture without the HUD.
+    /// Since 0.2.0-dev.33.</summary>
     public bool WorldCapture => (Read().Flags & RenderNative.TextureWorldCapture) != 0;
 
     /// <summary>Asks for one capture of <paramref name="area"/> (default: the whole picture) at Kiln's next overlay frame

@@ -321,7 +321,8 @@ static void world_schedule_and_publication() {
     CHECK(core.capture(h, &c, 100, b) == KILN_OK);
     CHECK(core.world_wanted());
     KilnRenderTextureInfo i = info_of(core, h);
-    CHECK((i.flags & KILN_RENDER_TEXTURE_PENDING) && (i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    // WORLD_CAPTURE describes the picture the texture holds: none yet, so it is off while the world capture waits
+    CHECK((i.flags & KILN_RENDER_TEXTURE_PENDING) && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
     // the overlay's frames never record it, and need not be drawn for it until the game's frame copied it (or it goes
     // stale: one overlay frame then refuses it)
     CHECK(core.plan(100).empty());
@@ -357,16 +358,38 @@ static void world_schedule_and_publication() {
     // the swapchain going HDR does not make a world picture stale (its format is Kiln's own)
     core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
     CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_READY);
-    // a presented-picture capture next: the flag follows the last completed capture
+    // a presented-picture capture next: the flag follows the picture held (the world one until the new one completes)
     c = once();
     CHECK(core.capture(h, &c, 200, b) == KILN_OK);
-    CHECK(!(info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    CHECK((info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && (info_of(core, h).flags & KILN_RENDER_TEXTURE_PENDING));
     run_frame(core, 12, 200);
     i = info_of(core, h);
     CHECK(i.captures == 2 && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && i.format == VK_FORMAT_B8G8R8A8_SRGB);
     // and that one does go stale when the picture format changes
     core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
     CHECK(info_of(core, h).reason == KILN_RENDER_TEXTURE_PICTURE_CHANGED);
+}
+
+// A texture holding a presented picture (HUD included) asked for a world capture: until the world picture is published,
+// WORLD_CAPTURE stays off, so "Ready and WorldCapture" never describes a picture with the HUD in it.
+static void world_flag_follows_the_picture_held() {
+    krtex::Core core;
+    const krtex::Backend b = world_ok();
+    const KilnHandle h = make(core, 7, 64, 32, b);
+    KilnRenderCapture c = once(KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core.capture(h, &c, 0, b) == KILN_OK);
+    run_frame(core, 1, 0);
+    CHECK(info_of(core, h).state == KILN_RENDER_TEXTURE_READY && !(info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    c = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core.capture(h, &c, 10, b) == KILN_OK);
+    KilnRenderTextureInfo i = info_of(core, h);
+    CHECK(i.state == KILN_RENDER_TEXTURE_READY && (i.flags & KILN_RENDER_TEXTURE_PENDING) && !(i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));
+    CHECK(core.plan_world(10).size() == 1);
+    core.world_recorded(h, 2, 10, true);
+    CHECK(!(info_of(core, h).flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE));  // copied, not published: still the HUD picture
+    CHECK(core.world_publish(3, 3, true).size() == 1);
+    i = info_of(core, h);
+    CHECK((i.flags & KILN_RENDER_TEXTURE_WORLD_CAPTURE) && !(i.flags & KILN_RENDER_TEXTURE_PENDING) && i.captures == 2);
 }
 
 static void world_repeat_and_no_source() {
@@ -486,6 +509,7 @@ int main() {
     conversion_and_rect();
     world_refusals();
     world_schedule_and_publication();
+    world_flag_follows_the_picture_held();
     world_repeat_and_no_source();
     world_stale_refusal();
     world_end_in_flight();

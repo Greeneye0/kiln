@@ -327,8 +327,9 @@ enum {
     KILN_RENDER_TEXTURE_REPEATING = 2u, /* a repeating capture is on */
     KILN_RENDER_TEXTURE_COVERED = 4u,   /* Kiln's screen pass (effects, backdrop) drew over the last captured frame */
     KILN_RENDER_TEXTURE_PIXELS = 8u,    /* read-back pixels of the last capture are ready (texture_read) */
-    KILN_RENDER_TEXTURE_WORLD_CAPTURE = 16u, /* the last completed capture is a world capture (WORLD); with PENDING: the waiting one
-                                           is. Since 0.2.0-dev.33.x */
+    KILN_RENDER_TEXTURE_WORLD_CAPTURE = 16u, /* the picture the texture holds comes from a world capture (WORLD): no HUD or
+                                           overlay in it. A waiting capture changes it only when it completes (an earlier
+                                           presented picture still held keeps it off). Since 0.2.0-dev.33.x */
 };
 
 typedef struct KilnRenderCapture {

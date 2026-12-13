@@ -628,7 +628,7 @@ public:
         out->flags = flag(t.pending, KILN_RENDER_TEXTURE_PENDING) | flag(t.repeat, KILN_RENDER_TEXTURE_REPEATING) |
                      flag(t.covered && t.captures, KILN_RENDER_TEXTURE_COVERED) |
                      flag(t.live() && t.pixels_serial && pixels(t), KILN_RENDER_TEXTURE_PIXELS) |
-                     flag(t.pending ? t.world : t.last_world, KILN_RENDER_TEXTURE_WORLD_CAPTURE);
+                     flag(t.captures && t.last_world, KILN_RENDER_TEXTURE_WORLD_CAPTURE);  // the picture held, not the request
         out->captures = t.captures;
         out->frame = t.frame;
         std::snprintf(out->detail, sizeof out->detail, "%s", t.detail);
