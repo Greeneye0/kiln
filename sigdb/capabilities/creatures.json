@@ -456,31 +456,31 @@
       "writes": [
         {
           "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:391"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:429"
         },
         {
           "what": "an owner-scoped worker destination with identity validation at emission",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:38"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:37"
         },
         {
           "what": "withdraw an undelivered worker move before releasing the lease",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:47"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:46"
         },
         {
           "what": "best-effort stop after delivery if the worker remains free",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:761"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:840"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:650"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:703"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:337-400",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:619-652",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:369-436",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:657-705",
         "native/services/creatures/motion.cpp:147-195"
       ],
       "confidence": "guess",
@@ -503,9 +503,10 @@
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:743-775",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:509-539",
-        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:66-84"
+        "managed/services/Kiln.Creatures/VillagerFights.cs:743-767",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:413-417",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-593",
+        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"
       ],
       "confidence": "guess",
       "note": "Observes the combat order returning to its own post. Detours require a generation-safe native driver. Live movement remains unverified."
