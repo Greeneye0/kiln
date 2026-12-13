@@ -957,6 +957,25 @@ void creatures_server_pre(uint64_t step) {
     }
 }
 
+// STOPPING can run on the destroying thread, where the managed tick setter is unavailable.
+// The server's own boundary is also the fence for the host copy. A remote join can arrive before client STARTED.
+void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
+    if (!event) return;
+    std::lock_guard lock(g_cmu);
+    if (event->kind == KILN_WORLD_SERVER) {
+        g_crows.clear();
+        g_cinputs.clear();
+        g_ctable.replace(nullptr, 0);
+        g_crec_auth.clear();
+        g_crecords_used = false;
+        g_cdeps_checked = false;
+        g_cremote.replace(nullptr, 0);
+    } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
+        g_crec_pres.clear();
+        g_cremote.replace(nullptr, 0);
+    }
+}
+
 // A table that scales now without the links (the registry's factors were set while this was a guest, and now it hosts):
 // install them on the tick, outside the programs.
 void activate_if_scaling() {
@@ -1153,8 +1172,6 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     uint32_t parts = g_cparts.load();
     if (g_api->server_world() && g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
     out->parts = parts;
-    out->rows = g_ctable.size();
-    out->dropped = g_ctable.dropped();
     out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
     out->remote = g_cremote.size();
     out->authority_scaled = g_ccounters.authority.load();
@@ -1167,6 +1184,8 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     std::string detail;
     {
         std::lock_guard lock(g_cmu);
+        out->rows = g_ctable.size();
+        out->dropped = g_ctable.dropped();
         for (const auto& r : g_cinputs) out->attacks += r.attacks_known ? 1u : 0u;
         detail = g_cdetail;
     }
@@ -1412,6 +1431,8 @@ void boot(const KilnApi* api, KilnOwner owner) {
          client ? ((g_parts & KILN_SPEED_PRESENTATION) ? ", presentation yes" : ", presentation NO") : "");
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h);
+    if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(void*) && api->subscribe_world)
+        api->subscribe_world(owner, &creature_world_event, nullptr, &h);
     if (client && api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof(void*) && api->subscribe_world_tick)
         api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     api->register_service(owner, KilnStr{KILN_ACTION_SPEED_SERVICE, std::strlen(KILN_ACTION_SPEED_SERVICE)}, &kTable);
