@@ -109,7 +109,23 @@ class FlightRoles(unittest.TestCase):
             "flightRoles": dict(roles, forward="Run"),
         })
         with self.assertRaisesRegex(recipe.RecipeError, r"flightRoles\.forward.*no GUID"):
-            recipe.Run(no_guid_path, TYPES).run()
+            recipe.Run(no_guid_path, self._types_with_seq()).run()
+
+    @staticmethod
+    def _types_with_seq():
+        class TypesWithSeq:
+            def __init__(self, base):
+                self._base = base
+
+            def get(self, name):
+                if name in (recipe.ACTOR_SEQUENCE, "keen::actor::SetAnimationEvent"):
+                    return {"name": name}
+                return self._base.get(name)
+
+            def __getattr__(self, attr):
+                return getattr(self._base, attr)
+
+        return TypesWithSeq(TYPES)
 
     def test_flight_roles_emit_actor_sequences_and_graph_metadata(self):
         states = {
@@ -124,19 +140,7 @@ class FlightRoles(unittest.TestCase):
             "op": "graph", "name": "bird", "skeleton": "flier", "states": states, "flightRoles": roles,
         })
 
-        class TypesWithSeq:
-            def __init__(self, base):
-                self._base = base
-
-            def get(self, name):
-                if name in (recipe.ACTOR_SEQUENCE, "keen::actor::SetAnimationEvent"):
-                    return {"name": name}
-                return self._base.get(name)
-
-            def __getattr__(self, attr):
-                return getattr(self._base, attr)
-
-        run = recipe.Run(path, TypesWithSeq(TYPES))
+        run = recipe.Run(path, self._types_with_seq())
         encoded_sequences = {}
         orig_encode = run.encode
 
