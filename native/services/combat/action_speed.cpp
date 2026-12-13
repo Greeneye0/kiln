@@ -161,10 +161,12 @@ int ledger_alive(uint32_t entity, uint32_t incarnation) {
 cs::CEnv cenv_now() {
     cs::CEnv e;
     e.bindings = &g_cbindings;
-    e.table = &g_ctable, e.authority = &g_crec_auth, e.presentation = &g_crec_pres, e.remote = &g_cremote;
+    const auto parts = g_cparts.load(std::memory_order_relaxed);
+    e.table = (parts & KILN_CREATURE_SPEED_AUTHORITY) ? &g_ctable : nullptr;
+    e.authority = &g_crec_auth, e.presentation = &g_crec_pres, e.remote = &g_cremote;
     e.alive = &ledger_alive;
     e.L = g_clayout;
-    e.presentation_on = (g_cparts.load(std::memory_order_relaxed) & KILN_CREATURE_SPEED_PRESENTATION) != 0;
+    e.presentation_on = (parts & KILN_CREATURE_SPEED_PRESENTATION) != 0;
     return e;
 }
 
@@ -381,6 +383,11 @@ void try_wraps() {
         }
         if (rc != KILN_OK) {
             w.refused = true;
+            if ((w.prog == kProgSim || w.prog == kProgGraph) && w.world_kind != KILN_WORLD_PREDICTION) {
+                g_cparts.fetch_and(~(w.world_kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION));
+                std::lock_guard creature_lock(g_cmu);
+                g_cdetail = std::string("kiln.world refused the wrap of ") + w.program;
+            }
             const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : w.world_kind == KILN_WORLD_CLIENT ? "client" : "prediction";
             LOGW("kiln.world refused the %s wrap of %s (%d): %s runs of it are not scaled", kind, w.program, rc,
                  w.world_kind == KILN_WORLD_PREDICTION ? "the local player's predicted" : kind);
@@ -444,6 +451,11 @@ KilnResult activate() {
         if (!g_seq_on) g_detail += "the sequence clock link could not be installed; ";
         if ((g_parts & KILN_SPEED_GRAPH) && !g_graph_on) g_detail += "the graph links could not be installed; ";
         if ((g_parts & KILN_SPEED_BOW) && !g_bow_on) g_detail += "the bow link could not be installed; ";
+        if (!g_seq_on || !g_graph_on) {
+            g_cparts.store(0);
+            std::lock_guard creature_lock(g_cmu);
+            g_cdetail = "the sequence clock or graph links could not be installed";
+        }
         g_active.store(true);
         LOGI("active: sequence clock %s, graph %s, bow timing %s (links owned by kiln-combat; runs marked by kiln.world wraps)",
              g_seq_on ? "on" : "off", g_graph_on ? "on" : "off", g_bow_on ? "on" : "off");
@@ -1075,15 +1087,16 @@ KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t
         std::sort(all.begin(), all.end());
         if (std::adjacent_find(all.begin(), all.end()) != all.end()) return KILN_ERR_INVALID_ARGUMENT;
     }
-    if (!(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)) return KILN_ERR_UNAVAILABLE;
+    if (!next.empty() && (!(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY) ||
+                          (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
+                          !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)))
+        return KILN_ERR_UNAVAILABLE;
     {
         std::lock_guard lock(g_cmu);
         g_crows = std::move(next);
     }
     creatures_refresh(true);
-    KilnResult rc = KILN_OK;
-    if (g_ctable.any() && !g_active.load()) rc = activate();
-    return rc;
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL t_creature_incarnation(KilnEntity entity, uint32_t* incarnation) {
@@ -1107,13 +1120,15 @@ KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t ca
 KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance* rows, uint32_t count) {
     if (in_program_now()) return KILN_ERR_WRONG_THREAD;
     if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
-    if (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)) return KILN_ERR_UNAVAILABLE;
+    if (count && (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION) ||
+                  (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
+                  !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)))
+        return KILN_ERR_UNAVAILABLE;
     std::vector<cs::Instance> list(count);
     for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate};
+    std::lock_guard lock(g_cmu);  // host presentation and client disconnect can publish on different threads
     g_cremote.replace(list.data(), count);
-    KilnResult rc = KILN_OK;
-    if (g_cremote.any() && !g_active.load()) rc = activate();
-    return rc;
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {

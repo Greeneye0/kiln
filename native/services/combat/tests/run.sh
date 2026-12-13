@@ -92,6 +92,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/speed_test.cpp" -o "$out/speed-test-tsan"
 setarch "$(uname -m)" -R "$out/speed-test-tsan"
+# Exercise both real creature setters with a partial or failed installation of the shared hooks.
+sed -n '/^KilnResult KILN_CALL t_set_creature_rates(/,/^}/p; /^KilnResult KILN_CALL t_set_remote_creature_instances(/,/^}/p' \
+    "$here/../action_speed.cpp" > "$out/creature_setters.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$out" "$here/creature_speed_install_test.cpp" -o "$out/creature-install-test"
+"$out/creature-install-test"
 # creature attack speed (since 0.2.0-dev.33, creature_speed.h): the attack index, the table, the creature clock next to the
 # players', presentation by exact instance, graph rebinds, the event-selection replay; ASan/UBSan, then TSan (threads)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
