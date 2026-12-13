@@ -201,7 +201,7 @@ public static unsafe class PadRumble
         // UNAVAILABLE still fills it. A Kiln before 0.2.0-dev.33 has XInput only and leaves Backend and Slot 0.
         PadBackend backend;
         string reason;
-        if (!UiNative.InputHasTouch)
+        if (UiNative.Input->Header.Size < UiNative.InputTouchSize)
         {
             backend = rc == UiNative.Ok ? PadBackend.XInput : PadBackend.None;
             reason = rc == UiNative.Ok ? "XInput (this Kiln has no wired DualSense backend)" : NoRumbleHere;

@@ -38,7 +38,7 @@ public sealed unsafe class PadRumbleTests : IDisposable
         PadRumble.ResetForTests();
         PlayerLook.ResetForTests();
         _input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));
-        _input->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
+        _input->Header = new ServiceHeader { Size = UiNative.InputRumbleSize, Version = 1 };
         _input->PadStateFn = &PadStateOf;
         _input->RumblePlay = &Play;
         _input->RumbleStop = &Stop;
@@ -93,9 +93,10 @@ public sealed unsafe class PadRumbleTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int StateOf(uint controller, UiNative.RumbleState* out_)
     {
-        if (out_->Size < (uint)sizeof(UiNative.RumbleState)) return 1;
-        *out_ = _state;
-        out_->Size = (uint)sizeof(UiNative.RumbleState);
+        if (out_->Size < UiNative.RumbleStateV1Size) return 1;
+        var legacy = _state;
+        Buffer.MemoryCopy(&legacy, out_, out_->Size, UiNative.RumbleStateV1Size);
+        out_->Size = UiNative.RumbleStateV1Size;
         out_->Controller = controller;
         return _stateResult;
     }

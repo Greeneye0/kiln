@@ -82,8 +82,11 @@ public sealed unsafe class PadTouchTests : IDisposable
     {
         if (out_->Size < UiNative.RumbleStateV1Size) return 1;
         out_->Controller = controller;
-        out_->Backend = _status.Backend;
-        out_->Slot = _status.Slot;
+        if (out_->Size >= sizeof(UiNative.RumbleState) && UiNative.Input->Header.Size >= UiNative.InputTouchSize)
+        {
+            out_->Backend = _status.Backend;
+            out_->Slot = _status.Slot;
+        }
         return _statusResult;
     }
 
@@ -255,6 +258,10 @@ public sealed unsafe class PadTouchTests : IDisposable
         var r = PadRumble.State(2);
         Assert.Equal(PadBackend.DualSenseUsb, r.Backend);
         Assert.Contains("wired DualSense", r.Reason);
+        _input->TouchRead = null;  // disjoint optional slots, the rumble ABI is still current
+        Assert.False(UiNative.InputHasTouch);
+        Assert.Equal(PadBackend.DualSenseUsb, PadRumble.State(2).Backend);
+        _input->TouchRead = &Read;
         _status = new UiNative.TouchStatus { Backend = 1, Slot = 1 };
         Assert.Equal(PadBackend.XInput, PadRumble.State(0).Backend);
         _status = new UiNative.TouchStatus { Backend = 0, Slot = UiNative.PadSlotBluetooth };
