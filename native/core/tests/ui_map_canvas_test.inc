@@ -10,7 +10,7 @@
 namespace cnv {
 
 constexpr uintptr_t kClose = 0xb100, kOpen = 0xb200, kEnd = 0xb300, kPush = 0xb400, kPop = 0xb500, kDraw = 0x2000;
-constexpr uintptr_t kSubmitted = 0xb600;
+constexpr uintptr_t kSubmitted = 0xb600, kGrid = 0xb800;
 bool submit_terrain = true;
 constexpr uintptr_t kMerge = 0xc100, kMenuRet = 0xc3bf28, kSkillRet = 0xcd3999;
 constexpr int64_t kDepth = 0x48, kFramePlay = 0xd0, kFrameDraw = 0xc8, kPlayData = 0x38, kWorld = 0x108, kMaterial = 0x100;
@@ -45,6 +45,8 @@ struct UiCtx {
     uint16_t current[16] = {};
     uint16_t layers[2] = {};
     bool leave_layer = false;
+    uint32_t grid[2] = {10, 10};
+    bool grid_released = false;
     uint16_t commands[64][16] = {};
     bool skip_command = false, wrong_scissor = false, unbound = false, binding_failed = false;
     uintptr_t windows[3] = {}, window[11] = {};
@@ -160,7 +162,14 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         drawn.push_back(d);
         // the game's MapCanvasDraw is kiln.map's raw link: it must pass Kiln's own call straight through
         if (DrawHook h = draw_hook()) h(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(b));
-        if (submit_terrain) {
+        // The game's existing resource-missing branch bypasses both tile arrays and still
+        // releases a non-null resource. Preserve that pointer and every flag except ZF.
+        KilnRegisters grid{};
+        grid.r12 = reinterpret_cast<uintptr_t>(g_ui.grid);
+        grid.rflags = 0x202;
+        if (auto mid = ctl::mid_at(kGrid)) mid(&grid, nullptr);
+        g_ui.grid_released = grid.r12 == reinterpret_cast<uintptr_t>(g_ui.grid) && (grid.rflags & ~0x40u) == 0x202;
+        if (submit_terrain && !(grid.rflags & 0x40)) {
             if (!g_ui.skip_command && g_ui.list[4] < 64) {
                 auto& cmd = g_ui.commands[g_ui.list[4]++];
                 cmd[0] = 0x180;
@@ -214,6 +223,7 @@ void measured() {
     fake::symbols["ui/PlayHudClose"] = kClose;
     fake::symbols["ui/UiScopeOpen"] = kOpen;
     fake::symbols["ui/MapFogLayer"] = kSubmitted;
+    fake::symbols["ui/MapCanvasGridGate"] = kGrid;
     fake::symbols["ui/UiFrameEnd"] = kEnd;
     fake::symbols["ui/ClipPush"] = kPush;
     fake::symbols["ui/ClipPop"] = kPop;
@@ -941,7 +951,7 @@ void canvas_off_race() {
 }
 
 void shared_install_gate() {
-    for (const auto site : {kClose, kSubmitted, kMerge}) {
+    for (const auto site : {kClose, kSubmitted, kGrid, kMerge}) {
         reset();
         fake::refused_mid = site;
         info();
@@ -1230,6 +1240,35 @@ void actual_submission() {
     }
 }
 
+void tile_grid() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Grid", {0, 0, 10240, 10240}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    for (auto [w, depth] : {std::pair{11u, 10u}, {0u, 1u}, {1u, 0u}, {65536u, 65536u}, {10u, 10u}}) {
+        g_ui.grid[0] = w;
+        g_ui.grid[1] = depth;
+        if (w == 10) fake::unreadable.insert(reinterpret_cast<uintptr_t>(g_ui.grid + 1));
+        frame(g);
+        fake::unreadable.clear();
+        CHECK(info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && g_ui.grid_released && g_ui.depth() == 1,
+              "an oversized, empty or unreadable tile grid takes the normal cleanup path (%u x %u)", w, depth);
+    }
+    g_ui.grid[0] = 20;
+    g_ui.grid[1] = 5;
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN && info(h).draws == 1,
+          "the measured tile capacity is a cell count, independent of aspect");
+    KilnRegisters other{};
+    other.rflags = 0x202;
+    g_ui.grid[0] = 21;
+    other.r12 = reinterpret_cast<uintptr_t>(g_ui.grid);
+    if (auto mid = ctl::mid_at(kGrid)) mid(&other, nullptr);
+    CHECK(other.rflags == 0x202, "the game's own map keeps its original flags");
+}
+
 void scissor_entries() {
     for (int mode = 0; mode < 4; ++mode) {
         reset();
@@ -1295,6 +1334,7 @@ void run() {
     focus_and_glide();
     caller_state();
     actual_submission();
+    tile_grid();
     scissor_entries();
     clip_failures();
     mid_frame_switch();

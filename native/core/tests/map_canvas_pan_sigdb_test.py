@@ -216,6 +216,27 @@ def run(exe, h):
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']
+    gate = rva['ui/MapCanvasGridGate']
+    cleanup = draw + 0x152b
+    check(gate == draw + 0x56e and img[gate - 3:gate + 2] == bytes.fromhex('4d 85 e4 0f 84') and
+          branch_targets(img, gate, gate + 6) == {cleanup} and
+          not any(gate < t < gate + 6 for t in branch_targets(img, draw, cleanup)) and
+          img[cleanup:cleanup + 4] == bytes.fromhex('48 8b 45 78') and
+          img[cleanup + 0x34:cleanup + 0x3f] == bytes.fromhex('4d 85 e4 74 0b 8b 55 50 48 8b c8') and
+          call_target(img, cleanup + 0x3f) == call_target(img, draw + 0x4fe),
+          f'{build}: the tile resource JE reaches cleanup with r12 preserved for release')
+    check(img[draw + 0x808:draw + 0x80c] == bytes.fromhex('49 8b 04 24') and
+          img[draw + 0xa5c:draw + 0xa63] == bytes.fromhex('89 84 35 60 02 00 00') and
+          img[draw + 0xa70:draw + 0xa78] == bytes.fromhex('48 8d 34 8d 00 00 00 00') and
+          img[draw + 0xa83:draw + 0xa8a] == bytes.fromhex('89 84 35 f0 03 00 00') and
+          img[draw + 0xa8c:draw + 0xa90] == bytes.fromhex('41 8b 0c 24') and
+          img[draw + 0xa9d:draw + 0xaa2] == bytes.fromhex('45 3b 74 24 04'),
+          f'{build}: the two u32 grid extents drive writes to tile arrays 400 bytes apart')
+    for at, offset, tail in ((0xea2, 0x260, 0xf03), (0x1018, 0x3f0, 0x1077)):
+        check(img[draw + at:draw + at + 12] == b'\x48\x8d\x8d' + struct.pack('<I', offset) + bytes.fromhex('ba 03 00 00 00')
+              and bytes.fromhex('48 8d 89 80 00 00 00') in img[draw + at:draw + tail]
+              and img[draw + tail:draw + tail + 3] == bytes.fromhex('0f 10 01'),
+              f'{build}: tile table {offset:#x} supplies three 128-byte blocks and 16 bytes, 100 ids')
     # Only the terrain path reaches this pop. A normal return can mean streaming or shader inputs were absent.
     submit = rva['ui/MapFogLayer']
     check(h['root_of'](funcs, img, submit)[0] == draw and

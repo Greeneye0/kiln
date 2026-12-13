@@ -94,7 +94,10 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
    game operation safely.
 
 A recorded command cannot guarantee that every tile has streamed or reached the screen. The game visits its tile
-grid for each canvas before culling. Clipping a whole world into a small panel still incurs that traversal. Kiln
+grid for each canvas before culling. The measured renderer has room for 100 tile ids per table.
+After the game acquires the grid, Kiln checks both dimensions on its own canvas calls. An unreadable,
+empty or oversized grid takes the game's cleanup path and the canvas waits. Clipping a whole world
+into a small panel still incurs that traversal for valid grids. Kiln
 samples the world size, level-of-detail data and materials once per HUD pass. It checks the client session again
 before each draw. Actual whole-world frame cost remains unmeasured.
 

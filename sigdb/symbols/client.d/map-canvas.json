@@ -20,6 +20,16 @@
         }
       ]
     },
+    "ui/MapCanvasGridGate": {
+      "comment": "MapCanvasDraw on 27234833 tests the acquired grid pointer in r12. Its JE at 0xd9686e leads to the resource cleanup at 0xd9782b. Only in Kiln's draw, set ZF for a missing extent or a grid too large for either 100-entry tile array. Preserve the pointer for release.",
+      "find": [
+        {
+          "pattern": "66 49 0F 7E C4 4D 85 E4 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 4C 8D 45 B0",
+          "offset": 8,
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 2048}
+        }
+      ]
+    },
     "@map/canvas.quad_call": {
       "comment": "The terrain quad immediately before MapFogLayer scopes the command append pattern.",
       "find": [
@@ -162,6 +172,7 @@
       "symbols": [
         "ui/PlayStateUi",
         "ui/PlayHudClose",
+        "ui/MapCanvasGridGate",
         "ui/MapFogLayer",
         "ui/UiScopeOpen",
         "ui/UiFrameEnd",

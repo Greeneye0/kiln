@@ -34,7 +34,7 @@ constexpr size_t kCanvasView = 0x400;
 constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x28 bytes (map menu scopes sit 0x28 apart)
 
 struct CanvasSites {
-    uintptr_t submitted = 0, ui_global = 0, layer_pop = 0;
+    uintptr_t grid_gate = 0, submitted = 0, ui_global = 0, layer_pop = 0;
     int64_t active_command = 0, owner_ctx = 0, layer_depth = 0, layer = 0;
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
@@ -53,6 +53,19 @@ thread_local bool t_canvas_call = false;
 thread_local uintptr_t t_expected_list = 0;
 thread_local bool t_submitted = false;
 thread_local uint16_t t_scissor = 0, t_shader = 0;
+
+// The resource becomes available only inside MapCanvasDraw. At its null test the game
+// holds a reference until cleanup. Take the same exit for an unusable grid, keeping
+// r12 intact so cleanup still releases it. Never steer the ordinary map.
+void KILN_CALL on_canvas_grid(KilnRegisters* r, void*) {
+    if (!r || !t_canvas_call || !t_expected_list || !r->r12) return;
+    // kiln-game-value: two 400-byte tables of 32-bit tile ids on 27234833 (map_canvas_pan_sigdb_test.py).
+    constexpr uint64_t cells = 100;
+    uint32_t grid[2];
+    if (!env().read(grid, r->r12, sizeof grid) || !grid[0] || !grid[1] ||
+        uint64_t{grid[0]} * grid[1] > cells)
+        r->rflags |= 1u << 6;  // ZF at JE, before either table is populated
+}
 
 // The quad routine can return without submitting (e.g. zero alpha, no shader, failed growth).
 // A new scissor index is unique in this list. Only a terrain command using it can witness this call.
@@ -592,7 +605,7 @@ void map_canvas_plan() {
                         {"ui/MapCanvasDraw", &s.draw},     {"ui/ClipPush", &s.clip_push},     {"ui/ClipPop", &s.clip_pop},
                         {"menu/UiFrameCtx", &s.frame_ctx}, {"map/FitBase", &s.fit_base},
                         {"ui/UiGlobal", &s.ui_global},     {"ui/SubLayerPop", &s.layer_pop},
-                        {"ui/MapFogLayer", &s.submitted}};
+                        {"ui/MapCanvasGridGate", &s.grid_gate}, {"ui/MapFogLayer", &s.submitted}};
     struct Const { const char* name; int64_t* out; int64_t hi; };
     const Const consts[] = {{"ui/scope.node", &s.scope_node, 0x30},       {"ui/node.rect", &s.node_rect, 0x1000},
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
@@ -648,11 +661,13 @@ void map_canvas_hook() {
     KilnResult rc = env().hook_mid
         ? env().hook_mid(g_cs.submitted, "map.canvas/MapTerrainSubmitted", &on_terrain_submitted)
         : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK)
+        rc = env().hook_mid(g_cs.grid_gate, "map.canvas/MapCanvasGridGate", &on_canvas_grid);
     if (rc == KILN_OK) rc = env().hook_mid(g_cs.close, "map.canvas/PlayHudClose", &on_canvas_close);
     if (rc != KILN_OK) {
-        logf(KILN_LOG_ERROR, "kiln.map: hooking the HUD or confirming map terrain submission failed (%d): map canvases are off", rc);
-        if (env().row_off) env().row_off(kCanvasRow, "hooking the HUD or confirming map terrain submission failed (kiln.log)");
-        canvas_set_off("hooking the HUD or confirming map terrain submission failed (kiln.log)");
+        logf(KILN_LOG_ERROR, "kiln.map: installing the HUD, tile grid or terrain hook failed (%d): map canvases are off", rc);
+        if (env().row_off) env().row_off(kCanvasRow, "installing a map canvas hook failed (kiln.log)");
+        canvas_set_off("installing a map canvas hook failed (kiln.log)");
         return;
     }
     g_canvas_hooked = true;
