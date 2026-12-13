@@ -206,6 +206,16 @@ struct FakeTransport final : Transport {
     }
 };
 
+// The newest published sample's number (0 with none).
+static uint64_t newest(Manager& m) {
+    Sample s[64];
+    for (uint64_t after = 0;;) {
+        const size_t n = m.read(after, s, std::size(s));
+        if (!n) return after;
+        after = s[n - 1].seq;
+    }
+}
+
 static bool is_zero_report(const std::vector<uint8_t>& w) {
     const auto z = usb_rumble(0, 0);
     return w.size() == z.size() && std::equal(w.begin(), w.end(), z.begin());
@@ -459,6 +469,31 @@ int main() {
         m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 12);
         n = m.read(0, out, std::size(out));
         CHECK(n && out[n - 1].click_down && out[n - 1].time_ms == kRetryMs + 12);
+        m.shutdown();
+    }
+    // A restarted reader can move slots before its first report. The release it waits for moves with it.
+    {
+        FakeTransport t;
+        t.devices = {usb("moved")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        auto held = touch(true, true, 50);
+        m.on_report(t.tokens["moved"], held.data(), held.size(), 2);
+        m.on_failed(t.tokens["moved"], 31, 2);
+        m.rescan(0, false, kRetryMs + 5);
+        CHECK(m.status(0) == Slot::Ready);
+        m.rescan(1, false, kRetryMs + 6);  // XInput takes slot 0 before the new reader's first report
+        CHECK(m.status(1) == Slot::Ready);
+        Sample out[16];
+        const uint64_t from = newest(m);
+        m.on_report(t.tokens["moved"], held.data(), held.size(), kRetryMs + 7);
+        auto n = m.read(from, out, std::size(out));
+        CHECK(std::none_of(out, out + n, [](const Sample& s) { return s.click_down || s.clicked; }));
+        auto up = report();
+        m.on_report(t.tokens["moved"], up.data(), up.size(), kRetryMs + 8);
+        m.on_report(t.tokens["moved"], held.data(), held.size(), kRetryMs + 9);
+        n = m.read(from, out, std::size(out));
+        CHECK(n && out[n - 1].controller == 1 && out[n - 1].click_down);
         m.shutdown();
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----

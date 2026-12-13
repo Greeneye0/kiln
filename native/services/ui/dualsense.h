@@ -509,7 +509,10 @@ public:
                 if (!err) {
                     // Reopening a continuously enumerated device does not prove a new press.
                     // This includes Steam, slot exhaustion and recovery after read failure.
-                    if (previous_usb.contains(d.path)) feed_.hold_click(c);
+                    if (previous_usb.contains(d.path)) {
+                        feed_.hold_click(c);
+                        ports_.back().controls[8] = 0x02;  // held until a report says otherwise, also across a slot move
+                    }
                     failed_at_.erase(d.path);
                     if (std::find(changed.begin(), changed.end(), c) == changed.end()) changed.push_back(c);
                     continue;
