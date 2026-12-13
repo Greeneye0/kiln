@@ -81,3 +81,134 @@ any effect, two blasts keep their own values, owner and filters unchanged, the r
 
 Not observed in a live game: a guarding target's health and stamina against `Blockable = false` on both paths, and
 unchanged client presentation.
+
+## Grapple eligibility: `GrappleTargets`
+
+```csharp
+public static class GrappleTargets                      // Kiln.Gameplay, since 33.x
+{
+    const string EligibilityCapability   = "gameplay.grapple_eligibility";
+    const string GroundedCapability      = "gameplay.grapple_grounded";
+    const string FactionAndTameCapability = "gameplay.grapple_faction_tame";
+    static string DisplayName { get; }
+    static bool Available { get; }                      // the eligibility row's check, any thread
+    static IDisposable Subscribe(string id, string revision, GrappleFacts requires,
+                                 Func<GrappleCandidate, GrappleDecision> decide);
+    static GrappleReadiness Readiness(string id);
+}
+enum GrappleDecision { Original, Accept, Reject }
+[Flags] enum GrappleFacts { None = 0, Grounded = 1, FactionAndTame = 2 }
+record GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor,
+                        bool? Grounded, bool? Hostile, bool? Wild, bool? Tamed, string DisplayName);
+record GrappleReadiness(GrappleFacts Local, GrappleFacts Authority, GrappleFacts Matched,
+                        string Reason, string DisplayName) { bool Ready { get; init; } }
+```
+
+The game decides per candidate whether a player's Grounding Hook may take a **pull-target** anchor (an actor the hook
+pulls to the player). Its own rule asks the player's skills: one skill for a flying enemy, another otherwise. A
+subscriber may answer instead:
+
+- `Accept`: the candidate passes that check even where the skill rule refuses it. `Reject`: it fails it even where the
+  rule accepts it. `Original` (or any other value): the answer before this subscriber stands.
+- Subscriptions are asked in load order (Kiln's own first), one mod's in the order it subscribed; the **last** explicit
+  `Accept` or `Reject` wins. Without any subscription nothing is linked and the game runs unchanged.
+- Only the eligibility check changes. Range, line of sight, how the prompt and the pull work, swing points, pull-self
+  anchors, toggles, input and stamina stay on the game's route; other anchor types are never asked about.
+
+**Facts.** `Original` is the game's own answer. `Grounded` is false for a flying enemy (the one fact the game's rule
+reads: an enemy actor that is also flying) and true otherwise; `HasPullAnchor` is always true. `Hostile`, `Wild` and
+`Tamed` are null: the game's check reads no faction, wildlife or tame data on the supported builds, so
+`gameplay.grapple_faction_tame` is unavailable and a subscription that requires `FactionAndTame` is never asked.
+`Target` is the anchor's root actor (the anchor itself when it has none); a server-sent actor has the same id in a
+client's world.
+
+**Where it runs.** The game picks targets on the authority (a dedicated server; a host's server world) for every player,
+and on a game client for its own player (the prediction that shows the prompt; a host runs both). A subscription is
+asked:
+
+| here | about | when |
+|---|---|---|
+| dedicated server | any player | that player's client declared the same registration |
+| host | its own player | always (both of the host's worlds ask; the host acknowledges itself) |
+| host | a joined player | that player's client declared the same registration |
+| joined client | its own player | the server declared the same registration |
+| menu, loading | nobody | |
+
+"The same registration" is the same mod id and `id`, the same `revision`, the same `requires`, and both sides supply
+those facts. An unmatched peer, an unknown player or target (id 0), a required fact that is not supplied and a
+subscriber that throws all keep the game's answer for that candidate. A client's answer never decides for the server:
+the authority asks its own subscribers.
+
+**Threads.** `Subscribe`, `Readiness` and disposing: any thread. `decide` runs on the game's worker threads inside the
+targeting, possibly on several at once and nested: it must only read its candidate (no world reads, no waiting) and
+return quickly. Kiln sets the subscriber's mod as the current mod around the call and restores the caller's after it.
+
+**Errors.** `Subscribe` throws `ArgumentNullException` for a null `decide`; `ArgumentException` for an `id` that is not
+1 to 64 letters, digits, `.`, `_` or `-`, a `revision` that is not 1 to 64 printable ASCII characters without spaces,
+unknown `requires` bits, or an `id` the mod already subscribed; `KilnUnavailableException` (naming
+`gameplay.grapple_eligibility`) when the link is unavailable or refused here; `InvalidOperationException` while the
+calling mod unloads. A subscriber's exception is logged once (as an error, to the mod) and counts as `Original`.
+
+**Lifetime.** Dispose the result to stop (twice is harmless). A mod's subscriptions end when it unloads: new calls stop
+at the unload's start, the unload waits briefly for calls inside its callbacks, then the subscriptions go. Disposing from
+inside the callback is allowed. The last subscription's end removes the native link's decider.
+
+**Rows.**
+
+| row | available when | otherwise |
+|---|---|---|
+| `gameplay.grapple_eligibility` | kiln.gameplay.grapple resolved the check on this build (ready, or linked) | `symbol-missing` (sigdb `gameplay.grapple_pull_check`), `faulted` (the link could not go in), `service-older` (no kiln.gameplay.grapple) |
+| `gameplay.grapple_grounded` | as eligibility | as eligibility |
+| `gameplay.grapple_faction_tame` | never on the supported builds | `symbol-missing` |
+
+### Readiness handshake
+
+Channel `kiln:grapple`, version 1, not required (vanilla peers and peers without it still join; they stay unmatched).
+Each side declares its live registrations: key (`<mod id>/<id>`), revision, required facts and the facts it supplies,
+under a random per-process session and a sequence number that grows with every change. It sends the declaration when the
+channel starts to reach a peer and again after any change. A side whose link is unavailable declares nothing.
+
+- The authority keeps the latest declaration per connection (an older or equal sequence of the same session is stale and
+  dropped) and maps it to the connection's current player when a message arrives and every half second; a connection that
+  is gone loses its declaration, so a reused player slot starts unmatched.
+- A joined client keeps the server's declaration until the connection ends.
+- The state follows connections, not the session's role: menu → host A → menu → join → host B → A each starts from what
+  that session's peers declare.
+
+`Readiness(id)` reports where the calling mod's registration stands: `Local` (the required facts supplied here),
+`Authority` (those the server declared for the same registration; on the authority, `Local`), `Matched` (both), `Ready`
+and a `Reason` (on the authority, how many connected clients match; on a joined client, which part of the server's
+declaration differs).
+
+### Grapple selector evidence
+
+Static, on the pinned builds (server 27235125; client 27234833); sigdb `sigdb/symbols/server.d/grapple.json` (the bytes
+are the same in both executables), checked by `native/services/gameplay/tests/grapple_sigdb_test.py`.
+
+- The ECS program `player_update_hookshot_targeting` (server and client) picks the hook target per player in
+  `gameplay/GrappleSelect` (server `0xb07d0`, client `0x2c68d0`). It collects the entities in a box and, for each
+  candidate anchor, finds its root actor and calls one predicate, `gameplay/GrapplePullCheck` (server `0x17acb0`, client
+  `0x3dbe30`), at `gameplay/GrapplePullSite` (server `0xb0cbe`, client `0x2c6dbe`); `test al, al; je` skips the
+  candidate on false. Range, line of sight, discovery and the offer write come after it.
+- The predicate's inputs: the skill tree, the player's skills, the anchor's `hookShotType` (byte), whether the root
+  has the program's first "other" template, and whether it has both of the first two. Those two are `Enemy01BehaviorState`
+  and `Flying` (the third, `HookShotAnchor`, is the anchor read); which of the two is first is inferred from name order
+  only, so Kiln uses only "has both" (an enemy that is flying). It answers: type 1 true; type 2 (pull target) one skill
+  with both, another without; type 3 (pull self) true without the first template, else a skill; types 4 and 5 true;
+  anything else false.
+- Kiln's mid link on the call (kiln.hooks checked mid) acts for type 2 only: it calls the predicate with the same inputs
+  for `Original`, asks the decider, and passes type 1 (always true) for `Accept` or 0 (always false) for `Reject` in the
+  type register for this one call. The player is `world.currentEntityId` of the program's context; the target is the
+  root's id the loop already holds.
+- The selector's program lists read no faction, tame or wildlife component: there is no such fact to supply.
+
+Automated proof: `grapple_sigdb_test.py` (the sites, the registers the link relies on, the predicate's answers for
+every type and fact); `native/services/gameplay/tests/grapple_test.cpp` (the link's inputs, the fold, the decider
+registry under ASan, UBSan and TSan: order, limits, removal while called, faults);
+`managed/tests/Kiln.Contract.Tests/GrappleTargetsTests.cs` (decisions, order, faults, facts, identity, every role,
+the handshake's join orders, stale and reused connections, the session sequence, unload, nesting, the native mirror,
+the rows); `managed/tests/Kiln.TestKit.Tests/GrappleHarnessTests.cs` through the public test kit.
+
+Not observed in a live game: the prompt and the pull after `Accept` and `Reject` on a host and on a joined client (and
+whether the pull's own route checks the skill again), unchanged range, line of sight and stamina, and the prediction
+matching the authority.
