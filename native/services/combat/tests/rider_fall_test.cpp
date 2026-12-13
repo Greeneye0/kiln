@@ -78,13 +78,22 @@ int main() {
     g_tap_subs.fall_store.reset();
     assert(begin(7, 16, 2, 101, &h) == KILN_OK && h);
     assert(g_tap_subs.fall_check && g_tap_subs.fall_store);
-    assert(release(h) == KILN_OK && !armed());
-    sync_mid_hooks(false, true);
+    // The Gate disables a faulting tap without resetting the service's Subscription object.
+    for (int i = 0; i < 2; ++i) {
+        const auto handle = i ? g_tap_subs.fall_store.handle() : g_tap_subs.fall_check.handle();
+        auto& tap = taps[handle];
+        if (tap.desc.on_disabled) tap.desc.on_disabled(handle, tap.user);
+        assert(!combat->ready() && !valid(h));
+        assert(release(h) == KILN_OK && !armed());
+        sync_mid_hooks(false, true);
+        g_falls_ok = true;
+        if (!i) assert(begin(7, 16, 2, 101, &h) == KILN_OK && h);
+    }
     fail_install = true;
     assert(begin(7, 16, 2, 101, &h) == KILN_ERR_UNAVAILABLE);
     assert(!h && !armed() && !book.at(16).handle && !combat->ready());
     g_falls_ok = true;
     g_tap_subs.unloading = true;
     assert(!combat->ready());
-    std::puts("PASS rider fall taps on first board, installation failure and unload");
+    std::puts("PASS rider fall taps on board, listener removal, tap faults, installation failure and unload");
 }
