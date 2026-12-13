@@ -43,22 +43,22 @@
         {
           "symbol": "assets/KfcContentMap",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:395-426"
+          "at": "native/services/assets/hooks.cpp:395-427"
         },
         {
           "symbol": "assets/AsyncIoCreate",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:444-491"
+          "at": "native/services/assets/hooks.cpp:448-508"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW / CreateIoCompletionPort / ReadFile (patch_iat)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1165-1167"
+          "at": "native/services/assets/hooks.cpp:1208-1210"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll GetProcAddress (I/O ring gate)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1199"
+          "at": "native/services/assets/hooks.cpp:1243"
         }
       ],
       "writes": [
@@ -69,7 +69,7 @@
           ],
           "literals": [
             "native/services/assets/hooks.cpp:267 MapView: 24-byte header of 3 {i32 rel offset, i32 count} pairs, 16-byte keys, 8-byte buckets {first, count} (build_merged writes this format)",
-            "native/services/assets/hooks.cpp:53 0x60 / 0x30 (KfcContentMap header/map displacement defaults; re-read from the accessor's bytes at hooks.cpp:832-838)"
+            "native/services/assets/hooks.cpp:53 0x60 / 0x30 (KfcContentMap header/map displacement defaults; re-read from the accessor's bytes at hooks.cpp:1170-1173)"
           ],
           "at": "native/services/assets/hooks.cpp:294"
         },
@@ -79,9 +79,9 @@
             "assets/AsyncIoCreate"
           ],
           "literals": [
-            "native/services/assets/hooks.cpp:440 IoCfg {IoPath* paths, u64 count}, IoPath {ptr, len}"
+            "native/services/assets/hooks.cpp:444 IoCfg {IoPath* paths, u64 count}, IoPath {ptr, len}"
           ],
-          "at": "native/services/assets/hooks.cpp:480-500"
+          "at": "native/services/assets/hooks.cpp:497-517"
         }
       ],
       "api": [
@@ -90,12 +90,12 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:116",
-        "native/services/assets/hooks.cpp:1105-1191",
+        "native/services/assets/hooks.cpp:1148-1235",
         "native/services/assets/hooks.cpp:263-295",
-        "native/services/assets/hooks.cpp:444-491"
+        "native/services/assets/hooks.cpp:448-508"
       ],
       "confidence": "checked",
-      "note": "the install checks KfcContentMap's first 9 bytes (mov rax,[rcx+hdr]; add rax,map; ret) and refuses otherwise (hooks.cpp:832-841), and verify_game_map samples the map before Kiln reads it. assets/ContentSubmit is looked up but not hooked; assets/svc.submit is not read."
+      "note": "the install checks KfcContentMap's first 9 bytes (mov rax,[rcx+hdr]; add rax,map; ret) and refuses otherwise (hooks.cpp:1170-1176), and verify_game_map samples the map before Kiln reads it. assets/ContentSubmit is looked up but not hooked; assets/svc.submit is not read."
     },
     "assets.disk_container": {
       "kind": "service-row",
@@ -113,13 +113,18 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW (patch_iat): the game's open of Kiln's content file also shares writing",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:621-629"
+          "at": "native/services/assets/hooks.cpp:642-655"
+        },
+        {
+          "site": "enshrouded IAT KERNEL32.dll CloseHandle (patch_iat), withdraw the disk queue when its read handle closes",
+          "mode": "observe",
+          "at": "native/services/assets/hooks.cpp:687-709"
         }
       ],
       "writes": [
         {
           "what": "Kiln's own file in kiln/data/assets (kiln-content-<pid>-<stamp>.dat, created CREATE_NEW, unbuffered, write-through): each blob at its own never-reused 16 KiB extent, zero-padded, written and read back before the game's content map lists it; the next client start attempts to delete stale generations and leaves open files alone",
-          "at": "native/services/assets/container_disk.h:154-174"
+          "at": "native/services/assets/container_disk.h:158-180"
         }
       ],
       "api": [
@@ -128,12 +133,12 @@
         "kiln.json assets.ioRing \"disk\" / KILN_IORING=disk"
       ],
       "evidence": [
-        "native/services/assets/container_disk_win.cpp:165-196",
-        "native/services/assets/container_disk_win.cpp:112-163",
-        "native/services/assets/store.cpp:1106-1125",
-        "native/services/assets/store.cpp:509-526",
-        "native/services/assets/assets.cpp:1321-1338",
-        "native/services/assets/hooks.cpp:468-530"
+        "native/services/assets/container_disk_win.cpp:180-211",
+        "native/services/assets/container_disk_win.cpp:117-178",
+        "native/services/assets/store.cpp:1105-1124",
+        "native/services/assets/store.cpp:506-523",
+        "native/services/assets/assets.cpp:1324-1351",
+        "native/services/assets/hooks.cpp:472-554"
       ],
       "confidence": "checked",
       "note": "opt-in (\"ioRing\": \"disk\"); \"auto\" keeps the protective I/O ring gate until the ring's reads of the file are observed on Windows 11 (kIoRingDiskByDefault). Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically, not yet observed in a real client. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
@@ -271,7 +276,7 @@
             "native/services/assets/hooks.cpp:159 0x100000000 (DataSpan.flags the game returns)",
             "native/services/assets/assets.h:105 TypeList {u8 error, pad, u32, keys, count}",
             "native/services/assets/assets.h:112 KeyOfResult {u8 error, pad, u32, key[32]}",
-            "native/services/assets/assets.h:288 0x70000000 (kSynthBase, synthetic handles)",
+            "native/services/assets/assets.h:290 0x70000000 (kSynthBase, synthetic handles)",
             "native/services/assets/hooks.cpp:180 0x12 (KeyOfResult.error for an unknown synthetic handle)",
             "native/services/assets/vfx_preflight.h:11 0xe64ee036 (the VFX resource type hash merged into ResourcesByType)"
           ],
@@ -286,7 +291,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:101",
-        "native/services/assets/hooks.cpp:1068-1086",
+        "native/services/assets/hooks.cpp:1111-1129",
         "native/services/assets/hooks.cpp:119-184",
         "native/services/assets/assets.h:98-117",
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:55"
@@ -318,7 +323,7 @@
           "literals": [
             "native/services/assets/image.cpp:22-41 pixel-format dispatch values (unchanged; separate literal batch)"
           ],
-          "at": "native/services/assets/assets.cpp:96-160",
+          "at": "native/services/assets/assets.cpp:96-163",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -345,7 +350,7 @@
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70",
         "managed/services/Kiln.Assets/Assets.cs:494-499",
-        "native/services/assets/assets.cpp:96-160"
+        "native/services/assets/assets.cpp:96-163"
       ],
       "confidence": "checked",
       "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
@@ -361,7 +366,7 @@
         {
           "symbol": "assets/UiTexturePopulate",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:763-798"
+          "at": "native/services/assets/hooks.cpp:797-832"
         }
       ],
       "writes": [
@@ -374,11 +379,11 @@
             "assets/uitex.populated",
             "assets/uitex.free_count"
           ],
-          "at": "native/services/assets/hooks.cpp:773-779"
+          "at": "native/services/assets/hooks.cpp:807-813"
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:1240-1289",
+          "at": "native/services/assets/store.cpp:1239-1292",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -404,12 +409,12 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/assets.json:52",
-        "native/services/assets/hooks.cpp:1226-1243",
-        "native/services/assets/hooks.cpp:763-798",
-        "native/services/assets/store.cpp:1240-1265"
+        "native/services/assets/hooks.cpp:1270-1287",
+        "native/services/assets/hooks.cpp:797-832",
+        "native/services/assets/store.cpp:1239-1264"
       ],
       "confidence": "checked",
-      "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:910); the client sigdb declares no such feature, the client build record carries the resource symbols."
+      "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1277); the client sigdb declares no such feature, the client build record carries the resource symbols."
     },
     "kiln.assets": {
       "kind": "service",
@@ -435,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1594"
+          "at": "native/services/assets/assets.cpp:1598"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1545-1593"
+        "native/services/assets/assets.cpp:1549-1597"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -469,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:11 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:105 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:925-929"
+          "at": "native/services/assets/store.cpp:924-928"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1124-1126",
-        "native/services/assets/store.cpp:925-929",
+        "native/services/assets/assets.cpp:1127-1129",
+        "native/services/assets/store.cpp:924-928",
         "native/services/assets/hooks.cpp:187-203"
       ],
       "confidence": "checked",
@@ -492,7 +497,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1598"
+        "native/services/assets/assets.cpp:1602"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

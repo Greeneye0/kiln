@@ -2765,10 +2765,10 @@
       "evidence": [
         "native/services/ui/dualsense.h:73-79",
         "native/services/ui/dualsense.h:91-99",
-        "native/services/ui/dualsense.cpp:227-240",
-        "native/services/ui/dualsense.cpp:249-263",
+        "native/services/ui/dualsense.cpp:247-260",
+        "native/services/ui/dualsense.cpp:268-284",
         "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:307-336"
+        "native/services/ui/dualsense.cpp:330-359"
       ],
       "confidence": "checked",
       "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied). Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
@@ -2794,11 +2794,11 @@
       ],
       "evidence": [
         "native/services/ui/dualsense.h:118-132",
-        "native/services/ui/dualsense.h:252-293",
-        "native/services/ui/dualsense.h:296-326",
-        "native/services/ui/dualsense.cpp:470-485",
-        "native/services/ui/dualsense.cpp:486-522",
-        "managed/services/Kiln.Ui/PadTouch.cs:315-353"
+        "native/services/ui/dualsense.h:253-294",
+        "native/services/ui/dualsense.h:297-330",
+        "native/services/ui/dualsense.cpp:506-521",
+        "native/services/ui/dualsense.cpp:522-558",
+        "managed/services/Kiln.Ui/PadTouch.cs:347-383"
       ],
       "confidence": "checked",
       "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad also requires an accepted UI tick subscription. Still unobserved on hardware."
