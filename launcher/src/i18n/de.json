@@ -4334,6 +4334,7 @@
       "state": "Was Kiln beim letzten Start gesehen hat",
       "profile": "Dein Profil: welche Mods an sind",
       "chain": "Welche anderen Loader mit dem Spiel starten",
+      "doctor": "Die Reparaturen, die Kiln Doctor in diesem Spiel ausgeführt hat",
       "kiln-json": "Kilns Einstellungen im Spielordner",
       "receipt": "Welche Kiln-Dateien installiert sind, mit Prüfsummen",
       "game-folder": "Die Namen im Spielordner",
@@ -4413,6 +4414,7 @@
     "catalog": "Katalog",
     "runtime": "Runtime",
     "logs": "Protokolle",
+    "doctor": "Doctor",
     "conflicts": "Konflikte",
     "saves": "Spielstände",
     "editor": "Editor",
@@ -7366,7 +7368,7 @@
       "inspector": "Kilns Archivprüfer kann nicht verwendet werden",
       "planWarning": "Warnung zum Startplan",
       "baseTitle": "Spieldateien, auf denen dieser Start beruht",
-      "baseRestore": "Um genau zu diesen Dateien zurückzukehren, schalte die Mods aus, die die Spieldaten ändern, und starte das Spiel einmal über Kiln (Protokolle, Engines: Die Daten des Spiels wiederherstellen).",
+      "baseRestore": "Um genau zu diesen Dateien zurückzukehren, schalte die Mods aus, die die Spieldaten ändern, und starte das Spiel einmal über Kiln (Kiln Doctor: Die Daten des Spiels wiederherstellen).",
       "baseVerify": "Für die Spieldateien, wie Steam sie liefert, nutze in Steam „Spieldateien auf Fehler überprüfen“.",
       "costTitle": "Langsamerer Start",
       "noteTitle": "Hinweis",
@@ -7858,6 +7860,291 @@
     },
     "importedBackupDetail": "Sicherung vor Import: {backupId}"
   },
+  "doctor": {
+    "title": "Doctor",
+    "noGame": "Füge zuerst das Spiel hinzu, damit Kiln Doctor seinen Ordner prüfen kann.",
+    "partial": "Einige Prüfungen konnten nicht abgeschlossen werden.",
+    "checking": "Das Spiel wird geprüft…",
+    "sub": {
+      "found": {
+        "one": "{count} Punkt zum Ansehen gefunden.",
+        "other": "{count} Punkte zum Ansehen gefunden."
+      },
+      "clean": "Nichts zu reparieren.",
+      "checked": "Geprüft {ago}."
+    },
+    "checkAgain": "Erneut prüfen",
+    "unreadable": "Kiln Doctor konnte dieses Spiel nicht prüfen",
+    "clean": {
+      "title": "Kiln Doctor hat nichts zu reparieren gefunden",
+      "hint": "Wenn das Spiel mit Mods trotzdem nicht startet, speichere unter Protokolle einen Supportbericht und schick ihn uns."
+    },
+    "running": {
+      "title": "Das Spiel läuft",
+      "text": "Schließe das Spiel, bevor du etwas reparierst oder rückgängig machst."
+    },
+    "steamBusy": {
+      "title": "Steam ist mit dem Spiel beschäftigt",
+      "text": "Steam aktualisiert oder prüft gerade die Dateien des Spiels. Warte, bis es fertig ist, und prüfe dann erneut."
+    },
+    "level": {
+      "problem": "Problem",
+      "warning": "Warnung",
+      "info": "Hinweis"
+    },
+    "fix": "Reparieren",
+    "fixAria": "Reparieren: {title}",
+    "openRuntime": "Runtime öffnen",
+    "openPlay": "Spielen öffnen",
+    "blocked": "Gerade nicht möglich: {why}",
+    "skippedLabel": "Was Kiln Doctor nicht prüfen konnte",
+    "finding": {
+      "game-data": {
+        "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",
+        "text": "ShroudForge und EML-Mods brauchen eine saubere Kopie. Lass Steam die Spieldateien prüfen und abweichende ersetzen.",
+        "startup": "Beim letzten Start konnte ShroudForge keine saubere Kopie verwenden. Die Sicherung ist unvollständig.",
+        "missing": "{file} fehlt.",
+        "size": "{file} ist {size} Byte groß. Steam gibt {steamSize} Byte an.",
+        "different": "Die Spieldaten weichen von der Steam-Kopie ab.",
+        "missingBackup": "Die Sicherung ist unvollständig, weil {backupFile} fehlt.",
+        "changedBackup": "Auch die Sicherung weicht von der Steam-Kopie ab."
+      },
+      "outside-loader": {
+        "title": "Der eigene Loader von {loader} verhindert, dass Kiln deine {loader}-Mods lädt",
+        "text": "Kiln tritt zurück, wenn {loader} von {files} geladen wird. Die Reparatur verschiebt den Loader in den Sicherungsordner von Kiln Doctor oder schaltet seinen Eintrag in kiln/chain.ini ab. Rückgängig legt ihn zurück."
+      },
+      "chain-missing": {
+        "title": "In Kilns Kettenlade-Liste steht eine Datei, die fehlt",
+        "text": "kiln/chain.ini führt {files} auf, aber die Datei fehlt, deshalb meldet jeder Start sie als fehlgeschlagen. Die Reparatur schaltet die Zeile ab. Nichts, was jetzt lädt, hört auf zu laden, und Rückgängig schaltet sie wieder ein."
+      },
+      "kiln-files": {
+        "foreign": {
+          "title": "Der Installer einer anderen Mod hat Kilns dinput8.dll ersetzt",
+          "text": "dinput8.dll im Spielordner ist jetzt nicht mehr die von Kiln ({proxy}), deshalb startet Kiln nicht. Öffne Runtime, um die Reparaturoptionen für Kiln {version} anzusehen."
+        },
+        "missing": {
+          "title": "Einige Dateien von Kiln fehlen",
+          "text": "Zu den fehlenden Dateien von Kiln {version} gehören {files}. Öffne Runtime, um die Reparaturoptionen anzusehen."
+        },
+        "both": {
+          "title": "Einige Kiln-Dateien fehlen, andere wurden geändert",
+          "text": "Fehlende Dateien – {missing}. Geänderte Dateien – {changed}. Öffne Runtime, um die Reparaturoptionen für Kiln {version} anzusehen."
+        },
+        "changed": {
+          "title": "Einige Dateien von Kiln wurden geändert",
+          "text": "Zu den geänderten Dateien von Kiln {version} gehören {files}. Öffne Runtime, um die Reparaturoptionen anzusehen."
+        }
+      },
+      "unlisted-mods": {
+        "title": {
+          "one": "{count} Mod im Spielordner wird nicht geladen",
+          "other": "{count} Mods im Spielordner werden nicht geladen"
+        },
+        "text": "Dein Profil überspringt Mods im Spielordner. Unter „Spielen“ kannst du sie einzeln hinzufügen. Betroffen – {mods}."
+      },
+      "kiln-update": {
+        "title": "Einige Mods brauchen ein neueres Kiln",
+        "text": "Kiln {installed} ist installiert. Für {mods} ist eine neuere Version erforderlich."
+      },
+      "steam-system32": {
+        "title": "Steam läuft mit einer Windows-Einstellung, die Kiln übergeht",
+        "text": "Steam hat die Windows-Regel „prefer System32“ von einem Updater oder Installer übernommen, daher laden Spiele, die es startet, die dinput8.dll von Windows statt der von Kiln. Ein Neustart von Steam behebt das."
+      }
+    },
+    "steps": {
+      "steam-system32": "Schließe das Spiel.\nÖffne in Steam das Steam-Menü und wähle Beenden.\nStarte Steam erneut.\nKlicke im Kiln Launcher auf Spielen.",
+      "kiln-update": "Aktualisiere den Kiln Launcher: Das Update bringt das neuere Kiln, das diese Mods brauchen."
+    },
+    "change": {
+      "move": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
+      "switchOff": "Schaltet die Zeile {line} in kiln/chain.ini ab.",
+      "steamVerify": "Steam prüft die Spieldateien und lädt die abweichenden neu herunter. Kiln protokolliert die Anfrage. Nur Steam ändert die Spieldaten.",
+      "install": "Installiert Kiln {version} erneut im Spielordner. Ersetzte Dateien landen in kiln/backups.",
+      "onlyThere": "Diese Mods laufen nicht mehr, bis du sie in der Bibliothek hinzufügst: {names}"
+    },
+    "confirm": {
+      "lead": "Spielordner — {path}",
+      "listLabel": "Was sich ändert",
+      "undo": "Du kannst es in der Liste Reparaturen auf dieser Seite rückgängig machen.",
+      "noFiles": "In Kiln gibt es nichts rückgängig zu machen. Steam ersetzt geänderte Spieldateien möglicherweise.",
+      "gameClosed": "Lass das Spiel geschlossen, bis es fertig ist.",
+      "cancel": "Abbrechen",
+      "yes": "Jetzt reparieren",
+      "working": "Wird ausgeführt…"
+    },
+    "undo": {
+      "title": "Diese Reparatur rückgängig machen?",
+      "yes": "Rückgängig",
+      "file": "Legt {file} zurück in den Spielordner.",
+      "chain": "Schaltet die Zeile {line} in kiln/chain.ini wieder ein."
+    },
+    "toast": {
+      "done": "Reparatur abgeschlossen. Es wird erneut geprüft…",
+      "waiting": "Steam wurde gebeten, die Spieldateien zu prüfen. Kiln Doctor prüft danach erneut.",
+      "undone": "Rückgängig gemacht."
+    },
+    "state": {
+      "done": "Fertig",
+      "waiting": "Wartet auf Steam",
+      "failed": "Fehlgeschlagen",
+      "undone": "Rückgängig gemacht"
+    },
+    "action": {
+      "steam-verify": "Steam gebeten, die Spieldateien zu prüfen",
+      "set-aside-loader": "Einen anderen Loader beiseitegelegt",
+      "chain-off": "Eine Kettenlade-Zeile abgeschaltet",
+      "steamcmd-validate": "SteamCMD hat die Dateien eines Servers geprüft"
+    },
+    "history": {
+      "title": "Reparaturen",
+      "sub": "Was Kiln Doctor in diesem Spiel getan hat, die neuesten zuerst.",
+      "byAssistant": "Dein KI-Assistent hat diese Reparatur angefordert.",
+      "undo": "Rückgängig",
+      "undoAria": "Die Reparatur von {when} rückgängig machen"
+    },
+    "quick": {
+      "title": "Kiln Doctor hat vor diesem Start etwas gefunden",
+      "lead": {
+        "one": "Die Schnellprüfung von Kiln Doctor vor dem Spielstart hat {count} Problem gefunden, das verhindern kann, dass deine Mods geladen werden:",
+        "other": "Die Schnellprüfung von Kiln Doctor vor dem Spielstart hat {count} Probleme gefunden, die verhindern können, dass deine Mods geladen werden:"
+      },
+      "listAria": "Was Kiln Doctor gefunden hat",
+      "note": "Es wurde nichts geändert. Reparieren öffnet Kiln Doctor, wo du die Reparatur siehst, bevor sich etwas ändert. Trotzdem spielen startet das Spiel, wie es ist.",
+      "deck": "„Reparieren“ öffnet Kiln Doctor in der Desktop-Ansicht. Erst nach deiner Bestätigung ändert sich etwas.",
+      "playAnyway": "Trotzdem spielen",
+      "fix": "Reparieren",
+      "open": "Kiln Doctor öffnen",
+      "gone": "Kiln Doctor findet dort jetzt nichts mehr zu reparieren."
+    },
+    "restore": {
+      "sub": "Für den Fall, dass ein anderer Mod-Loader seine Spieldaten im Spielordner hinterlassen hat und jede EML-Mod fehlschlägt.",
+      "when": "Kiln sieht sich das nur an, wenn du darum bittest. Nutze es, wenn EML-Mods fehlschlagen, nachdem ein anderer Mod-Loader im Spielordner war.",
+      "check": "Die Daten des Spiels prüfen",
+      "again": "Die Daten des Spiels erneut prüfen",
+      "checking": "Die Daten des Spiels werden geprüft…",
+      "nothing": "Nichts wiederherzustellen: In den Daten des Spiels sind keine Reste eines anderen Loaders.",
+      "pointer": "Beim letzten Start hat Kiln Spieldaten gefunden, bei denen es nicht belegen kann, dass es sie geschrieben hat. Die Daten des Spiels wiederherzustellen geht jetzt in Kiln Doctor.",
+      "openDoctor": "Kiln Doctor öffnen"
+    },
+    "servers": {
+      "title": "Server auf diesem PC",
+      "sub": "Kiln Doctor vergleicht die Dateien jedes Servers mit der Liste, die SteamCMD führt.",
+      "again": "Die Server erneut prüfen",
+      "state": {
+        "ok": "Dateien in Ordnung",
+        "differs": "Dateien weichen ab",
+        "unknown": "Nicht vergleichbar"
+      },
+      "differs": {
+        "one": "{count} Datei dieses Servers ist nicht die, die Steam liefert. Ein fehlerhaftes oder halb fertiges Update kann das auslösen, und der Server startet eventuell nicht.",
+        "other": "{count} Dateien dieses Servers sind nicht die, die Steam liefert. Ein fehlerhaftes oder halb fertiges Update kann das auslösen, und der Server startet eventuell nicht."
+      },
+      "unknown": "Kiln kann die Dateien dieses Servers nicht vergleichen. SteamCMD kann sie trotzdem prüfen.",
+      "filesLabel": "Abweichende Dateien von {name}",
+      "fileMissing": "{file} fehlt",
+      "fileSize": "{file} ist {size} groß, bei Steam {steam}",
+      "more": {
+        "one": "und {count} weitere Datei",
+        "other": "und {count} weitere Dateien"
+      },
+      "runningHint": "Der Server läuft. Stoppe ihn zuerst, dann kann Kiln Doctor seine Dateien prüfen.",
+      "stop": "Zuerst den Server stoppen",
+      "stopAria": "{name} zuerst stoppen",
+      "stopTitle": "{name} stoppen?",
+      "stopText": "{name} speichert die Welt und stoppt. Spieler darauf werden getrennt. Du kannst ihn auf seiner Seite wieder starten.",
+      "stopYes": "Server stoppen",
+      "fixAria": "Die Dateien von {name} reparieren",
+      "fixTitle": "Die Dateien von {name} prüfen?",
+      "change": "SteamCMD gleicht jede Datei von {name} mit der von Steam ab und lädt die abweichenden herunter. Das ist dieselbe Prüfung wie bei der Aktualisierung des Servers.",
+      "folder": "Ordner: {dir}",
+      "backup": "Zuerst kopiert Kiln seine eigenen Dateien neben dem Serverprogramm in den Datenordner des Launchers, falls SteamCMD sie ersetzt:",
+      "backupLabel": "Zuerst kopierte Dateien von Kiln",
+      "noBackup": "Die Dateien von Kiln stammen nicht von Steam, daher lässt SteamCMD sie in Ruhe. Es muss nichts kopiert werden.",
+      "unfinished": "SteamCMD hat das letzte Update nicht abgeschlossen. Prüfe die Serverdateien erneut.",
+      "unsafeBackup": "Kiln kann keine sichere Kopie seiner Dateien erstellen. Prüfe vor der Reparatur die Installation und die Dateiberechtigungen.",
+      "dataMods": "SteamCMD kann geänderte Daten ersetzen. Starte den Server mit aktivierten Mods, damit EML oder ShroudForge sie erneut anwenden kann. Prüfe vor dem Beitritt das Serverprotokoll.",
+      "keeps": "Deine Welten und Einstellungen bleiben erhalten. Lass den Server gestoppt, bis es fertig ist.",
+      "kilnNote": "Kiln wird hier nicht erneut installiert. Wenn die Dateien von Kiln danach fehlen oder ersetzt sind, bietet die Seite des Servers Kiln installieren an.",
+      "flowTitle": "Die Dateien von {name} werden geprüft",
+      "step": "SteamCMD prüft die Dateien",
+      "flowDone": "SteamCMD hat die Dateien von {name} geprüft.",
+      "fixedOk": "Sie stimmen jetzt mit denen von Steam überein.",
+      "stillDiffers": {
+        "one": "{count} Datei weicht noch ab. Prüfe später erneut oder aktualisiere den Server auf seiner Seite.",
+        "other": "{count} Dateien weichen noch ab. Prüfe später erneut oder aktualisiere den Server auf seiner Seite."
+      },
+      "kilnMissing": "Die Dateien von Kiln im Server fehlen oder wurden ersetzt: Installiere Kiln auf der Seite des Servers erneut.",
+      "waiting": "SteamCMD ist fertig, aber Kiln konnte die Dateien danach nicht vergleichen. Prüfe später erneut.",
+      "openServer": "Server öffnen",
+      "canceled": "Abgebrochen, bevor es fertig war.",
+      "last": "Letzte Prüfung von Kiln Doctor: {state}, {ago}."
+    },
+    "admin": {
+      "title": "Windows-Einstellungen",
+      "sub": "Einstellungen außerhalb des Spielordners, die verhindern, dass Windows Kiln lädt. Zum Ändern braucht es einen Administrator.",
+      "clean": "Keine Windows-Einstellung verhindert, dass Kiln lädt.",
+      "fix": "Reparieren",
+      "yes": "Jetzt reparieren",
+      "uac": "Windows fragt nach der Zustimmung eines Administrators. Wenn du dort mit Nein antwortest, ändert sich nichts.",
+      "undoNote": "Rückgängig stellt es aus der Liste auf dieser Seite wieder so her, wie es war.",
+      "waitingUac": "Warten auf Windows…",
+      "declined": "Es wurde nichts geändert: Die Administrator-Abfrage von Windows wurde mit Nein beantwortet.",
+      "done": "Repariert. Rückgängig stellt es wieder her.",
+      "doneRestart": "Repariert. Starte Windows neu, damit es wirksam wird. Rückgängig stellt es wieder her.",
+      "undone": "Wieder so hergestellt, wie es war.",
+      "changeValue": "Ändert {name} in {key} von {from} auf {to}.",
+      "removeValue": "Entfernt {name} ({value}) aus {key}.",
+      "putBack": "Stellt {name} in {key} wieder her: {value}.",
+      "defaultValue": "der Standardwert",
+      "protectionBadge": "Schwächt einen Schutz ab",
+      "protectionTitle": "Einen Windows-Schutz abschwächen?",
+      "keep": "Schutz beibehalten",
+      "lowerYes": "Abschwächen und reparieren",
+      "keepNote": "Wenn du den Schutz beibehältst, merkt sich Kiln Doctor das und zeigt dies ab jetzt dezent an. Kiln kann nicht ins Spiel laden, solange er an ist.",
+      "keptPill": "Beibehalten",
+      "keptText": "Du hast dich entschieden, diesen Windows-Schutz beizubehalten ({ago}). Kiln kann nicht ins Spiel laden, solange er an ist.",
+      "showAgain": "Reparatur wieder anzeigen",
+      "kept": "Beibehalten. Kiln Doctor fragt nicht noch einmal.",
+      "shownAgain": "Die Reparatur wird wieder angeboten.",
+      "undoTitle": "Änderungen, die Kiln Doctor in Windows gemacht hat",
+      "undoAria": "Die Windows-Änderung von {when} rückgängig machen",
+      "undoProtection": "Dadurch wird der Windows-Schutz wieder eingeschaltet, sodass Kiln nicht ins Spiel laden kann.",
+      "ifeo-debugger": {
+        "title": "Windows startet ein anderes Programm statt des Spiels",
+        "text": "Eine Debugger-Einstellung für enshrouded.exe nennt {program}. Windows startet dieses Programm statt des Spiels, daher lädt Kiln nie. Trainer und alte Tools hinterlassen so etwas. Die Reparatur entfernt nur diese eine Einstellung.",
+        "done": "Eine Debugger-Einstellung für das Spiel entfernt"
+      },
+      "ifeo-verifier": {
+        "title": "Der Application Verifier von Windows ist für das Spiel eingeschaltet",
+        "text": "Der Application Verifier ist ein Entwicklerwerkzeug. Er lädt eigene Prüfungen ins Spiel, was verhindern kann, dass Kiln lädt. Die Reparatur schaltet ihn nur für enshrouded.exe aus.",
+        "done": "Application Verifier für das Spiel ausgeschaltet"
+      },
+      "appcompat-layer": {
+        "title": "Das Spiel läuft für alle Benutzer in einem Kompatibilitätsmodus",
+        "text": "Die Kompatibilitätseinstellungen von Windows für das Spiel (für alle Benutzer) lauten: {flags}. Ein Kompatibilitätsmodus oder „Als Administrator ausführen“ kann verhindern, dass Kiln lädt. Die Reparatur löscht diese Einstellungen; die Anzeigeeinstellungen bleiben.",
+        "done": "Den Kompatibilitätsmodus des Spiels gelöscht"
+      },
+      "knowndlls-dinput8": {
+        "title": "Windows lädt immer seine eigene dinput8.dll",
+        "text": "dinput8.dll wurde zur KnownDLLs-Liste von Windows hinzugefügt, daher lädt das Spiel immer die Kopie von Windows und nie die von Kiln. Windows führt sie standardmäßig nicht auf.",
+        "done": "dinput8.dll von der KnownDLLs-Liste von Windows genommen",
+        "lowers": "KnownDLLs ist ein Windows-Schutz: DLLs auf der Liste werden immer aus dem eigenen Ordner von Windows geladen, nie aus dem Ordner eines Programms.",
+        "why": "Kiln ist eine dinput8.dll im Spielordner. Solange dinput8.dll auf der Liste steht, lädt das Spiel Kiln nie.",
+        "scope": "Dadurch wird dinput8.dll von der Liste genommen, zurück auf den Windows-Standard, und zwar für jedes Programm auf diesem PC. Es wird nach einem Neustart wirksam.",
+        "tick": "Ich verstehe, dass dies einen Windows-Schutz für dinput8.dll auf diesem PC abschwächt."
+      },
+      "mitigation-prefer-system32": {
+        "title": "Der Exploit-Schutz lässt das Spiel zuerst die DLLs von Windows laden",
+        "text": "„Prefer System32 images“ ist für enshrouded.exe im Exploit-Schutz von Windows eingeschaltet, daher lädt das Spiel die dinput8.dll von Windows statt der von Kiln.",
+        "done": "„Prefer System32 images“ für das Spiel ausgeschaltet",
+        "lowers": "„Prefer System32 images“ ist ein Exploit-Schutz: Das Programm lädt DLLs aus dem eigenen Ordner von Windows, bevor es seinen eigenen Ordner nutzt.",
+        "why": "Kiln ist eine dinput8.dll im Spielordner. Wenn das eingeschaltet ist, lädt das Spiel Kiln nie.",
+        "scope": "Dadurch wird es nur für enshrouded.exe ausgeschaltet, zurück auf den Windows-Standard. Deine anderen Einstellungen des Exploit-Schutzes bleiben.",
+        "tick": "Ich verstehe, dass dies einen Exploit-Schutz für enshrouded.exe abschwächt."
+      },
+      "undoneRestart": "Wieder so hergestellt, wie es war. Starte Windows neu, damit es wirksam wird."
+    }
+  },
   "mcpConfirm": {
     "heading": "Dein KI-Assistent fragt",
     "lead": "Dein KI-Assistent möchte das tun. Es passiert nur, wenn du Ja sagst.",
@@ -7884,7 +8171,11 @@
       "profile_delete": "Das Profil {profile} löschen?",
       "library_remove": "{name} {version} aus der Bibliothek entfernen?",
       "pack_uninstall": "Das Pack {profile} deinstallieren?",
-      "server_mods_remove": "Mods vom Server {server} entfernen?"
+      "server_mods_remove": "Mods vom Server {server} entfernen?",
+      "doctor_steam_verify": "Steam die Spieldateien prüfen lassen?",
+      "doctor_set_aside": "Den eigenen Loader von {loader} beiseitelegen?",
+      "doctor_chain_off": "Kettenlade-Zeilen zu fehlenden Dateien abschalten?",
+      "doctor_undo": "Die Reparatur von Kiln Doctor vom {when} rückgängig machen?"
     },
     "line": {
       "game": "Spiel: {path}",
@@ -7908,7 +8199,14 @@
       "byHand": "Auch Mods, die jemand von Hand auf den Server gelegt hat.",
       "skillCosts": "Spielern, deren Talentbäume auf die günstigeren Fertigkeiten einer entfernten Mod bauen, setzt das Spiel beim nächsten Beitreten den ganzen Baum zurück.",
       "changesCharacters": "Es fügt Mods hinzu, die Charaktere ändern, wenn Spieler beitreten.",
-      "replaceByHand": "Es ersetzt Mods, die jemand von Hand auf den Server gelegt hat (sie kommen in die Sicherungen des Launchers)."
+      "replaceByHand": "Es ersetzt Mods, die jemand von Hand auf den Server gelegt hat (sie kommen in die Sicherungen des Launchers).",
+      "doctorSteam": "Steam prüft die Spieldateien und lädt die abweichenden neu herunter. Kiln protokolliert die Anfrage. Nur Steam ändert die Spieldaten.",
+      "doctorMove": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
+      "doctorSwitchOff": "Schaltet die Zeile {line} in kiln/chain.ini ab.",
+      "doctorOnlyThere": "Diese Mods laufen nicht mehr, bis du sie in der Bibliothek hinzufügst: {names}",
+      "doctorUndo": "Rückgängig auf der Doctor-Seite legt es zurück.",
+      "doctorPutBack": "Legt {file} zurück in den Spielordner.",
+      "doctorChainBack": "Schaltet die Zeile {line} in kiln/chain.ini wieder ein."
     }
   }
 }

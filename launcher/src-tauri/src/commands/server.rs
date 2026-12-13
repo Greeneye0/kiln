@@ -151,7 +151,8 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
         if inst.runner == instance::ServerRunner::Steam {
             return Err(Error::new(ErrorCode::Unsupported, "Steam updates this server itself."));
         }
-        if kiln_manage::server::run::pid(&inst).is_some() {
+        let _operation = kiln_manage::server::run::lock_operation(inst.local_dir()?)?;
+        if !matches!(kiln_manage::server::adopt::identify(&inst), kiln_manage::server::adopt::Found::Stopped) {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before updating it."));
         }
         to_value(kiln_manage::server::steamcmd::update(inst.local_dir()?, p)?)

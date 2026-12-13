@@ -85,7 +85,7 @@ test("the base origin: the exact label, then Restore and Steam's Verify", () => 
   const a = advisoryText({ kind: "base-origin", code: "first-managed-unclassified", message: "unclassified: game files as found when Kiln first managed this install", severity: "info" });
   expect(a.lines).toEqual([
     "unclassified: game files as found when Kiln first managed this install",
-    "To go back to exactly these files, switch off the mods that change the game's data and start the game through Kiln once (Logs, Engines: Restore the game's data).",
+    "To go back to exactly these files, switch off the mods that change the game's data and start the game through Kiln once (Kiln Doctor: Restore the game's data).",
     "For the game's files as Steam ships them, use Verify integrity of game files in Steam.",
   ]);
   expect(advisoryText({ kind: "cost", code: "reinspects-every-play", message: "slow", severity: "info" }).title).toBe("Slower start");

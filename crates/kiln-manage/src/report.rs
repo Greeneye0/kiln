@@ -1142,7 +1142,9 @@ pub struct Finding {
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
-    /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`; from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
+    /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
+    /// `doctor-repairs` (0.2.0-dev.33: the repairs Kiln Doctor ran); from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
+    /// `doctor-offers` and `game-data-not-steam` (Kiln Doctor's check, [`crate::doctor::report_finding`]),
     /// `server-kiln-silent` (since 0.2.0-dev.32.17: a local server runs without the Kiln in its folder, server::run::kiln_silent_finding).
     pub id: String,
     pub level: Level,
@@ -1303,6 +1305,8 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
         STARTUP_GRAPHICS_FILE => return (Kiln, "game-graphics"),
         "game/kiln/profile.json" => return (Settings, "profile"),
         "game/kiln/chain.ini" | "game/dinput8-chain.ini" => return (Settings, "chain"),
+        // (0.2.0-dev.33) the repairs Kiln Doctor ran (doctor::HISTORY)
+        "game/kiln/doctor/history.json" => return (Settings, "doctor"),
         "game/kiln/kiln.json" => return (Settings, "kiln-json"),
         "game/kiln/.install.json" => return (Settings, "receipt"),
         "listings/game-folder.txt" => return (Listings, "game-folder"),
@@ -2022,7 +2026,7 @@ fn ran_off_from_own(reason: &str) -> bool {
 }
 
 /// The plugin stood aside for the engine's own loader (EML `aside`, ShroudForge `self-hosted`, `steppedAside`).
-fn stood_aside(state: &serde_json::Value) -> bool {
+pub(crate) fn stood_aside(state: &serde_json::Value) -> bool {
     state.get("steppedAside").and_then(|v| v.as_bool()) == Some(true)
         || engine_headline(state).is_some_and(|w| {
             let w = w.to_ascii_lowercase();
@@ -4022,6 +4026,7 @@ fn add_early_files(cx: &mut Ctx, game: &Path) -> Vec<String> {
     for f in [crate::paths::game::PROFILE, crate::paths::game::CHAIN, "kiln/kiln.json", crate::paths::game::RECEIPT, crate::paths::game::EMF_CHAIN] {
         cx.add_file(f);
     }
+    check_doctor_history(cx, game);
     add_listings(cx, game);
     state
 }
@@ -4230,6 +4235,33 @@ fn check_sf_mod_bundled_newer(cx: &mut Ctx, game: &Path) {
         }
     }
 }
+
+/// The repairs Kiln Doctor ran in this game (the launcher's Doctor page; `kiln/doctor/history.json`, which the report
+/// carries too): the newest [`DOCTOR_LINES`], with when, who asked, and whether it is done, waiting, failed or undone.
+fn check_doctor_history(cx: &mut Ctx, game: &Path) {
+    let (mut attachment, lines) = match crate::doctor::report_history(game) {
+        Ok(result) => result,
+        Err(_) => {
+            cx.err(crate::doctor::HISTORY, "Could not read the repair history. It was left out.");
+            return;
+        }
+    };
+    if lines.is_empty() {
+        return;
+    }
+    redact_json(&mut attachment);
+    cx.add_text(&format!("game/{}", crate::doctor::HISTORY), &attachment.to_string(), None);
+    let more = lines.len().saturating_sub(DOCTOR_LINES);
+    let mut text = format!("Kiln Doctor ran {} {} in this game (newest first): {}", lines.len(),
+        if lines.len() == 1 { "repair" } else { "repairs" }, lines[..lines.len().min(DOCTOR_LINES)].join(" | "));
+    if more > 0 {
+        text.push_str(&format!(" | and {more} older ({})", crate::doctor::HISTORY));
+    }
+    cx.find("doctor-repairs", Level::Info, text);
+}
+
+/// The Doctor repairs the `doctor-repairs` finding names.
+const DOCTOR_LINES: usize = 5;
 
 /// Kiln not installed, another DLL at dinput8.dll, Kiln's files missing or changed against the receipt.
 fn check_install(cx: &mut Ctx, game: &Path, receipt: Option<&InstallReceipt>, dinput8: Option<&ProxyClass>) {

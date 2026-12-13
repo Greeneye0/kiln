@@ -595,7 +595,9 @@ loader changed.
 
 For a game folder another mod loader changed before Kiln. kiln-eml then finds game data it cannot prove it wrote
 ("Game data is not output Kiln's EML writer can prove it published"), leaves it and the shared backups alone, and every
-EML mod fails. The launcher's Engines view (Logs, Engines) then offers **Restore the game's data**:
+EML mod fails. The launcher's Doctor page then offers **Restore the game's data** when the player selects **Check the
+game's data** there (since 0.2.0-dev.33; before, it was on Logs, Engines, which now shows a pointer with **Open Kiln
+Doctor**). It is never part of the Doctor's scan or the quick check before Play ([Doctor](launcher/doctor.md)):
 
 1. Verify the game files in Steam (the game's Properties, Installed Files, "Verify integrity of game files"). Steam
    puts the game's own files back; it does not remove the extra ones.
@@ -616,7 +618,8 @@ copies a backup over the game's data here.
 
 **Undo move** moves the files back and stays available after the launcher was closed. It is refused when one of the
 names exists again or a moved file's content changed. A move or an undo that was interrupted (a crash, a power cut) is
-finished the next time the launcher looks at this (the Engines view, or the move itself), with the game closed; when the
+finished the next time the launcher looks at this (**Check the game's data** on the Doctor page, or the move itself),
+with the game closed; when the
 game's index changed in between, an unfinished move is undone instead.
 
 Refused, each with its sentence: the game or its server is running; kiln-eml is writing; ShroudForge is the archive

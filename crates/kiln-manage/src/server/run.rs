@@ -412,6 +412,16 @@ pub fn refuse_rented(instance: &ServerInstance) -> Result<()> {
     Ok(())
 }
 
+/// Independent of Kiln's optional cook lock. Key by real folder, so two records pointing at
+/// the same installation cannot start/update it concurrently, even before Kiln is installed.
+pub fn lock_operation(dir: &Path) -> Result<crate::state::HeldLock> {
+    let real = std::fs::canonicalize(dir).map_err(crate::util::io_at(dir, "opening"))?;
+    let mut key = real.to_string_lossy().into_owned();
+    if cfg!(windows) { key = key.to_lowercase(); }
+    let path = std::env::temp_dir().join("kiln-server-locks").join(format!("{}.lock", crate::hash::sha256_hex(key.as_bytes())));
+    crate::state::lock_file(&path, Duration::ZERO, &|| false, "This server is starting or its files are being checked. Wait until it finishes.")
+}
+
 /// Returns when the world runs (or fails).
 pub fn start(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerStatus> {
     // the start's preparation, then the runner
@@ -442,6 +452,7 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
         progress.stage("running");
         return status(instance);
     }
+    let _operation = lock_operation(instance.local_dir()?)?;
     // never a second server into a folder whose server runs: its own run, one started elsewhere, or one this user may
     // not look into (adopt.rs says which, plainly)
     if let Some(e) = super::adopt::refusal(instance, &super::adopt::identify(instance)) {

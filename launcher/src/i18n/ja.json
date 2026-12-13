@@ -4255,6 +4255,7 @@
       "state": "前回の起動時に Kiln が確認した内容",
       "profile": "プロファイル: どのモッドがオンか",
       "chain": "ゲームと一緒に起動するほかのローダー",
+      "doctor": "Kiln Doctor がこのゲームで行った修復",
       "kiln-json": "ゲームフォルダー内の Kiln の設定",
       "receipt": "インストール済みの Kiln のファイルとチェックサム",
       "game-folder": "ゲームフォルダー内の名前",
@@ -4333,6 +4334,7 @@
     "catalog": "カタログ",
     "runtime": "ランタイム",
     "logs": "ログ",
+    "doctor": "Doctor",
     "conflicts": "競合",
     "saves": "セーブ",
     "editor": "エディター",
@@ -7197,7 +7199,7 @@
       "inspector": "Kiln のアーカイブ検査ツールを使えません",
       "planWarning": "起動プランの警告",
       "baseTitle": "今回の起動のもとになるゲームファイル",
-      "baseRestore": "ちょうどこのファイルに戻すには、ゲームのデータを変える Mod をオフにして、Kiln からゲームを一度起動してください（ログ、エンジン:「ゲームのデータを復元」）。",
+      "baseRestore": "ちょうどこのファイルに戻すには、ゲームのデータを変える Mod をオフにして、Kiln からゲームを一度起動してください（Kiln Doctor:「ゲームのデータを復元」）。",
       "baseVerify": "Steam が配布するとおりのゲームファイルにするには、Steam で「ゲームファイルの整合性を確認」を使ってください。",
       "costTitle": "起動が遅くなります",
       "noteTitle": "メモ",
@@ -7677,6 +7679,285 @@
     },
     "importedBackupDetail": "インポート前の安全バックアップ: {backupId}"
   },
+  "doctor": {
+    "title": "Doctor",
+    "noGame": "Kiln Doctor がフォルダーを確認できるよう、先にゲームを追加してください。",
+    "partial": "一部の確認を完了できませんでした。",
+    "checking": "ゲームを確認中…",
+    "sub": {
+      "found": {
+        "other": "確認が必要な項目が {count} 件見つかりました。"
+      },
+      "clean": "修復するものはありません。",
+      "checked": "最終確認: {ago}。"
+    },
+    "checkAgain": "もう一度確認",
+    "unreadable": "Kiln Doctor はこのゲームを確認できませんでした",
+    "clean": {
+      "title": "Kiln Doctor は修復するものを見つけませんでした",
+      "hint": "Mod を入れるとゲームがまだ起動しない場合は、「ログ」ページでサポートレポートを保存して送ってください。"
+    },
+    "running": {
+      "title": "ゲームが起動中です",
+      "text": "修復や元に戻す操作の前に、ゲームを終了してください。"
+    },
+    "steamBusy": {
+      "title": "Steam がゲームの処理中です",
+      "text": "Steam がゲームのファイルを更新または確認しています。終わるまで待ってから、もう一度確認してください。"
+    },
+    "level": {
+      "problem": "問題",
+      "warning": "警告",
+      "info": "メモ"
+    },
+    "fix": "修復",
+    "fixAria": "修復: {title}",
+    "openRuntime": "「ランタイム」を開く",
+    "openPlay": "「プレイ」を開く",
+    "blocked": "今はできません: {why}",
+    "skippedLabel": "Kiln Doctor が確認できなかったもの",
+    "finding": {
+      "game-data": {
+        "title": "ゲームのデータをクリーンなコピーに戻す必要があるかもしれません",
+        "text": "ShroudForge と EML の Mod にはクリーンなコピーが必要です。Steam にゲームのファイルを確認させ、違うものを置き換えてもらってください。",
+        "startup": "前回の起動時に ShroudForge はクリーンなコピーを使用できませんでした。バックアップが不完全です。",
+        "missing": "{file} がありません。",
+        "size": "{file} は {size} バイトです。Steam の記録では {steamSize} バイトです。",
+        "different": "ゲームデータが Steam のコピーと異なります。",
+        "missingBackup": "{backupFile} がないため、バックアップが不完全です。",
+        "changedBackup": "バックアップも Steam のコピーと異なります。"
+      },
+      "outside-loader": {
+        "title": "{loader} 独自のローダーが原因で、Kiln が {loader} の Mod を読み込めません",
+        "text": "{loader} が {files} から読み込まれると、Kiln は控えます。修復では、このローダーを Kiln Doctor のバックアップフォルダーに移動するか、kiln/chain.ini のその項目をオフにします。「元に戻す」で戻せます。"
+      },
+      "chain-missing": {
+        "title": "Kiln のチェーンロード一覧に、存在しないファイルがあります",
+        "text": "kiln/chain.ini には {files} が載っていますが、そのファイルがないため、起動のたびに失敗として報告されます。修復ではその行をオフにします。今読み込まれているものは影響を受けず、「元に戻す」でオンに戻せます。"
+      },
+      "kiln-files": {
+        "foreign": {
+          "title": "別の Mod のインストーラーが Kiln の dinput8.dll を置き換えました",
+          "text": "ゲームフォルダーの dinput8.dll は今は Kiln のものではない（{proxy}）ため、Kiln は起動しません。「ランタイム」を開いて、Kiln {version} の修復オプションを確認してください。"
+        },
+        "missing": {
+          "title": "Kiln のファイルが一部ありません",
+          "text": "Kiln {version} で不足しているファイルには {files} などがあります。「ランタイム」を開いて修復オプションを確認してください。"
+        },
+        "both": {
+          "title": "Kiln のファイルが一部ない上に、一部が変更されています",
+          "text": "不足しているファイルは {missing} 件、変更されたファイルは {changed} 件です。「ランタイム」を開いて、Kiln {version} の修復オプションを確認してください。"
+        },
+        "changed": {
+          "title": "Kiln のファイルが一部変更されています",
+          "text": "Kiln {version} で変更されているファイルには {files} などがあります。「ランタイム」を開いて修復オプションを確認してください。"
+        }
+      },
+      "unlisted-mods": {
+        "title": {
+          "other": "ゲームフォルダー内の Mod {count} 個が読み込まれません"
+        },
+        "text": "プロファイルに含まれないゲームフォルダー内の Mod（{mods}）は「プレイ」で個別に追加できます。"
+      },
+      "kiln-update": {
+        "title": "新しい Kiln が必要な Mod があります",
+        "text": "インストール済みの Kiln は {installed} です。{mods} には新しいバージョンが必要です。"
+      },
+      "steam-system32": {
+        "title": "Steam が Kiln を飛ばす Windows の設定で動いています",
+        "text": "Steam が更新プログラムやインストーラーから Windows の「prefer System32」ルールを引き継いだため、Steam が起動するゲームは Kiln ではなく Windows 標準の dinput8.dll を読み込みます。Steam を再起動すると解消します。"
+      }
+    },
+    "steps": {
+      "steam-system32": "ゲームを終了します。\nSteam で Steam メニューを開き、「終了」を選びます。\nSteam をもう一度起動します。\nKiln Launcher で「プレイ」を押します。",
+      "kiln-update": "Kiln Launcher を更新します。更新すると、これらの Mod に必要な新しい Kiln が入ります。"
+    },
+    "change": {
+      "move": "{file} を Kiln Doctor のバックアップに移します。",
+      "switchOff": "kiln/chain.ini の {line} 行をオフにします。",
+      "steamVerify": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はリクエストを記録します。ゲームデータを変更するのは Steam だけです。",
+      "install": "Kiln {version} をゲームフォルダーに入れ直します。置き換えられるファイルは kiln/backups に入ります。",
+      "onlyThere": "これらの Mod は、ライブラリに追加するまで動かなくなります: {names}"
+    },
+    "confirm": {
+      "lead": "ゲームフォルダー — {path}",
+      "listLabel": "変更される内容",
+      "undo": "このページの「修復履歴」から元に戻せます。",
+      "noFiles": "Kiln には元に戻すものがありません。Steam が変更されたゲームファイルを置き換える場合があります。",
+      "gameClosed": "完了するまでゲームを閉じたままにしてください。",
+      "cancel": "キャンセル",
+      "yes": "修復する",
+      "working": "処理中…"
+    },
+    "undo": {
+      "title": "この修復を元に戻しますか？",
+      "yes": "元に戻す",
+      "file": "{file} をゲームフォルダーに戻します。",
+      "chain": "kiln/chain.ini の {line} 行を再びオンにします。"
+    },
+    "toast": {
+      "done": "修復が完了しました。もう一度確認しています…",
+      "waiting": "Steam にゲームファイルの確認を頼みました。Kiln Doctor がもう一度確認します。",
+      "undone": "元に戻しました。"
+    },
+    "state": {
+      "done": "完了",
+      "waiting": "Steam 待ち",
+      "failed": "失敗",
+      "undone": "元に戻しました"
+    },
+    "action": {
+      "steam-verify": "Steam にゲームファイルの確認を頼みました",
+      "set-aside-loader": "別のローダーを退避しました",
+      "chain-off": "チェーンロード行をオフにしました",
+      "steamcmd-validate": "SteamCMD がサーバーのファイルを確認しました"
+    },
+    "history": {
+      "title": "修復履歴",
+      "sub": "Kiln Doctor がこのゲームで行った操作です。新しい順。",
+      "byAssistant": "AI アシスタントがこの修復を依頼しました。",
+      "undo": "元に戻す",
+      "undoAria": "{when} の修復を元に戻す"
+    },
+    "quick": {
+      "title": "Kiln Doctor が今回の起動の前に問題を見つけました",
+      "lead": {
+        "other": "起動前に行った Kiln Doctor のクイックチェックで、Mod が読み込まれなくなるおそれのある問題が {count} 件見つかりました:"
+      },
+      "listAria": "Kiln Doctor が見つけたもの",
+      "note": "何も変更していません。「修復」で Kiln Doctor を開くと、何かが変わる前に修復内容を確認できます。「そのままプレイ」は、ゲームを今の状態で起動します。",
+      "deck": "「修復」を選ぶとデスクトップ表示で Kiln Doctor が開きます。確認するまで変更は行われません。",
+      "playAnyway": "そのままプレイ",
+      "fix": "修復",
+      "open": "Kiln Doctor を開く",
+      "gone": "Kiln Doctor は、そこで修復するものを今は見つけていません。"
+    },
+    "restore": {
+      "sub": "別の Mod ローダーがゲームフォルダーにゲームデータを残し、すべての EML Mod が失敗するときのためのものです。",
+      "when": "Kiln はこれを、あなたが頼んだときだけ確認します。別の Mod ローダーがゲームフォルダーに入った後で EML Mod が失敗するときに使ってください。",
+      "check": "ゲームのデータを確認",
+      "again": "もう一度ゲームのデータを確認",
+      "checking": "ゲームのデータを確認中…",
+      "nothing": "復元するものはありません。ゲームのデータに、別のローダーが残したファイルはありません。",
+      "pointer": "前回の起動で、Kiln が自分で書き込んだと証明できないゲームデータが見つかりました。ゲームのデータの復元は、今は Kiln Doctor にあります。",
+      "openDoctor": "Kiln Doctor を開く"
+    },
+    "servers": {
+      "title": "この PC のサーバー",
+      "sub": "Kiln Doctor は、各サーバーのファイルを SteamCMD が保持する一覧と比べます。",
+      "again": "サーバーをもう一度確認",
+      "state": {
+        "ok": "ファイルは正常",
+        "differs": "ファイルが違います",
+        "unknown": "比較できません"
+      },
+      "differs": {
+        "other": "このサーバーのファイルのうち {count} 個が、Steam の配布するものと違います。更新が壊れたり途中で止まったりするとこうなることがあり、サーバーが起動しない場合があります。"
+      },
+      "unknown": "Kiln はこのサーバーのファイルを比較できません。SteamCMD ならまだ確認できます。",
+      "filesLabel": "{name} の違うファイル",
+      "fileMissing": "{file} がありません",
+      "fileSize": "{file} は {size}、Steam のものは {steam} です",
+      "more": {
+        "other": "ほかにファイルが {count} 件"
+      },
+      "runningHint": "サーバーが起動中です。先に停止すると、Kiln Doctor がファイルを確認できます。",
+      "stop": "先にサーバーを停止",
+      "stopAria": "先に {name} を停止",
+      "stopTitle": "{name} を停止しますか？",
+      "stopText": "{name} はワールドを保存して停止します。接続中のプレイヤーは切断されます。サーバーのページからまた起動できます。",
+      "stopYes": "サーバーを停止",
+      "fixAria": "{name} のファイルを修復",
+      "fixTitle": "{name} のファイルを確認しますか？",
+      "change": "SteamCMD が {name} のすべてのファイルを Steam のものと比べ、違うものをダウンロードします。サーバーの「更新」と同じ確認です。",
+      "folder": "フォルダー: {dir}",
+      "backup": "まず Kiln は、サーバープログラムの隣にある自分のファイルをランチャーのデータフォルダーにコピーします。SteamCMD に置き換えられた場合に備えるためです:",
+      "backupLabel": "先にコピーした Kiln のファイル",
+      "noBackup": "Kiln 自身のファイルは Steam のものではないため、SteamCMD は手を付けません。コピーは不要です。",
+      "unfinished": "SteamCMD が前回の更新を完了できませんでした。サーバーのファイルをもう一度確認してください。",
+      "unsafeBackup": "Kiln のファイルを安全にバックアップできません。修復する前にインストール状況とアクセス権を確認してください。",
+      "dataMods": "SteamCMD が変更されたデータを置き換える場合があります。EML または ShroudForge が Mod を再適用できるよう、Mod を有効にしてサーバーを起動してください。参加する前にサーバーログを確認してください。",
+      "keeps": "ワールドと設定はそのまま残ります。完了するまでサーバーを停止したままにしてください。",
+      "kilnNote": "ここでは Kiln を入れ直しません。あとで Kiln のファイルがなくなったり置き換わったりした場合は、サーバーのページに「Kiln をインストール」が表示されます。",
+      "flowTitle": "{name} のファイルを確認中",
+      "step": "SteamCMD がファイルを確認しています",
+      "flowDone": "SteamCMD が {name} のファイルを確認しました。",
+      "fixedOk": "Steam のものと一致しました。",
+      "stillDiffers": {
+        "other": "まだ {count} 個のファイルが違います。あとでもう一度確認するか、サーバーのページから更新してください。"
+      },
+      "kilnMissing": "サーバー内の Kiln のファイルがなくなったか置き換わっています。サーバーのページから Kiln をインストールし直してください。",
+      "waiting": "SteamCMD は完了しましたが、Kiln はその後ファイルを比較できませんでした。あとでもう一度確認してください。",
+      "openServer": "サーバーを開く",
+      "canceled": "完了する前に停止しました。",
+      "last": "Kiln Doctor の前回の確認: {state}、{ago}。"
+    },
+    "admin": {
+      "title": "Windows の設定",
+      "sub": "ゲームフォルダーの外にある、Windows が Kiln を読み込めなくなる設定です。変更には管理者権限が必要です。",
+      "clean": "Kiln の読み込みを妨げる Windows の設定はありません。",
+      "fix": "修復",
+      "yes": "修復する",
+      "uac": "Windows が管理者の承認（はい）を求めます。そこで「いいえ」を選ぶと、何も変更されません。",
+      "undoNote": "このページの一覧から「元に戻す」と、元の状態に戻せます。",
+      "waitingUac": "Windows を待っています…",
+      "declined": "何も変更していません。Windows の管理者確認で「いいえ」が選ばれました。",
+      "done": "修復しました。「元に戻す」で元の状態に戻せます。",
+      "doneRestart": "修復しました。反映するには Windows を再起動してください。「元に戻す」で元の状態に戻せます。",
+      "undone": "元の状態に戻しました。",
+      "changeValue": "{key} の {name} を {from} から {to} に変更します。",
+      "removeValue": "{key} から {name}（{value}）を削除します。",
+      "putBack": "{key} に {name} を戻します: {value}。",
+      "defaultValue": "既定値",
+      "protectionBadge": "保護を弱めます",
+      "protectionTitle": "Windows の保護を弱めますか？",
+      "keep": "保護を維持する",
+      "lowerYes": "保護を弱めて修復する",
+      "keepNote": "保護を維持すると、Kiln Doctor はそれを記憶し、今後は目立たない形で表示します。保護が有効な間、Kiln はゲームに読み込めません。",
+      "keptPill": "維持",
+      "keptText": "この Windows の保護を維持することを選びました（{ago}）。保護が有効な間、Kiln はゲームに読み込めません。",
+      "showAgain": "修復をもう一度表示",
+      "kept": "維持しました。Kiln Doctor は今後たずねません。",
+      "shownAgain": "修復をもう一度表示します。",
+      "undoTitle": "Kiln Doctor が Windows で行った変更",
+      "undoAria": "{when} の Windows の変更を元に戻す",
+      "undoProtection": "これにより Windows の保護がもう一度有効になるため、Kiln はゲームに読み込めなくなります。",
+      "ifeo-debugger": {
+        "title": "Windows がゲームの代わりに別のプログラムを起動します",
+        "text": "enshrouded.exe のデバッガー設定が {program} を指しています。Windows はゲームの代わりにそのプログラムを起動するため、Kiln は読み込まれません。トレーナーや古いツールがこの設定を残すことがあります。修復ではこの設定だけを削除します。",
+        "done": "ゲームのデバッガー設定を削除しました"
+      },
+      "ifeo-verifier": {
+        "title": "Windows の Application Verifier がゲームで有効になっています",
+        "text": "Application Verifier は開発者向けのツールです。独自のチェックをゲームに読み込むため、Kiln が読み込まれなくなることがあります。修復では enshrouded.exe に対してのみオフにします。",
+        "done": "ゲームの Application Verifier をオフにしました"
+      },
+      "appcompat-layer": {
+        "title": "ゲームがすべてのユーザーで互換モードで動いています",
+        "text": "ゲーム用の Windows の互換性設定（すべてのユーザー）は次のとおりです: {flags}。互換モードや「管理者として実行」は、Kiln が読み込まれなくなる原因になることがあります。修復ではこれらを消去します。画面表示の設定は残ります。",
+        "done": "ゲームの互換モードを消去しました"
+      },
+      "knowndlls-dinput8": {
+        "title": "Windows が常に自分の dinput8.dll を読み込みます",
+        "text": "dinput8.dll が Windows の KnownDLLs 一覧に追加されているため、ゲームは常に Windows のコピーを読み込み、Kiln のものは読み込みません。Windows は標準ではこれを一覧に入れていません。",
+        "done": "dinput8.dll を Windows の KnownDLLs 一覧から外しました",
+        "lowers": "KnownDLLs は Windows の保護機能です。一覧にある DLL は、必ず Windows 自身のフォルダーから読み込まれ、プログラムのフォルダーからは読み込まれません。",
+        "why": "Kiln はゲームフォルダーにある dinput8.dll です。dinput8.dll が一覧にある間、ゲームは Kiln を読み込みません。",
+        "scope": "これは dinput8.dll を一覧から外し、Windows の既定の状態に戻します。この PC のすべてのプログラムに影響します。再起動後に反映されます。",
+        "tick": "この PC で dinput8.dll に対する Windows の保護が弱まることを理解しました。"
+      },
+      "mitigation-prefer-system32": {
+        "title": "Exploit 保護により、ゲームが先に Windows の DLL を読み込みます",
+        "text": "Windows の Exploit 保護で enshrouded.exe に「Prefer System32 images」が有効になっているため、ゲームは Kiln ではなく Windows の dinput8.dll を読み込みます。",
+        "done": "ゲームの「Prefer System32 images」をオフにしました",
+        "lowers": "「Prefer System32 images」は Exploit 保護の一つです。プログラムは自分のフォルダーより先に、Windows 自身のフォルダーから DLL を読み込みます。",
+        "why": "Kiln はゲームフォルダーにある dinput8.dll です。これが有効な間、ゲームは Kiln を読み込みません。",
+        "scope": "これは enshrouded.exe に対してのみオフにし、Windows の既定の状態に戻します。そのほかの Exploit 保護の設定は残ります。",
+        "tick": "enshrouded.exe に対する Exploit 保護が弱まることを理解しました。"
+      },
+      "undoneRestart": "元の状態に戻しました。反映するには Windows を再起動してください。"
+    }
+  },
   "mcpConfirm": {
     "heading": "AI アシスタントからの確認",
     "lead": "AI アシスタントがこの操作をしようとしています。あなたが「はい」を選んだときだけ実行されます。",
@@ -7703,7 +7984,11 @@
       "profile_delete": "プロファイル {profile} を削除しますか？",
       "library_remove": "{name} {version} をライブラリから削除しますか？",
       "pack_uninstall": "パック {profile} をアンインストールしますか？",
-      "server_mods_remove": "サーバー {server} から Mod を外しますか？"
+      "server_mods_remove": "サーバー {server} から Mod を外しますか？",
+      "doctor_steam_verify": "Steam にゲームファイルの確認を頼みますか？",
+      "doctor_set_aside": "{loader} 独自のローダーを退避しますか？",
+      "doctor_chain_off": "見つからないファイルを指すチェーンロード行をオフにしますか？",
+      "doctor_undo": "{when} の Kiln Doctor の修復を元に戻しますか？"
     },
     "line": {
       "game": "ゲーム: {path}",
@@ -7727,7 +8012,14 @@
       "byHand": "誰かが手作業でサーバーに置いた Mod も含みます。",
       "skillCosts": "外す Mod の安いスキルに頼るタレントツリーを持つプレイヤーは、次に参加したときにゲームによってツリー全体がリセットされます。",
       "changesCharacters": "プレイヤーの参加時にキャラクターを変更する Mod を追加します。",
-      "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。"
+      "replaceByHand": "誰かが手作業でサーバーに置いた Mod を置き換えます（それらはランチャーのバックアップに移されます）。",
+      "doctorSteam": "Steam がゲームファイルを確認し、違うものをダウンロードし直します。Kiln はリクエストを記録します。ゲームデータを変更するのは Steam だけです。",
+      "doctorMove": "{file} を Kiln Doctor のバックアップに移します。",
+      "doctorSwitchOff": "kiln/chain.ini の {line} 行をオフにします。",
+      "doctorOnlyThere": "これらの Mod は、ライブラリに追加するまで動かなくなります: {names}",
+      "doctorUndo": "Doctor ページの「元に戻す」で戻せます。",
+      "doctorPutBack": "{file} をゲームフォルダーに戻します。",
+      "doctorChainBack": "kiln/chain.ini の {line} 行を再びオンにします。"
     }
   }
 }

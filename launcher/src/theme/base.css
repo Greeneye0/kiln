@@ -69,7 +69,8 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-head > * { pointer-events: auto; }
 .k-logo { display: block; flex: none; width: 100px; height: 30px; overflow: hidden; }
 .k-logo:focus-visible { outline-offset: 4px; }
-.k-nav { position: relative; display: flex; height: 76px; flex: none; }
+/* Longer translations can scroll inside the navigation without pushing Settings or the game state off the window. */
+.k-nav { position: relative; display: flex; height: 76px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .k-navb { display: flex; align-items: center; height: 76px; padding: 0 11px; text-decoration: none; white-space: nowrap;
   font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 18.5px; color: var(--k-ash-1h); transition: color .18s; }
 .k-navb:hover { color: var(--k-text-0); }
@@ -79,7 +80,7 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-nav-dia { position: absolute; bottom: 14px; left: 0; width: 0; height: 0; display: flex; justify-content: center; align-items: center;
   transform: translateX(var(--dx, -40px)); transition: transform .5s var(--k-spring); pointer-events: none; }
 .k-nav-dia .k-dia { width: 8px; height: 8px; flex: none; box-shadow: 0 0 8px rgba(249, 199, 79, .8); }
-.k-head-right { display: flex; align-items: center; gap: 18px; margin-left: auto; min-width: 0; }
+.k-head-right { display: flex; align-items: center; gap: 18px; margin-left: auto; flex: none; }
 .k-head-link { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 17px; color: var(--k-ash-1h); text-decoration: none; white-space: nowrap; transition: color .15s; }
 .k-head-link:hover { color: var(--k-text-0); }
 .k-head-link.on { color: var(--k-bright); }
@@ -90,11 +91,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
   background: none; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-s, 4px); padding: 1px 8px; cursor: pointer; }
 .k-beta-flag:hover { color: var(--k-text-0); }
 .k-beta-flag:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
-@media (max-width: 1180px) {
-  .k-head { padding-left: 28px; gap: 18px; }
+@media (max-width: 1450px) {
+  .k-head { padding-left: 24px; gap: 14px; }
   .k-logo { width: 31px; }
-  .k-navb { padding: 0 8px; font-size: 17.5px; }
-  .k-head-right { gap: 14px; }
+  .k-navb { padding: 0 6px; font-size: 17px; }
+  .k-head-right { gap: 12px; }
   .k-head-state { min-width: 0; }
   .k-tray-btn .k-sc { max-width: 120px; }
 }

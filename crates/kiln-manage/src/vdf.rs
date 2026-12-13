@@ -195,7 +195,11 @@ impl Parser<'_> {
     }
 
     /// Entries until `}` (nested) or the end (root).
-    fn map(&mut self, nested: bool, open_line: usize) -> Result<Vec<(String, Vdf)>> {
+    fn map(&mut self, depth: usize, open_line: usize) -> Result<Vec<(String, Vdf)>> {
+        if depth > 64 {
+            return Err(err(open_line, "too many nested KeyValues blocks"));
+        }
+        let nested = depth != 0;
         let mut items = Vec::new();
         loop {
             let Some((tok, line)) = self.take()? else {
@@ -215,7 +219,7 @@ impl Parser<'_> {
             match self.take()? {
                 Some((Tok::Str(v), _)) => items.push((key, Vdf::Str(v))),
                 Some((Tok::Open, l)) => {
-                    let m = self.map(true, l)?;
+                    let m = self.map(depth + 1, l)?;
                     items.push((key, Vdf::Map(m)));
                 }
                 Some((Tok::Close, l)) => return Err(err(l, format!("key \"{key}\" has no value"))),
@@ -231,7 +235,7 @@ impl Parser<'_> {
 pub fn parse(text: &str) -> Result<Vdf> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut p = Parser { lex: Lexer { s: text.as_bytes(), i: 0, line: 1 }, peeked: None };
-    Ok(Vdf::Map(p.map(false, 1)?))
+    Ok(Vdf::Map(p.map(0, 1)?))
 }
 
 /// Reads and parses a VDF file (lossy UTF-8).

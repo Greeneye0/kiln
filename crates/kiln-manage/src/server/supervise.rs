@@ -810,6 +810,7 @@ pub fn restart_run(instance: &super::instance::ServerInstance, update: bool, pro
         } else {
             progress.stage("updating");
             let dir = instance.local_dir()?.to_path_buf();
+            let _operation = super::run::lock_operation(&dir)?;
             let r = super::steamcmd::update_quick(&dir, &mut |l: &str| {
                 if !l.trim().is_empty() {
                     progress.report(super::steamcmd::parse_progress(l), l.trim());

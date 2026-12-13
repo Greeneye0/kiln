@@ -171,6 +171,7 @@ pub mod jsonc;
 pub mod logs;
 pub mod registry_restart;
 pub mod report;
+pub mod doctor;
 pub mod tick_compare;
 pub mod saves;
 pub mod state;

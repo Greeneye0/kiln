@@ -275,8 +275,10 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        return Err(refuse("Recovery is unavailable on this platform."));
+        let _ = (from, to);
+        Err(refuse("Recovery is unavailable on this platform."))
     }
+    #[cfg(any(target_os = "linux", windows))]
     Ok(())
 }
 #[cfg(test)]
@@ -378,6 +380,10 @@ pub fn apply(root: &Path, fingerprint: &str, verified: bool) -> Result<Moved> {
     let p = make_plan(root)?;
     if p.fingerprint != fingerprint {
         return Err(refuse("The file plan changed; review it again."));
+    }
+    // Refuse before creating a recovery journal that this platform cannot complete.
+    if !cfg!(any(target_os = "linux", windows)) {
+        return Err(refuse("Recovery is unavailable on this platform."));
     }
     let folder = format!(
         "{BASE}/restore-{}-{:09}",
@@ -488,6 +494,7 @@ mod tests {
         assert!(plan(d.path()).unwrap_err().message.contains("busy"));
         drop(lock);
     }
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn restore_data_cache_seal_and_latest() {
         let d = fixture();
@@ -508,6 +515,17 @@ mod tests {
         );
         assert!(latest(r).unwrap().is_none());
     }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    #[test]
+    fn restore_data_unsupported_leaves_no_pending_move() {
+        let d = fixture();
+        let r = d.path();
+        let p = plan(r).unwrap();
+        assert!(apply(r, &p.fingerprint, true).unwrap_err().message.contains("unavailable"));
+        assert!(!r.join(BASE).exists());
+        assert_eq!(plan(r).unwrap().fingerprint, p.fingerprint);
+    }
+
     #[test]
     fn restore_data_never_overwrites() {
         let d = fixture();
@@ -634,6 +652,7 @@ mod tests {
         assert!(plan(r).unwrap_err().message.contains("nothing to restore"));
         assert!(!r.join(".kiln-eml.lock").exists());
     }
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn restore_data_undo_and_collision() {
         let d = fixture();
@@ -652,6 +671,7 @@ mod tests {
         undo(r, &m.folder).unwrap();
         assert_eq!(plan(r).unwrap().files.len(), 11);
     }
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn restore_data_interruptions() {
         for stop in 0..=22 {
@@ -670,6 +690,7 @@ mod tests {
             assert_eq!(plan(r).unwrap().files.len(), 11);
         }
     }
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn restore_data_index_change_undoes_interrupted_move() {
         let d = fixture();

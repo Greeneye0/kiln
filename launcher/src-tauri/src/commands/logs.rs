@@ -172,7 +172,15 @@ pub(crate) fn report_input_from_snap(snap: ReportAppSnap, target: Option<LogTarg
     // (0.2.0-dev.32.17) a local server that runs without the Kiln in its folder (`server-kiln-silent`)
     input.findings.extend(silent_servers());
     match target {
-        Some(LogTarget::Game(id)) => input.install = Some(crate::state::game(&id)?),
+        Some(LogTarget::Game(id)) => {
+            // (0.2.0-dev.33) what Kiln Doctor would fix now (`doctor-offers`), and its data-file check, which the report
+            // has no check of its own for (`game-data-not-steam`); the repairs that ran are the report's own finding
+            if let Ok(scan) = super::doctor::scan_game(&id) {
+                input.findings.extend(kiln_manage::doctor::report_game_data(&scan));
+                input.findings.extend(kiln_manage::doctor::report_finding(&scan));
+            }
+            input.install = Some(crate::state::game(&id)?);
+        }
         Some(t @ LogTarget::Server(_)) => input.game_dir = Some(target_dir(&t)?),
         None => {}
     }

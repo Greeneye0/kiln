@@ -5,8 +5,12 @@
 // Deck's A continues, as Yes does in the game's own question (owner 2026-12-01, 0.2.0-dev.32.9); Escape, a click beside
 // it and B still cancel. Every warning is listed in full in a scrolling list the keyboard can reach; advisories (shown,
 // never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
+// Kiln Doctor's quick check (0.2.0-dev.33, kind "doctor"): what it found, with Fix (opens the Doctor page at that
+// finding's own confirm; the start is dropped), Play anyway and Cancel. On Deck, Fix opens the desktop Doctor for this session.
+import { useNavigate } from "react-router-dom";
 import { useGames } from "../api/hooks";
-import type { Preflight } from "../api/commands";
+import type { DoctorQuick, Preflight } from "../api/commands";
+import { doctorWords } from "../pages/doctor/words";
 import { Banner, Button, Modal } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
@@ -51,6 +55,62 @@ function Body({ p, round }: { p: Preflight; round: number }) {
       )}
       <div className="k-hint">{t("sfBackend.startWarning.nothingChanged")}</div>
     </div>
+  );
+}
+
+/** What Kiln Doctor's quick check found before this start, in the Doctor page's words. */
+export function DoctorQuickBody({ quick, deck }: { quick: DoctorQuick; deck?: boolean }) {
+  const t = useT();
+  return (
+    <div className="k-col" style={{ gap: 10 }} data-testid="doctor-quick" data-game={quick.gameId}>
+      <p style={{ margin: 0 }}>{t("doctor.quick.lead", { count: quick.findings.length })}</p>
+      <ul data-testid="doctor-quick-list" tabIndex={0} aria-label={t("doctor.quick.listAria")}
+        style={{ maxHeight: 300, overflowY: "auto", margin: 0, padding: "0 4px 0 0", listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
+        {quick.findings.map((f) => {
+          const w = doctorWords(t, f);
+          return (
+            <li key={f.id} data-testid="doctor-quick-item" data-quick-finding={f.id}>
+              <strong>{w.title}</strong>
+              <div className="k-hint" style={{ overflowWrap: "anywhere" }}>{w.text}</div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="k-hint">{deck ? t("doctor.quick.deck") : t("doctor.quick.note")}</div>
+    </div>
+  );
+}
+
+/** Fix opens the desktop Doctor at the first finding with a fix. No change to the preferred UI. */
+function DoctorQuickDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "doctor" }>; deck?: boolean }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const fixable = ask.quick.findings.find((f) => f.fix && f.fix.kind !== "advice");
+  const fix = () => {
+    ask.answer(false);
+    navigate(fixable ? `/doctor?fix=${encodeURIComponent(fixable.id)}&game=${encodeURIComponent(ask.quick.gameId)}` : "/doctor");
+  };
+  if (deck) {
+    return (
+      <Dialog key={ask.id} name="doctor-quick" title={t("doctor.quick.title")} onClose={() => ask.answer(false)} backLabel={t("common.cancel")} wide
+        buttons={<>
+          <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
+          <DeckButton onClick={fix}>{fixable ? t("doctor.quick.fix") : t("doctor.quick.open")}</DeckButton>
+          <DeckButton primary onClick={() => ask.answer(true)}>{t("doctor.quick.playAnyway")}</DeckButton>
+        </>}>
+        <DoctorQuickBody quick={ask.quick} deck />
+      </Dialog>
+    );
+  }
+  return (
+    <Modal key={ask.id} open title={t("doctor.quick.title")} onClose={() => ask.answer(false)} width={600}
+      footer={<>
+        <Button onClick={() => ask.answer(false)} data-testid="doctor-quick-cancel">{t("common.cancel")}</Button>
+        <Button onClick={() => ask.answer(true)} data-testid="doctor-quick-play">{t("doctor.quick.playAnyway")}</Button>
+        <Button variant="primary" data-autofocus="" onClick={fix} data-testid="doctor-quick-fix">{fixable ? t("doctor.quick.fix") : t("doctor.quick.open")}</Button>
+      </>}>
+      <DoctorQuickBody quick={ask.quick} />
+    </Modal>
   );
 }
 
@@ -102,6 +162,7 @@ export function SfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
+  if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
@@ -120,6 +181,7 @@ export function DeckSfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
+  if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");

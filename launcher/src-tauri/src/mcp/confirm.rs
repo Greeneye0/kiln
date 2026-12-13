@@ -138,6 +138,10 @@ pub const EN: &[(&str, &str)] = &[
     ("title.library_remove", "Remove {name} {version} from the Library?"),
     ("title.pack_uninstall", "Uninstall the pack {profile}?"),
     ("title.server_mods_remove", "Remove mods from the server {server}?"),
+    ("title.doctor_steam_verify", "Ask Steam to check the game's files?"),
+    ("title.doctor_set_aside", "Set {loader}'s own loader aside?"),
+    ("title.doctor_chain_off", "Switch off chain-load lines to missing files?"),
+    ("title.doctor_undo", "Undo Kiln Doctor's repair from {when}?"),
     ("line.game", "Game: {path}"),
     ("line.from", "From: {path}"),
     ("line.folder", "Folder: {path}"),
@@ -160,6 +164,13 @@ pub const EN: &[(&str, &str)] = &[
     ("line.skillCosts", "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join."),
     ("line.changesCharacters", "It adds mods that change characters when players join."),
     ("line.replaceByHand", "It replaces mods someone put on the server by hand (they go into the launcher's backups)."),
+    ("line.doctorSteam", "Steam checks the game's files and downloads the ones that differ. Kiln records the request. Only Steam changes game data."),
+    ("line.doctorMove", "Moves {file} into Kiln Doctor's backups."),
+    ("line.doctorSwitchOff", "Switches off the line {line} in kiln/chain.ini."),
+    ("line.doctorOnlyThere", "These mods stop running until you add them in the Library: {names}"),
+    ("line.doctorUndo", "Undo on the Doctor page puts it back."),
+    ("line.doctorPutBack", "Puts {file} back in the game folder."),
+    ("line.doctorChainBack", "Switches {line} back on in kiln/chain.ini."),
 ];
 
 /// `key` in English with its values; the key itself when the table has none.

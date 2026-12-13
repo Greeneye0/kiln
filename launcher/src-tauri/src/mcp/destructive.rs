@@ -76,6 +76,18 @@ pub fn tools() -> Vec<ToolDef> {
                 "skill_costs": boolean("Also mods that change skill costs (players' talent trees may be reset)."),
             }),
             &["server_id", "mods"], "server_mods_remove", (|c, a| Box::pin(server_mods_remove(c, a)), |a| Box::pin(ask_server_mods_remove(a)))),
+        destructive("doctor_repair", "Run a Kiln Doctor repair",
+            "Runs the repair Kiln Doctor offers for one finding of doctor_scan (a fix of kind \"doctor\"), as the Doctor page's Fix: \
+             steam-verify asks Steam to check the game's files, set-aside-loader moves another loader's own loader into Kiln Doctor's \
+             backups, chain-off switches off chain-load lines to missing DLLs. The launcher's question lists each change. Refused while \
+             the game runs or Steam updates it. Undo: doctor_undo. Needs confirm: true and the player's Yes in the launcher.",
+            json!({"game_id": st("The game (status)."), "finding_id": st("The finding's id (doctor_scan).")}),
+            &["game_id", "finding_id"], "doctor_repair", (|c, a| Box::pin(doctor_repair(c, a)), |a| Box::pin(ask_doctor_repair(a)))),
+        destructive("doctor_undo", "Undo a Kiln Doctor repair",
+            "Puts back what one of Kiln Doctor's repairs changed (a record of doctor_scan's history that can be undone), as the Doctor \
+             page's Undo: only while the files are still as the repair left them. Needs confirm: true and the player's Yes in the launcher.",
+            json!({"game_id": st("The game (status)."), "record_id": st("The repair's id (doctor_scan's history).")}),
+            &["game_id", "record_id"], "doctor_undo", (|c, a| Box::pin(doctor_undo(c, a)), |a| Box::pin(ask_doctor_undo(a)))),
     ]
 }
 
@@ -226,4 +238,91 @@ async fn server_mods_remove(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
         skill_costs: opt_bool(&a, "skill_costs")?.unwrap_or(false),
     };
     Ok(task(server::server_mods_remove_to(&ctx.sink(), id, mods, Some(options))))
+}
+
+// ---------------------------------------------------------------- Kiln Doctor
+
+/// A truncated name or list would let the player approve changes they cannot see.
+fn doctor_name(value: &str) -> Result<&str, Error> {
+    if super::confirm::clean(value) != value {
+        return Err(Error::new(ErrorCode::Refused, "Review this repair on the Doctor page. The popup cannot show every name in full."));
+    }
+    Ok(value)
+}
+
+async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
+    use kiln_manage::doctor::{ChangeOp, FixKind};
+    let game_id = str_arg(&a, "game_id")?;
+    let finding_id = str_arg(&a, "finding_id")?;
+    let g = game(&game_id).await?;
+    let path = g.path.display().to_string();
+    let scan = crate::state::blocking(move || crate::commands::doctor::scan_install(&g)).await?;
+    let f = scan.findings.iter().find(|f| f.id == finding_id)
+        .ok_or_else(|| Error::not_found(format!("Kiln Doctor finds no \"{finding_id}\" in this game now (doctor_scan lists what it finds).")))?;
+    let fix = f.fix.as_ref().filter(|x| x.kind == FixKind::Doctor).ok_or_else(|| Error::new(ErrorCode::Refused,
+        format!("\"{finding_id}\" is not one of Kiln Doctor's own repairs: its fix in doctor_scan says which launcher page or steps fix it.")))?;
+    if let Some(why) = &fix.blocked {
+        let code = if scan.game_running { ErrorCode::GameRunning } else if scan.steam_updating { ErrorCode::SteamUpdating } else { ErrorCode::Refused };
+        return Err(Error::new(code, why.clone()));
+    }
+    let key = match fix.action.as_deref() {
+        Some("steam-verify") => "doctor_steam_verify",
+        Some("set-aside-loader") => "doctor_set_aside",
+        _ => "doctor_chain_off",
+    };
+    let loader = f.args.get("loader").cloned().unwrap_or_default();
+    let mut q = Question::new(key, &[("loader", &loader)]).line("game", &[("path", doctor_name(&path)?)]);
+    for c in &fix.changes {
+        q = match c.op {
+            ChangeOp::Move => q.line("doctorMove", &[("file", doctor_name(&c.path)?)]),
+            ChangeOp::SwitchOff => q.line("doctorSwitchOff", &[("line", doctor_name(c.line.as_deref().unwrap_or_default())?)]),
+            ChangeOp::SteamVerify => q.line("doctorSteam", &[]),
+            ChangeOp::Install => q,
+        };
+    }
+    if let Some(names) = f.args.get("onlyThere").filter(|n| !n.is_empty()) {
+        q = q.line("doctorOnlyThere", &[("names", doctor_name(names)?)]);
+    }
+    // the repair runs only as the player saw it: the token of this plan
+    Ok(q.line_if(fix.undo, "doctorUndo", &[]).keep(json!({"token": fix.token})))
+}
+
+async fn doctor_repair(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
+    let game_id = str_arg(&a, "game_id")?;
+    let finding_id = str_arg(&a, "finding_id")?;
+    let token = shown(&a).get("token").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+    let rec = crate::state::blocking(move || crate::commands::doctor::repair_game(&game_id, &finding_id, &token, kiln_manage::doctor::By::Mcp)).await?;
+    to_value(rec)
+}
+
+async fn ask_doctor_undo(a: Value) -> Result<Question, Error> {
+    let game_id = str_arg(&a, "game_id")?;
+    let record_id = str_arg(&a, "record_id")?;
+    let g = game(&game_id).await?;
+    let path = g.path.display().to_string();
+    let scan = crate::state::blocking(move || crate::commands::doctor::scan_install(&g)).await?;
+    if scan.game_running || scan.steam_updating {
+        let code = if scan.game_running { ErrorCode::GameRunning } else { ErrorCode::SteamUpdating };
+        return Err(Error::new(code, "Close the game and wait for Steam to finish before undoing a repair."));
+    }
+    let rec = scan.history.into_iter().find(|r| r.id == record_id)
+        .ok_or_else(|| Error::not_found(format!("This game has no Kiln Doctor repair {record_id} (doctor_scan's history lists them).")))?;
+    if !rec.can_undo() {
+        return Err(Error::new(ErrorCode::Refused, format!("Kiln Doctor's repair {record_id} has nothing to undo (it was undone, failed, or changed no file).")));
+    }
+    let mut q = Question::new("doctor_undo", &[("when", &rec.at)]).line("game", &[("path", doctor_name(&path)?)]);
+    for m in &rec.files {
+        q = q.line("doctorPutBack", &[("file", doctor_name(&m.from)?)]);
+    }
+    for change in rec.changes.iter().filter(|c| c.op == kiln_manage::doctor::ChangeOp::SwitchOff) {
+        q = q.line("doctorChainBack", &[("line", doctor_name(change.line.as_deref().unwrap_or_default())?)]);
+    }
+    Ok(q)
+}
+
+async fn doctor_undo(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
+    let game_id = str_arg(&a, "game_id")?;
+    let record_id = str_arg(&a, "record_id")?;
+    let rec = crate::state::blocking(move || crate::commands::doctor::undo_game(&game_id, &record_id, kiln_manage::doctor::By::Mcp)).await?;
+    to_value(rec)
 }

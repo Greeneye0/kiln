@@ -721,7 +721,7 @@ test("seven section tabs per server, and a section's pages as a second row", asy
   await expect(tabs.getByRole("link")).toHaveText([/^Overview/, /^Console/, /^Players/, /^World/, /^Mods/, /^Backups/, /^Settings/]);
   await expect(tabs.getByRole("link", { name: /^Players/ })).toHaveAttribute("aria-current", "page");
   const sub = page.getByRole("navigation", { name: "Players" });
-  await expect(sub.getByRole("link")).toHaveText(["Players", "Permissions", "Combat"]);
+  await expect(sub.getByRole("link")).toHaveText(["Players", "Server characters", "Permissions", "Combat"]);
   await tabs.getByRole("link", { name: /^World/ }).click();
   await expect(page).toHaveURL(/#\/servers\/lab\/admin\/map$/);
   await page.getByRole("navigation", { name: "World" }).getByRole("link", { name: "Zones" }).click();

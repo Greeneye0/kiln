@@ -17,16 +17,23 @@
 //   ModpackOffer call launch_end then, as before).
 // - launch_cancel is not bound to a window: the token is 32 random bytes only the window that prepared it was given,
 //   and a cancel can only drop a start, never open one. A window cancels only tokens it holds.
+//
+// Kiln Doctor's quick check (0.2.0-dev.33, doctor_quick; docs/kiln/launcher/doctor.md "Before each Play") runs before
+// every prepare: cheap reads only (file sizes against Steam's record, other loaders, chain.ini,
+// Kiln's own files). What it finds shows with Fix (the Doctor page's own confirmed repair; the start is dropped) and
+// Play anyway. It never blocks a start by itself: an error, no answer within DOCTOR_QUICK_WAIT_MS or no dialog host
+// lets the start go on.
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { BuildCheck, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning } from "../api/commands";
+import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning } from "../api/commands";
 import { t } from "../i18n";
 
 type StartWarningRequest =
   | { kind: "no-profile" }
   | { kind: "sfi"; preflight: Preflight; round: number }
-  | { kind: "unverified-build"; build: string };
+  | { kind: "unverified-build"; build: string }
+  | { kind: "doctor"; quick: DoctorQuick };
 
 export type StartAsk = StartWarningRequest & { id: number; answer: (go: boolean) => void };
 
@@ -69,19 +76,42 @@ function askUnverifiedBuild(build: string): Promise<boolean> {
   return queueStartWarning({ kind: "unverified-build", build });
 }
 
-/** For a dialog host: counts it while mounted, and answers Cancel to every waiting dialog when the last one goes.
+/** How long a start waits for Kiln Doctor's quick check (its own limit is 100 ms): past it, the start goes on. */
+export const DOCTOR_QUICK_WAIT_MS = 250;
+
+/** Kiln Doctor's quick check found something: true for Play anyway, false for Fix (the dialog opens the Doctor page)
+ *  or Cancel. With no dialog host the start goes on: the quick check never stops a start nobody could look at. */
+export function askDoctorQuick(quick: DoctorQuick): Promise<boolean> {
+  if (useStartWarnings.getState().hosts <= 0) return Promise.resolve(true);
+  return queueStartWarning({ kind: "doctor", quick });
+}
+
+/** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). */
+export function quickShown(q: DoctorQuick | null | undefined): DoctorFinding[] {
+  return !q || q.timedOut ? [] : q.findings.filter((f) => f.level === "warning" || f.level === "problem");
+}
+
+/** `p`'s value, or null when it fails or takes longer than `ms`. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(null); });
+  });
+}
+
+/** For a dialog host: counts it while mounted, and cancels outstanding consent requests when the last one goes.
  *  The dialog to show now (null: none). */
 export function useStartWarningHost(): StartAsk | null {
   useEffect(mountStartWarningHost, []);
   return useStartWarnings((s) => s.asks[0] ?? null);
 }
 
-/** Counts one host; the function it returns takes it away again (the last one going cancels every waiting dialog). */
+/** Counts one host; the function it returns takes it away again (only a Doctor hint can continue without consent). */
 export function mountStartWarningHost(): () => void {
   useStartWarnings.setState((s) => ({ hosts: s.hosts + 1 }));
   return () => {
     useStartWarnings.setState((s) => ({ hosts: s.hosts - 1 }));
-    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(false));
+    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor"));
   };
 }
 
@@ -103,15 +133,18 @@ export function preflightOf(e: unknown): Preflight | null {
 /** A preflight of another game than the one asked for: refused, nothing confirmed. */
 const otherGame = (): KilnError => ({ code: "refused", message: t("sfBackend.startWarning.otherGame") });
 
-/** The three commands the check before Play uses (tests give their own). */
+/** The commands the check before Play uses (tests give their own). */
 export interface StartIo {
   gameBuild?: (gameId: GameId) => Promise<BuildCheck | null>;
+  /** Kiln Doctor's quick check (none: not asked). */
+  doctorQuick?: (gameId: GameId) => Promise<DoctorQuick | null>;
   play: (gameId: GameId, req: LaunchRequest) => Promise<LaunchResult>;
   confirm: (gameId: GameId, token: string, req: LaunchRequest) => Promise<LaunchResult>;
   cancel: (gameId: GameId, token: string) => Promise<boolean>;
 }
 const apiIo: StartIo = {
   gameBuild: async (gameId) => (await api.gameStatus(gameId)).build ?? null,
+  doctorQuick: api.doctorQuick,
   play: api.launchPlay,
   confirm: api.launchConfirm,
   cancel: api.launchCancel,
@@ -121,7 +154,8 @@ const apiIo: StartIo = {
  *  warnings, confirm of exactly that token. A changed set of warnings (consent_required with a new preflight) is a new dialog. Cancel
  *  drops the token and rejects with canceledStart(); any other failure rejects as it came (its token cancelled, in
  *  case the confirm never reached the backend). `gameId` travels with the call: never a closure's game. */
-export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild): Promise<LaunchResult> {
+export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild,
+  askDoctor = askDoctorQuick): Promise<LaunchResult> {
   // A retry/preflight may carry an earlier answer. Only this invocation's actual Continue can acknowledge this start.
   req = { ...req };
   delete req.unverifiedBuild;
@@ -134,6 +168,16 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
       req = { ...req, unverifiedBuild: build.sha256 };
     }
   }
+  // Advisory only. Keep explicit Cancel/Fix separate from a failed check or a lost dialog host.
+  let proceed = true;
+  try {
+    const quick = io.doctorQuick ? await within(io.doctorQuick(gameId), DOCTOR_QUICK_WAIT_MS) : null;
+    if (quick && quick.gameId === gameId) {
+      const shown = quickShown(quick).filter(f => req.mode === "profile" || req.mode === "once" || f.check === "game-data");
+      if (shown.length) proceed = await askDoctor({ ...quick, findings: shown });
+    }
+  } catch { /* Play can proceed without Doctor. The normal launch consent checks still run below. */ }
+  if (!proceed) throw canceledStart();
   // launch_play is the prepare: it runs the start up to the check and opens nothing while warnings wait (answering
   // them as a preflight); without warnings it starts at once, so a start with nothing to say costs one refresh, not two
   let p: Preflight;

@@ -4725,6 +4725,7 @@
       "state": "上次启动时 Kiln 看到的情况",
       "profile": "你的配置方案：启用了哪些模组",
       "chain": "随游戏一起启动的其他加载器",
+      "doctor": "Kiln Doctor 在这个游戏中做过的修复",
       "kiln-json": "游戏目录中的 Kiln 设置",
       "receipt": "已安装的 Kiln 文件及其校验和",
       "game-folder": "游戏目录中的名称",
@@ -4803,6 +4804,7 @@
     "catalog": "模组目录",
     "runtime": "运行时",
     "logs": "日志",
+    "doctor": "Doctor",
     "conflicts": "冲突",
     "saves": "存档",
     "editor": "编辑器",
@@ -7698,7 +7700,7 @@
       "inspector": "无法使用 Kiln 的归档检查器",
       "planWarning": "启动计划警告",
       "baseTitle": "本次启动所基于的游戏文件",
-      "baseRestore": "要回到正是这些文件，请关闭会改动游戏数据的模组，并通过 Kiln 启动一次游戏（日志，引擎：还原游戏数据）。",
+      "baseRestore": "要回到正是这些文件，请关闭会改动游戏数据的模组，并通过 Kiln 启动一次游戏（Kiln Doctor：还原游戏数据）。",
       "baseVerify": "如需 Steam 发布时的游戏文件，请在 Steam 中使用“验证游戏文件的完整性”。",
       "costTitle": "启动较慢",
       "noteTitle": "说明",
@@ -8223,6 +8225,285 @@
     },
     "importedBackupDetail": "导入前安全备份: {backupId}"
   },
+  "doctor": {
+    "title": "Doctor",
+    "noGame": "请先添加游戏，Kiln Doctor 才能检查它的目录。",
+    "partial": "部分检查未能完成。",
+    "checking": "正在检查游戏…",
+    "sub": {
+      "found": {
+        "other": "发现 {count} 项需要查看。"
+      },
+      "clean": "没有需要修复的内容。",
+      "checked": "上次检查：{ago}。"
+    },
+    "checkAgain": "重新检查",
+    "unreadable": "Kiln Doctor 无法检查这个游戏",
+    "clean": {
+      "title": "Kiln Doctor 没有发现需要修复的问题",
+      "hint": "如果带模组时游戏仍然无法启动，请在「日志」页保存诊断报告并发给我们。"
+    },
+    "running": {
+      "title": "游戏正在运行",
+      "text": "请先关闭游戏，再进行修复或撤销。"
+    },
+    "steamBusy": {
+      "title": "Steam 正在处理游戏",
+      "text": "Steam 正在更新或检查游戏文件。请等它完成后再重新检查。"
+    },
+    "level": {
+      "problem": "问题",
+      "warning": "警告",
+      "info": "提示"
+    },
+    "fix": "修复",
+    "fixAria": "修复：{title}",
+    "openRuntime": "打开「运行时」",
+    "openPlay": "打开「开始游戏」",
+    "blocked": "暂时不能操作：{why}",
+    "skippedLabel": "Kiln Doctor 无法检查的内容",
+    "finding": {
+      "game-data": {
+        "title": "游戏可能需要一份干净的数据副本",
+        "text": "ShroudForge 和 EML 模组需要干净的副本。请让 Steam 检查游戏文件，并替换不一致的文件。",
+        "startup": "上次启动时，ShroudForge 无法使用干净的副本。备份不完整。",
+        "missing": "缺少文件 {file}。",
+        "size": "{file} 的大小为 {size} 字节，Steam 记录的大小为 {steamSize} 字节。",
+        "different": "游戏数据与 Steam 的副本不一致。",
+        "missingBackup": "由于缺少 {backupFile}，备份不完整。",
+        "changedBackup": "备份也与 Steam 的副本不一致。"
+      },
+      "outside-loader": {
+        "title": "{loader} 自带的加载器让 Kiln 无法加载你的 {loader} 模组",
+        "text": "当 {loader} 从 {files} 加载时，Kiln 会让位。修复会将加载器移至 Kiln Doctor 的备份文件夹，或在 kiln/chain.ini 中关闭它的条目。撤销可以恢复。"
+      },
+      "chain-missing": {
+        "title": "Kiln 的链式加载列表里有一个已不存在的文件",
+        "text": "kiln/chain.ini 列出了 {files}，但该文件已不存在，所以每次启动都会报告它加载失败。修复会关闭这一行。现在能正常加载的内容不会受影响，撤销可以重新打开这一行。"
+      },
+      "kiln-files": {
+        "foreign": {
+          "title": "其他模组的安装程序替换了 Kiln 的 dinput8.dll",
+          "text": "游戏目录里的 dinput8.dll 现在不是 Kiln 的了（{proxy}），所以 Kiln 无法启动。请打开「运行时」，查看 Kiln {version} 的修复选项。"
+        },
+        "missing": {
+          "title": "缺少部分 Kiln 文件",
+          "text": "Kiln {version} 缺少的文件包括 {files}。请打开「运行时」查看修复选项。"
+        },
+        "both": {
+          "title": "部分 Kiln 文件缺失，另有部分已被改动",
+          "text": "缺少 {missing} 个文件，另有 {changed} 个文件已更改。请打开「运行时」，查看 Kiln {version} 的修复选项。"
+        },
+        "changed": {
+          "title": "部分 Kiln 文件被改动",
+          "text": "Kiln {version} 被改动的文件包括 {files}。请打开「运行时」查看修复选项。"
+        }
+      },
+      "unlisted-mods": {
+        "title": {
+          "other": "游戏目录里有 {count} 个模组未被加载"
+        },
+        "text": "配置方案没有加载游戏文件夹中的这些模组（{mods}）。你可以在「开始游戏」页面逐个添加。"
+      },
+      "kiln-update": {
+        "title": "部分模组需要更新的 Kiln",
+        "text": "当前安装的是 Kiln {installed}，使用 {mods} 需要更新的版本。"
+      },
+      "steam-system32": {
+        "title": "Steam 带着会让 Kiln 失效的 Windows 设置运行",
+        "text": "Steam 从某个更新程序或安装程序那里沿用了 Windows 的“prefer System32”规则，所以它启动的游戏会加载 Windows 自带的 dinput8.dll，而不是 Kiln 的。重启 Steam 即可解除。"
+      }
+    },
+    "steps": {
+      "steam-system32": "关闭游戏。\n在 Steam 中打开 Steam 菜单，选择“退出”。\n重新启动 Steam。\n在 Kiln Launcher 中点击「开始游戏」。",
+      "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。"
+    },
+    "change": {
+      "move": "把 {file} 移到 Kiln Doctor 的备份中。",
+      "switchOff": "关闭 kiln/chain.ini 中的 {line} 这一行。",
+      "steamVerify": "Steam 会检查游戏文件，并重新下载不一致的文件。Kiln 会记录此次请求。只有 Steam 会更改游戏数据。",
+      "install": "在游戏目录中重新安装 Kiln {version}。被替换的文件会放入 kiln/backups。",
+      "onlyThere": "这些模组在你把它们加入模组库之前不会运行：{names}"
+    },
+    "confirm": {
+      "lead": "游戏目录 — {path}",
+      "listLabel": "将发生的更改",
+      "undo": "你可以在本页的「修复记录」列表中撤销。",
+      "noFiles": "Kiln 中没有可撤销的内容。Steam 可能会替换已改动的游戏文件。",
+      "gameClosed": "请在完成前保持游戏关闭。",
+      "cancel": "取消",
+      "yes": "修复",
+      "working": "处理中…"
+    },
+    "undo": {
+      "title": "撤销这次修复吗？",
+      "yes": "撤销",
+      "file": "把 {file} 放回游戏目录。",
+      "chain": "重新启用 kiln/chain.ini 中的 {line} 这一行。"
+    },
+    "toast": {
+      "done": "修复完成。正在重新检查…",
+      "waiting": "已请 Steam 检查游戏文件。Kiln Doctor 稍后会重新检查。",
+      "undone": "已撤销。"
+    },
+    "state": {
+      "done": "完成",
+      "waiting": "等待 Steam",
+      "failed": "失败",
+      "undone": "已撤销"
+    },
+    "action": {
+      "steam-verify": "已请 Steam 检查游戏文件",
+      "set-aside-loader": "已移开另一个加载器",
+      "chain-off": "已关闭一条链式加载行",
+      "steamcmd-validate": "SteamCMD 已检查服务器的文件"
+    },
+    "history": {
+      "title": "修复记录",
+      "sub": "Kiln Doctor 在这个游戏中做过的操作，最新的在前。",
+      "byAssistant": "你的 AI 助手请求了此次修复。",
+      "undo": "撤销",
+      "undoAria": "撤销 {when} 的修复"
+    },
+    "quick": {
+      "title": "Kiln Doctor 在这次启动前发现了问题",
+      "lead": {
+        "other": "游戏启动前，Kiln Doctor 的快速检查发现了 {count} 个可能导致模组无法加载的问题："
+      },
+      "listAria": "Kiln Doctor 的发现",
+      "note": "未做任何更改。“修复”会打开 Kiln Doctor，你可以在任何更改发生前先看到修复内容。“仍然启动”会按现状启动游戏。",
+      "deck": "选择“修复”会在桌面界面打开 Kiln Doctor。确认前不会进行任何更改。",
+      "playAnyway": "仍然启动",
+      "fix": "修复",
+      "open": "打开 Kiln Doctor",
+      "gone": "Kiln Doctor 现在在那里没有发现需要修复的内容。"
+    },
+    "restore": {
+      "sub": "适用于其他模组加载器把它的游戏数据留在了游戏目录里、导致所有 EML 模组失败的情况。",
+      "when": "Kiln 只在你要求时才查看这一项。其他模组加载器进过游戏目录后，如果 EML 模组失败，请使用它。",
+      "check": "检查游戏数据",
+      "again": "重新检查游戏数据",
+      "checking": "正在检查游戏数据…",
+      "nothing": "无需还原：游戏数据中没有其他加载器留下的文件。",
+      "pointer": "上次启动发现了 Kiln 无法证明是自己写入的游戏数据。现在可以在 Kiln Doctor 中还原游戏数据。",
+      "openDoctor": "打开 Kiln Doctor"
+    },
+    "servers": {
+      "title": "这台电脑上的服务器",
+      "sub": "Kiln Doctor 会把每个服务器的文件与 SteamCMD 保存的列表做对比。",
+      "again": "重新检查服务器",
+      "state": {
+        "ok": "文件正常",
+        "differs": "文件不一致",
+        "unknown": "无法对比"
+      },
+      "differs": {
+        "other": "此服务器有 {count} 个文件与 Steam 提供的不一致。更新中断或未完成可能造成这种情况，服务器可能无法启动。"
+      },
+      "unknown": "Kiln 无法对比此服务器的文件。SteamCMD 仍然可以检查它们。",
+      "filesLabel": "{name} 中不一致的文件",
+      "fileMissing": "缺少 {file}",
+      "fileSize": "{file} 为 {size}，Steam 的为 {steam}",
+      "more": {
+        "other": "另有 {count} 个文件"
+      },
+      "runningHint": "服务器正在运行。请先停止它，Kiln Doctor 才能检查它的文件。",
+      "stop": "先停止服务器",
+      "stopAria": "先停止 {name}",
+      "stopTitle": "停止 {name}？",
+      "stopText": "{name} 会先保存世界再停止。服务器上的玩家会断开连接。你可以在它的页面重新启动。",
+      "stopYes": "停止服务器",
+      "fixAria": "修复 {name} 的文件",
+      "fixTitle": "检查 {name} 的文件吗？",
+      "change": "SteamCMD 会把 {name} 的每个文件与 Steam 的对比，并下载不一致的文件。这与服务器的“更新”执行的是同一项检查。",
+      "folder": "目录：{dir}",
+      "backup": "首先，Kiln 会把服务器程序旁边它自己的文件复制到启动器的数据目录中，以防 SteamCMD 将它们替换：",
+      "backupLabel": "已先复制的 Kiln 文件",
+      "noBackup": "Kiln 自己的文件不属于 Steam，所以 SteamCMD 不会动它们，无需复制。",
+      "unfinished": "SteamCMD 未完成上次更新。请重新检查服务器文件。",
+      "unsafeBackup": "Kiln 无法安全备份自己的文件。修复前请检查安装情况和文件权限。",
+      "dataMods": "SteamCMD 可能会替换模组修改过的数据。请启用模组后启动服务器，以便 EML 或 ShroudForge 重新应用模组。加入前请检查服务器日志。",
+      "keeps": "你的世界和设置都会保留。完成前请保持服务器停止。",
+      "kilnNote": "这里不会重新安装 Kiln。如果之后 Kiln 的文件缺失或被替换，服务器页面会提供“安装 Kiln”。",
+      "flowTitle": "正在检查 {name} 的文件",
+      "step": "SteamCMD 正在检查文件",
+      "flowDone": "SteamCMD 已检查 {name} 的文件。",
+      "fixedOk": "现在它们与 Steam 的一致了。",
+      "stillDiffers": {
+        "other": "仍有 {count} 个文件不一致。请稍后重新检查，或在服务器页面更新服务器。"
+      },
+      "kilnMissing": "服务器中 Kiln 的文件现在缺失或已被替换：请在服务器页面重新安装 Kiln。",
+      "waiting": "SteamCMD 已完成，但 Kiln 之后无法对比文件。请稍后重新检查。",
+      "openServer": "打开服务器",
+      "canceled": "未完成就已停止。",
+      "last": "Kiln Doctor 上次检查：{state}，{ago}。"
+    },
+    "admin": {
+      "title": "Windows 设置",
+      "sub": "游戏目录之外、会让 Windows 无法加载 Kiln 的设置。修改它们需要管理员权限。",
+      "clean": "Windows 设置中没有任何内容阻止 Kiln 加载。",
+      "fix": "修复",
+      "yes": "修复",
+      "uac": "Windows 会请求管理员确认。选择“否”就不会更改任何设置。",
+      "undoNote": "可在本页的列表中撤销，恢复原状。",
+      "waitingUac": "正在等待 Windows…",
+      "declined": "你在 Windows 管理员提示中选择了“否”，未更改任何设置。",
+      "done": "已修复。撤销可恢复原状。",
+      "doneRestart": "已修复。请重启 Windows 使其生效。撤销可恢复原状。",
+      "undone": "已恢复原状。",
+      "changeValue": "把 {key} 中的 {name} 从 {from} 改为 {to}。",
+      "removeValue": "从 {key} 中移除 {name}（{value}）。",
+      "putBack": "把 {name} 放回 {key}：{value}。",
+      "defaultValue": "默认值",
+      "protectionBadge": "会降低保护",
+      "protectionTitle": "降低 Windows 的一项保护吗？",
+      "keep": "保留保护",
+      "lowerYes": "降低保护并修复",
+      "keepNote": "如果你选择保留保护，Kiln Doctor 会记住，之后只会低调地显示这一项。保护开启期间，Kiln 无法加载到游戏中。",
+      "keptPill": "已保留",
+      "keptText": "你已选择保留这项 Windows 保护（{ago}）。保护开启期间，Kiln 无法加载到游戏中。",
+      "showAgain": "重新显示这项修复",
+      "kept": "已保留。Kiln Doctor 不会再询问。",
+      "shownAgain": "已重新提供这项修复。",
+      "undoTitle": "Kiln Doctor 在 Windows 中所做的更改",
+      "undoAria": "撤销 {when} 对 Windows 所做的更改",
+      "undoProtection": "这会重新开启 Windows 的这项保护，因此 Kiln 无法加载到游戏中。",
+      "ifeo-debugger": {
+        "title": "Windows 会启动另一个程序，而不是游戏",
+        "text": "enshrouded.exe 的一项调试器设置指向 {program}。Windows 会启动该程序而不是游戏，所以 Kiln 永远不会加载。修改器和旧工具常会留下这种设置。修复只会移除这一项设置。",
+        "done": "已移除游戏的一项调试器设置"
+      },
+      "ifeo-verifier": {
+        "title": "Windows 的 Application Verifier 已为游戏开启",
+        "text": "Application Verifier 是开发者工具。它会把自己的检查加载进游戏，这可能让 Kiln 无法加载。修复只会为 enshrouded.exe 关闭它。",
+        "done": "已为游戏关闭 Application Verifier"
+      },
+      "appcompat-layer": {
+        "title": "游戏正以兼容模式运行（对所有用户）",
+        "text": "Windows 为游戏（对所有用户）设置的兼容性选项是：{flags}。兼容模式或“以管理员身份运行”可能让 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
+        "done": "已清除游戏的兼容模式"
+      },
+      "knowndlls-dinput8": {
+        "title": "Windows 始终加载它自己的 dinput8.dll",
+        "text": "dinput8.dll 被加入了 Windows 的 KnownDLLs 列表，所以游戏始终加载 Windows 的那一份，从不加载 Kiln 的。Windows 默认不会把它列入其中。",
+        "done": "已把 dinput8.dll 从 Windows 的 KnownDLLs 列表中移除",
+        "lowers": "KnownDLLs 是 Windows 的一项保护：列表中的 DLL 始终从 Windows 自己的文件夹加载，绝不从程序所在的文件夹加载。",
+        "why": "Kiln 是游戏目录中的一个 dinput8.dll。只要 dinput8.dll 在这个列表里，游戏就永远不会加载 Kiln。",
+        "scope": "这会把 dinput8.dll 从列表中移除，恢复为 Windows 默认设置，对这台电脑上的所有程序都生效。重启后生效。",
+        "tick": "我明白，这会降低这台电脑上针对 dinput8.dll 的一项 Windows 保护。"
+      },
+      "mitigation-prefer-system32": {
+        "title": "Exploit 防护让游戏优先加载 Windows 的 DLL",
+        "text": "Windows 的 Exploit 防护中，已为 enshrouded.exe 开启“Prefer System32 images”，所以游戏会加载 Windows 的 dinput8.dll，而不是 Kiln 的。",
+        "done": "已为游戏关闭“Prefer System32 images”",
+        "lowers": "“Prefer System32 images”是一项 Exploit 防护：程序会先从 Windows 自己的文件夹加载 DLL，再用自己的文件夹。",
+        "why": "Kiln 是游戏目录中的一个 dinput8.dll。开启它时，游戏永远不会加载 Kiln。",
+        "scope": "这只会为 enshrouded.exe 关闭它，恢复为 Windows 默认设置。你其他的 Exploit 防护设置会保留。",
+        "tick": "我明白，这会降低 enshrouded.exe 的一项 Exploit 防护。"
+      },
+      "undoneRestart": "已恢复原状。请重启 Windows 使其生效。"
+    }
+  },
   "mcpConfirm": {
     "heading": "AI 助手请求确认",
     "lead": "AI 助手想执行这项操作。只有你选择“是”才会执行。",
@@ -8249,7 +8530,11 @@
       "profile_delete": "删除配置方案 {profile} 吗？",
       "library_remove": "从库中移除 {name} {version} 吗？",
       "pack_uninstall": "卸载整合包 {profile} 吗？",
-      "server_mods_remove": "从服务器 {server} 移除模组吗？"
+      "server_mods_remove": "从服务器 {server} 移除模组吗？",
+      "doctor_steam_verify": "让 Steam 检查游戏文件吗？",
+      "doctor_set_aside": "把 {loader} 自带的加载器移开吗？",
+      "doctor_chain_off": "关闭指向缺失文件的链式加载行吗？",
+      "doctor_undo": "撤销 {when} 的 Kiln Doctor 修复吗？"
     },
     "line": {
       "game": "游戏：{path}",
@@ -8273,7 +8558,14 @@
       "byHand": "也包括有人手动放到服务器上的模组。",
       "skillCosts": "如果玩家的天赋树依赖被移除模组中更便宜的技能，游戏会在他们下次加入时重置整棵天赋树。",
       "changesCharacters": "它会添加在玩家加入时更改角色的模组。",
-      "replaceByHand": "它会替换有人手动放到服务器上的模组（它们会移到启动器的备份中）。"
+      "replaceByHand": "它会替换有人手动放到服务器上的模组（它们会移到启动器的备份中）。",
+      "doctorSteam": "Steam 会检查游戏文件，并重新下载不一致的文件。Kiln 会记录此次请求。只有 Steam 会更改游戏数据。",
+      "doctorMove": "把 {file} 移到 Kiln Doctor 的备份中。",
+      "doctorSwitchOff": "关闭 kiln/chain.ini 中的 {line} 这一行。",
+      "doctorOnlyThere": "这些模组在你把它们加入模组库之前不会运行：{names}",
+      "doctorUndo": "在 Doctor 页面点撤销即可放回。",
+      "doctorPutBack": "把 {file} 放回游戏文件夹。",
+      "doctorChainBack": "重新启用 kiln/chain.ini 中的 {line} 这一行。"
     }
   }
 }

@@ -20,6 +20,7 @@ import CatalogPage from "./pages/CatalogPage";
 import { NexusRoute } from "./components/NexusGate";
 import RuntimePage from "./pages/RuntimePage";
 import LogsPage from "./pages/LogsPage";
+import DoctorPage from "./pages/DoctorPage";
 import RegistryConflictsPage from "./registry/RegistryConflictsPage";
 import SavesPage from "./pages/SavesPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="catalog" element={<NexusRoute home="/"><CatalogPage /></NexusRoute>} />
         <Route path="runtime" element={<RuntimePage />} />
         <Route path="logs" element={<LogsPage />} />
+        <Route path="doctor" element={<DoctorPage />} />
         <Route path="conflicts" element={<RegistryConflictsPage />} />
         <Route path="saves" element={<SavesPage />} />
         <Route path="editor" element={<EditorPage />} />

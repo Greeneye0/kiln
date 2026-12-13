@@ -169,7 +169,32 @@ pub fn strip_ansi(s: &str) -> String {
 
 /// SteamCMD's exit status is unreliable (non-zero after a self-update, zero after some failures); its success line is.
 pub fn is_success(line: &str) -> bool {
-    line.contains(&format!("Success! App '{APP_ID}'"))
+    let Some((_, result)) = line.split_once(&format!("Success! App '{APP_ID}' ")) else { return false };
+    matches!(result.trim(), "fully installed." | "already up to date.")
+}
+
+#[derive(Default)]
+struct UpdateResult {
+    success: bool,
+    error: Option<String>,
+}
+
+impl UpdateResult {
+    fn observe(&mut self, line: &str) {
+        self.success |= is_success(line);
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("error!") || lower.contains("failed to install app") || lower.contains("failed to update app") {
+            self.error = Some(line.trim().chars().take(400).collect());
+        }
+    }
+
+    fn finish(self, status: &str) -> Result<()> {
+        if !self.success || self.error.is_some() {
+            let error = self.error.map(|e| format!(", last error: {e}")).unwrap_or_default();
+            return Err(Error::new(ErrorCode::Network, format!("steamcmd did not report success ({status}{error})")));
+        }
+        Ok(())
+    }
 }
 
 /// Installs or validates the server in `dir`; `line` receives the command line first (`steamcmd <args>`), then every
@@ -183,31 +208,52 @@ pub fn app_update_with(dir: &Path, validate: bool, line: &mut dyn FnMut(&str)) -
     let args = steamcmd_args_with(dir, validate);
     let prog = program();
     line(&format!("{} {}", prog.display(), args.join(" ")));
+    let (out, writer) = std::io::pipe()?;
     let mut child = crate::hostenv::command(&prog)
         .args(&args)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(writer.try_clone()?)
+        .stderr(writer)
         .spawn()
         .map_err(|e| Error::new(ErrorCode::NotFound, format!("starting {} (is it installed? set its location in the settings): {e}", program_label())))?;
-    let mut ok = false;
-    let mut last_error = None;
-    let out = child.stdout.take().ok_or_else(|| Error::new(ErrorCode::Internal, "steamcmd stdout"))?;
-    for l in BufReader::new(out).split(b'\n') {
-        let l = strip_ansi(&String::from_utf8_lossy(&l?).replace('\r', ""));
-        line(&l);
-        ok |= is_success(&l);
-        if l.contains("ERROR!") || l.contains("Error!") {
-            last_error = Some(l.trim().to_string());
+    let mut result = UpdateResult::default();
+    let read = (|| -> Result<()> {
+        for bytes in BufReader::new(out).split(b'\n') {
+            for part in bytes?.split(|c| *c == b'\r') {
+                let text = strip_ansi(&String::from_utf8_lossy(part));
+                line(&text);
+                result.observe(&text);
+            }
         }
+        Ok(())
+    })();
+    // Do not let a failed read release the operation lock while SteamCMD is still writing.
+    let status = child.wait()?;
+    read?;
+    result.finish(&status.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steamcmd_needs_an_unambiguous_completion_for_this_app() {
+        for ending in ["fully installed.", "already up to date."] {
+            let mut r = UpdateResult::default();
+            r.observe(&strip_ansi(&format!("\x1b[32mSuccess! App '2278520' {ending}\x1b[0m")));
+            assert!(r.finish("exit code: 7").is_ok(), "a self-update can exit nonzero");
+        }
+        for line in ["Success! App '2278520'", "Success! App '1203620' fully installed.", "Success, No Error"] {
+            let mut r = UpdateResult::default();
+            r.observe(line);
+            assert!(r.finish("exit code: 0").is_err());
+        }
+        let mut r = UpdateResult::default();
+        r.observe("Success! App '2278520' fully installed.");
+        r.observe("ERROR! App '2278520' state is 0x6 after update job.");
+        assert!(r.finish("exit code: 0").is_err());
     }
-    let st = child.wait()?;
-    if !ok {
-        return Err(Error::new(
-            ErrorCode::Network,
-            format!("steamcmd did not report success ({st}{})", last_error.map(|e| format!(", last error: {e}")).unwrap_or_default()),
-        ));
-    }
-    Ok(())
 }
 
 /// `"buildid"` from an appmanifest (VDF).

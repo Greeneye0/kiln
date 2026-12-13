@@ -89,6 +89,7 @@ assistant says.
 | `logs_read` | The end of one log as it is on disk: `file` from `logs_list`, `max_bytes` (default 32 KiB, at most 256 KiB; fewer whole lines, with `truncated`, when they would pass the size cap), `lines`, `contains` (lines with that text, case ignored), or `offset` to page. A name outside the game's log folders is refused |
 | `crash_reports` | Kiln's crash reports of a game or local server, newest first |
 | `diagnose` | What the support report finds (summary, findings, what to do) for a game, a local server, or the launcher and system; `full` adds the whole summary. With the real paths and names: this copy is built without redaction, for this answer only; it is never written or sent (the support report you save or send stays redacted) |
+| `doctor_scan` | Kiln Doctor's check of a game (`game_id`), as the Doctor page shows it: findings with their fixes, and the repairs that ran (doctor.md) |
 | `servers_list` | The servers the launcher knows |
 | `server_status`, `server_mods`, `server_backups` | A server on this PC (`server_id`): its state, its mods, its world backups. `server_status` counts its capability rows under `capabilities.counts` (total, ok, pending, missing, failed: faulted, otherSide: the other side's, as expected, other: a state this launcher does not know, byReason); `capabilities`: `true`/`"all"`, `"not_ok"`, `"missing"`, `"failed"` or `"pending"` also lists those rows under `capabilities.rows` (all of them, about 870, can pass the size cap: `"not_ok"` is smaller). A stopped server has no report (`capabilities` is null) |
 | `saves_list` | A game's current save files grouped by where they are (`location`): each Steam account's userdata `remote` folder (`steam-<id>`), the game's local Saved Games folder (`local`; under Proton inside the prefix), Kiln's character records (`kiln-characters`). The game's own rotating copies (`<file>.backup-N`) are only counted (`rotatingBackups`); `include_backups: true` lists them too (`rotatingBackupFiles`) |
@@ -128,6 +129,8 @@ and then your Yes in the launcher.
 | `library_remove` | Removes a mod version from the Library (`id`, `kind`, `version`, `settings`), past exactly the profiles the popup named; one more since then is a conflict |
 | `pack_uninstall` | Uninstalls a Crucible pack's profile |
 | `server_mods_remove` | Takes mods off a server into the launcher's backups (`mods`: their folder names; `by_hand`, `skill_costs`). A task |
+| `doctor_repair` | With `game_id` and `finding_id`, previews a fresh `doctor` fix and runs only that confirmed plan. The launcher supplies the token. Runtime and Play fixes use their own pages. |
+| `doctor_undo` | With `game_id` and `record_id`, previews each restore and checks the saved record, files and chain targets again before Undo. Both Doctor writes require `confirm: true`, the player's Yes, complete names in the popup, the game closed and Steam idle. |
 
 ### Packages
 

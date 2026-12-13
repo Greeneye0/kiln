@@ -2788,6 +2788,194 @@ export interface FoundReport {
   truncated: boolean;
 }
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
+
+/** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32";
+/** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
+ * update, a page, or steps for the player. */
+export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
+/** One change a fix makes, for its confirm. Paths are game-relative, '/' separated ("" = the game folder). */
+export interface DoctorChange {
+  op: "move" | "switch-off" | "steam-verify" | "install";
+  path: string;
+  to?: string;
+  size?: number;
+  line?: string;
+}
+export interface DoctorFix {
+  kind: DoctorFixKind;
+  /** kind doctor: "steam-verify" | "set-aside-loader" | "chain-off". */
+  action?: string;
+  changes: DoctorChange[];
+  /** The changes in English, one line each. */
+  lines: string[];
+  /** Undo is offered after it ran. */
+  undo: boolean;
+  /** The game must be closed for it. */
+  gameClosed: boolean;
+  /** runtime-repair / runtime-update: the Kiln version to install. */
+  version?: string;
+  /** page / switch-from-shroudforge: the launcher route. */
+  page?: string;
+  /** advice: the player's steps (English). */
+  steps: string[];
+  /** doctor_repair runs only with this. */
+  token: string;
+  /** Why it cannot run now. */
+  blocked?: string;
+}
+export interface DoctorFinding {
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32. */
+  id: string;
+  check: DoctorCheck;
+  level: "problem" | "warning" | "info";
+  /** English; the page says doctor.finding.<check>.title with args. */
+  title: string;
+  text: string;
+  args: Record<string, string>;
+  fix?: DoctorFix;
+}
+export interface DoctorMovedFile { from: string; backup: string; size: number; sha256: string }
+export interface DoctorRecord {
+  id: string;
+  action: string;
+  finding: string;
+  /** RFC 3339 UTC. */
+  at: string;
+  /** "launcher" | "mcp". */
+  by: string;
+  state: "done" | "waiting" | "failed" | "undone";
+  summary: string;
+  changes: DoctorChange[];
+  files?: DoctorMovedFile[];
+  undoneAt?: string;
+  error?: string;
+}
+export interface DoctorScan {
+  gameId: GameId;
+  at: string;
+  gameRunning: boolean;
+  steamUpdating: boolean;
+  /** Worst first. */
+  findings: DoctorFinding[];
+  /** Newest first. */
+  history: DoctorRecord[];
+  skipped: string[];
+}
+export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { gameId });
+export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });
+export const doctorUndo = (gameId: GameId, recordId: string) => call<DoctorRecord>("doctor_undo", { gameId, recordId });
+/** A Doctor record can be undone: a Doctor repair that moved a file or changed chain.ini, not undone yet. */
+export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && (r.action === "chain-off" || r.action === "set-aside-loader") && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off"));
+/** (0.2.0-dev.33, kiln_manage::doctor::quick) The quick check before Play: sizes, loaders, chain.ini, Kiln's files. */
+export interface DoctorQuick {
+  gameId: GameId;
+  at: string;
+  /** How long it took (ms). */
+  ms: number;
+  /** Worst first; the same ids, words and fixes as the Doctor page's. */
+  findings: DoctorFinding[];
+  skipped: string[];
+  timedOut: boolean;
+}
+export const doctorQuick = (gameId: GameId) => call<DoctorQuick>("doctor_quick", { gameId });
+
+/** (0.2.0-dev.33, kiln_manage::doctor::server) A dedicated server on this PC against SteamCMD's record (sizes). */
+export interface DoctorServerFile { path: string; size?: number; steamSize: number }
+export interface DoctorServerCheck {
+  serverId: ServerId;
+  name: string;
+  dir: string;
+  /** ok: as SteamCMD lists them; differs: files missing or changed; unknown: nothing to compare with (SteamCMD's check can run). */
+  state: "ok" | "differs" | "unknown";
+  running: boolean;
+  files: DoctorServerFile[];
+  count: number;
+  reason?: string;
+  /** Kiln's own files next to the server program: copied to the launcher's data folder before SteamCMD runs (empty:
+   *  nothing of Kiln's is where SteamCMD writes). */
+  kept: string[];
+  /** Backups or changed data indicate possible mods. The next modded start must check the base again. */
+  dataMods: boolean;
+  token: string;
+  /** The last repair ("waiting": SteamCMD ran, but Kiln could not compare the files afterwards). */
+  last?: DoctorRecord;
+}
+export interface DoctorServerRepair {
+  record: DoctorRecord;
+  after: DoctorServerCheck;
+  build?: string;
+  /** Kiln's files in the server are gone or replaced after SteamCMD's check: the server's "Install Kiln" puts them back. */
+  kilnFilesMissing: boolean;
+  kilnFiles?: string[];
+}
+export const doctorServers = () => call<DoctorServerCheck[]>("doctor_servers");
+/** SteamCMD's check of the server's files (app_update 2278520 validate): a task whose result is a DoctorServerRepair. */
+export const doctorServerRepair = (serverId: ServerId, token: string) => call<TaskId>("doctor_server_repair", { serverId, token });
+
+/** (0.2.0-dev.33, kiln_manage::doctor::admin) Windows settings an administrator changes (UAC prompt). */
+export type DoctorAdminAction = "ifeo-debugger" | "ifeo-verifier" | "appcompat-layer" | "knowndlls-dinput8" | "mitigation-prefer-system32";
+export type DoctorRegData =
+  | { type: "sz" | "expand-sz"; data: string }
+  | { type: "multi-sz"; data: string[] }
+  | { type: "dword"; data: number }
+  /** "0x<16 hex digits>": a 64-bit number does not fit a JavaScript number. */
+  | { type: "qword"; data: string }
+  | { type: "binary"; data: number[] }
+  | { type: "other"; data: { kind: number; bytes: number[] } };
+export interface DoctorRegEntry {
+  /** Relative to HKEY_LOCAL_MACHINE. */
+  key: string;
+  name: string;
+  data: DoctorRegData;
+  /** What it becomes; absent: the value is removed. */
+  after?: DoctorRegData;
+}
+export interface DoctorAdminFinding {
+  id: DoctorAdminAction;
+  action: DoctorAdminAction;
+  level: "problem" | "warning" | "info";
+  title: string;
+  text: string;
+  entries: DoctorRegEntry[];
+  args: Record<string, string>;
+  /** The fix lowers a Windows protection: its own confirm, never with other fixes. */
+  lowersProtection: boolean;
+  /** The player chose to keep this protection (RFC 3339). */
+  kept?: string;
+  token: string;
+}
+export interface DoctorAdminUndo {
+  token: string;
+  format: number;
+  id: string;
+  action: DoctorAdminAction;
+  at: string;
+  exe: string;
+  changes: { key: string; name: string; before: DoctorRegData; after?: DoctorRegData }[];
+}
+export interface DoctorAdminScan {
+  /** Windows only. */
+  supported: boolean;
+  findings: DoctorAdminFinding[];
+  /** Newest first. */
+  undo: DoctorAdminUndo[];
+}
+export interface DoctorAdminOutcome {
+  /** declined: Windows' administrator prompt was answered No; nothing changed. */
+  state: "done" | "declined";
+  action: DoctorAdminAction;
+  request: string;
+  summary: string;
+}
+export interface DoctorAdminChoices { format: number; keep: Record<string, string>; lowered: Record<string, string> }
+/** The fix lowers a Windows protection (its own confirm, a remembered choice). */
+export const doctorAdminLowers = (a: DoctorAdminAction) => a === "knowndlls-dinput8" || a === "mitigation-prefer-system32";
+export const doctorAdminScan = (gameId: GameId) => call<DoctorAdminScan>("doctor_admin_scan", { gameId });
+export const doctorAdminRepair = (gameId: GameId, findingId: string, token: string, choice: string) => call<DoctorAdminOutcome>("doctor_admin_repair", { gameId, findingId, token, choice });
+export const doctorAdminUndo = (recordId: string, token: string) => call<DoctorAdminOutcome>("doctor_admin_undo", { recordId, token });
+/** keep: keep the protection (shown quietly); false: show the offer again. */
+export const doctorAdminChoice = (action: DoctorAdminAction, keep: boolean) => call<DoctorAdminChoices>("doctor_admin_choice", { action, keep });
 /** (0.2.0-dev.32.37, kiln_manage::mod_folder) One mod of a profile and its own folder in the game. */
 export interface ModFolder {
   kind: ModKind;
@@ -3478,6 +3666,8 @@ export const COMMANDS = [
   "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
   "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes", "foreign_clash_ack", "foreign_clash_unack", "foreign_clash_ack_clear", "mod_age",
   "found_scan", "found_add", "mod_folders",
+  "doctor_scan", "doctor_repair", "doctor_undo", "doctor_quick", "doctor_servers", "doctor_server_repair",
+  "doctor_admin_scan", "doctor_admin_repair", "doctor_admin_undo", "doctor_admin_choice",
   "cook_plan", "cook_run", "boot_snapshot_run",
   "report_save", "report_summary", "report_preview", "report_note",
   "data_folder_get", "data_folder_size", "data_folder_check", "data_folder_move", "data_folder_use", "data_folder_reset",

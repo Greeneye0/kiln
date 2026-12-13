@@ -70,6 +70,13 @@ pub fn tools() -> Vec<ToolDef> {
                 p["full"] = boolean("Also summary.txt and the report's file list.");
                 p
             }, &[]), "report_summary", |c, a| Box::pin(diagnose(c, a))),
+        read("doctor_scan", "Kiln Doctor check",
+            "Kiln Doctor's check of a game, as the launcher's Doctor page shows it: the problems it finds (the game's data files are not \
+             Steam's and there is no clean copy, another loader's own loader makes Kiln step aside, chain-load lines name missing DLLs, \
+             Kiln's files are missing or changed, mods in the game folder the profile does not load, a mod needs a newer Kiln, Steam's \
+             PreferSystem32), each with its fix, and the repairs that ran (newest first). Reads only. A fix of kind \"doctor\" runs with \
+             doctor_repair; the others are the launcher's own pages or steps for the player.",
+            obj(json!({"game_id": st("The game (status).")}), &["game_id"]), "doctor_scan", |c, a| Box::pin(doctor_scan(c, a))),
         read("servers_list", "List servers", "The dedicated servers the launcher knows: id, name, runner, folder, port. Remote and rented ones are listed but managed in the launcher only.",
             obj(json!({}), &[]), "server_list", |c, a| Box::pin(servers_list(c, a))),
         read("server_status", "Server status",
@@ -368,6 +375,10 @@ fn fit_log(chunk: &mut kiln_manage::logs::LogChunk, forward: bool, filtered: boo
 async fn crash_reports(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     let t = checked_target(&a).await?.ok_or_else(no_target)?;
     to_value(logs::logs_crash_reports(t).await?)
+}
+
+async fn doctor_scan(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
+    to_value(crate::commands::doctor::doctor_scan(str_arg(&a, "game_id")?).await?)
 }
 
 async fn diagnose(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {

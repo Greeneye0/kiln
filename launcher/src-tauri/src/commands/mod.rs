@@ -27,6 +27,10 @@ pub mod nexus;
 pub mod engines;
 pub mod compat;
 pub mod found;
+pub mod doctor;
+pub mod doctor_quick;
+pub mod doctor_server;
+pub mod doctor_admin;
 pub mod cook;
 pub mod data_folder;
 pub mod updates;
@@ -284,6 +288,16 @@ pub const NAMES: &[&str] = &[
     "found_scan",
     "found_add",
     "mod_folders",
+    "doctor_scan",
+    "doctor_repair",
+    "doctor_undo",
+    "doctor_quick",
+    "doctor_servers",
+    "doctor_server_repair",
+    "doctor_admin_scan",
+    "doctor_admin_repair",
+    "doctor_admin_undo",
+    "doctor_admin_choice",
     "cook_plan",
     "cook_run",
     "boot_snapshot_run",

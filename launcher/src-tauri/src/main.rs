@@ -53,6 +53,13 @@ fn main() {
     // `<launcher> --kiln-ctrl-c <pid>`: the short-lived helper that sends a Windows server its Ctrl-C (Stop), so the
     // launcher itself never attaches to the server's console (kiln_manage::server::run::set_ctrl_c_helper)
     let args: Vec<String> = std::env::args().collect();
+    // Never fall through to the full launcher on a malformed elevated invocation.
+    if args.get(1).is_some_and(|a| a == kiln_manage::doctor::admin::HELPER_ARG) {
+        std::process::exit(match args.as_slice() {
+            [_, _, choice, plan] => kiln_manage::doctor::admin::helper_main(choice, plan),
+            _ => kiln_manage::doctor::admin::Exit::NotAllowed as i32,
+        });
+    }
     let nxm = match nxm_argument(&args) {
         Ok(link) => link,
         Err(()) => std::process::exit(1),
