@@ -240,7 +240,8 @@ KilnResult rumble_play(KilnOwner owner, const KilnUiRumble* r, KilnHandle* out) 
     if (r->flags & ~static_cast<uint32_t>(KILN_UI_RUMBLE_FADE)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_UI_RUMBLE_FADE) && r->duration_ms == 0) return KILN_ERR_INVALID_ARGUMENT;
     const bool xinput = set_state_fn() != nullptr;
-    const bool wired = dualsense_start();  // the wired DualSense backend starts with the first rumble (a client with its window)
+    dualsense_start();  // the wired DualSense backend starts with the first rumble (a client with its window)
+    const bool wired = dualsense_served();  // a wired DualSense has a slot now (the backend alone is no controller)
     const uint32_t c = r->controller == KILN_UI_PAD_ACTIVE ? input_rumble_active_pad() : r->controller;
     {
         std::lock_guard lk(g_mu);
@@ -282,7 +283,8 @@ void rumble_owner_retired(KilnOwner owner) { rumble_stop_owner(owner); }
 KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out) {
     if (!out || out->size < KILN_UI_RUMBLE_STATE_V1_SIZE || controller > 3) return KILN_ERR_INVALID_ARGUMENT;
     const bool xinput = set_state_fn() != nullptr;
-    const bool wired = dualsense_start();
+    dualsense_start();
+    const bool wired = dualsense_served();
     // where this slot's rumble goes (since 0.2.0-dev.33): a wired DualSense Kiln serves, else a connected XInput
     // controller, else nothing (the slot says what is there)
     const uint32_t slot = dualsense_slot(controller);

@@ -395,8 +395,11 @@ public:
             Slot before_st[kSlots];
             for (int c = 0; c < kSlots; ++c) before[c] = slots_.path(c), before_st[c] = slots_.status(c);
             slots_.update(present, xinput, steam);
+            // a DualSense's change only: an XInput controller coming to or leaving a slot no DualSense has is XInput's own
+            // (input.cpp re-sends its motors), never a call here
             for (int c = 0; c < kSlots; ++c)
-                if (before[c] != slots_.path(c) || before_st[c] != slots_.status(c)) {
+                if (before[c] != slots_.path(c) ||
+                    (before_st[c] != slots_.status(c) && (!before[c].empty() || !slots_.path(c).empty()))) {
                     changed.push_back(c);
                     if (!before[c].empty()) feed_.forget(c, now);
                 }

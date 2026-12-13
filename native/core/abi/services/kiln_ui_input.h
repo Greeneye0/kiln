@@ -281,7 +281,7 @@ typedef struct KilnUiInputApi {
     /* ---- since 0.2.0-dev.32.37 (mod API 0.2.56): rumble (above); check header.size ---- */
     /* Starts an effect; *out its handle. INVALID_ARGUMENT: NULL, size too small, controller not 0..3 or ACTIVE, a
      * strength not a number, FADE with duration 0, an unknown flag. UNAVAILABLE: no XInput library is loaded (or it has
-     * no XInputSetState) and no wired DualSense backend runs (since 0.2.0-dev.33), or not a game client.
+     * no XInputSetState) and no wired DualSense is served (since 0.2.0-dev.33), or not a game client.
      * KILN_ERR_REVOKED: the owner retired. Any thread. */
     KilnResult(KILN_CALL* rumble_play)(KilnOwner owner, const KilnUiRumble* rumble, KilnHandle* out);
     /* Ends an effect at once (the motors follow the other effects on its controller, or stop). NOT_FOUND: not a playing
@@ -290,7 +290,7 @@ typedef struct KilnUiInputApi {
     /* Ends every effect of `owner`; returns how many. Any thread. */
     uint32_t(KILN_CALL* rumble_stop_owner)(KilnOwner owner);
     /* Controller 0..3's motors (set out->size first: 32, or 40 for backend and slot since 0.2.0-dev.33). UNAVAILABLE: no
-     * XInput library and no DualSense backend (the rest is still filled). INVALID_ARGUMENT: NULL, size under 32,
+     * XInput library and no wired DualSense served (the rest is still filled). INVALID_ARGUMENT: NULL, size under 32,
      * controller > 3. Any thread. */
     KilnResult(KILN_CALL* rumble_state)(uint32_t controller, KilnUiRumbleState* out);
     /* The player's "Controller rumble" setting: on (1) or off (0), and its strength 0..2 (1: as the game's sounds ask).

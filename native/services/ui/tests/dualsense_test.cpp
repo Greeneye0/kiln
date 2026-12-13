@@ -329,6 +329,23 @@ int main() {
 
     // ---- the manager over a fake transport ----
     {
+        // no DualSense at all: an XInput controller coming and going is XInput's own business (input.cpp re-sends its
+        // motors): no slot change here (no second re-send, no "occupied" line), nothing opened, nothing served
+        FakeTransport t;
+        Manager m(&t);
+        std::vector<int> changed;
+        m.on_slot_changed = [&](int c) { changed.push_back(c); };
+        m.rescan(0, false, 1000);
+        m.rescan(0b0001, false, 1100);
+        CHECK(m.status(0) == Slot::Occupied);
+        m.rescan(0b0101, true, 1200);
+        m.rescan(0, false, 1300);
+        CHECK(changed.empty() && t.opened.empty() && m.open_ports() == 0);
+        uint32_t res = 99;
+        CHECK(!m.rumble(0, 1.f, 1.f, &res) && res == 99);  // never routed here: XInput's
+        m.shutdown();
+    }
+    {
         FakeTransport t;
         Manager m(&t);
         std::vector<int> changed, moved;

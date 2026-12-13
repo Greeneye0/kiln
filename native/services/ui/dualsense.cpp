@@ -396,6 +396,13 @@ uint32_t dualsense_slot(uint32_t controller) {
     return static_cast<uint32_t>(g_mgr->status(static_cast<int>(controller)));
 }
 
+bool dualsense_served() {
+    if (!dualsense_running()) return false;
+    for (int c = 0; c < ds::kSlots; ++c)
+        if (g_mgr->status(c) == ds::Slot::Ready) return true;
+    return false;
+}
+
 uint64_t dualsense_samples(uint32_t controller) {
     return dualsense_running() && controller < ds::kSlots ? g_mgr->published(static_cast<int>(controller)) : 0;
 }
