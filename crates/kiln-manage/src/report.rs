@@ -1140,7 +1140,7 @@ pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
-    /// `sf-startup-failed`, `sf-startup-skipped`,
+    /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
     /// `doctor-repairs` (0.2.0-dev.33: the repairs Kiln Doctor ran); from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
@@ -2055,6 +2055,49 @@ fn written_before_start(st: &serde_json::Value, start_ms: Option<i64>, boot_pid:
     }
     let at = crate::start_failures::engine_written_ms(st)?;
     (at < start_ms?.saturating_sub(2000)).then_some(at)
+}
+
+/// KR-EXKR: the profile check runs before ShroudForge writes its own startup record. Only the
+/// mods the plugin actually skipped are affected. An installation receipt can postdate that boot.
+fn sf_profile_missing(st: &serde_json::Value, log: Option<&crate::logs::BootState>,
+                      boot: Option<&crate::state::BootJson>, receipt: Option<&InstallReceipt>) -> Option<(Level, String)> {
+    if st.get("mode")?.as_str()? != "off" || st.pointer("/gameProfile/exact")?.as_bool()? {
+        return None;
+    }
+    let pid = st.get("pid")?.as_u64().filter(|&p| p != 0)?;
+    let logged_pid = log.and_then(|l| l.pid);
+    if u64::from(logged_pid.or_else(|| boot.map(|b| b.pid))?) != pid {
+        return None;
+    }
+    let boot = boot.filter(|b| u64::from(b.pid) == pid);
+    // Wine reuses process ids. Keep the time check even with a matching pid.
+    if written_before_start(st, boot.and_then(boot_start_ms), None).is_some() {
+        return None;
+    }
+    let mut skipped = st.get("mods")?.as_array()?.iter()
+        .filter(|m| m.get("state").and_then(|v| v.as_str()) == Some("skipped"))
+        .filter_map(|m| m.get("id")?.as_str().filter(|s| !s.trim().is_empty()));
+    let mut names = skipped.by_ref().take(5).collect::<Vec<_>>().join(", ");
+    if names.is_empty() { return None; }
+    let more = skipped.count();
+    if more > 0 { let _ = write!(names, " and {more} more"); }
+
+    let ran = log.filter(|l| l.pid.is_some()).and_then(|l| l.kiln.as_deref()).or_else(|| boot.map(|b| b.kiln.as_str()))?;
+    let msg = format!("At the last start, Kiln {ran} skipped {names} because ShroudForge had no matching profile for that game build.");
+    if let Some(r) = receipt {
+        let installed = r.runtime.version.as_str();
+        // boot.json omits the build metadata that kiln.log and the receipt can include.
+        let changed = if ran.contains('+') && installed.contains('+') { ran != installed }
+                      else { ran.split('+').next() != installed.split('+').next() };
+        let installed_at = crate::util::parse_rfc3339(r.updated.as_deref().unwrap_or(&r.installed));
+        let recorded_at = crate::start_failures::engine_written_ms(st).or_else(|| boot.and_then(boot_start_ms));
+        if changed || installed_at.zip(recorded_at).is_some_and(|(at, recorded)| at.saturating_mul(1000) > recorded) {
+            return Some((Level::Warning, format!(
+                "{msg} The game folder now has Kiln {installed}. Restart the game or server and try again. If the mods still fail, create a new report after that start."
+            )));
+        }
+    }
+    Some((Level::Problem, format!("{msg} Check for a Kiln update for this game build.")))
 }
 
 /// kiln-eml stood aside for ShroudForge, not for EML's own loader (docs/kiln/eml.md, "ShroudForge asset mods and EML mods
@@ -3022,6 +3065,11 @@ pub fn build(input: &ReportInput) -> Report {
                     e.plugin, crate::util::rfc3339(at.div_euclid(1000))));
             }
             continue;
+        }
+        if e.kind == ModKind::ShroudForge
+            && let Some((level, text)) = sf_profile_missing(st, kiln_log_boot.as_ref(), boot.as_ref(), receipt.as_ref())
+        {
+            cx.find("sf-profile-missing", level, text);
         }
         // 0.2.0-dev.31.12: a mod the profile has off that ran all the same, from a folder of the player's that nothing could
         // skip (kiln-eml's `own-loader` row "… although it is off in the profile: it is your own folder …"; the `status`
