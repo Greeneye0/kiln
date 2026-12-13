@@ -96,6 +96,10 @@ test("Restore the game's data: only on the player's check, not on Logs > Engines
   await expect(card).toContainText("Kiln looks at this only when you ask.");
   await card.getByRole("button", { name: "Check the game's data" }).click();
   await expect(card.locator("[data-restore-nothing]")).toBeVisible();
+  await mock(page, "planCommand", "eml_data_latest", { error: { code: "io", message: "Recovery history unavailable" } });
+  await card.getByRole("button", { name: "Check the game's data again" }).click();
+  await expect(card).toContainText("Recovery history unavailable");
+  await expect(card.locator("[data-restore-nothing]")).toHaveCount(0);
 });
 
 test.describe("servers on this PC", () => {
