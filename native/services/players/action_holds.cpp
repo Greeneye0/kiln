@@ -17,6 +17,7 @@
 #include "action_holds_state.h"
 #include "game_functions/world.g.h"
 #include "kiln_hook.hpp"
+#include "player_input.h"
 #include "services/kiln_client.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_player_action_holds.h"
@@ -136,7 +137,7 @@ bool bind_frame_layout(FrameLayout& layout) {
         !layout_constant("playerHolds/frame.consumed_slot", layout.consumed_slot) ||
         !layout_constant("playerHolds/context.job", layout.job) ||
         !layout_constant("playerHolds/job.slice_storage", layout.slice_storage) ||
-        !input_offset(*types, "keen::ecs::PlayerInput", "fromClient", "digitalInput", layout.digital_input) ||
+        !playerstate::input::digital_input_offset(types, layout.digital_input) ||
         !input_offset(*types, "keen::ecs::ServerConsumedPlayerInput", "inputConsumer", "logicalStates", layout.logical_states))
         return false;
 

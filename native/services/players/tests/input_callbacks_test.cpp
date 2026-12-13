@@ -112,6 +112,7 @@ void reflected_buttons() {
     static KilnType consumed{KILN_TYPE_STRUCT, 8, 1}, consumer{KILN_TYPE_STRUCT, 8, 1};
     static KilnType word{KILN_TYPE_U64, 8, 0}, buttons{KILN_TYPE_ENUM, 1, 9};
     static bool alias = false;
+    static uint64_t digital_offset = 8;
     static KilnTypesApi types{};
     types.header.size = sizeof types;
     types.type_by_name = [](KilnStr name) -> const KilnType* {
@@ -132,7 +133,7 @@ void reflected_buttons() {
         if (type == &raw) { out->name = input::str("fromClient"); out->type = &client; }
         else if (type == &client) {
             out->name = input::str(i ? "digitalInput" : "movementStick");
-            out->offset = i * 8;
+            out->offset = i ? digital_offset : 0;
             out->type = &word;
         } else if (type == &consumed) { out->name = input::str("inputConsumer"); out->type = &consumer; }
         else if (type == &consumer) { out->name = input::str("logicalStates"); out->type = &word; }
@@ -162,6 +163,15 @@ void reflected_buttons() {
         assert(bool(input::g_layout.fields & KILN_PLAYER_INPUT_JUMP) == !duplicate);
         assert(bool(layout.move) == !duplicate);
     }
+    // Both fields still fit the enclosing record, but the same bytes cannot
+    // be both the second movement axis and a set of pressed buttons.
+    alias = false;
+    digital_offset = 4;
+    input::g_layout = {};
+    input::resolve_layout();
+    assert(!(input::g_layout.fields & (KILN_PLAYER_INPUT_MOVE | kiln::playerstate::InputHistory::Buttons)));
+    holds::FrameLayout overlapping{};
+    assert(!holds::bind_frame_layout(overlapping));
     input::g_layout = {};
     input::g_api = holds::g_api = &api;
 }

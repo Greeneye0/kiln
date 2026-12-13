@@ -77,25 +77,43 @@ bool checked_field(const KilnTypesApi* t, std::string_view type, std::string_vie
     return game_enum::field(t, type, name, &offset, &size) && size == expected && within(offset, size, parent);
 }
 
-void resolve_layout() {
-    const KilnTypesApi* t = game_enum::types(g_api);
+// Keep independent controls available. An overlap makes both interpretations
+// ambiguous, including when digitalInput aliases an unused part of the camera.
+bool resolve_offsets(const KilnTypesApi* t, Layout& layout) {
     const uint32_t size = game_enum::type_size(t, PlayerInputType);
     const uint32_t client_size = game_enum::type_size(t, ClientInputType);
     uint64_t client = 0;
-    if (!checked_field(t, PlayerInputType, "fromClient", size, client_size, client)) return;
-    if (checked_field(t, ClientInputType, "movementStick", client_size, sizeof(InputValues::move), g_layout.move)) {
-        g_layout.move += client;
-        g_layout.fields |= KILN_PLAYER_INPUT_MOVE;
-    }
-    uint64_t camera = 0;
+    if (!checked_field(t, PlayerInputType, "fromClient", size, client_size, client)) return false;
+    struct Span {
+        uint64_t at = 0;
+        uint32_t bytes = 0;
+        bool overlaps(Span b) const { return bytes && b.bytes && at < b.at + b.bytes && b.at < at + bytes; }
+    };
+    const auto part = [&](std::string_view name, uint32_t bytes) {
+        uint64_t at = 0;
+        return checked_field(t, ClientInputType, name, client_size, bytes, at) ? Span{at, bytes} : Span{};
+    };
     const uint32_t camera_size = game_enum::type_size(t, CameraType);
-    if (checked_field(t, ClientInputType, "camera", client_size, camera_size, camera) &&
-        checked_field(t, CameraType, "orientation", camera_size, sizeof(InputValues::rotation), g_layout.rotation)) {
-        g_layout.rotation += client + camera;
-        g_layout.fields |= KILN_PLAYER_INPUT_LOOK;
+    const auto move = part("movementStick", sizeof(InputValues::move));
+    const auto camera = part("camera", camera_size);
+    const auto digital = part("digitalInput", sizeof(uint64_t));
+    if (move.bytes && !move.overlaps(camera) && !move.overlaps(digital)) {
+        layout.move = client + move.at;
+        layout.fields |= KILN_PLAYER_INPUT_MOVE;
     }
-    if (checked_field(t, ClientInputType, "digitalInput", client_size, sizeof(uint64_t), g_layout.digital)) {
-        g_layout.digital += client;
+    if (camera.bytes && !camera.overlaps(move) && !camera.overlaps(digital) &&
+        checked_field(t, CameraType, "orientation", camera_size, sizeof(InputValues::rotation), layout.rotation)) {
+        layout.rotation += client + camera.at;
+        layout.fields |= KILN_PLAYER_INPUT_LOOK;
+    }
+    if (!digital.bytes || digital.overlaps(move) || digital.overlaps(camera)) return false;
+    layout.digital = client + digital.at;
+    return true;
+}
+
+void resolve_layout() {
+    const KilnTypesApi* t = game_enum::types(g_api);
+    if (resolve_offsets(t, g_layout)) {
         const auto* buttons = t->type_by_name(str(ButtonType));
         for (size_t i = 0; i < std::size(Buttons); ++i) {
             const auto index = player_input_index(*t, buttons, Buttons[i].name);
@@ -272,6 +290,13 @@ void install() {
     if (g_applied || synthetic) g_fields.store(g_layout.fields, std::memory_order_release);
 }
 }  // namespace
+
+bool digital_input_offset(const KilnTypesApi* types, size_t& offset) {
+    Layout layout{};
+    if (!resolve_offsets(types, layout)) return false;
+    offset = layout.digital;
+    return true;
+}
 
 void ready(const KilnApi* api, KilnOwner owner) {
     g_api = api;
