@@ -98,12 +98,14 @@ bool ground_program_register(const KilnWorldApi* w, std::string* why) {
     d.each = &each;
     d.other_read = KilnNames{kRequired, std::size(kRequired), 0};
     d.other_write = KilnNames{&kInput, 1, 0};
-    if (world->register_program(g_owner, &d, &program) != KILN_OK) {
+    if (world->register_program(g_owner, &d, &program) != KILN_OK || !program) {
         *why = "kiln.world refused the ground drive program";
         return false;
     }
     input_slot = world->program_slot(program, KILN_SLOT_OTHER_WRITE, kInput);
     if (input_slot < 0) {
+        world->unregister_program(program);
+        program = 0;
         *why = "the ground drive program has no ActorInput write slot";
         return false;
     }
@@ -111,6 +113,8 @@ bool ground_program_register(const KilnWorldApi* w, std::string* why) {
         required_hashes[i] = world->component_hash(kRequired[i]);
         read_slots[i] = world->program_slot(program, KILN_SLOT_OTHER_READ, kRequired[i]);
         if (!required_hashes[i] || read_slots[i] < 0) {
+            world->unregister_program(program);
+            program = 0;
             *why = "the ground drive program lacks a required body component";
             return false;
         }

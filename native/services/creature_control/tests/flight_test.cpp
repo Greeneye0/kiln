@@ -32,6 +32,10 @@ int main() {
     assert(valid_momentum(coast));
     assert(!valid_momentum({0, 90}));
     assert(std::abs(momentum_velocity({6, 0, 0}, {}, limits, coast, 1, 8).x - 4) < 0.001f);
+    // Reverse vertical direction: fast braking ends at zero. The rest of the
+    // step may accelerate into the new direction only at the acceleration limit.
+    assert(std::abs(momentum_approach(1, -4, 2, 20, 0.1f) + 0.1f) < 0.00001f);
+    assert(std::abs(momentum_approach(-1, 4, 2, 20, 0.1f) - 0.1f) < 0.00001f);
     assert(momentum_velocity({6, 0, 0}, {0, 0, 1}, limits, coast, 0.25f, 8).z < 2.4f);
     assert(momentum_velocity({0, 4, 0}, {0, 1, 0}, limits, coast, 0.25f, 14).y == 0);
     assert(momentum_velocity({6, 0, 0}, {1, 0, 0}, limits, coast, 0.25f, -1).x == 0);

@@ -108,12 +108,14 @@ bool program_register(const KilnWorldApi* world, std::string* why) {
     d.name = KilnStr{"kiln_creature_control", 21};
     d.each = &each;
     d.other_write = KilnNames{kOther, 2, 0};
-    if (W->register_program(g_owner, &d, &g_program) != KILN_OK) {
+    if (W->register_program(g_owner, &d, &g_program) != KILN_OK || !g_program) {
         *why = "kiln.world refused the program kiln_creature_control";
         return false;
     }
     g_slot_input = W->program_slot(g_program, KILN_SLOT_OTHER_WRITE, kOther[0]);
     if (g_slot_input < 0) {
+        W->unregister_program(g_program);
+        g_program = 0;
         *why = "the program kiln_creature_control has no other-write slot for ActorInput";
         return false;
     }
@@ -123,11 +125,12 @@ bool program_register(const KilnWorldApi* world, std::string* why) {
 }
 
 uint32_t program_state(uint32_t* engine_id) {
+    if (engine_id) *engine_id = 0;
     if (!W || !g_program) return KILN_PROGRAM_REFUSED;
     KilnProgramInfo info{};
     info.size = sizeof info;
     if (W->program_info(g_program, &info) != KILN_OK) return KILN_PROGRAM_REFUSED;
-    if (engine_id) *engine_id = info.engine_id;
+    if (engine_id && info.state == KILN_PROGRAM_ACTIVE) *engine_id = info.engine_id;
     return info.state;
 }
 

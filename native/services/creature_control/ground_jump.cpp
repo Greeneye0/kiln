@@ -180,8 +180,8 @@ bool resolve_program(int32_t program) {
 }  // namespace
 
 bool ground_jump_init(const KilnWorldApi* w) {
-    if (w->header.size < offsetof(KilnWorldApi, game_program_contract) + sizeof(w->game_program_contract) ||
-        !w->template_component || !w->game_program_find || !w->game_program_list || !w->game_program_contract ||
+    if (!has_template_component_api(w) ||
+        !w->game_program_find || !w->game_program_list || !w->game_program_contract ||
         !w->game_program_wrap || !w->game_program_unwrap || !w->game_wrap_info || !w->game_slice_iterate ||
         !w->game_slice_slot || !w->game_slice_mark || !w->game_slice_run_original) return false;
     collider_config_hash = w->component_hash(KilnStr{"MovementColliderConfig", 22});

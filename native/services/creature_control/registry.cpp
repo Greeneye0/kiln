@@ -198,7 +198,7 @@ uint32_t Broker::allocate_body(KilnOwner owner, KilnEntity entity, uint32_t base
     by_entity_[entity] = slot;
     {
         std::lock_guard lock(bodies_pub_[slot].mu);
-        bodies_pub_[slot].ground_written = false;
+        bodies_pub_[slot].flight_motion = bodies_pub_[slot].ground_written = false;
         bodies_pub_[slot].latch.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].causes.store(0, std::memory_order_relaxed);
         bodies_pub_[slot].entity.store(entity, std::memory_order_relaxed);
@@ -503,7 +503,7 @@ bool Broker::with_ground_authority(KilnOwner owner, KilnHandle handle, const Kil
 }
 
 bool Broker::with_flight_authority(KilnOwner owner, KilnHandle handle, const KilnControlBodyKey& key, uint64_t seq,
-                                   bool allow_ridden, bool (*write)(void*), void* data) const {
+                                   bool allow_ridden, bool (*write)(void*), void* data, bool moving_input) const {
     if (!handle || !owner || !seq || !key.world_epoch || key.reserved) return false;
     const PublishedLease& p = pub_[handle & (kLeaseSlots - 1)];
     std::lock_guard lease_lock(p.mu);
@@ -522,6 +522,7 @@ bool Broker::with_flight_authority(KilnOwner owner, KilnHandle handle, const Kil
     if (!write) return true;
     if (!write(data)) return false;
     bp.ground_written = true;
+    bp.flight_motion |= moving_input;
     return true;
 }
 

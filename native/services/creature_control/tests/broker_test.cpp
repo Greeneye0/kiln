@@ -1525,12 +1525,35 @@ void test_owned_mover_under_lifetime_and_exclusivity() {
     CHECK(!extra_veh.lease && extra_veh.result == KILN_CONTROL_RESULT_BUSY);
     CHECK(w.broker.with_ground_authority(kOwner, active.lease, key, active.transition_sequence));
 
+    // The previous nonzero mover feed still expires if a busy ledger made
+    // the ordinary ground stop miss a step. No new drive is required.
+    CHECK(w.broker.with_ground_authority(kOwner, active.lease, key, active.transition_sequence,
+        [](void*) { return true; }));
+    auto& mover = w.game.bodies.at(key.entity);
+    const int before = mover.zeroed;
+    mover.lifetime_busy = true;
+    w.step();
+    CHECK(mover.zeroed == before);
+    mover.lifetime_busy = false;
+    w.step();
+    CHECK(mover.zeroed == before + 1);
+
     // 5. ABA incarnation swap before retirement Pre runs: must NOT destroy the new entity incarnation!
     const int destroyed_before = w.game.destroyed;
     CHECK(w.broker.retire_mover(kOwner, key) == KILN_OK);
     w.game.bodies[key.entity].incarnation = 22;
     w.step(2);
     CHECK(w.game.destroyed == destroyed_before && w.game.bodies.contains(key.entity));
+    CHECK(w.broker.bodies() == 0);
+
+    // The same numeric ID can already have changed before the retirement
+    // request reaches the broker. Its old key is stale even before the next Pre.
+    state.size = sizeof state;
+    CHECK(w.broker.spawn_mover(kOwner, command, &state) == KILN_OK && state.lease);
+    w.game.bodies.at(state.body.entity).incarnation++;
+    CHECK(w.broker.retire_mover(kOwner, state.body) == KILN_ERR_NOT_FOUND);
+    w.step();
+    CHECK(w.game.destroyed == destroyed_before && w.game.bodies.contains(state.body.entity));
     CHECK(w.broker.bodies() == 0);
     g_lifetime_game = nullptr;
 }

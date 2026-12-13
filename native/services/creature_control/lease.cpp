@@ -532,6 +532,17 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         (body.phase == Phase::Removing && !r.ready))) {
         return reject_mover();
     }
+    // ActorInput persists. Expire motion in the earlier broker program so a
+    // lost program, disabled flight tap or skipped feed cannot leave it running.
+    // The ordered drive programs can replace this stop with fresh input.
+    {
+        auto& published = bodies_pub_[b];
+        std::lock_guard lock(published.mu);
+        if (body.winner != kNone && (published.flight_motion || (body.mover_owner && published.ground_written)))
+            ops->push_back(Op{body.key.entity, OpKind::ZeroInput, {}, body.incarnation});
+        published.flight_motion = false;
+        if (body.mover_owner) published.ground_written = false;
+    }
     // Commands settle between Pres, including when their Pending lease was canceled or preempted meanwhile.
     // Once Vehicle removed the behavior, restoring SteeringAgent cannot give this body back its AI.
     if (body.asked_behavior && !r.enemy_ai) body.behavior_removed = true;

@@ -334,7 +334,7 @@ KilnResult KILN_CALL t_drive_ground(KilnOwner owner, const KilnGroundDriveComman
 KilnResult KILN_CALL t_spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand* command, KilnControlState* out) {
     TICK_ONLY();
     if (!command) return KILN_ERR_INVALID_ARGUMENT;
-    if (!ground_ready(current_epoch())) return KILN_ERR_UNAVAILABLE;
+    if (!ground_ready(current_epoch()) || !g_lifetime || g_lifetime->ready(nullptr, 0) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     return g_broker->spawn_mover(owner, *command, out);
 }
 
@@ -373,6 +373,7 @@ const KilnCreatureControlApi kTable = {
 
 void KILN_CALL on_ready(void*) {
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (g_caps && g_caps->header.size < offsetof(KilnCapsApi, report) + sizeof(g_caps->report)) g_caps = nullptr;
     // 1. the layout guard: every path the broker reads or writes, by the game's own reflection
     const auto* types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1));
     const GuardResult guard = run_guard(types, &g_layout);
@@ -389,7 +390,9 @@ void KILN_CALL on_ready(void*) {
     // 2. kiln.world: entity reads, the program, write_other
     W = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1));
     if (!W || W->header.size < offsetof(KilnWorldApi, capabilities) + sizeof(W->capabilities) || !W->capabilities ||
-        !(W->capabilities() & KILN_WORLD_CAP_WRITE_OTHER)) {
+        !(W->capabilities() & KILN_WORLD_CAP_WRITE_OTHER) || !W->status || !W->exists || !W->component ||
+        !W->component_hash || !W->register_program || !W->unregister_program || !W->program_slot || !W->program_info ||
+        !W->write_other || !W->queue_remove || !W->queue_add) {
         W = nullptr;
         return go_off(KILN_CAP_REASON_SERVICE_MISSING, "needs kiln.world with programs and write_other");
     }
@@ -402,6 +405,8 @@ void KILN_CALL on_ready(void*) {
     h_steering = hash("SteeringAgent");
     h_dyn = hash("DynamicEnemy01BehaviorState");
     h_player = hash("PlayerInput");
+    if (!h_actor || !h_input || !h_steering || !h_dyn || !h_player)
+        return go_off(KILN_CAP_REASON_SYMBOL_MISSING, "missing creature control component identity");
     // 3. kiln.creatures: the broker's own AI-off layer
     C = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, sizeof(KILN_CREATURES_SERVICE) - 1}, 1));
     if (!C || C->header.size < offsetof(KilnCreaturesApi, ai_switch_get) + sizeof(C->ai_switch_get) ||
@@ -415,7 +420,8 @@ void KILN_CALL on_ready(void*) {
     if (!S || !S->destroy)
         return go_off(KILN_CAP_REASON_SERVICE_MISSING, "needs kiln.spawn with destroy to retire bodies after a fatal failure");
     int64_t wst = -1, nid = -1;
-    if (g_api->constant(KilnStr{"world.storage", 13}, &wst) == KILN_OK && g_api->constant(KilnStr{"items/storage.next_id", 21}, &nid) == KILN_OK &&
+    if (g_api->constant && g_api->constant(KilnStr{"world.storage", 13}, &wst) == KILN_OK &&
+        g_api->constant(KilnStr{"items/storage.next_id", 21}, &nid) == KILN_OK &&
         wst >= 0 && nid > 0 && nid < 0x10000 && (nid & 3) == 0) {
         g_world_storage = wst;
         g_next_id = nid;
@@ -459,20 +465,31 @@ void KILN_CALL on_ready(void*) {
         const std::string hold = "EntityLifetimeUnverified: " + g_lifetime_why;
         ground_report(KILN_CAP_REASON_POLICY, hold);
         jump_report(KILN_CAP_REASON_POLICY, hold);
-    } else if (!build_ok) {
-        ground_report(KILN_CAP_REASON_POLICY, "ground drive needs a verified build with hooks enabled");
+    } else if (!g_caps || !g_caps->find || !g_caps->report) {
+        ground_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs capability policy and reporting");
+        jump_report(KILN_CAP_REASON_SERVICE_MISSING, "ground jump needs capability policy and reporting");
+    } else if (!build_ok || kiln_caps_held(g_caps, KilnStr{kGroundRow, sizeof kGroundRow - 1})) {
+        const char* why_off = build_ok ? "ground drive is held by capability policy" : "ground drive needs a verified build with hooks enabled";
+        ground_report(KILN_CAP_REASON_POLICY, why_off);
+        jump_report(KILN_CAP_REASON_POLICY, why_off);
     } else if (!g_lifecycle_watched) {
         ground_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
         jump_report(KILN_CAP_REASON_SERVICE_MISSING, "ground drive needs server world lifetime notifications");
     } else if (g_world_storage < 0) {
         ground_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive needs the server entity counter to verify body identity");
+        jump_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground jump needs the server entity counter to verify body identity");
     } else if (!guard.ground_ok) {
         ground_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive layout guard: " + guard.ground_why);
+        jump_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground drive layout guard: " + guard.ground_why);
     } else if (!ground_program_register(W, &why)) {
         ground_report(KILN_CAP_REASON_FAULTED, why);
+        jump_report(KILN_CAP_REASON_FAULTED, why);
     } else {
         ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
-        if (!guard.jump_ok) {
+        constexpr char jump_row[] = "creature_control.ground.jump";
+        if (kiln_caps_held(g_caps, KilnStr{jump_row, sizeof jump_row - 1})) {
+            jump_report(KILN_CAP_REASON_POLICY, "ground jump is held by capability policy");
+        } else if (!guard.jump_ok) {
             jump_report(KILN_CAP_REASON_SYMBOL_MISSING, "ground jump layout guard: " + guard.jump_why);
         } else if (!ground_jump_init(W)) {
             jump_report(KILN_CAP_REASON_SERVICE_MISSING, "the native jump stage depends on checked kiln.world program access");
@@ -492,6 +509,8 @@ void KILN_CALL on_ready(void*) {
         // with its lab-only marker and kiln.labbot loaded (and kiln.labbot status.available checked on every Pre).
         const std::string hold = g_lifetime ? std::string(kFlightLedgerHold) : "EntityLifetimeUnverified: " + g_lifetime_why;
         flight_all_off(KILN_CAP_REASON_POLICY, hold);
+    } else if (!g_caps || !g_caps->find || !g_caps->report) {
+        flight_all_off(KILN_CAP_REASON_SERVICE_MISSING, "flight needs capability policy and reporting");
     } else if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
         flight_all_off(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
     } else if (!build_ok || !g_lifecycle_watched || g_world_storage < 0) {
@@ -548,7 +567,8 @@ bool lab_available() {
 }
 
 void refresh_lab_gates() {
-    const bool lab = g_lifetime != nullptr && lab_available();
+    const bool lab = (g_flight_lab_marker || g_ridden_flight_lab_marker) && g_lifetime &&
+                     g_lifetime->ready(nullptr, 0) == KILN_OK && lab_available();
     g_flight_lab_active.store(lab && (g_flight_lab_marker || g_ridden_flight_lab_marker), std::memory_order_release);
     g_ridden_flight_lab_active.store(lab && g_ridden_flight_lab_marker, std::memory_order_release);
 }

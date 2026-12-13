@@ -21,6 +21,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/flight_runtime_test.cpp" "$here/../flight.cpp" "$here/../registry.cpp" "$here/../lease.cpp" \
+    "$here/../program.cpp" "$here/../ground.cpp" "$here/../ground_jump.cpp" \
     "$here/../quarantine.cpp" "$here/../mover.cpp" -o "$out/flight-runtime-test"
 "$out/flight-test"
 "$out/flight-runtime-test"

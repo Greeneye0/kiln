@@ -182,6 +182,10 @@ struct Harness {
     uint32_t events_out_count = 0;
     std::vector<EmittedEvent> emitted;
     bool fail_program_emit = false;
+    bool fail_input_write = false;
+    bool fail_slot = false;
+    uint32_t world_caps = KILN_WORLD_CAP_MULTI_EVENTS | KILN_WORLD_CAP_WRITE_OTHER;
+    std::string_view missing_hash;
 
     // Queries state
     bool voxel_hit = true;
@@ -220,6 +224,7 @@ struct Harness {
     uintptr_t sym_neutral = kNeutralTarget;
     bool caps_held_landing = false;
     bool caps_held_profiles = false;
+    std::string_view unavailable_cap;
 
     uint64_t epoch = 1;
     uint64_t step = 0;
@@ -273,6 +278,7 @@ struct Harness {
     }
 
     static uint32_t KILN_CALL world_hash(KilnStr name) {
+        if (is_str(name, g_h->missing_hash)) return 0;
         if (is_str(name, "Actor")) return 1;
         if (is_str(name, "Velocity")) return 2;
         if (is_str(name, "Flying")) return 3;
@@ -333,7 +339,12 @@ struct Harness {
         *out = 101;
         return KILN_OK;
     }
-    static int32_t KILN_CALL world_program_slot(KilnHandle, int32_t, KilnStr) { return 0; }
+    static int32_t KILN_CALL world_program_slot(KilnHandle, int32_t, KilnStr) { return g_h->fail_slot ? -1 : 0; }
+    static KilnResult KILN_CALL unregister_program(KilnHandle program) {
+        CHECK(program == 101);
+        g_h->program_each = nullptr;
+        return KILN_OK;
+    }
     static KilnResult KILN_CALL world_program_info(KilnHandle, KilnProgramInfo* out) {
         out->state = g_h->program_state_val;
         out->engine_id = g_h->program_engine_id;
@@ -342,6 +353,7 @@ struct Harness {
     static void* KILN_CALL world_write_other(KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) {
         auto it = g_h->entities.find(e);
         if (it == g_h->entities.end() || !it->second.exists) return nullptr;
+        if (g_h->fail_input_write) return nullptr;
         if (size) *size = static_cast<uint32_t>(it->second.input_bytes.size());
         return it->second.input_bytes.data();
     }
@@ -415,7 +427,7 @@ struct Harness {
 
     static KilnResult KILN_CALL caps_find(KilnStr name, KilnCapRow* out) {
         static const char kGateText[] = KILN_CAP_GATE_TEXT "test";
-        out->state = KILN_CAP_AVAILABLE;
+        out->state = is_str(name, g_h->unavailable_cap) ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE;
         out->reason = KILN_CAP_REASON_NONE;
         out->text = {nullptr, 0};
         if ((is_str(name, "creature_control.flight.landing") && g_h->caps_held_landing) ||
@@ -460,6 +472,8 @@ struct Harness {
         world_api.template_component = &world_template_component;
         world_api.position = &world_position;
         world_api.register_program = &world_register_program;
+        world_api.unregister_program = &unregister_program;
+        world_api.capabilities = []() -> uint32_t { return g_h->world_caps; };
         world_api.program_slot = &world_program_slot;
         world_api.program_info = &world_program_info;
         world_api.write_other = &world_write_other;
@@ -766,6 +780,18 @@ void test_registration_and_gamefunctions_current_entity_id() {
 
 // 2. Grounded takeoff: MovementCollider readiness gate, State 0 -> State 1 bounded retry, non-steerable TakingOff, timeout
 void test_grounded_takeoff_collider_gate_and_retry() {
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(2009);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.has_collider = false;
+        const auto auth = h.authority_of(h.grant_lease(2009));
+        const auto profile = h.hover_profile();
+        KilnFlightState state{}; state.size = sizeof state;
+        CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+        CHECK(!flight_owns_body(2009));
+    }
     {
         Harness h;
         CHECK(h.register_flight());
@@ -1165,7 +1191,268 @@ void test_authority_driver_loss_and_ridden_gate() {
     CHECK(flight_start(kOwner, &ko_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_UNAVAILABLE);
 }
 
+// The world, generated calls and subscriptions are a single admission decision.
+void test_dependency_loss_and_registration_rollback() {
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        CHECK(h.invoke_store(false, 1111).velocity.x == 99 && h.current_entity_calls == 0);
+        h.unavailable_cap = "queries.placement_exclusions";
+        h.tick();
+        CHECK(g_last_flight_cap == KILN_CAP_REASON_NONE && g_last_landing_cap != KILN_CAP_REASON_NONE);
+        h.unavailable_cap = "queries.voxel_ray";
+        h.tick();
+        CHECK(g_last_flight_cap != KILN_CAP_REASON_NONE && g_last_landing_cap != KILN_CAP_REASON_NONE);
+        h.unavailable_cap = {};
+        h.tick();
+        CHECK(g_last_flight_cap == KILN_CAP_REASON_NONE && g_last_landing_cap == KILN_CAP_REASON_NONE);
+        flight_reset_for_test();
+        CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
+        CHECK(h.register_flight());
+    }
+    for (int missing = 0; missing < 7; ++missing) {
+        Harness h;
+        switch (missing) {
+            case 0: h.world_api.header.size = offsetof(KilnWorldApi, template_component); break;
+            case 1: h.world_caps &= ~KILN_WORLD_CAP_MULTI_EVENTS; break;
+            case 2: h.gf_api.call = nullptr; break;
+            case 3: h.gf_api.unsubscribe = nullptr; h.refuse_neutral = true; break;
+            case 4: h.missing_hash = "Velocity"; break;
+            case 5: h.fail_slot = true; break;
+            case 6: h.refuse_neutral = true; break;
+        }
+        CHECK(!h.register_flight());
+        CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
+        h.gf_api.unsubscribe = &Harness::unsubscribe;
+    }
+    {
+        Harness h;
+        h.add_entity(2050);
+        auto a = h.authority_of(h.grant_lease(2050));
+        const KilnVec3 site{};
+        KilnFlightState s{}; s.size = sizeof s;
+        CHECK(h.inspect(a).result == KILN_FLIGHT_UNAVAILABLE);
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_UNAVAILABLE);
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.current_entity_state = KILN_GF_STATE_FAULTED;
+        h.tick();
+        CHECK(g_last_flight_cap == KILN_CAP_REASON_FAULTED);
+        CHECK(g_last_profiles_cap == KILN_CAP_REASON_FAULTED && g_last_landing_cap == KILN_CAP_REASON_FAULTED);
+    }
+}
+
+KilnFlightAuthority armed(Harness& h, KilnEntity id, bool momentum = false) {
+    auto a = h.authority_of(h.grant_lease(id));
+    const auto profile = momentum ? h.momentum_profile() : h.hover_profile();
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    h.invoke_store(false, id);
+    h.tick();
+    h.invoke_store(false, id);
+    CHECK(h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+    return a;
+}
+
+void test_idle_interrupt_and_renewal() {
+    for (int loss = 0; loss < 7; ++loss) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(2051);
+        const auto a = armed(h, 2051);
+        CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick(1, 6);
+        CHECK(body.read_input_world_move().x == 1);
+        body.velocity = h.invoke_store(true, 2051).velocity;
+        CHECK(body.velocity.x == 2);
+        switch (loss) {
+            case 0: break; // no refresh
+            case 1: h.taps[0].disabled(501, h.taps[0].user); break;
+            case 2: g_flight_runtime_gate = false; break;
+            case 3: h.program_state_val = KILN_PROGRAM_PENDING; break;
+            case 4: body.has_dynamic = false; break;
+            case 5: body.actor_flags = kReadyBit; break;
+            case 6: body.actor_flags = kReadyBit | kGroundedBit; break; // no controlled touchdown
+        }
+        if (loss == 1 || loss == 2) {
+            CHECK(!flight_owns_body(2051));
+            CHECK(h.invoke_store(true, 2051).velocity.x == 99);
+        }
+        h.tick(1, 6);
+        CHECK(body.read_input_world_move().x == 0);
+        CHECK(h.emitted.empty());
+        if (!loss) {
+            CHECK(h.invoke_store(false, 2051).velocity.x == 0);
+            CHECK(h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+        } else {
+            CHECK(!flight_owns_body(2051));
+            CHECK(h.invoke_store(false, 2051).velocity.x == 99);
+            if (loss >= 4) {
+                CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
+                CHECK(h.drive(a, {}) == KILN_FLIGHT_NO_AUTHORITY);
+            }
+        }
+        if (loss == 3) {
+            h.program_state_val = KILN_PROGRAM_ACTIVE;
+            h.tick();
+            CHECK(h.inspect(a).result == KILN_FLIGHT_NOT_STARTED);
+        }
+    }
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(2052);
+    const auto a = armed(h, 2052, true);
+    body.velocity = {6, 0, 0};
+    h.tick(1, 6);
+    CHECK(std::abs(h.invoke_store(false, 2052).velocity.x - 5.8f) < 0.01f);
+    const auto rider = h.grant_lease(2052, KILN_CONTROL_ROLE_RIDDEN, kOther);
+    CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.broker.release(kOther, rider.lease) == KILN_OK);
+    h.tick();
+    KilnControlState renewed{}; renewed.size = sizeof renewed;
+    CHECK(h.broker.query(a.lease, &renewed) == KILN_OK && renewed.transition_sequence != a.transition_sequence);
+    const auto next = h.authority_of(renewed);
+    CHECK(h.drive(a, {}) == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.inspect(next).result == KILN_FLIGHT_NOT_STARTED);
+    const auto hover = h.hover_profile();
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &next, &hover, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+    CHECK(h.drive(next, {}) == KILN_FLIGHT_NOT_READY);
+    h.tick();
+    h.invoke_store(false, 2052);
+    h.tick();
+    CHECK(h.drive(next, {}) == KILN_FLIGHT_ACCEPTED);
+}
+
+void test_landing_requires_current_evidence() {
+    const KilnVec3 site{};
+    KilnFlightState s{}; s.size = sizeof s;
+    {
+        Harness h;
+        h.missing_landing_feature = "qualified/queries.collider_registration";
+        CHECK(h.register_flight());
+        h.add_entity(2057).position = {0, 0.4, 0};
+        const auto a = armed(h, 2057);
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_UNAVAILABLE);
+        h.tick();
+        CHECK(h.emitted.empty() && h.inspect(a).phase == KILN_FLIGHT_AIRBORNE);
+    }
+    for (int loss = 0; loss < 8; ++loss) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(2053);
+        body.position = {0, 0.4, 0};
+        const auto a = armed(h, 2053, loss % 2);
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        switch (loss) {
+            case 0: body.has_velocity = false; break;
+            case 1: body.velocity.y = NAN; break;
+            case 2: body.action_active = true; break;
+            case 3: h.volume_written = 1; break;
+            case 4: body.actor_flags = kReadyBit | kGroundedBit; break;
+            case 5: body.position.y = NAN; break;
+            case 6: h.floor_y = -0.32; break; // actual drop exceeds the 0.63 m release limit
+            case 7: h.fail_input_write = true; break;
+        }
+        h.tick();
+        CHECK(h.emitted.empty());
+        if (loss == 4) CHECK(h.inspect(a).phase != KILN_FLIGHT_GROUNDED);
+        if (loss == 7) {
+            h.invoke_store(false, 2053);
+            h.fail_input_write = false;
+            h.tick();
+            CHECK(h.emitted.empty()); // no input, no new neutral witness
+        }
+    }
+    for (int loss = 0; loss < 5; ++loss) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(2054);
+        body.position = {0, 0.4, 0};
+        const auto a = armed(h, 2054, loss % 2);
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.emitted.size() == 1);
+        CHECK(h.invoke_store(false, 2054).velocity.x == 99); // stop already enqueued in this step
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position.y = 0;
+        switch (loss) {
+            case 0: body.action_active = true; break;
+            case 1: body.collider_result_set = false; break;
+            case 2: body.collider_ground_distance = 3; break;
+            case 3: body.velocity.x = 2; break;
+            case 4: h.volume_clear = false; break;
+        }
+        h.tick();
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING && flight_owns_body(2054));
+        body.action_active = false;
+        body.collider_result_set = true;
+        body.collider_ground_distance = 0;
+        body.velocity = {};
+        h.volume_clear = true;
+        h.tick();
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(2054));
+    }
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(2056);
+        body.position = {0, 0.4, 0};
+        const auto a = armed(h, 2056);
+        CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.emitted.size() == 1);
+        body.action_active = true;
+        h.tick(27, 12);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
+        CHECK(h.invoke_store(false, 2056).velocity.x == 99);
+    }
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(2055);
+    body.position = {0, 0.4, 0};
+    const auto a = armed(h, 2055);
+    CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+    h.volume_clear = false;
+    for (int i = 0; i < 11; ++i) {
+        h.tick(1, 12);
+        h.invoke_store(false, 2055);
+    }
+    CHECK(h.inspect(a).result == KILN_FLIGHT_LANDING_ABORTED);
+    body.actor_flags = kReadyBit;
+    h.tick();
+    CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
+}
+void test_ground_program_dependencies() {
+    Harness h;
+    std::string why;
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity, uint32_t*) -> const void* { return nullptr; };
+    h.fail_slot = true;
+    CHECK(!program_register(&world, &why) && !h.program_each);
+    CHECK(!ground_program_register(&world, &why) && !h.program_each);
+    h.fail_slot = false;
+    world.component_hash = &Harness::world_hash; // no DynamicLocomotion
+    CHECK(!ground_program_register(&world, &why) && !h.program_each);
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    CHECK(program_register(&world, &why));
+    uint32_t id = 0;
+    h.program_state_val = KILN_PROGRAM_PENDING;
+    CHECK(program_state(&id) == KILN_PROGRAM_PENDING && id == 0);
+    h.program_state_val = KILN_PROGRAM_ACTIVE;
+    CHECK(program_state(&id) == KILN_PROGRAM_ACTIVE && id == h.program_engine_id);
+}
 }  // namespace
+
+namespace kcc {
+void ground_report(uint32_t, const std::string&) {}
+void jump_report(uint32_t, const std::string&) {}
+}
 
 int main() {
     test_registration_and_gamefunctions_current_entity_id();
@@ -1173,6 +1460,10 @@ int main() {
     test_hover_momentum_and_profiles();
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();
+    test_dependency_loss_and_registration_rollback();
+    test_idle_interrupt_and_renewal();
+    test_landing_requires_current_evidence();
+    test_ground_program_dependencies();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

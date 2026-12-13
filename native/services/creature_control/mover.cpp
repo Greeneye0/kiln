@@ -71,6 +71,10 @@ KilnResult Broker::retire_mover(KilnOwner owner, const KilnControlBodyKey& key) 
         return KILN_ERR_INVALID_ARGUMENT;
     const auto b = find_body(key);
     if (b == kNone || bodies_[b].mover_owner != owner) return KILN_ERR_NOT_FOUND;
+    // The ID may have been reused since Pre. A busy ledger still allows
+    // revocation, but destruction waits for positive proof at the next barrier.
+    const auto read = game_->read(key.entity);
+    if (!unanswered(read) && !alive(bodies_[b], read)) return KILN_ERR_NOT_FOUND;
     bodies_[b].fatal = true;
     latch(b, KILN_CONTROL_CAUSE_RELEASE);
     return KILN_OK;

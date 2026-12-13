@@ -17,6 +17,13 @@ inline bool valid_momentum(const MomentumTuning& v) {
 }
 
 inline float momentum_approach(float current, float target, float acceleration, float deceleration, float dt) {
+    if (current * target < 0) {
+        const float braking_time = std::abs(current) / deceleration;
+        if (braking_time < dt) {
+            const float remaining = acceleration * (dt - braking_time);
+            return std::clamp(target, -remaining, remaining);
+        }
+    }
     const bool growing = std::abs(target) > std::abs(current) && current * target >= 0;
     const float delta = (growing ? acceleration : deceleration) * dt;
     return current + std::clamp(target - current, -delta, delta);

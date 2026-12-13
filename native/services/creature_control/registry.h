@@ -100,6 +100,7 @@ struct BodyPublished {
     std::atomic<uint32_t> entity{0};
     std::atomic<uint32_t> incarnation{0};  // the bound entity's incarnation (0: bound without the lifetime ledger)
     std::atomic<uint32_t> latch{0};       // the quarantine cause that holds the body, 0 = none
+    bool flight_motion = false;        // one-step input, expired by the broker before the next flight feed
     bool ground_written = false;       // protected by mu; ground input may need clearing on handoff
     std::atomic<uint32_t> causes{0};      // every cause reported (bit n = cause n)
 };
@@ -165,7 +166,7 @@ public:
     // Vehicle, PetStay, AI-on roles and Quarantine are always refused. No engine calls from the callback.
     bool with_flight_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
                                uint64_t transition_sequence, bool allow_ridden,
-                               bool (*write)(void*) = nullptr, void* data = nullptr) const;
+                               bool (*write)(void*) = nullptr, void* data = nullptr, bool moving_input = false) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
     KilnResult spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& command, KilnControlState* out);

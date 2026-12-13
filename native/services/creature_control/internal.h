@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,6 +23,11 @@ extern Layout g_layout;   // as the types guard resolved it
 
 void logf(int32_t level, const char* fmt, ...);
 bool on_tick();
+
+inline bool has_template_component_api(const KilnWorldApi* w) {
+    return w && w->header.size >= offsetof(KilnWorldApi, template_component) + sizeof(w->template_component) &&
+           w->template_component;
+}
 
 // program.cpp: the broker's serial world program (SYSTEM, host only, other-write ActorInput and SteeringAgent).
 // Registered once from on_ready; executes the ops each Pre hands it, in the step that follows.
