@@ -13,6 +13,7 @@ CHANNEL = "kiln:content"
 MSG_PART = 0
 MSG_TEXT = 4  # ContentSync.MsgOfferTexts (3 is the client missing-items report)
 PROPERTY = "kiln.content.offer_texts"
+MAX_CONTENT = 65536 * 1024  # upper bound on ContentSync's configurable limit
 
 
 def peer(port, name):
@@ -31,6 +32,13 @@ class _ContentReader(nt.R):
         raise ValueError("varint too long")
 
 
+def fnv(data):
+    value = 2166136261
+    for byte in data:
+        value = ((value ^ byte) * 16777619) & 0xffffffff
+    return value
+
+
 def snapshot(body):
     r = _ContentReader(body)
     # Mirror OfferTextSync.Snapshot.Decode. A dict comprehension would hide duplicate IDs.
@@ -43,10 +51,7 @@ def snapshot(body):
             key, encoded = r.u32(), r.blob()
             if not key or key in texts or not 1 <= len(encoded) <= 63 or b"\0" in encoded:
                 raise AssertionError(f"invalid or duplicate offer text ID {key}")
-            tag = 2166136261
-            for byte in b"emf.verb:" + encoded:
-                tag = ((tag ^ byte) * 16777619) & 0xffffffff
-            if key != tag:
+            if key != fnv(b"emf.verb:" + encoded):
                 raise AssertionError(f"offer text does not match ID {key}")
             texts[key] = encoded.decode()
         padding = r.rest()
@@ -70,29 +75,45 @@ def receive(link, expected, seconds=15):
 
 def definitions(link, expected, seconds=28):
     end = time.monotonic() + seconds
-    items = {}
+    incoming = None
     while time.monotonic() < end:
         body = link.take(CHANNEL, MSG_PART, seconds=1)
         if body is None:
             continue
-        r = _ContentReader(body)
-        format_id, state = r.u16(), r.u32()
-        r.u64()  # generation
-        r.u32()  # decompressed length
-        r.u32()  # field count
-        part, count, codec, content = r.u16(), r.u16(), r.u8(), r.blob()
-        if format_id != 1 or codec != 1 or count == 0:
-            continue
-        pieces = items.setdefault(state, {})
-        pieces[part] = content
-        if len(pieces) != count:
-            continue
-        doc = json.loads(zlib.decompress(b"".join(pieces[i] for i in range(count)), -15))
-        for row in doc.get("@definitions", []):
-            if "offerTexts" in row:
-                snap = row["offerTexts"]
-                if {text["text"] for text in snap["texts"]} == set(expected):
-                    return snap
+        try:
+            r = _ContentReader(body)
+            format_id, state = r.u16(), r.u32()
+            r.u64()  # generation
+            size = r.u32()
+            r.u32()  # field count
+            part, count, codec, content = r.u16(), r.u16(), r.u8(), r.blob()
+            if (format_id != 1 or codec != 1 or not part < count <= 4096 or
+                    size > MAX_CONTENT or len(content) > 97 * 1024):
+                raise AssertionError("invalid join content part")
+            # ContentSync.OnPart keeps one incoming document and the first copy of each part.
+            if incoming != (state, count):
+                incoming, pieces, received = (state, count), {}, 0
+            if part not in pieces:
+                received += len(content)
+                if received > MAX_CONTENT + MAX_CONTENT // 8 + 1024:
+                    raise AssertionError("join content exceeds the client limit")
+                pieces[part] = content
+            if len(pieces) != count:
+                continue
+            incoming = None
+            stream = zlib.decompressobj(-15)
+            raw = stream.decompress(b"".join(pieces[i] for i in range(count)), size + 1)
+            if not stream.eof or len(raw) != size or (fnv(raw) or 1) != state:
+                raise AssertionError("join content length or state ID mismatch")
+            doc = json.loads(raw.decode())
+            for row in doc.get("@definitions", []):
+                if isinstance(row, dict) and "offerTexts" in row:
+                    snap = row["offerTexts"]
+                    if {text["text"] for text in snap["texts"]} == set(expected):
+                        return snap
+                    break  # Only the first offerTexts section is read by OfferTextSync.
+        except (ValueError, zlib.error, KeyError, TypeError, AttributeError) as exc:
+            raise AssertionError(f"malformed join content: {exc}") from exc
     raise AssertionError(f"{link.name}: no join definition with current offer text")
 
 
