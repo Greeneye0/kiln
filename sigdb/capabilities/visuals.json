@@ -348,37 +348,6 @@
       ],
       "confidence": "checked",
       "note": "since 33.x (api-geometry). The server world's direct children of a creature or NPC (engine record parent via kiln.spawn) with ServerSlotAttachment or SlotAttachment, no CombatFlags/DamageSusceptibility, and a template ModelResource naming a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE; on a dedicated server the skeleton is not read: RIGID_UNKNOWN). Slot named through kiln.types keen::AttachmentSlot; child and creature incarnations from kiln.internal.world.lifetime. Read only; one full entity scan per call. A joined client has no server world (reason no-world)"
-    },
-    "visuals.attachment_visibility": {
-      "kind": "service-row",
-      "sides": [
-        "server",
-        "client"
-      ],
-      "producer": "kiln.visuals",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "visuals.creature_attachments",
-          "world.tracked_writes"
-        ],
-        "layouts": [
-          "keen::ecs::Hide.isHidden"
-        ]
-      },
-      "api": [
-        "CreatureAttachment.Hide"
-      ],
-      "evidence": [
-        "native/services/visuals/attachment_visibility.cpp:378",
-        "native/services/visuals/attachment_visibility.cpp:423",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:261",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:361",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:480",
-        "docs/re/player-state.md:368"
-      ],
-      "confidence": "checked",
-      "note": "since 33.x (api-geometry). Hide.isHidden of one listed child by kiln.world tracked writes under kiln.visuals' declared name (write_declare Hide), owner-composed leases restoring the visibility in effect without them; leases end without writing when the child or creature incarnation, the slot or the session changes. Hide carries the replication bit (static); a remote client's presentation of the change and a late joiner's view are not observed live yet. The child is never despawned or changed otherwise"
     }
   }
 }

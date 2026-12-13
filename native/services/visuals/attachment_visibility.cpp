@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder visuals (creature attachments: read-only listing of a creature's rigid visual children; Hide declared for kiln.visuals' tracked writes)
+// gate: binder visuals (creature attachments: read-only listing of a creature's rigid visual children)
 // kiln.visuals creature attachments (since 0.2.0-dev.33, api-geometry; native/core/abi/services/kiln_visuals.h):
 //  - creature_attachments: the server world's direct children of a creature (the engine record's parent, kiln.spawn
 //    entity_info) that carry ServerSlotAttachment or SlotAttachment, no CombatFlags or DamageSusceptibility, and a
@@ -7,9 +7,6 @@
 //    SlotAttachmentBase.attachmentSlot named through kiln.types' keen::AttachmentSlot (the typed slot catalog); each row
 //    carries the child's and the creature's incarnations (kiln.internal.world.lifetime) and the server world session.
 //  - attachment_check: is that row still the same child, incarnation, parent, slot and session; its Hide now.
-//  - Hide is declared for tracked writes under "kiln.visuals" (kiln.world write_declare, as kiln.players does for an
-//    invisible player's weapons): Kiln.Visuals' CreatureAttachment.Hide leases write Hide.isHidden through kiln.world's
-//    tracked writes; nothing here writes the game.
 // Nothing here hooks the game or calls a game function. Every member runs on the tick thread, where kiln.world's
 // component reads and kiln.spawn's entity list are made.
 #include <windows.h>
@@ -37,7 +34,6 @@
 namespace kav {
 namespace {
 
-constexpr char kWho[] = "kiln.visuals";
 constexpr char kIncarnationFeature[] = "qualified/world.entity_incarnation";
 constexpr uint32_t kMaxPlayerEntity = 1023;  // player characters (kiln.build and kiln.players use the same range)
 
@@ -60,7 +56,6 @@ std::mutex g_mu;  // g_layout, g_layout_state, g_layout_why
 Layout g_layout;
 int g_layout_state = 0;  // 0 not tried, 1 ok, 2 missing
 std::string g_layout_why;
-bool g_hide_declared = false;
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -369,18 +364,8 @@ KilnResult KILN_CALL attachment_check(const KilnVisualsAttachment* a, KilnVisual
 }
 
 void attachments_ready(const KilnCapsApi* caps) {
-    // Hide for kiln.visuals' tracked writes: from on_ready, before the first server world registers its programs. A
-    // joined client has no tracked writes (the server decides): the row says so.
-    KilnResult declared = KILN_ERR_UNAVAILABLE;
-    if (const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 1);
-        w && w->header.size >= offsetof(KilnWorldApi, write_declare) + sizeof(void*) && w->write_declare) {
-        const KilnStr names[] = {{"Hide", 4}};
-        declared = w->write_declare(g_owner, KilnStr{kWho, sizeof kWho - 1}, names, 1);
-    }
-    g_hide_declared = declared == KILN_OK;
     if (!caps || !caps->report) return;
     const char* list_name = "visuals.creature_attachments";
-    const char* vis_name = "visuals.attachment_visibility";
     auto report = [&](const char* name, uint32_t state, uint32_t reason, const std::string& text) {
         caps->report(g_owner, ks(name), state, reason, KilnStr{text.data(), text.size()});
     };
@@ -402,27 +387,10 @@ void attachments_ready(const KilnCapsApi* caps) {
     }
     if (reason != KILN_CAP_REASON_NONE) {
         report(list_name, KILN_CAP_UNAVAILABLE, reason, why);
-        report(vis_name, KILN_CAP_UNAVAILABLE, reason, "needs visuals.creature_attachments: " + why);
         return;
     }
     report(list_name, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            "a server world's creature children with a slot and a rigid model, by incarnation (dedicated or hosted)");
-    bool hide_ok;
-    {
-        std::lock_guard lock(g_mu);
-        hide_ok = g_layout.hide_ok;
-    }
-    if (!hide_ok)
-        report(vis_name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
-               "kiln.types has no keen::ecs::Hide.isHidden (1 byte) on this build");
-    else if (!g_hide_declared)
-        report(vis_name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
-               "kiln.world took no tracked writes of Hide for kiln.visuals (" + std::to_string(declared) +
-                   "): tracked writes do not work on this build");
-    else
-        report(vis_name, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
-               "server tracked writes of Hide.isHidden (replicated type, static evidence); remote presentation not "
-               "observed live yet");
 }
 
 void attachments_unload() {

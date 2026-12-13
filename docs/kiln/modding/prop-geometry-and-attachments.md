@@ -1,113 +1,48 @@
-# Prop geometry and attachments
+# Find props and inspect creature attachments
 
-Since 0.2.0-dev.33 you can ask how much room a placed prop takes up, find the props whose model reaches into an area, and
-hide a creature's held weapon or lantern for as long as you need. Contract, capability rows and edge cases:
-[services/prop-geometry-and-attachments.md](../services/prop-geometry-and-attachments.md).
+Call these APIs on the server tick. A host reads its server world. A dedicated server lacks the model data, so treat a missing box or an unavailable attachment list as unknown. A joined client cannot perform either query.
 
-Use `Build`, `Creatures`, `Visuals` and `World` in your mod's `KilnServices`.
-
-**Availability in dev.33.** Everything runs on the server world's tick: a dedicated server, or the world of a game that
-hosts. Prop model boxes need the game's model data, which a **host** has and a dedicated server does not. On a dedicated
-server `PropGeometry.Model` is unknown with a reason, and overlap answers are incomplete. Check `Capabilities.Is(...)` and show
-`Capabilities.Why(...)` when a row is off.
-
-## Units and axes
-
-Positions are world metres. **+Y is up**; X and Z are the ground plane. A `WorldAabb` is an axis-aligned box from `Min` to
-`Max`. Boxes are closed, so touching faces count as overlapping. A rotated prop's box is the axis-aligned box around its
-rotated model, so it is a little larger than the prop.
-
-## Look around, then hide what a creature holds
-
-The first command lists the props whose **model** reaches into a box around you. It is read-only and changes nothing in
-the world. The second hides the weapons and lanterns of creatures within 10 m, and the third puts them back. Each hide is
-a lease. Disposing it restores the attachment, and Kiln also restores everything your mod hid when the mod unloads.
-`OnUnload` releases the leases anyway, so the cleanup is visible in your own code.
+Add `Build`, `Creatures`, `Visuals` and `World` to your mod's `KilnServices`. These commands read snapshots and have nothing to dispose.
 
 ```csharp
 using Kiln;
-using System;
-using System.Collections.Generic;
 
-public sealed class Disarm : Mod
+public sealed class InspectModels : Mod
 {
-    // One lease per hidden attachment. Disposing a lease shows the attachment again.
-    private readonly List<IDisposable> hidden = new();
-
-    [Command("props-here", Description = "list the props whose model reaches within 4 m of you", Permission = CommandPermission.Admin)]
+    [Command("props-here", Description = "List placed props reaching this area", Permission = CommandPermission.Admin)]
     private void PropsHere(CommandContext c)
     {
-        if (!Build.Available) throw new CommandException($"kiln.build is off: {Capabilities.Why("kiln.build")}");
-        var at = World.Position(c.Source.Player) ?? throw new CommandException("your position is not known");
-        var min = new WorldPosition(at.X - 4, at.Y - 1, at.Z - 4);   // +Y is up: 1 m below your feet ...
-        var max = new WorldPosition(at.X + 4, at.Y + 3, at.Z + 4);   // ... to 3 m above them
-        // Model: compared by the prop's model box, never by its origin, so a long wall whose origin is far away still counts.
-        var found = Build.PropsOverlapping(min, max, PropExtent.Model);
+        if (!Build.Available) throw new CommandException(Capabilities.Why("kiln.build"));
+        var at = World.Position(c.Source.Player) ?? throw new CommandException("Position unavailable");
+        var min = new WorldPosition(at.X - 4, at.Y - 1, at.Z - 4);
+        var max = new WorldPosition(at.X + 4, at.Y + 3, at.Z + 4);
+        var found = Build.PropsOverlapping(min, max);
         foreach (var prop in found.Matches)
-            c.Reply($"{prop.DisplayName}: {prop.Model?.DisplayName ?? "no model"}");
-        // Not complete: an extent was unknown (a dedicated server has no model data) or nearby cells are not loaded.
-        c.Reply(found.Complete ? found.DisplayName : $"{found.DisplayName}: {found.Reason}");
+            c.Reply($"{prop.DisplayName} — {prop.Model?.DisplayName}");
+        if (!found.Complete) c.Reply($"Partial result — {found.Reason}");
     }
 
-    [Command("disarm", Description = "hide the weapons and lanterns of creatures near you", Permission = CommandPermission.Admin)]
-    private void DisarmNear(CommandContext c)
+    [Command("inspect-attachments", Description = "List nearby creatures' rigid attachments", Permission = CommandPermission.Admin)]
+    private void InspectAttachments(CommandContext c)
     {
         if (!Capabilities.Is(CreatureAttachments.ListCapability))
-            throw new CommandException($"attachments are off: {Capabilities.Why(CreatureAttachments.ListCapability)}");
-        if (!Capabilities.Is(CreatureAttachments.VisibilityCapability))
-            throw new CommandException($"hiding is off: {Capabilities.Why(CreatureAttachments.VisibilityCapability)}");
-        var at = World.Position(c.Source.Player) ?? throw new CommandException("your position is not known");
-        var before = hidden.Count;
+            throw new CommandException(Capabilities.Why(CreatureAttachments.ListCapability));
+        var at = World.Position(c.Source.Player) ?? throw new CommandException("Position unavailable");
         foreach (var creature in Creatures.Near(at, 10))
         {
-            if (!CreatureAttachments.TryList(EntityRef.Of(creature), out var attachments, out var why))
-            {
-                c.Reply($"skipped {creature}: {why}");
-                continue;
-            }
-            foreach (var attachment in attachments)
-                hidden.Add(attachment.Hide());   // only this model: the creature still fights and drops loot as before
+            if (!CreatureAttachments.TryList(EntityRef.Of(creature), out var items, out var why))
+                c.Reply($"Skipped {creature} — {why}");
+            else
+                foreach (var item in items) c.Reply(item.DisplayName);
         }
-        c.Reply($"hid {hidden.Count - before} attachments");
-    }
-
-    [Command("rearm", Description = "show everything this mod hid again", Permission = CommandPermission.Admin)]
-    private void Rearm(CommandContext c)
-    {
-        var count = hidden.Count;
-        ShowAll();
-        c.Reply($"showing {count} attachments again");
-    }
-
-    public override void OnUnload() => ShowAll();
-
-    private void ShowAll()
-    {
-        foreach (var lease in hidden) lease.Dispose();   // any thread; the restoring write follows on the next tick
-        hidden.Clear();
     }
 }
 ```
 
-What to expect:
+The box extends four metres to each side, one metre below your feet and three above them. A long wall can match even when its origin is outside the area. A model box can include open space, such as a doorway. Never use this result to decide whether a placement is safe or a physics ray is clear.
 
-- `found.Matches` lists every prop known to match, even when `found.Complete` is false. `Complete` is true only when every
-  nearby prop's model was known and every streaming cell within 256 m of the box was loaded on that step. Never read an
-  incomplete answer as "nothing else is there".
-- For one prop you already have, use `Build.PropBounds(entity)`. `Model` null with `ModelKnown` true means the prop draws
-  no model. `Model` null with `ModelKnown` false means it is unknown, and `Reason` says why. `HasVisibleModel` says
-  whether the prop draws anything at all (null: not known).
-- An empty attachment list is a real answer: the creature has nothing separate to hide. Its weapon, if it has one, is part
-  of its own model.
-- Leases compose. If two mods hide the same lantern, it comes back only when both let go, and it comes back to whatever the
-  game itself wants it to be. A lease also ends by itself when the creature or the attachment despawns, so you never need
-  to track deaths.
-- A `CreatureAttachment` is a snapshot of one child. If the creature swaps weapons, `Hide()` on the old one throws
-  `InvalidOperationException`. List the creature again.
+For one known prop, use `Build.PropBounds(entity)`. Check `ModelKnown` before interpreting a null `Model`. For a group, make one overlap query to avoid repeated scans.
 
-## Model references
+A creature's rigid children can include lanterns and other props. A slot label alone does not tell you what a child does. Keep live references only for their original session. For portable references use `GameModelRef.Item(itemId)` or `GameModelRef.Prop(templateName)` and save their `Key`.
 
-`GameModelRef.Item(itemId)` and `GameModelRef.Prop("PropTemplateName")` name a game model. They are plain values you can
-store, compare and put in JSON: `Key` gives `item:0x…` or `prop:<name>`, and `GameModelRef.TryParse` reads that text back.
-`CreatureAttachment.Model` is a **live** reference to one attachment's model. It is never portable and stops resolving
-when the attachment ends, so do not save it.
+See [Prop geometry and creature attachments](../services/prop-geometry-and-attachments.md) for capability names and the limits of each result.

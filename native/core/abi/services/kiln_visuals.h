@@ -100,7 +100,7 @@ typedef struct KilnVisualsStatus {
 /* ---- since 0.2.0-dev.33 (api-geometry): creature attachments (creature_attachments, attachment_check) ---- */
 /* KilnVisualsAttachment.flags and KilnVisualsAttachmentState.flags */
 enum KilnVisualsAttachmentFlags {
-    KILN_VISUALS_ATTACH_HAS_HIDE      = 1u << 0, /* the child has keen::ecs::Hide: its isHidden can be written */
+    KILN_VISUALS_ATTACH_HAS_HIDE      = 1u << 0, /* the child has keen::ecs::Hide: its isHidden flag was read */
     KILN_VISUALS_ATTACH_HIDDEN        = 1u << 1, /* Hide.isHidden is set now */
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
     KILN_VISUALS_ATTACH_RIGID_UNKNOWN = 1u << 3, /* this process has no RenderModel data (a dedicated server): the model
