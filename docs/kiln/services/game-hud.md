@@ -150,14 +150,15 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   The layout is measured on client 27234833 only so far (`sigdb/builds/README.md`: only the newest record of a side is
   checked, the older ones do not list the new names).
 
-Seen in a real game on client 27234833 (local test world, 2560x1440; the maintainer's test of the debug bridge):
+Seen in a real game on client 27234833 (local test world, 2560x1440, driven through the debug bridge's hud_parts and hud_edit):
 
 - `prepare` with both kinds from the pipe thread turns the hooks on, and the parts are `SEEN` with their rectangles one call later;
 - move (vitals +300,+200; quests -400,+300), hide (compass), scale (hotbar 1.4, quests 0.7, the text stays sharp) and the
   outline (chat) show on screen, and an empty edit set puts every part back;
 - the rectangle of a part that is edited itself is the same with and without its edit. A part inside another part read the outer
   part's edit in its rectangle (buffs `320.0, 287.8` instead of `20.0, 87.8` with vitals moved; shroud `-19296, -19944`
-  instead of `704, 56` with the compass hidden); that is fixed since, and the fix is checked by a host test only.
+  instead of `704, 56` with the compass hidden); that is fixed, and a second run read `20.0, 87.8` and `704, 56` with the
+  outer parts edited (vitals moved, buffs moved inside it, the compass hidden).
 
 Not verified:
 
@@ -165,7 +166,6 @@ Not verified:
   on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
 - a controller, and any resolution other than 2560x1440;
 - the older client builds (no exe here to resolve the definitions on);
-- the fixed nested rectangle in the game;
 - that `lootLogRoot` and `multiToolRoot` can be told by their hash on this build. They are not: the game opens those two
   nodes by wrapping an existing node (`0xa43910`) and names them afterwards (`0x11fdef0`), so their hash is not passed to
   `UiScopeOpen` and is not in the exe. On this build `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other eleven
