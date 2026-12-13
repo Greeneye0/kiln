@@ -171,3 +171,31 @@ static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.Fligh
 ~override Kiln.CreatureFlightStates.ToString() -> string
 Kiln.CreatureHandle.DisplayName.get -> string!
 Kiln.CreatureHandle.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ParticleBlock.Model.get -> Kiln.GameModelRef?
+Kiln.ParticleBlock.Model.init -> void
+Kiln.ParticleBlock.Orbit.get -> Kiln.ParticleOrbit?
+Kiln.ParticleBlock.Orbit.init -> void
+Kiln.ParticleBlock.SpinAxis.get -> System.Numerics.Vector3?
+Kiln.ParticleBlock.SpinAxis.init -> void
+Kiln.ParticleBlock.UsePlaybackModel.get -> bool
+Kiln.ParticleBlock.UsePlaybackModel.init -> void
+Kiln.ParticleOrbit
+Kiln.ParticleOrbit.<Clone>$() -> Kiln.ParticleOrbit!
+Kiln.ParticleOrbit.Axis.get -> System.Numerics.Vector3
+Kiln.ParticleOrbit.Axis.init -> void
+Kiln.ParticleOrbit.Comment.init -> void
+Kiln.ParticleOrbit.Deconstruct(out System.Numerics.Vector3 Axis, out float Radius, out Kiln.VfxRange DegreesPerSecond, out float PhaseDegrees) -> void
+Kiln.ParticleOrbit.DegreesPerSecond.get -> Kiln.VfxRange
+Kiln.ParticleOrbit.DegreesPerSecond.init -> void
+Kiln.ParticleOrbit.DisplayName.get -> string!
+Kiln.ParticleOrbit.Equals(Kiln.ParticleOrbit? other) -> bool
+Kiln.ParticleOrbit.ParticleOrbit(System.Numerics.Vector3 Axis, float Radius, Kiln.VfxRange DegreesPerSecond, float PhaseDegrees = 0) -> void
+Kiln.ParticleOrbit.PhaseDegrees.get -> float
+Kiln.ParticleOrbit.PhaseDegrees.init -> void
+Kiln.ParticleOrbit.Radius.get -> float
+Kiln.ParticleOrbit.Radius.init -> void
+override Kiln.ParticleOrbit.Equals(object? obj) -> bool
+override Kiln.ParticleOrbit.GetHashCode() -> int
+override Kiln.ParticleOrbit.ToString() -> string!
+static Kiln.ParticleOrbit.operator !=(Kiln.ParticleOrbit? left, Kiln.ParticleOrbit? right) -> bool
+static Kiln.ParticleOrbit.operator ==(Kiln.ParticleOrbit? left, Kiln.ParticleOrbit? right) -> bool

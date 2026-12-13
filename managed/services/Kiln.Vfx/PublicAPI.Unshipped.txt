@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.VfxParams.WithModel(Kiln.GameModelRef model) -> Kiln.VfxParams!

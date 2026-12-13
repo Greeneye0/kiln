@@ -120,6 +120,62 @@ public sealed record ParticleBlock
     /// the game's transparent shaders, so the rest of a material doesn't apply.</summary>
     public MaterialRef? Material { get; init; }
 
+    /// <summary>A game model to draw for each particle instead of a quad (since 0.2.0-dev.33): an item's model (<see cref="GameModelRef.Item"/>) or a
+    /// template's (<see cref="GameModelRef.Prop"/>), drawn with the game's own materials. A data file gives its key: <c>"model": "item:0x1234abcd"</c> or
+    /// <c>"model": "prop:Prop_Lantern_01"</c>. <see cref="Size"/> scales the model (default 1, its own size), <see cref="Color"/> tints it, <see cref="Alpha"/>
+    /// fades it out if its material can dissolve (other models draw whole until alpha reaches 0), <see cref="Spin"/> and <see cref="Roll"/> turn it about
+    /// <see cref="SpinAxis"/>, and <see cref="Orbit"/> moves it in a circle around its path. A model particle can't use the quad's look fields:
+    /// <see cref="Texture"/>, <see cref="Sampler"/>, <see cref="Flipbook"/>, <see cref="Mesh"/>, <see cref="Material"/>, <see cref="Shader"/>, <see cref="Blend"/>,
+    /// <see cref="Lit"/>, <see cref="FaceCamera"/>, <see cref="Align"/>, <see cref="Stretch"/>, <see cref="DepthFade"/> and <see cref="Emissive"/> are refused with it.
+    /// Kiln learns a model the first time a world is loaded and keeps it for this game build. A model named for the first time draws from the next
+    /// start. A skinned, empty or unknown model draws nothing. Both cases are build warnings, never errors. A live visual reference belongs to one
+    /// entity and is refused here. Capability <c>vfx.model_particles</c>.</summary>
+    [JsonConverter(typeof(ModelKeyConverter))]
+    public GameModelRef? Model { get; init; }
+    /// <summary>Draw the model a play passes (<c>VfxParams.WithModel</c>) instead of <see cref="Model"/>. Not available yet: capability
+    /// <c>vfx.model_particle_binding</c> is off until Kiln has a source of a live model for each player who sees the effect. For now the particle
+    /// draws <see cref="Model"/>, or nothing without one, and the build warns. Default false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsePlaybackModel { get; init; }
+    /// <summary>A circle the model moves around, centred on the particle's path. Needs <see cref="Model"/>. Capability
+    /// <c>vfx.model_particle_motion</c>.</summary>
+    public ParticleOrbit? Orbit { get; init; }
+    /// <summary>The axis that <see cref="Spin"/> and <see cref="Roll"/> turn a model about, in the effect's space (y is the effect's up). Any length
+    /// but zero. A positive angle turns right-handed: counter-clockwise, seen from the tip of the axis. Default up, (0, 1, 0). The model turns
+    /// about its own centre first, then moves on its <see cref="Orbit"/>. Needs <see cref="Model"/>: a quad rolls in its own plane. Capability
+    /// <c>vfx.model_particle_motion</c>.</summary>
+    public Vector3? SpinAxis { get; init; }
+
+    /// <inheritdoc cref="VfxBlock.Comment"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public JsonElement Comment { init { } }
+}
+
+/// <summary>A circle that a model particle moves around (since 0.2.0-dev.33): <see cref="ParticleBlock.Orbit"/>. The circle is centred on
+/// the particle's simulated path, so speed, gravity and drag still move it. The circle lies in the effect's space and turns with the effect.</summary>
+/// <param name="Axis">The circle's axis, in the effect's space. Any length but zero. A positive rate goes round right-handed: counter-clockwise,
+/// seen from the tip of the axis.</param>
+/// <param name="Radius">Metres from the path, 0 or more. Scales with the effect.</param>
+/// <param name="DegreesPerSecond">How fast the model goes round: a number, or <c>(min, max)</c> picked for each particle. A negative rate goes the
+/// other way.</param>
+/// <param name="PhaseDegrees">Where on the circle each particle starts. 0 is the effect's x axis, flattened onto the circle's plane; for an
+/// axis along x, the effect's z axis. Default 0.</param>
+public sealed record ParticleOrbit(Vector3 Axis, float Radius, VfxRange DegreesPerSecond, float PhaseDegrees = 0)
+{
+    /// <summary>A readable name, never null or empty, for example "Orbit 1.5 m at 180 to 360 degrees/s".</summary>
+    [JsonIgnore]
+    public string DisplayName
+    {
+        get
+        {
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            var rate = DegreesPerSecond.Min == DegreesPerSecond.Max
+                ? DegreesPerSecond.Min.ToString("0.##", c)
+                : $"{DegreesPerSecond.Min.ToString("0.##", c)} to {DegreesPerSecond.Max.ToString("0.##", c)}";
+            return $"Orbit {Radius.ToString("0.##", c)} m at {rate} degrees/s";
+        }
+    }
+
     /// <inheritdoc cref="VfxBlock.Comment"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public JsonElement Comment { init { } }
@@ -372,6 +428,30 @@ internal sealed class Vec3Converter : JsonConverter<Vector3>
         w.WriteStartArray();
         w.WriteNumberValue(v.X); w.WriteNumberValue(v.Y); w.WriteNumberValue(v.Z);
         w.WriteEndArray();
+    }
+}
+
+// A model particle's model as its GameModelRef.Key: "item:0x1234abcd" (also "item:305441741"), "prop:<template name>". The native cook reads the
+// same keys (cook/define.cpp model_key). "none" names no model, and a live visual reference is never written: it belongs to one entity in one session.
+internal sealed class ModelKeyConverter : JsonConverter<GameModelRef?>
+{
+    private const string Shape = "takes a model key: \"item:0x1234abcd\" or \"prop:<template name>\"";
+
+    public override GameModelRef? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType != JsonTokenType.String) throw new JsonException(Shape);
+        var text = r.GetString();
+        if (text == "live") throw new JsonException("a live model belongs to one entity and is never stored: give an item: or prop: key");
+        if (!GameModelRef.TryParse(text, out var model)) throw new JsonException($"{Shape}, got \"{text}\"");
+        if (model.IsNone) throw new JsonException("\"none\" names no model: leave \"model\" out for a quad");
+        return model;
+    }
+
+    public override void Write(Utf8JsonWriter w, GameModelRef? v, JsonSerializerOptions o)
+    {
+        if (v is not { IsPortable: true } model)
+            throw new JsonException($"a model particle names an item or prop model; {v?.DisplayName ?? "no model"} has no key to write");
+        w.WriteStringValue(model.Key);
     }
 }
 
