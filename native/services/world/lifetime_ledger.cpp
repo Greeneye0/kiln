@@ -64,7 +64,7 @@ Ledger::Table* Ledger::table_for(uintptr_t storage, bool create) {
             t.array.store(a, std::memory_order_release);
         }
         t.used = 0;
-        t.storage.store(storage, std::memory_order_relaxed);
+        t.storage.store(storage, std::memory_order_release);
         ++stats_.storages;
         return &t;
     }
@@ -153,21 +153,40 @@ bool Ledger::grow(Table& t) {
     return true;
 }
 
-void Ledger::forget_all() {
-    for (Table& t : tables_) {
-        if (const Array* a = t.array.load(std::memory_order_relaxed)) {
-            for (uint64_t i = 0; i < a->cap; ++i) {
-                if (a->slots[i].serial.load(std::memory_order_relaxed) == kNone) continue;
-                a->slots[i].serial.store(kNone, std::memory_order_release);
-                a->slots[i].id.store(0, std::memory_order_release);
-                a->slots[i].record.store(0, std::memory_order_release);
-            }
+void Ledger::forget(Table& t) {
+    if (const Array* a = t.array.load(std::memory_order_relaxed)) {
+        for (uint64_t i = 0; i < a->cap; ++i) {
+            if (a->slots[i].serial.load(std::memory_order_relaxed) == kNone) continue;
+            a->slots[i].serial.store(kNone, std::memory_order_release);
+            a->slots[i].id.store(0, std::memory_order_release);
+            a->slots[i].record.store(0, std::memory_order_release);
         }
-        t.used = 0;
-        t.storage.store(0, std::memory_order_relaxed);
     }
-    stats_.entries = 0;
-    stats_.storages = 0;
+    stats_.entries -= t.used;
+    --stats_.storages;
+    t.used = 0;
+    t.storage.store(0, std::memory_order_release);
+}
+
+void Ledger::forget_all() {
+    for (Table& t : tables_)
+        if (t.storage.load(std::memory_order_relaxed)) forget(t);
+}
+
+void Ledger::storage_stopped(uintptr_t storage) {
+    if (!storage) return;
+    lock();
+    if (Table* t = table_for(storage, false)) {
+        write_begin();
+        forget(*t);
+        if (!stats_.storages) {
+            ++stats_.invalidations;
+            stats_.epoch = epoch_.fetch_add(1, std::memory_order_acq_rel) + 1;
+            reason_.store("the last tracked world stopped", std::memory_order_release);
+        }
+        write_end();
+    }
+    unlock();
 }
 
 void Ledger::start(uint32_t first) {

@@ -74,6 +74,8 @@ public:
     void inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh);
     // The lower retirement routine is about to tear down `record` (its id read from it): the incarnation ends.
     void retiring(uintptr_t storage, uint32_t id, uintptr_t record);
+    // A world has stopped. Other storages can still be live in a hosting client.
+    void storage_stopped(uintptr_t storage);
     // Something the ledger cannot account for happened (`why`: a static string): forget every incarnation, epoch + 1.
     void invalidate(const char* why);
     // Stop answering for good (`why`: a static string): lookup() says Inactive from now on.
@@ -130,6 +132,7 @@ private:
     bool erase(Table& t, uint32_t id, uintptr_t* record);  // writers, inside write_begin/end
     bool put(Table& t, uint32_t id, uint32_t serial, uintptr_t record);
     bool grow(Table& t);
+    void forget(Table& t);
     void forget_all();
 
     std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
@@ -167,7 +170,7 @@ inline Ledger::Answer Ledger::lookup(uintptr_t storage, uint32_t id, uintptr_t r
         uint32_t found = kNone;
         uint64_t at = 0;
         for (const Table& t : tables_) {
-            if (t.storage.load(std::memory_order_relaxed) != storage) continue;
+            if (t.storage.load(std::memory_order_acquire) != storage) continue;
             const Array* a = t.array.load(std::memory_order_acquire);  // published whole (its cap and slots first)
             if (!a || !a->cap) break;
             const uint64_t mask = a->cap - 1;

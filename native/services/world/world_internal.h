@@ -149,7 +149,7 @@ extern std::atomic<bool> g_queue_broken;  // QueuePush faulted once: no more pus
 void lifetime_init();            // kiln_plugin_main, after resolve(): the two observers, on a qualified server build only
 void lifetime_publish();         // kiln_plugin_main, after the table: kiln.internal.world.lifetime
 void lifetime_ready();           // on_ready: the capability row world.entity_incarnation
-void lifetime_world_stopping();  // the server world's KILN_WORLD_STOPPING: every incarnation is forgotten
+void lifetime_world_stopping(const KilnWorldEvent& event);  // release only the stopping world's storage
 // nullptr when the ledger covers the server world's entities now; else why not (a static string)
 const char* lifetime_refusal();
 // Any thread, no lock, bounded: the entity's incarnation in the server world now. KILN_OK: *incarnation is it;
