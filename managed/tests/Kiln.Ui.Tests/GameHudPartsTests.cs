@@ -582,24 +582,40 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         }
     }
 
+    // native/core/tests/ui_gamehud_pivot_vectors.txt: the cases kiln-core's test (ui_gamehud_parts_test.cpp, pivot_vector_tests)
+    // reads too, so a change to either rule fails a test until the other half and the cases change with it.
     [Fact]
-    public void The_pivot_rule_is_still_the_one_in_kiln_cores_source()
+    public void The_pivot_and_the_drawing_are_kiln_cores_for_the_shared_cases()
     {
-        // The managed rule mirrors auto_anchor; if kiln-core's changes, this and GameHudPartsPlan.Pivot change together.
-        var dir = AppContext.BaseDirectory;
-        string? path = null;
-        for (var d = new DirectoryInfo(dir); d != null && path == null; d = d.Parent)
+        var path = Path.Combine(RepoRoot(), "native", "core", "tests", "ui_gamehud_pivot_vectors.txt");
+        var cases = 0;
+        foreach (var line in File.ReadLines(path))
         {
-            var candidate = Path.Combine(d.FullName, "native", "core", "src", "services", "ui_gamehud_parts_core.h");
-            if (File.Exists(candidate)) path = candidate;
+            if (line.Length == 0 || line[0] == '#') continue;
+            var v = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => t != "->")
+                .Select(t => float.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            Assert.True(v.Length == 13, line);
+            var (w, h, place, s) = (v[0], v[1], new UiRect(v[2], v[3], v[4], v[5]), v[6]);
+            var (px, py) = GameHudPartsPlan.PivotPoint(place, w, h);
+            var drawn = GameHudPartsPlan.Forward(place, s, 0, 0, w, h);
+            Near(place.X + place.Width * v[7], px);
+            Near(place.Y + place.Height * v[8], py);
+            Near(v[9], drawn.X);
+            Near(v[10], drawn.Y);
+            Near(v[11], drawn.Width);
+            Near(v[12], drawn.Height);
+            cases++;
+
+            void Near(float want, float got) => Assert.True(Math.Abs(want - got) <= 1e-2f, $"{line}: {got} for {want}");
         }
-        if (path == null) return;  // built outside the repository
-        var text = File.ReadAllText(path);
-        Assert.Contains("a.ax = fx < 1.0f / 3 ? 0.0f : fx > 2.0f / 3 ? 1.0f : 0.5f;", text);
-        Assert.Contains("a.ay = fy < 1.0f / 3 ? 0.0f : fy > 2.0f / 3 ? 1.0f : 0.5f;", text);
-        Assert.Contains("const float fx = (rect[0] + rect[2] * 0.5f - area[0]) / area[2];", text);
-        Assert.Contains("*ox = rect[0] + rect[2] * a.ax;", text);
-        Assert.Contains("return Xform{top.scale * s, top.tx + top.scale * ox * (1 - s), top.ty + top.scale * oy * (1 - s)};", text);
+        Assert.True(cases >= 9, path);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
     }
 
     [Fact]

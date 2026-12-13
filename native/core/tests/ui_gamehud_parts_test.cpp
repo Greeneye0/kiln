@@ -561,6 +561,37 @@ static void maths_tests() {
     CHECK(pt::check_pop(6, 4) == pt::PopCheck::Mismatch);
 }
 
+// The cases both halves read (managed/tests/Kiln.Ui.Tests/GameHudPartsTests.cs mirrors this rule in GameHudPartsPlan).
+static void pivot_vector_tests() {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of("/\\") + 1) + "ui_gamehud_pivot_vectors.txt";
+    FILE* f = std::fopen(path.c_str(), "r");
+    CHECK(f != nullptr);
+    if (!f) return;
+    int cases = 0;
+    char line[512];
+    while (std::fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
+        float area[4] = {0, 0, 0, 0}, rect[4] = {}, s = 0, ax = 0, ay = 0, want[4] = {};
+        const int n = std::sscanf(line, "%f %f %f %f %f %f %f -> %f %f %f %f %f %f", &area[2], &area[3], &rect[0], &rect[1],
+                                  &rect[2], &rect[3], &s, &ax, &ay, &want[0], &want[1], &want[2], &want[3]);
+        CHECK(n == 13);
+        if (n != 13) continue;
+        ++cases;
+        const pt::Anchor a = pt::auto_anchor(rect, area);
+        float ox = 0, oy = 0;
+        pt::anchor_point(rect, a, &ox, &oy);
+        const pt::Xform t = pt::scaled_about({1, 0, 0}, s, ox, oy);
+        const bool ok = a.ax == ax && a.ay == ay && near(t.scale * rect[0] + t.tx, want[0], 1e-2f) &&
+                        near(t.scale * rect[1] + t.ty, want[1], 1e-2f) && near(t.scale * rect[2], want[2], 1e-2f) &&
+                        near(t.scale * rect[3], want[3], 1e-2f);
+        if (!ok) std::fprintf(stderr, "pivot case: %s", line);
+        CHECK(ok);
+    }
+    std::fclose(f);
+    CHECK(cases >= 9);
+}
+
 static void layer_tests() {
     begin();
     Layer f;
@@ -1137,6 +1168,7 @@ int main() {
     tracker_tests();
     position_tests();
     maths_tests();
+    pivot_vector_tests();
     layer_tests();
     scale_tests();
     engine_tests();
