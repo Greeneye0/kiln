@@ -325,7 +325,7 @@ internal sealed unsafe class WorldStore
                 }
                 return (Manifest: (ManifestName?)m, Match: match, Bundles: bundles, Newer: all.Any(x => x.Revision > m.Revision), Count: all.Count, Unusable: unusable);
             }
-            return (Manifest: null, Match: DataMatch.None, Bundles: new List<(string, JsonObject)>(), Newer: all.Count > 0, Count: all.Count, Unusable: unusable);
+            return (Manifest: null, Match: DataMatch.None, Bundles: new List<LoadedBundle>(), Newer: all.Count > 0, Count: all.Count, Unusable: unusable);
         }, out var found))
         {
             // Review 2: the writer is still busy with this folder (a disk that does not answer). Reading it now could take an
@@ -345,7 +345,7 @@ internal sealed unsafe class WorldStore
         foreach (var line in found.Unusable) SavesRuntime.Log(LogLevel.Error, line);
         if (found.Manifest is { } chosen)
         {
-            foreach (var (scope, doc) in found.Bundles) Absorb(scope, doc);
+            foreach (var (scope, doc, original) in found.Bundles) Absorb(scope, doc, original);
             GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
@@ -377,7 +377,7 @@ internal sealed unsafe class WorldStore
             var values = new List<string>();
             foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending && !m.Displaced))
                 if (TryLoadManifest(manifest, out var bundles, out _))
-                    foreach (var (name, data) in bundles)
+                    foreach (var (name, data, _) in bundles)
                         if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
             return values;
         }, out var result))
@@ -442,7 +442,9 @@ internal sealed unsafe class WorldStore
     internal static bool Unreadable(Exception e) =>
         e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException;
 
-    private bool TryLoadManifest(ManifestName file, out List<(string scope, JsonObject doc)> bundles, out string error, string? expected = null)
+    private readonly record struct LoadedBundle(string Scope, JsonObject Doc, byte[]? Original);
+
+    private bool TryLoadManifest(ManifestName file, out List<LoadedBundle> bundles, out string error, string? expected = null)
     {
         bundles = [];
         error = "";
@@ -457,7 +459,9 @@ internal sealed unsafe class WorldStore
                 var sha = BlobHash(scope, entry);
                 Io("read");
                 var path = BlobPath(sha);
-                bundles.Add((scope, ReadBlob(scope, entry, File.ReadAllBytes(path))));
+                var bytes = File.ReadAllBytes(path);
+                bundles.Add(new(scope, ReadBlob(scope, entry, bytes),
+                    scope.StartsWith(ServiceCharacters.Prefix + OwnedRecordStore.Service + "/character/", StringComparison.Ordinal) ? bytes : null));
             }
             return true;
         }
@@ -468,7 +472,7 @@ internal sealed unsafe class WorldStore
         }
     }
 
-    private void Absorb(string scope, JsonObject doc)
+    private void Absorb(string scope, JsonObject doc, byte[]? original)
     {
         if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal))
         {
@@ -487,7 +491,15 @@ internal sealed unsafe class WorldStore
         }
         var mod = ModOf(scope);
         var b = new Bundle(scope, mod);
-        if (doc["keys"] is JsonObject keys)
+        // Re-encoding a UTF-8 payload can turn a two-byte character into a six-byte
+        // escape and make a valid owned record exceed its 8 KiB limit on reload.
+        if (original != null)
+        {
+            using var raw = JsonDocument.Parse(original);
+            foreach (var key in raw.RootElement.GetProperty("keys").EnumerateObject())
+                b.Keys[key.Name] = new Slot { Json = key.Value.GetRawText() };
+        }
+        else if (doc["keys"] is JsonObject keys)
             foreach (var (k, v) in keys)
                 b.Keys[k] = new Slot { Json = v?.ToJsonString() ?? "null" };
         _bundles[scope] = b;

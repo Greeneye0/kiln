@@ -311,6 +311,20 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_saved_utf8_payload_at_the_limit_is_readable_after_two_restarts()
+    {
+        var payload = "\"" + new string('é', 4095) + "\"";
+        var change = Create(Hero, payload: payload);
+        for (uint gen = 1; gen <= 2; ++gen)
+        {
+            _h.Save(gen);
+            Assert.NotNull(Receipt(change));
+            Assert.Equal(DataMatch.Exact, _h.Restart(gen, new FakeInstanceWorld(), tick: false));
+            Assert.Equal(payload, Find(Hero, change.Record.Id)?.PayloadJson);
+        }
+    }
+
+    [Fact]
     public void Only_valid_payloads_and_current_revisions_update_records()
     {
         Assert.Throws<ArgumentException>(() => Create(Hero, "  "));
