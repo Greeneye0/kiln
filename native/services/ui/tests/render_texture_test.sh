@@ -35,5 +35,9 @@ check('vkwork::gate.enter()' in world and world.index('vkwork::gate.enter()') < 
       "the world copy records without the overlay's stop gate")
 # a presented capture that replaces a world record abandons its unpublished copy (it would publish a picture never shown)
 check('if (g->world) t->world_pending = false;' in rec, 'a world copy abandoned by a presented capture still publishes')
+# scene surfaces sample the overlay's external texture set (its own view): a presented texture makes no second view that
+# nothing reads, and surface_source does not gate on one
+source = body('bool surface_source(KilnHandle texture, SurfaceSource* out) {')
+check('&g->view' not in src and 'g->view' not in source, 'a presented texture still makes a sampled view nothing reads')
 print(f'render texture glue: {n} checks passed')
 PY

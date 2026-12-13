@@ -19,8 +19,9 @@
 // images no overlay frame in flight samples. The overlay frame of a later present publishes it (frame_end): that frame
 // waited for the game's present, so the copy ran before it. All Vulkan objects are made on the present thread (frame_begin);
 // the render thread only updates the copy's descriptor set and records commands, under g_rt_mu.
-// Scene surfaces (scene_surface.cpp) sample a texture through surface_source: Kiln's own sampled view of the image shown,
-// its use marked in the overlay's external registry like an ImGui draw's, so its retirement waits for that frame too.
+// Scene surfaces (scene_surface.cpp) sample a texture through surface_source: the overlay's external texture set of the
+// image shown, its use marked in the overlay's external registry like an ImGui draw's, so its retirement waits for that
+// frame too.
 // Credit: the snapshot this serves (a picture of the frame taken while something hides it, shown on a plane in the world)
 // follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 #include "render_texture_vk.h"
@@ -116,13 +117,12 @@ struct Gpu {
     uint64_t ext = 0;           // its overlay external texture (0: not registered)
     uint64_t last = 0;          // the last overlay frame that wrote it (destroyed once that frame is done)
     uint64_t bytes = 0;
-    VkImageView view = VK_NULL_HANDLE;  // Kiln's sampled view (scene surfaces; world images: also the copy's storage view)
     // ---- a world texture (0.2.0-dev.33.x): two RGBA8 images taking turns, written by the game's frame ----
     bool world = false;
     struct Slot {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;  // storage (the copy) and sampled (scene surfaces)
+        VkImageView view = VK_NULL_HANDLE;  // storage, the copy's (the overlay samples it through its external set)
         VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set: the game's colour and this image
         uint64_t ext = 0;      // its overlay external texture (registered once written)
         uint64_t guard = 0;    // the overlay frame that published its last copy (that copy ran before it)
@@ -224,7 +224,6 @@ void destroy(Gpu* g) {
             if (sl.image) g->fn->vkDestroyImage(g->device, sl.image, nullptr);
             if (sl.memory) g->fn->vkFreeMemory(g->device, sl.memory, nullptr);
         }
-        if (g->view) g->fn->vkDestroyImageView(g->device, g->view, nullptr);
         if (g->mapped) g->fn->vkUnmapMemory(g->device, g->buffer_memory);
         if (g->buffer) g->fn->vkDestroyBuffer(g->device, g->buffer, nullptr);
         if (g->buffer_memory) g->fn->vkFreeMemory(g->device, g->buffer_memory, nullptr);
@@ -328,14 +327,6 @@ Gpu* make_gpu(Fns* fn, VkDevice device, uint32_t w, uint32_t h, VkFormat format,
     }
     g->bytes = req.size;
     g_bytes.fetch_add(g->bytes, std::memory_order_relaxed);
-    // Kiln's own sampled view (scene surfaces): alpha forced to 1 as the overlay's draws sample it; none is no fault here
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = g->image;
-    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = format;
-    vi.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_ONE};
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (fn->vkCreateImageView(device, &vi, nullptr, &g->view) != VK_SUCCESS) g->view = VK_NULL_HANDLE;
     return g;
 }
 
@@ -1109,18 +1100,15 @@ bool surface_source(KilnHandle texture, SurfaceSource* out) {
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
     uint64_t ext = 0;
-    VkImageView view = VK_NULL_HANDLE;
     if (g->world) {
         if (g->shown < 0) return false;
         ext = g->slots[g->shown].ext;
-        view = g->slots[g->shown].view;
     } else {
         if (g->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return false;
         ext = g->ext;
-        view = g->view;
     }
     uint64_t tex_id = 0;
-    if (!ext || !view || !kui::vk::external_sample(ext, &tex_id)) return false;  // marks this overlay frame's use
+    if (!ext || !kui::vk::external_sample(ext, &tex_id)) return false;  // marks this overlay frame's use
     out->tex_id = tex_id;
     out->format = g->format;
     out->colorspace = g->colorspace;
