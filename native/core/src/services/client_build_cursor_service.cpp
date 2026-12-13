@@ -17,7 +17,9 @@
 #include "../registry.h"
 #include "../sigdb.h"
 #include "../tick.h"
+#include "../worldinfo.h"
 #include "client_build_cursor.h"
+#include "client_build_cursor_voxel.h"
 #include "game_functions/client.g.h"
 #include "game_functions_host.h"
 #include "services/kiln_client_build_cursor.h"
@@ -58,10 +60,19 @@ uint32_t live_client_session() {
     return in_game && s.worlds[KILN_WORLD_CLIENT] ? s.sessions[KILN_WORLD_CLIENT] : 0;
 }
 
-void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { bc::session_live(live_client_session()); }
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    const uint32_t live = live_client_session();
+    bc::session_live(live);
+    bool installed = false;
+    bc::usable(nullptr, &installed);
+    if (installed) build_cursor_voxel::refresh(live, worldinfo::world(KILN_WORLD_CLIENT));
+}
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STOPPING) bc::session_ended(ev->session);
+    if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STOPPING) {
+        bc::session_ended(ev->session);
+        build_cursor_voxel::clear(ev->session);
+    }
 }
 
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { bc::owner_gone(owner); }
@@ -77,7 +88,7 @@ bc::Install install_producer(bc::Layout* layout, const char** why) {
         ? gf::client::cursorTrace::tap_cursorQueryObserved::observe(
               gf_api, 0,
               [](const gf::client::cursorTrace::tap_cursorQueryObserved::Event& ev) {
-                  bc::apply(reinterpret_cast<uintptr_t>(ev.frameBase), kMem);
+                  bc::apply(reinterpret_cast<uintptr_t>(ev.frameBase), kMem, build_cursor_voxel::source());
               },
               0, 0, "kiln.client.build_cursor/CursorQueryObserved")
         : gf::Subscription{};
@@ -143,7 +154,15 @@ bc::Env env_of(KilnOwner owner) {
             live_client_session()};
 }
 
-KilnResult KILN_CALL c_begin(KilnOwner owner, uint64_t* out_session) { return bc::begin(env_of(owner), owner, out_session); }
+KilnResult KILN_CALL c_begin(KilnOwner owner, uint64_t* out_session) {
+    const bc::Env env = env_of(owner);
+    const KilnResult rc = bc::begin(env, owner, out_session);
+    // When begin() runs on the client world thread (e.g. a mod's Client.Tick handler), resolve the client voxel
+    // binding immediately so a SetTarget in the same tick gets terrain material without waiting for the next Pre.
+    if (rc == KILN_OK && env.live_session && tick::on_world_thread(KILN_WORLD_CLIENT))
+        build_cursor_voxel::refresh(env.live_session, worldinfo::world(KILN_WORLD_CLIENT));
+    return rc;
+}
 
 KilnResult KILN_CALL c_set(KilnOwner owner, uint64_t session, const KilnBuildCursorTarget* target) {
     return bc::set(env_of(owner), owner, session, target);
@@ -170,6 +189,7 @@ bool init() {
     tick::subscribe_world(0, &on_world, nullptr, &h);
     tick::subscribe_world_tick(0, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     reg::add_owner_retiring(0, &on_owner_retiring, nullptr, &h);
+    build_cursor_voxel::init();
     ready_producer();
     return true;
 }

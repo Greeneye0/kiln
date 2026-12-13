@@ -13,12 +13,15 @@
 //   +valid  u8      1: a hit (client/cursorq.valid)
 // The producer runs at the instruction after the query's call (client/CursorQueryObserved): the result is complete there
 // and nothing has read it yet. While the active session of the live client world has a target, it writes the target's
-// position, normal, hovered material and valid 1 over it. With no material supplied, only a valid hit at precisely
-// the target position retains its material. No hit is cached across visits.
+// position, normal, hovered material and valid 1 over it. With no explicit material supplied, a valid game hit at
+// precisely the target position retains its material; otherwise Kiln samples the live client world's level-6 voxel grid
+// at the target for terrain material (1..127), falling back to 0 when there is no terrain there, the tile is not loaded,
+// the voxel is a building block, or the voxel grid is unavailable. No hit is cached across visits.
 //
 // Threads. apply() runs where the game runs client_cursor (the client step): it reads atomics, copies the target out of a
-// seqlock (a write in progress: it tries again, then skips the visit), and writes the game's result through the given
-// Memory (a guarded copy in the game); it allocates nothing, logs nothing and takes no lock. begin/set/end/status are any
+// seqlock (a write in progress: it tries again, then skips the visit), optionally reads a tiny box from the client
+// world's VoxelWorld under the engine's own reader locks, and writes the game's result through the given Memory (a
+// guarded copy in the game); it allocates nothing, logs nothing and takes no Kiln mutex. begin/set/end/status are any
 // thread and take one mutex for a copy. session_live()/session_ended() come from the client world's Pre and STOPPING,
 // owner_gone() from the registry's owner-retiring observer.
 #pragma once
@@ -51,6 +54,25 @@ struct Memory {
     void* ctx;
 };
 
+// Geometry of the live client world's level-6 voxel grid (cells [0, cells_max[a]) per axis, world = origin + c * cell_size).
+struct VoxelGridGeom {
+    double origin[3]{};
+    double cell_size = 0;
+    int32_t cells_max[3]{};
+};
+
+// Read-only view of the live client world's level-6 voxel grid (bound to the game client's ecs::VoxelGrid interface in
+// client_build_cursor_voxel.cpp; faked in client_build_cursor_test.cpp).
+// `geometry` fills the grid bounds for `session` (false when unavailable or for another world).
+// `read_box` checks tile residency without triggering streaming and fills out[(z * dims[1] + y) * dims[0] + x] with
+// u16 cells ((fill << 8) | material); returns false when not loaded, out of bounds, unavailable, or faulted.
+struct Voxels {
+    bool (*geometry)(void* ctx, uint32_t session, VoxelGridGeom* out);
+    bool (*read_box)(void* ctx, uint32_t session, const int32_t origin[3], const uint32_t dims[3], uint16_t* out,
+                     size_t count);
+    void* ctx;
+};
+
 // The process facts the members check, from the live state (client_build_cursor_service.cpp).
 struct Env {
     bool client_side;       // the game client (a dedicated server has no building cursor)
@@ -68,10 +90,17 @@ KilnResult status(KilnOwner owner, uint64_t session, KilnBuildCursorStatus* out)
 // normal normalised. A target without KILN_BUILD_CURSOR_TARGET_SET is valid (it clears).
 bool target_ok(const KilnBuildCursorTarget& t, int64_t fixed[3], float normal[3]);
 
+// Samples the terrain material byte (1..127) at a 32.32 target position and unit surface normal from `voxels` for
+// `session`. Returns true and writes *out_material when occupied terrain is found at the surface; returns false (and
+// writes 0) when there is no terrain there, the surface is a building block (128..255), the tile is not loaded, the
+// target is outside the grid, or the voxel source is unavailable.
+bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint32_t session, const Voxels& voxels,
+                             uint8_t* out_material);
+
 // The producer's binding: the layout, given when the hook is installed. Unbound, apply() does nothing.
 void bind(const Layout& layout);
 // One visit: `frame` is client_cursor's rbp at the instruction after the cursor query's call.
-void apply(uintptr_t frame, const Memory& m);
+void apply(uintptr_t frame, const Memory& m, const Voxels* voxels = nullptr);
 
 // The client world's Pre: its live session. A session of another world ends (WORLD).
 void session_live(uint32_t session);

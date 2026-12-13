@@ -15,6 +15,11 @@ constexpr size_t kPositionBytes = 3 * sizeof(int64_t);  // the result's position
 constexpr double kFixedOne = 4294967296.0;              // 2^32: one metre in the game's 32.32 fixed point
 constexpr double kMaxMetres = 2147483648.0;             // 2^31: a position must be strictly inside +-this
 constexpr double kNormalSlack = 1e-2;                   // a normal's length must be 1 within this
+constexpr uint8_t kFirstBuildingMaterial = 128;         // level-6 voxel materials: 1..127 terrain, 128..255 building
+constexpr uint8_t kMinTerrainFill = 9;                  // skip thin terrain slivers (fill <= 8), matching ground rays
+constexpr uint8_t kFullFill = 255;
+constexpr size_t kMaxSampleCells = 64;                  // probe spans <= 4 cells per axis (4 x 4 x 4)
+constexpr int32_t kMaxGridCells = 1 << 24;              // sane upper bound on grid cell count per axis
 
 int64_t steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -156,6 +161,38 @@ template <typename T> bool read(const Memory& m, uintptr_t at, T& value) {
 
 bool write(const Memory& m, uintptr_t at, const void* src, size_t n) { return m.copy && m.copy(m.ctx, at, src, n); }
 
+bool valid_voxel_geom(const VoxelGridGeom& g) {
+    if (!std::isfinite(g.cell_size) || !(g.cell_size > 0.01 && g.cell_size < 64.0)) return false;
+    for (int a = 0; a < 3; ++a) {
+        if (!std::isfinite(g.origin[a])) return false;
+        if (g.cells_max[a] <= 0 || g.cells_max[a] > kMaxGridCells) return false;
+    }
+    return true;
+}
+
+bool world_to_cell(const double p[3], const VoxelGridGeom& g, int32_t out[3]) {
+    for (int a = 0; a < 3; ++a) {
+        const double f = std::floor((p[a] - g.origin[a]) / g.cell_size);
+        if (!std::isfinite(f) || f < 0.0 || f >= static_cast<double>(g.cells_max[a])) return false;
+        out[a] = static_cast<int32_t>(f);
+    }
+    return true;
+}
+
+bool is_building_cell(uint16_t v) {
+    const uint8_t mat = static_cast<uint8_t>(v & 0xffu);
+    const uint8_t fill = static_cast<uint8_t>(v >> 8);
+    return mat >= kFirstBuildingMaterial && fill > 0;
+}
+
+bool is_terrain_cell(uint16_t v) {
+    const uint8_t mat = static_cast<uint8_t>(v & 0xffu);
+    const uint8_t fill = static_cast<uint8_t>(v >> 8);
+    return mat >= 1 && mat < kFirstBuildingMaterial && fill >= kMinTerrainFill;
+}
+
+bool is_occupied_cell(uint16_t v) { return is_terrain_cell(v) || is_building_cell(v); }
+
 }  // namespace
 
 const char* make_layout(uint64_t result, uint64_t valid, uint64_t normal, uint64_t valid_at, uint64_t material_at,
@@ -284,7 +321,123 @@ void bind(const Layout& layout) {
     if (!g_bound.exchange(layout.result != 0, std::memory_order_acq_rel) && layout.result) changed();
 }
 
-void apply(uintptr_t frame, const Memory& m) {
+bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint32_t session, const Voxels& voxels,
+                             uint8_t* out_material) {
+    if (out_material) *out_material = 0;
+    if (!fixed || !normal || !session || !voxels.geometry || !voxels.read_box) return false;
+    VoxelGridGeom g{};
+    if (!voxels.geometry(voxels.ctx, session, &g) || !valid_voxel_geom(g)) return false;
+
+    double pos[3], n[3];
+    double nlen2 = 0;
+    for (int a = 0; a < 3; ++a) {
+        pos[a] = static_cast<double>(fixed[a]) / kFixedOne;
+        n[a] = normal[a];
+        if (!std::isfinite(pos[a]) || !std::isfinite(n[a])) return false;
+        nlen2 += n[a] * n[a];
+    }
+    const double nlen = std::sqrt(nlen2);
+    if (!std::isfinite(nlen) || !(nlen > 0.5)) return false;
+    for (int a = 0; a < 3; ++a) n[a] /= nlen;
+
+    const double s = g.cell_size;
+    // Probe from the target point inward along -normal:
+    //   0         : target already inside a surface cell
+    //   s / 50    : 1 cm inward (crosses exact cell boundary such as a flat bed's top face)
+    //   s / 4 ..  : gentle slope dip along a snapped row while staying clear of >= 0.5 m props above soil
+    const double inward_t[5] = {0.0, -s / 50.0, -s / 4.0, -s / 2.0, -3.0 * s / 4.0};
+    // Optional outward points used only when the target cell itself is full solid (fill 255): handles a
+    // slightly rising 1-cell soil layer over deeper dirt without latching onto an overhang above air.
+    const double outward_t[2] = {s / 2.0, 3.0 * s / 2.0};
+
+    int32_t in_cells[5][3]{};
+    bool in_ok[5]{};
+    for (int i = 0; i < 5; ++i) {
+        const double p[3] = {pos[0] + inward_t[i] * n[0], pos[1] + inward_t[i] * n[1], pos[2] + inward_t[i] * n[2]};
+        in_ok[i] = world_to_cell(p, g, in_cells[i]);
+    }
+    // The surface itself (at target or 1 cm inward) must lie inside the voxel grid.
+    if (!in_ok[0] && !in_ok[1]) return false;
+
+    int32_t out_cells[2][3]{};
+    bool out_ok[2]{};
+    bool out_above_top = false;
+    for (int i = 0; i < 2; ++i) {
+        const double p[3] = {pos[0] + outward_t[i] * n[0], pos[1] + outward_t[i] * n[1], pos[2] + outward_t[i] * n[2]};
+        out_ok[i] = world_to_cell(p, g, out_cells[i]);
+        if (i == 1 && !out_ok[1]) {
+            // Above the vertical top of the grid (with X/Z in bounds) is open sky.
+            const double fx = std::floor((p[0] - g.origin[0]) / s);
+            const double fy = std::floor((p[1] - g.origin[1]) / s);
+            const double fz = std::floor((p[2] - g.origin[2]) / s);
+            out_above_top = std::isfinite(fx) && std::isfinite(fy) && std::isfinite(fz) && fx >= 0.0 &&
+                            fx < static_cast<double>(g.cells_max[0]) && fz >= 0.0 &&
+                            fz < static_cast<double>(g.cells_max[2]) && fy >= static_cast<double>(g.cells_max[1]);
+        }
+    }
+
+    int32_t bmin[3] = {INT32_MAX, INT32_MAX, INT32_MAX};
+    int32_t bmax[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+    auto include = [&](const int32_t c[3]) {
+        for (int a = 0; a < 3; ++a) {
+            if (c[a] < bmin[a]) bmin[a] = c[a];
+            if (c[a] > bmax[a]) bmax[a] = c[a];
+        }
+    };
+    for (int i = 0; i < 5; ++i)
+        if (in_ok[i]) include(in_cells[i]);
+    if (in_ok[0]) {
+        if (out_ok[0]) include(out_cells[0]);
+        if (out_ok[1]) include(out_cells[1]);
+    }
+
+    uint32_t dims[3]{};
+    size_t count = 1;
+    for (int a = 0; a < 3; ++a) {
+        if (bmin[a] > bmax[a]) return false;
+        const int64_t span = static_cast<int64_t>(bmax[a]) - bmin[a] + 1;
+        if (span <= 0 || span > static_cast<int64_t>(kMaxSampleCells)) return false;
+        dims[a] = static_cast<uint32_t>(span);
+        if (count > kMaxSampleCells / dims[a]) return false;
+        count *= dims[a];
+    }
+
+    uint16_t buf[kMaxSampleCells]{};
+    if (!voxels.read_box(voxels.ctx, session, bmin, dims, buf, count)) return false;
+
+    auto cell_at = [&](const int32_t c[3]) -> uint16_t {
+        const size_t x = static_cast<size_t>(c[0] - bmin[0]);
+        const size_t y = static_cast<size_t>(c[1] - bmin[1]);
+        const size_t z = static_cast<size_t>(c[2] - bmin[2]);
+        return buf[(z * dims[1] + y) * dims[0] + x];
+    };
+
+    for (int i = 0; i < 5; ++i) {
+        if (!in_ok[i]) continue;
+        const uint16_t v = cell_at(in_cells[i]);
+        if (is_building_cell(v)) return false;
+        if (is_terrain_cell(v)) {
+            uint16_t chosen = v;
+            // If the target point itself sits inside a full solid cell, check one step outward for a thin top
+            // surface layer (with open air beyond it) so a gently rising soil bed reports its top soil.
+            if (i == 0 && static_cast<uint8_t>(v >> 8) == kFullFill && out_ok[0] &&
+                (out_cells[0][0] != in_cells[0][0] || out_cells[0][1] != in_cells[0][1] ||
+                 out_cells[0][2] != in_cells[0][2])) {
+                const uint16_t above = cell_at(out_cells[0]);
+                const bool sky_above = out_above_top || (out_ok[1] && !is_occupied_cell(cell_at(out_cells[1])));
+                if (sky_above && is_occupied_cell(above)) {
+                    if (is_building_cell(above)) return false;
+                    chosen = above;
+                }
+            }
+            if (out_material) *out_material = static_cast<uint8_t>(chosen & 0xffu);
+            return true;
+        }
+    }
+    return false;
+}
+
+void apply(uintptr_t frame, const Memory& m, const Voxels* voxels) {
     if (!frame || !g_bound.load(std::memory_order_acquire)) return;
     const uint64_t id = g_active.load(std::memory_order_acquire);
     if (!id || g_faulted.load(std::memory_order_acquire) == id) return;
@@ -300,14 +453,20 @@ void apply(uintptr_t frame, const Memory& m) {
     if (t.session != id || !(t.flags & KILN_BUILD_CURSOR_TARGET_SET)) return;
     const uintptr_t r = frame + g_result.load(std::memory_order_relaxed);
     const uintptr_t valid_at = r + g_valid.load(std::memory_order_relaxed);
-    // Only the game's current, valid hit can supply an implicit material. Read its validity before
-    // looking at the position, since the other bytes behind a miss need not be initialised.
+    // Only the game's current, valid hit can supply an implicit material at an exact position match. Read its
+    // validity before looking at the position, since the other bytes behind a miss need not be initialised.
+    // For a moved target without an explicit material, sample the live client voxel world for terrain material.
     bool keep_material = false;
+    uint8_t material = static_cast<uint8_t>(t.material);
     if (!(t.flags & KILN_BUILD_CURSOR_TARGET_MATERIAL)) {
         uint8_t hit = 0;
         int64_t point[3];
         keep_material = read(m, valid_at, hit) && hit == 1 && read(m, r, point) &&
                         std::memcmp(point, t.fixed, sizeof point) == 0;
+        if (!keep_material && voxels) {
+            uint8_t sampled = 0;
+            if (sample_terrain_material(t.fixed, t.normal, live, *voxels, &sampled)) material = sampled;
+        }
     }
     const auto active = [=] {
         return g_active.load(std::memory_order_acquire) == id && g_live.load(std::memory_order_acquire) == live;
@@ -318,7 +477,7 @@ void apply(uintptr_t frame, const Memory& m) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
     };
     // A real hit already has valid=1. Never leave its soil attached to a new position after a failed copy.
-    const uint8_t material = static_cast<uint8_t>(t.material), valid = 1, invalid = 0;
+    const uint8_t valid = 1, invalid = 0;
     if (!write(m, valid_at, &invalid, 1)) return fault();
     if (!write(m, r, t.fixed, sizeof t.fixed) ||
         !write(m, r + g_normal.load(std::memory_order_relaxed), t.normal, sizeof t.normal) ||

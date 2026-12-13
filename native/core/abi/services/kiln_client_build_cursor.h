@@ -41,7 +41,9 @@ extern "C" {
 enum {
     KILN_BUILD_CURSOR_TARGET_SET = 1u << 0, /* position and normal are the target; without it the game's own hit is used */
     /* Since 0.2.0-dev.32.38, with SET only. Supply the hovered voxel material in reserved (0..255, 0 = none).
-     * Without MATERIAL, a valid game hit at the exact target keeps its material. Other targets report none. */
+     * Without MATERIAL, a valid game hit at the exact target keeps its material; otherwise Kiln reads the terrain
+     * material (1..127) at the target from the live client voxel world, falling back to 0 when there is no terrain
+     * there, the tile is not loaded, the surface is a prop or building block, or the voxel grid is unavailable. */
     KILN_BUILD_CURSOR_TARGET_MATERIAL = 1u << 1,
 };
 
