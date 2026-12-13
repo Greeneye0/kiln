@@ -242,6 +242,47 @@ public sealed partial class PlayerStorageStoreTests
         finally { store.Native = null; }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Pending_pair_read_failure_defers_join_instead_of_starting_empty(int failAt)
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var persist = new Persist();
+        store.Native = persist;
+        var hook = WorldStore.IoHook;
+        try
+        {
+            var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            var player = new EntityId(1);
+            store.Join(character, player, "join", PlayerStorageDocumentTests.Doc("join", 1).Write(8), true);
+            h.StageOnly(1);
+            InstanceHarness.Written();
+            h.Restart(0, new FakeInstanceWorld(), unix: 0, tick: false);
+            persist.Restored = null;
+            var reads = 0;
+            WorldStore.IoHook = op =>
+            {
+                if (op == "list" && failAt == 0) throw new IOException("listing busy");
+                if (op != "read" || ++reads != failAt) return;
+                if (failAt == 1) throw new UnauthorizedAccessException("manifest busy");
+                throw new IOException("blob busy");
+            };
+            Assert.Throws<StorageRestoreDeferredException>(() => store.Join(character, player, "saved", null, true));
+            Assert.Null(persist.Restored);
+            WorldStore.IoHook = hook;
+            Assert.True(store.Join(character, player, "saved", null, true)!.Paired);
+            Assert.NotEmpty(persist.Restored!["mod:bag"]!["records"]!.AsArray());
+        }
+        finally
+        {
+            WorldStore.IoHook = hook;
+            store.Native = null;
+        }
+    }
+
     [Fact]
     public void Two_saves_first_failed_never_publish_the_wrong_capture()
     {

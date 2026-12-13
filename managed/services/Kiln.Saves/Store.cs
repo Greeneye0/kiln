@@ -393,12 +393,22 @@ internal sealed unsafe class WorldStore
         if (!Writer.Idle) throw new StorageRestoreDeferredException("the writer is busy; player storage restore deferred");
         if (!Writer.TryExclusive("reading pending player storage", TimeSpan.Zero, () =>
         {
-            var values = new List<string>();
-            foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending && !m.Displaced))
-                if (TryLoadManifest(manifest, out var bundles, out _))
-                    foreach (var (name, data, _) in bundles)
-                        if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
-            return values;
+            try
+            {
+                // After a crash, a pending manifest may be the only copy paired with the
+                // character. A temporary access failure must not start an empty visit.
+                Io("list");
+                var values = new List<string>();
+                foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending && !m.Displaced))
+                    if (TryLoadManifest(manifest, out var bundles, out _, loading: true))
+                        foreach (var (name, data, _) in bundles)
+                            if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
+                return values;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new StorageRestoreDeferredException($"cannot read pending player storage: {e.Message}; restore deferred");
+            }
         }, out var result))
         {
             throw new StorageRestoreDeferredException("player storage pending candidates are not available yet; restore deferred");
