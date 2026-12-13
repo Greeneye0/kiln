@@ -82,6 +82,33 @@ public sealed unsafe class BuildCursorTests : IDisposable
     }
 
     [Fact]
+    public void SetTarget_leaves_material_automatic_while_SetTargetWithMaterial_carries_the_explicit_byte()
+    {
+        using var session = Begin();
+        var moved = new WorldPosition(11.25, 100.5, 12.25);
+        // SetTarget (and SetTargetWithMaterial with null) leaves the explicit material flag unset so the native
+        // client cursor reads the real terrain material from the live client voxel world.
+        Assert.True(session.SetTarget(moved, new Vector3(0, 3, 0)));
+        Assert.True(session.SetTargetWithMaterial(moved, Vector3.UnitY, null));
+        // Explicit material (including 0) sets KILN_BUILD_CURSOR_TARGET_MATERIAL and overrides automatic sampling.
+        Assert.True(session.SetTargetWithMaterial(moved, Vector3.UnitY, 63));
+        Assert.True(session.SetTargetWithMaterial(moved, Vector3.UnitY, 0));
+
+        Assert.Equal(4, _host.Sets.Count);
+        Assert.Equal((93ul, 7ul, moved, Vector3.UnitY, (byte?)null), _host.Sets[0]);
+        Assert.Equal((93ul, 7ul, moved, Vector3.UnitY, (byte?)null), _host.Sets[1]);
+        Assert.Equal((93ul, 7ul, moved, Vector3.UnitY, (byte?)63), _host.Sets[2]);
+        Assert.Equal((93ul, 7ul, moved, Vector3.UnitY, (byte?)0), _host.Sets[3]);
+
+        var autoPacked = BuildCursorGameHost.PackTarget(moved, Vector3.UnitY, null);
+        var explicitPacked = BuildCursorGameHost.PackTarget(moved, Vector3.UnitY, 63);
+        var zeroPacked = BuildCursorGameHost.PackTarget(moved, Vector3.UnitY, 0);
+        Assert.Equal((BuildCursorNative.TargetSet, 0u), (autoPacked.Flags, autoPacked.Reserved));
+        Assert.Equal((BuildCursorNative.TargetSet | BuildCursorNative.TargetMaterial, 63u), (explicitPacked.Flags, explicitPacked.Reserved));
+        Assert.Equal((BuildCursorNative.TargetSet | BuildCursorNative.TargetMaterial, 0u), (zeroPacked.Flags, zeroPacked.Reserved));
+    }
+
+    [Fact]
     public void Ground_hit_uses_the_voxel_byte_with_a_finite_surface_normal()
     {
         using var session = Begin();

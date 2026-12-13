@@ -12,7 +12,7 @@ cursor with a simulated host. Placement and planting on a live client still need
 | Layer | Where |
 |---|---|
 | C table | `native/core/abi/services/kiln_client_build_cursor.h` (`kiln.client.build_cursor` v1, in-core) |
-| Native | `native/core/src/services/client_build_cursor.cpp` (layout, session, target store, the write, the lazy installer), `client_build_cursor_service.cpp` (the hook, the table) |
+| Native | `native/core/src/services/client_build_cursor.cpp` (layout, session, target store, terrain sampling, the write, the lazy installer), `client_build_cursor_voxel.cpp` (live client `ecs::VoxelGrid` reader), `client_build_cursor_service.cpp` (the hook, the table) |
 | Managed | `managed/services/Kiln.Ui/BuildCursor.cs`: `BuildCursor`, `BuildCursorSession`, `BuildCursorOptions`, `BuildCursorEnd` |
 | sigdb | `sigdb/symbols/client.d/client-build-cursor.json` (`client.build_cursor_query`) |
 | Game side | [docs/re/client.md, "The building cursor's query"](../../re/client.md#the-building-cursors-query-kilnclientbuild_cursor-since-020-dev3216) |
@@ -57,25 +57,32 @@ if (!session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY))
 
 ## Snapping seedlings to soil
 
-Seedlings, saplings and other items with `allowedVoxels` can require particular terrain materials. A moved
-target without a sample reports no soil. The game can refuse it with “Terrain material unsuited” even on farm soil.
-Before 0.2.0-dev.32.38 every override reported no soil. **For a snapped row, supply the new spot's material.**
+Seedlings, saplings and other items with `allowedVoxels` require a suitable terrain material at the cursor.
+When you call `session.SetTarget(at, normal)` (or `session.SetTargetWithMaterial(at, normal, null)`), Kiln keeps the
+game's own material on an exact position match and otherwise samples the live client world's level-6 voxel grid along
+`-normal` at `at` for real terrain material (`1..127`), so existing mods plant seedlings on soil without changing their
+code. `SetTargetWithMaterial` remains available when a mod wants to supply or force a specific material byte explicitly.
 
-| What you pass | Material the game sees since 0.2.0-dev.32.38 |
+| What you pass | Material the game sees |
 |---|---|
-| `session.SetTarget(at, normal)` or `session.SetTargetWithMaterial(at, normal, null)` | The current building query's material if it hit exactly `at` in game coordinates. A miss or a different position gives 0. |
-| `session.SetTargetWithMaterial(at, normal, material: 0)` | No material, even on an exact hit. |
-| `session.SetTargetWithMaterial(at, normal, material: soil)` | The byte you sampled at `at`. The game still checks whether the plant accepts it. |
+| `session.SetTarget(at, normal)` or `session.SetTargetWithMaterial(at, normal, null)` | The current building query's material if it hit exactly `at` in game coordinates; otherwise the terrain material (`1..127`) sampled at `at` from the live client voxel world. Falls back to `0` when there is no terrain there, the tile is not loaded, the surface is a prop in air or a building block (`128..255`), or the client voxel grid (`build.read`) is unavailable. |
+| `session.SetTargetWithMaterial(at, normal, material: 0)` | No material (`0`), even on an exact hit or over terrain. |
+| `session.SetTargetWithMaterial(at, normal, material: soil)` | The explicit byte you supplied (overrides world sampling). The game still checks whether the plant accepts it. |
 
-`Crosshair.TryGet(out var hit)` gives the client's own trace. Use `hit.VoxelMaterial` only on a fresh
-`hit.IsHit` with a material and a position that matches the target in the same client world.
-**Never copy soil from the crosshair to a different point.** Even the next row can cross a material boundary.
-The cursor has no client-side voxel probe for an arbitrary snapped destination.
+When automatic terrain sampling cannot read terrain at `at`, it keeps the prior fallback (`0`):
+- **Air or a prop above terrain**: probing stops within `0.375 m` (`3/4` of a `0.5 m` cell) along `-normal`, so targets
+  in the air or on props `>= 0.5 m` above soil report `0`. Voxel sampling reads the terrain grid only (not entity
+  colliders), so a sub-voxel prop sitting directly on soil with no air gap still sees the soil voxel underneath unless
+  the mod passes an explicit material with `SetTargetWithMaterial(..., material: 0)`.
+- **Building blocks (`128..255`)**: hitting an occupied building-block cell stops the probe and reports `0` (it never
+  punches through a floor to read soil underneath).
+- **Unloaded tiles or unavailable voxel grid**: Kiln checks streaming tile residency read-only (`build/VoxelGridReady`)
+  before reading cells so unloaded tiles never trigger streaming and report `0`.
 
-**In a hosted world or on a dedicated server**, use [Queries](queries.md) on the server tick, outside a
-world program, wrap or system hook. Validate the requested point and realm first. For a flat bed at height
-`y`, probe at the snapped `x` and `z`. A roof counts as a hit, so check that the returned point is on the
-intended bed. Zero distance can mean the ray started inside a solid. The ray supplies no normal.
+If you want to supply an explicit soil sample yourself (for example from a dedicated server or after custom validation),
+`Crosshair.TryGet(out var hit)` gives the client's own trace (use `hit.VoxelMaterial` only on a fresh `hit.IsHit` at the
+exact same point — **never copy soil from the crosshair to a different point**). **In a hosted world or on a dedicated
+server**, you can also use [Queries](queries.md) on the server tick, outside a world program, wrap or system hook:
 
 ```csharp
 static (WorldPosition Position, byte Material)? SampleBed(double x, double y, double z, byte realm)
