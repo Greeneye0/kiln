@@ -193,6 +193,11 @@ void managed_host_view() {
               api_register_service(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
               api_register_service_services(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
           "only a Kiln service owner through the services view may publish kiln.internal.player_action_holds_link_v2");
+    constexpr char visual_name[] = "kiln.internal.creature_visuals";
+    const KilnStr visuals{visual_name, sizeof visual_name - 1};
+    check(api_register_service_services(1, visuals, &holds_tbl) == KILN_OK &&
+          api_service_managed_host(visuals, 1) == &holds_tbl && !api_service(visuals, 1),
+          "only the host and Kiln services see the creature visual bridge");
     check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
           "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
     check(api_service_managed_host(holds_link, 2) == &holds_tbl,

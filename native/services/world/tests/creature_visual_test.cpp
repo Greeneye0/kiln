@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+#include "../creature_visual.h"
+#include <cassert>
+#include <cstdio>
+
+using namespace kw::attachments;
+
+struct Host {
+    VisualRig rig{{1100, 3, 12, 0}, {1}, 6};
+    bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false;
+    uint32_t next = 1200;
+    struct Child { uint32_t generation; VisualGuid model; Key parent; };
+    std::map<uint32_t, Child> children;
+    bool allowed(KilnOwner owner, const VisualRig& r, uint32_t slot) const {
+        return qualified && owner == 17 && loaded && !dead && same(r.key, rig.key) && rig.graph == r.graph &&
+               slot < kSlotCount && ((rig.slots >> slot) & 1);
+    }
+    uint32_t create(Key parent, const VisualGuid& model) {
+        if (refuse_create) return 0;
+        return create_visual(parent, model, 71, 72, 73, [&](const kvis::seh::CreateEntitySpec& spec) {
+            assert(spec.parent_entity_id == parent.entity && spec.comp_count == 3);
+            assert(spec.comps[0].hash == 71 && spec.comps[0].size == sizeof(DeathLink));
+            auto link = *static_cast<const DeathLink*>(spec.comps[0].data);
+            assert(link.parent == parent.entity && link.on_death);
+            assert(spec.comps[1].hash == 72 && spec.comps[1].size == 1);
+            assert(spec.comps[2].hash == 73 && spec.comps[2].size == 1);
+            VisualGuid sent{};
+            std::copy_n(spec.template_guid, sent.size(), sent.begin());
+            assert(sent == model);
+            children.emplace(++next, Child{5, sent, parent});
+            return next;
+        });
+    }
+    Identity identify(Key& key, Key parent, const VisualGuid& model) {
+        auto i = children.find(key.entity);
+        if (i == children.end() || !same(i->second.parent, parent) || i->second.model != model ||
+            (key.generation && i->second.generation != key.generation)) return Identity::Gone;
+        key.generation = i->second.generation;
+        return Identity::Alive;
+    }
+    void destroy(Key child, Key) {
+        if (!refuse_destroy) children.erase(child.entity);
+    }
+};
+
+int main() {
+    Host host;
+    CreatureVisuals store;
+    auto attach = [&] { return store.set(host, 17, host.rig, {2}, 2, 0); };
+    auto step = [&] { store.step(host); };
+    assert(!store.set(host, 17, host.rig, {2}, 3, 0));
+    assert(!store.set(host, 17, host.rig, {2}, 36, 0));
+    assert(!store.set(host, 17, host.rig, {}, 2, 0));
+    auto first = attach();
+    assert(first && store.status(17, first) == KILN_ATTACH_PENDING);
+    step(); step();
+    assert(host.children.size() == 1 && store.status(17, first) == KILN_ATTACH_ACTIVE);
+    assert(!store.remove(18, first) && !store.set(host, 18, host.rig, {3}, 1, first));
+    assert(!store.set(host, 17, host.rig, {3}, 0, first));
+    assert(store.status(17, first) == KILN_ATTACH_ACTIVE);
+    assert(store.set(host, 17, host.rig, {3}, 1, first) == first);
+    step(); step(); step();
+    assert(host.children.size() == 1 && host.children.begin()->second.model[0] == 3);
+    assert(store.remove(17, first));
+    host.refuse_destroy = true;
+    step();
+    assert(store.status(17, first) == KILN_ATTACH_ENDING);
+    host.refuse_destroy = false;
+    step(); step();
+    assert(host.children.empty() && store.status(17, first) == KILN_ATTACH_ENDED);
+
+    auto cancel = attach();
+    assert(store.remove(17, cancel));
+    step();
+    assert(host.children.empty() && store.status(17, cancel) == KILN_ATTACH_ENDED);
+    auto kept = attach();
+    assert(kept && !store.set(host, 17, host.rig, {3}, 1, kept));
+    step(); step();
+    host.refuse_create = true;
+    assert(store.set(host, 17, host.rig, {3}, 1, kept));
+    step();
+    assert(store.status(17, kept) == KILN_ATTACH_ACTIVE && host.children.begin()->second.model[0] == 2);
+    host.refuse_create = false;
+    assert(store.set(host, 17, host.rig, {3}, 1, kept));
+    step();
+    assert(host.children.size() == 2);
+    assert(store.remove(17, kept));
+    step(); step();
+    assert(host.children.empty());
+    auto lost = attach();
+    step(); step();
+    host.rig.slots = 0;
+    step(); step();
+    assert(host.children.empty() && store.status(17, lost) == KILN_ATTACH_ENDED);
+    host.rig.slots = 6;
+    lost = attach();
+    step(); step();
+    host.children.clear(); // the engine removed the child
+    step();
+    assert(store.status(17, lost) == KILN_ATTACH_ENDED);
+    auto old = attach();
+    step();
+    host.loaded = false; // unload while the create is still pending verification
+    step(); step();
+    assert(host.children.empty() && !attach());
+    host.loaded = true;
+    auto restored = attach();
+    step(); step();
+    assert(restored != old && !store.remove(17, old));
+    host.dead = true;
+    step(); step();
+    assert(host.children.empty() && !attach());
+    host.dead = false;
+    auto prior = attach();
+    step(); step();
+    ++host.rig.key.generation;
+    step(); step();
+    assert(host.children.empty() && !store.set(host, 17, host.rig, {3}, 1, prior));
+    // The owned record brings back a new incarnation. Only the mod can request a new child.
+    step();
+    assert(host.children.empty() && store.status(17, prior) == KILN_ATTACH_ENDED);
+    assert(attach());
+    step(); step();
+    ++host.children.begin()->second.generation;
+    host.qualified = false;
+    step(); step();
+    assert(host.children.size() == 1); // never destroy a reused child
+    host.qualified = true;
+    host.children.clear();
+    auto end = attach();
+    step(); step();
+    store.world_stopping();
+    ++host.rig.key.world;
+    assert(!store.remove(17, end) && store.status(17, end) == KILN_ATTACH_ENDED);
+    host.children.clear();
+    assert(attach() != end);
+    host.rig.graph[0] = 4; // changed before the command runs
+    step();
+    assert(host.children.empty());
+    std::puts("creature visuals lifecycle passed");
+}

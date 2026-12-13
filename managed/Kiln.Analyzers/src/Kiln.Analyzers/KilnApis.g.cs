@@ -438,6 +438,11 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.set_Scale(System.Single)", // CreatureRef.Scale.set: via CreatureRef.SetNumber(uint, double, string, uint)
         "M:Kiln.CreatureRef.set_SpeedFactor(System.Single)", // CreatureRef.SpeedFactor.set: via CreatureRef.SetNumber(uint, double, string, uint)
         "M:Kiln.CreatureRef.set_XpFactor(System.Single)", // CreatureRef.XpFactor.set: via CreatureRef.SetNumber(uint, double, string, uint)
+        "M:Kiln.CreatureVisualAttachment.Change(Kiln.CreatureVisualHandle)", // CreatureVisualAttachment.Change(CreatureVisualHandle): via CreatureVisuals.Change(CreatureVisualAttachment, CreatureVisualHandle)
+        "M:Kiln.CreatureVisualAttachment.Remove", // CreatureVisualAttachment.Remove(): via CreatureVisuals.Remove(CreatureVisualAttachment)
+        "M:Kiln.CreatureVisualAttachment.get_Status", // CreatureVisualAttachment.Status.get: via CreatureVisuals.Status(CreatureVisualAttachment)
+        "M:Kiln.CreatureVisualHandle.Attach(Kiln.EntityRef)", // CreatureVisualHandle.Attach(EntityRef): via CreatureVisuals.Attach(CreatureVisualHandle, EntityRef)
+        "M:Kiln.CreatureVisuals.Points(Kiln.EntityRef,System.Collections.Generic.IReadOnlyDictionary{System.String,Kiln.BodyAttachmentPoint})", // CreatureVisuals.Points(EntityRef, IReadOnlyDictionary<string, BodyAttachmentPoint>?): via CreatureVisuals.Caller()
         "M:Kiln.Creatures.ApplyJson(System.String,System.String,System.String)", // Creatures.ApplyJson(string, string, string): Services.RequireTickThread
         "M:Kiln.Creatures.Near(Kiln.WorldPosition,System.Double,System.Nullable{Kiln.CreatureKind})", // Creatures.Near(WorldPosition, double, CreatureKind?): Services.RequireTickThread
         "M:Kiln.Creatures.RefreshCopies(Kiln.EntityId)", // Creatures.RefreshCopies(EntityId): via Creatures.Tick(string)
@@ -1314,6 +1319,7 @@ internal static partial class KilnApis
         "P:Kiln.Content.GameDataAvailable=kiln.gamedata", // GD != null: Services.Get("kiln.gamedata")
         "P:Kiln.Content.StackGuard=kiln.content", // returns false first when the table of kiln.content is null
         "P:Kiln.CreatureControl.Available=kiln.creature_control", // CreatureControlNative.T != null: Services.Get("kiln.creature_control")
+        "P:Kiln.CreatureVisuals.Available=attachments.visuals,kiln.gamedata", // Is("attachments.visuals"); via Kiln.Content.GameDataAvailable
         "P:Kiln.Creatures.Available=kiln.creatures", // CreaturesNative.T != null: Services.Get("kiln.creatures")
         "P:Kiln.Crosshair.Available=client.crosshair,kiln.client.crosshair", // CrosshairNative.Members != null: Services.Get("kiln.client.crosshair"); Is("client.crosshair")
         "P:Kiln.EcsPrograms.Available=kiln.world", // Table != null: Services.Get("kiln.world")

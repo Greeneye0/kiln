@@ -15,6 +15,7 @@
     <InternalsVisibleTo Include="BlocksTest" />
     <InternalsVisibleTo Include="BlocksAbilitiesTest" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
+    <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- kiln.stations' managed side (World/Stations) on a fake kiln.stations -->
     <InternalsVisibleTo Include="Kiln.Stations.Tests" />
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />

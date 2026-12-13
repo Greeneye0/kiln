@@ -381,21 +381,21 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
     return register_published(owner, name, table, true);
 }
 
-// The managed host's KilnApi (api_for_managed_host, tasks_host.h): the plugins' lookup, plus exactly the core's own
-// kiln.internal.tasks.host, kiln.internal.mod-values.backend, kiln.internal.tickstats.host, kiln.internal.owners and
-// kiln.internal.gate tables (never published ones: nobody may publish those names) and the published
-// kiln.internal.registry of kiln-content.dll, kiln.internal.ui.hudpanels of kiln-ui.dll and
-// kiln.internal.player_action_holds_link_v2 of kiln-players.dll. The hudpanels table lets Kiln.Ui attach its shared panel
-// registry. Every other internal name stays unresolved; the host has no internal publication rights.
-// kiln.internal.registry (native/services/content/include/kiln_registry_host.h): kiln-content.dll publishes it as a Kiln
-// service of this build; Kiln.Host hands the registry stage its load order through it. The managed host is its one consumer.
+// The managed host's KilnApi gets the core's private host tables below, plus these published tables of this build.
+// Only Kiln services can publish them. The host has no internal publication rights.
+// kiln-content accepts the registry stage's load order (native/services/content/include/kiln_registry_host.h).
+// kiln-ui shares its HUD panel registry with Kiln.Ui.
+// kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
+// The host passes the calling mod's owner to that table, which checks it again in the server program.
+// Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
+constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature_visuals";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
-// kiln.internal.player_action_holds_link_v2 (native/services/players/action_holds_link.h): kiln-players.dll publishes
-// it as a Kiln service of this build; Kiln.Network's PlayerHoldProjection bridges remote client action holds over it.
+// kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
-    if (sv(name) == kRegistryHostService || sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService)
+    if (sv(name) == kRegistryHostService || sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
+        sv(name) == kCreatureVisualsHostService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

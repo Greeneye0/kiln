@@ -170,6 +170,7 @@ internal static partial class Compiler
         BlockHandle handle = block switch
         {
             EffectBlock e => DefineEffect(ctx, low, name, e),
+            CreatureVisualBlock v => DefineCreatureVisual(ctx, low, name, v),
             StatusBlock s => DefineStatus(ctx, low, name, s),
             SpellBlock s => DefineSpell(ctx, low, name, s),
             VfxBlock v => DefineVfx(ctx, low, name, v),
