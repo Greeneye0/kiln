@@ -1239,6 +1239,27 @@ void test_return_to_post_validation_cleanup_and_pre_fallback() {
     stop_world();
 }
 
+void test_return_after_stage_loss() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateCombat;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    const KilnVec3 post{50, 10, 60};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);  // the stage dismisses this request in Combat
+    CHECK(g.ents[10].state() == kStateCombat);
+    g.ents[10].state() = kStateIdle;
+    g.wrap_state = KILN_WRAP_REMOVED;
+    pre();  // fallback must not replay a request the last slice already consumed
+    CHECK(g.ents[10].state() == kStateIdle && g_returns.empty());
+    stop_world();
+}
+
 // An order that no longer holds the post (another order, Stand, a calm Watch, a downing: VillagerFights' StopOrders)
 // ends the brain's walk home at once, so an Escort never first finishes the walk to the old post.
 void test_a_null_post_ends_the_walk_home() {
@@ -1427,6 +1448,7 @@ int main() {
     test_return_to_post_drives_return_home_from_idle_and_waits_for_start();
     test_return_to_post_never_interrupts_combat_and_updates_post();
     test_return_to_post_validation_cleanup_and_pre_fallback();
+    test_return_after_stage_loss();
     test_a_null_post_ends_the_walk_home();
     test_a_walk_to_the_post_starts_from_a_clean_walk_request();
     test_a_layout_without_the_walk_says_so_once("returnHomeStartTime", "DynamicEnemy01BehaviorState.returnHomeStartTime");

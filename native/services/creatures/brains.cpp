@@ -795,6 +795,9 @@ void brains_pre() {
     if (!g_scanned || g_step - g_last_scan >= every) scan();
     // the stage writes the switch before every enemy01 update; until it runs, Pre does (no slice runs now)
     if (!active) {
+        // The last active slice may already have handled a post before the wrap stopped.
+        // Retire those generations before the fallback sees the queue.
+        prune_done_returns();
         for (KilnEntity e : g_bodies)
             if (write_switch(e, brain_on(e))) s_pre_writes.fetch_add(1, std::memory_order_relaxed);
         for (auto it = g_returns.begin(); it != g_returns.end();) {
