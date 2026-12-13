@@ -77,14 +77,16 @@ public sealed unsafe partial class UiDraw
     /// <param name="columns">The columns, left to right: 1 to 64 (kiln.ui's table; none or more: false).</param>
     /// <exception cref="ArgumentNullException"><paramref name="columns"/> or one of them is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A <see cref="UiTableColumn.Width"/> that is negative or not a finite number,
-    /// or a <see cref="UiTableColumn.Sizing"/> or <see cref="UiTableColumn.HeaderAlign"/> that is no such value. Checked before
-    /// the table begins, so a bad column never leaves a table open.</exception>
+    /// a non-finite total scaled width or stretch weight, or an unknown <see cref="UiTableColumn.Sizing"/> or
+    /// <see cref="UiTableColumn.HeaderAlign"/>. Checked before the table begins, so a bad column never leaves a table open.</exception>
     /// <remarks>Render thread, inside a window or frame callback. The required <paramref name="showHeaders"/> keeps
     /// <c>BeginTable(id)</c>, <c>BeginTable(id, null)</c> and <c>BeginTable(id, "A", "B")</c> on the older overload.
     /// Since 33.x. Client only.</remarks>
     public bool BeginTable(string id, bool showHeaders, params UiTableColumn[] columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
+        var scale = Scale;
+        float fixedWidth = 0, stretchWeight = 0;
         foreach (var c in columns)
         {
             ArgumentNullException.ThrowIfNull(c, nameof(columns));
@@ -94,10 +96,14 @@ public sealed unsafe partial class UiDraw
                 throw new ArgumentOutOfRangeException(nameof(columns), c.Sizing, $"column '{c.DisplayName}': no such sizing");
             if (c.HeaderAlign is not (TextAlign.Left or TextAlign.Center or TextAlign.Right))
                 throw new ArgumentOutOfRangeException(nameof(columns), c.HeaderAlign, $"column '{c.DisplayName}': no such alignment");
+            // ImGui computes both totals in floats. Even finite inputs can overflow on scaling or addition.
+            if (c.Sizing == UiColumnSizing.Fixed) fixedWidth += c.Width * scale;
+            else stretchWeight += c.Width == 0 ? 1 : c.Width;
+            if (!float.IsFinite(fixedWidth) || !float.IsFinite(stretchWeight))
+                throw new ArgumentOutOfRangeException(nameof(columns), "The scaled widths and total stretch weight must be finite.");
         }
         if (columns.Length == 0 || T == null) return false;
         var label = showHeaders ? HeaderLabelSlot() : null;
-        var scale = Scale;
         if (T->BeginTable(Utf8.Of(id), columns.Length, TableFlags) == 0) return false;
         try
         {

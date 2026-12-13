@@ -211,6 +211,16 @@ public sealed unsafe class UiTableColumnsTests : IDisposable
     }
 
     [Fact]
+    public void Scaled_width_and_total_weight_must_be_representable_before_begin()
+    {
+        Scale(2);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.BeginTable("t", true, new UiTableColumn("A", float.MaxValue, UiColumnSizing.Fixed)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ui.BeginTable("t", true,
+            new UiTableColumn("A", float.MaxValue), new UiTableColumn("B", float.MaxValue)));
+        Assert.Empty(Calls);
+    }
+
+    [Fact]
     public void Null_columns_are_refused_before_the_table_begins()
     {
         Assert.Throws<ArgumentNullException>(() => Ui.BeginTable("t", true, (UiTableColumn[])null!));
