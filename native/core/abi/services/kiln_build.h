@@ -578,8 +578,8 @@ typedef struct KilnBuildApi {
     /* ---- since 33.x at offset 240 (check header.size; api-geometry): prop extents ("Prop extents" above). Tick
      * thread (the server world's step, a host's too). The loaded-entity walk can repeat if the buffer fills.
      * prop_geometry: one entity and its loaded descendants. KILN_ERR_NOT_FOUND: no such entity;
-     * KILN_ERR_INVALID_ARGUMENT: a short record, or a creature/NPC (not a prop); KILN_ERR_UNAVAILABLE: props are off
-     * on this build or no server world runs. KILN_OK with the extents that are known (flags, reasons).
+     * KILN_ERR_INVALID_ARGUMENT: a short record, id 0, a player id (1-1023) or a creature/NPC (not a prop);
+     * KILN_ERR_UNAVAILABLE: props are off or no server world runs. KILN_OK: what is known (flags, model_reason).
      * props_overlapping: the props of `filter` (as props_in_box, never prefiltered by their origin) whose requested
      * extent meets the closed box, ascending entity id; up to capacity written, result->count all matches, each
      * match's KILN_BUILD_GEO_MATCH_* bits set. Known matches are reported even when other candidates stay undecided;
