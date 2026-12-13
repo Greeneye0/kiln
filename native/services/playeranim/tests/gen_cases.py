@@ -380,6 +380,21 @@ def rules(out):
     return s, raw, F
 
 
+def definition_error(error):
+    # The native reader follows Python 3.13. Older decoders point past the trailing
+    # comma at the closing bracket. Keep comparing the exact message and position.
+    cause = error.__cause__
+    if isinstance(cause, json.JSONDecodeError):
+        end = cause.doc[cause.pos:cause.pos + 1]
+        before = cause.doc[:cause.pos].rstrip(" \t\r\n")
+        if before.endswith(",") and ((end == "}" and cause.msg == "Expecting property name enclosed in double quotes") or
+                                     (end == "]" and cause.msg == "Expecting value")):
+            kind = "object" if end == "}" else "array"
+            canonical = json.JSONDecodeError(f"Illegal trailing comma before end of {kind}", cause.doc, len(before) - 1)
+            return str(error).removesuffix(str(cause)) + str(canonical)
+    return str(error)
+
+
 def definitions(out):
     note = TP.Definitions.NOTE
 
@@ -401,7 +416,7 @@ def definitions(out):
                                "like": wtf(s.like), "blend_in": s.blend_in, "loop": s.loop, "speed": s.speed, "status": s.status, "reason": wtf(s.reason)}
                               for s in ms.states]
         except PS.DefinitionError as e:
-            case["error"] = wtf(str(e))
+            case["error"] = wtf(definition_error(e))
         except Exception as e:  # the reference stops with an exception it does not handle
             case["crash"] = wtf(f"{type(e).__name__}: {e}")
         out.cases["parse"].append(case)
