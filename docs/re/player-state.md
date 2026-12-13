@@ -170,7 +170,7 @@ selected record at RVAs `0x6050aa` and `0x96bf3a`. Their next instruction loads 
 `[RSI+4]`. `EBX` holds the entity from the component lookup, `R14` is server storage, and `R15D` holds the current
 storage clock. The accepted-copy observer uses that site to distinguish a fresh copy of unchanged input from a
 component left behind by an earlier packet. The observer reads named fields after the copy; it makes no gameplay
-changes. **[dis]** On both current builds the reflected move and camera orientation are at `0x2c0` and `0x40`.
+changes. **[dis]** On both measured builds the reflected move and camera orientation are at `0x2c0` and `0x40`.
 `digitalInput` moved to `0x3b8` and Sprint/Sneak became bits 54/56. Jump stayed at bit 32. **[refl]** These are
 static mappings for the game-replicated path. The dedicated synthetic producer supplies its own observation step
 and enters the same session and event history through a separate lab capture.

@@ -9,19 +9,19 @@ The server observations below used dedicated server Steam build 27054986, execut
 Client Steam build 27063612 has executable SHA-256
 `20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d` and data version
 `1314962|^/game38/branches/release_1.0|2026-12-01T14:55:24.056177Z`. All client statements here come from archived
-binary and type records. The owner sessions cover client presentation and genuine joined input.
+binary and type records. These records leave client presentation and real joined input unverified.
 
 | Operation | Server 27054986 | Client 27063612 |
 |---|---|---|
 | Root attachment | Added and removed `EntityAttachment` on a transient stock creature carried by a stock tamed Snow Sabertooth. Parent traveled 2.8890 m in 30 samples with root error below 0.000001 m. | Static `server_entity_attachment` match at RVA 0x34d140. Presence in joined or prediction state is open. |
 | Chest slot attachment | Added and removed `ServerSlotAttachment` on a separate transient stock creature after the reflected Chest slot became initialized. The parent traveled 3.7109 m and the child 6.7429 m in 30 samples. Maximum same-step error against the computed slot transform was below 0.000001 m. | Static slot compute match at RVA 0x328220. Render and prediction state are open. |
-| Stock ground movement | The tamed Snow Sabertooth moved 3.4427 m in 35 fixture steps. The existing broker granted a drive lease and removed SteeringAgent. The command was written through ActorInput. | Static `steering_locomotion` match at RVA 0x3575f0. Owner sessions cover joined movement. |
+| Stock ground movement | The tamed Snow Sabertooth moved 3.4427 m in 35 fixture steps. The existing broker granted a drive lease and removed SteeringAgent. The command was written through ActorInput. | Static `steering_locomotion` match at RVA 0x3575f0. Joined movement remains unverified. |
 | Jump | The archive contains `actor_jump` with MovementColliderConfig, ActorInput and Velocity. Eligibility, timing and actual jumps for the stock fixture remain open. | Same program contract. |
 | Move axes, camera and held actions | A synthetic stick sample reached native ActorInput, then neutral after release. Camera and held Sprint and Sneak survived to the readback, and a second bot remained neutral. | Static input record match. Genuine joined keyboard, controller and freshness remain open. |
 | Fall-event cancellation | The fixture canceled a 25.53 m fall on one mortal bot and kept 100 HP. The same drop on that bot after release took it to 0 HP. | Static combat fall hook target matches. |
 | Carry fall-state maintenance | A gameplay-ready mortal bot with the historical Sitting flag followed the stock saber down 25.49 m through controlled waypoints. Four fall fields and velocity were maintained each step. HP stayed at 100, sampled velocity peaked at 1.250 m/s and the root relation was removed. | Static detection and infliction program contracts. |
 | Animation sequence playback | The `actor_animation` program consumes ActorInput and writes the animation graph input with ActionSequenceRegistry. Sequence playback under L11 remains open here. | Same program contract. |
-| Idle and moving graph states | The stock `locomotion_animation` program reads DynamicNetworkLocomotion and writes ServerAnimationGraphInput. Its static anchor is RVA 0x1da910. | Same contract and static anchor at RVA 0x43cfc0. Visible transitions require an owner session. |
+| Idle and moving graph states | The stock `locomotion_animation` program reads DynamicNetworkLocomotion and writes ServerAnimationGraphInput. Its static anchor is RVA 0x1da910. | Same contract and static anchor at RVA 0x43cfc0. Visible transitions remain unverified. |
 | Flight velocity stores | On a stock Whitewing Vulture in the flight probe, neutral override rose 5.000 m and active override moved 10.401 m, with 30 hits on each appropriate store. Override removal restored zero motion on neutral input. | Both static sites match. Client prediction and rendering remain open. |
 
 The measurements in the table can come from separate fixture runs. The reviewed fixture at `59c314e1` passed all seven
