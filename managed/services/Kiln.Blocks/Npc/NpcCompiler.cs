@@ -310,6 +310,7 @@ internal static class NpcCompiler
         }
         else
         {
+            if (a.Sequence == Guid.Empty) throw new BlockError(ctx.Block, Join(path, "sequence"), "a game sequence needs a nonempty GUID");
             if (a.Plays != null || a.OnHit != null || a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "sequence"), "a game sequence plays as it is: no plays, onHit or delivery with it");
             // 0.2.0-dev.30.6 returned here before checking them: a game sequence plays as it is and uses neither
             const string unused = "; a game sequence plays as it is, so it is ignored";
@@ -319,6 +320,9 @@ internal static class NpcCompiler
             return;
         }
         if (a.Plays == null) throw new BlockError(ctx.Block, Join(path, "plays"), "the state the attack plays: one of the animation's");
+        // Even without a readable game catalog, a sequence must name a state by GUID.
+        if (a.Plays.Guid(ctx.Mod.Id) is not { } state || state == Guid.Empty)
+            throw new BlockError(ctx.Block, Join(path, "plays"), $"a sequence needs a state GUID and {a.Plays} has none usable");
         if (a.OnHit is not { Count: > 0 } && a.Delivery == null) throw new BlockError(ctx.Block, Join(path, "onHit"), "an attack that does nothing: give it onHit or a delivery");
         if (a.OnHit is { Count: > 0 } && a.Delivery != null) throw new BlockError(ctx.Block, Join(path, "delivery"), "a delivery carries its own effects: onHit is for a blow");
         if (a.OnHit != null && a.Delivery != null) ctx.Tolerate(Join(path, "onHit"), "a delivery carries its own effects: onHit is for a blow; this empty one is ignored");
@@ -572,8 +576,6 @@ internal static class NpcCompiler
             var hash = plays.Hash(own ? p.Anim.Mod : mod);
             if (!states.Values.Any(s => s.Hash == hash))
                 throw new BlockError(ctx.Block, path, $"\"{plays}\" is not a state of {(own ? $"animation {p.Anim.Name}" : $"{graph.Name}'s graph")}; it has {StateList()}. A sequence that sets a state its graph lacks plays nothing, and the hit that follows the clip never comes");
-            if (plays.Guid(own ? p.Anim.Mod : mod) == null)
-                throw new BlockError(ctx.Block, path, $"a sequence names a state by GUID, and the engine's {plays} has none known: play a state of your own");
         }
         var phases = bh.Phases?.ToHashSet(StringComparer.Ordinal);
 

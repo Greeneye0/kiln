@@ -194,6 +194,27 @@ public sealed class BlockRangeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Run")]
+    [InlineData("0xdeadbeef")]
+    [InlineData("0xz")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void Attack_state_needs_a_guid_even_when_the_game_catalog_is_unavailable(string state)
+    {
+        var attack = new AttackBlock { Plays = state, OnHit = [new EffectBlock { Heal = 1 }] };
+        var mod = new ModBlocks("attack-state", 1) { ManifestClients = "mod" };
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Behaviour = new BehaviourBlock { Attacks = [attack] } };
+        Assert.Equal("behaviour.attacks[0].plays", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad", creature)).Field);
+        Assert.Equal("plays", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "attack", attack)).Field);
+    }
+
+    [Fact]
+    public void Attack_sequence_requires_a_nonempty_guid()
+    {
+        var mod = new ModBlocks("attack-sequence", 1);
+        Assert.Equal("sequence", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "attack", new AttackBlock { Sequence = Guid.Empty })).Field);
+    }
+
+    [Theory]
     [InlineData(179)]
     [InlineData(180)]
     [InlineData(359)]
