@@ -52,6 +52,10 @@ constexpr char kRow[] = "creature_control";
 // the broker binds, checks at every Pre and right before every write and op (Broker::set_lifetime).
 const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;  // set at on_ready while the ledger covers the world
 std::string g_lifetime_why = "kiln.world's entity lifetime ledger was not asked";
+// Flight's lifetime hold lifts behind the same ledger once flight's own fixtures pass under it (not yet).
+constexpr bool kFlightUnderLedger = false;
+constexpr char kFlightLedgerHold[] =
+    "EntityLifetimeUnverified: flight has not been requalified under kiln.world's entity lifetime ledger";
 
 const KilnWorldApi* W = nullptr;
 const KilnCreaturesApi* C = nullptr;
@@ -473,10 +477,13 @@ void KILN_CALL on_ready(void*) {
             jump_report(KILN_CAP_REASON_SESSION, "awaiting an active server jump program");
         }
     }
-    if (!kVerifiedBodyLifetime) {
-        flight_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
-        landing_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
-        flight_profiles_report(KILN_CAP_REASON_POLICY, kLifetimeHold);
+    if (!g_lifetime || !kFlightUnderLedger) {
+        // Flight rests on the same body identity, but its fixtures have not run under the lifetime ledger (dev.33 M2
+        // qualifies ground drive, not flight): it stays held, and its landing's placement exclusions with it.
+        const std::string hold = g_lifetime ? std::string(kFlightLedgerHold) : "EntityLifetimeUnverified: " + g_lifetime_why;
+        flight_report(KILN_CAP_REASON_POLICY, hold);
+        landing_report(KILN_CAP_REASON_POLICY, hold);
+        flight_profiles_report(KILN_CAP_REASON_POLICY, hold);
     } else if (kiln_caps_held(g_caps, KilnStr{"creature_control.flight", 23})) {
         flight_report(KILN_CAP_REASON_POLICY, "flight is held by capability policy");
     } else if (!build.verified || !build.hooks_enabled || !g_lifecycle_watched || g_world_storage < 0) {

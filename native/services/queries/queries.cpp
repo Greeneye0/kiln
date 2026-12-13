@@ -427,7 +427,8 @@ KilnResult KILN_CALL t_placement_origins_by(KilnOwner owner, const KilnQueryEnti
     if (scans >= kPlacementScansPerStep) return KQ_REFUSE(out, "BudgetExceeded");
     ++scans;
 
-    const auto* batch = static_cast<const KilnWorldPlacementOriginApi*>(
+    // The batch scanner takes no exclusions: a query with any goes through the scan below, which skips them.
+    const auto* batch = count ? nullptr : static_cast<const KilnWorldPlacementOriginApi*>(
         g_api->service(KQ_STR(kWorldOriginScan), kWorldOriginScanVersion));
     if (batch && batch->header.size >= sizeof(KilnWorldPlacementOriginApi) && batch->origin_overlap) {
         const KilnWorldPlacementOriginRequest request{current.session, current.step, req->center, req->half_extents};
