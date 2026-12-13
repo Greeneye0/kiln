@@ -432,7 +432,10 @@ class Run:
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]
         where = f"graph {name}"
-        B.check_flight_roles(mapping, graph["states"], clips, where)
+        try:
+            B.check_flight_roles(mapping, graph["states"], clips, where)
+        except B.BlocksError as e:
+            raise RecipeError(str(e)) from e
         roles = {}
         for role, loop in B.FLIGHT_ROLES.items():
             state = mapping[role]

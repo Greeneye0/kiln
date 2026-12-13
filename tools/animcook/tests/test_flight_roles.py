@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_animcook import make_golem
-from anicook import blocks as B, recipe
+from test_animcook import TYPES, make_golem
+from anicook import blocks as B, graphgen as G, recipe
 from cook import gltf
 
 
@@ -52,6 +52,122 @@ class FlightRoles(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.hover.*looping"):
             B.plan(self.root)
+
+    def _manual_recipe(self, graph_step):
+        (self.root / "kiln.mod.json").write_text('{"id":"flight-roles"}')
+        path = self.root / "assets/cook.json"
+        doc = {
+            "format": 1,
+            "tool": "animcook",
+            "steps": [
+                {"op": "skeleton", "name": "flier", "gltf": "../flier.gltf"},
+                {"op": "clips", "skeleton": "flier", "gltf": "../flier.gltf", "clips": {
+                    "idle": {"animation": "Idle", "loop": True},
+                    "lift": {"animation": "Idle", "loop": False, "rootMotion": True},
+                    "hover": {"animation": "Idle", "loop": True},
+                    "glide": {"animation": "Idle", "loop": True},
+                    "land": {"animation": "Idle", "loop": False},
+                }},
+                graph_step,
+            ],
+        }
+        path.write_text(json.dumps(doc))
+        return path
+
+    def test_manual_recipe_wraps_flight_role_errors_and_rejects_raw_or_missing_reflection(self):
+        states = {
+            "Idle": {"engine": "Idle", "clip": "idle"},
+            "Lift": {"clip": "lift", "loop": False},
+            "Hover": {"clip": "hover", "loop": True},
+            "Glide": {"clip": "glide", "loop": True},
+            "Land": {"clip": "land", "loop": False},
+        }
+        roles = {"grounded": "Idle", "takeoff": "Lift", "hover": "Hover", "forward": "Glide", "touchdown": "Land"}
+
+        bad_path = self._manual_recipe({
+            "op": "graph", "name": "bad", "skeleton": "flier", "states": states,
+            "flightRoles": dict(roles, hover="MissingState"),
+        })
+        with self.assertRaisesRegex(recipe.RecipeError, r"flightRoles\.hover.*no state"):
+            recipe.Run(bad_path, TYPES).run()
+
+        raw_path = self._manual_recipe({
+            "op": "graph", "name": "raw", "skeleton": "flier", "raw": "missing.json", "flightRoles": roles,
+        })
+        with self.assertRaisesRegex(recipe.RecipeError, r"flightRoles require declared, cooked states"):
+            recipe.Run(raw_path, TYPES).run()
+
+        missing_refl = self._manual_recipe({
+            "op": "graph", "name": "norefl", "skeleton": "flier", "states": states, "flightRoles": roles,
+        })
+        with self.assertRaisesRegex(recipe.RecipeError, r"game actor sequence reflection is required"):
+            recipe.Run(missing_refl, TYPES).run()
+
+        no_guid_states = dict(states, Run={"engine": "Run", "clip": "glide"})
+        no_guid_path = self._manual_recipe({
+            "op": "graph", "name": "noguid", "skeleton": "flier", "states": no_guid_states,
+            "flightRoles": dict(roles, forward="Run"),
+        })
+        with self.assertRaisesRegex(recipe.RecipeError, r"flightRoles\.forward.*no GUID"):
+            recipe.Run(no_guid_path, TYPES).run()
+
+    def test_flight_roles_emit_actor_sequences_and_graph_metadata(self):
+        states = {
+            "Idle": {"engine": "Idle", "clip": "idle"},
+            "Lift": {"clip": "lift", "loop": False, "speed": 2},
+            "Hover": {"clip": "hover", "loop": True},
+            "Glide": {"clip": "glide", "loop": True},
+            "Land": {"clip": "land", "loop": False},
+        }
+        roles = {"grounded": "Idle", "takeoff": "Lift", "hover": "Hover", "forward": "Glide", "touchdown": "Land"}
+        path = self._manual_recipe({
+            "op": "graph", "name": "bird", "skeleton": "flier", "states": states, "flightRoles": roles,
+        })
+
+        class TypesWithSeq:
+            def __init__(self, base):
+                self._base = base
+
+            def get(self, name):
+                if name in (recipe.ACTOR_SEQUENCE, "keen::actor::SetAnimationEvent"):
+                    return {"name": name}
+                return self._base.get(name)
+
+            def __getattr__(self, attr):
+                return getattr(self._base, attr)
+
+        run = recipe.Run(path, TypesWithSeq(TYPES))
+        encoded_sequences = {}
+        orig_encode = run.encode
+
+        def encode(type_name, value):
+            if type_name == recipe.ACTOR_SEQUENCE:
+                encoded_sequences[value["subSequences"][0]["name"]] = value
+                return json.dumps(value, sort_keys=True).encode()
+            return orig_encode(type_name, value)
+
+        run.encode = encode
+        report = run.run(update_manifest=True)
+        self.assertTrue(report["ok"])
+        sidecar = json.loads((self.root / "assets/cooked/bird.graph.json").read_text())
+        self.assertEqual(set(B.FLIGHT_ROLES), set(sidecar["flightRoles"]))
+        self.assertNotIn("sequence", sidecar["flightRoles"]["grounded"])
+        for role, loop in B.FLIGHT_ROLES.items():
+            if role == "grounded":
+                continue
+            expected_seq = G.derive("flight-roles", "flight-sequence", f"bird.{role}")
+            self.assertEqual(expected_seq, sidecar["flightRoles"][role]["sequence"])
+            seq_doc = encoded_sequences[f"bird.{role}"]
+            self.assertEqual(expected_seq, seq_doc["resourceId"])
+            sub = seq_doc["subSequences"][0]
+            self.assertEqual(loop, sub["loop"])
+            event = sub["events"][0]["value"]
+            self.assertEqual(sidecar["flightRoles"][role]["guid"], event["animationName"])
+            self.assertEqual(role == "takeoff", event["usePureLveLocomotion"])
+        # Lift has speed 2 on the same Idle clip as Land (speed 1), so its duration is half of Land's.
+        lift_ns = encoded_sequences["bird.takeoff"]["subSequences"][0]["length"]["value"]
+        land_ns = encoded_sequences["bird.touchdown"]["subSequences"][0]["length"]["value"]
+        self.assertAlmostEqual(land_ns / 2, lift_ns, delta=2)
 
 
 class Paperwing(unittest.TestCase):
