@@ -456,6 +456,28 @@ public sealed unsafe class PadTouchTests : IDisposable
     }
 
     [Fact]
+    public void Unload_waits_for_a_touch_callback_and_rejects_further_calls()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("pad-unload", "Reader", "1.0", "."), 75, ".");
+        var previous = HostAccess.Current;
+        HostAccess.Current = mod;
+        string? waiting = null;
+        int calls = 0;
+        try
+        {
+            using var sub = PadInput.OnTouchpad(t => { ++calls; waiting = mod.BeginUnload(); });
+            Push(clicked: true, down: true);
+            Push(up: true);
+            Frame();
+            Assert.NotNull(waiting);
+            Assert.Equal(1, calls);
+            Assert.Null(mod.UnloadWaitsFor());
+            Assert.Throws<InvalidOperationException>(() => PadInput.OnTouchpad(_ => { }));
+        }
+        finally { HostAccess.Current = previous; mod.Retire(); }
+    }
+
+    [Fact]
     public void A_nested_tick_cannot_overtake_the_current_sample()
     {
         var got = new List<ulong>();

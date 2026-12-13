@@ -234,13 +234,37 @@ internal static unsafe class PadTouchPump
         public readonly Action<PadTouch> Fn = fn;
         public readonly ModContext? Mod = mod;
         public ulong Since;
-        private int _done;
+        private int _done, _inside;
+        public string? UnloadWait() => Volatile.Read(ref _inside) == 0 ? null : "touchpad handler";
+
+        public bool Deliver(PadTouch touch)
+        {
+            // A hosted server can start unloading its mod on another thread. Enter before checking
+            // the unload flag so the host either sees the callback or prevents it from starting.
+            Interlocked.Exchange(ref _inside, 1);
+            try
+            {
+                if (Done || Mod is { Unloading: true } or { Alive: false }) return false;
+                UiModCalls.Invoke(Mod, Fn, touch, "touchpad handler");
+                return true;
+            }
+            finally
+            {
+                Volatile.Write(ref _inside, 0);
+                if (Done && Mod is not null) Mod.UnloadStarting -= UnloadWait;
+            }
+        }
+
         public bool Done => Volatile.Read(ref _done) != 0;
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _done, 1) != 0) return;
-            if (Mod is not null) Mod.Retiring -= Dispose;
+            if (Mod is not null)
+            {
+                Mod.Retiring -= Dispose;
+                if (Volatile.Read(ref _inside) == 0) Mod.UnloadStarting -= UnloadWait;
+            }
             lock (Lock) _subs = Array.FindAll(_subs, s => !ReferenceEquals(s, this));
         }
     }
@@ -259,17 +283,23 @@ internal static unsafe class PadTouchPump
     internal static IDisposable Add(Action<PadTouch> handler, ModContext? mod)
     {
         UiModCalls.RequireAlive(mod);
+        if (mod is { Unloading: true }) throw new InvalidOperationException("the mod is unloading");
         EnsureTick();
         var sub = new Sub(handler, mod);
         lock (Lock)
         {
             sub.Since = Newest();  // changes already published are not this subscriber's (and the first read starts the look)
+            if (mod is not null)
+            {
+                mod.UnloadStarting += sub.UnloadWait;
+                mod.Retiring += sub.Dispose;
+                if (mod.Unloading || !mod.Alive)
+                {
+                    sub.Dispose();
+                    throw new InvalidOperationException("the mod is unloading");
+                }
+            }
             _subs = [.. _subs, sub];
-        }
-        if (mod is not null)
-        {
-            mod.Retiring += sub.Dispose;
-            if (!mod.Alive) sub.Dispose();
         }
         return sub;
     }
@@ -341,9 +371,7 @@ internal static unsafe class PadTouchPump
                     var taken = false;
                     foreach (var sub in subs)
                     {
-                        if (sub.Done || s.Seq <= sub.Since || sub.Mod is { Alive: false }) continue;
-                        UiModCalls.Invoke(sub.Mod, sub.Fn, touch, "touchpad handler");  // a throw is logged as the mod's
-                        taken = true;
+                        if (s.Seq > sub.Since && sub.Deliver(touch)) taken = true;
                     }
                     if (taken) ++handed;
                 }
