@@ -120,6 +120,17 @@ fake game UI. The real adapter passes when it behaves as the double:
 | command replacement | copy up to 2048 commands, skipping bad numbers. The last usable MAP wins. Preserve overlay order and copy UTF-8 text and image references for the full snapshot lifetime |
 | client world exit | destroy all producer handles and drop all EMF snapshots before the next world |
 
+The fixture exercises a test table and point-inclusion examples. The shipping plugin still returns unsupported for
+both canvas calls. Its overlay must mask FOG and MARKERS to the inscribed circle on a circular panel, including
+geometry crossing the edge. MAP and ordinary shapes can paint the corners. A rectangular scissor alone cannot do this.
+
+MARKERS needs a copied snapshot of effective client markers for the current world, after recipient selection,
+suppression, visibility and entity tracking. Include only `EMF_MARKER_MINIMAP` (stored as
+`KILN_MARKER_APPEAR_MINIMAP`). The game's `map_markers` list cannot supply this snapshot. The marker service still
+needs to expose it. Use the current world's fog samples and the drawn canvas's live world size. Project each command
+using its own centre and metres per unit, with +Z up. Keep overlay and MAP availability separate. Lua forwarding,
+effective markers, circular rendering and the production table still need adapter tests.
+
 ## Pan limits
 
 `pan_limit(owner, &bounds, &handle)`: from the next frame of the world map on, the map keeps what it shows inside

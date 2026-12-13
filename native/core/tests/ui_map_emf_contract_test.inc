@@ -169,6 +169,15 @@ EmfCanvasCmd map_cmd(float x, float z, float mpu) {
     return m;
 }
 
+// Acceptance vectors for the overlay owner. A circular panel restricts FOG and MARKERS only.
+// Test point inclusion in canvas units. Actual fog-cell and icon geometry must be masked at the edge.
+bool overlay_point(const EmfCanvas& panel, uint8_t kind, uint32_t marker_flags, float x, float y) {
+    if (kind == EMF_CANVAS_MARKERS && !(marker_flags & EMF_MARKER_MINIMAP)) return false;
+    if (x < 0 || y < 0 || x > panel.w || y > panel.h) return false;
+    if (panel.shape != EMF_CANVAS_CIRCLE || (kind != EMF_CANVAS_FOG && kind != EMF_CANVAS_MARKERS)) return true;
+    return std::hypot(x - panel.w / 2, y - panel.h / 2) <= std::min(panel.w, panel.h) / 2;
+}
+
 void contract() {
     cnv::reset();
     FakeGame g;
@@ -235,6 +244,16 @@ void contract() {
     // a circle: accepted, drawn as its rectangle (the producer does not claim circular clipping)
     const EmfCanvas round = canvas(40, 20, 260, 260, EMF_CANVAS_TOP_RIGHT, 0, EMF_CANVAS_CIRCLE);
     CHECK(ad.canvas_set(1, "mini", &round), "a circle canvas");
+    CHECK(overlay_point(round, EMF_CANVAS_MARKERS, EMF_MARKER_MINIMAP | EMF_MARKER_WORLD, 130, 130) &&
+              !overlay_point(round, EMF_CANVAS_MARKERS, EMF_MARKER_GAME_MAP, 130, 130) &&
+              !overlay_point(round, EMF_CANVAS_MARKERS, EMF_MARKER_MINIMAP, 1, 1) &&
+              !overlay_point(round, EMF_CANVAS_FOG, 0, 1, 1) && overlay_point(round, EMF_CANVAS_MAP, 0, 1, 1) &&
+              overlay_point(round, EMF_CANVAS_RECT_CMD, 0, 1, 1) && !overlay_point(round, EMF_CANVAS_MAP, 0, -1, 1),
+          "overlay contract: minimap flag required, circular corners exclude fog and markers only");
+    float wide[4];
+    Adapter::rect_ui(round, 3440, 1440, wide);
+    CHECK(cnv::near(wide[0], 3040, 1e-3) && cnv::near(wide[1], 20 * 1440.0 / 1080, 1e-3),
+          "ultrawide UI units use the real height and width");
     cnv::drawn.clear();
     cnv::frame(g);
     CHECK(!cnv::drawn.empty() && cnv::drawn[0].clip[2] == 260 && cnv::drawn[0].clip[3] == 260,
@@ -279,6 +298,23 @@ void contract() {
 }
 
 void no_backend() {
+    cnv::reset();
+    // Exercise the existing v35 slots via a fixture table. The shipping plugin still returns unsupported.
+    static Adapter fixture;
+    fixture = {};
+    EmfApi api{};
+    api.version = 35;
+    api.size = offsetof(EmfApi, canvas_draw) + sizeof api.canvas_draw;
+    api.canvas_set = [](const char* id, const EmfCanvas* c) { return fixture.canvas_set(1, id, c); };
+    api.canvas_draw = [](const char* id, const EmfCanvasCmd* cmds, uint32_t n) {
+        return fixture.canvas_draw(1, id, cmds, n);
+    };
+    const EmfCanvas panel = canvas(0, 0, 100, 100);
+    EmfCanvasCmd cmd = map_cmd(100, 100, 4);
+    CHECK(api.canvas_set("fixture", &panel) && !api.canvas_draw("fixture", &cmd, 1), "no producer through v35 slots");
+    fixture.map = map_table();
+    CHECK(api.canvas_draw("fixture", &cmd, 1) && cnv::info(0).canvases == 1 && api.canvas_set("fixture", nullptr),
+          "the v35 test slots create and remove a Kiln canvas");
     cnv::reset();
     // kiln.map without v5 (an older core): the adapter's MAP is unsupported, nothing of Kiln is called
     KilnMapApi v4 = *map_table();
