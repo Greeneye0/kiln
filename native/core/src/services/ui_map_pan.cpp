@@ -82,10 +82,8 @@ uint64_t pan_world_locked(PanState& s, bool* live) {
 }
 
 void pan_set_off(const std::string& why) {
-    {
-        std::lock_guard lk(pan_mu());
-        pan_state().why = why;
-    }
+    std::lock_guard lk(pan_mu());
+    pan_state().why = why;
     g_pan_plan.store(-1, std::memory_order_release);
 }
 

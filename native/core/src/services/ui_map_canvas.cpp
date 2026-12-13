@@ -127,10 +127,8 @@ const char* canvas_why_text(uint32_t why) {
 }
 
 void canvas_set_off(const std::string& why) {
-    {
-        std::lock_guard lk(canvas_mu());
-        canvases().why = why;
-    }
+    std::lock_guard lk(canvas_mu());
+    canvases().why = why;
     g_canvas_plan.store(-1, std::memory_order_release);
 }
 
@@ -484,6 +482,10 @@ void on_canvas_close_impl() {
         std::lock_guard lk(canvas_mu());
         CanvasState& s = canvases();
         s.drawn_session = 0;
+        if (fault) {
+            s.why = canvas_why_text(KILN_MAP_CANVAS_WHY_FAULTED);
+            g_canvas_plan.store(-1, std::memory_order_release);
+        }
         // Both lists stay in creation order. Merge once, skipping handles destroyed during this frame.
         auto next = s.list.begin();
         for (const CanvasDraw& d : items) {
@@ -510,7 +512,6 @@ void on_canvas_close_impl() {
         logf(KILN_LOG_ERROR, "kiln.map: drawing a map canvas failed (%s): map canvases are off until the game restarts",
              fault);
         if (env().row_off) env().row_off(kCanvasRow, "a game call faulted while drawing a map canvas (kiln.log)");
-        canvas_set_off(canvas_why_text(KILN_MAP_CANVAS_WHY_FAULTED));
     }
 }
 void KILN_CALL on_canvas_close(KilnRegisters*, void*) {
@@ -672,6 +673,7 @@ KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc*
         std::lock_guard lk(canvas_mu());
         // Retirement may have swept this owner's entries before we acquired the lock.
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        if (g_canvas_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
         CanvasState& s = canvases();
         MapCanvas c;
         c.handle = s.next++;
@@ -698,6 +700,7 @@ KilnResult KILN_CALL map_canvas_update(KilnHandle canvas, const KilnMapCanvasDes
         std::string why;
         if (canvas_feature_off(&why)) return KILN_ERR_UNAVAILABLE;
         std::lock_guard lk(canvas_mu());
+        if (g_canvas_plan.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
         for (MapCanvas& c : canvases().list) {
             if (c.handle != canvas) continue;
             if (env().owner_alive && !env().owner_alive(c.owner)) return KILN_ERR_REVOKED;
@@ -727,12 +730,16 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
         KilnMapCanvasInfo r{};
         r.size = sizeof r;
         std::string off;
-        const bool is_off = canvas_feature_off(&off);
+        bool is_off = canvas_feature_off(&off);
         const uint64_t live = is_off ? 0 : canvas_session();
         std::string reason;
         {
             std::lock_guard lk(canvas_mu());
             const CanvasState& s = canvases();
+            if (!is_off && g_canvas_plan.load(std::memory_order_acquire) < 0) {
+                is_off = true;
+                off = s.why;
+            }
             if (canvas == 0) {
                 r.canvases = static_cast<uint32_t>(s.list.size());
                 r.draws = s.draws;

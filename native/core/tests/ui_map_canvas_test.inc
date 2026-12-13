@@ -923,6 +923,23 @@ void owner_race() {
     env().owner_alive = alive;
 }
 
+void canvas_off_race() {
+    reset();
+    KilnHandle h = 0;
+    auto d = desc("Late", {0, 0, 100, 100}, 20, 20, 50, 50);
+    const auto alive = env().owner_alive;
+    static bool once;
+    once = false;
+    env().owner_alive = [](KilnOwner) {
+        if (!once) canvas_set_off("draw failed between validation and publication");
+        once = true;
+        return true;
+    };
+    CHECK(map_table()->canvas_create(9, &d, &h) == KILN_ERR_UNAVAILABLE && !info().canvases,
+          "a canvas cannot be published after the draw path is disabled");
+    env().owner_alive = alive;
+}
+
 void shared_install_gate() {
     for (const auto site : {kClose, kSubmitted, kMerge}) {
         reset();
@@ -1286,6 +1303,7 @@ void run() {
     pan_world_lifetime();
     pan_changed_during_read();
     pan_rollback();
+    canvas_off_race();
     shared_install_gate();
     owner_race();
     reserved_fields();
