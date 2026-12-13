@@ -15,6 +15,34 @@ Kiln.CreatureFlightStates.Takeoff.init -> void
 Kiln.CreatureFlightStates.Touchdown.get -> uint
 Kiln.CreatureFlightStates.Touchdown.init -> void
 Kiln.CreatureHandle.FlightStates.get -> Kiln.CreatureFlightStates?
+Kiln.CreatureVisualAttachment
+Kiln.CreatureVisualAttachment.Change(Kiln.CreatureVisualHandle! look) -> bool
+Kiln.CreatureVisualAttachment.DisplayName.get -> string!
+Kiln.CreatureVisualAttachment.Remove() -> bool
+Kiln.CreatureVisualAttachment.Status.get -> Kiln.AttachmentStatus
+Kiln.CreatureVisualBlock
+Kiln.CreatureVisualBlock.<Clone>$() -> Kiln.CreatureVisualBlock!
+Kiln.CreatureVisualBlock.BodyPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>?
+Kiln.CreatureVisualBlock.BodyPoints.init -> void
+Kiln.CreatureVisualBlock.BodyScale.get -> float
+Kiln.CreatureVisualBlock.BodyScale.init -> void
+Kiln.CreatureVisualBlock.CreatureVisualBlock() -> void
+Kiln.CreatureVisualBlock.DisplayName.get -> string!
+Kiln.CreatureVisualBlock.Equals(Kiln.CreatureVisualBlock? other) -> bool
+Kiln.CreatureVisualBlock.Model.get -> string!
+Kiln.CreatureVisualBlock.Model.init -> void
+Kiln.CreatureVisualBlock.Offset.get -> System.Numerics.Vector3
+Kiln.CreatureVisualBlock.Offset.init -> void
+Kiln.CreatureVisualBlock.Point.get -> string!
+Kiln.CreatureVisualBlock.Point.init -> void
+Kiln.CreatureVisualBlock.Rotation.get -> System.Numerics.Quaternion
+Kiln.CreatureVisualBlock.Rotation.init -> void
+Kiln.CreatureVisualBlock.Scale.get -> float
+Kiln.CreatureVisualBlock.Scale.init -> void
+Kiln.CreatureVisualHandle
+Kiln.CreatureVisualHandle.Attach(Kiln.EntityRef creature) -> Kiln.CreatureVisualAttachment?
+Kiln.CreatureVisualHandle.DisplayName.get -> string!
+Kiln.CreatureVisuals
 Kiln.FlightRolesBlock
 Kiln.FlightRolesBlock.<Clone>$() -> Kiln.FlightRolesBlock!
 Kiln.FlightRolesBlock.FlightRolesBlock() -> void
@@ -69,6 +97,10 @@ override Kiln.BodyPointBlock.ToString() -> string!
 override Kiln.BodySeatBlock.Equals(object? obj) -> bool
 override Kiln.BodySeatBlock.GetHashCode() -> int
 override Kiln.BodySeatBlock.ToString() -> string!
+override Kiln.CreatureVisualBlock.Equals(object? obj) -> bool
+override Kiln.CreatureVisualBlock.GetHashCode() -> int
+override Kiln.CreatureVisualBlock.ToString() -> string!
+static Kiln.Blocks.Define(string! name, Kiln.CreatureVisualBlock! block) -> Kiln.CreatureVisualHandle!
 static Kiln.BodyPointBlock.operator !=(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodyPointBlock.operator ==(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodySeatBlock.operator !=(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
@@ -128,6 +160,11 @@ override Kiln.FlightRolesBlock.GetHashCode() -> int
 override Kiln.FlightRolesBlock.ToString() -> string!
 static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
 static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
+static Kiln.CreatureVisualBlock.operator !=(Kiln.CreatureVisualBlock? left, Kiln.CreatureVisualBlock? right) -> bool
+static Kiln.CreatureVisualBlock.operator ==(Kiln.CreatureVisualBlock? left, Kiln.CreatureVisualBlock? right) -> bool
+static Kiln.CreatureVisuals.Available.get -> bool
+static Kiln.CreatureVisuals.DisplayName.get -> string!
+static Kiln.CreatureVisuals.Points(Kiln.EntityRef creature, System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>? bodyPoints = null) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.FlightRolesBlock.operator !=(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 ~override Kiln.CreatureFlightStates.Equals(object obj) -> bool

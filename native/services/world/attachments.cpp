@@ -8,7 +8,9 @@
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/owners_internal.h"
 #include "../engine/include/kiln_engine_native.h"
-#include "attachment_core.h"
+#include "creature_visual.h"
+#include "game_functions/items.g.h"
+#include "game_functions/world.g.h"
 #include "attachment_lab_rider.h"
 #include "lifetime_ledger.h"
 #include "services/kiln_caps.h"
@@ -206,11 +208,93 @@ public:
 LiveGame game;
 Lifecycle lifecycle(game);
 
+namespace gf = kiln::gate::functions;
+constexpr const char* kVisualLayoutMissing =
+    "the visual create and destroy commands, graph template read or DespawnLink layouts did not verify on this build";
+constexpr const char* kVisualSlotsMissing =
+    "requires the verified server animated slot programs and layouts (attachments.slot)";
+CreatureVisuals visuals;
+bool visual_layout_ready = false;
+bool visual_ready = false;
+uint32_t link_hash = 0, in_range_hash = 0, transient_hash = 0, graph_hash = 0;
+
+// Same parented create as kiln.visuals. A render-only child has no server transform,
+// so use the world ledger and template UUID, never a position or a spawn marker.
+struct VisualHost {
+    KilnProgramCtx* ctx = nullptr;
+
+    bool rig(Key key, VisualRig& result) const {
+        if (!visual_ready || !game.available() || key.player_session || !key.generation ||
+            key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return false;
+        KilnObjectRef ref{};
+        if (open_entity(key.entity, key.world, &ref) != KILN_OK || ref.generation != key.generation) return false;
+        std::array<uint8_t, 4096> data;
+        uint32_t size = 0;
+        if (read(ref, actor_hash, data.data(), actor_size, &size) != Component::Present || size != actor_size ||
+            read(ref, player_hash) != Component::Absent) return false;
+        uint64_t flags = 0;
+        std::memcpy(&flags, data.data() + actor_state, sizeof flags);
+        if (flags & dead_bit) return false;
+        if (read(ref, graph_slots_hash, data.data(), graph_slots_size, &size) != Component::Present ||
+            size != graph_slots_size) return false;
+        std::memcpy(&result.slots, data.data() + graph_initialized, sizeof result.slots);
+        const void* graph = template_component(key.entity, graph_hash, &size);
+        if (!graph || size < result.graph.size() || !seh_copy(result.graph.data(), graph, result.graph.size()) ||
+            result.graph == VisualGuid{}) return false;
+        result.key = key;
+        return true;
+    }
+
+    bool allowed(KilnOwner owner, const VisualRig& expected, uint32_t slot) const {
+        VisualRig live{};
+        return slot < kSlotCount && owner_alive(owner) && rig(expected.key, live) && live.graph == expected.graph &&
+            (live.slots & (uint64_t{1} << slot));
+    }
+
+    uint32_t create(Key parent, const VisualGuid& model) const {
+        void* queue = command_buffer(ctx);
+        if (!queue) return 0;
+        return create_visual(parent, model, link_hash, in_range_hash, transient_hash, [&](auto& spec) {
+            uint32_t id = 0;
+            const auto rc = gf::items::commandCreateEntity::call(g_owner, queue, &id, parent.entity, 0, &spec);
+            return rc.ok() ? id : 0u;
+        });
+    }
+
+    Identity identify(Key& key, Key parent, const VisualGuid& model) const {
+        if (key.world != game.world() || key.entity <= kiln::entitystamp::kMaxPlayerId) return Identity::Gone;
+        KilnObjectRef ref{};
+        const auto rc = open_entity(key.entity, key.world, &ref);
+        if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE) return Identity::Gone;
+        if (rc != KILN_OK || !ref.generation) return Identity::Unknown;
+        if (key.generation && key.generation != ref.generation) return Identity::Gone;
+        if (!key.generation) {
+            VisualGuid guid{};
+            DeathLink link{};
+            uint32_t size = 0;
+            if (t_ecs_template_uuid(g_owner, &ref, guid.data()) != KILN_OK) return Identity::Unknown;
+            const auto found = read(ref, link_hash, &link, sizeof link, &size);
+            if (found == Component::Unknown) return Identity::Unknown;
+            if (guid != model || found != Component::Present || size != sizeof link ||
+                link.parent != parent.entity || !link.on_death) return Identity::Gone;
+            key.generation = ref.generation;
+        }
+        return Identity::Alive;
+    }
+
+    void destroy(Key child, Key parent) const {
+        if (void* queue = command_buffer(ctx))
+            (void)gf::items::cmdDestroyEntity::call(g_owner, queue, parent.entity, child.entity);
+    }
+};
+
 SlotRecipe make_point(const Root& root, uint8_t slot) {
     return {root.local, root.world, root.rotation, 0, slot, 0, 0, root.parent};
 }
 
 void KILN_CALL update_program(KilnProgramCtx* context, uint64_t* iter, KilnEntity, void*) {
+    VisualHost host{context};
+    visuals.step(host);
     std::vector<Work> work;
     {
         std::lock_guard lock(work_mutex);
@@ -334,7 +418,16 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
                point_contract_present ? "server animated slots are available for non-player children" :
                world ? "the verified animated slot programs or layouts are unavailable" : "waiting for the server world");
         point_contract_present = point_contract_present && cap_ready("attachments.slot");
+        const bool enabled = visual_layout_ready && point_contract_present;
+        const bool slots_missing = visual_layout_ready || point_slot < 0;
+        report("attachments.visuals", enabled ? KILN_CAP_AVAILABLE : world ? KILN_CAP_UNAVAILABLE : KILN_CAP_PENDING,
+               enabled ? KILN_CAP_REASON_NONE : !world ? KILN_CAP_REASON_SESSION :
+               slots_missing ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
+               enabled ? "parented creature visual commands and animation slots are available" :
+               !world ? "waiting for the server world" : slots_missing ? kVisualSlotsMissing : kVisualLayoutMissing);
     }
+    visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
+        cap_ready("attachments.visuals");
     if (lifecycle.idle()) return;
     std::vector<Result> results;
     {
@@ -357,6 +450,9 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
         pending_work.clear();
         completed_work.clear();
     }
+    visual_ready = false;
+    visuals.world_stopping();
+    report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     lifecycle.world_stopping();
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.slot", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
@@ -551,6 +647,51 @@ KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservat
     return lifecycle.observed_point(child, *out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+KilnResult KILN_CALL visual_probe(KilnOwner owner, KilnEntity entity, VisualRig* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    Key key{};
+    const auto rc = open(owner, entity, &key);
+    if (rc != KILN_OK) return rc;
+    return VisualHost{}.rig(key, *out) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
+KilnHandle KILN_CALL visual_set(KilnOwner owner, const VisualRig* rig, const VisualGuid* model,
+                                uint32_t slot, KilnHandle replace) {
+    if (!tick() || !rig || !model || !cap_ready("attachments.visuals")) return 0;
+    VisualHost host{};
+    return visuals.set(host, owner, *rig, *model, slot, replace);
+}
+
+uint32_t KILN_CALL visual_status(KilnOwner owner, KilnHandle handle) {
+    if (!tick() || !owner_alive(owner)) return KILN_ATTACH_ENDED;
+    return visuals.status(owner, handle);
+}
+
+uint32_t KILN_CALL visual_remove(KilnOwner owner, KilnHandle handle) {
+    return tick() && owner_alive(owner) && visuals.remove(owner, handle);
+}
+
+const VisualApi visual_api{
+    {sizeof(VisualApi), 1}, &visual_probe, &visual_set, &visual_status, &visual_remove,
+};
+
+bool visual_layout(const KilnTypesApi& types) {
+    constexpr std::string_view link = "keen::ecs::DespawnLink";
+    link_hash = component_hash("DespawnLink");
+    in_range_hash = component_hash("PlayerInRange");
+    transient_hash = component_hash("DoNotSave");
+    graph_hash = component_hash("AnimationGraphResourceComponent2");
+    return F.entities && gf::items::commandCreateEntity::is_resolved() && gf::items::cmdDestroyEntity::is_resolved() &&
+        gf::world::getTemplateComponent::is_resolved() &&
+        check_size(types, link, sizeof(DeathLink)) &&
+        check_field(types, link, "parentEntityId", 4, offsetof(DeathLink, parent)) &&
+        check_field(types, link, "despawnOnDeath", 1, offsetof(DeathLink, on_death)) &&
+        check_size(types, "keen::ecs::PlayerInRange", 1) &&
+        check_size(types, "keen::ecs::DoNotSave", 1) &&
+        check_field(types, "keen::ecs::AnimationGraphResourceComponent2", "animationGraph", sizeof(VisualGuid), 0);
+}
+
 const KilnAttachmentsApi api = {
     {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch, &force_end,
 };
@@ -567,11 +708,13 @@ void attachments_ready() {
     owners = table<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, KILN_OWNERS_INTERNAL_VERSION);
     players = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION);
     report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "waiting for verified animated slot types");
+    report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "waiting for verified visual commands");
     if (g_api->register_service(g_owner, ks(KILN_ATTACHMENTS_SERVICE), &api) != KILN_OK) return;
     g_api->register_service(g_owner, ks(KILN_ATTACHMENT_POINTS_SERVICE), &point_api);
     if (const char* reason = ::kw::lifetime_refusal()) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, reason);
         return;
     }
     lifetime_qualified = true;
@@ -580,6 +723,8 @@ void attachments_ready() {
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                "root attachment requires verified types, world commands, generations, and drained world lifecycle");
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+               "creature visuals require root attachment's verified types, world commands and lifecycle");
         return;
     }
     root_hash = component_hash(kRoot);
@@ -604,10 +749,19 @@ void attachments_ready() {
         (root_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, write_names[0])) >= 0 &&
         g_api->subscribe_world(g_owner, &on_world_event, nullptr, &lifecycle_subscription) == KILN_OK &&
         g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &pre, nullptr, &subscription) == KILN_OK) {
+        visual_layout_ready = can_point && visual_layout(*types) &&
+            g_api->register_service(g_owner, ks("kiln.internal.creature_visuals"), &visual_api) == KILN_OK;
         if (can_point) point_slot = program_slot(program, KILN_SLOT_OTHER_WRITE, write_names[1]);
         report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server attachment program");
+        if (visual_layout_ready)
+            report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
+        else if (can_point)
+            report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, kVisualLayoutMissing);
+        else
+            report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kVisualSlotsMissing);
     } else {
         report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");
+        report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "could not register the attachment program");
     }
 }
 

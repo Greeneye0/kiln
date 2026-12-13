@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:230",
+          "at": "native/services/world/attachments.cpp:314",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:287-293",
-        "native/services/world/attachments.cpp:479-485",
-        "native/services/world/attachments.cpp:572-577"
+        "native/services/world/attachments.cpp:371-377",
+        "native/services/world/attachments.cpp:575-581",
+        "native/services/world/attachments.cpp:714-719"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:447-468",
+        "native/services/world/attachments.cpp:543-564",
         "native/services/world/attachment_lab_rider.h:21-45"
       ],
       "confidence": "checked",
@@ -112,7 +112,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:228"
+          "at": "native/services/world/attachments.cpp:312"
         }
       ]
     },
@@ -135,6 +135,110 @@
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
+    },
+    "attachments.visuals": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "attachments.slot",
+          "kiln.gamedata",
+          "kiln.content"
+        ],
+        "features": [
+          "world.entities"
+        ],
+        "symbols": [
+          "GetTemplateComponent",
+          "items/CommandCreateEntity",
+          "items/CmdDestroyEntity"
+        ]
+      },
+      "api": [
+        "Kiln.CreatureVisuals",
+        "Kiln.CreatureVisualHandle.Attach",
+        "Kiln.CreatureVisualAttachment.Change",
+        "Kiln.CreatureVisualAttachment.Remove"
+      ],
+      "writes": [
+        {
+          "what": "Creates or retires a transient parented creature visual in the server attachment program.",
+          "via": [
+            "items/CommandCreateEntity",
+            "items/CmdDestroyEntity"
+          ],
+          "layouts": [
+            "keen::ecs::DespawnLink@size",
+            "keen::ecs::DespawnLink.parentEntityId",
+            "keen::ecs::DespawnLink.despawnOnDeath",
+            "keen::ecs::PlayerInRange@size",
+            "keen::ecs::DoNotSave@size",
+            "keen::ecs::AnimationGraphResourceComponent2.animationGraph",
+            "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized",
+            "keen::ecs::SlotAttachment.attachmentSlot",
+            "keen::ecs::SlotAttachment.offset",
+            "keen::ecs::ScaleComponent.uniformScale",
+            "keen::ecs::ModelResource.model"
+          ],
+          "at": "native/services/world/attachments.cpp:259"
+        }
+      ],
+      "evidence": [
+        "native/services/world/attachments.cpp:226-252",
+        "native/services/world/attachments.cpp:679-692",
+        "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
+      ],
+      "confidence": "checked",
+      "note": "Requires qualified server incarnations, a live rig and an initialized slot. The client renders the synced template with its own slot program. Host creation remains subject to world.entity_incarnation. Rendering is unobserved."
+    },
+    "kiln.internal.creature_visuals": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "attachments.visuals"
+        ]
+      },
+      "api": [],
+      "evidence": [
+        "native/services/world/creature_visual.h:20-27",
+        "native/core/src/api.cpp:392-399"
+      ],
+      "confidence": "checked",
+      "note": "Private table for the managed host. Requests use the attachments.visuals gate. Ordinary plugins cannot resolve it.",
+      "writes": [
+        {
+          "what": "Creates or retires a transient parented creature visual in the server attachment program.",
+          "via": [
+            "items/CommandCreateEntity",
+            "items/CmdDestroyEntity"
+          ],
+          "layouts": [
+            "keen::ecs::DespawnLink@size",
+            "keen::ecs::DespawnLink.parentEntityId",
+            "keen::ecs::DespawnLink.despawnOnDeath",
+            "keen::ecs::PlayerInRange@size",
+            "keen::ecs::DoNotSave@size",
+            "keen::ecs::AnimationGraphResourceComponent2.animationGraph",
+            "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized",
+            "keen::ecs::SlotAttachment.attachmentSlot",
+            "keen::ecs::SlotAttachment.offset",
+            "keen::ecs::ScaleComponent.uniformScale",
+            "keen::ecs::ModelResource.model"
+          ],
+          "at": "native/services/world/attachments.cpp:259"
+        }
+      ]
     }
   }
 }

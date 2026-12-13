@@ -408,6 +408,48 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         return 0;
     }
 
+    [Fact]
+    public void Creature_visual_definition_reaches_a_joined_client_and_a_late_joiner_from_the_same_export()
+    {
+        var (_, low, _) = Compiler.Lower(new ModBlocks("demo", 1) { ManifestClients = "mod" }, "pack",
+            new CreatureVisualBlock
+            {
+                Model = "bag", Point = "Chest", Scale = 0.7f, Offset = new(0, 0.25f, -0.125f),
+                Rotation = new(0, 1, 0, 0),
+            });
+        Content.T->ApplyJson = &FakeStageApply;
+        _reserved = 0; _ready = 1;
+        var first = Join();
+        _registryExport = new JsonObject
+        {
+            ["format"] = 1, ["@fields"] = 10,
+            ["templates"] = new JsonObject { ["add"] = low.Json["templates"]!.DeepClone() },
+        }.ToJsonString();
+        void Receive(NetPeer peer, ulong step)
+        {
+            _clientStage = new();
+            var before = Acks().Count();
+            typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [step]);
+            _loop.Pump();
+            typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+            _loop.Pump();
+            Assert.Equal(NetPeerState.Ready, peer.State);
+            Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+            Assert.Contains(Acks().Skip(before), a => a.StateId == ContentSync.Status.StateId && a.Result == 0);
+            Assert.Equal(BlockIds.Derive("demo", "model", "bag").ToString(), _clientStage["ModelResource.model"]!.ToString());
+            Assert.Equal("Chest", _clientStage["SlotAttachment.attachmentSlot"]!.ToString());
+            Assert.Equal(0.25f, _clientStage["SlotAttachment.offset.localOffset.y"]!.GetValue<float>());
+            Assert.Equal(1f, _clientStage["SlotAttachment.offset.orientationOffset.y"]!.GetValue<float>());
+            Assert.Equal(0.7f, _clientStage["ScaleComponent.uniformScale"]!.GetValue<float>());
+        }
+        Receive(first, 25);
+        var state = ContentSync.Serving!.Value.StateId;
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(Peer, false);
+        Receive(Join(), 50);
+        Assert.Equal(state, ContentSync.Status.StateId);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("definition")]

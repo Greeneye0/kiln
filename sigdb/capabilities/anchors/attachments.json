@@ -5,14 +5,20 @@
   "anchors": {
     "docs/re/mounts.md:12-45": "| Function | S / C RVA",
     "docs/re/mounts.md:24-39": "ServerSlotAttachment 112",
+    "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96": "private static CreatureVisualHandle",
     "native/core/abi/services/kiln_attachments.h:1-11": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_attachments.h:126-130": "KilnResult(KILN_CALL* unwatch",
+    "native/core/src/api.cpp:392-399": "constexpr std::string_view kCreatureVisualsHostService",
     "native/services/world/attachment_lab_rider.h:21-45": "inline bool lab_rider",
-    "native/services/world/attachments.cpp:228": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
-    "native/services/world/attachments.cpp:230": "submitted = queue_add(context, op.child.entity, hash, &data",
-    "native/services/world/attachments.cpp:287-293": "bool qualified_root_program",
-    "native/services/world/attachments.cpp:447-468": {"text": "bool point_layout(const", "offset": 2},
-    "native/services/world/attachments.cpp:479-485": "if (!lifetime_qualified",
-    "native/services/world/attachments.cpp:572-577": "if (const char* reason"
+    "native/services/world/attachments.cpp:226-252": "bool rig(Key key, VisualRig",
+    "native/services/world/attachments.cpp:259": "const auto rc = gf::",
+    "native/services/world/attachments.cpp:312": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
+    "native/services/world/attachments.cpp:314": "submitted = queue_add(context, op.child.entity, hash, &data",
+    "native/services/world/attachments.cpp:371-377": "bool qualified_root_program",
+    "native/services/world/attachments.cpp:543-564": {"text": "bool point_layout(const", "offset": 2},
+    "native/services/world/attachments.cpp:575-581": "if (!lifetime_qualified",
+    "native/services/world/attachments.cpp:679-692": "bool visual_layout(const",
+    "native/services/world/attachments.cpp:714-719": "if (const char* reason",
+    "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1}
   }
 }
