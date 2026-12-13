@@ -828,13 +828,14 @@ internal static unsafe partial class UiEngine
         if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
         bool shown;
+        var titles = w.Titles;  // one title for the whole frame (UiWindow.Retitle / TitleNote may change it on any thread)
         if (chrome)
         {
-            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
+            shown = UiWindowChrome.Begin(titles.Key, titles.Caption, flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
                 UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed, UiWindowChrome.MarkOf(w));
             if (closed) open = false;
         }
-        else shown = ui.BeginWindow(w.Key, ref open, flags);
+        else shown = ui.BeginWindow(titles.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
         w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false);
         dock?.Drawn(w, rx, ry, rw, rh);
@@ -842,7 +843,7 @@ internal static unsafe partial class UiEngine
         {
             var inner = ui.LookDepth;
             ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
-            if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
+            if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{titles.Title}'") && Fault(w, w.Owner, $"window '{titles.Title}'"))
                 w.SetOpenFromUi(false);
             ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends

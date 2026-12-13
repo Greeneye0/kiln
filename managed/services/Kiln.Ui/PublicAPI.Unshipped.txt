@@ -1,1 +1,32 @@
 #nullable enable
+Kiln.SavedWindowPlacement
+Kiln.SavedWindowPlacement.<Clone>$() -> Kiln.SavedWindowPlacement!
+Kiln.SavedWindowPlacement.Deconstruct(out float X, out float Y, out float PivotX, out float PivotY, out float Width, out float Height) -> void
+Kiln.SavedWindowPlacement.DisplayName.get -> string!
+Kiln.SavedWindowPlacement.Equals(Kiln.SavedWindowPlacement? other) -> bool
+Kiln.SavedWindowPlacement.Height.get -> float
+Kiln.SavedWindowPlacement.Height.init -> void
+Kiln.SavedWindowPlacement.PivotX.get -> float
+Kiln.SavedWindowPlacement.PivotX.init -> void
+Kiln.SavedWindowPlacement.PivotY.get -> float
+Kiln.SavedWindowPlacement.PivotY.init -> void
+Kiln.SavedWindowPlacement.SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height) -> void
+Kiln.SavedWindowPlacement.Width.get -> float
+Kiln.SavedWindowPlacement.Width.init -> void
+Kiln.SavedWindowPlacement.X.get -> float
+Kiln.SavedWindowPlacement.X.init -> void
+Kiln.SavedWindowPlacement.Y.get -> float
+Kiln.SavedWindowPlacement.Y.init -> void
+Kiln.UiWindow.RememberedPlacement.get -> Kiln.SavedWindowPlacement?
+Kiln.UiWindow.Retitle(string! title) -> void
+Kiln.UiWindow.TitleNote.get -> string?
+Kiln.UiWindow.TitleNote.set -> void
+Kiln.UiWindowOptions.FirstUsePivot.get -> (float X, float Y)?
+Kiln.UiWindowOptions.FirstUsePivot.init -> void
+Kiln.UiWindowOptions.RememberPivot.get -> (float X, float Y)?
+Kiln.UiWindowOptions.RememberPivot.init -> void
+override Kiln.SavedWindowPlacement.Equals(object? obj) -> bool
+override Kiln.SavedWindowPlacement.GetHashCode() -> int
+override Kiln.SavedWindowPlacement.ToString() -> string!
+static Kiln.SavedWindowPlacement.operator !=(Kiln.SavedWindowPlacement? left, Kiln.SavedWindowPlacement? right) -> bool
+static Kiln.SavedWindowPlacement.operator ==(Kiln.SavedWindowPlacement? left, Kiln.SavedWindowPlacement? right) -> bool

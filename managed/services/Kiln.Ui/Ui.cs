@@ -668,6 +668,31 @@ public sealed record UiWindowOptions
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public string? PlacementId { get; init; }
 
+    /// <summary>The point of the window that <see cref="Position"/> places, as fractions of the window (0, 0 = its top left
+    /// corner; 1, 1 = its bottom right corner); null = its centre, as before. Applies where <see cref="Position"/> applies: the
+    /// window's first use. For a window that <see cref="RememberPlacement">remembers</see> its placement, its first use is
+    /// its own (your mod and its <see cref="PlacementId"/>): Position and this pivot apply whenever it appears until Kiln
+    /// remembers a placement for it, kept inside the viewport (once ImGui knows the size of a window that follows its
+    /// contents, on the frame after). Ignored without <see cref="Position"/>. Precedence:
+    /// <see cref="UiWindow.MoveTo"/> / <see cref="UiWindow.Resize"/>, then the remembered placement, then
+    /// <see cref="Position"/> with this pivot, then ImGui's default.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
+    /// number).</exception>
+    /// <remarks>Since 33.x. Client only.</remarks>
+    public (float X, float Y)? FirstUsePivot { get; init; }
+
+    /// <summary>The point of the window that Kiln remembers and puts back (with <see cref="RememberPlacement"/>), as fractions
+    /// of the window; null = its centre, as every placement remembered before. (0, 0) keeps the top left corner where the player
+    /// left it, so a window that grows and shrinks with its contents (<see cref="AutoResize"/>) grows down and right from there
+    /// instead of drifting. A placement remembered for another point (the centre an older Kiln kept) is converted through the
+    /// size it was remembered at the first time the window is placed on a valid viewport, then kept for this point. The
+    /// centre is always kept as well, so an older Kiln reads the same place. Ignored without
+    /// <see cref="RememberPlacement"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown by <see cref="Ui.Window"/> for a pivot outside 0..1 (or not a
+    /// number).</exception>
+    /// <remarks>Since 33.x. Client only.</remarks>
+    public (float X, float Y)? RememberPivot { get; init; }
+
     /// <summary>Other windows, also other mods' ones, may dock to this one (<see cref="UiWindow.DockTo"/>): only a window
     /// that accepts docks is found by <see cref="Ui.FindWindow"/> (under your mod's id and its <see cref="PlacementId"/>,
     /// else its title when created). A window docked to it moves with it, and dragging that window moves this one too
@@ -716,14 +741,16 @@ public sealed partial class UiWindow : IDisposable
 
     internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
     {
-        Title = title;
+        UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
+        UiPlacer.CheckPivot(options.RememberPivot, nameof(UiWindowOptions.RememberPivot));
         Draw = draw;
         Options = options;
         Owner = owner;
         _id = $"###kiln.w{Interlocked.Increment(ref _ids)}";
-        Key = title + _id;
+        _title = new TitleState(title, null, _id);
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
-        Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
+        Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
+            options.RememberPlacement ? options.RememberPivot : null);
         DockKey = options.PlacementId ?? title;
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
@@ -732,23 +759,108 @@ public sealed partial class UiWindow : IDisposable
     }
 
     private readonly string _id;
+    // the title, its note and what a frame begins the window with, published together (one reference: a frame never sees a
+    // new title with an old key)
+    private TitleState _title;
     internal UiPlacer Placer { get; }
 
-    /// <summary>The window's title.</summary>
-    public string Title { get; private set; }
+    /// <summary>The window's title (the last <see cref="Retitle"/>, else the one it was created with).</summary>
+    public string Title => Volatile.Read(ref _title).Title;
     /// <summary>The options the window was created with.</summary>
     public UiWindowOptions Options { get; }
     internal Action<UiDraw> Draw { get; }
     internal ModContext? Owner { get; }
-    internal string Key { get; private set; }
+    /// <summary>The ImGui name of this frame: the visible title, then the window's own "###" id (ImGui hashes the id from the
+    /// last "###", so the window's place, size and dock never follow the title).</summary>
+    internal string Key => Volatile.Read(ref _title).Key;
+    /// <summary>One consistent title for a frame (render thread: read it once, then use its parts).</summary>
+    internal TitleState Titles => Volatile.Read(ref _title);
 
-    /// <summary>Kiln's own windows: a new title in the language Kiln's UI shows (KilnText.Changed); the ImGui id stays, so
-    /// the window keeps its place and size. Any thread.</summary>
-    internal void Retitle(string title)
+    /// <summary>
+    /// Changes the window's title from its next frame (since 33.x; Kiln's own windows have used it to follow the language).
+    /// The window stays the same window: its place, size, dock, remembered placement (<see cref="UiWindowOptions.PlacementId"/>,
+    /// else the title it was created with) and the id other mods find it by are kept. The new title is checked as
+    /// <see cref="Ui.Window"/> checks one; the same title again does nothing. A frame always draws one whole title (the new
+    /// one or the old one, never a mix with <see cref="TitleNote"/>). Does nothing on a removed window. Any thread.
+    /// </summary>
+    /// <param name="title">The new title. As at creation, a "##" part is not shown.</param>
+    /// <exception cref="ArgumentException"><paramref name="title"/> is null, empty or white space.</exception>
+    /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
+    [AnyThread]
+    public void Retitle(string title)
     {
-        Title = title;
-        Key = title + _id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (Disposed) return;
+        TitleState now, next;
+        do
+        {
+            now = Volatile.Read(ref _title);
+            if (string.Equals(now.Title, title, StringComparison.Ordinal)) return;
+            next = new TitleState(title, now.Note, _id);
+        } while (Interlocked.CompareExchange(ref _title, next, now) != now);
     }
+
+    /// <summary>
+    /// A short note shown after the title, in the same title row (" · " between them): "Restart needed", "3 unsaved". Null
+    /// (the default), empty or white space: none. Applied from the next frame, like <see cref="Retitle"/>; the window keeps its
+    /// id, place, size and dock. It is text as written, never a format: a "##" in it is shown (as "# #"), not taken as an id.
+    /// Like the title, it is cut where the title row ends, before the close button. In the game look's frame it is drawn in
+    /// the caption's style (capitals); a muted colour of its own needs a kiln.ui that draws notes (not yet). Any thread.
+    /// </summary>
+    /// <remarks>Since 33.x (GitHub issue 270). Client only.</remarks>
+    [AnyThread]
+    public string? TitleNote
+    {
+        get => Volatile.Read(ref _title).Note;
+        set
+        {
+            var note = string.IsNullOrWhiteSpace(value) ? null : value;
+            TitleState now, next;
+            do
+            {
+                now = Volatile.Read(ref _title);
+                if (string.Equals(now.Note, note, StringComparison.Ordinal)) return;
+                next = new TitleState(now.Title, note, _id);
+            } while (Interlocked.CompareExchange(ref _title, next, now) != now);
+        }
+    }
+
+    /// <summary>What Kiln remembers for this window (<see cref="UiWindowOptions.RememberPlacement"/>), read from Kiln's store
+    /// now, before the window's first frame too (a window made with <see cref="UiWindowOptions.StartOpen"/> false, or not shown
+    /// yet). Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
+    /// was removed. A placement an older Kiln remembered reads as its centre (pivot 0.5, 0.5). Any thread.</summary>
+    /// <remarks>Since 33.x. Client only.</remarks>
+    [AnyThread]
+    public SavedWindowPlacement? RememberedPlacement => Disposed ? null : Placer.Saved;
+
+    /// <summary>The title of one frame: the title, the note and the ImGui name and caption made from both.</summary>
+    internal sealed class TitleState
+    {
+        public TitleState(string title, string? note, string id)
+        {
+            Title = title;
+            Note = note;
+            if (note is null)
+            {
+                Key = title + id;  // as before 33.x
+                Caption = UiWindowChrome.Caption(title);
+            }
+            else
+            {
+                // the note goes before any "##" of the title (ImGui shows a name up to its first "##"), and a "##" inside it
+                // stays text
+                var shown = UiWindowChrome.Caption(title) + " · " + note.Replace("##", "# #", StringComparison.Ordinal).Trim();
+                Key = shown + id;
+                Caption = shown;
+            }
+        }
+
+        public string Title { get; }
+        public string? Note { get; }
+        public string Key { get; }
+        public string Caption { get; }
+    }
+
     internal bool Disposed;
     private volatile bool _open;
 

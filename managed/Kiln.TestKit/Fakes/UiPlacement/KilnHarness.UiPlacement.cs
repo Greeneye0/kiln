@@ -225,7 +225,11 @@ public sealed class HarnessUiPlacement
         if (placer.Id is not { } id || UiPlacements.Get(placer.Mod, placer.IsWindow, id) is not { } e) return null;
         var vp = Viewport;
         float w = e.Width * vp.SafeScale, h = e.Height * vp.SafeScale;
-        return UiPlacement.FromPixels(vp, e.X * vp.Width - w / 2, e.Y * vp.Height - h / 2, w, h);
+        // a remembered corner (UiWindowOptions.RememberPivot, 33.x) places the rect from its anchor, else the centre
+        var (left, top) = e.Anchor is { } a
+            ? (a.X * vp.Width - a.PivotX * w, a.Y * vp.Height - a.PivotY * h)
+            : (e.X * vp.Width - w / 2, e.Y * vp.Height - h / 2);
+        return UiPlacement.FromPixels(vp, left, top, w, h);
     }
 
     private (float, float, float, float) Pixels(float x, float y, float width, float height)
