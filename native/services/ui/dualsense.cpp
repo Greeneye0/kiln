@@ -152,7 +152,13 @@ private:
     }
     void read_loop() {
         uint8_t buf[ds::kUsbInputLen + 16];
-        while (WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
+        for (;;) {
+            const DWORD stop = WaitForSingleObject(stop_, 0);
+            if (stop == WAIT_OBJECT_0) return;
+            if (stop != WAIT_TIMEOUT) {
+                g_mgr->on_failed(token_, GetLastError(), GetTickCount64());
+                return;
+            }
             OVERLAPPED ov{};
             ov.hEvent = rev_;
             ResetEvent(rev_);
@@ -168,12 +174,18 @@ private:
             HANDLE wait[2] = {stop_, rev_};
             const DWORD w = WaitForMultipleObjects(2, wait, FALSE, INFINITE);
             if (w != WAIT_OBJECT_0 + 1) {  // stop (or a failed wait): cancel the read and wait for it before the buffer goes
+                const DWORD error = w == WAIT_OBJECT_0 ? 0 : GetLastError();
                 CancelIoEx(h_, &ov);
                 GetOverlappedResult(h_, &ov, &n, TRUE);
+                if (error) g_mgr->on_failed(token_, error, GetTickCount64());
                 return;
             }
             if (!GetOverlappedResult(h_, &ov, &n, FALSE)) {
                 g_mgr->on_failed(token_, GetLastError(), GetTickCount64());
+                return;
+            }
+            if (n != ds::kUsbInputLen) {
+                g_mgr->on_failed(token_, ERROR_READ_FAULT, GetTickCount64());
                 return;
             }
             g_mgr->on_report(token_, buf, n, GetTickCount64());

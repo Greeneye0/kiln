@@ -16,6 +16,9 @@ sed -n -e '/^void pass() {/,/^}/p' -e '/^KilnResult rumble_play(/,/^}/p' -e '/^K
 sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
 sed -n '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"
 flags+=(-I"$out")
+sed -n '/^    void read_loop() {/,/^    }$/p' "$here/../dualsense.cpp" > "$out/dualsense_reader.inc"
+g++ "${flags[@]}" "$here/dualsense_io_test.cpp" -o "$out/dualsense_io_test"
+"$out/dualsense_io_test"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$out/dualsense_test"
 "$out/dualsense_test"
 g++ "${flags[@]}" -fno-sanitize=all -fsanitize=thread -I"$here/../../../core/abi" "$here/dualsense_test.cpp" \
