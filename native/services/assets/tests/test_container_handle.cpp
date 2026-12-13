@@ -45,6 +45,7 @@ using LPOVERLAPPED = OVERLAPPED*;
 #define EXCEPTION_EXECUTE_HANDLER 1
 static HANDLE const INVALID_HANDLE_VALUE = reinterpret_cast<HANDLE>(~uintptr_t{0});
 constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784;
+constexpr DWORD FILE_SHARE_WRITE = 0x2;
 
 namespace {
 HANDLE H(uintptr_t v) { return reinterpret_cast<HANDLE>(v); }
@@ -52,6 +53,7 @@ DWORD last_error = 0;
 std::vector<std::string> logged;
 std::deque<HANDLE> next_handles;            // the values the fake CreateFileW / CreateIoCompletionPort hand out, in order
 std::vector<HANDLE> real_reads, real_closes;  // what reached the fake imports
+std::vector<DWORD> real_shares;               // the share mode each open reached the fake import with
 struct Packet {
     HANDLE port;
     DWORD n;
@@ -96,7 +98,10 @@ struct ContentSnap {
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
 
-HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) { return next(); }
+HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
+    real_shares.push_back(share);
+    return next();
+}
 HANDLE WINAPI fake_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR, DWORD) {
     return file == INVALID_HANDLE_VALUE ? next() : port;
 }
@@ -214,5 +219,29 @@ int main() {
     ka::hk_CloseHandle(nullptr);
     ka::hk_CloseHandle(INVALID_HANDLE_VALUE);
     check(real_closes.size() == closes + 2, "container.close: null and INVALID_HANDLE_VALUE reach the import");
+
+    // 8. dev.33 assets.disk_container: the game's ring open of Kiln's disk file (GENERIC_READ, FILE_SHARE_READ,
+    //    NO_BUFFERING | OVERLAPPED: client 27234833 0xf64d5b) also shares writing, so Kiln's own write handle and the game's
+    //    coexist; only that path; its reads are the file's own (never answered by Kiln); its close is forgotten.
+    real_shares.clear();
+    next_handles = {H(0x4000)};
+    HANDLE before = ka::hk_CreateFileW(L"C:\\Game\\kiln\\data\\assets\\kiln-content-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
+    check(before == H(0x4000) && real_shares.back() == 1 && ka::g_disk_open.load() == nullptr,
+          "disk.share: before the decision took the disk file its path opens as the game asked");
+    ka::hk_CloseHandle(before);
+    ka::g_disk_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content-7-a.dat";
+    ka::g_disk_on.store(true);
+    next_handles = {H(0x4100)};
+    HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
+    check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
+          "disk.share: the game's open of Kiln's disk file shares writing too (Kiln's handle writes it)");
+    next_handles = {H(0x4200)};
+    HANDLE g2 = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
+    check(g2 == H(0x4200) && real_shares.back() == 1u, "disk.share: a game container still opens sharing reading only");
+    real_reads.clear();
+    check(read(disk, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == disk && buf[0] == 0xAB,
+          "disk.read: a read of the disk file is the file's own (Kiln never answers it)");
+    ka::hk_CloseHandle(disk);
+    check(ka::g_disk_open.load() == nullptr, "disk.close: the game's close of the disk file is forgotten");
     return failures ? 1 : 0;
 }

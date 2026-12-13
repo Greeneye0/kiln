@@ -428,6 +428,9 @@ struct IoPath {
     size_t len;
 };
 extern std::atomic<HANDLE> g_port;  // below: the IOCP Kiln's container joined (hk_CreateIoCompletionPort)
+extern std::atomic<bool> g_disk_on;      // below: this start's disk container (hk_CreateFileW lets the game share it)
+extern std::wstring g_disk_path;
+extern std::atomic<HANDLE> g_disk_open;  // the game's open of it
 struct IoCfg {
     IoPath* paths;
     uint64_t count;
@@ -455,14 +458,26 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // Nothing for Kiln to serve this start (ioring_hidden, decided here at the latest): the game's queue as the game makes it,
     // on the I/O ring where Windows has one. Kiln's container stays out (g_container_index 0xFFFF): no content map lists a
     // blob of Kiln's, so the game never asks for one.
-    if (!ioring_hidden()) {
+    const bool hidden = ioring_hidden();
+    // The disk container (assets.disk_container, kiln.json "ioRing": "disk"): the game keeps its ring and opens Kiln's own
+    // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
+    // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
+    static std::string disk_utf8;  // the queue copies its paths; kept for the process anyway
+    disk_utf8 = ioring_disk_path();
+    if (!hidden && disk_utf8.empty()) {
         (void)ev.call_original();
         LOGI("assets: async IO queue: %llu game container(s), Kiln's left out: nothing for Kiln to serve this start",
              static_cast<unsigned long long>(cfg->count));
         return;
     }
+    const bool disk = !disk_utf8.empty();
+    if (disk) {
+        g_disk_path = widen(disk_utf8);
+        g_disk_on.store(true, std::memory_order_release);
+    }
+    const std::string& kiln_path = disk ? disk_utf8 : g_container_utf8;
     std::vector<IoPath> paths(cfg->paths, cfg->paths + cfg->count);
-    paths.push_back({g_container_utf8.c_str(), g_container_utf8.size()});
+    paths.push_back({kiln_path.c_str(), kiln_path.size()});
     IoPath* const old_paths = cfg->paths;
     const uint64_t old_count = cfg->count;
     struct RestoreCfg {
@@ -493,8 +508,14 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         ev.set_result(retry.ok() ? retry.value : nullptr);
         return;
     }
-    LOGI("assets: async IO queue %p: %llu game container(s) + Kiln's as #%u (%s)", q,
-         static_cast<unsigned long long>(old_count), g_container_index, g_container_utf8.c_str());
+    LOGI("assets: async IO queue %p: %llu game container(s) + Kiln's as #%u (%s%s)", q,
+         static_cast<unsigned long long>(old_count), g_container_index, kiln_path.c_str(), disk ? ", on disk" : "");
+    if (disk) {
+        if (!g_disk_open.load())
+            LOGW("assets: the game's async IO did not open Kiln's content file %s: the blobs Kiln serves may not load",
+                 disk_utf8.c_str());
+        return;
+    }
     // The game's ReadFile + IOCP queue joins every container to its port while it makes the queue (the line above follows
     // "joined the IO completion port"). A queue that joined none reads the containers some other way (the I/O ring:
     // ioring_gate.h), and Kiln answers none of those reads: every blob it serves reads as the end of an empty file.
@@ -550,6 +571,14 @@ bool same_path(LPCWSTR a, const std::wstring& b) {
     return true;
 }
 
+// Kiln's disk container (assets.disk_container; container_disk.h, container_disk_win.cpp): its path once this start's
+// decision took it (g_disk_on set after g_disk_path, read in that order), and the game's open of it. Kiln never answers a
+// read of it: the file holds the bytes, and the game reads it through its I/O ring.
+std::atomic<bool> g_disk_on{false};
+std::wstring g_disk_path;
+std::atomic<HANDLE> g_disk_open{nullptr};
+std::atomic<uint32_t> g_disk_opens{0};
+
 // The game's open handles of Kiln's container that have not joined a completion port (yet): candidates, never answered.
 constexpr size_t kOpenSlots = 8;
 std::atomic<HANDLE> g_opened[kOpenSlots] = {};
@@ -567,6 +596,18 @@ bool take_opened(HANDLE h) {
 
 HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                              DWORD flags, HANDLE tmpl) {
+    // The game's ring queue opens each container sharing reading only (client 27234833 0xf64d5b); Kiln's own handle of its
+    // disk container writes, so the game's open of that one path also shares writing, or Windows refuses it (a sharing
+    // violation). Every other file opens as the game asked.
+    if (g_disk_on.load(std::memory_order_acquire) && same_path(name, g_disk_path)) {
+        HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
+        if (d && d != INVALID_HANDLE_VALUE) {
+            g_disk_open.store(d, std::memory_order_release);
+            if (g_disk_opens.fetch_add(1, std::memory_order_relaxed) == 0)
+                LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx): its I/O ring reads it", d, flags);
+        }
+        return d;
+    }
     HANDLE h = g_CreateFileW(name, access, share, sa, disp, flags, tmpl);
     if (h && h != INVALID_HANDLE_VALUE && same_path(name, g_container_path)) {
         bool kept = false;
@@ -605,6 +646,8 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
             LOGI("assets: the game closed Kiln's container (handle %p)", h);
         cur = h;
         if (g_port.load(std::memory_order_relaxed) == h) g_port.compare_exchange_strong(cur, nullptr);
+        cur = h;
+        if (g_disk_open.load(std::memory_order_relaxed) == h) g_disk_open.compare_exchange_strong(cur, nullptr);
     }
     return g_CloseHandle(h);
 }
@@ -980,7 +1023,7 @@ bool resources_on() { return g_res_on; }
 // content_hooks_on: the content reader and IO queue are hooked; blobs may be registered now and are served once the
 // game opens Kiln's container (during resource-system init, after on_ready). content_on: the container is live too.
 bool content_hooks_on() { return g_content_on; }
-bool content_on() { return g_content_on && g_container_index != 0xFFFF && g_file.load(); }
+bool content_on() { return g_content_on && g_container_index != 0xFFFF && (g_file.load() || g_disk_open.load()); }
 bool ui_on() { return g_ui_on; }
 
 std::string hooks_status_json() {
@@ -989,7 +1032,7 @@ std::string hooks_status_json() {
                   "{\"resources\":%s,\"resourcesWhy\":\"%s\",\"content\":%s,\"contentWhy\":\"%s\",\"container\":%d,"
                   "\"containerOpen\":%s,\"port\":%s,\"reads\":%llu,\"readBytes\":%llu,\"readMisses\":%llu,"
                   "\"uiIcons\":%s,\"uiWhy\":\"%s\",\"uiCache\":%s,\"populates\":%llu,\"service\":\"%p\","
-                  "\"resourceHooks\":\"%s\",\"ioRing\":\"%s\"}",
+                  "\"resourceHooks\":\"%s\",\"ioRing\":\"%s\",\"diskContainer\":%s,\"diskOpen\":%s}",
                   g_res_on ? "true" : "false", g_res_why.c_str(), g_content_on ? "true" : "false", g_content_why.c_str(),
                   g_container_index == 0xFFFF ? -1 : g_container_index, g_file.load() ? "true" : "false",
                   g_port.load() ? "true" : "false", static_cast<unsigned long long>(g_reads.load()),
@@ -997,7 +1040,8 @@ std::string hooks_status_json() {
                   g_ui_on ? "true" : "false", g_ui_why.c_str(), g_ui_cache.load() ? "true" : "false",
                   static_cast<unsigned long long>(g_populates.load()), reinterpret_cast<void*>(g_S.load()),
                   g_res_hooks_note.load(std::memory_order_acquire),
-                  ioring_decided() < 0 ? "undecided" : ioring_decided() ? "hidden" : "game");
+                  ioring_decided() < 0 ? "undecided" : ioring_decided() ? "hidden" : "game", ioring_disk() ? "true" : "false",
+                  g_disk_open.load() ? "true" : "false");
     return b;
 }
 

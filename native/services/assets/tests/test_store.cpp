@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "assets.h"
+#include "container_disk.h"
 #include "blob_hash.h"
 #include "services/kiln_hooks.h"
 #include "texture_types_fixture.h"
@@ -1419,6 +1420,131 @@ int main() {
         op_icon_remove(182, talent_icon);
         op_blob_remove(183, &nh);
         set_owner_names(nullptr);
+    }
+
+    // dev.33 assets.disk_container (container_disk.h): the store's side. Offsets are the registration's own and never handed
+    // out twice; the disk container is admitted with every blob so far written and read back; from then on a blob is
+    // written before the content snapshot lists it, and one the disk refuses (full) is refused to its caller, the earlier
+    // registration of its hash staying served; an icon whose pixels are refused is refused whole.
+    {
+        std::puts("-- disk container: stable offsets, admission, write before advertise, a full disk");
+        struct MemFile final : disk::File {
+            std::map<uint64_t, uint8_t> at;  // sparse
+            int writes = 0, fail_write_at = -1;
+            bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
+                if (writes++ == fail_write_at) return *err = 112, false;
+                for (size_t i = 0; i < n; ++i) at[off + i] = p[i];
+                return *err = 0, true;
+            }
+            bool read_at(uint64_t off, uint8_t* p, size_t n, uint32_t* err) override {
+                for (size_t i = 0; i < n; ++i) {
+                    auto it = at.find(off + i);
+                    p[i] = it == at.end() ? 0 : it->second;
+                }
+                return *err = 0, true;
+            }
+            std::string bytes(uint64_t off, size_t n) const {
+                std::string out(n, '\0');
+                for (size_t i = 0; i < n; ++i) {
+                    auto it = at.find(off + i);
+                    out[i] = it == at.end() ? 0 : static_cast<char>(it->second);
+                }
+                return out;
+            }
+        };
+        const auto offset_of = [](const KilnContentHash& c) -> int64_t {
+            const ContentSnap* cs = g_content.load();
+            if (!cs) return -1;
+            auto it = cs->entries.find(hk(c));
+            return it == cs->entries.end() ? -1 : static_cast<int64_t>(it->second);
+        };
+        const KilnOwner o = 191;
+        const auto read_back = [](const KilnContentHash& c) {  // what blob_read gives (blob() reads at most 64 bytes)
+            std::vector<uint8_t> v(256);
+            size_t n = 0;
+            return op_blob_read(&c, v.data(), v.size(), &n) == KILN_OK ? std::string(v.begin(), v.begin() + n) : std::string("<refused>");
+        };
+        // The host bcrypt shim gives a zero digest (a blob's hash is {size, 0, 0, 0}): each blob here has its own length.
+        const auto bytes_of = [](char tag, size_t n) { return std::string("DISK-") + std::string(n - 5, tag); };
+        const std::string A = bytes_of('A', 101), B = bytes_of('B', 102), C = bytes_of('C', 103), D = bytes_of('D', 104),
+                          E = bytes_of('E', 105), F = bytes_of('F', 106), G = bytes_of('G', 107);
+        KilnContentHash a{}, b{}, c{};
+        check(op_blob_add(o, A.data(), A.size(), &a) == KILN_OK && op_blob_add(o, B.data(), B.size(), &b) == KILN_OK,
+              "disk: two blobs register before the decision");
+        const int64_t off_a = offset_of(a), off_b = offset_of(b);
+        check(off_a >= 0 && off_b > off_a && off_a % static_cast<int64_t>(disk::kAlign) == 0 && off_b % static_cast<int64_t>(disk::kAlign) == 0,
+              "disk: each has its own 16 KiB step (" + std::to_string(off_a) + ", " + std::to_string(off_b) + ")");
+        op_blob_remove(o, &a);
+        check(op_blob_add(o, C.data(), C.size(), &c) == KILN_OK && offset_of(c) > off_b && offset_of(b) == off_b,
+              "disk.offsets: a removal moves nothing and its offset is not handed out again (before: packed again)");
+        KilnContentHash game{4, 0xD15C, 0xD15C, 0xD15C};
+        check(op_blob_override(o, &game, "OLD1", 4) == KILN_OK, "disk: an override of a game hash");
+        const int64_t off_old = offset_of(game);
+        check(op_blob_override(o, &game, "NEW2", 4) == KILN_OK && offset_of(game) > off_old,
+              "disk.offsets: the same owner's replacement takes a new offset (a read in flight keeps the old bytes)");
+
+        // admission that fails (the disk refuses the first write): nothing changes, no container is active
+        auto* bad = new MemFile;
+        bad->fail_write_at = 0;
+        auto* refused = new disk::Container(std::unique_ptr<disk::File>(bad), "bad.dat");
+        std::string why;
+        const bool refused_ok = !store_disk_admit(refused, &why);
+        check(refused_ok && disk::active().load() == nullptr && why.find("disk is full") != std::string::npos,
+              "disk.admit: a container the disk refuses is not admitted (" + why + ")");
+        KilnContentHash d{};
+        const int bad_writes = bad->writes;
+        check(op_blob_add(o, D.data(), D.size(), &d) == KILN_OK && bad->writes == bad_writes, "disk.admit: later blobs never touch it");
+
+        // admission: every registered blob is in the file at its offset before the store switches over
+        auto* mem = new MemFile;
+        auto* box = new disk::Container(std::unique_ptr<disk::File>(mem), "mem.dat");
+        check(store_disk_admit(box, &why) && disk::active().load() == box, "disk.admit: the container is admitted");
+        check(mem->bytes(offset_of(b), B.size()) == B && mem->bytes(offset_of(c), C.size()) == C &&
+                  mem->bytes(offset_of(d), D.size()) == D && mem->bytes(offset_of(game), 4) == "NEW2",
+              "disk.admit: every blob the content map lists is in the file at its offset");
+
+        // after admission: written and read back before the snapshot lists it
+        KilnContentHash e{};
+        const int writes = mem->writes;
+        check(op_blob_add(o, E.data(), E.size(), &e) == KILN_OK && mem->writes == writes + 1 && offset_of(e) > offset_of(d) &&
+                  mem->bytes(offset_of(e), E.size()) == E && read_back(e) == E,
+              "disk.publish: a later blob is in the file at the offset the content map lists");
+
+        // a full disk: the registration is refused, nothing lists it, the earlier bytes of the hash stay served
+        const uint64_t gen = g_content_gen.load();
+        mem->fail_write_at = mem->writes;
+        KilnContentHash f{};
+        check(op_blob_add(o, F.data(), F.size(), &f) == KILN_ERR_UNAVAILABLE, "disk.full: a blob the disk refuses is refused to its caller");
+        f = KilnContentHash{12, 0, 0, 0};
+        {
+            HashK fh = content_hash_of(F.data(), F.size());
+            f = KilnContentHash{fh.size, fh.h0, fh.h1, fh.h2};
+        }
+        check(offset_of(f) == -1 && g_content_gen.load() == gen, "disk.full: no content snapshot lists it");
+        const int64_t served = offset_of(game);
+        mem->fail_write_at = mem->writes;
+        check(op_blob_override(o, &game, "BAD3", 4) == KILN_ERR_UNAVAILABLE && offset_of(game) == served &&
+                  mem->bytes(served, 4) == "NEW2" && blob(hk(game)) == "NEW2",
+              "disk.full: a refused replacement leaves the earlier registration served, bytes and all");
+        KilnContentHash g{};
+        check(op_blob_add(o, G.data(), G.size(), &g) == KILN_OK && offset_of(g) > served && offset_of(g) > offset_of(e) + 2 * static_cast<int64_t>(disk::kAlign) - 1,
+              "disk.full: the refused registrations' offsets are burned (never handed out again)");
+
+        // an icon whose pixels the disk refuses: refused whole, no UI texture names missing bytes
+        g_client = true;
+        g_fake_ui = true;
+        Rgba im;
+        im.w = im.h = 1;
+        im.px = {1, 2, 3, 4};
+        const uint8_t disk_icon[16] = {0xD1, 0x5C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01};
+        mem->fail_write_at = mem->writes;
+        check(op_icon_register(o, disk_icon, im) == KILN_ERR_UNAVAILABLE && op_icon_state(disk_icon) == KILN_ICON_NONE,
+              "disk.icon: an icon whose pixels the disk refuses is refused, no UI texture registered");
+        check(op_icon_register(o, disk_icon, im) == KILN_OK, "disk.icon: once the disk takes them the icon registers");
+        op_icon_remove(o, disk_icon);
+        for (KilnContentHash* x : {&b, &c, &d, &e, &g}) op_blob_remove(o, x);
+        op_blob_remove(o, &game);
+        disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);

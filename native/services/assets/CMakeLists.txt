@@ -4,6 +4,7 @@ kiln_service(assets
     assets.cpp
     catalog.cpp
     contained.cpp
+    container_disk_win.cpp
     cooktrust.cpp
     scan.cpp
     hooks.cpp

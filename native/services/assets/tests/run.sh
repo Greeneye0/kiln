@@ -49,6 +49,13 @@ grep -qF 'patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_C
 echo "PASS container.install: install_content_hooks patches the game's CloseHandle import"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$out" \
   "$here/test_container_handle.cpp" -o "$out/test_container_handle"
+
+# dev.33 assets.disk_container: Kiln's content container as a real file the game's I/O ring reads (container_disk.h): byte
+# comparisons over a fake file (a full disk, a short write, a bad read-back) and a real temporary file, random 16 KiB steps,
+# offsets past 4 GiB and 2^48, the per-process names and the start-up sweep.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." \
+  "$here/test_container_disk.cpp" -o "$out/test_container_disk"
+"$out/test_container_disk" "$out/container-disk-scratch"
 "$out/test_container_handle"
 
 # AsyncIoCreate override: appends Kiln's container, restores cfg->paths/count, and retries downstream of it if refused.

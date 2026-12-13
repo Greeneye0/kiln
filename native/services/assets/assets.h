@@ -136,6 +136,22 @@ bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads 
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.
 bool ioring_hidden();
 int ioring_decided();  // -1 not yet, 0 the game keeps its own file loading (Kiln's container left out), 1 hidden
+// This start's Kiln container is the disk one (assets.disk_container; ioring_gate.h IoRingMode::Disk): the game keeps its
+// I/O ring and reads Kiln's blobs from the file itself. Decided with ioring_hidden (call that first).
+bool ioring_disk();
+std::string ioring_disk_path();  // the disk container's path (UTF-8), "" when none
+// The disk container (container_disk.h): the Windows file (container_disk_win.cpp, once per process) and the store's
+// admission of it (store.cpp: every blob so far written and read back, then every later one before it is advertised).
+namespace disk {
+class Container;
+}
+disk::Container* disk_container_open(std::string* why);
+bool store_disk_admit(disk::Container* c, std::string* why);
+// The assets.disk_container row (container_disk_win.cpp): pending on a client from on_ready, decided with the I/O ring.
+void disk_report_capability();
+struct IoRingDecision;
+struct IoRingSetting;
+void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting, const std::string& no_ring, const std::string& disk_why);
 // A registration of files Kiln serves (a blob, an icon, a texture): remembered for the next start's decision
 // (kiln/state/ioring-mods.json), and said once per mod when this start can no longer serve it. `mod`: the registration's
 // mod, empty to take the owner's. icon: an icon's pixels; Kiln's own icons (no mod) are neither remembered nor said, as

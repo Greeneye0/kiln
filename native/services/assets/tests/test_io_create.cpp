@@ -44,6 +44,14 @@ bool ioring_hidden() {
     ++g_decisions;
     return g_hidden;
 }
+// The disk container (assets.disk_container): the decision's path ("" when this start does not use it) and what
+// hk_CreateFileW reads (defined beside it in hooks.cpp, outside io_create.inc).
+std::string g_disk_test_path;
+std::string ioring_disk_path() { return g_disk_test_path; }
+std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
+std::atomic<bool> g_disk_on{false};
+std::wstring g_disk_path;
+std::atomic<HANDLE> g_disk_open{nullptr};
 #include "io_create.inc"
 }  // namespace ka
 
@@ -309,6 +317,49 @@ int main() {
         (void)invoke_live(reinterpret_cast<void*>(1), &ocfg);
         check(ka::g_decisions == 0, "io_create.nothing_to_serve: another queue does not decide");
         ka::g_hidden = true;
+    }
+
+    // 9. dev.33 assets.disk_container ("ioRing": "disk"): the ring stays (not hidden) and the queue gets Kiln's own file in
+    //    place of the empty legacy container; hk_CreateFileW is armed for that path (the game's open shares writing).
+    {
+        g_logs.clear();
+        game.orig_calls = game.cont_calls = game.reentries = 0;
+        game.seen_paths.clear();
+        ka::g_container_index = 0xFFFF;
+        ka::g_port.store(nullptr);
+        ka::g_hidden = false;
+        ka::g_disk_on.store(false);
+        ka::g_disk_open.store(nullptr);
+        ka::g_disk_test_path = "C:\\kiln\\data\\assets\\kiln-content-4242-1f.dat";
+        ka::IoPath p[2] = {{"enshrouded_000.dat", 18}, {"enshrouded_001.dat", 18}};
+        ka::IoCfg cfg{p, 2};
+        ka::g_disk_open.store(reinterpret_cast<HANDLE>(0x99));  // the game opened it inside its AsyncIoCreate
+        void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
+                  game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
+              "io_create.disk: the queue gets Kiln's disk file as #2, cfg restored");
+        check(ka::g_disk_on.load() && ka::g_disk_path == ka::widen(ka::g_disk_test_path),
+              "io_create.disk: hk_CreateFileW is armed for the disk file's path");
+        check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && log_has('I', "on disk"),
+              "io_create.disk: no completion-port warning (the ring reads the file itself)");
+        // the game did not open it: said, so a missing open is never a silent success
+        g_logs.clear();
+        game.seen_paths.clear();
+        ka::g_container_index = 0xFFFF;
+        ka::g_disk_open.store(nullptr);
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(log_has('W', "did not open Kiln's content file"), "io_create.disk: a queue that never opened the file is warned");
+        // a hidden ring without the disk keeps the legacy container (the existing path, unchanged)
+        g_logs.clear();
+        game.seen_paths.clear();
+        ka::g_container_index = 0xFFFF;
+        ka::g_disk_test_path.clear();
+        ka::g_disk_on.store(false);
+        ka::g_hidden = true;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 && game.seen_paths[0][2] == ka::g_container_utf8 &&
+                  !ka::g_disk_on.load(),
+              "io_create.disk: without the disk the hidden ring keeps the legacy container");
     }
 
     sub.reset();

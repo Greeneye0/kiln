@@ -16,6 +16,7 @@
 #include "nlohmann/json.hpp"
 
 #include "assets.h"
+#include "container_disk.h"
 #include "registry.h"
 #include "texture_layout.h"
 #include "vfx_preflight.h"
@@ -155,6 +156,9 @@ struct BlobItem {
     uint64_t sequence;  // its number; a removed registration leaves g_blobs (the catalog lists live ones only)
     RegCtx ctx{};       // the asset registry's provenance (RegScope)
     uint32_t gen = 0;   // its layer generation (layer_generation, taken at the registration)
+    // Where its bytes sit in Kiln's container: taken once per registration (a replacement takes a new one) from
+    // g_next_offset, never handed out again (container_disk.h). The content map and the reads use it as it is.
+    uint64_t offset = 0;
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -190,6 +194,15 @@ void touch() { g_reg_gen.fetch_add(1, std::memory_order_acq_rel); }
 uint32_t g_next_synth = 0;
 uint64_t g_next_resource_registration = 0;
 uint64_t g_next_sequence = 0;  // blob registrations, under g_mu
+// Kiln's container's cursor (under g_mu): each blob registration takes the next 16 KiB step(s) and no extent is ever
+// handed out twice, also after a removal or a replacement (a read the game has in flight still finds the bytes it asked
+// for, in memory and in the disk container). Before 0.2.0-dev.33 the offsets were packed again at every rebuild.
+uint64_t g_next_offset = 0;
+uint64_t take_offset_locked(size_t len) {
+    const uint64_t off = g_next_offset;
+    g_next_offset += disk::extent_span(len);
+    return off;
+}
 
 // The catalog generation and the last change (catalog_changed): atomics, so the content hook can say "ready" lock-free.
 std::atomic<uint64_t> g_catalog_gen{1};
@@ -261,15 +274,9 @@ void publish_omissions(const std::vector<ResourceOmission>& reports) {
 void rebuild_content_locked() {
     auto* cs = new ContentSnap();
     cs->gen = g_content_gen.fetch_add(1) + 1;
-    uint64_t cursor = 0;
-    auto place = [&](size_t size) {
-        const uint64_t off = cursor;
-        cursor += (size + 0x3FFF) & ~uint64_t(0x3FFF);
-        return off;
-    };
     std::unordered_map<HashK, uint32_t, HashKHash> gen_of;  // the served registration's generation per hash
     for (auto& b : g_blobs) {
-        const uint64_t off = place(b.size);
+        const uint64_t off = b.offset;  // the registration's own extent (take_offset_locked), never moved
         // the last registration of a hash is served, a generation-1 one over every generation-0 one (two stacks)
         if (auto [g, fresh] = gen_of.try_emplace(b.hash, b.gen); fresh || b.gen >= g->second) cs->entries[b.hash] = off, g->second = b.gen;
         cs->extents.push_back({off, b.size, b.bytes});
@@ -500,6 +507,18 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
     const uint8_t* copy = keep_copy(data, len);
     if (!copy && len) return KILN_ERR_INTERNAL;
+    const uint64_t offset = take_offset_locked(len);
+    // The disk container (assets.disk_container): the bytes are written and read back before anything advertises them. A
+    // failure (a full disk, a write error) refuses the registration here; the earlier registration of the same hash, if
+    // any, stays served, and the offset is never used again.
+    if (disk::Container* c = disk::active().load(std::memory_order_acquire)) {
+        const disk::Result r = c->publish(offset, copy, len);
+        if (!r.ok()) {
+            LOGW("assets: owner %llu blob %s refused: Kiln's content file %s: %s", static_cast<unsigned long long>(owner),
+                 hash_str(h).c_str(), c->path().c_str(), r.text().c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     const uint32_t origin = current_origin();
     RegCtx ctx = ctx_now("blob");
     ioring_note_files(owner, ctx.mod, ctx.via == "icon");  // remembered for the next start's I/O ring decision (ioring_gate.h)
@@ -513,10 +532,11 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.sequence = ++g_next_sequence;
             b.ctx = std::move(ctx);
             b.gen = gen;
+            b.offset = offset;
             if (out) *out = h;
             return KILN_OK;
         }
-    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen});
+    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -1076,6 +1096,24 @@ KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count) {
     return KILN_OK;
 }
 
+// The I/O ring decision's disk container (assets.cpp): every blob registered so far is written and read back, then the
+// store publishes through `c` from here on (under the same lock, so no registration falls between). False and *why
+// (the first blob that failed) leaves the store as it was: the start serves its files as before.
+bool store_disk_admit(disk::Container* c, std::string* why) {
+    if (!c) return *why = "no content file", false;
+    StoreLock lock;
+    drain_retired_locked();
+    for (const BlobItem& b : g_blobs) {
+        const disk::Result r = c->publish(b.offset, b.bytes, b.size);
+        if (!r.ok()) {
+            *why = "blob " + hash_str(b.hash) + ": " + r.text();
+            return false;
+        }
+    }
+    disk::active().store(c, std::memory_order_release);
+    return true;
+}
+
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
@@ -1233,11 +1271,17 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
         RegCtx ctx = ctx_now("icon");
         ctx.via = "icon";
         if (ctx.source == "code") ctx.source = "kiln";  // Kiln made the UI texture from the picture
+        RegCtx pixels_ctx = ctx;
+        pixels_ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
+        {
+            // The pixels first: with the disk container they are written and read back before anything names them; a
+            // refusal (a full disk) refuses the icon too, so no UI texture points at bytes that are not there.
+            RegScope pixels(pixels_ctx);
+            if (const KilnResult r = add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen); r != KILN_OK)
+                return r;
+        }
         RegScope icon_scope(ctx);
         put_resource_locked(owner, k, res.data(), res.size(), KILN_ASSET_PUT_NEW, gen);
-        ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
-        RegScope pixels(ctx);
-        add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen);
     }
     // track the GUID state
     Guid16 g;
