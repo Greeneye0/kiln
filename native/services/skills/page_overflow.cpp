@@ -297,14 +297,20 @@ void init(const KilnApi* api, KilnOwner owner) {
         lower(KILN_CAP_REASON_FAULTED, why);
         return;
     }
-    g_pager->enable();
+    // Remain pass-through until ready() can guarantee cleanup across client world switches.
 }
 
 void ready() {
-    if (!is_on()) return;
+    // BestNode installs last. Only a complete hook set can reach the subscription.
+    if (!g_hk_best_node || !g_pager || is_on() || g_pager->faulted()) return;
     KilnHandle h = 0;
-    if (g_api->subscribe_world(g_owner, &on_world, nullptr, &h) != KILN_OK)
-        logf(KILN_LOG_WARN, "skills: no world events for the SKILLS page overflow: a page's nodes are kept until it reopens");
+    if (!g_api->subscribe_world || g_api->subscribe_world(g_owner, &on_world, nullptr, &h) != KILN_OK) {
+        revoke_all();
+        const char* why = "the SKILLS page could not subscribe to client world changes";
+        logf(KILN_LOG_WARN, "skills: the SKILLS page shows the game's 256 nodes at most: %s", why);
+        return lower(KILN_CAP_REASON_FAULTED, why);
+    }
+    g_pager->enable();
     logf(KILN_LOG_INFO, "skills: the SKILLS page shows every node of the tree, up to %u (skills.page_overflow)", kMaxPageNodes);
 }
 

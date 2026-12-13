@@ -414,7 +414,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-page.json:1-5",
-        "native/services/skills/page_overflow.cpp:257-301",
+        "native/services/skills/page_overflow.cpp:257-315",
         "native/services/skills/page_overflow_logic.h:797-1071"
       ],
       "confidence": "checked",

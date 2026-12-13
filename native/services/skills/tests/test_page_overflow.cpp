@@ -320,7 +320,7 @@ struct World {
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
 
-    World(const Tree& t, const PageLayout* kiln) : tree(t) {
+    World(const Tree& t, const PageLayout* kiln, bool enabled = true) : tree(t) {
         mem.a = &arena;
         records = arena.alloc(0x80);
         const size_t nwords = (t.map_cap + 63) / 64;
@@ -346,7 +346,7 @@ struct World {
         ops.w = this;
         if (kiln && !g_vanilla_only) {
             pager = std::make_unique<Pager>(mem, ops, *kiln, [this](const char* what) { faults.emplace_back(what); });
-            pager->enable();
+            if (enabled) pager->enable();
         }
     }
 
@@ -1231,6 +1231,13 @@ void test_changes() {
     std::puts("== records that change under an open page, a tree that grows, idle and world drops, faults");
     if (g_vanilla_only) return;
     const PageLayout l = client_layout();
+    {  // Before world notifications are available the hooks pass through, even on an overflow tree.
+        World k(tree_264(), &l, false);
+        k.in.view_half = 1e9f;
+        CHECK(k.frame().nodes.size() == 256 && k.pager->served() == 0);
+        k.pager->enable();
+        CHECK(k.frame().nodes.size() == 264 && k.pager->served() == 1);
+    }
     // A world or idle drop must reconsider all four caps, including a ninth neighbour or a 33rd root.
     for (bool many_roots : {false, true}) {
         Tree t = make_tree(100, many_roots ? 33 : 1, 0, 53);

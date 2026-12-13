@@ -15,7 +15,7 @@
     "native/services/skills/client_view.cpp:122-187": "std::snprintf(why, sizeof",
     "native/services/skills/client_view.cpp:292-310": "g_api = api;",
     "native/services/skills/client_view.cpp:292-325": "g_api = api;",
-    "native/services/skills/page_overflow.cpp:257-301": {"text": "void init(const KilnApi", "offset": 1},
+    "native/services/skills/page_overflow.cpp:257-315": {"text": "void init(const KilnApi", "offset": 1},
     "native/services/skills/page_overflow.cpp:279": "g_hk_init.install(api",
     "native/services/skills/page_overflow.cpp:280": "g_hk_update.install(",
     "native/services/skills/page_overflow.cpp:281": "g_hk_root_walk.install",
