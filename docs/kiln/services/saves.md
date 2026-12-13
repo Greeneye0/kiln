@@ -84,10 +84,18 @@ data (objects are serialized when the mod unloads and read into the new instance
   confirms it (`manifests/<R+1>-<file time>.json`).
 - With `Saves.SnapshotStagingAvailable`, Kiln serializes that generation once more at the first safe Post after the request: simulation jobs have finished, and the game's pending snapshot has not run yet. A request after Post waits until the following tick's Post. This catches inventory commits made by that last simulation. `WorldSavingEvent` handlers run once; JSON serialization callbacks can run twice. Later Posts during the background write do not replace the staged generation. Shutdown without another simulation keeps the initial stage.
 - This ordering covers native inventory transactions, including container default loot. It does not promise that an arbitrary mod's writes in a later Post callback are captured; make save data changes before the final staging callback.
-- Loading picks the generation of the world file on disk (revision + file time); a crash or `kill -9` at any moment
-  gives the old or the new generation, matching the world file, never a mix: every file is written to a temp name,
-  made durable (the pending manifest forced to disk, the other files written through; "One write per save", below) and
-  renamed, and bundles are content-addressed (`blobs/ab/<sha256>.json`, checked on load).
+- Loading first tries a confirmation with the same revision and known, nonzero world file time (`DataMatch.Exact`).
+  Next come that revision's pending manifest and its undated confirmation (`-0.json`), both `Staged`. With no
+  world file time, a single dated confirmation can also count as `Staged`. Multiple dates are ambiguous, even
+  if one looks newer. A clock can run backwards. With a known time, recovery can use one matching displaced
+  copy as `Staged` if the ordinary candidates fail. Otherwise it tries earlier confirmed revisions in descending
+  revision order (`Older`), then reports `None`. A backup requires a usable ordinary candidate of the saved revision.
+- Kiln writes temporary files and renames them into place. Before reusing a blob or skipping an unchanged
+  pending manifest, the writer compares the stored bytes. A load checks each bundle's SHA-256, declared size
+  and structure before using the generation. If a rollback reuses a pending or confirmation filename, Kiln
+  preserves the previous file as `<stem>.saved-<sha256>.json` and checks that digest during recovery. Multiple
+  stagings within one save can replace each other. Two saves with the same GUID, revision and second can be
+  indistinguishable after restart. Keep a named backup when switching between those timelines.
 - **Off the tick thread (since 0.2.0-dev.29.3, issue #39).** The tick thread reads game state and freezes the mods' live
   objects as JSON at both stagings; arbitrary mod objects and their converters are never read by a worker. Since
   0.2.0-dev.32.21, instance-data staging captures positioned holders once per template, rather than searching the whole
@@ -122,16 +130,12 @@ data (objects are serialized when the mod unloads and read into the new instance
   is written to them goes, instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
   save's world file gets no generation of its own; loading it later takes the newest one on disk, the data this world
   had), and it is read at the first pump (about once a second) after the writer is done; `WorldLoadedEvent` waits for
-  that. A backup that cannot read then fails, as does a backup of a generation whose newest staging could not be written
-  or that has no usable manifest on disk (one that reads and whose blobs are all there): a backup always carries its
-  world file's mod data, from its confirmation or, when that could not be written, its pending manifest (a restore loads
-  it as `Staged`). A staged restore replaces the manifests already in the world's sidecar folder (atomically) and keeps
-  only blobs already there with the same size (they are content-addressed), so another timeline's pending manifest of the
-  same revision cannot survive it. A world close and the shutdown save's confirmation wait for the writer at most 10 s
-  (logged). A process that ends with writes still queued, after that wait or in a crash, leaves what an end at that point
-  left before: no torn file (except the unforced files of an unchanged generation after a power loss, below), and a
-  confirmation not written yet loads that generation as `Staged` with the same data when its staging was written, else
-  the newest usable older generation, or none.
+  that. A backup fails if the writer is still busy, the latest staging failed or no usable manifest matches
+  the save. The latest staging's bundle list prevents an earlier confirmation with the same date from being
+  backed up in its place. If only the pending manifest survived confirmation, the restored generation loads as
+  `Staged`. See [Saves](#saves) for restore checks and rollback.
+  A world close and the shutdown save wait up to 10 s for the writer. Remaining queued work can be lost
+  on exit. Recovery then uses the complete generations that reached disk.
 - **The writer on the pool (0.2.0-dev.30).** At a normal exit the pool asks every task to stop (tasks.md, Exit): the
   writer still writes every job it was handed, each one whole, and then ends; kiln.log says how many it had (`the
   writer's task was asked to stop ... with N write(s) queued; it wrote N before it ended, in N ms`). The pool's exit
@@ -149,21 +153,19 @@ data (objects are serialized when the mod unloads and read into the new instance
   save request's staging, then the snapshot staging one step later) replaces it; stagings of different generations are
   never merged. Since saves-io (the patch after 0.2.0-dev.32.11) an earlier staging that a later one of its save is
   known to follow waits for it (at most 1 s), so a save is written once ("One write per save", below). Pruning stops between two files when a staging waits, and runs again (with the save folder, so it still
-  keeps the generations of the game's backups) after the next confirmation. A pruning reads only the world files,
-  backups and kept manifests that changed since the last one (by size and write time, from the folder listing); the
-  first pruning of a process reads them all. Since 0.2.0-dev.32.37 that first pruning waits for the 3rd confirmation
-  after load (then every 10th: 13th, 23rd, ...; it was the 1st, 11th, ...), so its reads stay out of the world's
-  load-in. The 1st confirmation still prunes when the save's `manifests/` folder holds more than 60 confirmed
-  manifests (twice the 30 generations a pruning keeps; one folder listing, no file read): sessions that end before
-  their 3rd confirmation, again and again, never let the folder grow without bound. On Windows pruning runs at very low
-  I/O priority (only its I/O priority; its CPU and memory priority are unchanged): the game's own reads (sounds, icons,
-  models) go first on a busy drive. Where the system refuses the call (Wine may), pruning runs as before. Without the barrier (a kiln.saves older
-  than the managed Kiln.Saves, or a build whose world write is not hooked) the tick thread writes the files itself, as
-  before.
-- **What still touches the disk on the tick thread:** a load's reads (at world load), a backup's copy (explicit), the
-  two folders of a brand-new world at its first save, and on a hosted world the first read of the host's own character
-  sidecar (`CharacterData.Carried`) in a world session. Since saves-io its writes go to the writer ("One write per
-  save", below).
+  keeps the generations of the game's backups) after the next confirmation. The writer normally prunes
+  on confirmations 3, 13, 23 and so on. It also prunes at the first confirmation if the folder already holds
+  more than 60 confirmed manifests. On Windows it asks for very low I/O priority during pruning.
+- **Reads before deletion.** The writer caches world headers and kept manifests' blob lists by size and
+  last write time. Before retiring manifests it rereads the live and backup headers, including any other
+  discovered accounts or slots using the same world GUID. It verifies the candidates and blobs that
+  protect an older fallback. Before deleting an apparently unreferenced blob it rereads cached manifests
+  for references. A rotated backup can have exactly the same size and write time as its predecessor.
+  An unknown active folder, incomplete inventory, unreadable required data or missing world date defers
+  pruning until a later confirmation. A waiting staging can interrupt pruning between files.
+- **Tick thread I/O.** Loads, explicit backup copies and their verification, restore preflight, the first
+  save's folder creation and the first hosted read of `CharacterData.Carried` can touch disk on the caller.
+  Without the writer barrier, the tick thread also writes the files itself.
 - An unchanged generation is not forced to disk (since 0.2.0-dev.29): a generation whose bundles are those of the
   previous generation, which this process confirmed and which is still on disk, with no new blob (the usual autosave
   when no mod data changed; on a hard drive each forced write held the game for up to seconds) writes its pending
@@ -175,9 +177,11 @@ data (objects are serialized when the mod unloads and read into the new instance
   keeps. A lost rename after a power loss already gave that result before. The first save of a session and every save
   whose data changed force their pending manifest; since saves-io that is the one forced file of a save, the others are
   written through ("One write per save", below).
-- Restoring an older world file brings back its mod data: Kiln keeps the newest 30 generations and every generation of
-  a world file in the save folder or its `backup/` (the game's own 10 backups). An older restore (no generation kept)
-  loads the newest older generation (`DataMatch.Older`, logged as a warning).
+- **Retention.** Kiln keeps all dates for the newest 30 distinct confirmed revisions and the newest 30
+  at or below the current revision after rollback. It also protects the last forced confirmation, live
+  worlds, the game's rotating `backup/` copies, their usable fallback generations, displaced copies of
+  retained revisions and pending saves ahead of the writer. Manifests are retired first. Only unreferenced
+  blobs older than 10 minutes are eligible for cleanup. Named Kiln backups have their own copies.
 - Instance data rides the same generation: at both stagings (`WorldSavingEvent` and the snapshot staging) the place and
   record fields of every item with data are read fresh from the game and written as bundles `instances/<mod>` and
   `character-instances/<character>/<mod>`, so a crash gives the old or the new generation of them too. Each staging uses
@@ -780,10 +784,32 @@ Two keys:
 |---|---|
 | `Saves.Available`, `Status` (`SaveStatus`: state, last save, revision, autosave interval, counters, data generation) | any thread |
 | `Saves.WorldId`, `WorldFile`, `SaveDirectory`, `DataDirectory`, `BackupDirectory` | the world's GUID text (from the world file header) and paths |
-| `await Saves.Request()` → `SaveResult` | the game's own save now (the one its timer makes); completes when a save that started after the call is written. Refused while the world does not run; dropped after 60 s |
-| `await Saves.Backup(name)` → `BackupInfo` | saves now, then copies the world file + its mod-data generation to `kiln/backups/<UTC stamp>-<name>/` (`backup.json` with sha256 per file) on the tick thread right after the write, before the game can start another save. It first waits, at most 10 s, until Kiln.Saves' writer has written that generation's files; without its confirmation it carries its pending manifest. It fails (the task faults) when the writer is not done by then, or when the generation has no usable manifest on disk |
-| `Saves.Backups` | `BackupInfo` list |
-| `Saves.RestoreOnNextStart(name)` / `CancelRestore()` / `PendingRestore` | stages `kiln/backups/restore.json`; at the next server start kiln.saves checks the backup's world file header, copies the files it replaces to `kiln/backups/_before-restore-<stamp>/`, puts the world file and its sidecar generation in place before the game opens its save, and writes `restore.result-<stamp>.json` |
+| `await Saves.Request()` → `SaveResult` | Asks the game to save. Callers can share a save. A failed write, a 60 s acceptance timeout or closing the hosted world ends the affected requests. |
+| `await Saves.Backup(name)` → `BackupInfo` | Saves and copies the world, its matching manifest and blobs and any server character files on the tick thread. Waits up to 10 s for the writer. The task faults if the save fails or the copy cannot be verified. |
+| `Saves.Backups` | Lists completed backups, oldest first. Interrupted copies in partial folders are excluded. |
+| `Saves.RestoreOnNextStart(name)` | Checks the selected backup before replacing `kiln/backups/restore.json`. Returns the selected backup. Application waits for the next dedicated server start. |
+| `Saves.CancelRestore()` / `Saves.PendingRestore` | Cancel a pending request or read its folder name. An active recovery journal is separate from this request. |
+
+### Dedicated server restores
+
+1. Before publishing a backup and again before staging a restore, Kiln checks `backup.json` against the
+   complete file inventory. It verifies file sizes and SHA-256 hashes, world GUID, revision and file time,
+   the selected manifest, every referenced blob and the server character filenames. A failed preflight
+   leaves an earlier request in place. New requests record the index's SHA-256.
+2. At startup, before the game opens the world, kiln.saves repeats the checks, including the index digest
+   when present. It saves the existing world under `kiln/backups/_before-restore-<stamp>/savegame/` and
+   copies the target sidecar tree under `worlds/<id>/` in the same safety folder. It also copies the old
+   world's sidecar if the GUID differs. A damaged live header requires copying all world sidecars.
+   Repeated restores get separate safety folders. Allow disk space for these copies and temporary files.
+3. Once the safety copies are verified, Kiln publishes `restore.active.json` in `kiln/backups/`. It replaces
+   sidecar files first, retires conflicting manifests and installs the world last. It only reuses local blobs
+   whose SHA-256 matches. Unrelated generations and characters absent from the backup stay in place.
+   After verifying the installed files Kiln moves the journal into the safety folder as `committed.json`.
+4. A failed replacement rolls back. If the process stops with the journal active, the next dedicated start
+   resumes rollback using the safety folder, even if the source backup is gone. If recovery cannot finish,
+   startup stops before the game opens the world. Keep the journal and safety folder intact, correct the
+   reported disk or folder problem and restart. Check `kiln.log` and `kiln/backups/restore.result-<stamp>.json`
+   for the outcome.
 
 `kilnctl backup <name>` archives the save folder and then `kiln/data` (sidecars of kiln.saves and kiln.spawn, mods'
 data folders) in that order, so the archive always holds the mod data of the world file in it. Restore with the server
@@ -929,7 +955,8 @@ kiln/data/worlds/<world id>/
   manifests/0000003010-1793770110.json     ... confirmed after the write (file time 1793770110)
   blobs/9f/9f3c...e1.json                  one bundle: world/<mod>, player/<steam id>/<mod>, character/<key>/<mod>, carried/<key>/<mod>,
                                            entity/<mod>, instances/<mod> or character-instances/<key>/<mod>
-kiln/backups/<stamp>-<name>/backup.json, savegame/world0.ksd, worlds/<id>/{manifests,blobs}
+kiln/backups/<stamp>-<name>/backup.json, savegame/world0.ksd, worlds/<id>/{manifests,blobs,server-characters}
+kiln/backups/_before-restore-<stamp>/      safety copies and completed or rolled-back restore journal
 ```
 `kiln/data/worlds` is reserved (a mod with id `worlds` would clash with it).
 
@@ -979,15 +1006,9 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
 ## Limits
 - One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world has no id until its
   first save; data written before that is kept in memory and written with the first save.
-- The kill -9 window: none for the generation choice while the world write's wait holds. A generation is staged before
-  the world write (since 0.2.0-dev.29.3 the world write waits for the writer to have it on disk); a crash between the two
-  leaves revision R on disk and loads generation R. A staging that takes longer than that wait (6 s; once the
-  shutdown begins, 6 s after its start at the latest), one that cannot be written after its tries, or a save while the barrier is off after such a wait
-  opens a window, logged as a warning (since 0.2.0-dev.31.5 the first of a world session, then a summary at most every 5
-  minutes; see "A slow writer"), in which a crash loads the newest usable older generation for world file R, or
-  none. After a power loss or a system crash, the world file of
-  an unchanged save can load an older generation with the same bundles (`DataMatch.Older`) when the system had not yet
-  written that save's manifests (see "How consistency works").
+- After a process exit, recovery depends on the world header and the last complete manifests on disk.
+  A staging that failed or exceeded the world write's bounded wait can leave only an older generation.
+  See [How consistency works](#how-consistency-works) for ambiguous dates and power loss.
 - Moving creatures may be matched to the wrong entity of the same template if two stand within 16 m of the saved spot.
 - System.Text.Json caches the metadata of every type it serialized process-wide, which would keep an unloaded mod's
   load context alive; Kiln.Saves resets those caches (the runtime's hot-reload hook) when a mod whose data it
@@ -1008,6 +1029,8 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
   `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there goes (a new world, with no file yet, keeps it).
   Every world of a process starts as the first does. So decide nothing from "this key is not there" before `Saves.WorldDataReady`: `WorldLoadedEvent` is the moment. Before that fix the
   closed world's data stayed open: a later world read it in those 10 s (the Warden "was placed once in this world and is gone" while he stood there), and a new world filed its
-  data under the old world's id. A save's late write still commits: what it reports after the close stays staged, and the load finds it. On a build without the game's load hook the data stays open, as before, with a warning.
+  data under the old world's id. A late write can leave a pending manifest for the next load. Closing a world
+  always detaches its data and ends outstanding requests. On a build without load events, wait for
+  `Saves.WorldDataReady`. Kiln needs a save event that identifies the new world before opening its data.
   Lab: `mods/tests/world-switch-test` plays the order with `Saves.LabCloseWorld` and `Saves.LabWorldLoaded` (lab members:
   `[Experimental("KILNX001")]` and hidden; a lab mod puts `KILNX001` in its `NoWarn`).
