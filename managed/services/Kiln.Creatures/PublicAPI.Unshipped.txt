@@ -1,1 +1,45 @@
 #nullable enable
+const Kiln.Villagers.WalkCapability = "villagers.walk" -> string!
+const Kiln.Villagers.WalkFightingCapability = "villagers.walk.fighting" -> string!
+Kiln.Villager.WalkTo(Kiln.WorldPosition point, double arriveRadius = 1) -> Kiln.VillagerWalk!
+Kiln.VillagerWalk
+Kiln.VillagerWalk.ArriveRadius.get -> double
+Kiln.VillagerWalk.Cancel() -> void
+Kiln.VillagerWalk.Completion.get -> System.Threading.Tasks.Task<Kiln.VillagerWalkResult!>!
+Kiln.VillagerWalk.DisplayName.get -> string!
+Kiln.VillagerWalk.Dispose() -> void
+Kiln.VillagerWalk.State.get -> Kiln.VillagerWalkState
+Kiln.VillagerWalk.Target.get -> Kiln.WorldPosition
+Kiln.VillagerWalk.Villager.get -> Kiln.Villager!
+Kiln.VillagerWalkResult
+Kiln.VillagerWalkResult.<Clone>$() -> Kiln.VillagerWalkResult!
+Kiln.VillagerWalkResult.Deconstruct(out Kiln.VillagerWalkState State, out Kiln.WorldPosition? Position, out string? Reason) -> void
+Kiln.VillagerWalkResult.DisplayName.get -> string!
+Kiln.VillagerWalkResult.Equals(Kiln.VillagerWalkResult? other) -> bool
+Kiln.VillagerWalkResult.Ok.get -> bool
+Kiln.VillagerWalkResult.Position.get -> Kiln.WorldPosition?
+Kiln.VillagerWalkResult.Position.init -> void
+Kiln.VillagerWalkResult.Reason.get -> string?
+Kiln.VillagerWalkResult.Reason.init -> void
+Kiln.VillagerWalkResult.State.get -> Kiln.VillagerWalkState
+Kiln.VillagerWalkResult.State.init -> void
+Kiln.VillagerWalkResult.VillagerWalkResult(Kiln.VillagerWalkState State, Kiln.WorldPosition? Position, string? Reason) -> void
+Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Arrived = 2 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Busy = 6 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Canceled = 7 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Gone = 10 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Interrupted = 9 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.NoGrid = 3 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.PathPending = 0 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Stalled = 5 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Superseded = 8 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Unavailable = 11 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Unreachable = 4 -> Kiln.VillagerWalkState
+Kiln.VillagerWalkState.Walking = 1 -> Kiln.VillagerWalkState
+override Kiln.VillagerWalk.ToString() -> string!
+override Kiln.VillagerWalkResult.Equals(object? obj) -> bool
+override Kiln.VillagerWalkResult.GetHashCode() -> int
+override Kiln.VillagerWalkResult.ToString() -> string!
+static Kiln.VillagerWalkResult.operator !=(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool
+static Kiln.VillagerWalkResult.operator ==(Kiln.VillagerWalkResult? left, Kiln.VillagerWalkResult? right) -> bool

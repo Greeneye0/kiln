@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: MIT
+// Villager.WalkTo (dev.33 api-movement R): the walk lease over a scripted world (VillagerWalks' seams): drivers, path
+// answers, arrival, stalls, supersession, interruption, release exactly once and the capability's reasons. Invented ids.
+using Xunit;
+
+namespace Kiln.CreaturesTests;
+
+public sealed class VillagerWalkTests
+{
+    private static readonly Villager Ann = new(new EntityId(41), 0xabc00041u);
+    private static readonly WorldPosition Home = new(0, 0, 0), Far = new(60, 0, 0), Post = new(-20, 0, 0);
+
+    private sealed class Script
+    {
+        public long Now = 1000, Session = 3;
+        public bool Tick = true, WalkOn = true, FightingOn = true;
+        public readonly Dictionary<EntityId, WorldPosition> At = new() { [Ann.Entity] = Home };
+        public readonly Dictionary<EntityId, uint> Npc = new() { [Ann.Entity] = Ann.NpcId };
+        public VillagerState State = VillagerState.Idle;
+        public VillagerWalks.Fight? Fight;
+        public int? Teleports = 5;
+        public double Leash = 51;
+        public readonly List<WorldPosition> GoTos = [], FighterWalks = [];
+        public int Holds, Unholds, Resumes, Narrows;
+        public readonly List<double> Widens = [];
+        public readonly List<ulong> Cancels = [];
+        public TaskCompletionSource<QueryPathResult>? PathDone;
+        public bool PathRefused;
+        public ulong NextRequest = 70;
+        public readonly List<(EntityId, WorldPosition, WorldPosition)> Paths = [];
+        public ModContext? Mod;
+        public readonly List<Action> Retired = [];
+        public readonly VillagerWalks W;
+
+        public Script()
+        {
+            W = new VillagerWalks
+            {
+                Clock = () => Now,
+                Session = () => Session,
+                OnTickThread = () => Tick,
+                Can = name => name switch
+                {
+                    Villagers.WalkCapability => WalkOn,
+                    Villagers.WalkFightingCapability => FightingOn,
+                    _ => true,
+                },
+                Why = name => $"{name} is off in the test",
+                CurrentMod = () => Mod,
+                PositionOf = e => At.TryGetValue(e, out var p) ? p : null,
+                NpcOf = e => Npc.TryGetValue(e, out var n) ? n : null,
+                StateOf = _ => State,
+                TeleportsOf = _ => Teleports,
+                FightOf = _ => Fight,
+                SendGoTo = (_, p) => GoTos.Add(p),
+                FighterWalk = (_, p) => FighterWalks.Add(p),
+                FighterResume = _ => Resumes++,
+                Hold = _ => Holds++,
+                Unhold = _ => Unholds++,
+                HomeOf = _ => Home,
+                LeashOf = _ => Leash,
+                Widen = (_, r) => { Widens.Add(r); return true; },
+                Narrow = _ => { Narrows++; return true; },
+                NarrowAll = () => { },
+                RequestPath = (e, from, to) =>
+                {
+                    Paths.Add((e, from, to));
+                    if (PathRefused) return null;
+                    PathDone = new TaskCompletionSource<QueryPathResult>();
+                    return (NextRequest++, PathDone.Task);
+                },
+                CancelPath = r => Cancels.Add(r),
+                WhenRetired = (_, a) => Retired.Add(a),
+                OtherDriver = _ => false,
+            };
+        }
+
+        public void Answer(QueryPathStatus status, bool reaches = false) =>
+            PathDone!.SetResult(new QueryPathResult(status is QueryPathStatus.Found or QueryPathStatus.Partial, null, NextRequest - 1, 1,
+                status, null, reaches, [], 0, 1));
+
+        public void Step(long ms = VillagerWalks.PumpMs)
+        {
+            Now += ms;
+            W.Pump();
+        }
+    }
+
+    private static VillagerWalkResult Result(VillagerWalk w)
+    {
+        Assert.True(w.Completion.IsCompleted, w.DisplayName);
+        return w.Completion.Result;
+    }
+
+    [Fact]
+    public void A_civilian_walks_after_the_path_answer_and_arrives_by_distance()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Equal(VillagerWalkState.PathPending, w.State);
+        Assert.Equal(1, s.Holds);
+        Assert.True(s.W.IsWalking(Ann.Entity));
+        Assert.Equal([(Ann.Entity, Home, Far)], s.Paths);
+        s.Step();
+        Assert.Empty(s.GoTos);  // nothing moves before the answer
+        s.Answer(QueryPathStatus.Found, reaches: true);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Walking, w.State);
+        Assert.Equal([Far], s.GoTos);
+        s.At[Ann.Entity] = new WorldPosition(30, 0, 0);
+        s.State = VillagerState.Roam;
+        s.Step(5000);  // a walk's pace: a jump of more than 12 m within 2.5 s would be a teleport
+        Assert.Single(s.GoTos);  // walking: not sent again
+        s.At[Ann.Entity] = new WorldPosition(59.4, 0.5, 0);
+        s.Step(5000);
+        var r = Result(w);
+        Assert.True(r.Ok);
+        Assert.Null(r.Reason);
+        Assert.Equal("Arrived", r.DisplayName);
+        Assert.Equal(1, s.Unholds);
+        Assert.False(s.W.IsWalking(Ann.Entity));
+        Assert.Single(s.GoTos);  // arrival sends no stop
+    }
+
+    [Fact]
+    public void Already_there_is_arrived_at_once_and_takes_nothing()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, new WorldPosition(0.5, 0.5, 0), 1);
+        Assert.Equal(VillagerWalkState.Arrived, Result(w).State);
+        Assert.Equal(0, s.Holds);
+        Assert.Empty(s.Paths);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Theory]
+    [InlineData(QueryPathStatus.NoPath, VillagerWalkState.Unreachable)]
+    [InlineData(QueryPathStatus.Partial, VillagerWalkState.Unreachable)]
+    [InlineData(QueryPathStatus.NoTargetNode, VillagerWalkState.Unreachable)]
+    [InlineData(QueryPathStatus.NoStartNode, VillagerWalkState.NoGrid)]
+    [InlineData(QueryPathStatus.NotLoadedOrUnknown, VillagerWalkState.NoGrid)]
+    public void The_path_answer_ends_a_walk_that_cannot_arrive(QueryPathStatus status, VillagerWalkState end)
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.Answer(status);
+        s.Step();
+        var r = Result(w);
+        Assert.Equal(end, r.State);
+        Assert.False(r.Ok);
+        Assert.False(string.IsNullOrEmpty(r.Reason));
+        Assert.Empty(s.GoTos);
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Theory]
+    [InlineData(QueryPathStatus.Refused)]
+    [InlineData(QueryPathStatus.TimedOut)]
+    [InlineData(QueryPathStatus.IterationLimit)]
+    public void A_query_that_cannot_answer_leaves_it_to_the_walk(QueryPathStatus status)
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.Answer(status);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Walking, w.State);
+        Assert.Equal([Far], s.GoTos);
+    }
+
+    [Fact]
+    public void A_refused_query_or_one_with_no_answer_in_time_walks_too()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Equal(VillagerWalkState.Walking, w.State);
+        var t = new Script();
+        var slow = t.W.Start(Ann, Far, 1);
+        t.Step(VillagerWalks.PathWaitMs + 1);
+        Assert.Equal(VillagerWalkState.Walking, slow.State);
+        Assert.Equal([70ul], t.Cancels);
+    }
+
+    [Fact]
+    public void Farther_than_one_path_query_is_unreachable_before_anything_is_taken()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, new WorldPosition(Queries.MaxPathDistance + 1, 0, 0), 1);
+        Assert.Equal(VillagerWalkState.Unreachable, Result(w).State);
+        Assert.Contains("200 m", Result(w).Reason);
+        Assert.Equal(0, s.Holds);
+    }
+
+    [Fact]
+    public void Bad_numbers_throw_before_anything_is_taken()
+    {
+        var s = new Script();
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.W.Start(Ann, new WorldPosition(double.NaN, 0, 0), 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.W.Start(Ann, Far, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.W.Start(Ann, Far, double.PositiveInfinity));
+        s.Tick = false;
+        Assert.Throws<InvalidOperationException>(() => s.W.Start(Ann, Far, 1));
+        Assert.Equal(0, s.Holds);
+    }
+
+    [Fact]
+    public void Off_is_unavailable_with_the_reason()
+    {
+        var s = new Script { WalkOn = false };
+        var r = Result(s.W.Start(Ann, Far, 1));
+        Assert.Equal(VillagerWalkState.Unavailable, r.State);
+        Assert.Contains("villagers.walk", r.Reason);
+    }
+
+    [Theory]
+    [InlineData(VillagerState.Sleep)]
+    [InlineData(VillagerState.Sitting)]
+    [InlineData(VillagerState.GoToTarget)]
+    [InlineData(VillagerState.Start)]
+    public void A_villager_busy_with_his_own_task_is_busy(VillagerState state)
+    {
+        var s = new Script { State = state };
+        var r = Result(s.W.Start(Ann, Far, 1));
+        Assert.Equal(VillagerWalkState.Busy, r.State);
+        Assert.Equal(0, s.Holds);
+    }
+
+    [Fact]
+    public void A_stuck_civilian_stalls_and_stops_where_he_is()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.At[Ann.Entity] = new WorldPosition(10, 0, 0);
+        for (var i = 0; i < 4 && !w.Completion.IsCompleted; i++)
+        {
+            s.Step();                       // a GoTo; he does not move
+            s.Step(VillagerWalks.StallMs);  // judged: Idle again, no headway
+        }
+        var r = Result(w);
+        Assert.Equal(VillagerWalkState.Stalled, r.State);
+        Assert.Equal(new WorldPosition(10, 0, 0), s.GoTos[^1]);  // stopped where he stands
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_point_beyond_his_leash_widens_the_walks_own_layer_and_removes_it_once()
+    {
+        var s = new Script { PathRefused = true, Leash = 51 };
+        var w = s.W.Start(Ann, new WorldPosition(150, 0, 0), 1);
+        s.Step();
+        Assert.Single(s.Widens);
+        Assert.True(s.Widens[0] >= 151);
+        s.Step();
+        Assert.Single(s.Widens);
+        w.Cancel();
+        w.Cancel();
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Equal(1, s.Narrows);
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void A_newer_walk_of_the_same_mod_supersedes_the_older_and_another_mods_is_busy()
+    {
+        var s = new Script { Mod = TestMod("a") };
+        var first = s.W.Start(Ann, Far, 1);
+        var second = s.W.Start(Ann, Post, 1);
+        Assert.Equal(VillagerWalkState.Superseded, Result(first).State);
+        Assert.Equal([70ul], s.Cancels);  // the older query is cancelled
+        Assert.False(second.Completion.IsCompleted);
+        s.Mod = TestMod("b");
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        Assert.False(second.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public void A_late_path_answer_after_A_to_B_to_A_is_never_used()
+    {
+        var s = new Script();
+        var a = s.W.Start(Ann, Far, 1);
+        var firstAnswer = s.PathDone!;
+        s.W.Start(Ann, Post, 1);
+        var again = s.W.Start(Ann, Far, 1);
+        firstAnswer.SetResult(new QueryPathResult(false, "no", 70, 1, QueryPathStatus.NoPath, null, false, [], 0, 1));
+        s.Step();
+        Assert.Equal(VillagerWalkState.Superseded, Result(a).State);
+        Assert.Equal(VillagerWalkState.PathPending, again.State);  // its own query is still out
+        s.Answer(QueryPathStatus.Found, reaches: true);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Walking, again.State);
+    }
+
+    [Fact]
+    public void A_public_command_supersedes_and_sends_no_stop()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.W.Supersede(Ann.Entity, "GoTo");
+        var r = Result(w);
+        Assert.Equal(VillagerWalkState.Superseded, r.State);
+        Assert.Equal("GoTo", r.Reason);
+        Assert.Single(s.GoTos);  // only the walk's own GoTo
+        Assert.Equal(1, s.Unholds);
+    }
+
+    [Fact]
+    public void Despawn_is_gone_and_another_world_interrupts()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.At.Remove(Ann.Entity);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Gone, Result(w).State);
+        Assert.Equal([70ul], s.Cancels);
+
+        s.At[Ann.Entity] = Home;
+        var x = s.W.Start(Ann, Far, 1);
+        s.Npc[Ann.Entity] = 0x1234u;  // the id names another creature now
+        s.Step();
+        Assert.Equal(VillagerWalkState.Gone, Result(x).State);
+
+        s.Npc[Ann.Entity] = Ann.NpcId;
+        var y = s.W.Start(Ann, Far, 1);
+        s.Session++;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(y).State);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
+    public void A_teleport_interrupts_before_arrival_is_judged()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.Teleports = 6;
+        s.At[Ann.Entity] = Far;  // the unstuck step put him at the point: still not a walk's arrival
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        var t = new Script { PathRefused = true, Teleports = null };
+        var jump = t.W.Start(Ann, Far, 1);
+        t.Step();
+        t.At[Ann.Entity] = new WorldPosition(0, 0, 40);  // 40 m in a quarter second, no counter
+        t.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(jump).State);
+    }
+
+    [Fact]
+    public void The_mods_unload_cancels_its_walks()
+    {
+        var s = new Script { Mod = TestMod("a") };
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Single(s.Retired);
+        s.Retired[0]();
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+    }
+
+    [Fact]
+    public void Cancel_off_the_tick_thread_ends_on_the_next_step()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.Tick = false;
+        w.Dispose();
+        Assert.False(w.Completion.IsCompleted);
+        s.Tick = true;
+        s.Step();
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+    }
+
+    [Fact]
+    public void A_new_walk_from_inside_the_arrival_notification_is_taken()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        VillagerWalk? next = null;
+        w.Completion.ContinueWith(_ => next = s.W.Start(Ann, Post, 1), TaskContinuationOptions.ExecuteSynchronously);
+        s.Step();
+        s.At[Ann.Entity] = Far;
+        s.Step(5000);
+        Assert.True(Result(w).Ok);
+        Assert.NotNull(next);
+        Assert.False(next!.Completion.IsCompleted);
+        Assert.True(s.W.IsWalking(Ann.Entity));
+        Assert.Equal(2, s.Holds);
+        Assert.Equal(1, s.Unholds);  // the first walk's release came before the second took him
+    }
+
+    [Fact]
+    public void A_held_fighter_walks_on_the_games_walk_and_his_hold_resumes_after()
+    {
+        var hold = new VillagerFightOrder.Hold(Post);
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None) };
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Equal(0, s.Holds);  // his fight's own hold: no walk reason
+        s.Answer(QueryPathStatus.Found, reaches: true);
+        s.Step();
+        Assert.Equal([Far], s.FighterWalks);
+        Assert.Empty(s.GoTos);  // never both drivers
+        s.At[Ann.Entity] = new WorldPosition(58.6, 0, 0);  // the game's walk stops 1.5 m short: within 2 m is there
+        s.Step(5000);
+        Assert.True(Result(w).Ok);
+        Assert.Equal(1, s.Resumes);
+        Assert.Equal(0, s.Unholds);
+    }
+
+    [Fact]
+    public void A_fighter_is_interrupted_by_a_fight_and_superseded_by_a_new_order()
+    {
+        var hold = new VillagerFightOrder.Hold(Post);
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None), PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        s.Fight = new(VillagerCombatMode.Fighting, hold, new EntityId(99));
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Equal(1, s.Resumes);
+
+        s.Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None);
+        var x = s.W.Start(Ann, Far, 1);
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);  // equal, but a new order
+        s.Step();
+        Assert.Equal(VillagerWalkState.Superseded, Result(x).State);
+        Assert.Equal(1, s.Resumes);  // the new order drives him: no resume of the old one
+
+        s.Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None);
+        var y = s.W.Start(Ann, Far, 1);
+        s.Fight = new(VillagerCombatMode.Downed, hold, EntityId.None);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(y).State);
+    }
+
+    [Fact]
+    public void A_fighter_that_makes_no_headway_stalls()
+    {
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None), PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        for (var i = 0; i < 6 && !w.Completion.IsCompleted; i++) s.Step(VillagerWalks.FighterRetryMs);
+        Assert.Equal(VillagerWalkState.Stalled, Result(w).State);
+    }
+
+    [Fact]
+    public void Escort_attack_a_target_or_a_downing_are_busy_and_fighting_off_is_unavailable()
+    {
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Escort(new EntityId(7)), EntityId.None) };
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Attack(new EntityId(8)), EntityId.None);
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), new EntityId(9));
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Downed, new VillagerFightOrder.Hold(Post), EntityId.None);
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);
+        s.FightingOn = false;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Far, 1)).State);
+        Assert.Equal(0, s.W.Count);
+    }
+
+    [Fact]
+    public void A_calm_watch_walks_as_a_civilian_and_an_alarm_interrupts()
+    {
+        var watch = new VillagerFightOrder.Watch(Post);
+        var s = new Script { Fight = new(VillagerCombatMode.Civilian, watch, EntityId.None), PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Equal(1, s.Holds);
+        s.Step();
+        Assert.Equal([Far], s.GoTos);
+        s.Fight = new(VillagerCombatMode.Fighting, watch, EntityId.None);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+    }
+
+    [Fact]
+    public void A_fight_order_on_a_walking_civilian_supersedes()
+    {
+        var s = new Script { PathRefused = true };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Superseded, Result(w).State);
+    }
+
+    [Fact]
+    public void The_capability_says_what_is_missing()
+    {
+        Assert.Null(VillagerWalks.WalkOff(_ => true, n => n));
+        Assert.Equal("needs queries.path: off", VillagerWalks.WalkOff(n => n != "queries.path", _ => "off"));
+        Assert.Equal("needs villagers.hold: off", VillagerWalks.WalkOff(n => n != Villagers.HoldCapability, _ => "off"));
+        Assert.Null(VillagerWalks.FightingOff(_ => true, n => n, postWalk: true));
+        Assert.Contains("villager_return_to_post", VillagerWalks.FightingOff(_ => true, n => n, postWalk: false));
+        Assert.Equal("needs villagers.combat: off", VillagerWalks.FightingOff(n => n != "villagers.combat", _ => "off", true));
+    }
+
+    [Fact]
+    public void Display_names_are_never_empty()
+    {
+        foreach (var state in Enum.GetValues<VillagerWalkState>())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(new VillagerWalkResult(state, null, null).DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(VillagerWalk.Words(state)));
+        }
+        var s = new Script();
+        Assert.StartsWith("Walk of villager 41", s.W.Start(Ann, Far, 1).DisplayName);
+    }
+
+    private static ModContext TestMod(string id) =>
+        new(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
+}

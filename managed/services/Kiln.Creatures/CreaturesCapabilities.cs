@@ -29,6 +29,7 @@ internal static unsafe class CreaturesCaps
         if (CreaturesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
         HoldsNative.Report();  // villagers.hold (since 0.2.0-dev.31.33): kiln.routines' holds and routines.decisions
         VillagerCombatCaps.Report();  // villagers.combat (since 0.2.0-dev.31.33): the guard, the brain gate, the worker skip
+        VillagerWalks.Report();  // villagers.walk, villagers.walk.fighting (dev.33): holds, the path query, the post walk
         HomeWrites.Report();   // villagers.home (since 0.2.0-dev.31.33): kiln.creatures' declared writes of the home
         AnimalCaps.Report();   // animals.read, animals.write (since 0.2.0-dev.32.37): the tamed animals' layout and writes
     }

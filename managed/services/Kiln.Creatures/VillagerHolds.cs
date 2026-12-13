@@ -96,6 +96,7 @@ public sealed partial class Villager
     [TickThreadOnly]
     public void Release()
     {
+        Villagers.Walks.Supersede(Entity, "Release");
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
     }
@@ -149,6 +150,8 @@ internal sealed class VillagerHolds
     public const int ForStay = 8;
     /// <summary>Since 0.2.0-dev.31.33: villager combat's fight (VillagerFights): the hold skips his worker.</summary>
     public const int ForFight = 4;
+    /// <summary>Since dev.33: a Villager.WalkTo (VillagerWalks): his home kept, no roam of the game's.</summary>
+    public const int ForWalk = 16;
     /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
     public const uint SkipWorker = 1;
     /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): kiln.routines' KILN_ROUTINES_HOLD_GET_UP. A Follow's hold asks
@@ -300,8 +303,9 @@ internal sealed class VillagerHolds
     {
         var reasons = h.Reasons;
         var takes = NativeFlags();
-        var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0);
-        if ((reasons & (ForFollow | ForSpot)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
+        var flags = ((reasons & ForFight) != 0 ? SkipWorker : 0) | ((reasons & ForFollow) != 0 ? takes & (GetUp | NoRoam) : 0) |
+                    ((reasons & ForWalk) != 0 ? takes & NoRoam : 0);
+        if ((reasons & (ForFollow | ForSpot | ForWalk)) != 0) return flags | (h.KeepHome ? takes & KeepHome : 0);
         if ((reasons & ForStay) != 0 && h.KeepHome && (takes & (KeepHome | Passive)) == (KeepHome | Passive))
             flags |= KeepHome | ((reasons & ForFight) == 0 ? Passive : 0);  // a fight still skips the worker; PASSIVE must stand alone
         return flags;
@@ -345,7 +349,8 @@ internal sealed class VillagerHolds
         // teleport back landed, its pace and one in flight carry over
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
-        // a new manual command: a Follow ends (as GoTo ends it), an older hold's spot is replaced
+        // a new manual command: a WalkTo (since dev.33) and a Follow end (as GoTo ends them), an older hold's spot is replaced
+        Villagers.Walks.Supersede(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
         var now = Clock();
@@ -539,6 +544,7 @@ internal sealed class VillagerHolds
         foreach (var (e, h) in _held.ToList())
         {
             if (h.Spot is not { } s || now < s.NextMs) continue;
+            if (Villagers.Walks.IsWalking(e)) continue;  // since dev.33: a WalkTo leads him; the spot waits for its end
             s.NextMs = now + PumpMs;
             if (PositionOf(e) is not { } at)
             {

@@ -104,6 +104,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void GoTo(WorldPosition target)
     {
+        Villagers.Walks.Supersede(Entity, "GoTo");
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(1, NpcId, target, 0);
@@ -115,6 +116,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
+        Villagers.Walks.Supersede(Entity, "Teleport");
         Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
         Villagers.Send(0, NpcId, at, yawDegrees);
@@ -129,6 +131,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
+        Villagers.Walks.Supersede(Entity, "Stay");
         Villagers.Holds.End(Entity);
         Villagers.Follows.Stay(this, ModContext.CurrentMod);
         // since 0.2.0-dev.32.3 (Living Legends #51): a passive hold keeps his home (it decides nothing)
@@ -260,6 +263,7 @@ public static unsafe partial class Villagers
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true,
         long noPathMs = VillagerFollows.NoPathCatchUpMs, bool keepHome = true)
     {
+        Walks.Supersede(v.Entity, "Follow");
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
         Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim, noPathMs);  // the mod's unload ends it (VillagerFollows)
         HoldForFollow(v, keepHome);  // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
@@ -286,6 +290,7 @@ public static unsafe partial class Villagers
     {
         var now = Clock.ElapsedMilliseconds;
         RangeLayers.Pump();  // an older world's SetRanges layers come off (VillagerRanges.cs)
+        Walks.Pump();        // since dev.33: WalkTo leases, before the Follow and HoldAt steering they suspend
         Follows.Pump();
         Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)

@@ -714,6 +714,7 @@ internal sealed class VillagerFights
     {
         var e = f.V.Entity;
         if (now < f.NextReturnMs) return;
+        if (Villagers.Walks.IsWalking(e)) return;  // since dev.33: a WalkTo leads him; AfterWalk starts the walk back
         if (!_game.Target(e).IsNone)
         {
             f.ReturnAway = -1;  // a fight moves him: the next walk starts afresh
@@ -735,6 +736,22 @@ internal sealed class VillagerFights
         f.ReturnAway = away;
         _game.ReturnToPost(e, post);
         f.NextReturnMs = now + f.ReturnWaitMs;
+    }
+
+    /// <summary>Since dev.33 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>
+    internal VillagerWalks.Fight? WalkView(EntityId e)
+    {
+        Sync();
+        return _all.TryGetValue(e, out var f) ? new VillagerWalks.Fight(f.Mode, f.Order, _game.Target(e)) : null;
+    }
+
+    /// <summary>Since dev.33: a WalkTo of a fighter: his enemy brain's walk (ReturnHome) toward <paramref name="at"/>.</summary>
+    internal void WalkToward(EntityId e, WorldPosition at) => _game.ReturnToPost(e, at);
+
+    /// <summary>Since dev.33: a WalkTo of his ended: the walk back to his held post starts at the next look.</summary>
+    internal void AfterWalk(EntityId e)
+    {
+        if (_all.TryGetValue(e, out var f)) ForgetReturn(f);
     }
 
     private static void ForgetReturn(Entry f)

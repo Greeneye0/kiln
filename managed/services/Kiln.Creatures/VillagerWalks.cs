@@ -1,0 +1,620 @@
+// SPDX-License-Identifier: MIT
+// Villager.WalkTo (dev.33 api-movement R): walk a villager to a point, then let his existing order go on, with his home,
+// bed and order options as they were.
+//
+// A walk is a lease on the villager's locomotion, one per villager, bound to the mod, the server session, the villager's
+// entity and roster id, and (for a fighter) the exact fight order object that was live when it started. While it runs the
+// drivers that would steer him elsewhere are suspended for him alone: Follow's and HoldAt's pumps (VillagerFollows,
+// VillagerHolds) and the walk back to a held post (VillagerFights.MaybeReturnToPost). Health, death, combat bookkeeping,
+// downing and timed expiry keep running.
+//
+// Drivers (one per walk, never both):
+//   civilian (no fight order, or a calm Watch): the private GoTo dispatch HoldAt uses (Villagers.Send, not the public
+//     GoTo, which would end his Follow or HoldAt), resent while he is not walking, under kiln.routines' hold with the
+//     walk's own reason (KeepHome, NoRoam) and, for a point beyond his leash, the walk's own leash layer on his private
+//     copy ("kiln.villagers:walk"), never a mod's bed or work range layers. A villager in a task of his own (asleep,
+//     seated, eating, talking, on his way to work) is Busy: suspending and resuming those is not proven.
+//   fighter (a Hold, or a Watch while alarmed, with no target): the game's own ReturnHome walk on the navigation grid,
+//     started toward the point by kiln.creatures' villager_return_to_post (the b-villager-hold lane's evidence). The
+//     game stops that walk 1.5 m from the end of its path, so a fighter has arrived within 2 m. An Escort or an Attack
+//     steers him with the guard order or a held target every few seconds: Busy, not overridden.
+// Arrival is the villager's own 3D distance to the point, also when he already stands there; never a ticket. Before
+// the drive one path query (the walk profile: 0.5 m across, 2 m up) says whether the grid has a route: no start node or
+// an unloaded area is NoGrid, a route that ends elsewhere or none is Unreachable; a query that cannot answer (refused,
+// timed out, too long a search) leaves the judgement to the walk itself. A point farther than one query
+// (Queries.MaxPathDistance) is Unreachable at once: routes in legs are not built.
+//
+// A walk ends exactly once: its path query cancelled, its hold reason dropped, its leash layer removed, the fighter's
+// held post walk started again at once, and then its Completion. A newer WalkTo of the same mod supersedes it; another
+// mod's is Busy. A public command on the villager (GoTo, Teleport, Stay, Follow, HoldAt, Release) supersedes it, as does
+// a new fight order; a fight, downing, an alarm, a calm Watch, a teleport that moves him (the engine's, his unstuck
+// step's, a mod's) interrupt it; despawn is Gone; another server world interrupts it.
+using System.Runtime.CompilerServices;
+
+namespace Kiln;
+
+/// <summary>Where a <see cref="Villager.WalkTo"/> is. Since dev.33.</summary>
+public enum VillagerWalkState
+{
+    /// <summary>The path query is out: nothing moves yet.</summary>
+    PathPending,
+    /// <summary>He walks to the point.</summary>
+    Walking,
+    /// <summary>He is at the point (within the arrive radius, measured in 3D). The only success.</summary>
+    Arrived,
+    /// <summary>The game's navigation grid is not there: no path node at his position, or the area is not loaded.</summary>
+    NoGrid,
+    /// <summary>No walking route reaches the point, or it is farther than one path query.</summary>
+    Unreachable,
+    /// <summary>He made no headway for several walks.</summary>
+    Stalled,
+    /// <summary>Something else steers him now (another mod's walk, his own task, a fight, an Escort or Attack order).</summary>
+    Busy,
+    /// <summary>Cancelled: <see cref="VillagerWalk.Cancel"/>, or the mod unloaded.</summary>
+    Canceled,
+    /// <summary>A newer command took him: a WalkTo, GoTo, Teleport, Stay, Follow, HoldAt, Release or a new fight order.</summary>
+    Superseded,
+    /// <summary>A fight, a downing, an alarm or calm of his Watch, a teleport, or another server world ended it.</summary>
+    Interrupted,
+    /// <summary>He is gone (despawned, or his entity names another creature now).</summary>
+    Gone,
+    /// <summary>Not available here: <c>villagers.walk</c> (or, for a fighter, <c>villagers.walk.fighting</c>) is off.</summary>
+    Unavailable,
+}
+
+/// <summary>How a <see cref="Villager.WalkTo"/> ended. Since dev.33.</summary>
+/// <param name="State">How it ended (never <see cref="VillagerWalkState.PathPending"/> or <see cref="VillagerWalkState.Walking"/>).</param>
+/// <param name="Position">Where he stood when it ended; null when he is gone or unreadable.</param>
+/// <param name="Reason">Why it did not arrive; null when <see cref="Ok"/>.</param>
+public sealed record VillagerWalkResult(VillagerWalkState State, WorldPosition? Position, string? Reason) : IKilnResult
+{
+    /// <summary>True only for <see cref="VillagerWalkState.Arrived"/>.</summary>
+    public bool Ok => State == VillagerWalkState.Arrived;
+
+    /// <summary>In words, never null or empty: "Arrived", "No route", ...</summary>
+    public string DisplayName => VillagerWalk.Words(State);
+
+    /// <summary>A one-line description.</summary>
+    public override string ToString() => Reason is null ? DisplayName : $"{DisplayName}: {Reason}";
+}
+
+/// <summary>A villager's walk to a point (<see cref="Villager.WalkTo"/>). Dispose or <see cref="Cancel"/> to end it early;
+/// <see cref="Completion"/> ends once, after Kiln gave his order back. Since dev.33.</summary>
+public sealed class VillagerWalk : IDisposable
+{
+    private readonly TaskCompletionSource<VillagerWalkResult> _done = new();
+    private readonly VillagerWalks _owner;
+    private volatile int _state;
+
+    internal VillagerWalk(VillagerWalks owner, Villager villager, WorldPosition target, double arriveRadius, ModContext? mod, long session)
+    {
+        _owner = owner;
+        Villager = villager;
+        Target = target;
+        ArriveRadius = arriveRadius;
+        Mod = mod;
+        Session = session;
+        _state = (int)VillagerWalkState.PathPending;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+
+    /// <summary>The point.</summary>
+    public WorldPosition Target { get; }
+
+    /// <summary>Within this many metres (3D) he has arrived, as asked (a fighter's walk counts 2 m at least).</summary>
+    public double ArriveRadius { get; }
+
+    /// <summary>Where the walk is now.</summary>
+    public VillagerWalkState State
+    {
+        get => (VillagerWalkState)_state;
+        internal set => _state = (int)value;
+    }
+
+    /// <summary>Ends once with the outcome, after the walk released everything it held.</summary>
+    public Task<VillagerWalkResult> Completion => _done.Task;
+
+    /// <summary>In words, never null or empty: "Walk of villager 1234: walking".</summary>
+    public string DisplayName => $"Walk of villager {Villager.Entity.Value}: {Words(State).ToLowerInvariant()}";
+
+    /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already; he stops where he is and his
+    /// order goes on. From another thread it ends on the next server step.</summary>
+    public void Cancel() => _owner.Cancel(this);
+
+    /// <summary><see cref="Cancel"/>.</summary>
+    public void Dispose() => Cancel();
+
+    /// <summary>A one-line description.</summary>
+    public override string ToString() => DisplayName;
+
+    internal static string Words(VillagerWalkState s) => s switch
+    {
+        VillagerWalkState.PathPending => "Finding a path",
+        VillagerWalkState.Walking => "Walking",
+        VillagerWalkState.Arrived => "Arrived",
+        VillagerWalkState.NoGrid => "No navigation grid",
+        VillagerWalkState.Unreachable => "No route",
+        VillagerWalkState.Stalled => "Stalled",
+        VillagerWalkState.Busy => "Busy",
+        VillagerWalkState.Canceled => "Canceled",
+        VillagerWalkState.Superseded => "Superseded",
+        VillagerWalkState.Interrupted => "Interrupted",
+        VillagerWalkState.Gone => "Gone",
+        VillagerWalkState.Unavailable => "Unavailable",
+        _ => "Unknown",
+    };
+
+    // ---- the controller's state (tick thread) ----
+    internal readonly ModContext? Mod;
+    internal readonly long Session;
+    internal uint NpcId;
+    internal bool Fighter, Held, Widened, Reached, Sent, Settled;
+    internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
+    internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
+    internal VillagerCombatMode? Mode;
+    internal ulong PathRequest;
+    internal Task<QueryPathResult>? Path;
+    internal long PathSinceMs, NextMs, ResendAtMs, TryMs, NextReturnMs;
+    internal WorldPosition? TryFrom, LastAt;
+    internal long LastAtMs;
+    internal int Stalls, PathCount;
+    internal int? Teleports;
+    internal double LastAway = -1;
+
+    internal VillagerWalkResult Settle(VillagerWalkState state, WorldPosition? at, string? reason)
+    {
+        State = state;
+        var r = new VillagerWalkResult(state, at, state == VillagerWalkState.Arrived ? null : reason ?? Words(state));
+        _done.TrySetResult(r);
+        return r;
+    }
+}
+
+public sealed partial class Villager
+{
+    /// <summary>Walks him to <paramref name="point"/>, then lets his order go on: a Follow, Stay or HoldAt of his, his fight
+    /// order (a Hold, or a Watch while alarmed: he walks back to his post afterwards) or his routine. His home, bed and order
+    /// options stay as they are, and nothing is teleported. Since dev.33.</summary>
+    /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
+    /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
+    /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (more than 0; default 1). A fighter's
+    /// walk is the game's walk home, which stops 1.5 m short: it counts 2 m at least.</param>
+    /// <returns>The walk; its <see cref="VillagerWalk.Completion"/> is already complete when he stands there now or the walk
+    /// cannot start (<see cref="VillagerWalkState.Busy"/>, <see cref="VillagerWalkState.Unavailable"/>, ...).</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A point that is not finite, or a radius that is not a positive finite
+    /// number.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(Villagers.WalkCapability)]
+    public VillagerWalk WalkTo(WorldPosition point, double arriveRadius = 1) => Villagers.Walks.Start(this, point, arriveRadius);
+}
+
+public static partial class Villagers
+{
+    /// <summary>Villager walks (<see cref="Villager.WalkTo"/>): kiln.routines' holds and the path query. Since dev.33.</summary>
+    public const string WalkCapability = "villagers.walk";
+
+    /// <summary>Walks of a fighter with a Hold or an alarmed Watch: <see cref="WalkCapability"/>, villager combat and
+    /// kiln.creatures' walk to a post. Since dev.33.</summary>
+    public const string WalkFightingCapability = "villagers.walk.fighting";
+
+    internal static readonly VillagerWalks Walks = new() { HooksWorldStop = true };
+}
+
+/// <summary>The walks of the running world, one per villager (tick thread).</summary>
+internal sealed class VillagerWalks
+{
+    internal const long PumpMs = 250, ResendMs = 4000, StallMs = 4000, FighterRetryMs = 3000, PathWaitMs = 15_000;
+    internal const int StallLimit = 3;
+    internal const double StoodMetres = 1, JumpMetres = 12, FighterArriveMetres = 2, ProgressMetres = 1;
+    internal const long JumpMs = 2500;
+
+    internal readonly record struct Fight(VillagerCombatMode Mode, VillagerFightOrder Order, EntityId Target);
+
+    private static readonly GameVillagers Leash = new("kiln.villagers:walk");
+
+    // ---- seams (the defaults are the game) ----
+    internal Func<long> Clock = static () => Environment.TickCount64;
+    internal Func<long> Session = static () => Lifecycle.ServerSession;
+    internal Func<bool> OnTickThread = static () => Game.IsTickThread;
+    internal Func<string, bool> Can = static name => Capabilities.Is(name);
+    internal Func<string, string> Why = static name => Capabilities.Why(name);
+    internal Func<ModContext?> CurrentMod = static () => ModContext.CurrentMod;
+    internal Func<EntityId, WorldPosition?> PositionOf = static e => World.TryGetPosition(e, out var p) ? p : null;
+    internal Func<EntityId, uint?> NpcOf = static e => Villagers.Of(e) is { } v ? v.NpcId : null;
+    internal Func<EntityId, VillagerState> StateOf = static e => World.TryRead<byte>(e, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
+    internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
+    internal Func<EntityId, Fight?> FightOf = static e => VillagerCombat.Fights.WalkView(e);
+    internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
+    internal Action<EntityId, WorldPosition> FighterWalk = static (e, at) => VillagerCombat.Fights.WalkToward(e, at);
+    internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
+    internal Action<Villager> Hold = static v => Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
+    internal Action<EntityId> Unhold = static e => Villagers.Holds.Drop(e, VillagerHolds.ForWalk);
+    internal Func<Villager, WorldPosition?> HomeOf = static v => Leash.TryGetHome(v.Entity, out var h) ? h : null;
+    internal Func<Villager, double> LeashOf = static v => Leash.LeashOf(v);
+    internal Func<Villager, double, bool> Widen = static (v, r) => Leash.Widen(v, r);
+    internal Func<Villager, bool> Narrow = static v => Leash.Narrow(v);
+    internal Action NarrowAll = static () => Leash.NarrowAll();
+    /// <summary>One path query from the villager's position: its request id and result; null when it was refused at once.</summary>
+    internal Func<EntityId, WorldPosition, WorldPosition, (ulong Request, Task<QueryPathResult> Result)?> RequestPath = static (e, from, to) =>
+    {
+        var t = Queries.RequestPath(new QueryPathRequest(e, from, to));
+        return t.Ok ? (t.Request, t.Completion) : null;
+    };
+    internal Action<ulong> CancelPath = static request => Queries.CancelPath(request);
+    /// <summary>A Follow, Stay or HoldAt of his that steers him again once the walk ends.</summary>
+    internal Func<EntityId, bool> OtherDriver = static e => Villagers.IsFollowing(e) || Villagers.Follows.IsStaying(e) || Villagers.Holds.IsHeld(e);
+    internal Action<ModContext, Action> WhenRetired = static (mod, retired) => mod.Retiring += retired;
+    internal bool HooksWorldStop;
+
+    private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
+    private readonly HashSet<ModContext> _hooked = [];
+    private int _stopHooked;
+    private bool _narrowAll;
+
+    internal int Count => _walks.Count;
+
+    /// <summary>A walk leases him now: his Follow, HoldAt and post walk wait.</summary>
+    internal bool IsWalking(EntityId e) => _walks.TryGetValue(e, out var w) && w.Session == Session();
+
+    internal VillagerWalk Start(Villager v, WorldPosition point, double arriveRadius)
+    {
+        ArgumentNullException.ThrowIfNull(v);
+        if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z))
+            throw new ArgumentOutOfRangeException(nameof(point), point, "Villager.WalkTo: the point is not a finite position");
+        if (!double.IsFinite(arriveRadius) || arriveRadius <= 0)
+            throw new ArgumentOutOfRangeException(nameof(arriveRadius), arriveRadius, "Villager.WalkTo: the radius is not a positive finite number");
+        if (!OnTickThread()) throw new InvalidOperationException("Villager.WalkTo: call it on the tick thread");
+        var e = v.Entity;
+        var walk = new VillagerWalk(this, v, point, arriveRadius, CurrentMod(), Session()) { NpcId = v.NpcId };
+        if (!Can(Villagers.WalkCapability))
+            return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
+        if (_walks.TryGetValue(e, out var old))
+        {
+            if (old.Session == walk.Session && !ReferenceEquals(old.Mod, walk.Mod))
+                return Done(walk, VillagerWalkState.Busy, PositionOf(e), "another mod's walk leads him now");
+            End(old, VillagerWalkState.Superseded, "a newer WalkTo");  // settled before the new one takes him
+        }
+        if (PositionOf(e) is not { } at || NpcOf(e) != v.NpcId) return Done(walk, VillagerWalkState.Gone, null, "he is not in the world");
+        if (FightOf(e) is { } f)
+        {
+            switch (f.Mode)
+            {
+                case VillagerCombatMode.Downed:
+                    return Done(walk, VillagerWalkState.Busy, at, "he is downed");
+                case VillagerCombatMode.Fighting:
+                    if (!Can(Villagers.WalkFightingCapability))
+                        return Done(walk, VillagerWalkState.Unavailable, at, $"{Villagers.WalkFightingCapability} is off: {Why(Villagers.WalkFightingCapability)}");
+                    if (!f.Target.IsNone) return Done(walk, VillagerWalkState.Busy, at, "he is fighting");
+                    if (f.Order is not (VillagerFightOrder.Hold or VillagerFightOrder.Watch))
+                        return Done(walk, VillagerWalkState.Busy, at, $"his {f.Order.GetType().Name} order steers him (a walk of an Escort or Attack is not built)");
+                    walk.Fighter = true;
+                    break;
+            }
+            walk.Order = f.Order;
+            walk.Mode = f.Mode;
+        }
+        if (!walk.Fighter && BusyWith(StateOf(e)) is { } busy) return Done(walk, VillagerWalkState.Busy, at, busy);
+        if (Arrived(walk, at)) return Done(walk, VillagerWalkState.Arrived, at, null);
+        if (!(at.DistanceTo(point) <= Queries.MaxPathDistance))
+            return Done(walk, VillagerWalkState.Unreachable, at,
+                $"{at.DistanceTo(point):F0} m away: one path query covers {Queries.MaxPathDistance:F0} m (walks in legs are not built)");
+
+        HookWorldStop();
+        HookRetired(walk.Mod);
+        _walks[e] = walk;
+        var now = Clock();
+        walk.Teleports = TeleportsOf(e);
+        walk.LastAt = at;
+        walk.LastAtMs = now;
+        if (!walk.Fighter)
+        {
+            Hold(v);
+            walk.Held = true;
+        }
+        AskPath(walk, at, now);
+        return walk;
+    }
+
+    internal void Cancel(VillagerWalk walk)
+    {
+        if (walk.Settled) return;
+        walk.CancelRequested = true;
+        if (OnTickThread()) End(walk, VillagerWalkState.Canceled, "cancelled");
+    }
+
+    /// <summary>A public command on the villager takes him: his walk ends <see cref="VillagerWalkState.Superseded"/> first.</summary>
+    internal void Supersede(EntityId e, string by)
+    {
+        if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: false);
+    }
+
+    // Called from Villagers.Pump (tick thread, Pre), before Follow's and HoldAt's pumps.
+    internal void Pump()
+    {
+        if (_narrowAll)
+        {
+            _narrowAll = false;
+            NarrowAll();
+        }
+        if (_walks.Count == 0) return;
+        var session = Session();
+        var now = Clock();
+        foreach (var w in _walks.Values.ToList())
+        {
+            if (w.Settled) continue;
+            var e = w.Villager.Entity;
+            if (w.CancelRequested)
+            {
+                End(w, VillagerWalkState.Canceled, "cancelled");
+                continue;
+            }
+            if (w.Session != session)
+            {
+                End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
+                continue;
+            }
+            if (PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
+            {
+                End(w, VillagerWalkState.Gone, "he left the world", stop: false);
+                continue;
+            }
+            if (now < w.NextMs) continue;
+            w.NextMs = now + PumpMs;
+            if (Look(w, at, now) is { } end)
+            {
+                End(w, end.State, end.Why, end.Stop);
+                continue;
+            }
+            if (Arrived(w, at))
+            {
+                End(w, VillagerWalkState.Arrived, null, stop: false);
+                continue;
+            }
+            if (w.State == VillagerWalkState.PathPending)
+            {
+                if (PathAnswer(w, now) is { } no) End(w, no.State, no.Why, stop: false);
+                if (w.State == VillagerWalkState.PathPending) continue;
+            }
+            if (w.Settled) continue;
+            if (Drive(w, at, now) is { } stall) End(w, VillagerWalkState.Stalled, stall);
+        }
+    }
+
+    // What else happened to him since the last look: an end, or null to go on.
+    private (VillagerWalkState State, string Why, bool Stop)? Look(VillagerWalk w, WorldPosition at, long now)
+    {
+        var e = w.Villager.Entity;
+        var f = FightOf(e);
+        if (w.Fighter)
+        {
+            if (f is not { } live) return (VillagerWalkState.Superseded, "his fight order ended", false);
+            if (!ReferenceEquals(live.Order, w.Order)) return (VillagerWalkState.Superseded, "a new fight order", false);
+            if (live.Mode == VillagerCombatMode.Downed) return (VillagerWalkState.Interrupted, "he was downed", false);
+            if (live.Mode != VillagerCombatMode.Fighting) return (VillagerWalkState.Interrupted, "his Watch calmed down", false);
+            if (!live.Target.IsNone) return (VillagerWalkState.Interrupted, "a fight", false);
+        }
+        else if (f is { } live)
+        {
+            if (w.Order is null || !ReferenceEquals(live.Order, w.Order)) return (VillagerWalkState.Superseded, "a fight order", false);
+            if (live.Mode != VillagerCombatMode.Civilian) return (VillagerWalkState.Interrupted, "his Watch was alarmed", false);
+        }
+        else if (w.Order is not null) return (VillagerWalkState.Superseded, "his Watch order ended", false);
+        var teleports = TeleportsOf(e);
+        var jumped = w.LastAt is { } last && now - w.LastAtMs <= JumpMs && last.DistanceTo(at) > JumpMetres;
+        if ((teleports is { } t && w.Teleports is { } seen && t != seen) || jumped)
+            return (VillagerWalkState.Interrupted, "a teleport moved him", false);
+        w.Teleports = teleports;
+        w.LastAt = at;
+        w.LastAtMs = now;
+        return null;
+    }
+
+    private void AskPath(VillagerWalk w, WorldPosition from, long now)
+    {
+        w.PathCount++;
+        (ulong Request, Task<QueryPathResult> Result)? ticket;
+        try { ticket = RequestPath(w.Villager.Entity, from, w.Target); }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException) { ticket = null; }
+        if (ticket is { } t)
+        {
+            w.PathRequest = t.Request;
+            w.Path = t.Result;
+            w.PathSinceMs = now;
+            return;
+        }
+        w.State = VillagerWalkState.Walking;  // no query here: the walk itself is the evidence (stalls)
+    }
+
+    // The path query's answer, read on the step (never in its continuation); null to drive or to wait.
+    private (VillagerWalkState State, string Why)? PathAnswer(VillagerWalk w, long now)
+    {
+        if (w.Path is not { } task) return null;
+        if (!task.IsCompleted)
+        {
+            if (now - w.PathSinceMs < PathWaitMs) return null;
+            DropPath(w);
+            w.State = VillagerWalkState.Walking;  // no answer in time: walk and judge by headway
+            return null;
+        }
+        w.Path = null;
+        w.PathRequest = 0;
+        QueryPathResult r;
+        try { r = task.GetAwaiter().GetResult(); }
+        catch (Exception) { w.State = VillagerWalkState.Walking; return null; }
+        switch (r.Status)
+        {
+            case QueryPathStatus.Found when r.ReachesTarget:
+                w.State = VillagerWalkState.Walking;
+                return null;
+            case QueryPathStatus.Found or QueryPathStatus.Partial or QueryPathStatus.NoPath or QueryPathStatus.NoTargetNode:
+                return (VillagerWalkState.Unreachable, r.Status == QueryPathStatus.Partial || r.Status == QueryPathStatus.Found
+                    ? "the navigation grid's route ends short of the point"
+                    : $"the navigation grid has no route there ({r.Status})");
+            case QueryPathStatus.NoStartNode or QueryPathStatus.NotLoadedOrUnknown:
+                return (VillagerWalkState.NoGrid, $"no navigation grid here ({r.Status}): it exists near players");
+            case QueryPathStatus.OwnerGone:
+                return (VillagerWalkState.Gone, "he left the world");
+            default:  // Refused, TimedOut, IterationLimit, OutOfMemory, Truncated, UnsupportedTraversal, MalformedResult, ...
+                w.State = VillagerWalkState.Walking;
+                return null;
+        }
+    }
+
+    // One drive look; a reason when he made no headway StallLimit times.
+    private string? Drive(VillagerWalk w, WorldPosition at, long now)
+    {
+        var e = w.Villager.Entity;
+        if (w.Fighter)
+        {
+            if (now < w.NextReturnMs) return null;
+            var away = at.DistanceTo(w.Target);
+            w.Stalls = w.LastAway >= 0 && w.LastAway - away < ProgressMetres ? w.Stalls + 1 : 0;
+            if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({away:F1} m away)";
+            w.LastAway = away;
+            FighterWalk(e, w.Target);
+            w.NextReturnMs = now + FighterRetryMs;
+            return null;
+        }
+        if (!w.Reached) Reach(w);
+        var state = StateOf(e);
+        if (w.TryFrom is { } from)
+        {
+            if (state is not (VillagerState.Roam or VillagerState.Idle or VillagerState.DecideTask)) w.TryFrom = null;
+            else if (now - w.TryMs >= StallMs && state != VillagerState.Roam)
+            {
+                w.Stalls = at.DistanceTo(from) < StoodMetres ? w.Stalls + 1 : 0;
+                w.TryFrom = null;
+            }
+        }
+        if (w.Stalls >= StallLimit) return $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)";
+        // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
+        if (w.Sent && (now < w.ResendAtMs || state == VillagerState.Roam)) return null;
+        w.Sent = true;
+        SendGoTo(w.NpcId, w.Target);
+        w.TryFrom = at;
+        w.TryMs = now;
+        w.ResendAtMs = now + ResendMs;
+        return null;
+    }
+
+    // The walk's own leash layer when the point lies beyond his leash (as HoldAt's: the game would take him home on the way).
+    private void Reach(VillagerWalk w)
+    {
+        w.Reached = true;  // once per walk: a refusal is the build's
+        if (HomeOf(w.Villager) is not { } home) return;
+        var leash = LeashOf(w.Villager);
+        var need = home.DistanceTo(w.Target) + w.ArriveRadius;
+        if (!double.IsNaN(leash) && need <= leash - VillagerFollows.LeashTrigger) return;
+        var radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
+        w.Widened = Widen(w.Villager, radius);
+    }
+
+    private bool Arrived(VillagerWalk w, WorldPosition at) =>
+        at.DistanceTo(w.Target) <= (w.Fighter ? Math.Max(w.ArriveRadius, FighterArriveMetres) : w.ArriveRadius);
+
+    private static string? BusyWith(VillagerState s) => s switch
+    {
+        VillagerState.Sleep or VillagerState.Sitting or VillagerState.Eating or VillagerState.Interacting or
+            VillagerState.NpcSocializing or VillagerState.GoToTarget or VillagerState.FindBed or VillagerState.FinishTask =>
+            $"he is busy with a task of his own ({s})",
+        VillagerState.Start or VillagerState.WaitingCloseToPlayer => $"he waits for a player to come near ({s})",
+        VillagerState.Invalid => "his state cannot be read",
+        _ => null,
+    };
+
+    private void DropPath(VillagerWalk w)
+    {
+        if (w.Path is { IsCompleted: false } && w.PathRequest != 0)
+            try { CancelPath(w.PathRequest); }
+            catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
+        w.Path = null;
+        w.PathRequest = 0;
+    }
+
+    // Ends a walk exactly once: query, hold, layer, the fighter's post walk, then the completion.
+    private void End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true)
+    {
+        if (w.Settled) return;
+        w.Settled = true;
+        var e = w.Villager.Entity;
+        if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
+        DropPath(w);
+        var sameWorld = w.Session == Session();
+        var at = sameWorld ? PositionOf(e) : null;
+        if (w.Widened && (!sameWorld || !Narrow(w.Villager))) _narrowAll = true;
+        if (w.Held) Unhold(e);
+        if (sameWorld && state != VillagerWalkState.Superseded)
+        {
+            if (w.Fighter) FighterResume(e);  // his Hold or Watch walks him back to the post now
+            else if (stop && w.State == VillagerWalkState.Walking && at is { } here && !OtherDriver(e) && NpcOf(e) == w.NpcId)
+                SendGoTo(w.NpcId, here);  // he stops where he is instead of walking on
+        }
+        w.Settle(state, at, why);
+    }
+
+    private VillagerWalk Done(VillagerWalk w, VillagerWalkState state, WorldPosition? at, string? why)
+    {
+        w.Settled = true;
+        w.Settle(state, at, why);
+        return w;
+    }
+
+    private void HookRetired(ModContext? mod)
+    {
+        if (mod is null || !_hooked.Add(mod)) return;
+        WhenRetired(mod, () =>
+        {
+            _hooked.Remove(mod);
+            foreach (var w in _walks.Values.Where(w => ReferenceEquals(w.Mod, mod)).ToList())
+                if (OnTickThread()) End(w, VillagerWalkState.Canceled, "the mod unloaded");
+                else w.CancelRequested = true;
+        });
+    }
+
+    private void HookWorldStop()
+    {
+        if (!HooksWorldStop || Interlocked.Exchange(ref _stopHooked, 1) == 1) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try { Events.On<ServerStoppingEvent>(_ => Clear()); }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException) { _stopHooked = 0; }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    /// <summary>The world stops: every walk ends Interrupted (kiln.routines forgets its holds with the world).</summary>
+    internal void Clear()
+    {
+        foreach (var w in _walks.Values.ToList()) End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
+    }
+
+    /// <summary>villagers.walk and villagers.walk.fighting in the capability registry; true when villagers.walk is on.</summary>
+    internal static bool Report()
+    {
+        var off = WalkOff(Capabilities.Is, Capabilities.Why);
+        if (off is null) ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Available);
+        else ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, off);
+        var fighting = off is null ? FightingOff(Capabilities.Is, Capabilities.Why, VillagerPostNative.Here) : $"needs {Villagers.WalkCapability}: {off}";
+        if (fighting is null) ServiceCaps.Report(Villagers.WalkFightingCapability, CapabilityState.Available);
+        else ServiceCaps.Report(Villagers.WalkFightingCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, fighting);
+        return off is null;
+    }
+
+    /// <summary>Why villagers.walk is off; null when on. Pure.</summary>
+    internal static string? WalkOff(Func<string, bool> on, Func<string, string> why)
+    {
+        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path"])
+            if (!on(need)) return $"needs {need}: {why(need)}";
+        return null;
+    }
+
+    /// <summary>Why villagers.walk.fighting is off (villagers.walk being on); null when on. Pure.</summary>
+    internal static string? FightingOff(Func<string, bool> on, Func<string, string> why, bool postWalk)
+    {
+        if (!on(VillagerCombat.Capability)) return $"needs {VillagerCombat.Capability}: {why(VillagerCombat.Capability)}";
+        return postWalk ? null : "kiln.creatures has no villager_return_to_post (an older kiln.creatures)";
+    }
+}
