@@ -86,6 +86,14 @@ def check_input(a, b):
     wait_for(a.motion, lambda m: m["grounded"] and not m["jumpHeld"], "landed after jump release")
 
 
+def result_for(state, request):
+    if state["target"] != request["target"]:
+        return None
+    return next((row for row in reversed(state["results"])
+                 if row["guest"] == request["guest"] and row["offer"] == request["offer"]
+                 and row["step"] >= request["queuedStep"]), None)
+
+
 def check_offer(lab, a, b, *, baseline):
     native = lab.call("native_offer_fixture")
     assert not native["added"] and "own offer from the game" in native["reason"], native
@@ -106,18 +114,18 @@ def check_offer(lab, a, b, *, baseline):
         b.move_to(*near(moved_state["position"], z=30))
         close = wait_for(state, lambda s: s.get("offered"), "offer kept active by near bot")
         far_request = b.accept(target)
-        far = wait_for(state, lambda s: any(r["guest"] == far_request["guest"] for r in s["results"]), "far attempt result")
+        far = wait_for(state, lambda s: result_for(s, far_request), "far attempt result")
         report("far acceptance with another bot near", attempt=far_request, result=far)
         if not baseline:
-            assert far["accepts"] == 0 and not far["results"][-1]["accepted"], far
+            assert far["accepts"] == 0 and not result_for(far, far_request)["accepted"], far
         elif far["accepts"]:
             report("baseline accepted out of range", offer=close["offer"])
 
         offered = wait_for(state, lambda s: s.get("offered"), "offer available for stale request")
         wrong = offered["offer"] ^ (1 << 30)
-        a.accept(target, offer=wrong)
-        stale = wait_for(state, lambda s: any(r["offer"] == wrong for r in s["results"]), "stale offer attempt")
-        assert stale["accepts"] == far["accepts"] and not stale["results"][-1]["accepted"], stale
+        stale_request = a.accept(target, offer=wrong)
+        stale = wait_for(state, lambda s: result_for(s, stale_request), "stale offer attempt")
+        assert stale["accepts"] == far["accepts"] and not result_for(stale, stale_request)["accepted"], stale
         report("stale offer refused", result=stale)
 
         before = wait_for(state, lambda s: s.get("offered"), "offer available for valid request")
@@ -125,18 +133,21 @@ def check_offer(lab, a, b, *, baseline):
             moving = pool.submit(controller.call, "move_fixture", target=target, steps=45, x=-1, timeout=20)
             on_route = wait_for(state, lambda v: v.get("offered") and horizontal(before["position"], v["position"]) > 0.12,
                                 "target is moving before the near request")
-            a.accept(target)
-            accepted = wait_for(state, lambda s: s.get("accepts", 0) == far["accepts"] + 1, "near player invokes offer handler")
+            near_request = a.accept(target)
+            accepted = wait_for(state, lambda s: s.get("accepts", 0) == far["accepts"] + 1 and result_for(s, near_request),
+                                "near player invokes offer handler")
             motion = moving.result()
-        result = accepted["results"][-1]
+        result = result_for(accepted, near_request)
         assert result["accepted"] and motion["startStep"] <= result["step"] <= motion["endStep"], (result, motion)
         report("near acceptance during locomotion", requestedAt=on_route, result=accepted, motion=motion)
 
         assert lab.call("offer_fixture", target=target, remove=True)["removed"]
-        removed = wait_for(state, lambda s: s["status"] == "None" and "offer" not in s, "offer and runtime removed")
-        a.accept(target, offer=accepted["offer"])
-        invalid = wait_for(state, lambda s: s["results"] != removed["results"], "removed offer request result")
-        assert not invalid["results"][-1]["accepted"] and "accepts" not in invalid, invalid
+        # This repeats the same guest and offer. Queue it in a later step than the successful request.
+        wait_for(state, lambda s: s["status"] == "None" and "offer" not in s and s["step"] > result["step"],
+                 "offer and runtime removed")
+        removed_request = a.accept(target, offer=near_request["offer"])
+        invalid = wait_for(state, lambda s: result_for(s, removed_request), "removed offer request result")
+        assert not result_for(invalid, removed_request)["accepted"] and "accepts" not in invalid, invalid
         report("removed offer refused", result=invalid)
     finally:
         lab.destroy(target)

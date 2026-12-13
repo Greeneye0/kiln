@@ -7,7 +7,7 @@ import time
 import zlib
 
 from labbot import Lab, LabBotError, nt
-from verify_ride_inputs import fixture_bot, near, report, wait_for
+from verify_ride_inputs import fixture_bot, near, report, result_for, wait_for
 
 CHANNEL = "kiln:content"
 MSG_PART = 0
@@ -111,9 +111,10 @@ def main():
                 report("late peer join export and live replay", definition=initial, replay=replay)
 
             accept = bot.accept(a)
-            accepted = wait_for(lambda: lab.call("offer_state", target=a), lambda s: s.get("accepts") == 1,
+            accepted = wait_for(lambda: lab.call("offer_state", target=a),
+                                lambda s: s.get("accepts") == 1 and result_for(s, accept),
                                 "replacement target acceptance did not run")
-            assert accept["target"] == a and accepted["results"][-1]["accepted"], (accept, accepted)
+            assert accept["target"] == a and result_for(accepted, accept)["accepted"], (accept, accepted)
             assert lab.call("offer_state", target=b)["accepts"] == 0
             report("current offer reached only its target", acceptance=accepted)
 

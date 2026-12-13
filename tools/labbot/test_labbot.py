@@ -437,6 +437,16 @@ class LabBotTests(unittest.TestCase):
             with self.subTest(sample=sample), self.assertRaises(AssertionError):
                 speed_of(sample)
 
+    def test_offer_result_must_belong_to_the_current_request(self):
+        from verify_ride_inputs import result_for
+        request = dict(target=10, guest=11, offer=12, queuedStep=20)
+        match = dict(guest=11, offer=12, step=20, accepted=True)
+        state = dict(target=10, results=[dict(match, step=19), dict(match, guest=8), dict(match, offer=8)])
+        self.assertIsNone(result_for(state, request))
+        state["results"].insert(1, match)
+        self.assertIs(result_for(state, request), match)
+        self.assertIsNone(result_for(dict(state, target=9), request))
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
         lab = labbot.Lab(f.port, timeout=3)
