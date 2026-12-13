@@ -147,8 +147,16 @@ int main(int argc, char**) {
     uint32_t id = 1025, child = 2049, serial = 0;
     Entry other{&child, 1};
     bool nested = false, bad_result = false, unwind = false;
+    unsigned local_depth = 0;
     auto insert = gf::world::entityMapEmplace::set_fake([&](void* m, void* out, const void* key) -> void* {
-        if (m != map) return out;
+        if (m != map) {
+            if (local_depth) {
+                --local_depth;
+                if (local_depth) assert(gf::world::entityMapEmplace::invoke_for_test(m, out, key).ok());
+                else assert(gf::world::entityMapEmplace::invoke_for_test(map, &other, &child).ok());
+            }
+            return out;
+        }
         assert(m == map && (key == &id || key == &child));
         // Even reusing the same pointer and id, the old serial must be gone before the original.
         uint32_t current = 0;
@@ -217,16 +225,23 @@ int main(int argc, char**) {
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     const auto first = serial;
     // The client delta path can share the ID and call the same hooks, even on the same thread.
-    void* prediction = client + 128;
     void* predicted_map = client + 128 + 64;
-    Entry predicted{&id, 2};  // a malformed result in the other world must not invalidate server keys
-    const auto before = kw::lifetime::ledger().epoch();
-    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
-    predicted.fresh = 1;
-    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
-    assert(kw::lifetime::ledger().stats().storages == 1);
-    assert(gf::world::entityRetire::invoke_for_test(prediction, &id, 0).ok());
-    assert(kw::lifetime::ledger().epoch() == before && kw::t_same(id, first));
+    Entry predicted{&id, 1};
+    const auto before = ledger.epoch();
+    for (auto kind : {KILN_WORLD_CLIENT, KILN_WORLD_PREDICTION}) {
+        client[128 + kw::L.storage_kind] = kind;
+        // Deep local nesting must leave room for an authoritative birth inside it.
+        local_depth = 10;
+        predicted.fresh = 2;  // a malformed local result must not invalidate server keys
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        assert(!kw::depth && !kw::lifetime_suspended() && kw::t_same(id, first));
+        assert(kw::lifetime_current(child, &serial) == KILN_OK);
+        predicted.fresh = 1;
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        assert(ledger.stats().storages == 1);
+        assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
+        assert(ledger.epoch() == before && kw::t_same(id, first));
+    }
     stop(KILN_WORLD_SERVER, kw::g_world.load());
     ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
