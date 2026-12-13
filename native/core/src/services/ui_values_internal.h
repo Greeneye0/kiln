@@ -352,6 +352,8 @@ void map_canvas_plan();             // plan_map: map.canvas' sites and values (i
 void map_canvas_hook();             // install_map: the mid on the play HUD's root close
 void map_canvas_frame_end(bool aborted);  // account for frames that skip PlayStateUi or its HUD path
 void map_canvas_owner_retired(KilnOwner owner);
+void KILN_CALL map_world_event(const KilnWorldEvent* event, void*);
+bool map_world_sample(const KilnSessionInfo& s, uint64_t* session, bool* live);
 void map_canvas_reset_for_tests();
 void map_pan_plan();                // plan_map: map.pan_bounds' sites and values
 void map_pan_hook();                // install_map: the mid in the map view update

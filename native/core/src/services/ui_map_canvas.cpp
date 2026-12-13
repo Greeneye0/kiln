@@ -519,7 +519,28 @@ void map_canvas_owner_retired(KilnOwner owner) {
     std::erase_if(canvases().list, [owner](const MapCanvas& c) { return c.owner == owner; });
 }
 
+// tick::begin_world increments the counter before publishing the pointer, and STOPPING runs before
+// the pointer is cleared. A worker can sample either gap. Use the two client events as the boundaries,
+// storing the number and live bit together. The host's server and prediction events never change them.
+static std::atomic<uint64_t> g_map_world{0};
+
+void KILN_CALL map_world_event(const KilnWorldEvent* event, void*) {
+    if (!event || event->kind != KILN_WORLD_CLIENT) return;
+    if (event->event != KILN_WORLD_STARTED && event->event != KILN_WORLD_STOPPING) return;
+    const uint64_t epoch = static_cast<uint64_t>(event->session) << 1;
+    g_map_world.store(epoch | (event->event == KILN_WORLD_STARTED), std::memory_order_release);
+}
+
+bool map_world_sample(const KilnSessionInfo& s, uint64_t* session, bool* live) {
+    if (!s.lifecycle) return false;
+    const uint64_t epoch = g_map_world.load(std::memory_order_acquire);
+    *session = epoch >> 1;
+    *live = (epoch & 1) != 0;
+    return true;
+}
+
 void map_canvas_reset_for_tests() {
+    g_map_world = 0;
     std::lock_guard lk(canvas_mu());
     canvases() = CanvasState{};
     g_cs = CanvasSites{};

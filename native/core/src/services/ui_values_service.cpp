@@ -934,17 +934,15 @@ void wire() {
     e.call_map_layer = &call_map_layer;
     e.call_map_layer_release = &call_map_layer_release;
     e.call_map_canvas = &call_map_canvas;  // kiln.map v5: map canvases
-    e.map_world = [](uint64_t* session, bool* live) {
-        KilnSessionInfo s{};
-        s.size = sizeof s;
-        // Without WorldDestroy the core can only guess liveness from a timeout. In particular
-        // HOST can mean only the server is live, and a reused client address could keep its session.
-        if (tick::session(&s) != KILN_OK || !s.lifecycle) return false;
-        *session = s.sessions[KILN_WORLD_CLIENT];
-        *live = *session && s.worlds[KILN_WORLD_CLIENT] &&
-                (s.state == KILN_SESSION_HOST || s.state == KILN_SESSION_REMOTE);
-        return true;
-    };
+    // Subscribe at boot, before mods can register a menu limit. Failure disables only the v5 slots.
+    KilnHandle world_events = 0;
+    if (tick::subscribe_world(0, &map_world_event, nullptr, &world_events) == KILN_OK) {
+        e.map_world = [](uint64_t* session, bool* live) {
+            KilnSessionInfo s{};
+            s.size = sizeof s;
+            return tick::session(&s) == KILN_OK && map_world_sample(s, session, live);
+        };
+    }
     e.native_image = &native_image;
     e.map_trace = &map_trace_switch;
     e.features = [] { return sigdb::features(); };

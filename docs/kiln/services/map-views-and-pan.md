@@ -186,6 +186,10 @@ opens a HUD scope or changes the map centre.
 | `map.canvas` | sigdb feature, class 4 (writes a node rectangle of Kiln's own scope for the length of its draw; draws through the game's UI) | a server; the client build is not qualified; a fault (for the process) |
 | `map.pan_bounds` | sigdb feature, class 4 (steers the map menu's view centre) | a server; the client build is not qualified; a failed write (for the process) |
 
+Both features require world lifecycle tracking. The client world's start and stop events publish its session number
+and live state together. A hosted server's events do not change this state. If the event subscription or lifecycle
+tracking is unavailable, both features stay off.
+
 Rows and citations: `sigdb/capabilities/map.json`.
 
 ## Evidence and qualification

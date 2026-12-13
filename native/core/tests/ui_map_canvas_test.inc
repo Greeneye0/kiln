@@ -894,6 +894,35 @@ void pan_rollback() {
               pan_info().state == KILN_MAP_PAN_OFF, "a failed drag-base write rolls back the centre and disables the limit");
 }
 
+void world_publication() {
+    reset();
+    static KilnSessionInfo s{};
+    s.lifecycle = 1;
+    s.state = KILN_SESSION_HOST;  // the server can be live before or after its client
+    env().map_world = [](uint64_t* session, bool* live) { return map_world_sample(s, session, live); };
+    const auto* t = map_table();
+    const KilnMapWorldBounds b{0, 0, 2000, 10240};
+    KilnHandle h = 0;
+    CHECK(t->pan_limit(9, &b, &h) == KILN_OK, "a pending menu limit before the world's first tick");
+    s.sessions[KILN_WORLD_CLIENT] = 1;  // begin_world increments this before g_idle.publish installs the world
+    KilnWorldEvent event{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_SERVER, 1, 0x700};
+    map_world_event(&event, nullptr);
+    CHECK(pan_info().limits == 1 && !canvas_session(), "a worker read during publication preserves the pending limit");
+    event.kind = KILN_WORLD_CLIENT;
+    s.worlds[KILN_WORLD_CLIENT] = event.world;
+    map_world_event(&event, nullptr);
+    CHECK(pan_info().limits == 1 && canvas_session() == 1, "the published client inherits the menu limit");
+    event.event = KILN_WORLD_STOPPING;
+    map_world_event(&event, nullptr);  // tick clears its pointer after STOPPING
+    CHECK(!pan_info().limits && !canvas_session(), "a worker read during client STOPPING cannot keep a live world");
+    CHECK(t->pan_limit(9, &b, &h) == KILN_OK, "a registration after client STOPPING belongs to the next world");
+    s.worlds[KILN_WORLD_CLIENT] = 0;
+    CHECK(pan_info().limits == 1, "clearing the departing world's pointer leaves the new limit alone");
+    s.lifecycle = 0;
+    CHECK(pan_info().state == KILN_MAP_PAN_OFF, "no world destruction events means no pan service");
+    install();
+}
+
 void pan_world_lifetime() {
     reset();
     FakeGame g;
@@ -1031,6 +1060,7 @@ void run() {
     focus_and_glide();
     clip_failures();
     skipped_hud();
+    world_publication();
     pan_world_lifetime();
     pan_rollback();
     shared_install_gate();
