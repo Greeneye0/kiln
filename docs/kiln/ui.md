@@ -2193,6 +2193,8 @@ The Kiln menu's **Commands** section lists the commands the server lets this pla
 [services/chat.md](services/chat.md#command-browser-kilncommands). `ShellSection.Commands` is Kiln's own section, after
 Server under the rail's Game caption, and is present only in a world. Leaving the world while it is open shows Mods.
 The page adds no public API or setting; commands registered through Kiln.Commands appear without extra registration.
+`ShellSection.Hud` (the HUD editor, [Mod HUD panels](#mod-hud-panels)) is Kiln's own section too, after Keys and also only in a
+world; Kiln's own sections are now eight, so the slots of mods' sections (`Ui.AddMenuSection`) start at 8.
 
 The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
 the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
@@ -3326,6 +3328,21 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 Since dev.32.38 (mod API 0.2.57), a client mod can register a rectangle for a HUD it draws itself. Kiln works
 out the pixels each frame and remembers the player's layout. Panels work without an editor installed. A separate
 editor mod can arrange panels from several mods together. It supplies its own screen, commands and controls.
+
+Since dev.32.40 Kiln has an editor of its own, no mod needed: the **HUD** page of [the Kiln menu](kiln-menu.md#hud-in-a-world)
+and its arrange mode (the key binding `kiln.hud`, "Arrange the HUD", unbound by default). It arranges the game's own parts, every
+mod's panels and the shared line boxes, and holds the same exclusive lease as `Hud.BeginArrangement`: while a mod's editor holds
+it, Kiln's page and arrange mode say "Another HUD editor is open" and change nothing, and while Kiln's arrange mode is open
+`Hud.BeginArrangement()` returns null (`Hud.IsArranging` is true for both). Kiln's own lease is Kiln's, not a mod's: no mod
+unload ends it, and closing its screen, `Cancel` or the game stopping drops the draft like any other. It adds no public API.
+
+Not seen in a real game yet (it is tested without the game, and drawn in the UI preview over a made-up HUD): that "Arrange on
+screen" from Kiln's menu opened with Insert in play really leaves the menu and shows the live HUD, that the arrange mode takes
+the pointer and keys in play and the world ignores them, that a drag, the wheel, `+` and `-`, Alt and the controller's sticks and
+triggers (read with `PadInput`) behave as the tests say, that Dear ImGui's own navigation does not also react to a controller
+button the mode uses, that the outlines sit exactly over the game's parts, that the key `kiln.hud` fires in play, and that Kiln's
+confirmation draws over the arrange mode. The pause menu cannot be left by Kiln (no call closes it), so from there the page only
+says how to start from play.
 
 ### Draw a panel
 
