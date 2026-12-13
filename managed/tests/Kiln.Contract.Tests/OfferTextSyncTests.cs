@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -99,5 +100,21 @@ public sealed class OfferTextSyncTests
             var reader = new NetReader(wire.ToArray());
             OfferTextSync.Snapshot.Decode(ref reader);
         });
+    }
+}
+
+/// <summary>Content-sync fixtures share one process with the offer tests. OfferLifecycleTests puts Lifecycle.Phase back to
+/// Booting (the default) after each test, which starts a new server session. Its next custom prompt ("Inspect") is then
+/// published under a real epoch and stays in OfferTextSync's served snapshot. Every later join carries an offer-text
+/// <c>@definitions</c> entry that the fixtures' fake tables do not expect.</summary>
+internal static class OfferTextFixture
+{
+    /// <summary>Starts this test with no offer texts served and no join export pending.</summary>
+    internal static void ForgetServed()
+    {
+        OfferTextSync.StopServing();
+        var pending = typeof(ContentSync).GetField("_offerJoinExport", BindingFlags.Static | BindingFlags.NonPublic)
+                      ?? throw new InvalidOperationException("ContentSync._offerJoinExport not found");
+        pending.SetValue(null, Enum.ToObject(pending.FieldType, 0));  // JoinExport.None
     }
 }

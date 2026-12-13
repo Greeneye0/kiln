@@ -201,6 +201,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Swap(typeof(Content), "_gdTried", false);
 
         ContentSync.Start();  // once per process: the kiln:content channel and its handlers
+        OfferTextFixture.ForgetServed();  // no offer prompt from an earlier test rides this test's joins
         NetAdmission.ResetForTests();  // after Start: one kiln.content decider, registered below
         Swap(typeof(ContentSync), "_owner", 77UL);
         Swap(typeof(ContentSync), "_appliedState", 0u);

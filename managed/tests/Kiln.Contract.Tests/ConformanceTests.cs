@@ -104,12 +104,12 @@ public sealed class ConformanceTests : ContractTest
         ["queries.voxel_ray"] = "Kiln.Queries at its start (Players.AimPoint in Kiln.Players names it, since 0.2.0-dev.32.37; the view ray is Kiln.Queries')",
         ["queries.ground"] = "Kiln.Queries reports its downward voxel ray at startup. Players.GroundAimPoint uses it when the view ray misses.",
         ["queries.overlap_origins"] = "Kiln.Queries at its start (Survivors.FindBedAt in Kiln.Quests names it, since 0.2.0-dev.31.33; the entity query is Kiln.Queries')",
-        ["kiln.gamedata"] = "Kiln.Content's game data row, reported at its start (AnimalProduce.Template/SetTemplateCycle/SetTemplateItem in Kiln.Taming name it, since 0.2.0-dev.32.37; the game data is kiln.content's)",
+        ["kiln.gamedata"] = "Kiln.Content's game data row, reported at its start (AnimalProduce.Template/SetTemplateCycle/SetTemplateItem in Kiln.Taming and VfxCarried's template setters in Kiln.Vfx name it, since 0.2.0-dev.32.37; the game data is kiln.content's)",
         ["stationmenus.store"] = "Kiln.Content's StationMenuCaps, at its start (MenuBlock.Tabs and StationMenus.Define in Kiln.Blocks name it; the store is kiln.content's)",
         ["kiln.progression"] = "the core's service row; Kiln.Players looks the table up at its start (SkillRespec.Price in Kiln.Blocks names it, since 0.2.0-dev.32.11; the table is Kiln.Players')",
-        ["kiln.gamedata"] = "Kiln.Content, at its start (VfxCarried's template setters in Kiln.Vfx name it, since 0.2.0-dev.32.37: the templates are kiln.gamedata's)",
         ["world.tracked_writes"] = "Kiln.World, at its start (VfxCarried's entity setters in Kiln.Vfx name it, since 0.2.0-dev.32.37: the write queue is kiln.world's)",
         ["client.skill_input"] = "the core's row (caps.cpp, kiln.client.skill_input's verdict), built with the core's other rows (ClientSkills.Unlock/Unlearn/ResetAll in Kiln.Skills name it, since 0.2.0-dev.32.9)",
+        ["attachments.visuals"] = "kiln.world's attachment service, with attachments.root and attachments.slot at its start (CreatureVisuals and its handles in Kiln.Blocks name it, since 0.2.0-dev.33; the visual commands are kiln.world's)",
     };
 
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)

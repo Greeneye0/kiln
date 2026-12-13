@@ -245,6 +245,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         Swap(typeof(ContentSync), "_balanceTable", Box((ContentSync.BalanceRevisionTable*)null));
 
         ContentSync.Start();
+        OfferTextFixture.ForgetServed();  // no offer prompt from an earlier test rides this test's joins
         NetAdmission.ResetForTests();
         Swap(typeof(ContentSync), "_owner", 77UL);
         Swap(typeof(ContentSync), "_appliedState", 0u);
