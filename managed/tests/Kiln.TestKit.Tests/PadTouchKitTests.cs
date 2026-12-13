@@ -69,6 +69,19 @@ public sealed class PadTouchKitTests
     }
 
     [Fact]
+    public void WorldChangeInsideAHandlerReleasesBeforeTheNextInput()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        kiln.Input.PlugDualSense();
+        var got = new List<PadTouch>();
+        using var first = kiln.Run(() => PadInput.OnTouchpad(t => { if (t.ClickDown) kiln.Input.WorldChange(); }));
+        using var second = kiln.Run(() => PadInput.OnTouchpad(got.Add));
+        kiln.Input.Touch(0, true);
+        Assert.Collection(got, t => Assert.True(t.ClickDown), t => Assert.True(t.Reset && t.ClickUp));
+    }
+
+    [Fact]
     public void ARepeatedPlugKeepsThePressAndXInputReleasesIt()
     {
         using var kiln = new KilnHarness();

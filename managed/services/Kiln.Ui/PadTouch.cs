@@ -378,7 +378,9 @@ internal static unsafe class PadTouchPump
                     }
                     if (taken) ++handed;
                 }
-                if (got < Batch || !moved) break;
+                // A handler can trigger a world reset while we deliver even a short batch.
+                // Nested pumps defer to this one, so drain through the release in sequence.
+                if (!moved) break;
             }
             return handed;
         }
