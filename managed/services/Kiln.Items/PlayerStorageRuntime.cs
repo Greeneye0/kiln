@@ -29,10 +29,10 @@ internal static unsafe class PlayerStorageRuntime
 
     // ---- registration ----
 
-    internal static PlayerStorage Register(string key, int slots, StorageFilter filter, StorageDeath death)
+    internal static PlayerStorage Register(string key, int slots, StorageFilter filter, StorageDeath death, bool equipment = false)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!PlayerStorage.NameRule.IsMatch(key))
+        if (!PlayerStorage.NameRule.IsMatch(key) || key.Contains('\n'))
             throw new ArgumentException($"'{key}' is no storage key: 1 to 32 of a-z, 0-9, '.', '_', '-', starting with a letter or digit", nameof(key));
         ArgumentOutOfRangeException.ThrowIfLessThan(slots, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(slots, StorageNative.MaxSlots);
@@ -44,6 +44,7 @@ internal static unsafe class PlayerStorageRuntime
         var mod = ModContext.CurrentMod ??
                   throw new InvalidOperationException("Items.RegisterPlayerStorage must be called from mod code: the storage's key belongs to the mod");
         if (!mod.Alive) throw new InvalidOperationException($"{mod.Info.Id} is unloading");
+        if (equipment) key = "_e1." + key;
         var storage = new PlayerStorage(key, mod.Info.Id + ":" + key, slots, filter, death, mod.Owner, mod);
         bool watch;
         lock (Gate)
@@ -99,6 +100,7 @@ internal static unsafe class PlayerStorageRuntime
         }
         if (rc == StorageNative.Ok && handle != 0)
         {
+            storage.CompiledItems = ids;
             storage.Handle = handle;
             return true;
         }
@@ -134,6 +136,14 @@ internal static unsafe class PlayerStorageRuntime
         lock (ReturnGate)
             foreach (var (k, p) in Returns.Where(kv => kv.Value.Mod == mod).ToList())
                 Returns.Remove(k);
+    }
+
+    internal static ExtraEquipmentSlot[] EquipmentSlots()
+    {
+        lock (Gate)
+            return [.. Registered.Where(s => s.Equipment != null && s.Handle != 0 && s.Mod is { Alive: true })
+                .Select(s => s.Equipment!).OrderBy(s => s.Group, StringComparer.Ordinal).ThenBy(s => s.Order)
+                .ThenBy(s => s.FullId, StringComparer.Ordinal)];
     }
 
     // ---- reads ----
@@ -312,6 +322,7 @@ internal static unsafe class PlayerStorageRuntime
         if (t == null) return;
         TakePending(t);
         Drain(t);
+        EquipmentWatch.Tick();
     }
 
     private static void TakePending(StorageNative.Table* t)
@@ -399,6 +410,7 @@ internal static unsafe class PlayerStorageRuntime
             _after = 0;
         }
         lock (ReturnGate) Returns.Clear();
+        EquipmentWatch.Clear();
         PlayerStorageMirror.ResetForTests();
         PlayerStorageAmmo.ResetForTests();
     }

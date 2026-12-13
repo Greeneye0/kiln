@@ -186,7 +186,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
 
     private sealed record Op(string Kind, Action Run);
 
-    private static readonly Regex KeyRule = new("^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,31}$", RegexOptions.CultureInvariant);
+    private static readonly Regex KeyRule = new("^[a-z0-9][a-z0-9._-]{0,63}:(?:_e1[.])?[a-z0-9][a-z0-9._-]{0,31}$", RegexOptions.CultureInvariant);
 
     private readonly object _lock = new();
     private readonly List<Registration> _registrations = [];

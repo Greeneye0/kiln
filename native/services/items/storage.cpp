@@ -98,7 +98,7 @@ struct Return {
     Holder holder;
     std::array<uint16_t, 64> original_indices{};
     KilnStorageReturnResult result{};
-    bool all_moved = false;
+    bool all_moved = false, equipment_return = false;
 };
 std::deque<Return> returns;
 struct ReturnDone {
@@ -1155,8 +1155,29 @@ void finish_return(Return& q, Player* p, uint32_t status_code, const char* messa
         e.items = q.result.done;
         e.stacks = q.result.stacks;
     }
-    returned.push_back({q.owner, q.done, q.user, q.result});
+    if (q.equipment_return && p) {
+        if (q.result.done)
+            items_log(KILN_LOG_INFO, "equipment: returned %u item(s) from %s to the backpack", q.result.done, q.key.c_str());
+        if (!q.result.kept)
+            p->equipment_retry.erase(q.key);
+    } else if (!q.equipment_return)
+        returned.push_back({q.owner, q.done, q.user, q.result});
     q.phase = 3;
+}
+// Run after registrations have had their turn to restore. Queue at most one per player,
+// using the same temporary holder, capture and transaction as an explicit orphan return.
+void return_equipment(Player& p) {
+    if (!stage_point || std::any_of(returns.begin(), returns.end(), [&](const Return& q) { return q.slot == p.witness.slot; }))
+        return;
+    schedule_equipment_return(p, step, [&](const std::string& key, bool first) {
+        uint64_t ticket = 0;
+        if (return_parked(items_owner(), p.witness.player, str(key.c_str()), p.witness.player, nullptr, nullptr, &ticket) != KILN_OK)
+            return false;
+        returns.back().equipment_return = true;
+        if (first)
+            items_log(KILN_LOG_INFO, "equipment: returning %s to the backpack, preserving overflow until it fits", key.c_str());
+        return true;
+    });
 }
 void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) {
     // By index: return_parked may queue another return while a hint runs (push_back keeps element references).
@@ -1699,6 +1720,7 @@ void post_body() {
             found->build_pass_completed = true;
             if (regroup) // idle parked bags are already bounded, avoid copying all their records every Post
                 settle(*found);
+            return_equipment(*found);
         }
     }
     return_post(a, lock);
@@ -2093,8 +2115,9 @@ bool storage_work() {
            (!model.registrations.empty() || !refs.empty() || !garbage.empty() || !returns.empty() || !parks.empty() ||
             !deaths.empty() || std::any_of(model.players.begin(), model.players.end(), [](const auto& row) {
                 const auto& player = row.second;
-                return player.restored && player.applied && !player.locked && !player.build_pass_completed &&
-                       !(player.witness.flags & KIS_WITNESS_LEFT);
+                return player.restored && player.applied && !player.locked && !(player.witness.flags & KIS_WITNESS_LEFT) &&
+                       (!player.build_pass_completed || (stage_point && std::any_of(player.entries.begin(), player.entries.end(),
+                           [&](const Entry& e) { return equipment_return_due(player, e, step); })));
             }));
 }
 void storage_program(const Access& a) {

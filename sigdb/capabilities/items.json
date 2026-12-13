@@ -2539,7 +2539,9 @@
       "api": [
         "Items.Move",
         "Items.QuickStack",
-        "Items.MoveAll"
+        "Items.MoveAll",
+        "ExtraEquipmentSlot.Equip",
+        "ExtraEquipmentSlot.Unequip"
       ],
       "evidence": [
         "native/services/items/items.cpp:2382-2390",
@@ -2848,7 +2850,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:1962"
+          "at": "native/services/items/storage.cpp:1984"
         }
       ],
       "writes": [
@@ -2876,14 +2878,16 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:1900-1948"
+          "at": "native/services/items/storage.cpp:1922-1970"
         }
       ],
       "api": [
-        "PlayerStorage"
+        "PlayerStorage",
+        "Items.RegisterEquipmentSlot",
+        "ExtraEquipmentSlot"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1900-1948",
+        "native/services/items/storage.cpp:1922-1970",
         "native/services/items/storage.cpp:170"
       ],
       "confidence": "guess",
@@ -2979,10 +2983,11 @@
         ]
       },
       "api": [
-        "PlayerStorage"
+        "PlayerStorage",
+        "Items.LocalEquipment"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/PlayerStorage.cs:470"
+        "managed/services/Kiln.Items/PlayerStorage.cs:472"
       ],
       "confidence": "guess",
       "note": "the client's view of extra storage pages (Kiln channel)"
@@ -3026,11 +3031,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:1969"
+          "at": "native/services/items/storage.cpp:1991"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1969"
+        "native/services/items/storage.cpp:1991"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3720,7 +3725,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:1900-1948"
+          "at": "native/services/items/storage.cpp:1922-1970"
         }
       ],
       "api": [

@@ -173,17 +173,23 @@ inline bool derive_layout(const std::array<int64_t, 8>& v, Layout* l, std::strin
     *l = {v[0], v[1] - v[0], v[3], v[4], v[5], v[6], v[7]};
     return true;
 }
+// The leading underscore cannot occur in a mod's storage name. Keep its id rules on both
+// sides of the version marker, including the full 32 characters for the slot id.
+inline bool equipment_key(const std::string& key) {
+    auto colon = key.find(':');
+    return colon != std::string::npos && key.compare(colon, 5, ":_e1.") == 0;
+}
 inline bool key_ok(const std::string& key) {
     auto colon = key.find(':');
-    if (colon == std::string::npos || colon == 0 || colon > 64 || key.size() - colon - 1 == 0 ||
-        key.size() - colon - 1 > 32)
+    const auto name = colon + (equipment_key(key) ? 5 : 1);
+    if (colon == std::string::npos || colon == 0 || colon > 64 || key.size() <= name || key.size() - name > 32)
         return false;
     for (size_t i = 0; i < key.size(); ++i) {
-        if (i == colon)
+        if (i >= colon && i < name)
             continue;
         char c = key[i];
         bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-        if (!alnum && ((i == 0 || i == colon + 1) || (c != '.' && c != '_' && c != '-')))
+        if (!alnum && ((i == 0 || i == name) || (c != '.' && c != '_' && c != '-')))
             return false;
     }
     return true;
@@ -375,7 +381,39 @@ struct Player {
     uint64_t revision = 0, changes = 0;
     std::vector<Entry> entries;
     std::map<std::string, Holder> holders;
+    // Per join, keyed independently so an unbuildable record cannot starve the next slot.
+    std::map<std::string, uint64_t> equipment_retry;
 };
+
+// Only ordinary automatic parking is reversible here. Never use an admin release to resolve
+// an uncertain pair, an offline return, a lock, or a newer/unknown parking reason.
+inline bool equipment_return_reason(uint32_t reason) {
+    return reason == KIS_PARK_UNREGISTERED || reason == KIS_PARK_FILTER || reason == KIS_PARK_OVERFLOW;
+}
+inline bool equipment_return_due(const Player& p, const Entry& e, uint64_t step) {
+    if (!p.restored || !p.applied || p.locked || p.leaving || (p.witness.flags & KIS_WITNESS_LEFT) ||
+        (!p.paired && p.source != KIS_SOURCE_NEW) || e.row.kind != KIS_ENTRY_PARKED || e.records.empty() ||
+        !equipment_return_reason(e.row.reason) || !equipment_key(e.row.key))
+        return false;
+    auto i = p.equipment_retry.find(e.row.key);
+    if (i != p.equipment_retry.end() && step < i->second)
+        return false;
+    // return_parked takes a whole key. One held row must veto the whole return.
+    return std::none_of(p.entries.begin(), p.entries.end(), [&](const Entry& other) {
+        return other.row.kind == KIS_ENTRY_PARKED && !equipment_return_reason(other.row.reason) &&
+               std::strcmp(other.row.key, e.row.key) == 0;
+    });
+}
+template <class Submit> inline void schedule_equipment_return(Player& p, uint64_t step, Submit submit) {
+    for (const auto& e : p.entries) {
+        if (!equipment_return_due(p, e, step))
+            continue;
+        const std::string key(e.row.key);
+        if (submit(key, !p.equipment_retry.count(key)))
+            p.equipment_retry[key] = step + 250;
+        break;
+    }
+}
 struct Frozen {
     bool taken = false;
     KilnStorageFrozenBatch header{};
@@ -453,7 +491,8 @@ class Model {
             return KILN_ERR_INVALID_ARGUMENT;
         Registration r;
         r.key.assign(d.key.ptr, d.key.len);
-        if (!key_ok(r.key) || registrations.count(r.key) || !r.filter.assign(d.filter))
+        if (!key_ok(r.key) || (equipment_key(r.key) && (d.slots != 1 || d.death != KIS_DEATH_KEEP)) ||
+            registrations.count(r.key) || !r.filter.assign(d.filter))
             return KILN_ERR_INVALID_ARGUMENT;
         uint32_t total = 0, own = 0;
         for (const auto& [k, v] : registrations) {

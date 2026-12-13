@@ -10,7 +10,7 @@ What `Kiln.Items` (kiln.items v3) gives a mod on top of give, take and read ([se
 Ported from [shroudlink](https://github.com/bjck/shroudlink) (MIT, bjck, v0.8.0): `move_stack`, `move_items`,
 `chest_name`, and the `keep` and `on_transfer` inventory events. The licence text ships in `licenses/shroudlink-LICENSE.txt`.
 Kiln reaches the same game functions by its own signatures (`sigdb/symbols/server.d/items.json`) and runs the moves inside
-the game's own transaction, which shroudlink's host does not. Everything is server side. Call it on the tick thread.
+the game's own transaction, which shroudlink's host does not. Call the inventory transactions on the server tick thread.
 
 ## Persistent player storage (since 0.2.0-dev.30.7)
 
@@ -19,6 +19,58 @@ their game item records separately, paired with the character save; the player's
 include them. `PlayerStorage.Store` and `PlayerStorage.Retrieve` use the moves below. Start with
 [player-storage.md](player-storage.md); save/trust/removal limits are in the
 [service contract](../services/player-storage.md).
+
+## Extra equipment slots
+
+Use `Items.RegisterEquipmentSlot` for one item the player wears, such as a charm or a second ring. Kiln draws
+the slot on the Character tab and shows matching backpack items below it. The server mod declares the slot once
+during `OnLoad`. Here `charm` is the `ItemId` supplied by your mod's item definition.
+
+```csharp
+private ExtraEquipmentSlot _charm = null!;
+
+private void RegisterCharm(ItemId charm)
+{
+    if (!PlayerStorage.Available) return;
+    _charm = Items.RegisterEquipmentSlot("charm", "Charm", charm,
+        StorageFilter.Items(charm), group: "Accessories", order: 10);
+
+    Events.On<EquipmentSlotChangedEvent>(e =>
+    {
+        if (e.Slot != _charm) return;
+        if (e.Current is { } worn)
+            Log.Info($"Equipped {worn.DisplayName} for {e.Player}");
+        else
+            Log.Info($"Removed {e.Previous!.DisplayName} for {e.Player}");
+    });
+}
+```
+
+- Keep the mod id and slot id stable. The id follows [player storage naming rules](../services/player-storage.md#register-and-use).
+  The third argument supplies the empty slot's item icon. Groups sort by name, then slots by ascending `order`
+  and full id. Group and display name each take up to 255 UTF-8 bytes.
+- The optional [filter](../services/player-storage.md#filters) accepts exact ids, categories and ammunition kinds,
+  or `StorageFilter.Where` with a pure predicate compiled once over the server catalog. Omit it to allow any item.
+  Use `_charm.Accepts(item)` to test the compiled rule.
+- On the server tick, read `_charm.Equipped(player)` for the actual `InventorySlot`. A null result means empty or
+  unavailable. Check `_charm.Status(player).Restored` for readiness. A restored item also raises the change event.
+  The event describes committed contents. Clear per-session effects on leave and unload.
+- To change it in server code, pass an unmodified backpack slot from `Items.Read(player)` to
+  `await _charm.Equip(player, slot)` or call `await _charm.Unequip(player)`. Inspect the returned `MoveResult`.
+  One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
+  the original in place. Moves require checked moves, character persistence and, for gear, instance stamps.
+- On a Kiln client, `Items.LocalEquipment` lists the local character's last server update. Drag between the
+  matching backpack tiles and the extra slots, or right-click an item to equip or return it. Select an empty
+  slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
+  to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.
+  A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
+
+**Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
+stats, perks, appearance or set bonuses and are outside `Items.CaptureSet`. They stay equipped through death.
+Each uses one player storage registration and one page. The character's paired save holds the actual item
+record. If the mod goes away or changes its filter, Kiln tries to return eligible items to the backpack,
+logs the return and keeps overflow parked until space is available.
+[Travel, trust and recovery rules](../services/player-storage.md#saving-travel-removal-and-trust) still apply.
 
 ## Moving items
 

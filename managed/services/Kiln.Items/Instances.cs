@@ -643,6 +643,17 @@ internal static class PlayerSlots
         return bar == 0 ? default : SlotId.Of(new EntityId(bar), index & 7);
     }
 
+    internal static (EntityId First, EntityId Second) ActionBars(EntityId player)
+    {
+        try
+        {
+            if (Selection(player) is { } sel)
+                return (new(U32(Field(sel, "actionbarEntityIds[0]"))), new(U32(Field(sel, "actionbarEntityIds[1]"))));
+        }
+        catch (KilnUnavailableException) { } // cosmetic omission only, MoveChecked still rejects action-bar cells
+        return default;
+    }
+
     internal static SlotId Equipment(ReflectedValue sel, EquipmentSlot slot)
     {
         var eq = sel.Type.Field("equipment")?.Type.Resolved

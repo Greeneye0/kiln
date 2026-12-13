@@ -257,12 +257,28 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Before { get; init; } -> EquipmentSlotValue` — Before the transaction.
 - `Slot { get; init; } -> EquipmentSlot` — The equipment slot.
 
+## EquipmentSlotChangedEvent `upcoming` — A character's extra equipment changed on the server.
+- `Current { get; } -> InventorySlot?` — The new item, or null if empty.
+- `DisplayName { get; } -> string` — The slot's display name.
+- `Player { get; } -> EntityId` — The character's player entity in this session.
+- `Previous { get; } -> InventorySlot?` — The old item, or null if empty.
+- `Slot { get; } -> ExtraEquipmentSlot` — The declaration that changed.
+
 ## EquipmentSlotValue `0.2.4` — What one equipment slot held at one moment: the item type, the item entity (none for a plain stack), the inventory slot it sits in and the count.
 - `EquipmentSlotValue(ItemId Item, ItemInstanceRef Instance, SlotId Source, int Count)`
 - `Count { get; init; } -> int` — How many; 0 when empty.
 - `Instance { get; init; } -> ItemInstanceRef` — The item entity; `ItemInstanceRef.None` for a plain stack or an empty slot.
 - `Item { get; init; } -> ItemId` — The item type; none when empty.
 - `Source { get; init; } -> SlotId` — The inventory slot that holds it (an equipment page's slot); none when empty.
+
+## EquipmentSlotView `upcoming` — A read-only character-sheet slot from the server, on this player's game.
+- `Count { get; } -> int` — The equipped count, zero when empty.
+- `DisplayName { get; } -> string` — The name of the slot, never null.
+- `FullId { get; } -> string` — Mod id and local id, matching ExtraEquipmentSlot.FullId.
+- `Group { get; } -> string` — The section where the slot appears.
+- `Icon { get; } -> ItemId` — The item icon shown when empty.
+- `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
+- `Level { get; } -> int` — The equipped item's level, zero when unknown.
 
 ## EquipOptions `0.2.2` — Options of `Items.Equip` (and `EquipOptions.DryRun` of `Items.Unequip`).
 enum: None, DryRun, InPlace `0.2.51`
@@ -290,6 +306,19 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Steps { get; init; } -> int` — Sim steps between the call and the run.
 - `To { get; init; } -> SlotId` — Where it is now (a dry run: would be); none when nothing changed.
 - `Unequipped { get; init; } -> bool` — True for `Items.Unequip`.
+
+## ExtraEquipmentSlot `upcoming` — One mod-defined equipment slot.
+- `Accepts(ItemId item) -> bool` — Whether this item fits, using the same compiled rules as the storage transaction.
+- `DisplayName { get; } -> string` — The name on the character sheet, never null.
+- `Equip(EntityId player, InventorySlot from) -> Task<MoveResult>` — Moves one item from the character's backpack into this empty slot.
+- `Equipped(EntityId player) -> InventorySlot?` — The actual item in this character's slot, or null for empty or unavailable.
+- `FullId { get; } -> string` — The mod id and slot id separated by a colon.
+- `Group { get; } -> string` — The section on the character sheet.
+- `Icon { get; } -> ItemId` — The item icon shown when empty.
+- `Id { get; } -> string` — The stable id within the declaring mod.
+- `Order { get; } -> int` — Placement within the group, lower first.
+- `Status(EntityId player) -> PlayerStorageStatus` — Readiness, save pairing and preserved records for this character.
+- `Unequip(EntityId player) -> Task<MoveResult>` — Returns the equipped item to the character's backpack.
 
 ## FuelChange — One container a water write changed.
 - `FuelChange()`
@@ -651,16 +680,3 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 
 ## ItemInstanceExtensions — Where an `ItemInstanceRef` is (capability `items.instances`).
 - `static Location(this ItemInstanceRef item) -> ItemLocation?` — Where the item is now; null when it is gone or the ref is stale (the id now names another item entity).
-
-## ItemLocation — Where one item sits: the holder whose inventory holds it (a chest, a player, a villager; a chest's first inventory is the chest itself), the slot, the link of the...
-- `ItemLocation()`
-- `ItemLocation(EntityId Holder, SlotId Slot, int Link, int FlatSlot)`
-- `FlatSlot { get; init; } -> int` — 0-255: the slot number the game's world and character save records use (8 per Generic link, counted over the Generic...
-- `Holder { get; init; } -> EntityId` — The entity whose inventory setup links the slot's inventory; `EntityId.None` when the item entity sits in no...
-- `IsPlaced { get; } -> bool` — True when the item sits in a slot of a holder's inventory.
-- `IsSavedSlot { get; } -> bool` — True when `ItemLocation.FlatSlot` is the slot number of the game's save record.
-- `Link { get; init; } -> int` — The inventory setup's link (0-15; an inventory nested in a Virtual link: the outer link); -1 when not placed.
-- `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
-
-## ItemMoveCause — How Kiln learned that a followed item moved (`ItemMovedEvent.Cause`).
-enum: Transaction, Transfer, Observed
