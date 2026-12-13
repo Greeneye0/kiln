@@ -427,7 +427,9 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_CLIENT, tick);
     programs_client_pre(tick);
-    client_attachment_slots::pre(tick);
+    if (client_attachment_slots::pre(tick)) {
+        if (const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT)) wraps_pre(KILN_WORLD_CLIENT, cw);
+    }
 }
 void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     const bool stopping = event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING;

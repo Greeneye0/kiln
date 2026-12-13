@@ -19,11 +19,14 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "game_functions/world.g.h"
 #include "nlohmann/json.hpp"
+#include "services/game_functions_core.h"
 #include "../client_attachment_slots.h"
 #include "../client_attachment_slots_math.h"
 #include "../world_internal.h"
@@ -35,7 +38,6 @@ namespace kw {
 // ---- Fake kiln.world environment for linking and driving client_attachment_slots.cpp ----
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 42;
-Fns fn{};
 Layout L{};
 Features F{};
 
@@ -150,38 +152,6 @@ const KilnTypesApi* program_types() { return g_env.types; }
 bool seh_copy(void* out, const void* source, size_t size) {
     if (!out || !source) return false;
     std::memcpy(out, source, size);
-    return true;
-}
-
-bool seh_get_component(uintptr_t world, uint32_t hash, uint32_t entity, Slice* out) {
-    out->ptr = nullptr;
-    out->size = 0;
-    if (!world || world != g_env.client_world_addr) return false;
-    if (g_env.fault_component_hash && hash == g_env.fault_component_hash) return false;
-    const auto it = g_env.entities.find(entity);
-    if (it == g_env.entities.end()) return true;
-    const auto& e = it->second;
-    if (hash == component_hash("AnimationGraphSlotComponent")) {
-        if (e.has_anim_slots) {
-            out->ptr = e.anim_slots.data();
-            out->size = e.anim_slots.size();
-        }
-    } else if (hash == component_hash("AnimationGraphComponent2")) {
-        if (e.has_anim_graph2) {
-            out->ptr = &g_env.dummy_tag;
-            out->size = 1;
-        }
-    } else if (hash == component_hash("ClientEntityAnimation")) {
-        if (e.has_client_entity_anim) {
-            out->ptr = &g_env.dummy_tag;
-            out->size = 1;
-        }
-    } else if (hash == component_hash("DespawnLink")) {
-        if (e.has_despawn_link) {
-            out->ptr = &g_env.dummy_tag;
-            out->size = 1;
-        }
-    }
     return true;
 }
 
@@ -824,8 +794,74 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
     api.world = &kw::fake_world;
     kw::g_api = &api;
     kw::F.programs = true;
-    kw::fn.get_component = reinterpret_cast<kw::GetComponentFn>(0x1);
     kw::L.world_storage = 0x100;
+
+    namespace gf = kiln::gate::functions;
+    std::unique_ptr<kiln::gate::GameFunctionsCore> gf_core;
+    gf::ScopedFake get_comp_fake;
+    auto init_game_functions = [&](bool resolve_get_component) {
+        get_comp_fake.reset();
+        gf::bind(nullptr);
+        gf_core.reset();
+        kiln::gate::GameFunctionsEnv env{};
+        env.side = KILN_SIDE_CLIENT;
+        env.resolve_symbol = resolve_get_component
+                                 ? [](void*, std::string_view, uintptr_t* out) -> bool {
+                                       *out = 0x2000;
+                                       return true;
+                                   }
+                                 : [](void*, std::string_view sym, uintptr_t* out) -> bool {
+                                       if (sym == "GetComponent") return false;
+                                       *out = 0x2000;
+                                       return true;
+                                   };
+        env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*,
+                                    KilnHandle* out) -> KilnResult {
+            *out = 1;
+            return KILN_OK;
+        };
+        gf_core = std::make_unique<kiln::gate::GameFunctionsCore>(env);
+        gf::bind(gf_core->table());
+        if (resolve_get_component) {
+            get_comp_fake = gf::world::getComponent::set_fake(
+                gf_core->table(),
+                [](void* result_out, void* world, uint32_t hash, uint32_t entity) -> gf::CallResult<void*> {
+                    auto* out = static_cast<kw::Slice*>(result_out);
+                    *out = kw::Slice{};
+                    const auto world_addr = reinterpret_cast<uintptr_t>(world);
+                    if (!world_addr || world_addr != kw::g_env.client_world_addr)
+                        return {KILN_GF_ERR_FAULTED, nullptr};
+                    if (kw::g_env.fault_component_hash && hash == kw::g_env.fault_component_hash)
+                        return {KILN_GF_ERR_FAULTED, nullptr};
+                    const auto it = kw::g_env.entities.find(entity);
+                    if (it == kw::g_env.entities.end()) return {KILN_OK, result_out};
+                    const auto& e = it->second;
+                    if (hash == kw::component_hash("AnimationGraphSlotComponent")) {
+                        if (e.has_anim_slots) {
+                            out->ptr = e.anim_slots.data();
+                            out->size = e.anim_slots.size();
+                        }
+                    } else if (hash == kw::component_hash("AnimationGraphComponent2")) {
+                        if (e.has_anim_graph2) {
+                            out->ptr = &kw::g_env.dummy_tag;
+                            out->size = 1;
+                        }
+                    } else if (hash == kw::component_hash("ClientEntityAnimation")) {
+                        if (e.has_client_entity_anim) {
+                            out->ptr = &kw::g_env.dummy_tag;
+                            out->size = 1;
+                        }
+                    } else if (hash == kw::component_hash("DespawnLink")) {
+                        if (e.has_despawn_link) {
+                            out->ptr = &kw::g_env.dummy_tag;
+                            out->size = 1;
+                        }
+                    }
+                    return {KILN_OK, result_out};
+                });
+        }
+    };
+    init_game_functions(true);
 
     // 1. Server-only side skips gracefully without registering any wrap.
     kw::g_env.reset();
@@ -844,10 +880,12 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
     kw::g_env.client_session = 1;
     kw::g_env.has_client_dir = true;
     kw::client_attachment_slots::ready();
-    kw::client_attachment_slots::pre(nullptr);
-    check(kw::g_env.active_wrap != 0 && kw::g_env.wrap_fn != nullptr &&
+    const bool newly_wrapped = kw::client_attachment_slots::pre(nullptr);
+    check(newly_wrapped && kw::g_env.active_wrap != 0 && kw::g_env.wrap_fn != nullptr &&
               kw::g_env.wrap_stage == KILN_WRAP_REPLACE && kw::g_env.wrap_world_kind == KILN_WORLD_CLIENT,
-          "client Pre registers KILN_WRAP_REPLACE on client_entity_attachment for KILN_WORLD_CLIENT");
+          "client Pre registers KILN_WRAP_REPLACE on client_entity_attachment and signals immediate activation");
+    check(!kw::client_attachment_slots::pre(nullptr),
+          "subsequent client Pre in the same session does not re-queue activation");
 
     const SlotComponentLayout layout = standard_layout();
     const auto bones = make_test_bones();
@@ -1155,6 +1193,170 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
         check(kw::g_env.iter_calls == 0, "KILN_ERR_NOT_FOUND from game_wrap_info disarms slice callback");
         kw::client_attachment_slots::shutdown();
     }
+
+    // 16. Unresolved world.getComponent in GameFunctionsCore fails soft in ready() without wrapping.
+    {
+        init_game_functions(false);
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 17;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        check(!kw::client_attachment_slots::pre(nullptr) && kw::g_env.active_wrap == 0,
+              "unresolved world.getComponent fails soft without installing wrap");
+        kw::client_attachment_slots::shutdown();
+        init_game_functions(true);
+    }
+
+    // 17. KILN_GF_ERR_FAULTED on AnimationGraphSlotComponent lookup fails closed and unwraps on next Pre.
+    {
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 18;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        check(kw::client_attachment_slots::pre(nullptr), "slot-lookup fault test installed wrap");
+        make_entity(1, true, true, false, false, rider_mask, true);
+        const std::vector<uint8_t> before_fault = kw::g_env.entities[1].anim_slots;
+        kw::g_env.fault_component_hash = kw::component_hash("AnimationGraphSlotComponent");
+        kw::g_env.orig_calls = 0;
+        run_slice(KILN_WORLD_CLIENT, 1);
+        check(kw::g_env.orig_calls == 1 && kw::g_env.entities[1].anim_slots == before_fault,
+              "KILN_GF_ERR_FAULTED on AnimationGraphSlotComponent fails closed without mutating slots");
+        const int unwraps_before = kw::g_env.unwrap_calls;
+        check(!kw::client_attachment_slots::pre(nullptr) && kw::g_env.unwrap_calls == unwraps_before + 1 &&
+                  kw::g_env.active_wrap == 0,
+              "KILN_GF_ERR_FAULTED on AnimationGraphSlotComponent unwraps on next Pre");
+        kw::client_attachment_slots::shutdown();
+    }
+
+    // 18. Prediction storage slice is ignored while still running original.
+    {
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 19;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        check(kw::client_attachment_slots::pre(nullptr), "prediction-exclusion test installed wrap");
+        make_entity(1, true, true, false, false, rider_mask, true);
+        const std::vector<uint8_t> before_pred = kw::g_env.entities[1].anim_slots;
+        kw::g_env.orig_calls = 0;
+        kw::g_env.iter_calls = 0;
+        run_slice(KILN_WORLD_PREDICTION, 1);
+        check(kw::g_env.orig_calls == 1 && kw::g_env.iter_calls == 0 &&
+                  kw::g_env.entities[1].anim_slots == before_pred,
+              "KILN_WORLD_PREDICTION slice bypasses retargeting and still runs original");
+        kw::client_attachment_slots::shutdown();
+    }
+
+    // 19. Multi-frame owner + remote observer alignment through turns, non-unit scale, late join, and dismount teardown.
+    {
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 20;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        check(kw::client_attachment_slots::pre(nullptr), "multi-frame owner/observer test installed wrap on tick 1");
+
+        auto stage_rider_frame = [&](KilnEntity id, const WorldTransformData& pre_tf,
+                                     const WorldTransformData& post_tf) {
+            auto& e = kw::g_env.entities[id];
+            e.render_tf.assign(layout.render_transform_size, 0);
+            e.next_render_tf.assign(layout.render_transform_size, 0);
+            encode_render_transform(e.render_tf.data(), layout, pre_tf);
+            encode_render_transform(e.next_render_tf.data(), layout, post_tf);
+            e.has_anim_slots = true;
+            e.has_anim_graph2 = true;
+            e.has_client_entity_anim = false;
+            e.has_despawn_link = false;
+            e.anim_slots.resize(layout.anim_slot_size);
+            fill_slots_like_605(e.anim_slots.data(), layout, pre_tf, rider_mask, bones, 0x67);
+        };
+
+        std::vector<uint8_t> exp_owner(layout.anim_slot_size);
+        std::vector<uint8_t> exp_observer(layout.anim_slot_size);
+        std::vector<uint8_t> exp_late(layout.anim_slot_size);
+
+        for (int frame = 0; frame < 30; ++frame) {
+            const double t = frame * (1.0 / 60.0);
+            kw::g_env.slice_entities.clear();
+
+            // Local owner (entity 201): mounted frames 0..24, stationary dismount frame 25, detached frames 26..29.
+            WorldTransformData owner_pre{{to_fixed(10.0 + 6.0 * t), to_fixed(40.0 - 0.1 * (frame % 5)), to_fixed(-50.0 + 3.0 * std::sin(t))},
+                                         {0, 0, 0, 1}, {1.0f, 1.0f, 1.0f}};
+            quat_from_axis_angle(0.0, 1.0, 0.0, 0.8 * t, owner_pre.orientation);
+            WorldTransformData owner_post = owner_pre;
+            if (frame < 25) {
+                owner_post.position[0] = to_fixed(10.0 + 6.0 * t + 0.35 * std::cos(2.0 * t));
+                owner_post.position[1] = to_fixed(41.4 + 0.12 * std::sin(9.0 * t));
+                owner_post.position[2] = to_fixed(-50.0 + 3.0 * std::sin(t) + 0.25 * std::sin(2.0 * t));
+                quat_from_axis_angle(0.06 * std::sin(3.0 * t), 1.0, 0.04, 1.15 * t + 0.2, owner_post.orientation);
+                owner_post.scale[0] = 1.05f;
+                owner_post.scale[1] = 1.0f;
+                owner_post.scale[2] = 0.98f;
+            }
+            if (frame <= 25) {
+                stage_rider_frame(201, owner_pre, owner_post);
+                kw::g_env.slice_entities.push_back(201);
+            }
+
+            // Remote observer target (entity 202): mounted all 30 frames with different heading/scale.
+            WorldTransformData obs_pre{{to_fixed(25.0 - 4.0 * t), to_fixed(39.8), to_fixed(-42.0 + 2.0 * std::cos(t))},
+                                       {0, 0, 0, 1}, {0.95f, 1.05f, 1.0f}};
+            quat_from_axis_angle(0.0, 1.0, 0.0, -0.5 * t, obs_pre.orientation);
+            WorldTransformData obs_post{{to_fixed(25.5 - 4.0 * t), to_fixed(41.1 + 0.1 * std::cos(7.0 * t)), to_fixed(-41.6 + 2.0 * std::cos(t))},
+                                        {0, 0, 0, 1}, {1.12f, 0.92f, 1.08f}};
+            quat_from_axis_angle(-0.05, 1.0, 0.07, -1.3 * t + 0.5, obs_post.orientation);
+            stage_rider_frame(202, obs_pre, obs_post);
+            kw::g_env.slice_entities.push_back(202);
+
+            // Late-joining remote rider (entity 203): enters the client slice mid-ride on frame 15.
+            WorldTransformData late_pre{{to_fixed(-12.0 + 3.0 * t), to_fixed(40.0), to_fixed(18.0)},
+                                        {0, 0, 0, 1}, {1.0f, 1.0f, 1.0f}};
+            WorldTransformData late_post{{to_fixed(-11.4 + 3.0 * t), to_fixed(41.5), to_fixed(18.6)},
+                                         {0, 0, 0, 1}, {1.0f, 1.1f, 0.95f}};
+            quat_from_axis_angle(0.1, 1.0, -0.08, 0.6 * t + 1.0, late_post.orientation);
+            if (frame >= 15) {
+                stage_rider_frame(203, late_pre, late_post);
+                kw::g_env.slice_entities.push_back(203);
+            }
+
+            const std::vector<uint8_t> detached_owner_before =
+                frame >= 26 ? kw::g_env.entities[201].anim_slots : std::vector<uint8_t>{};
+
+            run_slice(KILN_WORLD_CLIENT, static_cast<uint32_t>(kw::g_env.slice_entities.size()));
+
+            if (frame <= 25) {
+                fill_slots_like_605(exp_owner.data(), layout, owner_post, rider_mask, bones, 0x67);
+                compare_slots_against_reference(kw::g_env.entities[201].anim_slots.data(), exp_owner.data(),
+                                                layout, rider_mask, 2e-5f, "owner current-frame alignment");
+            } else {
+                check(kw::g_env.entities[201].anim_slots == detached_owner_before,
+                      "dismounted owner leaves slice untouched");
+            }
+            fill_slots_like_605(exp_observer.data(), layout, obs_post, rider_mask, bones, 0x67);
+            compare_slots_against_reference(kw::g_env.entities[202].anim_slots.data(), exp_observer.data(),
+                                            layout, rider_mask, 2e-5f, "observer current-frame alignment");
+            if (frame >= 15) {
+                fill_slots_like_605(exp_late.data(), layout, late_post, rider_mask, bones, 0x67);
+                compare_slots_against_reference(kw::g_env.entities[203].anim_slots.data(), exp_late.data(),
+                                                layout, rider_mask, 2e-5f, "late-joining rider immediate alignment");
+            }
+        }
+        kw::client_attachment_slots::shutdown();
+    }
+
+    get_comp_fake.reset();
+    gf::bind(nullptr);
+    gf_core.reset();
 }
 
 }  // namespace

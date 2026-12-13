@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: client-world AnimationGraphSlotComponent retargeting around client_entity_attachment)
 // Client-side AnimationGraphSlotComponent retargeting around client_entity_attachment (KILN_WORLD_CLIENT only).
 #include "client_attachment_slots.h"
 #include "client_attachment_slots_math.h"
@@ -15,11 +16,14 @@
 #include <windows.h>
 #endif
 
+#include "game_functions/world.g.h"
 #include "world_internal.h"
 #include "wraps.h"
 
 namespace kw::client_attachment_slots {
 namespace {
+
+namespace gf = kiln::gate::functions;
 
 constexpr std::string_view kProgramName = "client_entity_attachment";
 constexpr std::string_view kRenderTransformShort = "RenderTransform";
@@ -134,9 +138,15 @@ enum class ComponentProbe : uint8_t {
     Faulted = 2,
 };
 
+bool call_get_component(uintptr_t world, uint32_t hash, KilnEntity entity, Slice* out) {
+    *out = Slice{};
+    if (!world) return false;
+    return gf::world::getComponent::call(g_owner, out, reinterpret_cast<void*>(world), hash, entity).ok();
+}
+
 ComponentProbe probe_component(uintptr_t world, uint32_t hash, KilnEntity entity) {
     Slice s{};
-    if (!seh_get_component(world, hash, entity, &s)) return ComponentProbe::Faulted;
+    if (!call_get_component(world, hash, entity, &s)) return ComponentProbe::Faulted;
     return s.ptr != nullptr ? ComponentProbe::Present : ComponentProbe::Absent;
 }
 
@@ -173,7 +183,7 @@ uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, v
 
     // Look up the entity's AnimationGraphSlotComponent in the client world storage.
     Slice slot_slice{};
-    if (!seh_get_component(c.client_world, g_anim_slot_hash, entity, &slot_slice)) {
+    if (!call_get_component(c.client_world, g_anim_slot_hash, entity, &slot_slice)) {
         g_faulted.store(true, std::memory_order_release);
         return 1;
     }
@@ -297,8 +307,9 @@ void ready() {
 
     if (!g_api || g_api->size < offsetof(KilnApi, session) + sizeof(void*) || g_api->side() != KILN_SIDE_CLIENT)
         return;
-    if (!F.programs || !fn.get_component || L.world_storage < 0 || !g_api->feature(kstr("world.lifecycle"))) {
-        KW_I("client_attachment_slots: off (missing world.programs, GetComponent, or world.lifecycle)");
+    if (!F.programs || !gf::world::getComponent::is_resolved() || L.world_storage < 0 ||
+        !g_api->feature(kstr("world.lifecycle"))) {
+        KW_I("client_attachment_slots: off (missing world.programs, world.getComponent, or world.lifecycle)");
         return;
     }
     const KilnTypesApi* types = program_types();
@@ -327,11 +338,11 @@ void ready() {
          g_layout.render_transform_size, g_layout.anim_slot_size, g_layout.slot_count, g_layout.slot_stride);
 }
 
-void pre(const KilnTickInfo*) {
-    if (!g_enabled || g_failed) return;
+bool pre(const KilnTickInfo*) {
+    if (!g_enabled || g_failed) return false;
     if (g_faulted.load(std::memory_order_acquire)) {
         disable_wrap("SEH fault while reading or updating AnimationGraphSlotComponent");
-        return;
+        return false;
     }
     if (g_wrap) {
         KilnGameWrapInfo info{};
@@ -339,28 +350,28 @@ void pre(const KilnTickInfo*) {
         if (game_wrap_info(g_wrap, &info) != KILN_OK) {
             g_wrap = 0;
             disable_wrap("client_entity_attachment wrap handle is no longer present");
-            return;
+            return false;
         }
         if (info.state == KILN_WRAP_REFUSED || info.state == KILN_WRAP_REMOVED) {
             g_wrap = 0;
             disable_wrap(info.detail[0] ? info.detail : "client_entity_attachment wrap refused or removed");
-            return;
+            return false;
         }
         if (info.disabled != KILN_WRAP_OK) {
             // Keep g_wrap set so disable_wrap() calls game_program_unwrap() and releases the exclusive REPLACE slot.
             disable_wrap(info.detail[0] ? info.detail : "client_entity_attachment wrap disabled");
-            return;
+            return false;
         }
     }
     const uint64_t session = game_world_session(KILN_WORLD_CLIENT);
-    if (!session) return;
-    if (session == g_checked_session && g_wrap) return;
+    if (!session) return false;
+    if (session == g_checked_session && g_wrap) return false;
 
     const int32_t idx = game_program_find(KILN_WORLD_CLIENT, kstr(kProgramName));
     if (idx < 0) {
         if (game_programs_has_directory(KILN_WORLD_CLIENT))
             disable_wrap("client_entity_attachment was not found in the client program directory");
-        return;
+        return false;
     }
     KilnStr writes[16]{};
     const int32_t count = game_program_list(KILN_WORLD_CLIENT, idx, KILN_GAME_LIST_WRITE, writes, 16);
@@ -377,7 +388,7 @@ void pre(const KilnTickInfo*) {
     }
     if (rt_slot < 0) {
         disable_wrap("client_entity_attachment has no RenderTransform write slot");
-        return;
+        return false;
     }
     g_render_tf_write_slot.store(rt_slot, std::memory_order_release);
     g_checked_session = session;
@@ -389,7 +400,7 @@ void pre(const KilnTickInfo*) {
             char msg[128];
             std::snprintf(msg, sizeof(msg), "could not wrap client_entity_attachment (rc=%d)", rc);
             disable_wrap(msg);
-            return;
+            return false;
         }
         g_wrap = h;
         KilnGameWrapInfo info{};
@@ -398,11 +409,13 @@ void pre(const KilnTickInfo*) {
             (info.state == KILN_WRAP_REFUSED || info.state == KILN_WRAP_REMOVED)) {
             g_wrap = 0;
             disable_wrap(info.detail[0] ? info.detail : "client_entity_attachment wrap refused");
-            return;
+            return false;
         }
         KW_I("client_attachment_slots: wrapped client_entity_attachment (index %d, RenderTransform write slot %d)",
              idx, rt_slot);
+        return true;
     }
+    return false;
 }
 
 void world_event(const KilnWorldEvent* event) {

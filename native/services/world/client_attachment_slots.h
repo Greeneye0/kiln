@@ -14,7 +14,7 @@
 namespace kw::client_attachment_slots {
 
 void ready();                                    // on_ready: validate reflected layouts on client
-void pre(const KilnTickInfo* tick);              // client world Pre: install/check wrap on client_entity_attachment
+bool pre(const KilnTickInfo* tick);              // client world Pre: install/check wrap; true when a new wrap was queued
 void world_event(const KilnWorldEvent* event);   // client world STARTED/STOPPING: reset session-scoped slot index
 void shutdown();                                 // on_unload: unwrap and disable
 
