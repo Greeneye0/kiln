@@ -386,6 +386,12 @@ bool dualsense_start() {
     }
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
+    g_mgr->can_drive = [](int c) {
+        const auto mask = input_xinput_connected_mask();
+        if (!(mask & (1u << c)) && !(mask && steam_overlay())) return true;
+        dualsense_devices_changed();
+        return false;
+    };
     g_mgr->on_slot_changed = [](int c) {
         dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
@@ -428,16 +434,6 @@ void dualsense_devices_changed() {
 bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result) {
     if (!dualsense_running()) return false;
     if (controller >= ds::kSlots) return false;
-    if ((low > 0 || high > 0) && g_mgr->status(static_cast<int>(controller)) == ds::Slot::Ready) {
-        // A new XInput poll can precede slot reassignment. Let the scan zero the old port
-        // before sending this mix again to the new owner. A stop must always get through.
-        const auto mask = input_xinput_connected_mask();
-        if ((mask & (1u << controller)) || (mask && steam_overlay())) {
-            dualsense_devices_changed();
-            *result = ERROR_DEVICE_NOT_CONNECTED;
-            return true;
-        }
-    }
     return g_mgr->rumble(static_cast<int>(controller), low, high, result);
 }
 

@@ -409,6 +409,8 @@ public:
     // DualSense is in use (input.cpp's active controller). Set before the first rescan; called without the lock.
     std::function<void(int)> on_slot_changed;
     std::function<void(int)> on_moved;
+    // Recheck XInput after slow enumeration, opening or a queued write. Never called under mu_.
+    std::function<bool(int)> can_drive;
 
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
     void rescan(uint32_t xinput, bool steam, uint64_t now) {
@@ -473,17 +475,20 @@ public:
         output.unlock();  // never join a reader that could be waiting to report failure under output_
         for (auto& p : close) p->stop();
         for (auto& [d, token] : open) {
+            int c;
             {
                 // Joining a previous reader or opening another port can outlive shutdown.
                 std::lock_guard lk(mu_);
                 if (stopped_) return;
+                c = slots_.slot_of(d.path);
             }
+            if (c < 0 || (can_drive && !can_drive(c))) continue;
             uint32_t err = 0;
             std::shared_ptr<Port> p = t_->open(d, token, &err);
+            if (p && can_drive && !can_drive(c)) continue;
             std::lock_guard lk(mu_);
             if (stopped_) return;  // an open in flight must not start a reader after shutdown
             if (p) {
-                const int c = slots_.slot_of(d.path);
                 ports_.push_back({d.path, token, p, false, false, c});
                 // The reader starts under mu_ and cannot deliver into an unregistered or partially started port.
                 err = p->start();
@@ -561,11 +566,20 @@ public:
                 *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED: Ready, its port not open yet
                 return true;
             }
-            if (low > 0.f || high > 0.f) p->running = true;
-            p->retry_stop = false;
             port = p->port;
         }
         const auto r = usb_rumble(motor_byte(low), motor_byte(high));
+        if (r[3] || r[4]) {
+            if (can_drive && !can_drive(c)) {
+                *result = 1167;  // XInput took precedence before this write
+                return true;
+            }
+            // output_ keeps the port live until the write completes.
+            std::lock_guard lk(mu_);
+            auto* p = port_of(slots_.path(c));
+            p->running = true;
+            p->retry_stop = false;
+        }
         *result = port->write(r.data(), r.size());
         if (!r[3] && !r[4]) {
             // A transient error on the final zero has no later mixer change to retry it.

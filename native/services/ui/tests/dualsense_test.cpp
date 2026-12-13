@@ -250,6 +250,30 @@ int main() {
         kui::active_manager = nullptr;
         kui::xinput_loaded = false;
     }
+    {
+        // XInput/Steam can arrive while a scan is opening a device or before a queued motor pass.
+        FakeTransport t;
+        Manager m(&t);
+        bool allowed = false;
+        m.can_drive = [&](int) { return allowed; };
+        t.devices = {usb("late")};
+        m.rescan(0, false, 1);
+        CHECK(t.opened.empty());
+        allowed = true;
+        t.before_open = [&] { allowed = false; };
+        m.rescan(0, false, 2);
+        CHECK(t.opened.size() == 1 && m.open_ports() == 0);
+        t.before_open = {};
+        allowed = true;
+        m.rescan(0, false, 3);
+        auto p = t.ports["late"];
+        uint32_t result = 0;
+        CHECK(m.rumble(0, 1, 1, &result) && !result && p->writes.size() == 1);
+        allowed = false;
+        CHECK(m.rumble(0, 0, 1, &result) && result == 1167 && p->writes.size() == 1);
+        CHECK(m.rumble(0, 0, 0, &result) && !result && is_zero_report(p->writes.back()));
+        m.shutdown();
+    }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
         CHECK(usb_product("usb\\vid_054c&pid_0ce6&mi_03\\id") == kDualSense);
