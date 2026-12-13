@@ -255,6 +255,8 @@ internal sealed class VillagerWalks
     internal bool HooksWorldStop;
 
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
+    // An old walk's completion can issue a command synchronously, even one that completes immediately.
+    private readonly Dictionary<EntityId, VillagerWalk> _replacing = [];
     private readonly HashSet<ModContext> _hooked = [];
     private int _stopHooked;
     private bool _narrowAll;
@@ -282,11 +284,15 @@ internal sealed class VillagerWalks
         var walk = new VillagerWalk(this, v, point, arriveRadius, CurrentMod(), Session()) { NpcId = v.NpcId };
         if (!Can(Villagers.WalkCapability))
             return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
+        _replacing.Remove(e);
         if (_walks.TryGetValue(e, out var old))
         {
             if (old.Session == walk.Session && !ReferenceEquals(old.Mod, walk.Mod))
                 return Done(walk, VillagerWalkState.Busy, PositionOf(e), "another mod's walk leads him now");
-            End(old, VillagerWalkState.Superseded, "a newer WalkTo");  // settled before the new one takes him
+            _replacing[e] = walk;
+            End(old, VillagerWalkState.Superseded, "a newer WalkTo");
+            if (!_replacing.Remove(e, out var pending) || !ReferenceEquals(pending, walk))
+                return Done(walk, VillagerWalkState.Superseded, null, "a command during the previous walk's completion");
         }
         if (PositionOf(e) is not { } at || NpcOf(e) != v.NpcId) return Done(walk, VillagerWalkState.Gone, null, "he is not in the world");
         if (FightOf(e) is { } f)
@@ -343,6 +349,7 @@ internal sealed class VillagerWalks
     /// <summary>A public command on the villager takes him: his walk ends <see cref="VillagerWalkState.Superseded"/> first.</summary>
     internal void Supersede(EntityId e, string by)
     {
+        _replacing.Remove(e);
         if (_walks.TryGetValue(e, out var w)) End(w, VillagerWalkState.Superseded, by, stop: false);
     }
 
@@ -436,12 +443,17 @@ internal sealed class VillagerWalks
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException) { ticket = null; }
         if (ticket is { } t)
         {
+            if (w.Settled)
+            {
+                if (!t.Result.IsCompleted && t.Request != 0) CancelPath(t.Request);
+                return;
+            }
             w.PathRequest = t.Request;
             w.Path = t.Result;
             w.PathSinceMs = now;
             return;
         }
-        w.State = VillagerWalkState.Walking;  // no query here: the walk itself is the evidence (stalls)
+        if (!w.Settled) w.State = VillagerWalkState.Walking;  // no query here: the walk itself is the evidence (stalls)
     }
 
     // The path query's answer, read on the step (never in its continuation); null to drive or to wait.
@@ -452,7 +464,7 @@ internal sealed class VillagerWalks
         {
             if (now - w.PathSinceMs < PathWaitMs) return null;
             DropPath(w);
-            w.State = VillagerWalkState.Walking;  // no answer in time: walk and judge by headway
+            if (!w.Settled) w.State = VillagerWalkState.Walking;  // no answer in time: walk and judge by headway
             return null;
         }
         w.Path = null;
@@ -548,11 +560,12 @@ internal sealed class VillagerWalks
 
     private void DropPath(VillagerWalk w)
     {
-        if (w.Path is { IsCompleted: false } && w.PathRequest != 0)
-            try { CancelPath(w.PathRequest); }
-            catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
+        var request = w.Path is { IsCompleted: false } ? w.PathRequest : 0;
         w.Path = null;
         w.PathRequest = 0;
+        if (request != 0)
+            try { CancelPath(request); }
+            catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { }
     }
 
     // Ends a walk exactly once: query, hold, layer, the fighter's post walk, then the completion.

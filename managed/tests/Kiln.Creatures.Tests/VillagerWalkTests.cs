@@ -607,4 +607,46 @@ public sealed class VillagerWalkTests
         Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, EnemyFeatures.Move));
         Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, EnemyFeatures.ReturnHome));
     }
+
+    [Fact]
+    public void Supersession_callback_cannot_orphan_a_newer_walk()
+    {
+        var s = new Script();
+        var first = s.W.Start(Ann, Far, 1);
+        VillagerWalk? last = null;
+        first.Completion.ContinueWith(_ => last = s.W.Start(Ann, Post, 1), TaskContinuationOptions.ExecuteSynchronously);
+        var middle = s.W.Start(Ann, Far, 1);
+        Assert.NotNull(last);
+        Assert.Equal(VillagerWalkState.Superseded, Result(middle).State);
+        Assert.False(last!.Completion.IsCompleted);
+        last.Dispose();
+        Assert.Equal(0, s.W.Count);
+        Assert.Equal(s.Holds, s.Unholds);
+        Assert.Equal(s.Paths.Count, s.Cancels.Count);
+    }
+
+    [Fact]
+    public void A_manual_command_during_supersession_beats_the_outer_start()
+    {
+        var s = new Script();
+        var first = s.W.Start(Ann, Far, 1);
+        first.Completion.ContinueWith(_ => s.W.Supersede(Ann.Entity, "Stay"), TaskContinuationOptions.ExecuteSynchronously);
+        var middle = s.W.Start(Ann, Far, 1);
+        Assert.Equal(VillagerWalkState.Superseded, Result(middle).State);
+        Assert.Equal(0, s.W.Count);
+        Assert.Single(s.Paths);
+    }
+
+    [Fact]
+    public void Timeout_cancel_reentry_preserves_the_terminal_state_and_drops_one_ticket()
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.CancelPath = id => { s.Cancels.Add(id); w.Cancel(); };
+        s.Step(VillagerWalks.PathWaitMs);
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Equal(Result(w).State, w.State);
+        Assert.Equal([70ul], s.Cancels);
+        Assert.Empty(s.GoTos);
+    }
 }
