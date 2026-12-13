@@ -286,7 +286,11 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         const auto stamp = life->current(e, &inc);
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
-        if (s->entity_info(e, &snap) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+        const auto info = s->entity_info(e, &snap);
+        // kiln.spawn answers NOT_FOUND for a record without template and pose and still names its parent (0 for no
+        // record): such a record elsewhere is not this creature's child. Its own unreadable child still refuses.
+        if (info == KILN_ERR_NOT_FOUND && snap.parent != creature) continue;
+        if (info != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
         if (snap.parent != creature) continue;
         ChildFacts f;
         f.has_template = snap.has_template != 0;

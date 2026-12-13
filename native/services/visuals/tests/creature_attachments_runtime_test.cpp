@@ -19,10 +19,10 @@ uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
 bool layout_ok = true, replace_child = false, replace_parent = false, parent_unreadable = false, missing_type = false;
-uint32_t child_epoch = 0, parent_epoch = 0;
+uint32_t child_epoch = 0, parent_epoch = 0, stray_parent = 7000;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool conflicting_model = false, wrong_template = false;
-bool midstep = false, child = true, unreadable = false, truncated = false, fail_model = false;
+bool midstep = false, child = true, stray = false, unreadable = false, truncated = false, fail_model = false;
 struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
 
 const void* service(KilnStr key, uint32_t) {
@@ -55,6 +55,7 @@ int main() {
         assert(cap >= 200);
         *count = child ? 1 : 0;
         out[0] = 6000;  // both slot queries see it
+        if (stray) out[(*count)++] = 6001;  // a helper record on another creature
         return KILN_OK;
     };
     complete_world.find_bounded = [](uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t slots, uint32_t* count) -> KilnResult {
@@ -92,6 +93,10 @@ int main() {
     spawn.entity_info = [](KilnEntity id, KilnEntitySnapshot* s) -> KilnResult {
         if (id == 5000 && parent_unreadable) return KILN_ERR_UNAVAILABLE;
         if (id == 5000 && replace_parent) ++parent_epoch;
+        if (id == 6001) {  // kiln.spawn names the record's parent but answers NOT_FOUND without template and pose
+            s->parent = stray_parent;
+            return KILN_ERR_NOT_FOUND;
+        }
         if (id == 6000) {
             ++visits;
             if (unreadable) return KILN_ERR_UNAVAILABLE;
@@ -135,6 +140,15 @@ int main() {
         *fault = false;
     }
     assert(list() == KILN_OK && result.ok && row.session == 9);
+    // A slotted helper record that belongs to another creature (or to no record at all) is not this creature's child.
+    stray = true;
+    for (uint32_t other : {7000u, 0u}) {
+        stray_parent = other;
+        assert(list() == KILN_OK && result.ok && result.total == 1 && row.child == 6000);
+    }
+    stray_parent = 5000;  // this creature's own child without template or pose cannot be told: no list
+    assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_SERVICES);
+    stray = false;
     for (auto* replace : {&replace_child, &replace_parent}) {
         *replace = true;
         assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_INCARNATION);
