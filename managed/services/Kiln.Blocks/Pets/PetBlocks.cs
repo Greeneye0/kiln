@@ -186,7 +186,7 @@ internal static class PetCompiler
         var handle = CreatureHandleOf(ctx, r, inlineName, path);
         var id = $"{handle.Mod.ToLowerInvariant()}:{handle.Name.ToLowerInvariant()}";
         var info = handle.Info;
-        var catalog = Creatures.Available ? Creatures.Template(info.Template) : null;
+        var catalog = NpcCompiler.GameTemplate(info.Template);
         var template = info.TemplateGuid != Guid.Empty ? info.TemplateGuid : catalog?.Id ?? Guid.Empty;
         var gameMax = catalog?.LevelMax ?? 0;
         var (shown, source) = handle.PlayerName;
@@ -194,12 +194,13 @@ internal static class PetCompiler
         {
             var registered = PetCreatures.RegisterBlock(id, info.Variant, template, id, gameMax, shown, source);
             // A host can define pets and tamings in the main menu before the creature catalog is ready.
-            // Refresh once with content, keeping catalog reads off the snapshot path.
-            if (source == DisplayNameSource.Derived && info.TemplateGuid == Guid.Empty && catalog is null)
+            // Taming and pet placement need the game template even when the block has its own name.
+            if (info.TemplateGuid == Guid.Empty && catalog is null)
                 BlockRuntime.AddReady(ctx.Mod, _ =>
                 {
+                    var ready = NpcCompiler.GameTemplate(info.Template);
                     var name = handle.PlayerName;
-                    if (name.Source != DisplayNameSource.Derived) PetCreatures.RefreshBlockName(registered, name.Name, name.Source);
+                    PetCreatures.RefreshBlock(registered, ready, name.Name, name.Source);
                 });
         });
         return (id, new PetCreatureInfo(id, template, info.Variant, gameMax, shown, NameSource: source));

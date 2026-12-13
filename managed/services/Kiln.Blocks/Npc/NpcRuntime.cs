@@ -303,7 +303,7 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
         {
             if (GameNameOverride is { } over) return over(template) is { } o && DisplayNames.Clean(o.Name) is { } n ? (n, o.Source) : null;
             // a name made from the template's debug name is no game name: the block's own name says more
-            if (!Creatures.Available || Creatures.Template(template) is not { } t || t.DisplayNameSource == DisplayNameSource.Derived) return null;
+            if (NpcCompiler.GameTemplate(template) is not { } t || t.DisplayNameSource == DisplayNameSource.Derived) return null;
             return DisplayNames.Clean(t.DisplayName) is { } name ? (name, t.DisplayNameSource) : null;
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
