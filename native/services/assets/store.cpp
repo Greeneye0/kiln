@@ -823,7 +823,8 @@ void icons_after_populate(uint64_t gen_used) {
     // Kiln's container is not in the game's queue this start (the game kept its own file loading, ioring_gate.h): an icon's
     // pixels cannot be read, so every icon stays unusable (FAILED) and the callers keep aliasing (kiln.content: the base
     // item's icon) instead of drawing a texture whose blob no content map has.
-    const bool served = ioring_decided() != 0;
+    const auto* disk_file = disk::active().load(std::memory_order_acquire);
+    const bool served = ioring_decided() != 0 || (disk_file && !disk_file->refused() && content_on());
     // set every icon of that generation (and earlier) to SERVED, unless it failed
     StoreLock lock;
     for (auto& i : g_iconv)

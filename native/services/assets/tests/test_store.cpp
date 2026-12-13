@@ -108,7 +108,7 @@ GameIndex game_index_keys(std::vector<HashK>* out, size_t max_keys, uint64_t* to
     *out = g_fake_keys;
     return GameIndex::ok;
 }
-bool content_on() { return false; }
+bool content_on() { return disk::active().load() != nullptr; }
 bool ui_on() { return g_fake_ui; }
 // The start's I/O ring decision (assets.cpp, ioring_gate.h): Kiln's container in the queue unless a test says otherwise, and
 // the store's notes of who registers files for it.
@@ -1552,6 +1552,14 @@ int main() {
         check(op_icon_register(o, disk_icon, im) == KILN_ERR_UNAVAILABLE && op_icon_state(disk_icon) == KILN_ICON_NONE,
               "disk.icon: an icon whose pixels the disk refuses is refused, no UI texture registered");
         check(op_icon_register(o, disk_icon, im) == KILN_OK, "disk.icon: once the disk takes them the icon registers");
+        g_fake_ioring = 0;  // disk keeps the ring, but the queue serves this icon
+        icons_after_populate(~0ull);
+        check(op_icon_state(disk_icon) == KILN_ICON_SERVED, "disk.icon: a populated disk-backed icon is served");
+        box->queue_result(false);
+        check(op_icon_register(o, disk_icon, im) == KILN_ERR_UNAVAILABLE,
+              "disk.icon: a refused queue takes no later registrations");
+        box->queue_result(true);
+        g_fake_ioring = 1;
         op_icon_remove(o, disk_icon);
         for (KilnContentHash* x : {&b, &c, &d, &e, &g, &empty}) op_blob_remove(o, x);
         op_blob_remove(o, &game);
