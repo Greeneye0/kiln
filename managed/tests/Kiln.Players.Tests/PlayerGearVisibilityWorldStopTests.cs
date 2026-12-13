@@ -5,6 +5,7 @@ using Xunit;
 namespace Kiln.PlayerTests;
 
 /// <summary>Verifies hosted world-stopping saves stage live gear visibility before sessions clear.</summary>
+[Collection("gear visibility")]
 public sealed class PlayerGearVisibilityWorldStopTests : IDisposable
 {
     private sealed class FakeBackend : IKilnBackend
@@ -61,9 +62,6 @@ public sealed class PlayerGearVisibilityWorldStopTests : IDisposable
         }
     }
 
-    private static readonly FieldInfo StartedField =
-        typeof(PlayerGearVisibilityRuntime).GetField("_started", BindingFlags.NonPublic | BindingFlags.Static)!;
-
     private readonly IKilnBackend _savedBackend = Backend.Current;
     private readonly IPlayerDirectory _savedRoster = PlayerIdentity.Roster;
     private readonly ServiceCharacterData.IStore? _savedStore = ServiceCharacterData.Store;
@@ -74,12 +72,8 @@ public sealed class PlayerGearVisibilityWorldStopTests : IDisposable
     public PlayerGearVisibilityWorldStopTests()
     {
         Backend.Current = new FakeBackend();
-        Events.Reset();
-        ServiceTick.Reset();
-        ServiceTick.AutoStartEnabled = false;
         ServiceCharacterData.ResetForTests();
         PlayerGearVisibilityRuntime.ResetForTests();
-        StartedField.SetValue(null, false);
         PlayerIdentity.Roster = _roster;
         ServiceCharacterData.Store = _store;
         PlayerGearVisibilityRuntime.Start();
@@ -88,10 +82,7 @@ public sealed class PlayerGearVisibilityWorldStopTests : IDisposable
 
     public void Dispose()
     {
-        Events.Reset();
-        ServiceTick.Reset();
         PlayerGearVisibilityRuntime.ResetForTests();
-        StartedField.SetValue(null, false);
         ServiceCharacterData.Store = _savedStore;
         ServiceCharacterData.ResetForTests();
         PlayerIdentity.Roster = _savedRoster;
