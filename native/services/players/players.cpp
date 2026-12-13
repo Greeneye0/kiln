@@ -927,16 +927,17 @@ void load_layout() {
           c("players/rec.entity", L.rec_entity) && c("players/rec.name", L.rec_name) &&
           c("players/rec.account", L.rec_account) && rec;
     // Sanity: the fields we read must lie inside our copy and the record; slots fit the 6-bit handle field.
+    const auto fits = [](int64_t offset, int64_t bytes, int64_t size = kRecCopy) {
+        return offset >= 0 && offset <= size - bytes;
+    };
     rec = rec && L.rec_stride >= static_cast<int64_t>(kRecCopy) && L.rec_count > 0 && L.rec_count <= 64 &&
-          L.rec_state < static_cast<int64_t>(kRecCopy) && L.rec_peer + 4 <= static_cast<int64_t>(kRecCopy) &&
-          L.rec_group + 4 <= static_cast<int64_t>(kRecCopy) && L.rec_perms < static_cast<int64_t>(kRecCopy) &&
-          L.rec_entity + 4 <= static_cast<int64_t>(kRecCopy) && L.rec_name + 16 <= static_cast<int64_t>(kRecCopy) &&
-          L.rec_account + 8 <= static_cast<int64_t>(kRecCopy);
+          fits(L.rec_state, 1) && fits(L.rec_peer, 4) && fits(L.rec_group, 4) && fits(L.rec_perms, 1) &&
+          fits(L.rec_entity, 4) && fits(L.rec_name, 16) && fits(L.rec_account, 8);
     L.records = rec;
     L.admin = g_api->feature(KilnStr{"players.admin", 13}) && c("players/info.stride", L.info_stride) &&
               c("players/info.max_index", L.info_max) && c("players/info.admin", L.info_admin) &&
-              c("players/info.handle", L.info_handle) && L.info_stride == 0xA0 && L.info_admin < 0xA0 &&
-              L.info_handle + 4 <= 0xA0;
+              c("players/info.handle", L.info_handle) && L.info_stride == 0xA0 &&
+              fits(L.info_admin, 1, L.info_stride) && fits(L.info_handle, 4, L.info_stride);
     L.map = g_api->feature(KilnStr{"players.singleton_map", 21}) && c("players/world.singleton_map.bits", L.map_bits) &&
             c("players/world.singleton_map.capacity", L.map_cap) && c("players/world.singleton_map.keys", L.map_keys) &&
             c("players/world.singleton_map.values", L.map_values) && c("players/world.singletons", L.singletons) &&
