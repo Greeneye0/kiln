@@ -515,7 +515,12 @@ internal static unsafe class VillagerCombatCaps
 /// later Pre). An order reports it at once as before. It also registers Kiln's built-in <c>/creature</c> admin command.</summary>
 internal static class VillagerCombatStartup
 {
-    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () => VillagerCombatCaps.Report(), everySteps: 25);
+    internal static readonly ServiceCapRows Rows = new(VillagerCombat.Capability, static () =>
+    {
+        VillagerCombatCaps.Report();
+        HoldsNative.Report();
+        VillagerWalks.Report();  // publish before first use, and follow the brain gate through hosted world changes
+    }, everySteps: 25);
 
     static VillagerCombatStartup()
     {
