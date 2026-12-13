@@ -222,6 +222,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Swap(typeof(ContentSync), "_balanceTable", Box((ContentSync.BalanceRevisionTable*)null));
 
         ContentSync.Start();  // once per process: the kiln:content channel and its handlers
+        OfferTextFixture.ForgetServed();  // no offer prompt from an earlier test rides this test's joins
         NetAdmission.ResetForTests();
         Swap(typeof(ContentSync), "_owner", 77UL);
         Swap(typeof(ContentSync), "_appliedState", 0u);
