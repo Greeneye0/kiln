@@ -165,13 +165,17 @@ struct Transaction {
         // Keep all noncompeting generations. A previous exact confirmation can otherwise
         // mask a restored staging, or a previous staging can mask an undated confirmation.
         const auto prefix = revision_text(b.revision);
+        // Only a dated manifest restored without a world clock needs every
+        // other date out of the way. Pending and -0 already precede those.
+        const bool uniqueDate = !b.time && b.manifest != prefix + ".pending.json" && b.manifest != prefix + "-0.json";
         const auto manifests = worlds / b.world / "manifests";
         if (present(manifests)) {
             for (const auto& e : fs::directory_iterator(manifests)) {
                 const auto file = text(e.path().filename());
                 if (file == b.manifest || !file.starts_with(prefix) || !file.ends_with(".json") ||
                     file.find(".saved-") != std::string::npos) continue;
-                if (file == prefix + ".pending.json" || !b.time || file == prefix + "-" + std::to_string(b.time) + ".json")
+                if (file == prefix + ".pending.json" || (uniqueDate && file.starts_with(prefix + "-")) ||
+                    (b.time && file == prefix + "-" + std::to_string(b.time) + ".json"))
                     plan_file(b.side() + "manifests/" + file, "");
             }
         }

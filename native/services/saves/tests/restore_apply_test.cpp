@@ -237,6 +237,20 @@ int main() {
     assert(new_pair() && read(safety / save) == header(3, 2));
     assert(read(safety / "worlds" / other / manifest) == "other world");
     fixture();
+    auto undated = header(2);
+    undated[32] = 0;
+    write(source / save, undated);
+    index_backup();
+    auto index = json::parse(read(index_file));
+    index["worldUnix"] = 0;
+    write(index_file, index.dump());
+    stage();
+    apply_staged_restore();
+    if (read(cur) != undated || !fs::exists(live / shadow)) {
+        std::cerr << "FAIL unrelated dated confirmation retired for restored staging\n";
+        ++failed;
+    }
+    fixture();
     fs::remove(cur);
     fs::remove_all(live);
     apply_staged_restore();
