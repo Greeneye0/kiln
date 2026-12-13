@@ -278,3 +278,37 @@ public sealed class PanelAdjuster : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_ui_38
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 3438 "docs/kiln/ui.md"
+void PlaceBesideHotbar()
+{
+    if (!Ui.GameHud.PartsAvailable) return;  // also asks Kiln to hook the HUD: the list is empty until the next frame
+    if (!Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var hotbar) || hotbar.ScreenRect is not { } r) return;
+    var x = r.X + r.Width + 8;  // eight pixels to its right, where it is now
+    var y = r.Y;
+    Log.Info($"hotbar at {r.X:0},{r.Y:0}, my panel at {x:0},{y:0}");
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_ui_39
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 3455 "docs/kiln/ui.md"
+private IDisposable? _compassHidden;
+
+public override void OnLoad()
+{
+    if (Ui.GameHud.PartsAvailable) _compassHidden = Ui.GameHud.Hide(GameHudPart.Compass);
+}
+
+public override void OnUnload() => _compassHidden?.Dispose();
+#line default
+    }
+}

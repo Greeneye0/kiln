@@ -88,10 +88,19 @@ guards check against the record's captured size.
 
 ## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.32.38)
 
-Native only for now. The service has no managed API for this yet: `kiln.ui.gamehud` v1 gets two more table members,
-`parts` and `set_part_edits` (`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds,
-`KILN_UI_GAMEHUD_PARTS` and `KILN_UI_GAMEHUD_PART_SCALE`. The table is longer (40 bytes, was 24); callers check
-`header.size`, so Kiln.Ui, which binds the first two members, is not affected.
+`kiln.ui.gamehud` v1 gets two more table members, `parts` and `set_part_edits`
+(`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds, `KILN_UI_GAMEHUD_PARTS` and
+`KILN_UI_GAMEHUD_PART_SCALE`. The table is longer (40 bytes, was 24). Kiln.Ui binds the first two members from the 24-byte
+prefix, and the parts only when `header.size` is at least 40: with an older kiln-core `Ui.GameHud` reports itself unavailable
+and nothing else changes.
+
+Mods use it through `Ui.GameHud` (read where each part is drawn, hide one) and through `Hud.Panels` (the player's layout of
+the parts, arranged with `HudArrangement`). That is the managed side, with the demand rule that decides when Kiln hooks the
+HUD at all, the scale pivot and the nested parts: [ui.md, "The game's own HUD parts"](../ui.md#the-games-own-hud-parts).
+Kiln.Ui calls `prepare` for the two kinds only when a layout of a part is saved in the active profile, an arrangement is
+open, a mod holds a `Ui.GameHud.Hide` handle or a mod read `Ui.GameHud.Parts` in the last five seconds. It sends one edit set
+per change from the game's UI tick, clears it when nothing wants the parts any more, when the profile changes and when Kiln.Ui
+stops, and clears it once at start (a managed reload keeps kiln-core's copy).
 
 What it does: kiln-core moves, hides and scales the game's own HUD pieces. A part is the outermost named UI scope of one
 piece. The game passes the name of a scope, with its hash, every time it opens one. Kiln finds the part by that hash. The
@@ -160,7 +169,7 @@ Seen in a real game on client 27234833 (local test world, 2560x1440, driven thro
   instead of `704, 56` with the compass hidden); that is fixed, and a second run read `20.0, 87.8` and `704, 56` with the
   outer parts edited (vitals moved, buffs moved inside it, the compass hidden).
 
-Not verified:
+Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-games-own-hud-parts)):
 
 - `LOOT`, `BOSS`, `NOTIFICATIONS` and `MULTITOOL` never showed in that test (a boss, a notification and a loot line were not
   on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
@@ -173,7 +182,10 @@ Not verified:
 - whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
-- that no other mod's hook on the same two game functions changes what Kiln sees.
+- that no other mod's hook on the same two game functions changes what Kiln sees;
+- that the clip area the scale pivot is chosen in is the whole HUD space `parts` reports, which Kiln.Ui's mirror of the rule
+  assumes (`GameHudPartsPlan.Pivot`: `ui_gamehud_parts_core.h`'s `auto_anchor` in managed code, pinned to it by a test), and
+  that an inner part is placed in its outer part's frame.
 
 ## Builds
 

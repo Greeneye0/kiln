@@ -254,6 +254,17 @@ Kiln.Ui (dev.32.34+), client only; not yet seen in a running game. Page: `docs/k
   `Alpha`, `Scale`, `Health`, `MaxHealth`, `Level`, `Kind`, `IsHiddenByMod`, `IsHiddenByGame`, `IsVisible`, `IsHostile`,
   `IsClamped`, `DisplayName`), recorded before suppression skips drawing. Native: `kiln.ui.enemybars` v1.
 
+## The game's own HUD parts
+Kiln.Ui (dev.32.39+), client only; not yet seen in a running game. Page: `docs/kiln/ui.md`, "The game's own HUD parts".
+- **Read where a part is.** Check `Ui.GameHud.PartsAvailable` (capability `ui.game_hud_parts`), then `Ui.GameHud.Parts` or
+  `Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var p)`: `p.ScreenRect` is where the game draws it now in pixels, with the
+  player's layout applied (null when Kiln cannot tell); `p.GameRect` is the game's own place in UI units. Reading keeps Kiln's
+  hooks wanted for five seconds, so read again each time. The list is empty until the next UI frame after the first read.
+- **Hide a part.** `var h = Ui.GameHud.Hide(GameHudPart.Compass);` and `h.Dispose()` to show it again. The handle belongs to your
+  mod and goes when it unloads. An open arrangement shows hidden parts.
+- **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
+  `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`.
+
 ## The player's own HUD bars
 Kiln.Ui (dev.32.37+), client only; not yet seen in a running game. Page: `docs/kiln/services/player-bars.md`.
 - **Where each bar is.** `Ui.PlayerBars.TryGet(PlayerBar.Focus, out var a)` / `CopyAll(span)` (value structs, no
