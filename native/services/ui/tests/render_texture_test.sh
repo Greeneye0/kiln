@@ -33,5 +33,7 @@ check('return any || world_submit_locked();' in rec, 'an overlay frame that only
 # the overlay's failure stops CPU recording on the game's executor thread (vk_work_gate.h, as faces.cpp copy_depth)
 check('vkwork::gate.enter()' in world and world.index('vkwork::gate.enter()') < world.index('std::lock_guard lk(g_rt_mu)'),
       "the world copy records without the overlay's stop gate")
+# a presented capture that replaces a world record abandons its unpublished copy (it would publish a picture never shown)
+check('if (g->world) t->world_pending = false;' in rec, 'a world copy abandoned by a presented capture still publishes')
 print(f'render texture glue: {n} checks passed')
 PY

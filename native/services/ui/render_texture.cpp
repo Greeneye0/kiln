@@ -697,6 +697,7 @@ bool record(const Frame& f) {
         }
         auto* g = static_cast<Gpu*>(t->gpu);
         if (g && (g->world || g->format != f.format || g->colorspace != f.colorspace)) {  // a new picture format (or a world record): a new image
+            if (g->world) t->world_pending = false;  // its unpublished world copy is abandoned: no frame shows that record
             retire_locked(g);
             t->gpu = g = nullptr;
         }
