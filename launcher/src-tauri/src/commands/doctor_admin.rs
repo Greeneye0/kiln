@@ -26,7 +26,7 @@ pub fn scan_admin(game_id: &str) -> Result<AdminScan, Error> {
     {
         let d = dirs()?;
         let exe = exe_of(game_id)?;
-        Ok(admin::scan(&admin::win::Hklm::new(), &exe, &admin::read_choices(&d)))
+        admin::scan(&admin::win::Hklm::new(), &exe, &admin::read_choices(&d))
     }
     #[cfg(not(windows))]
     {
@@ -53,7 +53,7 @@ pub fn repair_admin(game_id: &str, finding_id: &str, token: &str, choice: &str) 
     {
         let d = dirs()?;
         let exe = exe_of(game_id)?;
-        let scan = admin::scan(&admin::win::Hklm::new(), &exe, &admin::read_choices(&d));
+        let scan = admin::scan(&admin::win::Hklm::new(), &exe, &admin::read_choices(&d))?;
         let request = admin::request_id();
         let plan = admin::plan_for(&scan, finding_id, token, &exe, &request)?;
         let r = run_helper(&plan, choice).and_then(|e| admin::outcome(e, action, &request, false));
@@ -80,7 +80,7 @@ pub fn undo_admin(record_id: &str, token: &str) -> Result<AdminOutcome, Error> {
     #[cfg(windows)]
     {
         let reg = admin::win::Hklm::new();
-        let rec = admin::undo_records(&reg).into_iter().find(|r| r.id == record_id && r.token() == token)
+        let rec = admin::undo_records(&reg)?.into_iter().find(|r| r.id == record_id && r.token() == token)
             .ok_or_else(|| Error::not_found("Kiln Doctor has no such repair to undo now: check again."))?;
         let request = admin::request_id();
         let plan = admin::Plan::Undo { request: request.clone(), record: rec.id.clone(), digest: token.into() };

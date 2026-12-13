@@ -35,7 +35,7 @@ fn messy() -> Fake {
 }
 
 fn apply(r: &mut Fake, id: &str) -> (Exit, String, String) {
-    let s = scan(&*r, EXE, &Choices::default());
+    let s = scan(&*r, EXE, &Choices::default()).unwrap();
     let f = s.findings.iter().find(|f| f.id == id).unwrap_or_else(|| panic!("{id} in {:?}", ids(&s)));
     let request = request_id();
     let plan = plan_for(&s, id, &f.token, EXE, &request).unwrap();
@@ -50,7 +50,7 @@ fn undo_plan(r: &Fake, record: &str) -> Vec<u8> {
 #[test]
 fn admin_scan_finds_each_allowlisted_setting_for_this_game_only() {
     let r = messy();
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     assert!(s.supported);
     assert_eq!(ids(&s), ["ifeo-debugger", "ifeo-verifier", "knowndlls-dinput8", "mitigation-prefer-system32", "appcompat-layer"], "problems first");
     let dbg = &s.findings[0];
@@ -77,7 +77,7 @@ fn admin_scan_finds_each_allowlisted_setting_for_this_game_only() {
     let mut clean = Fake::default();
     clean.put(LAYERS, EXE, RegData::Sz("~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE".into()));
     clean.put(IFEO, "MitigationOptions", RegData::Qword(0x2 << PREFER_SYSTEM32_SHIFT));
-    assert!(scan(&clean, EXE, &Choices::default()).findings.is_empty(), "display flags only, PreferSystem32 off");
+    assert!(scan(&clean, EXE, &Choices::default()).unwrap().findings.is_empty(), "display flags only, PreferSystem32 off");
 }
 
 #[test]
@@ -89,25 +89,25 @@ fn admin_fix_changes_exactly_the_previewed_values_and_records_them_first() {
     assert_eq!(r.value(&format!(r"{IFEO}\f1"), "Debugger").unwrap(), None);
     assert_eq!(r.value(&format!(r"{IFEO}\f2"), "Debugger").unwrap(), Some(RegData::Sz("keep.exe".into())), "another copy's filter stays");
     assert_eq!(r.value(IFEO, "VerifierDlls").unwrap(), Some(RegData::Sz("vfbasics.dll".into())), "one action per plan");
-    let recs = undo_records(&r);
+    let recs = undo_records(&r).unwrap();
     assert_eq!(recs.len(), 1);
     assert_eq!((recs[0].id.as_str(), recs[0].action, recs[0].changes.len()), (request.as_str(), Action::IfeoDebugger, 2));
     assert_eq!(recs[0].changes[0].before, RegData::Sz(r"C:\Tools\vsjitdebugger.exe".into()));
     // the same request again is refused (a record exists)
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     assert!(!ids(&s).contains(&"ifeo-debugger"));
     // undo puts both back and drops the record
     assert_eq!(run_plan(&undo_plan(&r, &request), &mut r, NOW).0, Exit::Done);
     assert_eq!(r.value(IFEO, "Debugger").unwrap(), Some(RegData::Sz(r"C:\Tools\vsjitdebugger.exe".into())));
     assert_eq!(r.value(&format!(r"{IFEO}\f1"), "Debugger").unwrap(), Some(RegData::Sz("other.exe".into())));
-    assert!(undo_records(&r).is_empty());
+    assert!(undo_records(&r).unwrap().is_empty());
     assert_eq!(run_plan(&undo_plan(&r, &request), &mut r, NOW).0, Exit::Refused, "an undo runs once");
 }
 
 #[test]
 fn admin_fix_refuses_a_value_that_changed_since_the_preview() {
     let mut r = messy();
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     let f = s.findings.iter().find(|f| f.id == "knowndlls-dinput8").unwrap();
     let plan = plan_for(&s, &f.id, &f.token, EXE, &request_id()).unwrap();
     r.put(KNOWN_DLLS, "DINPUT8", RegData::Sz("DINPUT8.DLL".into()));
@@ -115,7 +115,7 @@ fn admin_fix_refuses_a_value_that_changed_since_the_preview() {
     assert_eq!(run_plan(&plan.to_bytes(), &mut r, NOW).0, Exit::Refused);
     assert_eq!(r.writes, writes, "nothing written, not even the undo record");
     // a stale token is refused before any plan is made
-    assert_eq!(plan_for(&scan(&r, EXE, &Choices::default()), "knowndlls-dinput8", &f.token, EXE, &request_id()).unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(plan_for(&scan(&r, EXE, &Choices::default()).unwrap(), "knowndlls-dinput8", &f.token, EXE, &request_id()).unwrap_err().code, ErrorCode::Conflict);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn admin_undo_refuses_a_value_changed_since_and_a_forged_record() {
 #[test]
 fn admin_fix_that_fails_halfway_puts_back_what_it_wrote() {
     let mut r = messy();
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     let f = s.findings.iter().find(|f| f.id == "ifeo-verifier").unwrap();
     assert_eq!(f.entries.len(), 2);
     let request = request_id();
@@ -198,10 +198,10 @@ fn admin_fix_that_fails_halfway_puts_back_what_it_wrote() {
     r.fail_at = None;
     assert_eq!(r.value(IFEO, "VerifierDlls").unwrap(), Some(RegData::Sz("vfbasics.dll".into())), "put back");
     assert_eq!(r.value(IFEO, "GlobalFlag").unwrap(), Some(RegData::Sz("0x00000102".into())));
-    assert!(undo_records(&r).is_empty(), "no record of a change that did not happen");
+    assert!(undo_records(&r).unwrap().is_empty(), "no record of a change that did not happen");
     // no undo record, no change
     r.fail_at = Some(r.writes);
-    assert_eq!(run_plan(&plan_for(&scan(&r, EXE, &Choices::default()), "ifeo-verifier", &f.token, EXE, &request_id()).unwrap().to_bytes(), &mut r, NOW).0, Exit::Failed);
+    assert_eq!(run_plan(&plan_for(&scan(&r, EXE, &Choices::default()).unwrap(), "ifeo-verifier", &f.token, EXE, &request_id()).unwrap().to_bytes(), &mut r, NOW).0, Exit::Failed);
     r.fail_at = None;
     assert_eq!(r.value(IFEO, "VerifierDlls").unwrap(), Some(RegData::Sz("vfbasics.dll".into())));
 }
@@ -214,12 +214,12 @@ fn protection_choices_are_remembered_and_shown_quietly() {
     assert_eq!(remember(&dirs, Action::IfeoDebugger, true).unwrap_err().code, ErrorCode::InvalidArgument, "no choice for a normal repair");
     remember(&dirs, Action::KnowndllsDinput8, true).unwrap();
     let r = messy();
-    let s = scan(&r, EXE, &read_choices(&dirs));
+    let s = scan(&r, EXE, &read_choices(&dirs)).unwrap();
     let known = s.findings.iter().find(|f| f.id == "knowndlls-dinput8").unwrap();
     assert!(known.kept.is_some());
     assert_eq!(known.level, Level::Info, "kept: shown quietly, still listed");
     forget(&dirs, Action::KnowndllsDinput8).unwrap();
-    assert!(scan(&r, EXE, &read_choices(&dirs)).findings.iter().find(|f| f.id == "knowndlls-dinput8").unwrap().kept.is_none());
+    assert!(scan(&r, EXE, &read_choices(&dirs)).unwrap().findings.iter().find(|f| f.id == "knowndlls-dinput8").unwrap().kept.is_none());
     let c = remember(&dirs, Action::MitigationPreferSystem32, false).unwrap();
     assert!(c.lowered.contains_key("mitigation-prefer-system32"));
     let _ = std::fs::remove_dir_all(&root);
@@ -261,21 +261,21 @@ fn registry_data_keeps_64_bit_values_as_hex_text() {
 #[test]
 fn helper_requires_the_complete_preview_and_enabled_filter() {
     let mut r = messy();
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     let f = &s.findings[0];
     let mut plan = plan_for(&s, &f.id, &f.token, EXE, &request_id()).unwrap();
     if let Plan::Apply { expect, .. } = &mut plan { expect.pop(); }
     assert_eq!(run_plan(&plan.to_bytes(), &mut r, NOW).0, Exit::Refused);
     assert_eq!(r.writes, 0);
     r.put(IFEO, "UseFilter", RegData::Dword(0));
-    assert_eq!(candidates(&r, Action::IfeoDebugger, EXE).len(), 1);
+    assert_eq!(candidates(&r, Action::IfeoDebugger, EXE).unwrap().len(), 1);
 }
 
 #[test]
 fn appcompat_keeps_unrelated_flags_and_plain_fixes_cannot_remove_protections() {
     let mut r = messy();
     r.put(LAYERS, EXE, RegData::Sz("~ WIN7RTM OtherFlag".into()));
-    assert_eq!(candidates(&r, Action::AppcompatLayer, EXE)[0].after, Some(RegData::Sz("~ OtherFlag".into())));
+    assert_eq!(candidates(&r, Action::AppcompatLayer, EXE).unwrap()[0].after, Some(RegData::Sz("~ OtherFlag".into())));
     let mut record = UndoRecord {
         format: 1, id: request_id(), action: Action::IfeoDebugger, at: NOW.into(), exe: EXE.into(),
         changes: vec![Kept { key: KNOWN_DLLS.into(), name: "DINPUT8".into(), before: RegData::Sz("dinput8.dll".into()), after: None }],
@@ -291,7 +291,7 @@ fn appcompat_keeps_unrelated_flags_and_plain_fixes_cannot_remove_protections() {
 #[test]
 fn only_the_individually_approved_protection_crosses_uac() {
     let mut r = messy();
-    let s = scan(&r, EXE, &Choices::default());
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
     for f in &s.findings {
         let plan = plan_for(&s, &f.id, &f.token, EXE, &request_id()).unwrap();
         let encoded = crate::hash::hex(&plan.to_bytes());
@@ -320,7 +320,7 @@ fn every_action_round_trips_the_original_registry_and_preserves_absence() {
         assert_eq!(exit, Exit::Done, "{why}");
         let plan = undo_plan(&r, &id);
         let rec = read_record(&r, &id).unwrap();
-        assert_eq!(scan(&r, EXE, &Choices::default()).undo[0].token, rec.token());
+        assert_eq!(scan(&r, EXE, &Choices::default()).unwrap().undo[0].token, rec.token());
         if rec.changes.len() > 1 {
             r.fail_at = Some(r.writes + 1);
             assert_eq!(run_plan(&plan, &mut r, NOW).0, Exit::Failed);
@@ -331,5 +331,19 @@ fn every_action_round_trips_the_original_registry_and_preserves_absence() {
         }
         assert_eq!(run_plan(&plan, &mut r, NOW).0, Exit::Done);
         assert_eq!(r.keys, original, "{}", action.id());
+    }
+}
+
+#[test]
+fn a_partial_registry_read_is_neither_clean_nor_authority_to_change_a_subset() {
+    let mut r = messy();
+    let scan_before = scan(&r, EXE, &Choices::default()).unwrap();
+    let f = scan_before.findings.iter().find(|f| f.id == "ifeo-verifier").unwrap();
+    let plan = plan_for(&scan_before, &f.id, &f.token, EXE, &request_id()).unwrap();
+    for value in ["GlobalFlag", "UseFilter", "FilterFullPath"] {
+        r.unreadable = Some(value.into());
+        assert!(scan(&r, EXE, &Choices::default()).is_err());
+        assert_eq!(run_plan(&plan.to_bytes(), &mut r, NOW).0, Exit::Refused);
+        assert_eq!(r.writes, 0);
     }
 }

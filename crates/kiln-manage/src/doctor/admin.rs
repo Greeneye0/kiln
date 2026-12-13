@@ -145,6 +145,8 @@ pub struct Fake {
     keys: BTreeMap<String, BTreeMap<String, (String, RegData)>>,
     /// The write with this number (counted from 0, failed ones too) fails, to test rollback.
     pub fail_at: Option<usize>,
+    #[cfg(test)]
+    pub unreadable: Option<String>,
     /// Writes tried so far.
     pub writes: usize,
 }
@@ -166,6 +168,10 @@ impl Fake {
 
 impl Registry for Fake {
     fn value(&self, key: &str, name: &str) -> Result<Option<RegData>> {
+        #[cfg(test)]
+        if self.unreadable.as_deref() == Some(name) {
+            return Err(Error::new(ErrorCode::Permission, "could not read setting (test)"));
+        }
         Ok(self.keys.get(&key.to_lowercase()).and_then(|k| k.get(&name.to_lowercase())).map(|(_, d)| d.clone()))
     }
 
@@ -283,21 +289,21 @@ fn same_path(a: &str, b: &str) -> bool {
 
 /// The IFEO keys that apply to this game: `IFEO\enshrouded.exe` itself, and each UseFilter subkey whose `FilterFullPath`
 /// is this exe.
-fn ifeo_keys(reg: &dyn Registry, exe: &str) -> Vec<String> {
+fn ifeo_keys(reg: &dyn Registry, exe: &str) -> Result<Vec<String>> {
     let mut keys = vec![IFEO.to_string()];
-    if !matches!(reg.value(IFEO, "UseFilter"), Ok(Some(RegData::Dword(1)))) {
-        return keys;
+    if !matches!(reg.value(IFEO, "UseFilter")?, Some(RegData::Dword(1))) {
+        return Ok(keys);
     }
-    for sub in reg.subkeys(IFEO).unwrap_or_default() {
+    for sub in reg.subkeys(IFEO)? {
         if sub.contains('\\') || sub.is_empty() || sub.chars().any(char::is_control) {
             continue;
         }
         let key = format!(r"{IFEO}\{sub}");
-        if reg.value(&key, "FilterFullPath").ok().flatten().as_ref().and_then(RegData::string).is_some_and(|p| is_game_exe_path(p) && same_path(p, exe)) {
+        if reg.value(&key, "FilterFullPath")?.as_ref().and_then(RegData::string).is_some_and(|p| is_game_exe_path(p) && same_path(p, exe)) {
             keys.push(key);
         }
     }
-    keys
+    Ok(keys)
 }
 
 /// A `GlobalFlag` value as a number (REG_DWORD, or REG_SZ in hex `0x...` or decimal).
@@ -365,24 +371,24 @@ fn layer_without_modes(value: &str) -> Option<String> {
 
 /// The values action `a` would change now, each with what it becomes. The helper and the scan both use this: nothing
 /// outside these places is ever a candidate.
-pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
+pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
-    if !is_game_exe_path(exe) { return out; }
+    if !is_game_exe_path(exe) { return Err(Error::invalid("Expected a local path to enshrouded.exe.")); }
     let entry = |key: &str, name: &str, data: RegData, after: Option<RegData>| Entry { key: key.to_string(), name: name.to_string(), data, after };
     match a {
         Action::IfeoDebugger => {
-            for key in ifeo_keys(reg, exe) {
-                if let Ok(Some(d)) = reg.value(&key, "Debugger") {
+            for key in ifeo_keys(reg, exe)? {
+                if let Some(d) = reg.value(&key, "Debugger")? {
                     out.push(entry(&key, "Debugger", d, None));
                 }
             }
         }
         Action::IfeoVerifier => {
-            for key in ifeo_keys(reg, exe) {
-                if let Ok(Some(d)) = reg.value(&key, "VerifierDlls") {
+            for key in ifeo_keys(reg, exe)? {
+                if let Some(d) = reg.value(&key, "VerifierDlls")? {
                     out.push(entry(&key, "VerifierDlls", d, None));
                 }
-                if let Ok(Some(d)) = reg.value(&key, "GlobalFlag")
+                if let Some(d) = reg.value(&key, "GlobalFlag")?
                     && let Some(n) = global_flag(&d).filter(|n| n & FLG_APPLICATION_VERIFIER != 0)
                 {
                     let rest = n & !FLG_APPLICATION_VERIFIER;
@@ -395,7 +401,7 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
             }
         }
         Action::AppcompatLayer => {
-            for (name, d) in reg.values(LAYERS).unwrap_or_default() {
+            for (name, d) in reg.values(LAYERS)? {
                 let Some(v) = d.string() else { continue };
                 if !same_path(&name, exe) || !is_game_exe_path(&name) {
                     continue;
@@ -408,15 +414,15 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
             }
         }
         Action::KnowndllsDinput8 => {
-            for (name, d) in reg.values(KNOWN_DLLS).unwrap_or_default() {
+            for (name, d) in reg.values(KNOWN_DLLS)? {
                 if d.string().is_some_and(|s| s.trim().eq_ignore_ascii_case("dinput8.dll")) {
                     out.push(entry(KNOWN_DLLS, &name, d, None));
                 }
             }
         }
         Action::MitigationPreferSystem32 => {
-            for key in ifeo_keys(reg, exe) {
-                if let Ok(Some(d)) = reg.value(&key, "MitigationOptions")
+            for key in ifeo_keys(reg, exe)? {
+                if let Some(d) = reg.value(&key, "MitigationOptions")?
                     && let Some(bits) = mitigation_bits(&d).filter(|b| b & PREFER_SYSTEM32_MASK == PREFER_SYSTEM32_ON)
                     && let Some(after) = with_mitigation_bits(&d, bits & !PREFER_SYSTEM32_MASK)
                 {
@@ -426,7 +432,7 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
         }
     }
     out.retain(|e| allowed(&e.key, &e.name, Some(&e.data)) && allowed(&e.key, &e.name, e.after.as_ref()));
-    out
+    Ok(out)
 }
 
 /// A change the helper may write (to apply or to undo): only the allowlisted places, names and data shapes. A second
@@ -591,7 +597,8 @@ impl UndoRecord {
         // Recompute the allowlisted transition on a private snapshot of the old values.
         // Only filters that still target this executable qualify.
         let mut before = Fake::default();
-        for key in ifeo_keys(reg, &self.exe).iter().skip(1) {
+        let Ok(keys) = ifeo_keys(reg, &self.exe) else { return false };
+        for key in keys.iter().skip(1) {
             before.put(IFEO, "UseFilter", RegData::Dword(1));
             before.put(key, "FilterFullPath", RegData::Sz(self.exe.clone()));
         }
@@ -601,7 +608,7 @@ impl UndoRecord {
             }
             before.put(&c.key, &c.name, c.before.clone());
         }
-        let expected = candidates(&before, self.action, &self.exe);
+        let Ok(expected) = candidates(&before, self.action, &self.exe) else { return false };
         expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
             c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after))
     }
@@ -676,7 +683,10 @@ pub fn run_plan(bytes: &[u8], reg: &mut dyn Registry, now: &str) -> (Exit, Strin
     };
     match plan {
         Plan::Apply { request, action, exe, expect } => {
-            let chosen = candidates(reg, action, &exe);
+            let chosen = match candidates(reg, action, &exe) {
+                Ok(entries) => entries,
+                Err(e) => return (Exit::Refused, e.message),
+            };
             let mut actual: Vec<_> = chosen.iter().map(Entry::hash).collect();
             let mut expected = expect;
             actual.sort();
@@ -761,10 +771,10 @@ fn read_record(reg: &dyn Registry, id: &str) -> Option<UndoRecord> {
 }
 
 /// The undo records the helper keeps, newest first (readable without administrator rights).
-pub fn undo_records(reg: &dyn Registry) -> Vec<UndoRecord> {
-    let mut v: Vec<UndoRecord> = reg.subkeys(UNDO_KEY).unwrap_or_default().iter().filter_map(|id| read_record(reg, id)).collect();
+pub fn undo_records(reg: &dyn Registry) -> Result<Vec<UndoRecord>> {
+    let mut v: Vec<UndoRecord> = reg.subkeys(UNDO_KEY)?.iter().filter_map(|id| read_record(reg, id)).collect();
     v.sort_by(|a, b| b.at.cmp(&a.at));
-    v
+    Ok(v)
 }
 
 /// Only hex and a fixed action marker cross UAC. The elevated process never opens a caller-supplied path.
@@ -920,10 +930,10 @@ fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String,
 }
 
 /// The Windows settings that stop this game (`exe`: its full path) from loading Kiln. Reads only.
-pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> AdminScan {
+pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> Result<AdminScan> {
     let mut findings = Vec::new();
     for a in ACTIONS {
-        let entries = candidates(reg, a, exe);
+        let entries = candidates(reg, a, exe)?;
         if entries.is_empty() {
             continue;
         }
@@ -945,9 +955,9 @@ pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> AdminScan {
         });
     }
     findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.action.cmp(&b.action)));
-    AdminScan { supported: true, findings, undo: undo_records(reg).into_iter()
+    Ok(AdminScan { supported: true, findings, undo: undo_records(reg)?.into_iter()
         .filter(|r| r.valid(reg) && (r.action == Action::KnowndllsDinput8 || same_path(&r.exe, exe)))
-        .map(|record| UndoPreview { token: record.token(), record }).collect() }
+        .map(|record| UndoPreview { token: record.token(), record }).collect() })
 }
 
 /// The plan for finding `id` of a fresh scan, the one whose preview showed `token`. Refused when it changed since.

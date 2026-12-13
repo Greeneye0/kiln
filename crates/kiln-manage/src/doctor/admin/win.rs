@@ -346,17 +346,17 @@ mod tests {
         let exe = r"C:\Games\Steam\steamapps\common\Enshrouded\enshrouded.exe";
         reg.set(IFEO, "Debugger", &RegData::Sz(r"C:\Tools\dbg.exe".into())).unwrap();
         reg.set(IFEO, "MitigationOptions", &RegData::Binary(vec![0, 0, 0, 0, 0, 2, 0, 0x10])).unwrap();
-        let s = scan(&reg, exe, &Choices::default());
+        let s = scan(&reg, exe, &Choices::default()).unwrap();
         assert_eq!(s.findings.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["ifeo-debugger", "mitigation-prefer-system32"]);
         let f = &s.findings[1];
         let request = request_id();
         let plan = plan_for(&s, &f.id, &f.token, exe, &request).unwrap();
         assert_eq!(run_plan(&plan.to_bytes(), &mut reg, "2026-12-12T00:00:00Z").0, Exit::Done);
         assert_eq!(reg.value(IFEO, "MitigationOptions").unwrap(), Some(RegData::Binary(vec![0, 0, 0, 0, 0, 2, 0, 0])), "CFG's bits stay");
-        assert_eq!(undo_records(&reg).len(), 1);
-        let undo = Plan::Undo { request: request_id(), record: request, digest: undo_records(&reg)[0].token() };
+        assert_eq!(undo_records(&reg).unwrap().len(), 1);
+        let undo = Plan::Undo { request: request_id(), record: request, digest: undo_records(&reg).unwrap()[0].token() };
         assert_eq!(run_plan(&undo.to_bytes(), &mut reg, "2026-12-12T00:01:00Z").0, Exit::Done);
         assert_eq!(reg.value(IFEO, "MitigationOptions").unwrap(), Some(RegData::Binary(vec![0, 0, 0, 0, 0, 2, 0, 0x10])));
-        assert!(undo_records(&reg).is_empty());
+        assert!(undo_records(&reg).unwrap().is_empty());
     }
 }
