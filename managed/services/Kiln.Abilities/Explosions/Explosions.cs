@@ -137,6 +137,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
                 mod.Retiring += () =>
                 {
                     Explosions.Core.Budget.Forget(mod);
+                    TerrainAnswers.Forget(mod);
                     lock (Watched) Watched.Remove(mod);
                 };
         return mod;
@@ -268,7 +269,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
 
     public bool ArmAnswers() => TerrainAnswers.Arm();
 
-    public Task<TerrainAnswer?> Answer(EntityId impact, TimeSpan timeout) => TerrainAnswers.Wait(impact, timeout);
+    public Task<TerrainAnswer?> Answer(object owner, EntityId impact, TimeSpan timeout) => TerrainAnswers.Wait(owner, impact, timeout);
 }
 
 /// <summary>One exact-radius program. The default and explicit paths have independent registry entries.</summary>
@@ -355,9 +356,11 @@ internal static class TerrainAnswers
     internal static bool Arm() => Tracker.Arm();
     internal static void Deliver(EntityId self, byte error, byte value) => Tracker.Deliver(self, error, value);
 
-    internal static Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout)
+    internal static void Forget(ModContext mod) => Tracker.Forget(mod);
+
+    internal static Task<TerrainAnswer?> Wait(object owner, EntityId impact, TimeSpan timeout)
     {
-        var answer = Tracker.Wait(impact, timeout);
+        var answer = Tracker.Wait(impact, timeout, owner);
         if (!answer.IsCompleted) EnsureTick();
         return answer;
     }
@@ -408,8 +411,9 @@ internal static class TerrainAnswers
 /// <summary>The terrain observation and pending answers for the current server world.</summary>
 internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observe)
 {
-    private sealed class Waiter(DateTime until)
+    private sealed class Waiter(DateTime until, object? owner)
     {
+        public object? Owner = owner;
         public readonly DateTime Until = until;
         public readonly TaskCompletionSource<TerrainAnswer?> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -460,10 +464,10 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         return Volatile.Read(ref _armedSession) == session();
     }
 
-    internal Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout)
+    internal Task<TerrainAnswer?> Wait(EntityId impact, TimeSpan timeout, object? owner = null)
     {
         if (!Observe()) return Task.FromResult<TerrainAnswer?>(null);
-        var w = new Waiter(DateTime.UtcNow + timeout);
+        var w = new Waiter(DateTime.UtcNow + timeout, owner);
         lock (Waiting)
         {
             var key = (Session: session(), Entity: impact.Value);
@@ -471,6 +475,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
             {
                 // An answer carries no incarnation. Resolve both as unconfirmed and keep the
                 // ambiguous key until timeout, so a third caller cannot receive either reply.
+                w.Owner = null;
                 earlier.Done.TrySetResult(null);
                 w.Done.TrySetResult(null);
             }
@@ -478,6 +483,19 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
             Volatile.Write(ref _wantedSession, key.Session);
         }
         return w.Done.Task;
+    }
+
+    internal void Forget(object owner)
+    {
+        lock (Waiting)
+            foreach (var waiter in Waiting.Values)
+                if (ReferenceEquals(waiter.Owner, owner))
+                {
+                    // Drop the mod and its continuation. Keep only a completed entry until
+                    // timeout so a late answer cannot be credited to a replacement mod.
+                    waiter.Owner = null;
+                    waiter.Done.TrySetResult(null);
+                }
     }
 
     /// <summary>Dispatch: a terraforming call of <paramref name="self"/> answered.</summary>

@@ -78,7 +78,7 @@ internal interface IExplosionWorld
     /// when a blast started now would go unseen (wait a step first).</summary>
     bool ArmAnswers();
     /// <summary>The game's answer to the terraforming call of <paramref name="impact"/>; null when it was not seen in time.</summary>
-    Task<TerrainAnswer?> Answer(EntityId impact, TimeSpan timeout);
+    Task<TerrainAnswer?> Answer(object owner, EntityId impact, TimeSpan timeout);
 }
 
 /// <summary>A vanilla explosion template Explode can borrow.</summary>
@@ -535,7 +535,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             else exempted = true;
         }
         if (o.Keep && world.Keep(center, radius) is { } keepWhy) notes += $" (not kept: {keepWhy})";
-        var answer = await world.Answer(impact, AnswerTimeout);
+        var answer = await world.Answer(owner, impact, AnswerTimeout);
         if (session != world.Session)
             return new(true, TerrainRefusal.None) { Impact = impact, Reason = $"started at {center}, {radius} m; {WorldEnded}" + notes };
         if (exempted && answer is not null) world.Exempt(impact, 0);  // its one call is done: the id may be reused

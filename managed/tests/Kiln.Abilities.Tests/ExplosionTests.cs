@@ -59,6 +59,26 @@ public sealed class ExplosionTests
         Assert.Null(await second);
     }
 
+    [Fact]
+    public async Task RetiringOneModReleasesOnlyItsTerrainConfirmations()
+    {
+        var tracker = new TerrainAnswerTracker(() => 1, () => true);
+        var owner = new object();
+        var other = new object();
+        var timeout = TimeSpan.FromSeconds(10);
+        var first = tracker.Wait(new EntityId(50), timeout, owner);
+        var second = tracker.Wait(new EntityId(51), timeout, other);
+        tracker.Forget(owner);
+        Assert.True(first.IsCompleted);
+        Assert.Null(await first);
+        Assert.False(second.IsCompleted);
+        var replacement = tracker.Wait(new EntityId(50), timeout, other);
+        tracker.Deliver(new EntityId(50), 0, 1);
+        tracker.Deliver(new EntityId(51), 0, 1);
+        Assert.Null(await replacement);
+        Assert.Equal(new TerrainAnswer(0, 1), await second);
+    }
+
     internal sealed class FakeWorld : IExplosionWorld
     {
         public long Session { get; set; } = 1;
@@ -180,7 +200,7 @@ public sealed class ExplosionTests
             return was;
         }
 
-        Task<TerrainAnswer?> IExplosionWorld.Answer(EntityId impact, TimeSpan timeout)
+        Task<TerrainAnswer?> IExplosionWorld.Answer(object owner, EntityId impact, TimeSpan timeout)
         {
             Log.Add("answer");
             return Task.FromResult(Answer);

@@ -145,6 +145,6 @@ internal sealed class ExplosionsFake : IKitFake
         public Task<bool?> Load(WorldPosition center, double radius, TimeSpan timeout) => Task.FromResult<bool?>(true);
         public string? Keep(WorldPosition center, double radius) => null;
         public bool ArmAnswers() => true;
-        public Task<TerrainAnswer?> Answer(EntityId impact, TimeSpan timeout) => Task.FromResult<TerrainAnswer?>(new TerrainAnswer(0, 1));
+        public Task<TerrainAnswer?> Answer(object owner, EntityId impact, TimeSpan timeout) => Task.FromResult<TerrainAnswer?>(new TerrainAnswer(0, 1));
     }
 }
