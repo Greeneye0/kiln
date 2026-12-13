@@ -5,7 +5,7 @@ Since 33.x (dev.33 lane atlas; [#142](https://github.com/frostdev-ops/kiln/issue
 (hosted or joined world alike):
 
 - **Map canvases**: the game's own map, drawn by the game's own map renderer into a rectangle of the in-game HUD a mod
-  names (a minimap), north up. kiln.map draws it in every UI frame of the play HUD; no mod code runs in that frame.
+  names (a minimap), north up. kiln.map draws it on the play HUD without a mod draw callback.
 - **Pan limits**: the world map (the M map and the in-game menu's map tab) keeps what it shows inside the bounds the
   mods set, whatever moves it. Zoom is not limited.
 
@@ -74,8 +74,7 @@ rotation or a circular mask from this call.
 
 kiln.map links the end of the play HUD path (`ui/PlayHudClose`), after the HUD widgets and before their visibility
 scope closes. The two full-screen paths bypass this link. A hidden HUD suppresses even `ALL_SCREENS`, which opts
-into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, when the frame records draws and the play
-HUD is the screen (or the canvas asks for every screen):
+into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, during a drawing pass on an eligible HUD screen, Kiln takes the following steps.
 
 1. it opens a UI scope of Kiln's own (one stable node per canvas and client session);
 2. saves that node's rectangle and sets the whole world map's rectangle for the canvas's scale and offset;
@@ -90,8 +89,8 @@ HUD is the screen (or the canvas asks for every screen):
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 
-The game's map must be ready (its frame context, play data, world size, active window, terrain and fog bindings all present). Without a client
-world, on another screen, with the map not ready or in a layout pass, the canvas waits; nothing is called. A fault in
+The game's map must be ready (its frame context, play data, world size, active window, terrain and fog bindings all present). The canvas waits without a client
+world or on an ineligible screen. A layout pass can open and close a scope without issuing a map draw. A fault in
 any of the game's calls turns map canvases off for the process (until the game restarts): the row `map.canvas` goes
 off, kiln.log says where, every canvas answers OFF with the reason. Kiln holds no game pointer between frames.
 

@@ -391,7 +391,7 @@ typedef struct KilnMapLayerInfo {
  * into a rectangle of the play HUD a mod names, north up, the world bounds it names drawn whole and centred at one
  * scale (the shorter side fits; the longer side shows more world). Drawn in every UI frame of the play HUD until it is
  * destroyed or its owner retires, over the game's HUD widgets, cut at the rectangle by the game's own UI scissor. No
- * mod code runs in the frame. Markers, the player arrow and map layers are not drawn on a canvas (the mod draws its own
+ * canvas callback is required. Markers, the player arrow and map layers are not drawn on a canvas (the mod draws its own
  * on top). Feature map.canvas; a dedicated server: UNAVAILABLE.
  * A pan limit: the world map (the M map and the in-game menu's map tab) keeps what it shows inside the bounds every
  * live limit allows (their intersection), whatever moves it: a drag, the pad, the glide after a drag, a zoom about the
@@ -409,7 +409,7 @@ enum {
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */
     KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready) */
-    KILN_MAP_CANVAS_DRAWN = 2u,    /* drawn in the last UI frame of the play HUD (frame, visible, units_per_metre set) */
+    KILN_MAP_CANVAS_DRAWN = 2u,    /* terrain submitted in the last UI frame (frame, visible, units_per_metre set) */
     KILN_MAP_CANVAS_SKIPPED = 3u,  /* hidden by its flags, or its rectangle is outside the UI canvas */
 };
 /* KilnMapCanvasInfo.why: why the last frame did not draw it (0 when it did) */

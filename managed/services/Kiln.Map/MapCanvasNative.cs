@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Map canvases and pan limits' interop (dev.33 lane atlas, Q6 and Q7): the mirrors of kiln.map v5's structs
 // (native/core/abi/services/kiln_map.h "v5"; the slots are MapNative.Table's tail, offsets 160..208) and the runtime
-// behind Map.DrawCanvas / MapCanvas. kiln.map draws the canvases itself in the game's UI frame: no mod code runs there,
+// behind Map.DrawCanvas / MapCanvas. kiln.map draws the canvases itself in the game's UI frame,
 // so this side only copies the view in (create, update), ends it (destroy: never blocks) and reads its state (info). A
 // mod's unload disposes its canvases (kiln.map also drops them with the mod's native owner). Testable:
 // MapCanvasNative.TableOverride (a fake kiln.map v5), MapRuntime.IsClientOverride.

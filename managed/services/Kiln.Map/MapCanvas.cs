@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Map canvases (dev.33 lane atlas, Q6): the game's own world map, drawn by the game's own map renderer into a rectangle
-// of the in-game HUD a mod names (a minimap, say), north up. kiln.map draws it in every UI frame of the play HUD; no mod
-// code runs in that frame. Wraps kiln.map v5 (native/core/abi/services/kiln_map.h; MapCanvasNative). The public contract
+// of the in-game HUD a mod names (a minimap, say), north up. The producer needs no mod draw callback.
+// Wraps kiln.map v5 (native/core/abi/services/kiln_map.h; MapCanvasNative). The public contract
 // is docs/kiln/services/map-views-and-pan.md.
 using System.Numerics;
 using System.Reflection;
@@ -24,7 +24,7 @@ public static partial class Map
     /// <summary>Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI
     /// frame of the in-game HUD on, the game's map renderer draws <see cref="MapCanvasView.World"/> into
     /// <see cref="MapCanvasView.Clip"/> (terrain and the explored-map fog as the game's map shows them; not its marker
-    /// icons, the player's arrow or map layers: draw your own on top, <see cref="MapCanvasView.ToUi"/>). The canvas
+    /// icons, the player's arrow or map layers: draw your own on top, <see cref="MapCanvasView.ToUi(double, double)"/>). The canvas
     /// exists while no world is loaded and while a game screen covers the HUD; it draws again on its own. Where canvases
     /// can never draw here (a dedicated server, an older kiln-core, a game build that is not measured) it is still made and
     /// never draws (<see cref="MapCanvas.Reason"/>). Removed when the mod unloads or with
@@ -63,7 +63,7 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     public bool Visible { get; init; } = true;
 
     /// <summary>Also drawn while a game screen is open over the HUD (inventory, map, menus). Off by default: the canvas
-    /// shows on the plain in-game HUD only, as HUD widgets do.</summary>
+    /// shows on the plain in-game HUD only. Hidden HUD and full-screen paths always suppress it.</summary>
     public bool AllScreens { get; init; }
 
     /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
@@ -106,6 +106,7 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     }
 
     /// <summary>Where a world position shows on the HUD, in UI units (its height is ignored).</summary>
+    /// <param name="position">The world position to project.</param>
     public Vector2 ToUi(WorldPosition position) => ToUi(position.X, position.Z);
 }
 
@@ -135,7 +136,8 @@ public sealed class MapCanvas : IDisposable
     [AnyThread]
     public string DisplayName => _view.DisplayName;
 
-    /// <summary>The canvas was drawn in the last UI frame of the in-game HUD. False while no world is loaded, while a game
+    /// <summary>The game submitted terrain for this canvas in the last UI frame. Individual tiles may still be
+    /// streaming. False while no world is loaded, while a game
     /// screen covers the HUD (unless <see cref="MapCanvasView.AllScreens"/>), while it is hidden or outside the screen, the
     /// game's map is not ready yet, or canvases do not draw here: <see cref="Reason"/> says why.</summary>
     [AnyThread]
