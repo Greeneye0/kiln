@@ -20,8 +20,10 @@ internal sealed class RespawnChoiceReplies
             Events.On<ServerStoppingEvent>(_ => replies.Stop());
             ServiceTick.Add("kiln.players preferred altar", (in TickInfo _) =>
             {
-                if (replies._waiting.Count != 0 && Backend.Current.OnServerWorldThread)
-                    replies.Pump(Lifecycle.ServerSession);
+                if (replies._waiting.Count == 0) return;
+                // The host can lose the server without receiving a world-destroy event.
+                if (Lifecycle.Phase == ServerPhase.Idle) replies.Stop();
+                else if (Backend.Current.OnServerWorldThread) replies.Pump(Lifecycle.ServerSession);
             });
         }
         finally { ModContext.CurrentMod = caller; }

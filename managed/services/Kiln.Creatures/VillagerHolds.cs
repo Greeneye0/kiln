@@ -456,6 +456,17 @@ internal sealed class VillagerHolds
         }
     }
 
+    internal void EndWalk(EntityId e)
+    {
+        if (Backend.Current.OnServerWorldThread) Drop(e, ForWalk);
+        else if (_held.TryGetValue(e, out var h))
+        {
+            // An idle host has no world to write to. Native routines already dropped that world's holds.
+            h.Reasons &= ~ForWalk;
+            if (h.Reasons == 0) _held.Remove(e);
+        }
+    }
+
     public void Drop(EntityId e, int reason)
     {
         if (!_held.TryGetValue(e, out var h)) return;

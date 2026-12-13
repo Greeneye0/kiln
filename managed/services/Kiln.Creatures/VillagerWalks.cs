@@ -262,7 +262,7 @@ internal sealed class VillagerWalks
     internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
     internal Action<Villager> Hold = static v => Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
     internal Func<EntityId, bool> HeldForWalk = static e => Villagers.Holds.WalkReady(e);
-    internal Action<EntityId> Unhold = static e => Villagers.Holds.Drop(e, VillagerHolds.ForWalk);
+    internal Action<EntityId> Unhold = static e => Villagers.Holds.EndWalk(e);
     internal Func<Villager, WorldPosition?> HomeOf = static v => Leash.TryGetHome(v.Entity, out var h) ? h : null;
     internal Func<Villager, double> LeashOf = static v => Leash.LeashOf(v);
     internal Func<VillagerWalk, double, bool> Widen = static (w, r) => new GameVillagers(w.NativeOwner.Name).Widen(w.Villager, r);
@@ -686,7 +686,7 @@ internal sealed class VillagerWalks
     {
         // PathPump keys cancellation by the submitting mod and server session. A pump or a different
         // mod's explicit order usually has a different ambient caller. Closed worlds retire their own tickets.
-        if (w.Session != Session() || w.Mod is { Alive: false }) return;
+        if (!ServerThread() || w.Session != Session() || w.Mod is { Alive: false }) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = w.Mod;
         try { CancelPath(request); }
@@ -779,8 +779,18 @@ internal sealed class VillagerWalks
         if (!HooksWorldStop || Interlocked.Exchange(ref _stopHooked, 1) == 1) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
-        try { Events.On<ServerStoppingEvent>(_ => Clear()); }
-        catch (Exception x) when (x is InvalidOperationException or NotSupportedException) { _stopHooked = 0; }
+        try
+        {
+            // A hosted world can disappear without WorldDestroy. Entry.ClientPre then runs the
+            // serialized service tick in Idle, with no more server or creature steps.
+            ServiceTick.Add("villager walk shutdown", (in TickInfo _) =>
+            {
+                if (Lifecycle.Phase != ServerPhase.Idle || _walks.Count == 0) return;
+                Clear();
+            });
+            Events.On<ServerStoppingEvent>(_ => Clear());
+        }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException) { /* idle tick remains installed */ }
         finally { ModContext.CurrentMod = outer; }
     }
 
