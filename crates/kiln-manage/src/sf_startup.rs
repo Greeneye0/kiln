@@ -614,6 +614,14 @@ impl SfStartupSkipped {
 }
 
 impl SfStartupFailure {
+    /// Doctor's fallback when the Steam file list is unavailable. Use the full cause before
+    /// it is shortened for display, and never send a server failure to the client verifier.
+    pub(crate) fn needs_client_verify(&self) -> bool {
+        !self.server && !self.kept_game_files && (self.stale_game_data ||
+            [Some(&self.raw_error), self.raw_retry_error.as_ref(), self.raw_recovery_error.as_ref()]
+                .into_iter().flatten().any(|e| e.contains(VERIFY_WORDS) || e.to_ascii_lowercase().contains("kfc.bak is missing")))
+    }
+
     /// "ShroudForge 1.7.9's own loader", "ShroudForge, hosted by Kiln,".
     fn who(&self) -> String {
         who(self.own_loader, self.version.as_deref())

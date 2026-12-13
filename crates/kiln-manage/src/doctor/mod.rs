@@ -462,10 +462,7 @@ fn sf_clean_copy_failure(game: &Path, wine: bool) -> bool {
     if crate::sfi_routing::route_of(game).interpreter() {
         return false;
     }
-    crate::sf_startup::failure(game, wine).is_some_and(|f| !f.kept_game_files &&
-        (f.stale_game_data || f.cure.as_deref().is_some_and(|c| c.contains("Verify integrity of game files"))
-            || [Some(&f.error), f.retry_error.as_ref(), f.recovery_error.as_ref()].into_iter().flatten()
-                .any(|e| e.to_lowercase().contains("kfc.bak is missing"))))
+    crate::sf_startup::failure(game, wine).is_some_and(|failure| failure.needs_client_verify())
 }
 
 fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>, evidence: &str) -> DoctorFinding {

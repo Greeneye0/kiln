@@ -815,3 +815,49 @@ fn preview_requires_the_game_lock_folder_and_bounded_records() {
     assert!(fx.finding("chain-missing").unwrap().fix.unwrap().blocked.is_some());
     assert!(fx.finding("game-data-not-steam").is_none());
 }
+
+#[test]
+fn only_a_client_clean_copy_failure_can_replace_an_unavailable_file_list() {
+    let fx = Fx::new("no-list", Platform::Windows);
+    fx.write("kiln/state/shroudforge.json", br#"{"mode":"failed","startupPrepared":false}"#);
+    let record = |target: &str, error: &str, recovery: &str| {
+        let state = serde_json::json!({"schemaVersion": 1, "assets": {
+            "schemaVersion": 1, "phase": "startup", "status": "failed",
+            "target": target, "error": error, "recovery": recovery, "completedAt": 1780000000
+        }});
+        fx.write("shroudforge/state.json", &serde_json::to_vec(&state).unwrap());
+    };
+    let missing = "enshrouded.kfc.bak is missing";
+    record("enshrouded_server", missing, "failed");
+    assert!(crate::sf_startup::failure(&fx.game, false).is_some());
+    assert!(fx.finding("game-data-not-steam").is_none(), "server failure in a shared folder");
+    record("enshrouded", "mod configuration error", "failed");
+    assert!(fx.finding("game-data-not-steam").is_none());
+    record("enshrouded", missing, "kept");
+    assert!(fx.finding("game-data-not-steam").is_none());
+    record("enshrouded", &format!("{} {missing}", "x".repeat(350)), "failed");
+    let f = fx.finding("game-data-not-steam").expect("use the full recorded cause");
+    assert!(!f.args.contains_key("steamSize"));
+    fx.write(BACKUP_FILES[0], b"header");
+    fx.write(BACKUP_FILES[1], b"data");
+    assert!(fx.finding("game-data-not-steam").is_none(), "an old failure cannot condemn today's backup");
+}
+
+#[test]
+fn confirmation_is_local_to_the_install_and_the_game_lock_is_required() {
+    let a = Fx::new("first-install", Platform::Windows);
+    let b = Fx::new("other-install", Platform::Windows);
+    for fx in [&a, &b] {
+        fx.write("kiln/chain.ini", b"missing.dll");
+    }
+    let f = a.finding("chain-missing").unwrap();
+    let wrong = repair(&b.input(), &f.id, &token(&f), By::Mcp, &no_open).unwrap_err();
+    assert_eq!(wrong.code, ErrorCode::Conflict);
+    let _guard = crate::state::lock_game(&a.game, std::time::Duration::ZERO, &|| false).unwrap().unwrap();
+    let busy = repair(&a.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap_err();
+    assert_eq!(busy.code, ErrorCode::Busy);
+    for fx in [&a, &b] {
+        assert_eq!(fx.read("kiln/chain.ini"), "missing.dll");
+        assert!(!fx.game.join("kiln/doctor").exists());
+    }
+}
