@@ -465,7 +465,10 @@ private:
         const uint32_t h = hash(e);
         for (uint32_t i = 0; i < kProbe; ++i) {
             const Slot& s = slots_[(h + i) & (kSlots - 1)];
-            if (s.key.load(std::memory_order_acquire) == e) return &s;
+            const auto key = s.key.load(std::memory_order_acquire);
+            if (key == e) return &s;
+            // A swept slot has a nonzero version. Only a never-used slot ends a probe chain.
+            if (!key && !s.ver.load(std::memory_order_acquire)) return nullptr;
         }
         return nullptr;
     }
@@ -539,17 +542,15 @@ public:
             if (s1 & 1u) continue;
             const uint32_t n = std::min(n_.load(std::memory_order_acquire), kMax);
             uint32_t lo = 0, hi = n;
-            while (lo < hi) {  // the first row with this key
+            while (lo < hi) {  // lower bound of the complete instance key
                 const uint32_t mid = lo + (hi - lo) / 2;
-                if (key_[mid].load(std::memory_order_acquire) < k) lo = mid + 1;
+                const uint64_t id = key_[mid].load(std::memory_order_acquire);
+                if (id < k || (id == k && trig_[mid].load(std::memory_order_acquire) < trigger)) lo = mid + 1;
                 else hi = mid;
             }
             float r = 1.0f;
-            for (uint32_t i = lo; i < n && key_[i].load(std::memory_order_acquire) == k; ++i)
-                if (trig_[i].load(std::memory_order_acquire) == trigger) {
-                    r = from_bits(rate_[i].load(std::memory_order_acquire));
-                    break;
-                }
+            if (lo < n && key_[lo].load(std::memory_order_acquire) == k && trig_[lo].load(std::memory_order_acquire) == trigger)
+                r = from_bits(rate_[lo].load(std::memory_order_acquire));
             if (seq_.load(std::memory_order_relaxed) != s1) continue;
             return r;
         }
@@ -734,7 +735,7 @@ inline void seq_clock_all(KilnRegisters& r, const Layout& L, const Env& env, Cou
         return;
     }
     const uint32_t entity = env.entity_of(r.rbx);
-    if (is_player(entity)) return seq_clock(r, L, env, c, seen);
+    if (is_player(entity)) return seq_clock(r, L, env, c, seen, entity);
     if (!entity) return;
     const auto* seq = reinterpret_cast<const uint8_t*>(reg_by_index(r, L.seq_reg));
     auto* elapsed = reinterpret_cast<int64_t*>(r.rax);

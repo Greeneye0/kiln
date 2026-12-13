@@ -55,6 +55,7 @@ static std::atomic<uint32_t> g_ledger[8] = {};  // slot i: entity ids kEntity[i]
 static const uint32_t kEntities[8] = {5000, 0x80000005u, 1024, 777777, 2000, 2001, 2002, 2003};
 static std::atomic<bool> g_ledger_busy{false};
 static std::atomic<uint64_t> g_ledger_calls{0};
+static std::atomic<uint64_t> g_entity_calls{0};
 static int fake_alive(uint32_t entity, uint32_t incarnation) {
     g_ledger_calls.fetch_add(1, std::memory_order_relaxed);
     if (g_ledger_busy.load(std::memory_order_relaxed)) return -1;
@@ -103,7 +104,10 @@ struct World {
     Env env(uint8_t scope, uint8_t program, uint32_t step = 100, uint32_t local = 0, uint32_t now = 1000) {
         Env e;
         e.rates = &rates, e.records = &records, e.ranged = &ranged, e.bindings = &bindings, e.items = &items;
-        e.entity_of = [](uintptr_t accessor) -> uint32_t { return accessor ? *reinterpret_cast<uint32_t*>(accessor) : 0; };
+        e.entity_of = [](uintptr_t accessor) -> uint32_t {
+            ++g_entity_calls;
+            return accessor ? *reinterpret_cast<uint32_t*>(accessor) : 0;
+        };
         e.local_player = local;
         e.mark = Mark{scope, program, step};
         e.now_ms = now;
@@ -399,6 +403,7 @@ static void players_identical() {
     b.rows({row(5000, 7, 0.5f, {1}), row(3, 1, 9.0f, {1})});  // a player id in the table is never read (managed refuses it)
     cs::Instance in{4, seq_of(1), 5, 7.0f};
     b.remote.replace(&in, 1);
+    const auto calls = g_entity_calls.load();
     std::mt19937 rng(7);
     for (int i = 0; i < 2000; ++i) {
         const uint32_t player = 1 + rng() % 6;
@@ -414,6 +419,7 @@ static void players_identical() {
         CHECK(std::memcmp(fa.seq, fb.seq, sizeof fa.seq) == 0);
         CHECK(a.records.recent(scope, player, at) == b.records.recent(scope, player, at));
     }
+    CHECK(g_entity_calls == calls + 4000);  // one entity lookup per call for both hook paths
     CHECK(a.counters.seq == b.counters.seq && a.counters.unmarked == b.counters.unmarked);
     CHECK(b.cc.authority == 0 && b.cc.presentation == 0);
     // with no creature rows at all, seq_clock_all is seq_clock (and creature ids keep the game's timing)
