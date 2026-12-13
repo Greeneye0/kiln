@@ -259,18 +259,32 @@ inline bool due(const Queue& q, const Header& h, bool* dirty) {
     return !h.game.empty();
 }
 
-// The table to write: what this session asked for first, then what earlier starts carried, at most kMaxKeys (to_json's and
-// from_json's bound). Carried keys of mods that are gone stay while there is room, but never push out a key a cook asks for now.
+// The most bytes to_json writes for one entry: its key and value as JSON text, plus under 32 of indentation and punctuation. The
+// header ({"format", "game", "side"} and the braces) is under kHeaderBytes.
+constexpr size_t kHeaderBytes = 512;
+inline size_t entry_bytes(const std::string& key, const Answer& a) {
+    const auto text = [](const std::string& s) {
+        return nlohmann::ordered_json(s).dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace).size();
+    };
+    return text(key) + (a.known ? 34 : text(clip_utf8(a.why, kMaxWhy))) + 32;
+}
+
+// The table to write: what this session asked for first, then what earlier starts carried, at most kMaxKeys and kMaxFileBytes once
+// written (from_json's bounds: a larger file would cost the whole table at every start). Carried keys of mods that are gone stay
+// while there is room, but never push out a key a cook asks for now.
 inline Table bounded(const Table& learned, const std::set<std::string>& wanted) {
     Table out;
-    for (const std::string& k : wanted) {
-        if (out.size() >= kMaxKeys) break;
-        if (const auto it = learned.find(k); it != learned.end()) out.insert(*it);
-    }
-    for (const auto& kv : learned) {
-        if (out.size() >= kMaxKeys) break;
+    size_t bytes = kHeaderBytes;
+    const auto add = [&](const std::pair<const std::string, Answer>& kv) {
+        if (out.size() >= kMaxKeys || out.count(kv.first)) return;
+        const size_t n = entry_bytes(kv.first, kv.second);
+        if (bytes + n > kMaxFileBytes) return;
+        bytes += n;
         out.insert(kv);
-    }
+    };
+    for (const std::string& k : wanted)
+        if (const auto it = learned.find(k); it != learned.end()) add(*it);
+    for (const auto& kv : learned) add(kv);
     return out;
 }
 

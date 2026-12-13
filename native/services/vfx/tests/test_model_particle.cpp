@@ -209,6 +209,20 @@ void queue() {
     CHECK(from_json(to_json(hh, bounded(learned_now, asked)), hh, &back_in, &why_not));
     CHECK(back_in.size() == kMaxKeys && back_in.count("prop:Zz_Asked_Now") && back_in.at("prop:Zz_Asked_Now").model == guid(9));
     CHECK(bounded(carried, {}).size() == kMaxKeys && bounded({}, asked).empty());
+    // nor more bytes than from_json reads: 4096 refused prop keys of 127 bytes, mostly quote marks (two bytes each once escaped),
+    // came to 1.3 MB, so every later start dropped the whole table and every model particle drew nothing, for good
+    Table wide;
+    std::string last;
+    for (uint32_t i = 0; i < kMaxKeys; ++i) {
+        char num[8];
+        std::snprintf(num, sizeof num, "%04u", static_cast<unsigned>(i));
+        last = "prop:" + std::string(num) + std::string(123, '"');
+        wide[last] = Answer{false, {}, "no such item or template in this game"};
+    }
+    const std::string wide_text = to_json(hh, bounded(wide, {last}));
+    CHECK(wide_text.size() <= kMaxFileBytes);
+    CHECK(from_json(wide_text, hh, &back_in, &why_not) && back_in.count(last) && back_in.size() < kMaxKeys);
+    CHECK(bounded(learned_now, asked) == bounded(bounded(learned_now, asked), asked));  // what fits stays as it was
 
     // again() takes back only keys it knows
     full.again({"item:0x7fffffff"});
