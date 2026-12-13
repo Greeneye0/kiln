@@ -25,6 +25,9 @@ internal sealed class VillagerWalkFake : IKitFake
     {
         var state = VillagerCombatFake.StateOf(harness);
         ulong request = 0;
+        // The first service tick can have reported the production rows before this harness was attached.
+        ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Available);
+        ServiceCaps.Report(Villagers.WalkFightingCapability, CapabilityState.Available);
         _previous = Villagers.Walks;
         Villagers.Walks = new VillagerWalks
         {

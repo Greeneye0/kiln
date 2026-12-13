@@ -17,7 +17,12 @@ internal sealed class RespawnChoiceFake : IKitFake
 {
     public string Service => "kiln.players.respawn_choice";
     public void Register() => FakeTables.Features([Players.PreferredAltarCapability, Players.RespawnChoiceCapability]);
-    public void Start(KilnHarness harness) => Players.ScriptedRespawnWorld = KitFakes.State<World>(harness);
+    public void Start(KilnHarness harness)
+    {
+        Players.ScriptedRespawnWorld = KitFakes.State<World>(harness);
+        ServiceCaps.TakeBackOff(Players.PreferredAltarCapability);
+        ServiceCaps.Report(Players.RespawnChoiceCapability, CapabilityState.Available);
+    }
     public void BeforeStep(KilnHarness harness, ulong step) { }
     public void End(KilnHarness harness) => Players.ScriptedRespawnWorld = null;
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Preferred spawn altar", CoverageKind.RecordingFake,
