@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.21",
+      "version": "0.1.22",
       "since": "0.1.0",
       "history": [
         {
@@ -8927,6 +8927,9 @@
         },
         {
           "version": "0.1.21"
+        },
+        {
+          "version": "0.1.22"
         }
       ],
       "fields": {
@@ -24770,7 +24773,7 @@
           "id": 592,
           "since": "0.1.20",
           "kind": "function",
-          "side": "server",
+          "side": "both",
           "stability": "internal",
           "symbol": "queries/ColliderVolume",
           "modes": [
@@ -24797,7 +24800,7 @@
           "id": 593,
           "since": "0.1.20",
           "kind": "function",
-          "side": "server",
+          "side": "both",
           "stability": "internal",
           "symbol": "world/EntityRetire",
           "modes": [
@@ -24819,7 +24822,7 @@
           "id": 594,
           "since": "0.1.20",
           "kind": "function",
-          "side": "server",
+          "side": "both",
           "stability": "internal",
           "symbol": "world/EntityMapEmplace",
           "modes": [
@@ -24842,7 +24845,7 @@
           "id": 595,
           "since": "0.1.21",
           "kind": "function",
-          "side": "server",
+          "side": "both",
           "stability": "internal",
           "symbol": "creature-flight/FlyingStep",
           "modes": [],
