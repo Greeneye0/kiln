@@ -317,7 +317,7 @@ internal sealed unsafe class WorldStore
             var unusable = new List<string>();
             foreach (var (m, match) in order)
             {
-                if (!TryLoadManifest(m.Path, out var bundles, out var error))
+                if (!TryLoadManifest(m, out var bundles, out var error))
                 {
                     unusable.Add($"Kiln.Saves: manifest {Path.GetFileName(m.Path)} is unusable ({error}); trying an older one");
                     continue;
@@ -375,7 +375,7 @@ internal sealed unsafe class WorldStore
         {
             var values = new List<string>();
             foreach (var manifest in ListManifests(Path.Combine(root, "manifests")).Where(m => m.Pending))
-                if (TryLoadManifest(manifest.Path, out var bundles, out _))
+                if (TryLoadManifest(manifest, out var bundles, out _))
                     foreach (var (name, data) in bundles)
                         if (name == scope && data["keys"]?[PlayerStorageStore.Key] is { } document) values.Add(document.ToJsonString());
             return values;
@@ -386,7 +386,7 @@ internal sealed unsafe class WorldStore
         return result;
     }
 
-    private static string BlobHash(string scope, JsonNode? entry)
+    internal static string BlobHash(string scope, JsonNode? entry)
     {
         var sha = entry?["sha256"]?.GetValue<string>();
         if (sha is not { Length: 64 } || !sha.All(char.IsAsciiHexDigitLower))
@@ -394,28 +394,48 @@ internal sealed unsafe class WorldStore
         return sha;
     }
 
-    private bool TryLoadManifest(string path, out List<(string scope, JsonObject doc)> bundles, out string error)
+    // Older manifests can lack metadata. When present it must agree with the file the loader selected.
+    internal static JsonObject ReadManifest(byte[] bytes, ManifestName file, string? world)
+    {
+        var man = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?.AsObject()
+                  ?? throw new InvalidDataException("empty manifest");
+        if ((man["world"] is { } id && !string.Equals(id.GetValue<string>(), world, StringComparison.OrdinalIgnoreCase)) ||
+            (man["revision"] is { } revision && revision.GetValue<uint>() != file.Revision) ||
+            (man["worldUnix"] is { } unix && unix.GetValue<uint>() != file.Unix) ||
+            (man["state"] is { } state && state.GetValue<string>() != (file.Pending ? "pending" : "committed")))
+            throw new InvalidDataException("manifest does not match its world, revision, timestamp or state");
+        if (man["bundles"] is not JsonObject list) throw new InvalidDataException("missing bundles");
+        foreach (var (scope, entry) in list) BlobHash(scope, entry);
+        return man;
+    }
+
+    internal static JsonObject ReadBlob(string sha, byte[] bytes)
+    {
+        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (actual != sha) throw new InvalidDataException($"blob {sha[..12]} has sha256 {actual[..12]}");
+        return JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException("empty blob");
+    }
+
+    internal static bool Unreadable(Exception e) =>
+        e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException;
+
+    private bool TryLoadManifest(ManifestName file, out List<(string scope, JsonObject doc)> bundles, out string error)
     {
         bundles = [];
         error = "";
         try
         {
             Io("read");
-            var man = JsonNode.Parse(File.ReadAllBytes(path))?.AsObject() ?? throw new InvalidDataException("empty");
-            if (man["bundles"] is not JsonObject list) throw new InvalidDataException("missing bundles");
-            foreach (var (scope, entry) in list)
+            var man = ReadManifest(File.ReadAllBytes(file.Path), file, WorldId);
+            foreach (var (scope, entry) in man["bundles"]!.AsObject())
             {
                 var sha = BlobHash(scope, entry);
                 Io("read");
-                var bytes = File.ReadAllBytes(BlobPath(sha));
-                var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
-                if (actual != sha) throw new InvalidDataException($"{scope}: blob {sha[..12]} has sha256 {actual[..12]}");
-                var doc = JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException($"{scope}: empty blob");
-                bundles.Add((scope, doc));
+                bundles.Add((scope, ReadBlob(sha, File.ReadAllBytes(BlobPath(sha)))));
             }
             return true;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (Unreadable(e))
         {
             error = e.Message;
             return false;
@@ -965,24 +985,13 @@ internal sealed unsafe class WorldStore
                 yield return (m, DataMatch.Staged);
     }
 
-    /// <summary>The first load candidate for the backup's revision that reads and names blobs that are all there.</summary>
+    /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>
     internal string? UsableManifest(uint rev, uint unix)
     {
         if (Root == null) return null;
         var all = ListManifests(Path.Combine(Root, "manifests"));
         foreach (var (candidate, _) in Candidates(all, rev, unix))
-        {
-            var p = candidate.Path;
-            try
-            {
-                if (!File.Exists(p) || JsonNode.Parse(File.ReadAllBytes(p))?["bundles"] is not JsonObject list) continue;
-                if (list.All(kv => File.Exists(BlobPath(BlobHash(kv.Key, kv.Value))))) return p;
-            }
-            catch (Exception e) when (e is IOException or InvalidDataException or JsonException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                // not usable: the next one
-            }
-        }
+            if (TryLoadManifest(candidate, out _, out _)) return candidate.Path;
         return null;
     }
 

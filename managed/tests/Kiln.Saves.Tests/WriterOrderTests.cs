@@ -114,11 +114,11 @@ public class WriterOrderTests : IDisposable
     }
 
     /// <summary>The next start, on that folder, with the world file of <paramref name="revision"/> on disk.</summary>
-    private static WorldStore StartOn(string folder, uint revision)
+    private static WorldStore StartOn(string folder, uint revision, string world = "instances-unit")
     {
         var store = new WorldStore();
         typeof(WorldStore).GetProperty("Root")!.SetValue(store, folder);
-        typeof(WorldStore).GetProperty("WorldId")!.SetValue(store, "instances-unit");
+        typeof(WorldStore).GetProperty("WorldId")!.SetValue(store, world);
         typeof(WorldStore).GetField("_opened", Hidden)!.SetValue(store, true);
         typeof(WorldStore).GetMethod("Load", Hidden)!.Invoke(store, [revision, 1000 + revision]);
         return store;
@@ -375,6 +375,45 @@ public class WriterOrderTests : IDisposable
         Directory.CreateDirectory(dir);
         _copies.Add(dir);
         return dir;
+    }
+
+    [Theory]
+    [InlineData("corrupt blob")]
+    [InlineData("wrong world")]
+    [InlineData("wrong revision")]
+    [InlineData("wrong timestamp")]
+    [InlineData("duplicate bundles")]
+    public void ABackupAndReloadRejectTheSameDamagedConfirmation(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 22);
+        _h.StageOnly(1);
+        Written();
+        var path = Confirmed(1, 1001);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        switch (damage)
+        {
+            case "corrupt blob":
+                var blob = Assert.Single(Store.BlobsOf(path).Except(Store.BlobsOf(Pending(1))));
+                File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+                break;
+            case "wrong world": manifest["world"] = Guid.NewGuid().ToString(); break;
+            case "wrong revision": manifest["revision"] = 2; break;
+            case "wrong timestamp": manifest["worldUnix"] = 1002; break;
+        }
+        File.WriteAllText(path, damage == "duplicate bundles" ? "{\"bundles\":{},\"bundles\":{}}" : manifest.ToJsonString());
+        var backup = SavesBackups.Create("recover", 1, 1001, SaveReason.Backup);
+        var copy = Path.Combine(backup.Directory, "worlds", world.ToString());
+        Assert.True(File.Exists(Path.Combine(copy, "manifests", Path.GetFileName(Pending(1)))));
+        var restored = StartOn(copy, 1, world.ToString());
+        Assert.Equal(DataMatch.Staged, restored.Match);
+        Assert.Equal(22, Value(restored, 0));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(22, Value(Store, 0));
     }
 
     [Fact]
