@@ -51,7 +51,13 @@ int failures = 0, checks = 0;
     } while (0)
 
 constexpr uint32_t kNpcHash = 0xA11CE;  // the fake world's hash of DynamicActiveNpcState
+constexpr uint32_t kDynState = 0x0;     // DynamicEnemy01BehaviorState.state (1 byte)
+constexpr uint32_t kDynHome = 0x10;     // DynamicEnemy01BehaviorState.homeZonePosition (float3, 12 bytes)
+constexpr uint32_t kDynTargetValid = 0x1c;  // DynamicEnemy01BehaviorState.movementTargetIsValid (1 byte)
+constexpr uint32_t kDynMoveTarget = 0x20;   // DynamicEnemy01BehaviorState.movementTarget (float3, 12 bytes)
+constexpr uint32_t kDynReturnStart = 0x420; // DynamicEnemy01BehaviorState.returnHomeStartTime (keen::Time, 8 bytes)
 constexpr int64_t kEnabled = 0x498;     // DynamicEnemy01BehaviorState.enabled
+constexpr uint32_t kWalkerState = 0x0;  // DynamicPathWalker.state (1 byte)
 constexpr uint32_t kTargetPos = 0xb0;   // DynamicPathWalker.targetPosition (float3, 12 bytes)
 constexpr uint32_t kLookAt = 0xbc;      // DynamicPathWalker.lookAtTarget (float3, 12 bytes)
 constexpr uint32_t kWalkingActive = 0x124;  // DynamicPathWalker.isWalkingActive
@@ -62,8 +68,35 @@ struct Entity {
     uint8_t dyn[1256] = {};
     uint8_t npc_state[136] = {};
     uint8_t walker[456] = {};
+    uint8_t& state() { return dyn[kDynState]; }
+    uint8_t& target_valid() { return dyn[kDynTargetValid]; }
     uint8_t& enabled() { return dyn[kEnabled]; }
+    uint8_t& walker_state() { return walker[kWalkerState]; }
     uint8_t& walking() { return walker[kWalkingActive]; }
+    void set_home(float x, float y, float z) {
+        const float v[3] = {x, y, z};
+        std::memcpy(dyn + kDynHome, v, 12);
+    }
+    void set_move_target(float x, float y, float z) {
+        const float v[3] = {x, y, z};
+        std::memcpy(dyn + kDynMoveTarget, v, 12);
+    }
+    void set_return_start(int64_t t) { std::memcpy(dyn + kDynReturnStart, &t, 8); }
+    int64_t return_start() const {
+        int64_t t = 0;
+        std::memcpy(&t, dyn + kDynReturnStart, 8);
+        return t;
+    }
+    bool home_is(float x, float y, float z) const {
+        float v[3] = {};
+        std::memcpy(v, dyn + kDynHome, 12);
+        return std::fabs(v[0] - x) < 1e-3f && std::fabs(v[1] - y) < 1e-3f && std::fabs(v[2] - z) < 1e-3f;
+    }
+    bool move_target_is(float x, float y, float z) const {
+        float v[3] = {};
+        std::memcpy(v, dyn + kDynMoveTarget, 12);
+        return std::fabs(v[0] - x) < 1e-3f && std::fabs(v[1] - y) < 1e-3f && std::fabs(v[2] - z) < 1e-3f;
+    }
     void set_target(float x, float y, float z) {
         const float v[3] = {x, y, z};
         std::memcpy(walker + kTargetPos, v, 12);
@@ -119,28 +152,71 @@ bool entity_exists(KilnEntity e) { return g.ents.count(e) != 0; }
 int64_t rules_ai_switch_offset() { return kEnabled; }
 bool rules_ai_off(KilnEntity e) { return g.ai_off.count(e) != 0; }
 bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
-    if (qname != "keen::ecs::DynamicPathWalker") return false;
-    out->qname = std::string(qname);
-    out->size = 456;
-    out->record = 1;
-    return true;
+    if (qname == "keen::ecs::DynamicPathWalker") {
+        out->qname = std::string(qname);
+        out->size = 456;
+        out->record = 1;
+        return true;
+    }
+    if (qname == "keen::ecs::DynamicEnemy01BehaviorState") {
+        out->qname = std::string(qname);
+        out->size = 1256;
+        out->record = 2;
+        return true;
+    }
+    return false;
 }
 bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, uint32_t* size) {
-    if (t.qname != "keen::ecs::DynamicPathWalker") return false;
-    if (name == "isWalkingActive") {
-        *offset = kWalkingActive;
-        *size = 1;
-        return true;
+    if (t.qname == "keen::ecs::DynamicPathWalker") {
+        if (name == "state") {
+            *offset = kWalkerState;
+            *size = 1;
+            return true;
+        }
+        if (name == "isWalkingActive") {
+            *offset = kWalkingActive;
+            *size = 1;
+            return true;
+        }
+        if (name == "targetPosition") {
+            *offset = kTargetPos;
+            *size = 12;
+            return true;
+        }
+        if (name == "lookAtTarget") {
+            *offset = kLookAt;
+            *size = 12;
+            return true;
+        }
+        return false;
     }
-    if (name == "targetPosition") {
-        *offset = kTargetPos;
-        *size = 12;
-        return true;
-    }
-    if (name == "lookAtTarget") {
-        *offset = kLookAt;
-        *size = 12;
-        return true;
+    if (t.qname == "keen::ecs::DynamicEnemy01BehaviorState") {
+        if (name == "state") {
+            *offset = kDynState;
+            *size = 1;
+            return true;
+        }
+        if (name == "homeZonePosition") {
+            *offset = kDynHome;
+            *size = 12;
+            return true;
+        }
+        if (name == "movementTargetIsValid") {
+            *offset = kDynTargetValid;
+            *size = 1;
+            return true;
+        }
+        if (name == "movementTarget") {
+            *offset = kDynMoveTarget;
+            *size = 12;
+            return true;
+        }
+        if (name == "returnHomeStartTime") {
+            *offset = kDynReturnStart;
+            *size = 8;
+            return true;
+        }
+        return false;
     }
     return false;
 }
@@ -315,15 +391,24 @@ void fresh(Fake f = Fake{}) {
     kcr::s_state = KILN_VILLAGER_BRAINS_OFF;
     kcr::g_armed = -1;
     kcr::g_on.clear();
+    kcr::g_returns.clear();
+    kcr::g_return_gen = 0;
     kcr::g_bodies.clear();
     kcr::g_scanned = false;
     kcr::g_last_scan = 0;
     kcr::g_detail = "no villager combat bodies in this start";
     kcr::g_logs.clear();
     kcr::g_walker_tried = false;
+    kcr::g_off_walker_state = -1;
     kcr::g_off_walking = -1;
     kcr::g_off_target = -1;
     kcr::g_off_look = -1;
+    kcr::g_return_tried = false;
+    kcr::g_off_state = -1;
+    kcr::g_off_home = -1;
+    kcr::g_off_target_valid = -1;
+    kcr::g_off_move_target = -1;
+    kcr::g_off_return_start = -1;
     g_side = KILN_SIDE_SERVER;
     for (auto* c : {&kcr::s_slices, &kcr::s_villager_slices, &kcr::s_unknown, &kcr::s_stage_writes, &kcr::s_pre_writes, &kcr::s_slot_misses})
         c->store(0);
@@ -888,6 +973,234 @@ void test_escort_downed_recover_and_stand_fight_keep_walker_active() {
     stop_world();
 }
 
+void test_return_to_post_drives_return_home_from_idle_and_waits_for_start() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = 0;         // Invalid: first time his enemy brain runs
+    g.ents[10].walking() = 0;
+    g.ents[10].walker_state() = 8;  // stale TargetReached from a previous walk
+    g.ents[10].set_return_start(999999999LL);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+
+    const KilnVec3 post{125.5, 42.0, -310.25};
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    // Same step: brain is still off, so return does not fire yet.
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0 && g.ents[10].state() == 0 && g.ents[10].walker_state() == 8);
+
+    // Next step: brain turns on (and isWalkingActive = 1), but state is Invalid (0), so Start is NOT skipped.
+    pre();
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1 && g.ents[10].walking() == 1);
+    CHECK(g.ents[10].state() == 0 && g.ents[10].walker_state() == 8);
+
+    // Game runs Invalid -> Start -> Idle (2); next step enters ReturnHome (7) and resets stale walker state.
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome);
+    CHECK(g.ents[10].home_is(125.5f, 42.0f, -310.25f));
+    CHECK(g.ents[10].move_target_is(125.5f, 42.0f, -310.25f));
+    CHECK(g.ents[10].target_valid() == 1);
+    CHECK(g.ents[10].return_start() == 0);
+    CHECK(g.ents[10].walker_state() == kWalkerStateUnknown);
+    CHECK(g.marks.size() == 1 && g.marks[0] == 10);
+    CHECK(g.walker_marks.size() == 1 && g.walker_marks[0] == 10);
+
+    // Request was consumed: subsequent steps do not re-write or re-mark even if he returns to Idle.
+    g.ents[10].state() = kStateIdle;
+    g.ents[10].walker_state() = 8;
+    pre();
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle && g.ents[10].walker_state() == 8);
+    CHECK(g.marks.empty() && g.walker_marks.empty());
+
+    // WaitAtHome (9) also transitions into ReturnHome cleanly, including on a self-hosted client world.
+    g_side = KILN_SIDE_CLIENT;
+    g.ents[10].state() = kStateWaitAtHome;
+    g.ents[10].walker_state() = 8;
+    const KilnVec3 post2{200.0, 50.0, 100.0};
+    CHECK(villager_return_to_post_api(42, 10, &post2) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].move_target_is(200.0f, 50.0f, 100.0f) &&
+          g.ents[10].walker_state() == kWalkerStateUnknown);
+    stop_world();
+}
+
+void test_return_to_post_never_interrupts_combat_and_updates_post() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateCombat;
+    g.ents[10].walker_state() = 2;  // Walking
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);
+
+    // In Combat: ReturnToPost must NOT interrupt combat, and must be consumed so it does not fire late after combat.
+    const KilnVec3 postA{10.0, 20.0, 30.0};
+    CHECK(villager_return_to_post_api(42, 10, &postA) == KILN_OK);
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateCombat && g.ents[10].walker_state() == 2);
+    CHECK(g.marks.empty() && g.walker_marks.empty());
+    // Later back in Idle after combat: old pre-combat request was consumed and does NOT fire spuriously.
+    g.ents[10].state() = kStateIdle;
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle);
+
+    // Already walking in ReturnHome toward postA: same post does NOT disturb walker state.
+    g.ents[10].state() = kStateReturnHome;
+    g.ents[10].set_home(10.0f, 20.0f, 30.0f);
+    g.ents[10].set_move_target(10.0f, 20.0f, 30.0f);
+    g.ents[10].target_valid() = 1;
+    g.ents[10].walker_state() = 2;  // Walking
+    CHECK(villager_return_to_post_api(42, 10, &postA) == KILN_OK);
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].walker_state() == 2);
+    CHECK(g.marks.empty() && g.walker_marks.empty());
+
+    // Changing post while already in ReturnHome updates movementTarget/homeZonePosition and resets walker state.
+    const KilnVec3 postB{80.0, 20.0, 90.0};
+    CHECK(villager_return_to_post_api(42, 10, &postB) == KILN_OK);
+    g.marks.clear();
+    g.walker_marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome);
+    CHECK(g.ents[10].home_is(80.0f, 20.0f, 90.0f) && g.ents[10].move_target_is(80.0f, 20.0f, 90.0f));
+    CHECK(g.ents[10].target_valid() == 1 && g.ents[10].return_start() == 0);
+    CHECK(g.ents[10].walker_state() == kWalkerStateUnknown);
+    CHECK(g.marks.size() == 1 && g.walker_marks.size() == 1);
+    stop_world();
+}
+
+void test_return_to_post_validation_cleanup_and_pre_fallback() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    enemy(20);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+
+    const KilnVec3 post{50.0, 10.0, 60.0};
+    const KilnVec3 bad{std::nan(""), 0.0, 0.0};
+    CHECK(villager_return_to_post_api(0, 10, &post) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(villager_return_to_post_api(42, 0, &post) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(villager_return_to_post_api(42, 10, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(villager_return_to_post_api(42, 99, &post) == KILN_ERR_NOT_FOUND);
+    CHECK(villager_return_to_post_api(42, 20, &post) == KILN_ERR_UNAVAILABLE);
+    g.tick = false;
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_ERR_WRONG_THREAD);
+    g.tick = true;
+
+    // Clear with nullptr only clears caller's own request, and succeeds even if entity is gone.
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    CHECK(villager_return_to_post_api(99, 10, nullptr) == KILN_OK);  // different owner: leaves 42's request
+    CHECK(kcr::g_returns.count(10) == 1);
+    CHECK(villager_return_to_post_api(42, 10, nullptr) == KILN_OK);  // owner 42 clears it
+    CHECK(kcr::g_returns.empty());
+    CHECK(villager_return_to_post_api(42, 999, nullptr) == KILN_OK); // gone entity: OK
+
+    // Owner release and brain-off clear pending return requests.
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    brains_release_owner(42);
+    CHECK(kcr::g_returns.empty());
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    CHECK(villager_brain_api(42, 10, 0) == KILN_OK);
+    CHECK(kcr::g_returns.empty());
+    stop_world();
+
+    // Pre-write fallback (when stage is not yet active or refused): Pre applies ReturnHome cleanly.
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = 0;         // Invalid first
+    g.ents[10].walker_state() = 8;  // stale TargetReached
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    pre();  // enabled becomes 1, state is 0 -> deferred so Start runs
+    CHECK(g.ents[10].enabled() == 1 && g.ents[10].state() == 0);
+    g.ents[10].state() = kStateIdle;
+    pre();  // now Idle -> Pre applies ReturnHome and resets walker_state
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].move_target_is(50.0f, 10.0f, 60.0f) &&
+          g.ents[10].walker_state() == kWalkerStateUnknown);
+    CHECK(kcr::g_returns.empty());
+    stop_world();
+}
+
+// An order that no longer holds the post (another order, Stand, a calm Watch, a downing: VillagerFights' StopOrders)
+// ends the brain's walk home at once, so an Escort never first finishes the walk to the old post.
+void test_a_null_post_ends_the_walk_home() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    enemy(20);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    const KilnVec3 post{125.5, 42.0, -310.25};
+    CHECK(villager_return_to_post_api(42, 10, &post) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateReturnHome && g.ents[10].target_valid() == 1);
+    g.ents[10].set_target(125.5f, 42.0f, -310.25f);  // path_walking took the walk
+    g.ents[10].walker_state() = 2;                     // Walking
+
+    // the order goes: Idle, no movement target, a zero walker target (path_walking's zero-target branch stops him)
+    CHECK(villager_return_to_post_api(42, 10, nullptr) == KILN_OK);
+    CHECK(g.ents[10].state() == kStateIdle && g.ents[10].target_valid() == 0 && g.ents[10].target_zero());
+    CHECK(g.ents[10].home_is(125.5f, 42.0f, -310.25f));  // the home zone is the order's to reset (StopOrders)
+    CHECK(kcr::g_returns.empty());
+    // and nothing comes back on the next steps
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle);
+
+    // never a fight, nor a walk somewhere else than his home zone (not Kiln's walk to a post)
+    g.ents[10].state() = kStateCombat;
+    g.ents[10].target_valid() = 1;
+    g.ents[10].set_target(1.0f, 2.0f, 3.0f);
+    CHECK(villager_return_to_post_api(42, 10, nullptr) == KILN_OK);
+    CHECK(g.ents[10].state() == kStateCombat && g.ents[10].target_valid() == 1 && !g.ents[10].target_zero());
+    g.ents[10].state() = kStateReturnHome;
+    g.ents[10].set_move_target(500.0f, 42.0f, 0.0f);
+    CHECK(villager_return_to_post_api(42, 10, nullptr) == KILN_OK);
+    CHECK(g.ents[10].state() == kStateReturnHome && !g.ents[10].target_zero());
+
+    // a creature that is no villager body, or no entity at all: OK, nothing written
+    g.ents[20].state() = kStateReturnHome;
+    CHECK(villager_return_to_post_api(42, 20, nullptr) == KILN_OK);
+    CHECK(g.ents[20].state() == kStateReturnHome);
+    CHECK(villager_return_to_post_api(42, 999, nullptr) == KILN_OK);
+    stop_world();
+}
+
 }  // namespace
 
 int main() {
@@ -907,6 +1220,10 @@ int main() {
     test_a_start_without_bodies_says_so_once();
     test_brain_off_stops_active_path_walker();
     test_escort_downed_recover_and_stand_fight_keep_walker_active();
+    test_return_to_post_drives_return_home_from_idle_and_waits_for_start();
+    test_return_to_post_never_interrupts_combat_and_updates_post();
+    test_return_to_post_validation_cleanup_and_pre_fallback();
+    test_a_null_post_ends_the_walk_home();
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

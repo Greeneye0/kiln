@@ -68,9 +68,14 @@ internal interface IVillagerCombatGame
     /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
     void Combat(EntityId villager, bool on);
     void Escort(EntityId villager, EntityId player, double distance, double catchUp);
+    /// <summary>His post is his enemy brain's home zone, its walk there ends within 1.5 m of it, and hostiles within
+    /// <paramref name="radius"/> m are his (<paramref name="leash"/> is not a setting his brain has: see VillagerCombat.Hold).</summary>
     void Post(EntityId villager, WorldPosition post, double radius, double leash);
+    /// <summary>Starts his enemy brain's walk home (ReturnHome) to <paramref name="post"/> from Idle on its next update
+    /// (kiln.creatures' villager_return_to_post); never in a fight, and a walk under way to the same post is left as it is.</summary>
+    void ReturnToPost(EntityId villager, WorldPosition post);
     void Attack(EntityId villager, EntityId target);
-    /// <summary>The order's parts on his enemy brain go (the guard order, the home zone and leash, the held target).</summary>
+    /// <summary>The order's parts on his enemy brain go (the guard order, the home zone and its walk there, the held target).</summary>
     void StopOrders(EntityId villager);
     /// <summary>Holds or clears a downed animation pose on the villager (kiln.creatures' anim_state stage on locomotion_animation).</summary>
     void DownedPose(EntityId villager, VillagerDownedPose pose);
@@ -90,6 +95,13 @@ internal interface IVillagerCombatGame
 internal sealed class VillagerFights
 {
     internal const long PumpMs = 250, WatchMs = 1000, AttackRefreshMs = 4000, WakeMs = 3000;
+    // A held post: Kiln starts the walk there again at most every PostReturnRetryMs while he is away from it with no target,
+    // and doubles the wait (up to PostReturnMaxRetryMs) after a walk that brought him less than PostReturnProgress m nearer
+    // (a post the navigation grid cannot reach costs a path query per wait, not per step). He is at his post within
+    // PostReturnDistance m across and PostReturnHeight m up or down: above the 1.5 m the game's walk stops at
+    // (GameVillagerCombat.PostArriveRadius, from the end of the path on the grid), so a villager who arrived stays in Idle.
+    internal const long PostReturnRetryMs = 3000, PostReturnMaxRetryMs = 24000;
+    internal const double PostReturnDistance = 2.0, PostReturnHeight = 3.0, PostReturnProgress = 1.0;
     // Die_FullBody is 150 frames @ 60 fps (2.50 s) and Die_Idle_Fullbody blends in over 0.30 s; switching at 2.40 s
     // blends seamlessly into looping Death_Loop so late-streaming clients see him lying down instead of collapsing late.
     internal const long DownedIdleAfterMs = 2400;
@@ -106,6 +118,8 @@ internal sealed class VillagerFights
         public bool WorkerSkipped, BrainOn;  // the two halves of the switch as Kiln made them
         public long WakeUntilMs;  // > 0: woken by a GoTo, the switch waits for him to leave bed or seat
         public long NextMs, NextWatchMs, NextAttackMs, CalmSinceMs = -1;
+        public long NextReturnMs, ReturnWaitMs;  // the walk to his post: next look, and the wait after the last start
+        public double ReturnAway = -1;           // metres from the post when Kiln last started it (-1: not since)
         public bool Releasing;    // VillagerCombat ended the driver's downing: its Ended is ours
         public VillagerDownedOutcome? OwnThen;  // the downing event changed the outcome: Kiln's own timer
         public long DownSinceMs;
@@ -363,9 +377,13 @@ internal sealed class VillagerFights
                 break;
             case VillagerFightOrder.Hold x:
                 _game.Post(e, x.Post, x.Radius, x.Leash);
+                ForgetReturn(f);
+                MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
             case VillagerFightOrder.Watch x:
                 _game.Post(e, x.Post, x.AlertRadius, Math.Min(200, x.AlertRadius + 15));
+                ForgetReturn(f);
+                MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
             case VillagerFightOrder.Attack x:
                 _game.Attack(e, x.Target);
@@ -381,6 +399,7 @@ internal sealed class VillagerFights
         var e = f.V.Entity;
         f.Mode = VillagerCombatMode.Civilian;
         f.WakeUntilMs = 0;
+        ForgetReturn(f);
         f.CalmSinceMs = -1;
         ClearDownedPose(f);
         _game.Brain(e, false);
@@ -530,6 +549,7 @@ internal sealed class VillagerFights
         var from = f.Mode;
         f.Mode = VillagerCombatMode.Downed;
         f.DownSinceMs = _game.NowMs;
+        ForgetReturn(f);
         f.OwnThen = null;
         _game.Brain(e, false);  // he lies where he fell: both brains off (his worker stays skipped)
         f.BrainOn = false;
@@ -613,7 +633,7 @@ internal sealed class VillagerFights
     private void Step(Entry f, long now)
     {
         var e = f.V.Entity;
-        if (!_game.TryGetPosition(e, out _))
+        if (!_game.TryGetPosition(e, out var at))
         {
             ClearDownedPose(f);
             _game.ForgetDowning(e);
@@ -648,6 +668,9 @@ internal sealed class VillagerFights
             case VillagerFightOrder.Escort x when !_game.IsPlayerHere(x.Player):
                 End(f, VillagerCombatChange.PlayerLeft);
                 return;
+            case VillagerFightOrder.Hold x when f.Mode == VillagerCombatMode.Fighting:
+                MaybeReturnToPost(f, x.Post, now, at);
+                return;
             case VillagerFightOrder.Attack x when !_game.Alive(x.Target):
                 End(f, VillagerCombatChange.TargetGone);
                 return;
@@ -655,25 +678,76 @@ internal sealed class VillagerFights
                 _game.Attack(e, x.Target);  // the held target lasts a few seconds: hold it again
                 f.NextAttackMs = now + AttackRefreshMs;
                 return;
-            case VillagerFightOrder.Watch x when now >= f.NextWatchMs:
-                f.NextWatchMs = now + WatchMs;
-                var near = HostileNear(x.Post, x.AlertRadius);
-                if (f.Mode == VillagerCombatMode.Civilian)
+            case VillagerFightOrder.Watch x:
+                if (now >= f.NextWatchMs)
                 {
-                    if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
-                    if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
-                    else Refused(f, VillagerCombatMode.Civilian, why);
-                    return;
+                    f.NextWatchMs = now + WatchMs;
+                    var near = HostileNear(x.Post, x.AlertRadius);
+                    if (f.Mode == VillagerCombatMode.Civilian)
+                    {
+                        if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
+                        if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
+                        else Refused(f, VillagerCombatMode.Civilian, why);
+                        return;
+                    }
+                    if (near) f.CalmSinceMs = -1;
+                    else if (f.CalmSinceMs < 0) f.CalmSinceMs = now;
+                    else if (now - f.CalmSinceMs >= (long)(x.CalmAfter > TimeSpan.Zero ? x.CalmAfter : DefaultCalm).TotalMilliseconds)
+                    {
+                        Civilian(f);
+                        Changed(f, VillagerCombatMode.Fighting, VillagerCombatChange.Calm);
+                        return;
+                    }
                 }
-                if (near) f.CalmSinceMs = -1;
-                else if (f.CalmSinceMs < 0) f.CalmSinceMs = now;
-                else if (now - f.CalmSinceMs >= (long)(x.CalmAfter > TimeSpan.Zero ? x.CalmAfter : DefaultCalm).TotalMilliseconds)
-                {
-                    Civilian(f);
-                    Changed(f, VillagerCombatMode.Fighting, VillagerCombatChange.Calm);
-                }
+                if (f.Mode == VillagerCombatMode.Fighting)
+                    MaybeReturnToPost(f, x.Post, now, at);
                 return;
         }
+    }
+
+    // His walk to a held post (a Hold, or a Watch while alarmed). The game's enemy brain walks a fighter to his home zone
+    // only when a fight ends (enemy01 enters ReturnHome from Combat or Investigate, never from Idle), so with no target and
+    // away from the post Kiln starts that walk (kiln.creatures' villager_return_to_post), and looks again after the wait:
+    // a walk still under way to the same post is left alone there. In a fight he goes where the fight takes him; the
+    // game's own ReturnHome brings him back when it ends.
+    private void MaybeReturnToPost(Entry f, WorldPosition post, long now, WorldPosition? current = null)
+    {
+        var e = f.V.Entity;
+        if (now < f.NextReturnMs) return;
+        if (!_game.Target(e).IsNone)
+        {
+            f.ReturnAway = -1;  // a fight moves him: the next walk starts afresh
+            return;
+        }
+        WorldPosition at;
+        if (current is { } p) at = p;
+        else if (!_game.TryGetPosition(e, out at)) return;
+        if (AtPost(at, post))
+        {
+            f.ReturnAway = -1;
+            f.ReturnWaitMs = 0;
+            return;
+        }
+        var away = at.DistanceTo(post);
+        f.ReturnWaitMs = f.ReturnAway >= 0 && f.ReturnAway - away < PostReturnProgress
+            ? Math.Min(Math.Max(f.ReturnWaitMs, PostReturnRetryMs) * 2, PostReturnMaxRetryMs)
+            : PostReturnRetryMs;
+        f.ReturnAway = away;
+        _game.ReturnToPost(e, post);
+        f.NextReturnMs = now + f.ReturnWaitMs;
+    }
+
+    private static void ForgetReturn(Entry f)
+    {
+        f.NextReturnMs = 0;
+        f.ReturnWaitMs = 0;
+        f.ReturnAway = -1;
+    }
+
+    internal static bool AtPost(WorldPosition at, WorldPosition post)
+    {
+        double dx = at.X - post.X, dz = at.Z - post.Z;
+        return dx * dx + dz * dz <= PostReturnDistance * PostReturnDistance && Math.Abs(at.Y - post.Y) <= PostReturnHeight;
     }
 
     private bool HostileNear(WorldPosition post, double radius)

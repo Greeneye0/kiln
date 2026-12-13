@@ -35,11 +35,13 @@ public abstract record VillagerFightOrder
     /// <param name="CatchUp">How far behind he may fall before the catch-up teleport (metres; 10 to 500; 0: never).</param>
     public sealed record Escort(EntityId Player, double Distance = 4, double CatchUp = 40) : VillagerFightOrder;
 
-    /// <summary>A Vanguard who fights from the start: he holds <paramref name="Post"/>, takes on hostiles within
-    /// <paramref name="Radius"/> metres of it and goes back to it beyond <paramref name="Leash"/> metres.</summary>
+    /// <summary>A Vanguard who fights from the start: he holds <paramref name="Post"/> and takes on hostiles within
+    /// <paramref name="Radius"/> metres of it. Away from the post with no target he walks there (the game's own walk home,
+    /// on its navigation grid near players) and stays; after a fight he walks back.</summary>
     /// <param name="Post">Where he stands.</param>
     /// <param name="Radius">How near a hostile has to come before he takes it on (metres; 2 to 100).</param>
-    /// <param name="Leash">How far from the post he chases (metres; at least <paramref name="Radius"/>, at most 200).</param>
+    /// <param name="Leash">Checked (metres; at least <paramref name="Radius"/>, at most 200) but no limit on his chase: the
+    /// game's chase leash is a setting his enemy brain does not have, so he follows a fight as far as it goes.</param>
     public sealed record Hold(WorldPosition Post, double Radius = 15, double Leash = 30) : VillagerFightOrder;
 
     /// <summary>A Vanguard who lives his own life until a hostile comes within <paramref name="AlertRadius"/> metres of
