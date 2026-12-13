@@ -1398,4 +1398,15 @@ public sealed class VillagerWalkTests
     [InlineData(EnemyState.Invalid)]
     public void A_return_cannot_be_queued_behind_an_unrelated_brain_task(EnemyState state) =>
         Assert.False(VillagerWalkDriver.AllowsReturn(state, EntityId.None, EnemyFeatures.Move | EnemyFeatures.ReturnHome));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Escort_and_attack_are_busy_even_without_the_optional_post_driver(bool escort)
+    {
+        var s = new Script { FightingOn = false };
+        VillagerFightOrder order = escort ? new VillagerFightOrder.Escort(new EntityId(7)) : new VillagerFightOrder.Attack(new EntityId(8));
+        s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None);
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+    }
 }

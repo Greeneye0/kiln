@@ -372,6 +372,8 @@ internal sealed class VillagerWalks
         {
             if (!ReferenceEquals(f.Owner, walk.Mod))
                 return Done(walk, VillagerWalkState.Busy, at, "another mod owns his combat order");
+            if (f.Order is VillagerFightOrder.Escort or VillagerFightOrder.Attack)
+                return Done(walk, VillagerWalkState.Busy, at, $"his {f.Order.GetType().Name} order steers him");
             switch (f.Mode)
             {
                 case VillagerCombatMode.Downed:
@@ -380,8 +382,6 @@ internal sealed class VillagerWalks
                     if (!Can(Villagers.WalkFightingCapability))
                         return Done(walk, VillagerWalkState.Unavailable, at, $"{Villagers.WalkFightingCapability} is off: {Why(Villagers.WalkFightingCapability)}");
                     if (!f.Target.IsNone) return Done(walk, VillagerWalkState.Busy, at, "he is fighting");
-                    if (f.Order is not (VillagerFightOrder.Hold or VillagerFightOrder.Watch))
-                        return Done(walk, VillagerWalkState.Busy, at, $"his {f.Order.GetType().Name} order steers him (a walk of an Escort or Attack is not built)");
                     if (!f.Ready || !CanSteer(e))
                         return Done(walk, VillagerWalkState.Busy, at, "his worker or enemy brain is not ready to walk");
                     walk.Fighter = true;
