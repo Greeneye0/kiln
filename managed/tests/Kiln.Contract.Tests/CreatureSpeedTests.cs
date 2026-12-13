@@ -299,6 +299,9 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Step(7);                             // the body check (every 30 steps, at 7)
         Assert.Empty(CreatureSpeedFake.Last);
         Assert.Empty(CreatureAttackSpeedState.Applied);
+        CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrBusy;  // the old body's value is gone, not only unplayed:
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));             // a busy ledger reads what is kept, and nothing is
+        CreatureSpeedFake.IncarnationRc = 0;
         CreatureAttackSpeed.Set(C(Wolf), 0.5);  // the new body's own value
         Assert.Equal([(Wolf, 4u, 0.5f)], CreatureSpeedFake.Last);
 
@@ -653,7 +656,12 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         Assert.Equal([(Wolf, Seq1, 1000L, 0.5f)], LastRemote);  // its own client world: in process
         var pushes = CreatureSpeedFake.Remote.Count;
         CreatureAttackSpeedRelay.Receive(_sent[^1]);  // the copy kiln.net would echo: ignored
+        CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.InitialFor()!);  // an echoed snapshot too
         Assert.Equal(pushes, CreatureSpeedFake.Remote.Count);
+        // a late copy from the world this host ran before (another session number) must not empty its list
+        CreatureAttackSpeedRelay.Receive(Msg(_sent[^1].Session + 1, 9, false, R(Bat, Seq2, 50, 2.0f)));
+        Assert.Equal(pushes, CreatureSpeedFake.Remote.Count);
+        Assert.Equal([(Wolf, Seq1, 1000L, 0.5f)], LastRemote);
         Assert.Single(CreatureAttackSpeedRelay.Playing);
         Assert.Equal(1, CreatureAttackSpeedRelay.Playing.Count(p => p.Value.Rate == 0.5f));
     }
