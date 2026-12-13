@@ -483,6 +483,7 @@ public class WriterOrderTests : IDisposable
     [InlineData("partial")]
     [InlineData("bad hash")]
     [InlineData("corrupt blob")]
+    [InlineData("repaired blob")]
     public void PruningPreservesTheOnlyLoadableFallbackOfAGameBackup(string damage)
     {
         using var native = new FakeSavesTable();
@@ -500,6 +501,7 @@ public class WriterOrderTests : IDisposable
             case "absent": File.Delete(second); break;
             case "partial": File.WriteAllText(second, "{}"); break;
             case "bad hash": File.WriteAllText(second, "{\"bundles\":{\"world/mod-0\":{\"sha256\":\"bad\"}}}"); break;
+            case "repaired blob":
             case "corrupt blob":
                 var blob = Assert.Single(Store.BlobsOf(second).Except(Store.BlobsOf(first)));
                 File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
@@ -510,9 +512,18 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(13, Value(Store, 0));
         for (uint gen = 3; gen <= 41; gen++)
         {
-            Set(0, (int)gen);
+            // Recreating precisely the original bytes repairs the bad blob. Keep all
+            // other writes distinct so that the fallback really is the only good copy.
+            Set(0, damage == "repaired blob" && gen == 20 ? 20 : 100 + (int)gen);
             _h.WriteCurrentWorld(gen);
             _h.Save(gen);
+        }
+        if (damage == "repaired blob")
+        {
+            Assert.False(File.Exists(first));
+            Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+            Assert.Equal(20, Value(Store, 0));
+            return;
         }
         Assert.True(File.Exists(first), "pruning lost the only readable generation for the backup");
         Assert.True(File.Exists(only));
@@ -642,7 +653,7 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
         for (uint gen = 2; gen <= 41; gen++)
         {
-            Set(0, (int)gen);
+            Set(0, 100 + (int)gen);
             _h.WriteCurrentWorld(gen);
             _h.Save(gen);
         }
@@ -675,7 +686,7 @@ public class WriterOrderTests : IDisposable
         Written();
         for (uint gen = 3; gen <= 41; gen++)
         {
-            Set(0, (int)gen);
+            Set(0, 100 + (int)gen);
             _h.WriteCurrentWorld(gen);
             _h.Save(gen);
         }
