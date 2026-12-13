@@ -126,7 +126,8 @@ fn capabilities_rows_reasons_and_queries() {
     let t = ok("kiln_capabilities", json!({"reason": "conflict"}));
     assert!(t.contains("another module changed code") && t.contains("Conflicts page") && t.contains("Capabilities.Is"), "{t}");
     assert!(tool.schema["properties"]["reason"]["enum"].as_array().unwrap().contains(&json!("not-applicable")));
-    assert!(knowledge::reason_fix("not-applicable").contains("never reads"));
+    let t = ok("kiln_capabilities", json!({"reason": "not-applicable"}));
+    assert!(t.contains("unavailable") && t.contains("never reads") && t.contains("code 12"), "{t}");
     assert!(knowledge::reason_fix("other-13").contains("no name for"));
 }
 

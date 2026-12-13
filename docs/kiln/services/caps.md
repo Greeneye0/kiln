@@ -131,6 +131,7 @@ Case-sensitive, 1 to 96 bytes of `[A-Za-z0-9._/-]`:
 | `session` | waits for the session (no world yet, world data not loaded); the usual reason of a pending row |
 | `unknown` | no row of this name; never stored, only `Capabilities.Get` answers it |
 | `conflict` | Another module changed code this feature needs. Kiln skipped the hook (code 11, since 0.2.0-dev.32.38). The launcher's Conflicts page shows the feature and the module when known. |
+| `not-applicable` | This build never reads the field. An edit would have no effect, so the row stays unavailable (code 12). |
 
 For a conflict, the tools service asks sigdb about the first foreign change in the checked range. Its reason text looks like
 `symbol <name>: changed by <module> [<path>] (hooked or patched by someone else); Kiln does not put its own hook over it`.
