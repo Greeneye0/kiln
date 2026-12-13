@@ -3,9 +3,8 @@
 """KR-3B7E (Kiln 32.38): the game's own quick stack and move all transactions carry no Fuel accessor. Read-only static
 copies of the executables, never run.
 
-kiln.items' transfer hooks read the game's transaction with access_from_tx, which up to 32.38 needed all seven accessor
-words, Fuel (tx[7]) among them, on the first transaction it saw. A Quick Stack Station's deposit as the first transfer after
-a world loaded turned the hooks off ("its Fuel accessor word is null"). What this pins, on every copy given:
+Up to 32.38 a Quick Stack Station's deposit could turn the transfer hooks off ("its Fuel accessor word is null")
+unless access_from_tx had already accepted a full transaction for that registry. What this pins, on every copy given:
 
 - items/QuickStack, items/AreaDeposit (the Quick Stack Station's deposit), items/MoveAll and items/InventoryTxInit resolve
   (feature items.transfer) at the build's addresses; InventoryTxInit copies the setup's +0x70 (Fuel) to tx+0x38 (tx[7]);

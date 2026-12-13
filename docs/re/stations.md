@@ -1208,11 +1208,10 @@ and the placement is not made.
 (S `0xc49d2`..`0xc4aef`, C `0x2d8a32`..`0x2d8b4f`) and stores `+0x60`..`+0xbf` from zeroed `xmm0`/`xmm1` (the six
 `movdqa` at S `0xc4a57` / C `0x2d8ab7`): `+0x70`, the Fuel accessor, stays 0, and `InventoryTxInit` (S `0x1b9300`, C
 `0x419140`; `mov rax,[rdx+0x70]; mov [rcx+0x38],rax` at + `0x6f`) copies it to `tx+0x38`, the word kiln.items'
-`access_from_tx` reads as Fuel (`w[7]`). That check needs every accessor, so it refused every placement (`the server
-world's craft transaction did not check out (its accessors) ... (mode 1, payer 1)`, five times in Fuzen777's 31.13 log,
-once per try) and the game paid from the bag and the base alone. A placement's payment reads only InventorySetup and
-Inventory (the link counts, the setup flags) and takes through `PayMaterial` on the transaction itself: since #148 it is
-checked by those two (`access_from_tx_reads`, as a lock's payment), crafts keep the full check.
+`access_from_tx` reads as Fuel (`w[7]`). The old check required Fuel, so it refused all five placements in the 31.13
+report and the game paid from the bag and the base alone. Since #148 a placement checks only InventorySetup and
+Inventory (`access_from_tx_reads`) and takes through `PayMaterial` on the transaction itself. Ordinary crafts still use
+`access_from_tx`, which now requires six accessors and checks Fuel when present (KR-3B7E, items.md section 13).
 `build_sources_sigdb_test.py` checks the zeroed slot, the copy and the word on both executables.
 
 **Building Tools 0.34.0 (#148).** Its `pay_hook` (the blueprint call's redirect) calls `ApplyMaterials` with the program's

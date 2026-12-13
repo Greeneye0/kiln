@@ -1536,9 +1536,7 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
 }
 
 // ---- the game's own transaction, seen from the quick-stack / move-all hooks ----
-// Every transaction is checked (no per-registry shortcut): up to 32.38 the first transaction that passed cached its ECS
-// registry and later ones skipped the check, so whether a game transaction without a Fuel accessor (a Quick Stack Station's
-// deposit, a player's own quick stack or move all) turned the hooks off depended on what came first.
+// Check each transaction. Two transactions in the same registry can carry different accessors (KR-3B7E).
 bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
     auto no = [why](TxCheck c, int accessor = -1) {
         why->check = c;

@@ -448,25 +448,31 @@ callers: `0x1b5457`, `0x1b548a` (in `0x1b4e70`, EMF's equipItem) and `0x1b9e21`;
 
 **The transaction words** the hooks read (the game's own tx, as section 3 lists): `tx[0]` ProgramContext (`*tx[0]` the job,
 `JobStorage(job)` the entity storage), `tx[1]` item registry, `tx[3]` InventorySetup accessor, `tx[4]` Inventory, `tx[5]`
-ItemState, `tx[7]` Fuel, `tx[0x12]` OwnerRelationship, `tx[0x14]` InventoryEmptyState, `tx[0x1D]` SlotSelection. kiln.items checks every accessor's type
-index against the world's component map before it trusts them, on every transaction, and passes straight through if one differs.
+ItemState, `tx[7]` Fuel, `tx[0x12]` OwnerRelationship, `tx[0x14]` InventoryEmptyState, `tx[0x1D]` SlotSelection. On each
+active server transfer, kiln.items checks the type indices against that world's component map. Only Fuel may be missing.
+A mismatch disables the transfer hooks until restart. Prediction and client copies pass through before these checks.
 
-**The game's own transfers have no Fuel accessor (KR-3B7E) [dis].** Every quick stack and move all the game builds itself
-leaves its setup's `+0x70` zero, so `tx[7]` (`InventoryTxInit`: `mov rax,[rdx+0x70]; mov [rcx+0x38],rax`) is null:
-- the Quick Stack Station: its program (S `0x89940` on 27235125, C `0x279070` on 27234833; S `0x88a50` here) zeroes r13 at
-  its top (S `0x899b6`), never writes it again before the deposit, stores it to the setup's `+0x70` (`mov [rbp+0x60],r13`
-  with the setup at `rbp-0x10`, S `0x89c10`), runs `InventoryTxInit` (S `0x89d5f`) and hands that transaction to
-  `items/AreaDeposit` (S `0x89d90`), which passes it to quick stack as is;
-- the player's transfer handler (`inventory_actions`, S `0x1a1a70` on 27235125): the quick stack branch stores a zeroed r14
-  to `+0x70` (setup `rsp+0x50`, frame `rbp = rsp+0x100`: `mov [rbp-0x40],r14`, S `0x1a1d53`), the move all branch likewise
-  (S `0x1a2149`); on 26430253 / 26430625 the move all branch zeroes the whole setup through a constructor (S `0x6ec70`) and
-  never sets `+0x70`.
-The same holds on every build copy since 26430253 / 26430625 (`native/services/items/tests/transfer_fuel_sigdb_test.py`). The
-equip handler's transaction has none either (section 16), and equip calls move all (`0x1b5457`, `0x1b548a`). Up to 0.2.0-dev.32.38
-`access_from_tx` needed all seven words on the first transaction it saw per registry and then skipped the check: a game
-transfer first turned the hooks off ("its Fuel accessor word is null"; seen with a Quick Stack Station right after a world
-loaded, client 27234833), one after a kiln.items move or a craft payment passed unchecked. Since then Fuel is optional
-(checked when present) and every transaction is checked.
+**Transfers without Fuel (KR-3B7E) [dis].** The following addresses are for server 27235125 and client 27234833.
+`InventoryTxInit` copies setup `+0x70` into `tx[7]` at S `0x1bc59f`, C `0x41e5ef`.
+
+- The Quick Stack Station zeroes r13, then stores it at `rbp+0x60` (S `0x89c10`, C `0x279340`). Its setup starts at
+  `rbp-0x10`. It calls `InventoryTxInit` at S `0x89d5f`, then `AreaDeposit` at S `0x89d90`. That function keeps the
+  transaction in r15 and passes it to Quick Stack at S `0x1b628f` for each eligible chest.
+- The player's transfer handler (`inventory_actions`, S `0x1a1a70`, C `0x402990`) stores a zeroed r14 at `rbp-0x40` for
+  both Quick Stack (S `0x1a1d53`, C `0x402c73`) and Move All (S `0x1a2149`, C `0x403069`). This is setup `+0x70`
+  because `rbp = rsp+0x100` and the setup starts at `rsp+0x50`.
+- Equip and unequip pass their caller's transaction to Move All at S `0x1b8687`, `0x1b86ba` and `0x1bd041`. The
+  equipment action leaves Fuel zero too (section 16).
+
+`native/services/items/tests/transfer_fuel_sigdb_test.py` checks the station and both player branches on nine archived
+executables. On the oldest pair (26430253 / 26430625), Move All calls a constructor (S `0x6ec70`, C `0x25c030`) that
+clears the setup and leaves `+0x70` zero.
+
+**Why transfer rules sometimes worked through 0.2.0-dev.32.38.** A successful `access_from_tx` cached the registry
+pointer and skipped later accessor checks for it. A non-silent kiln.items Quick Stack or Move All could do this when
+rules, handlers or reporters were active. An ordinary craft could also do it when kiln.items checked the server payment.
+`handle_crafting_events` stores Fuel at S `0x8c26a`, C `0x27bb5a`, in the setup at context `+0x10` passed to
+`CraftRecipe`. Without an earlier success, the first active server transfer without Fuel disabled the hooks until restart.
 
 **A piece of gear moves with its item entity.** The slot transfer moves the stack record `{item, count, pide}` to the other
 slot and the commit rewrites the pide's `ItemState.containedInSlotId` and `OwnerRelationship`; the pide is not destroyed.
@@ -673,7 +679,7 @@ chained pieces, so a linear `.pdata` dump stops early):
   `0x144bb0` (the weapon-gem action).
 - `0x144950`, the whole change-equipment handler: `if (PlayerInput+0x1d0 == consumed+0x78) return` (the action's version
   against `consumedChangeEquipmentAction`); a setup block (section 3) with flags `0x04`, the context, `ItemRegistry`
-  (`+0x10`), `BalancingRegistry` (`+0x18`), no `AttributeRegistry` (`+0x20` = 0), the seven accessors, no `Fuel`, no
+  (`+0x10`), `BalancingRegistry` (`+0x18`), no `AttributeRegistry` (`+0x20` = 0), six accessors (InventorySetup twice), no `Fuel`, no
   PickupEvent, `InventoryFull`'s sender (`+0xA8`), no knowledge queue, operator = the current entity; `InventoryTxCtor`,
   `InventoryTxInit`; `type = PlayerInput+0x1d5` (`ChangeEquipmentAction.type`): 0 calls equip `0x1b4e70`, 1 calls
   unequip `0x1b9b80`, both `(EquipResult8* out, tx, u64 PlayerInput+0x1c8 (inventorySlotId), u8 PlayerInput+0x1d4
