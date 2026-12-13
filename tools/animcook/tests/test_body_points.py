@@ -75,6 +75,13 @@ class BodyPoints(unittest.TestCase):
             B.plan(self.root)
         self.assertFalse((self.root / "assets/cooked").exists())
 
+    def test_raw_graph_cannot_claim_a_slot_the_cooker_will_ignore(self):
+        self.blocks(self.body)
+        step = {"op": "graph", "name": "first.first", "skeleton": "first", "slots": self.body["slots"]}
+        for override in (dict(step, raw="raw.json"), dict(step, slots=["Generic00"])):
+            with self.subTest(override=override), self.assertRaisesRegex(B.BlocksError, "attachmentPoints"):
+                B.add_to({"steps": [override]}, self.recipe)
+
     def test_seat_warnings_use_rest_pose_and_authored_movement_collider(self):
         body = copy.deepcopy(self.body)
         body["slots"] = {"Root": "root"}
