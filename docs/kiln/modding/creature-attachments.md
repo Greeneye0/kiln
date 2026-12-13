@@ -33,6 +33,10 @@ public sealed class WolfGear : Mod
             Scale = 0.85f
         });
 
+        // A both-side mod stays loaded when the host returns to the menu.
+        Events.On<ServerStoppingEvent>(_ => wolves.Clear());
+        Events.On<ServerStartingEvent>(_ => wolves.Clear());
+
         // A summon and a revive each bring a new body.
         Events.On<PetSummonedEvent>(e => Track(e.Change.After));
         Events.On<PetRevivedEvent>(e => Track(e.Change.After));
@@ -41,12 +45,13 @@ public sealed class WolfGear : Mod
 
     private void Track(PetSnapshot pet)
     {
-        if (pet.Definition == "hound-mod:hound" && !pet.Body.IsNone)
+        if (pet.Definition == "hound-mod:hound" && !pet.Body.IsNone && pet.Body.HasSerial)
             wolves.TryAdd(pet.Body, null);
     }
 
     private void Dress()
     {
+        if (!Lifecycle.IsServerRunning || wolves.Count == 0) return;
         foreach (var (wolf, worn) in wolves.ToArray())
         {
             if (worn != null)
@@ -54,16 +59,28 @@ public sealed class WolfGear : Mod
                 // Ended: the body died, despawned or was retired. A new body is tracked again.
                 if (worn.Status == AttachmentStatus.Ended) wolves.Remove(wolf);
             }
-            else if (!wolf.IsAlive)
-                wolves.Remove(wolf);
-            else if (CreatureVisuals.Available && CreatureVisuals.Points(wolf).Contains("Chest"))
-                wolves[wolf] = pack.Attach(wolf);
+            else if (CreatureVisuals.Available)
+            {
+                try
+                {
+                    if (!wolf.IsAlive) wolves.Remove(wolf);
+                    else if (CreatureVisuals.Points(wolf).Contains("Chest"))
+                        wolves[wolf] = pack.Attach(wolf);
+                }
+                catch (KilnUnavailableException)
+                {
+                    // Skip this body if its identity can no longer be checked.
+                    wolves.Remove(wolf);
+                }
+            }
         }
     }
 }
 ```
 
-For a wild wolf, add its live `EntityRef` to the same map. A new body's rig and the template can take a few server ticks to load, so an empty point list or a null attachment means "try again later". `Dress` retries on each server tick while the body is live and keeps one handle per body. Each successful `Attach` requests a separate child, so never call it again while that body's handle is `Pending` or `Active`.
+For a wild wolf, add its live `EntityRef` to the same map only if it has a serial. Without one, `IsAlive` can only tell you that the numeric ID exists. Clear the map on stop and again on start in case the previous world ended without a stop event.
+
+A new body's rig and the template can take a few server ticks to load, so an empty point list or a null attachment means "try again later". `Dress` retries on each server tick while the body is live and keeps one handle per body. Each successful `Attach` requests a separate child, so never call it again while that body's handle is `Pending` or `Active`.
 
 ## Choose a point and fit the model
 
