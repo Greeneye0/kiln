@@ -332,7 +332,10 @@ internal static unsafe class CreatureAttackSpeedState
         if (_session != -1)
         {
             CreatureAttackSpeedRelay.ServerReset();
-            if (_applied.Count > 0 && Push(new())) _applied = new();
+            // STARTED independently resets native storage. A failed cleanup from a destroying
+            // thread cannot attest that this world's first, otherwise identical table is live.
+            if (_applied.Count > 0) Push(new());
+            _applied = new();
         }
         _session = now;
         ByMod.Clear();

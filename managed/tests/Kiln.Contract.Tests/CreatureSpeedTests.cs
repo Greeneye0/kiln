@@ -215,6 +215,23 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_refused_off_thread_stop_cannot_suppress_a_matching_first_write_in_the_next_world()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrWrongThread;
+        CreatureAttackSpeedState.WorldStopping();
+        CreatureSpeedFake.Pushed.Clear();  // the native world boundary independently retired the table
+        _session++;
+        // No artificial empty publication is needed in a fresh world.
+        CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrUnavailable;
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2));
+        Assert.Equal(1, CreatureAttackSpeed.Get(C(Wolf)));
+        CreatureSpeedFake.SetRc = 0;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Assert.Equal(2f, Assert.Single(CreatureSpeedFake.Last).Rate);
+    }
+
+    [Fact]
     public void The_first_owner_cannot_take_the_service_stop_handler_with_it()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2.0);
