@@ -206,6 +206,9 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     [Fact]
     public void VisualAttachment_rejects_invalid_rows_and_an_old_version_with_padding()
     {
+        _table->CreatureAttachments = null;
+        Assert.True(VisualsNative.TAttach == null);
+        _table->CreatureAttachments = &FakeList;
         _table->V2.V1.Header.Version = 1;
         Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
         Assert.Equal(0u, _calls);

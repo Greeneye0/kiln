@@ -176,7 +176,8 @@ internal static unsafe class VisualsNative
         get
         {
             var t = T;
-            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableAttach) ? (TableAttach*)t : null;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableAttach) &&
+                   ((TableAttach*)t)->CreatureAttachments != null ? (TableAttach*)t : null;
         }
     }
 
