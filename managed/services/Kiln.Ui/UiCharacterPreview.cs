@@ -34,12 +34,10 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
 
-    private readonly bool _local;
-
     internal UiCharacterPreview(PreviewNative.Table* table, ulong handle, int width, int height, ModContext? owner,
-        string detail = PreviewNative.NoBackend, EntityId subject = default, bool local = true)
+        string detail = PreviewNative.NoBackend)
     {
-        _table = table; _handle = handle; Owner = owner; _detail = detail; Subject = subject; _local = local;
+        _table = table; _handle = handle; Owner = owner; _detail = detail;
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Unavailable,
             Reason = 1, Width = (uint)width, Height = (uint)height };
     }
@@ -64,13 +62,9 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             _detail = "the preview's native record is no longer available";
         }
     }
-    /// <summary>The entity this preview shows, fixed at creation. For <see cref="Ui.CreateCharacterPreview(EntityId, int, int)"/>, the subject it was
-    /// given. For <see cref="Ui.CreateCharacterPreview(int, int)"/>, the local player's entity when the preview was created, or
-    /// <see cref="EntityId.None"/> where Kiln can't tell. Since 33.x.</summary>
-    public EntityId Subject { get; }
-    /// <summary>A readable name, never null or empty: "Local character preview", or "Character preview of entity 1234" for another
-    /// entity. Since 33.x.</summary>
-    public string DisplayName => _local ? "Local character preview" : $"Character preview of entity {Subject.Value}";
+    /// <summary>A readable name, never null or empty: "Local character preview" (it shows the local player's own character).
+    /// Since 33.x.</summary>
+    public string DisplayName => "Local character preview";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;
     /// <summary>Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).
@@ -179,48 +173,6 @@ public static unsafe partial class Ui
     public static UiCharacterPreview CreateCharacterPreview(int width, int height)
     {
         UiCharacterPreview.ValidateSize(width, height);
-        return CreateLocalPreview(width, height, LocalPlayer() ?? EntityId.None);
-    }
-
-    /// <summary>The capability of a preview of an entity other than the local player
-    /// (<see cref="CreateCharacterPreview(EntityId, int, int)"/>): a villager or NPC drawn wearing its own visible gear. Off on this
-    /// build (reason policy): Kiln has not yet proved where the game keeps another character's appearance, skeleton, dyes, hidden
-    /// slots and equipment for its preview renderer, and it never copies an inventory or changes an actor to stage a picture.
-    /// The local player's own entity is previewed under <see cref="CharacterPreviewCapability"/>. Since 33.x.</summary>
-    public const string CharacterPreviewEntityCapability = "ui.character_preview.entity";
-
-    internal const string EntityPreviewOff = "ui.character_preview.entity is off: Kiln previews the local player's own character only; " +
-        "another entity's appearance and equipment are not proved on this game build";
-
-    /// <summary>Creates a preview of <paramref name="subject"/> wearing its visible gear (each dimension 1..4096), drawn as
-    /// <see cref="CreateCharacterPreview(int, int)"/>'s is. For the local player's own entity this is the local-character preview
-    /// (<see cref="CharacterPreviewCapability"/>), and it ends when that player or the session changes. For any other entity the preview is
-    /// <see cref="UiCharacterPreviewState.Unavailable"/> while <see cref="CharacterPreviewEntityCapability"/> is off, and its
-    /// <see cref="UiCharacterPreview.Detail"/> says so. It never shows another character in the local player's place. A dedicated
-    /// server's preview is Unavailable too. Dispose it when finished; mod unload also disposes it. Any thread. Since 33.x.</summary>
-    /// <param name="subject">The entity to show: a player, villager or NPC in this client's world.</param>
-    /// <param name="width">Pixels, 1..4096.</param>
-    /// <param name="height">Pixels, 1..4096.</param>
-    /// <exception cref="ArgumentException"><paramref name="subject"/> is <see cref="EntityId.None"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A dimension is outside 1..4096.</exception>
-    public static UiCharacterPreview CreateCharacterPreview(EntityId subject, int width, int height)
-    {
-        UiCharacterPreview.ValidateSize(width, height);
-        if (subject.IsNone) throw new ArgumentException("a preview of an entity needs an entity: EntityId.None names none", nameof(subject));
-        if (LocalPlayer() == subject) return CreateLocalPreview(width, height, subject);
-        var owner = UiModCalls.Caller;
-        UiModCalls.RequireAlive(owner);
-        UiCaps.Rows.Ensure();
-        var preview = new UiCharacterPreview(null, 0, width, height, owner, EntityPreviewOff, subject, local: false);
-        UiEngine.TrackPreview(preview);
-        return preview;
-    }
-
-    // The local player's entity on this client, when kiln.client knows it. Tests replace it.
-    internal static Func<EntityId?> LocalPlayer = static () => Client.HasLocalPlayer && !Client.LocalPlayer.IsNone ? Client.LocalPlayer : null;
-
-    private static UiCharacterPreview CreateLocalPreview(int width, int height, EntityId subject)
-    {
         var owner = UiModCalls.Caller;
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
@@ -233,7 +185,7 @@ public static unsafe partial class Ui
             if (rc == 6) throw new InvalidOperationException("the mod is unloading");
             if (rc != 0 || handle == 0) detail = $"kiln.preview could not create a preview (result {rc})";
         }
-        var preview = new UiCharacterPreview(table, handle, width, height, owner, detail, subject);
+        var preview = new UiCharacterPreview(table, handle, width, height, owner, detail);
         UiEngine.TrackPreview(preview);
         return preview;
     }

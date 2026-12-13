@@ -832,12 +832,6 @@ static void capability_table() {
         const bool all = x.client && !x.build_problem && x.sites && x.installed && !x.fault && x.overlay == 1;
         CHECK((capability_row(x).state == KILN_CAP_AVAILABLE) == all);
     }
-    // ui.character_preview.entity: off with the reason on a client (held), wrong side elsewhere; never available
-    r = entity_capability_row(true);
-    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_POLICY && std::strstr(r.text, "held: ") == r.text &&
-          std::strstr(r.text, "ui.character_preview"));
-    r = entity_capability_row(false);
-    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE && r.text[0] != 0);
     // a sampleable texture: a single 2D picture of the target's size and a Vulkan format, on a known device
     TextureFacts f;
     f.image = 1; f.device = 2; f.width = 8; f.height = 4; f.layers = 1; f.type = 1; f.format = 0x25; f.samples = 1; f.mips = 1; f.usage = 0x4c;

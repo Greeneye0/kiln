@@ -239,21 +239,6 @@ inline CapabilityRow capability_row(const CapabilityInput& in) {
     return r;
 }
 
-// ui.character_preview.entity (33.x): a preview of an entity other than the local player. Off on every build for now:
-// where the client keeps another character's appearance, skeleton, dyes, hidden slots and equipment for the preview renderer
-// is not proved, and Kiln never copies an inventory or changes an actor to stage a picture. Ui.CreateCharacterPreview(EntityId,
-// ...) previews the local player's own entity through ui.character_preview and gives any other subject an Unavailable preview.
-inline CapabilityRow entity_capability_row(bool client) {
-    CapabilityRow r;
-    r.state = KILN_CAP_UNAVAILABLE;
-    r.reason = client ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_WRONG_SIDE;
-    std::snprintf(r.text, sizeof r.text, "%s",
-                  client ? "held: another entity's appearance and equipment inputs to the preview renderer are not proved on this game "
-                           "build; the local player's own entity previews under ui.character_preview"
-                         : "the character preview draws only in a game client");
-    return r;
-}
-
 // 0x1402b1ab0: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -> Data1/Data2/Data3 little-endian, then eight bytes in order.
 inline bool parse_engine_guid(const char* text, size_t length, Guid* out) {
     if (!text || !out || length < 36) return false;
