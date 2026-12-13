@@ -178,7 +178,8 @@ facts and supplied facts. A side whose link is unavailable declares an empty lis
   the previous acknowledgement. The client retries unanswered requests and renews a match every ten seconds.
   The server drops a match after thirty seconds of silence, even when the connection stays open.
 - The authority matches its own rules to the live connection’s declarations. It ignores older sequences and sends
-  updated registrations to each declaring peer when its rules change. Neither side sends decisions.
+  updated registrations to each declaring peer when its rules change. A player leaving, a reassigned slot or a
+  lost channel retires that declaration, even if the same ID reappears. Neither side sends decisions.
 - A new connection or world starts unmatched, even with reused machine handles or player slots. The host’s own
   player needs no network declaration. Changes travel asynchronously, so a new match can take a round trip.
 

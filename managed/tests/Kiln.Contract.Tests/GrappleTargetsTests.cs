@@ -756,6 +756,56 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWorkerObservingAssignmentOrChannelLossRevokesTheDeclaration(bool reassigned)
+    {
+        var hs = new GrappleHandshake();
+        using var x = Sub(Mod("a", 303), "x", _ => GrappleDecision.Accept);
+        var peer = Peer(8, P1.Value);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        Assert.True(hs.FromClient(peer, request));
+        _world.Peers = hs.Snapshot([peer]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        if (reassigned) peer.Player = P2;
+        else peer.Channels = new();
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        peer.Player = P1;
+        peer.Channels = new() { [GrappleNet.ChannelName] = 1 };
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Empty(hs.Snapshot([peer]).ByPlayer);
+        Assert.Null(hs.Reply(peer, request));
+        Assert.False(hs.FromClient(peer, request));
+        Assert.True(hs.FromClient(peer, request with { Seq = 2 }));
+        _world.Peers = hs.Snapshot([peer]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+    }
+
+    [Fact]
+    public void LeavingEndsPublishedMatchesEvenBeforeTheConnectionDisappears()
+    {
+        var hs = new GrappleHandshake();
+        using var x = Sub(Mod("a", 306), "x", _ => GrappleDecision.Accept);
+        var first = Peer(8, P1.Value);
+        var other = Peer(9, P2.Value);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        Assert.True(hs.FromClient(first, request));
+        Assert.True(hs.FromClient(other, request));
+        _world.Peers = hs.Snapshot([first, other]);
+        hs.PlayerLeft(P1);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
+        Assert.False(hs.FromClient(first, request));
+        Assert.Null(hs.Reply(first, request));
+        Assert.True(hs.FromClient(first, request with { Seq = 2 }));
+        _world.Peers = hs.Snapshot([first, other]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        hs.Worlds(2, 1);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+    }
+
     [Fact]
     public void RetirementDuringFirstLinkCannotLeaveADeadSubscription()
     {
