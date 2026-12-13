@@ -270,6 +270,17 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void The_menu_and_the_client_world_cannot_publish_authority()
+    {
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Authority;
+        Assert.False(CreatureAttackSpeed.Available);
+        CreatureSpeedFake.Parts |= CreatureSpeedNative.Ledger;
+        Backend.ServerWorldThread = false;
+        Assert.Throws<InvalidOperationException>(() => CreatureAttackSpeed.Set(C(Wolf), 3));
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
         Assert.True(CreatureAttackSpeed.Available);
@@ -426,7 +437,7 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         CreatureSpeedFake.Parts = CreatureSpeedNative.Authority;  // no server world: the ledger has nothing
         CreatureSpeedFake.Detail = "";
         CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrUnavailable;
-        Assert.True(CreatureAttackSpeed.Available);
+        Assert.False(CreatureAttackSpeed.Available);
         var e = AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
         Assert.Contains("no server world", e.Message);
         Assert.Contains("no server world", CreatureAttackSpeed.Reason);

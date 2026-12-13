@@ -36,7 +36,8 @@ internal static unsafe class CreatureAttackSpeedState
         get
         {
             var s = CreatureSpeedNative.Read();
-            return s is { } v && (v.Parts & CreatureSpeedNative.Authority) != 0;
+            const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
+            return s is { } v && (v.Parts & required) == required;
         }
     }
 
@@ -100,7 +101,8 @@ internal static unsafe class CreatureAttackSpeedState
                 "CreatureAttackSpeed.Set: a multiplier is finite and above 0 (1.0 is the game's timing, 2.0 twice as fast, 0.5 half)");
         Check(creature, "Set");
         Services.RequireTickThread("CreatureAttackSpeed.Set");
-        if (!Available) throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: creature attack speed is off here");
+        if (!Available) throw CreatureSpeedCaps.Off(Capability, $"CreatureAttackSpeed.Set: {Reason() ?? "creature attack speed is off here"}");
+        if (!ServerWorldLinks.Here) throw new InvalidOperationException("CreatureAttackSpeed.Set requires the server world's thread");
         var e = creature.Id.Value;
         var rc = Incarnation(e, out var incarnation);
         for (var i = 0; i < 3 && rc == CreatureSpeedNative.ErrBusy; i++) rc = Incarnation(e, out incarnation);
