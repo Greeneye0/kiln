@@ -170,6 +170,9 @@ internal static unsafe class RenderNative
     // ---- render textures (v6, 0.2.0-dev.32.14) ----
     public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
     public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
+    // world captures (0.2.0-dev.33): KILN_RENDER_CAPTURE_WORLD, KILN_RENDER_TEXTURE_WORLD_CAPTURE
+    public const uint CaptureWorld = 8;
+    public const uint TextureWorldCapture = 16;
 
     /// <summary>KilnRenderCapture (32 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]

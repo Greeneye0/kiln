@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6 in C# (0.2.0-dev.32.14): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
-// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells.
+// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells; world captures (0.2.0-dev.33).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -136,6 +136,49 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(RenderTextureState.Ended, t.State);
         Assert.Throws<ObjectDisposedException>(() => t.Capture());
         Assert.Equal(new RenderTextureStats(true, 2, 0, 0, 0, 3, ""), Render.TextureStats);
+    }
+
+    [Fact]
+    public void CaptureWorldAsksForTheWorldPictureAndReportsItsRefusal()
+    {
+        using var t = Render.CreateTexture(64, 32);
+        Assert.Equal(RenderTextureReason.None, t.CaptureWorld());
+        Assert.Equal(RenderNative.CaptureWorld, _captureFlags);
+        Assert.Equal(0u, _captureInterval);
+        Assert.Equal(RenderTextureReason.None, t.CaptureWorld(RenderCaptureArea.Whole, readBack: true));
+        Assert.Equal(RenderNative.CaptureWorld | RenderNative.CaptureReadBack, _captureFlags);
+        Assert.Equal(RenderTextureReason.None, t.CaptureWorldEvery(TimeSpan.FromMilliseconds(250)));
+        Assert.Equal(RenderNative.CaptureWorld | RenderNative.CaptureRepeat, _captureFlags);
+        Assert.Equal(250u, _captureInterval);
+        Assert.Throws<ArgumentOutOfRangeException>(() => t.CaptureWorldEvery(TimeSpan.FromMilliseconds(5)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => t.CaptureWorld(new RenderCaptureArea(0, 0.5f, 1, 0.5f)));
+        // the presented-picture capture does not carry the world flag
+        Assert.Equal(RenderTextureReason.None, t.Capture());
+        Assert.Equal(0u, _captureFlags & RenderNative.CaptureWorld);
+        // no picture of the world before the HUD: refused, never a presented-picture fallback
+        _refusal = (uint)RenderTextureReason.NoWorldSource;
+        Assert.Equal(RenderTextureReason.NoWorldSource, t.CaptureWorld());
+        Assert.Equal(RenderTextureReason.NoWorldSource, t.LastRefusal);
+        Assert.Equal(RenderNative.CaptureWorld, _captureFlags);
+        // the info flag
+        Assert.False(t.WorldCapture);
+        _info.Flags = RenderNative.TextureWorldCapture;
+        Assert.True(t.WorldCapture);
+    }
+
+    [Fact]
+    public void ReasonDisplayNamesAreReadableAndNeverEmpty()
+    {
+        var names = new HashSet<string>();
+        foreach (var r in Enum.GetValues<RenderTextureReason>())
+        {
+            var name = r.DisplayName();
+            Assert.False(string.IsNullOrWhiteSpace(name));
+            Assert.True(names.Add(name), name);
+            Assert.DoesNotContain("Reason ", name);
+        }
+        Assert.Equal(15, (int)RenderTextureReason.NoWorldSource);
+        Assert.Equal("Reason 99", ((RenderTextureReason)99).DisplayName());
     }
 
     [Fact]

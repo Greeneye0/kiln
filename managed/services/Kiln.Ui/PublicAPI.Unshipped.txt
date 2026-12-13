@@ -1,1 +1,9 @@
 #nullable enable
+const Kiln.Render.WorldCaptureCapability = "render.capture_world" -> string!
+Kiln.RenderTexture.CaptureWorld(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
+Kiln.RenderTexture.CaptureWorldEvery(System.TimeSpan interval, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
+Kiln.RenderTexture.WorldCapture.get -> bool
+Kiln.RenderTextureReason.NoWorldSource = 15 -> Kiln.RenderTextureReason
+Kiln.RenderTextureReasons
+static Kiln.Render.WorldCaptureAvailable.get -> bool
+static Kiln.RenderTextureReasons.DisplayName(this Kiln.RenderTextureReason reason) -> string!
