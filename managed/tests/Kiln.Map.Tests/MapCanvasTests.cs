@@ -462,6 +462,17 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void RegistrationChecksTheServiceEvenIfCreateWouldSucceed()
+    {
+        FakeMapV5.ServiceState = MapCanvasNative.StateOff;
+        FakeMapV5.ServiceReason = "the world tracker is off";
+        using var c = Draw();
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        Assert.Empty(FakeMapV5.Created);
+        Assert.Contains("world tracker", c.Reason);
+    }
+
+    [Fact]
     public void AShortReplyCannotReportSuccess()
     {
         using var c = Draw();

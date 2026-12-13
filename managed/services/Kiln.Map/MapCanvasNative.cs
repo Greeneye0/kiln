@@ -220,8 +220,9 @@ internal static unsafe class MapCanvasRuntime
             return canvas;
         }
         var t = MapCanvasNative.T5;
-        if (t == null || !MapCanvasNative.IsClient())
+        if (!Available(out var why) || t == null)
         {
+            canvas.Dormant = why;
             Mine.Watch(mod, canvas);  // even a canvas that never draws here belongs to the mod's lifetime
             return canvas;
         }
