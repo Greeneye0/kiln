@@ -4,7 +4,7 @@
 // the sequence runtime id the game replicates, the rate and this peer's replica create tick), never its local serials or incarnations:
 //  - a snapshot (every instance now) to each client when its Kiln handshake is done (a client still on its loading screen
 //    keeps it: the instances match nothing until the creature's replica plays them) and every 50 steps while any exist;
-//  - in between, the changes of each step (an instance at rate 1 is one that ended), numbered 1, 2, 3 ... in a session: a
+//  - in between, the changes of each step (1 means ended, 0 revokes the rate), numbered 1, 2, 3 ... in a session: a
 //    client applies a change message only right after the one before it, and otherwise waits for the next snapshot. A
 //    snapshot carries the number of the last change it includes (it takes no number of its own), so a snapshot sent to
 //    one joining client leaves the others' numbering whole; a client applies a snapshot that is not older than what it
@@ -133,7 +133,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
 
     private static void ServerTick(ulong step)
     {
-        var rated = CreatureAttackSpeedState.Applied.Count > 0;
+        var applied = CreatureAttackSpeedState.Applied;
+        var rated = applied.Count > 0;
         lock (Lock)
         {
             if (_sentSession != -1 && _sentSession != CreatureAttackSpeedState.Session()) ServerReset();
@@ -160,8 +161,13 @@ internal static unsafe partial class CreatureAttackSpeedRelay
             var diff = new List<Row>();
             foreach (var (k, rate) in next)
                 if (!_sent.TryGetValue(k, out var was) || was != rate) diff.Add(new Row(k.Item1, k.Item2, k.Item3, rate));
-            foreach (var k in _sent.Keys)
-                if (!next.ContainsKey(k)) diff.Add(new Row(k.Item1, k.Item2, k.Item3, 1.0f));  // ended
+            foreach (var (k, previous) in _sent)
+            {
+                if (next.ContainsKey(k)) continue;
+                // Let a delayed viewer finish an ordinary swing. A revoked rate must stop immediately.
+                var ended = applied.TryGetValue(k.Item1, out var body) && (float)body.Rate == previous;
+                diff.Add(new Row(k.Item1, k.Item2, k.Item3, ended ? 1.0f : 0.0f));
+            }
             _sent = next;
             if (diff.Count > 0) changes = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), ++_seq, false, diff.Take(MaxRows).ToArray());
             _snapshotDue |= changes is not null;
@@ -276,7 +282,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     Kept[k] = (r.Rate, 0, r.CreateTick);
                 }
                 foreach (var (k, v) in Kept.ToList())
-                    if (!present.Contains(k) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick);
+                    if (!present.Contains(k) && v.EndedAt == 0) Kept.Remove(k);  // may have missed a revocation
                 _lastSeq = m.Seq;
                 _gap = false;
                 _dirty = true;
@@ -300,7 +306,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 {
                     if (r.Entity == 0 || r.Sequence == 0) continue;
                     var k = (r.Entity, r.Sequence, r.Trigger);
-                    if (r.Rate == 1.0f || !Playable(r))
+                    if (r.Rate == 0.0f) Kept.Remove(k);
+                    else if (r.Rate == 1.0f || !Playable(r))
                     {
                         if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick);
                     }

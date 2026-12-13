@@ -936,6 +936,8 @@ void creatures_refresh(bool force) {
     std::string why;
     creature_inputs(g_crows, &next, &why);
     if (!force && same_inputs(next, g_cinputs)) return;
+    // Last host override cleared. Its client may run before the relay sends its revocation.
+    if (next.empty() && g_ctable.any()) g_cremote.replace(nullptr, 0);
     g_ctable.replace(next.data(), static_cast<uint32_t>(next.size()));
     g_cinputs = std::move(next);
     g_cdetail = why;

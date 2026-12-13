@@ -777,12 +777,26 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void Clear_revokes_an_active_swing_instead_of_keeping_it_for_a_lagging_viewer()
+    {
+        _hosting = true;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        Assert.Single(LastRemote);
+        CreatureAttackSpeed.Clear(C(Wolf));
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.Empty(LastRemote);
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+    }
+
+    [Fact]
     public void Losing_the_final_removal_still_gets_an_empty_snapshot()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);
         CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
-        CreatureAttackSpeedRelay.Tick(1);
         Replica(Wolf, 42, peer: 7);
+        CreatureAttackSpeedRelay.Tick(1);
         CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.ForPeer(_sent.Single(), 7));
         Assert.Single(LastRemote);
         CreatureSpeedFake.Instances = [];
@@ -792,6 +806,7 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         Assert.True(_sent[^1].Snapshot);
         Assert.Empty(_sent[^1].Rows);
         CreatureAttackSpeedRelay.Receive(_sent[^1]);
+        Assert.Empty(LastRemote);
         _now += CreatureAttackSpeedRelay.LingerMs + 1;
         CreatureAttackSpeedRelay.Expire();
         Assert.Empty(LastRemote);
@@ -817,7 +832,8 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         var full = Enumerable.Range(0, CreatureAttackSpeedRelay.MaxRows)
             .Select(i => R(Bat, Seq1, i, 2)).ToArray();
         CreatureAttackSpeedRelay.Receive(Msg(51, 1, true, full));
-        CreatureAttackSpeedRelay.Receive(Msg(51, 2, true, R(Wolf, Seq1, 2000, 3)));
+        CreatureAttackSpeedRelay.Receive(Msg(51, 2, false, full.Select(r => r with { Rate = 1 }).ToArray()));
+        CreatureAttackSpeedRelay.Receive(Msg(51, 3, false, R(Wolf, Seq1, 2000, 3)));
         Assert.Contains((Wolf, Seq1, 2000L, 3f), LastRemote);
         Assert.True(CreatureAttackSpeedRelay.Playing.Count <= CreatureAttackSpeedRelay.MaxRows);
     }

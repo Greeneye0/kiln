@@ -93,7 +93,7 @@ int main() {
     assert(!g_cinputs[0].attacks_known && g_cinputs[0].attacks.empty());
     arsenal = 1;
     assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK && g_cremote.any());
-    assert(t_set_creature_rates(nullptr, 0) == KILN_OK && !g_ctable.any());
+    assert(t_set_creature_rates(nullptr, 0) == KILN_OK && !g_ctable.any() && !g_cremote.any());
     assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK && !g_cremote.any());
     // Stopping on the destroying thread need not be a server tick. STARTED is a backup after a missed stop.
     for (uint32_t kind : {KILN_WORLD_STOPPING, KILN_WORLD_STARTED}) {
