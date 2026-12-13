@@ -842,6 +842,20 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_gap_on_the_authority_withdraws_the_unprovable_view()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Replica(Wolf, 42, peer: 7);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        Assert.Single(CreatureAttackSpeedRelay.ForPeer(_sent.Single(), 7).Rows);
+        Replica(0, 0, peer: 7, kind: 5);
+        CreatureAttackSpeedRelay.Tick(2);
+        Assert.True(_sent[^1].Snapshot);
+        Assert.Empty(CreatureAttackSpeedRelay.ForPeer(_sent[^1], 7).Rows);
+    }
+
+    [Fact]
     public void A_failed_idle_recovery_snapshot_is_retried()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);

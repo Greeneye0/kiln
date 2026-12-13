@@ -93,6 +93,9 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 var peer = send ? e.Peer : 0u;
                 if (e.Kind is PeerGone or Gap)
                 {
+                    // A server-side tracking gap can leave a client holding a rate
+                    // even if its own decoder did not lose the CREATE.
+                    if (send && e.Kind == Gap && (SentEntities.Count != 0 || Ended.Count != 0)) _replicaChanged = true;
                     Generations.Remove(peer);
                     continue;
                 }
@@ -105,15 +108,17 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     uint incarnation = 0;
                     if (send && CreatureAttackSpeedState.Incarnation(e.Entity, out incarnation) != CreatureSpeedNative.Ok)
                     {
-                        bodies.Remove(e.Entity);
+                        if (bodies.Remove(e.Entity) && (SentEntities.Contains(e.Entity) || Ended.ContainsKey(e.Entity)))
+                            _replicaChanged = true;
                         continue;
                     }
                     bodies[e.Entity] = (e.Tick, incarnation);
                     // A create can trail the Kiln handshake or arrive during a swing.
                     if (send && SentEntities.Contains(e.Entity)) _replicaChanged = true;
                 }
-                else if ((e.Kind is Destroyed or Left or Created) && Generations.TryGetValue(peer, out var known))
-                    known.Remove(e.Entity);
+                else if ((e.Kind is Destroyed or Left or Created) && Generations.TryGetValue(peer, out var known) &&
+                         known.Remove(e.Entity) && send && (SentEntities.Contains(e.Entity) || Ended.ContainsKey(e.Entity)))
+                    _replicaChanged = true;
             }
             if (!send && Kept.Count > 0 && !_ownView) _dirty = true;
         }

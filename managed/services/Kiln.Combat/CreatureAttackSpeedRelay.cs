@@ -187,10 +187,11 @@ internal static unsafe partial class CreatureAttackSpeedRelay
             if (_replicaChanged || revokeEnded || (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue)))
             {
                 if ((_replicaChanged || revokeEnded) && changes is null) ++_seq;
+                // Keep one idle recovery if a peer lost its proof just as the last swing ended.
+                _snapshotDue = revokeEnded || (_replicaChanged && next.Count == 0);
                 Ended.Clear();
                 _replicaChanged = false;
                 snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
-                _snapshotDue = revokeEnded;  // retain an idle recovery after an immediate revocation
             }
             // Publish the host view before allowing a concurrent reset to clear it.
             if (IsOwnCopy())
