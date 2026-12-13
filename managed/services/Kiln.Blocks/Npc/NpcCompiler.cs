@@ -257,6 +257,11 @@ internal static class NpcCompiler
     /// 0.2.0-dev.30.6 checked them only where a creature used it.</param>
     private static void CheckBehaviour(BlockContext ctx, BehaviourBlock b, string path, bool used)
     {
+        T RequiredPart<T>(PartRef<T>? part, string at) where T : class, IBlock =>
+            part == null || (part.Inline == null && part.Name == null)
+                ? throw new BlockError(ctx.Block, at, $"a {KindOf(typeof(T))} block or its name is required")
+                : ctx.Part(part, at);
+
         if (b.Brain != null && b.BrainName != null) throw new BlockError(ctx.Block, Join(path, "brain"), "a brain from code or by name, not both");
         if (b.BrainName is { } bn && NpcRuntime.Lookup(NpcRuntime.Brains, bn) == null)
             throw new BlockError(ctx.Block, Join(path, "brain"), $"no brain \"{bn}\": register it with Blocks.Brain(\"{bn}\", () => new MyBrain()) in OnLoad");
@@ -269,15 +274,15 @@ internal static class NpcCompiler
         foreach (var (rule, i) in (b.Rules ?? []).Select((r, i) => (r, i)))
         {
             var at = Join(path, $"rules[{i}]");
-            if (used) CheckRule(ctx, ctx.Part(rule, at), at, used: true);
+            if (used) CheckRule(ctx, RequiredPart(rule, at), at, used: true);
             else
-                try { CheckRule(ctx, ctx.Part(rule, at), at, used: false); }
+                try { CheckRule(ctx, RequiredPart(rule, at), at, used: false); }
                 catch (BlockError e) { ctx.Tolerate(e.Field ?? at, $"{e.Problem}{UnusedRule}"); }
         }
         var names = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < attacks.Count; i++)
         {
-            var a = ctx.Part(attacks[i], Join(path, $"attacks[{i}]"));
+            var a = RequiredPart(attacks[i], Join(path, $"attacks[{i}]"));
             CheckAttack(ctx, a, Join(path, $"attacks[{i}]"), i);
             if (!names.Add(a.Name ?? $"attack{i}")) throw new BlockError(ctx.Block, Join(path, $"attacks[{i}].name"), $"two attacks are called {a.Name}");
         }
@@ -332,7 +337,12 @@ internal static class NpcCompiler
         if (r.Every is double.NaN or <= 0 or > 3600) Bad("every", $"{r.Every} must be more than 0 and at most 3600 seconds");
         if (!double.IsFinite(r.Cooldown) || r.Cooldown < 0) Bad("cooldown", $"{r.Cooldown} must be finite and at least 0");
         if (r.Chance is double.NaN or < 0 or > 1) Bad("chance", $"{r.Chance} is outside 0..1");
-        if (r.Do.Count == 0) Bad("do", "a rule that does nothing");
+        if (r.When == null) Bad("when", "a condition list is required");
+        else for (var i = 0; i < r.When.Count; i++)
+            if (r.When[i] == null) Bad($"when[{i}]", "a condition is required");
+        if (r.Do is not { Count: > 0 }) Bad("do", "a rule that does nothing");
+        else for (var i = 0; i < r.Do.Count; i++)
+            if (r.Do[i] == null) Bad($"do[{i}]", "an action is required");
     }
 
     // ---- cooked files -----------------------------------------------------------------------------------------------
@@ -618,6 +628,8 @@ internal static class NpcCompiler
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
+            if (s == null) throw new BlockError(ctx.Block, $"spawns[{i}]", "a spawn rule is required");
+            if (string.IsNullOrWhiteSpace(s.Replaces)) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", "a game creature name is required");
             if (s.Chance is double.NaN or < 0 or > 1) throw new BlockError(ctx.Block, $"spawns[{i}].chance", $"{s.Chance} is outside 0..1");
             if (s.NightOnly && s.DayOnly) throw new BlockError(ctx.Block, $"spawns[{i}]", "night only or day only, not both");
             if (Creatures.Available && Creatures.Template(s.Replaces) is null) throw new BlockError(ctx.Block, $"spawns[{i}].replaces", $"the game has no creature \"{s.Replaces}\"");

@@ -288,6 +288,39 @@ public sealed class BlockRangeTests
         Refuses(new() { Takes = { [DamageKind.Fire] = double.NaN } }, "stats.takes[Fire]");
     }
 
+    [Theory]
+    [InlineData("behaviour.rules[0]")]
+    [InlineData("behaviour.attacks[0]")]
+    [InlineData("behaviour.rules[0].when")]
+    [InlineData("behaviour.rules[0].do")]
+    [InlineData("behaviour.rules[0].when[0]")]
+    [InlineData("behaviour.rules[0].do[0]")]
+    [InlineData("spawns[0]")]
+    [InlineData("spawns[0].replaces")]
+    public void Malformed_creature_lists_identify_the_bad_entry(string field)
+    {
+        var mod = new ModBlocks("list-values", 1) { ManifestClients = "mod" };
+        var rule = new RuleBlock { Do = [Act.SetPhase("hurt")] };
+        rule = field switch
+        {
+            "behaviour.rules[0].when" => rule with { When = null! },
+            "behaviour.rules[0].do" => rule with { Do = null! },
+            "behaviour.rules[0].when[0]" => rule with { When = [null!] },
+            "behaviour.rules[0].do[0]" => rule with { Do = [null!] },
+            _ => rule,
+        };
+        var creature = new CreatureBlock { Body = Bodies.Vukah };
+        creature = field switch
+        {
+            "spawns[0]" => creature with { Spawns = [null!] },
+            "spawns[0].replaces" => creature with { Spawns = [new SpawnBlock { Replaces = " " }] },
+            "behaviour.rules[0]" => creature with { Behaviour = new BehaviourBlock { Rules = [null!] } },
+            "behaviour.attacks[0]" => creature with { Behaviour = new BehaviourBlock { Attacks = [null!] } },
+            _ => creature with { Behaviour = new BehaviourBlock { Rules = [rule] } },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+    }
+
     [Fact]
     public void Nonfinite_spawn_chance_does_not_reach_registration()
     {
