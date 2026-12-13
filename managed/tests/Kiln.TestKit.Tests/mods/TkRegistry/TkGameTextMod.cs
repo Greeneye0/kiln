@@ -9,6 +9,8 @@ namespace TestMods;
 // 0.2.0-dev.33 F: one game item's own name by its exact id (the other ice bolt levels keep the game's shared name)
 public sealed class TkGameTextMod : Mod
 {
+    public static string FuelStatus() => Capabilities.Get("registry.items.fuel.burnTime").Reason.DisplayName();
+
     public override void OnRegistry(RegistryContext context)
     {
         var registry = DataRegistry.For(context);

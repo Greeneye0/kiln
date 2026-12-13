@@ -5,30 +5,42 @@ game build ignores. See the [service design and evidence](../services/registry-a
 
 ## One game entry's own name and description
 
-The game names many items with one shared text. Before dev.33 a registry texts edit of a game entry was refused for that
-reason: changing the shared text would rename every item that uses it. Now you can name one entry by its exact id:
+Several game items can share a name. Use the exact `RegistryId` overload in the GameStart Alter or Final pass to
+change just one of them. This example also reads the status of a fuel field. The status read is independent of the rename.
 
-```text
-stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"), new RegistryTexts { Name = "Frost Lance" });
+```csharp
+#pragma warning disable KILNX031
+using Kiln;
+using Kiln.Registry;
+using DataRegistry = Kiln.Registry.Registries;
+
+public sealed class TkGameTextMod : Mod
+{
+    public static string FuelStatus() => Capabilities.Get("registry.items.fuel.burnTime").Reason.DisplayName();
+
+    public override void OnRegistry(RegistryContext context)
+    {
+        var registry = DataRegistry.For(context);
+        registry.Alter(stage => stage.Items.SetTexts(RegistryId.Game("ammo_t1_spell_ice_bolt_lvl5"),
+            new RegistryTexts { Name = new() { ["en"] = "Frost Lance", ["de"] = "Frostlanze" } }));
+    }
+}
 ```
 
-- **One entry, exact id.** The `RegistryId` overload never takes a pattern. The string overload
-  (`SetTexts("game:ammo_*", ...)`) is unchanged: it still refuses game entries.
-- **Others keep their text.** Kiln gives that item's record a text of its own. Other items that share the game's text are
-  not touched.
-- **Languages** follow Kiln's rule for every text: the game's language, its primary language, then `en`, then `*`. A text
-  with neither `en` nor `*` (a German name alone) shows the game's own text in the languages it lacks. A slot you leave null
-  (no `Description`) keeps the game's own.
-- **Two mods**: for the same slot and language the later mod in load order shows. `registry.json` lists the entry under
-  `gameTexts` with who shows each language, and the conflict names both mods.
-- **When**: GameStart (alter or final pass). A later entry point's edit is RestartRequired, as for every texts edit.
-- **Where**: each Kiln game client shows the texts, on its own world and on a world it hosts. A dedicated server keeps the
-  game's texts (it shows none). Players without Kiln see the game's text.
-- **Capabilities**: `registry.items.game_texts` (available on a Kiln client whose text hook is in).
-  `registry.perks.game_texts` and `registry.buffs.game_texts` are unavailable (service-older): the perk and buff overloads
-  exist so the IR is ready, but this Kiln refuses them by name in `registry.json`.
-- **Data packs** write the same edit: `{"registry": "items", "select": "game:ammo_t1_spell_ice_bolt_lvl5", "gameTexts": true,
-  "name": {"en": "Frost Lance", "de": "Frostlanze"}}`. `gameTexts` needs an exact id and a `name` or `description`.
+- **Selection.** The string overload still accepts patterns for registry additions and refuses stock entries.
+  A data pack can opt in with `{"registry":"items","select":"game:ammo_t1_spell_ice_bolt_lvl5","gameTexts":true,"name":{"en":"Frost Lance","de":"Frostlanze"}}`.
+- **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
+  match, the original game translation remains. Omit a slot to keep the original name or description.
+  `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
+- **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
+  `gameTexts`. Later edits require a restart. Remove the declaration and restart to withdraw it. Kiln restores
+  the original slot on client world teardown and applies the current plan on the next world.
+- **Multiplayer.** Install the translation on each client. Peers with the same shared mods and registry boot
+  comparison check shared text values on join. Personal translations stay on that client. A dedicated
+  server displays no text and a vanilla player keeps the game's translation.
+- **Availability.** Check `registry.items.game_texts` for client presentation. It requires a verified build,
+  working text hooks and the client world lifecycle. Stock perks and buffs currently return `service-older` for
+  `registry.perks.game_texts` and `registry.buffs.game_texts`. The registry report names each refused edit.
 
 ## Fields no game code reads: `not-applicable`
 

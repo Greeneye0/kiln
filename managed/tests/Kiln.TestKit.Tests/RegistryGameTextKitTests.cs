@@ -21,5 +21,6 @@ public sealed class RegistryGameTextKitTests
         Assert.True(edit["gameTexts"]!.GetValue<bool>());
         Assert.Equal("Frostlanze", edit["name"]!["de"]!.GetValue<string>());
         Assert.False(Capabilities.Is("registry.items.game_texts"));
+        Assert.False(string.IsNullOrWhiteSpace(TkGameTextMod.FuelStatus()));
     }
 }
