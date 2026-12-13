@@ -49,6 +49,7 @@ public static class CreatureAttachments
 
     /// <summary>Independent rigid attachments in ascending child order, on the hosted server world's tick thread.
     /// An empty result says nothing about baked-in meshes. Dedicated servers lack the required model data.</summary>
+    /// <remarks>Searches two whole-world component maps per creature. Use on demand.</remarks>
     /// <exception cref="ArgumentException">No creature: none, a stale reference, not loaded, or not a creature or NPC
     /// (players and props have no creature attachments).</exception>
     /// <exception cref="KilnUnavailableException">Kiln cannot list attachments here now (the reason says why: no server
@@ -64,6 +65,7 @@ public static class CreatureAttachments
 
     /// <summary><see cref="List"/> without exceptions for an unsupported or absent creature: false with the reason instead
     /// (an empty list and true is a valid answer: no attachments).</summary>
+    /// <remarks>Has the same whole-world scan cost as <see cref="List"/>.</remarks>
     [ServerOnly, TickThreadOnly, RequiresCapability(ListCapability)]
     public static bool TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason)
     {

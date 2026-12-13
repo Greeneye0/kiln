@@ -2,7 +2,7 @@
 
 Call these APIs on the server tick. A host reads its server world. A dedicated server lacks the model data, so treat a missing box or an unavailable attachment list as unknown. A joined client cannot perform either query.
 
-Add `Build`, `Creatures`, `Visuals` and `World` to your mod's `KilnServices`. These commands read snapshots and have nothing to dispose.
+Add `Build`, `Creatures`, `Spawn`, `Visuals` and `World` to your mod's `KilnServices`. These commands read snapshots and have nothing to dispose.
 
 ```csharp
 using Kiln;
@@ -13,6 +13,7 @@ public sealed class InspectModels : Mod
     private void PropsHere(CommandContext c)
     {
         if (!Build.Available) throw new CommandException(Capabilities.Why("kiln.build"));
+        if (!Capabilities.Is("build.props_overlap")) throw new CommandException(Capabilities.Why("build.props_overlap"));
         var at = World.Position(c.Source.Player) ?? throw new CommandException("Position unavailable");
         var min = new WorldPosition(at.X - 4, at.Y - 1, at.Z - 4);
         var max = new WorldPosition(at.X + 4, at.Y + 3, at.Z + 4);
@@ -22,19 +23,19 @@ public sealed class InspectModels : Mod
         if (!found.Complete) c.Reply($"Partial result — {found.Reason}");
     }
 
-    [Command("inspect-attachments", Description = "List nearby creatures' rigid attachments", Permission = CommandPermission.Admin)]
+    [Command("inspect-attachments", Description = "List rigid attachments on the nearest creature", Permission = CommandPermission.Admin)]
     private void InspectAttachments(CommandContext c)
     {
         if (!Capabilities.Is(CreatureAttachments.ListCapability))
             throw new CommandException(Capabilities.Why(CreatureAttachments.ListCapability));
         var at = World.Position(c.Source.Player) ?? throw new CommandException("Position unavailable");
-        foreach (var creature in Creatures.Near(at, 10))
-        {
-            if (!CreatureAttachments.TryList(EntityRef.Of(creature), out var items, out var why))
-                c.Reply($"Skipped {creature} — {why}");
-            else
-                foreach (var item in items) c.Reply(item.DisplayName);
-        }
+        var nearby = Creatures.Near(at, 10);
+        if (nearby.Count == 0) throw new CommandException("No creature within ten metres");
+        if (!Capabilities.Is("identity.entities")) throw new CommandException(Capabilities.Why("identity.entities"));
+        if (!CreatureAttachments.TryList(EntityRef.Of(nearby[0]), out var items, out var why))
+            throw new CommandException(why);
+        if (items.Count == 0) c.Reply("No separate rigid attachments");
+        foreach (var item in items) c.Reply(item.DisplayName);
     }
 }
 ```
@@ -43,6 +44,6 @@ The box extends four metres to each side, one metre below your feet and three ab
 
 For one known prop, use `Build.PropBounds(entity)`. Check `ModelKnown` before interpreting a null `Model`. For a group, make one overlap query to avoid repeated scans.
 
-A creature's rigid children can include lanterns and other props. A slot label alone does not tell you what a child does. Keep live references only for their original session. For portable references use `GameModelRef.Item(itemId)` or `GameModelRef.Prop(templateName)` and save their `Key`.
+The second command inspects only the nearest creature because each list call scans two component maps. A creature's rigid children can include lanterns and other props. A slot label alone does not tell you what a child does. Keep live references only for their original session. For portable references use `GameModelRef.Item(itemId)` or `GameModelRef.Prop(templateName)` and save their `Key`.
 
 See [Prop geometry and creature attachments](../services/prop-geometry-and-attachments.md) for capability names and the limits of each result.

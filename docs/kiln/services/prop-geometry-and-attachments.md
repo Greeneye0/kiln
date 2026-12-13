@@ -9,7 +9,11 @@ These APIs return read-only snapshots. The [modding example](../modding/prop-geo
 | `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` also needs `queries.collider_residency` to check coverage. |
 | `CreatureAttachments.List` and `TryList` | Server tick | `visuals.creature_attachments` requires a slot catalog, model data and verified entity lifetimes. |
 
-A host reads the server world once per call. The menu and a joined client have no authoritative world. A dedicated server lacks cooked render models. Its prop boxes and visibility are unknown, overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
+A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server lacks cooked render models. Its prop boxes and visibility are unknown, overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
+
+## Cost
+
+Use these queries on demand. Both prop calls walk all loaded entities to connect parts with their parents. A smaller selection reduces the number of matches, but the walk still covers the whole world. Use one overlap query per region. Each attachment call searches the entity map once for each of two slot components and inspects the matching entities. Choose one creature before calling. If the initial buffers fill, a query may repeat the walk. Results are snapshots and can change between calls.
 
 ## Model boxes
 
@@ -23,7 +27,7 @@ Positions are in world metres. Y points up. A `WorldAabb` includes both corners,
 | true | null | No model extent |
 | false | null | Missing evidence. Read `Reason`. |
 
-`HasVisibleModel` describes renderable geometry and the known hide flag, independent of camera position or occlusion. Null means unknown. `Parts` counts the measured entities.
+`HasVisibleModel` describes first-LOD model geometry and the known hide flag, independent of camera position or occlusion. Null means unknown. `Parts` counts the measured entities.
 
 ## Overlaps
 

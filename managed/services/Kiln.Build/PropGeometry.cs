@@ -109,7 +109,7 @@ public static partial class Build
     }
 
     /// <summary>A prop's model extent and whether it draws anything, read on the server world's step (a host's
-    /// too). Null when no such entity exists, or it is a player, creature or NPC. Each call walks the loaded entities once:
+    /// too). Null when no such entity exists, or it is a player, creature or NPC. Each measurement scans the loaded entities, so
     /// for many props use <see cref="PropsOverlapping"/>. On a dedicated server the model extent is unknown (its game data
     /// has no models; <c>build.prop_model_bounds</c>). Since 33.x.</summary>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
@@ -140,6 +140,7 @@ public static partial class Build
     /// too). Every loaded prop is compared by its extent, never by its origin: a large prop whose origin is outside the box
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
     /// says whether the list is all of them. Since 33.x.</summary>
+    /// <remarks>Scans the loaded entities even for a small box. A full result buffer can require another scan.</remarks>
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="extent"/> is not a <see cref="PropExtent"/> or the filter has unknown bits.</exception>
     /// <exception cref="KilnUnavailableException">kiln.build is not running, or is older than prop extents.</exception>
