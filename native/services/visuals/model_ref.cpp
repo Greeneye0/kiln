@@ -11,7 +11,6 @@
 //    (model_ref_core.h read_model). A process without RenderModel resources (the dedicated server) answers NO_MODEL_DATA.
 // Nothing here writes the game, hooks it, calls a game function or needs a renderer. The row visuals.model_ref says what
 // works on this build.
-#include <windows.h>
 
 #include <atomic>
 #include <cstdio>
@@ -69,7 +68,7 @@ void refresh_generation() {
     if (const auto* c = svc<KilnContentApi>(KILN_CONTENT_SERVICE, 1)) {
         KilnContentStatus st{};
         st.size = sizeof st;
-        if (c->status && c->status(&st) == KILN_OK) now.content = st.generation;
+        if (c->header.size >= offsetof(KilnContentApi, status) + sizeof c->status && c->status && c->status(&st) == KILN_OK) now.content = st.generation;
     }
     if (const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
         w && w->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) && w->game_world_session)
@@ -116,6 +115,7 @@ bool ensure_layout() {
     need(take("keen::RenderModelLod", "meshOffset", &l.lod_mesh_offset, 4), "keen::RenderModelLod.meshOffset");
     need(take("keen::RenderModelLod", "meshCount", &l.lod_mesh_count, 4), "keen::RenderModelLod.meshCount");
     std::lock_guard lock(g_mu);
+    if (g_layout_state.load()) return g_layout_state.load() == 1;
     if (missing || !l.ok()) {
         g_layout_why = std::string("kiln.types has no usable ") + (missing ? missing : "RenderModel layout") + " on this build";
         g_layout_state.store(2, std::memory_order_release);
@@ -165,6 +165,11 @@ KilnResult template_model(const KilnGamedataApi* gd, const uint8_t guid[16], Kil
 // The model's bytes, when this process has them (never cached: an override can change them at any time).
 void model_data(KilnModelDescriptor* out) {
     if (!(out->flags & KILN_MODEL_HAS_MODEL)) return;
+    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
+        out->reason = KILN_MODEL_REASON_NO_MODEL_DATA;
+        g_model_data.store(0);
+        return;
+    }
     const auto* assets = svc<KilnAssetsApi>(KILN_ASSETS_SERVICE, KILN_ASSETS_VERSION);
     if (!assets || assets->header.size < offsetof(KilnAssetsApi, resource_data) + sizeof(void*) || !assets->resource_data) {
         out->reason = KILN_MODEL_REASON_NOT_READY;
@@ -181,10 +186,7 @@ void model_data(KilnModelDescriptor* out) {
     size_t len = 0;
     const KilnResult rc = assets->resource_data(&key, &p, &len);
     if (rc != KILN_OK || !p) {
-        // A client has RenderModels; when this one is missing the model GUID names nothing here. A process that never
-        // had one (the dedicated server's data has no RenderModel, docs/re/resources.md) has no model data at all.
-        out->reason = g_model_data.load() == 1 ? KILN_MODEL_REASON_MODEL_MISSING : KILN_MODEL_REASON_NO_MODEL_DATA;
-        if (g_model_data.load() < 0) g_model_data.store(0);
+        out->reason = rc == KILN_ERR_NOT_FOUND ? KILN_MODEL_REASON_MODEL_MISSING : KILN_MODEL_REASON_NOT_READY;
         return;
     }
     g_model_data.store(1);
@@ -219,22 +221,26 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
     g_resolves.fetch_add(1, std::memory_order_relaxed);
     if (ref->kind == KILN_MODEL_REF_NONE || ref->kind > KILN_MODEL_REF_TEMPLATE) return KILN_ERR_INVALID_ARGUMENT;
     const auto* gd = svc<KilnGamedataApi>(KILN_GAMEDATA_SERVICE, 1);
-    if (!gd) {
+    if (!gd || gd->header.size < offsetof(KilnGamedataApi, get) + sizeof gd->get || !gd->get || !gd->find) {
         out->reason = KILN_MODEL_REASON_NOT_READY;
         return KILN_ERR_UNAVAILABLE;
     }
 
     if (ref->kind == KILN_MODEL_REF_LIVE) {
-        if (!ref->entity || !ref->serial || ref->serial > UINT32_MAX || ref->world_kind != KILN_WORLD_SERVER)
+        if (!ref->session || !ref->entity || !ref->serial || ref->serial > UINT32_MAX || ref->world_kind != KILN_WORLD_SERVER)
             return KILN_ERR_INVALID_ARGUMENT;  // only server-world incarnations have a ledger
         const auto* life = svc<KilnWorldLifetimeInternalApi>(KILN_WORLD_LIFETIME_INTERNAL_SERVICE, KILN_WORLD_LIFETIME_INTERNAL_VERSION);
         const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
         const auto* sp = svc<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION);
-        if (!life || life->header.version != KILN_WORLD_LIFETIME_INTERNAL_VERSION || !w || !sp ||
-            w->header.size < offsetof(KilnWorldApi, game_world_session) + sizeof(void*)) {
+        if (!life || life->header.version != KILN_WORLD_LIFETIME_INTERNAL_VERSION ||
+            life->header.size < offsetof(KilnWorldLifetimeInternalApi, same) + sizeof life->same || !life->same ||
+            !sp || sp->header.size < offsetof(KilnSpawnApi, entity_info) + sizeof sp->entity_info || !sp->entity_info ||
+            !w || w->header.size < offsetof(KilnWorldApi, game_world_session) + sizeof w->game_world_session ||
+            !w->game_world_session) {
             out->reason = KILN_MODEL_REASON_NOT_READY;
             return KILN_ERR_UNAVAILABLE;
         }
+        if (!g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
         if (w->game_world_session(KILN_WORLD_SERVER) != ref->session ||
             life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
             out->reason = KILN_MODEL_REASON_STALE;
@@ -248,8 +254,10 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
         }
         KilnResult rc = template_model(gd, snap.template_guid.b, out);
         if (rc != KILN_OK) return rc;
+        model_data(out);
         // The entity may have ended while it was read: answer only what is true of the incarnation asked for.
-        if (life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
+        if (w->game_world_session(KILN_WORLD_SERVER) != ref->session ||
+            life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
             std::memset(out, 0, sizeof *out);
             out->size = size;
             out->generation = gen;
@@ -257,52 +265,60 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
             return KILN_ERR_NOT_FOUND;
         }
         out->flags |= KILN_MODEL_LIVE;
-        model_data(out);
         return KILN_OK;
     }
 
     uint64_t id = 0;
     std::string key;
     if (!cache_key(*ref, &id, &key)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_cache.get(gen, ref->kind, id, key, out)) {
-        KilnResult rc = KILN_OK;
-        if (ref->kind == KILN_MODEL_REF_ITEM) {
-            KilnContentValue v{};
-            rc = gd->get(KILN_GD_ITEMS, ref->item_id, ks("iconModel"), &v, nullptr);
-            if (rc == KILN_ERR_NOT_FOUND) out->reason = KILN_MODEL_REASON_NOT_FOUND;
-            if (rc == KILN_OK) {
-                out->item_id = ref->item_id;
-                if (v.type != KILN_CV_GUID) out->reason = KILN_MODEL_REASON_LAYOUT;
-                else if (guid_zero(v.guid)) out->flags |= KILN_MODEL_NO_MODEL;
-                else {
-                    std::memcpy(out->model_guid, v.guid, 16);
-                    out->flags |= KILN_MODEL_HAS_MODEL;
-                }
+    // A reversible game-data edit can land within a pack generation. Always go through gamedata
+    // (including its thread and readiness checks) and sample the currently served model.
+    KilnResult rc = KILN_OK;
+    if (ref->kind == KILN_MODEL_REF_ITEM) {
+        KilnContentValue v{};
+        rc = gd->get(KILN_GD_ITEMS, ref->item_id, ks("iconModel"), &v, nullptr);
+        if (rc == KILN_ERR_NOT_FOUND) out->reason = KILN_MODEL_REASON_NOT_FOUND;
+        if (rc == KILN_OK) {
+            out->item_id = ref->item_id;
+            if (v.type != KILN_CV_GUID) out->reason = KILN_MODEL_REASON_LAYOUT;
+            else if (guid_zero(v.guid)) out->flags |= KILN_MODEL_NO_MODEL;
+            else {
+                std::memcpy(out->model_guid, v.guid, 16);
+                out->flags |= KILN_MODEL_HAS_MODEL;
             }
-        } else if (ref->kind == KILN_MODEL_REF_PROP) {
-            KilnGdEntry e{};
-            e.size = sizeof e;
-            rc = gd->find(KILN_GD_TEMPLATES, KilnStr{key.data(), key.size()}, &e);
-            // find also matches ignoring case: a prop key is exact
-            if (rc == KILN_OK && (e.name.len != key.size() || std::memcmp(e.name.ptr, key.data(), key.size()) != 0))
-                rc = KILN_ERR_NOT_FOUND;
-            if (rc == KILN_ERR_NOT_FOUND) out->reason = KILN_MODEL_REASON_NOT_FOUND;
-            if (rc == KILN_OK) rc = template_model(gd, e.guid, out);
-        } else {
-            rc = template_model(gd, ref->template_guid, out);
         }
-        if (rc != KILN_OK) {
-            if (rc != KILN_ERR_NOT_FOUND && out->reason == KILN_MODEL_REASON_NONE) out->reason = KILN_MODEL_REASON_NOT_READY;
-            return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
-        }
-        KilnModelDescriptor identity = *out;  // the identity part only: model bytes are read below every time
-        g_cache.put(gen, ref->kind, id, key, identity);
+    } else if (ref->kind == KILN_MODEL_REF_PROP) {
+        KilnGdEntry e{};
+        e.size = sizeof e;
+        rc = gd->find(KILN_GD_TEMPLATES, KilnStr{key.data(), key.size()}, &e);
+        // find also matches ignoring case: a prop key is exact
+        if (rc == KILN_OK && (!e.name.ptr || e.name.len != key.size() || std::memcmp(e.name.ptr, key.data(), key.size()) != 0))
+            rc = KILN_ERR_NOT_FOUND;
+        if (rc == KILN_ERR_NOT_FOUND) out->reason = KILN_MODEL_REASON_NOT_FOUND;
+        if (rc == KILN_OK) rc = template_model(gd, e.guid, out);
+    } else {
+        rc = template_model(gd, ref->template_guid, out);
+    }
+    if (rc != KILN_OK) {
+        if (rc != KILN_ERR_NOT_FOUND && out->reason == KILN_MODEL_REASON_NONE) out->reason = KILN_MODEL_REASON_NOT_READY;
+        return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
     }
     model_data(out);
+    KilnModelDescriptor previous{};
+    previous.size = size;
+    if (g_cache.get(gen, ref->kind, id, key, &previous)) {
+        // The cache is a change detector, never permission to bypass a read.
+        if (std::memcmp(&previous, out, sizeof previous) == 0) return KILN_OK;
+        out->generation = g_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    }
+    g_cache.put(out->generation, ref->kind, id, key, *out);
     return KILN_OK;
 }
 
-uint64_t KILN_CALL t_generation() { return g_generation.load(std::memory_order_acquire); }
+uint64_t KILN_CALL t_generation() {
+    refresh_generation();
+    return g_generation.load(std::memory_order_acquire);
+}
 
 KilnResult KILN_CALL t_status(KilnModelRefStatus* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
@@ -311,7 +327,7 @@ KilnResult KILN_CALL t_status(KilnModelRefStatus* out) {
     out->size = size;
     refresh_generation();
     out->model_data = g_model_data.load() == 1;
-    out->layout_ok = g_layout_state.load() == 1;
+    out->layout_ok = ensure_layout();
     out->cached = static_cast<uint32_t>(g_cache.size());
     out->generation = g_generation.load();
     out->resolves = g_resolves.load();
@@ -342,7 +358,7 @@ KilnResult model_ref_register(const KilnApi* api, KilnOwner owner) {
 void model_ref_report(const KilnCapsApi* caps) {
     if (!caps || !caps->report) return;
     const auto* gd = svc<KilnGamedataApi>(KILN_GAMEDATA_SERVICE, 1);
-    if (!gd) {
+    if (!gd || gd->header.size < offsetof(KilnGamedataApi, get) + sizeof gd->get || !gd->get || !gd->find) {
         caps->report(g_owner, ks("visuals.model_ref"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                      ks("kiln.gamedata is not loaded: no template or item model can be named"));
         return;

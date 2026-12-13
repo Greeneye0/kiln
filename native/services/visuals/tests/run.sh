@@ -24,6 +24,10 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/model_ref_test.cpp" -o "$out/model-ref-asan"
 "$out/model-ref-asan"
 
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/model_ref_runtime_test.cpp" -o "$out/model-ref-runtime"
+"$out/model-ref-runtime"
+
 # Creature attachments (attachment_visibility_core.h): fixtures, the typed slot catalog and the component hashes
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/attachment_visibility_test.cpp" -o "$out/attachment-visibility-asan"
