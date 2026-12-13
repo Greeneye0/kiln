@@ -40,7 +40,11 @@ bool guarded(Mod*, const char*, ThunkFn fn, void* ctx) {
 }
 std::string path_utf8(const std::filesystem::path& p) { return p.string(); }
 std::string settings_summary(const Mod*) { return {}; }
-bool settings_set_text(const char*, const char*, const char*, std::string*) { return false; }
+bool settings_set_text(const char*, const char*, const char* value, std::string* why) {
+    if (std::string_view(value) == "valid") return true;
+    *why = "invalid setting";
+    return false;
+}
 // the portable helpers of util.cpp (the rest of that file is Win32)
 std::string vformat(const char* fmt, va_list ap) {
     char buf[1024];
@@ -269,6 +273,19 @@ int main() {
     CHECK(help.got.size() >= 3 && help.got.back().first == KILN_CHAT_COMMAND_REPLY_DONE && help.got[0].second.find("page 1 of 1") != std::string::npos);
     CHECK(has_line(help, "Heal <player>: heals"));
     for (auto& g : help.got) CHECK(g.second.rfind("[EMF]", 0) != 0);
+
+    // Automation needs the terminal status, including for invalid arguments, with no duplicate error line.
+    Answers invalid, missing, unknown, saved;
+    run_command(7, "emf.set", "alpha key invalid", &invalid, KILN_CHAT_COMMAND_SOURCE_CONSOLE);
+    run_command(7, "emf.set", "alpha key", &missing, KILN_CHAT_COMMAND_SOURCE_CONSOLE);
+    run_command(7, "emf.settings", "unknown", &unknown, KILN_CHAT_COMMAND_SOURCE_CONSOLE);
+    run_command(7, "emf.set", "alpha key valid", &saved, KILN_CHAT_COMMAND_SOURCE_CONSOLE);
+    step();
+    CHECK(invalid.got.size() == 1 && invalid.got[0].first == KILN_CHAT_COMMAND_REPLY_REFUSED &&
+          invalid.got[0].second == "not changed: invalid setting");
+    CHECK(missing.got.size() == 1 && missing.got[0].first == KILN_CHAT_COMMAND_REPLY_REFUSED);
+    CHECK(unknown.got.size() == 1 && unknown.got[0].first == KILN_CHAT_COMMAND_REPLY_REFUSED);
+    CHECK(saved.got.size() == 2 && saved.got[0].second == "alpha.key = valid (saved)" && saved.got[1].first == KILN_CHAT_COMMAND_REPLY_DONE);
 
     // a world that stops: what waits for the next step answers refused, with the reason, and the step runs nothing of it
     g_calls = 0;

@@ -2,7 +2,7 @@
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF commands (API v6 register_command, v15 command_sender, v17 register_command_ex) and players' chat lines (v19
 // on_chat). Three native sources, as EMF has on a dedicated server:
-//  - Kiln.Chat (kiln.chat.commands, since 0.2.0-dev.32.39): every command is declared to Kiln, which runs it as one of its
+//  - Kiln.Chat (kiln.chat.commands): every command is declared to Kiln, which runs it as one of its
 //    own (/help, the command index, the console folder, kilnctl cmd, the node <owner>.command.<name>) and decides who may
 //    by its permission rule first. The command runs after the server step, as before, and answers through the reply Kiln
 //    gave it: any number of lines (no 10-line cap, no "[EMF]" prefix), then done, refused or failed. emf_core.ini's
@@ -319,7 +319,7 @@ std::vector<std::string> split_args(std::string_view s) {
 
 void reply(const std::shared_ptr<CommandRun>& run, const std::string& t) { command_reply_text(run, t); }
 
-// "you may not run it": a line to the sender, or, in a run Kiln.Chat started, the run's refusal (Kiln tells the sender).
+// Legacy callers get a line. Kiln.Chat delivers the reason with the final refusal.
 void refuse_run(const std::shared_ptr<CommandRun>& run, const std::string& t) {
     if (run->kiln_reply) run->refusal = t;
     else reply(run, t);
@@ -413,9 +413,10 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
         if (base == "mods") builtin_mods(run);
         else if (base == "settings") {
             Mod* m = args.size() > 1 ? find_mod(args[1]) : nullptr;
-            reply(run, m ? m->id + ": " + settings_summary(m) : std::string("usage: settings <mod>"));
+            if (m) reply(run, m->id + ": " + settings_summary(m));
+            else refuse_run(run, "usage: settings <mod>");
         } else if (base == "set") {
-            if (args.size() < 4) return reply(run, "usage: set <mod> <key> <value>"), true;
+            if (args.size() < 4) return refuse_run(run, "usage: set <mod> <key> <value>"), true;
             std::string why;
             std::string value = args[3];
             for (size_t i = 4; i < args.size(); ++i) value += " " + args[i];
@@ -423,7 +424,7 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
                 reply(run, format("%s.%s = %s (saved%s)", args[1].c_str(), args[2].c_str(), value.c_str(),
                                   args[2] == "enabled" ? "; applies at the next start" : ""));
             else
-                reply(run, format("not changed: %s", why.c_str()));
+                refuse_run(run, format("not changed: %s", why.c_str()));
         } else if (S.chat) {
             KilnChatPlayer ps[64];
             uint32_t n = 0;
