@@ -460,7 +460,8 @@ const KilnWorldLifetimeInternalApi* lifetime_api() {
     const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(
         g_api->service(kstr(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
     return l && l->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
-                   l->header.size >= sizeof(KilnWorldLifetimeInternalApi) && l->current
+                   l->header.size >= sizeof(KilnWorldLifetimeInternalApi) && l->current && l->same &&
+                   l->ready && l->ready(nullptr, 0) == KILN_OK
                ? l
                : nullptr;
 }
@@ -478,9 +479,27 @@ uint32_t geo_reason(uint32_t model_reason) {
 // One loaded entity, as read once per call.
 struct Row {
     KilnEntitySnapshot snap{};
+    uint32_t incarnation = 0;
+    bool readable = true;
+
+    // Unenrolled entities still support a synchronous snapshot. A busy ledger cannot verify one.
+    void capture(const KilnWorldLifetimeInternalApi* life, KilnEntity e) {
+        if (!life) return;
+        const auto rc = life->current(e, &incarnation);
+        readable = (rc == KILN_OK && incarnation) || (rc == KILN_ERR_NOT_FOUND && !incarnation);
+    }
+
+    bool unchanged(const KilnWorldLifetimeInternalApi* life, KilnEntity e) const {
+        if (!life) return true;
+        if (!readable) return false;
+        if (incarnation) return life->same(e, incarnation) == 1;
+        uint32_t now = 0;
+        return life->current(e, &now) == KILN_ERR_NOT_FOUND;
+    }
 };
 
 struct Scan {
+    const KilnWorldLifetimeInternalApi* life = lifetime_api();
     std::unordered_map<KilnEntity, Row> rows;
     std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
     // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
@@ -489,7 +508,7 @@ struct Scan {
     std::vector<KilnEntity> order;  // ascending id
 };
 
-KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot* known = nullptr) {
+KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullptr) {
     // Size the first call from the world map. A stale hint is harmless, and growth still retries.
     const auto hint = g_world->entity_count ? g_world->entity_count() : 0u;
     std::vector<KilnEntity> ids(std::clamp(hint, 8192u, 1u << 20));
@@ -512,8 +531,9 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot*
     for (KilnEntity e : ids) {
         Row r{};
         r.snap.size = sizeof r.snap;
-        if (known && e == root) r.snap = *known;
+        if (known && e == root) r = *known;
         else {
+            r.capture(out->life, e);
             const auto info = g_spawn->entity_info(e, &r.snap);
             if (info != KILN_OK) {
                 // i_entity_info also returns NOT_FOUND for helpers with neither a template nor a pose.
@@ -629,13 +649,17 @@ uint32_t core_reason(uint32_t r) {
 kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root, const RootPose& pose,
                          KilnBuildPropGeometry* out) {
     std::vector<KilnEntity> ids;
-    const bool whole = parts_of(scan, root, &ids);
+    bool whole = parts_of(scan, root, &ids);
     std::vector<kpb::Part> parts;
     parts.reserve(ids.size());
     for (KilnEntity e : ids) {
         const auto it = scan.rows.find(e);
         if (it != scan.rows.end()) parts.push_back(read_part(scan, mr, e, it->second, e == root ? &pose : nullptr));
     }
+    // Check after the last read. A child lookup may also have replaced an earlier part.
+    if (scan.life)
+        for (KilnEntity e : ids)
+            if (!scan.rows.at(e).unchanged(scan.life, e)) whole = false;
     kpb::Geometry g = kpb::measure(parts.data(), parts.size());
     if (!whole) g.model = kpb::Extent{false, false, {}, KILN_BUILD_GEO_REASON_PARTS};
     out->parts = g.parts;
@@ -650,10 +674,7 @@ kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, KilnEntity root,
         out->model_reason = whole ? core_reason(g.model.reason) : uint32_t{KILN_BUILD_GEO_REASON_PARTS};
     }
     if (whole && g.model.known && g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? uint32_t{KILN_BUILD_GEO_VISIBLE} : 0u);
-    if (const auto* l = lifetime_api()) {
-        uint32_t inc = 0;
-        if (l->current(root, &inc) == KILN_OK) out->incarnation = inc;
-    }
+    if (whole) out->incarnation = scan.rows.at(root).incarnation;
     return g.model;
 }
 
@@ -731,7 +752,10 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     if (const auto rc = start_geometry(&session); rc != KILN_OK) return rc;
     if (e <= 1023) return KILN_ERR_INVALID_ARGUMENT;  // no id, or a player
     bool classified = false;
-    KilnEntitySnapshot snapshot{};
+    Scan scan;
+    Row known{};
+    known.capture(scan.life, e);
+    auto& snapshot = known.snap;
     snapshot.size = sizeof snapshot;
     if (const auto rc = g_spawn->entity_info(e, &snapshot); rc != KILN_OK) return rc;
     RootPose pose;
@@ -742,8 +766,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     out->model_reason = model_readiness(mr);
     if (!classified && !out->model_reason) out->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
     if (out->model_reason) return current_world(session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
-    Scan scan;
-    if (const KilnResult rc = scan_loaded(&scan, e, &snapshot); rc != KILN_OK) return rc;
+    if (const KilnResult rc = scan_loaded(&scan, e, &known); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
     else measure_into(scan, mr, e, pose, out);

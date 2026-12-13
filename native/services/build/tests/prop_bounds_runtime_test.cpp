@@ -11,8 +11,9 @@ KilnSpawnApi spawn{};
 KilnWorldApi world{};
 KilnQueriesApi queries{};
 KilnModelRefApi model{};
-bool bad_count = false, bad_size = false;
-uint32_t coverage_cells = 1;
+KilnWorldLifetimeInternalApi ledger{};
+bool ledger_on = false, bad_count = false, bad_size = false;
+uint32_t replaced = 0, stamp[2] = {7, 9}, coverage_cells = 1;
 bool short_coverage = false;
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
@@ -25,6 +26,7 @@ uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
 bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
+    if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
     return nullptr;
@@ -121,6 +123,7 @@ int main() {
     model.status = [](KilnModelRefStatus* s) -> KilnResult { s->layout_ok = qualified; return KILN_OK; };
     model.resolve = [](const KilnModelRef* ref, KilnModelDescriptor* d) -> KilnResult {
         ++resolves;
+        if (replaced) ++stamp[replaced - 5000];
         d->flags = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_HAS_TEMPLATE;
         std::memcpy(d->template_guid, ref->template_guid, sizeof d->template_guid);
         d->model_guid[0] = 7;
@@ -254,6 +257,25 @@ int main() {
     coverage_cells = KILN_QUERY_COVERAGE_MAX_CELLS + 1;
     assert(query() == KILN_OK && !r.complete && (r.incomplete & KILN_BUILD_OVERLAP_UNPROVED) && r.count == 1);
     coverage_cells = 1;
+    ledger.header = {sizeof ledger, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    ledger.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
+    ledger.current = [](KilnEntity e, uint32_t* inc) -> KilnResult { *inc = stamp[e - 5000]; return KILN_OK; };
+    ledger.same = [](KilnEntity e, uint32_t inc) -> int32_t { return stamp[e - 5000] == inc; };
+    ledger_on = child = true;
+    assert(query() == KILN_OK && r.complete && hit.incarnation == 7);
+    for (auto id : {5000u, 5001u}) {
+        replaced = id;
+        assert(kb::prop_geometry(5000, &hit) == KILN_OK && !hit.flags && !hit.incarnation &&
+               hit.model_reason == KILN_BUILD_GEO_REASON_PARTS);
+        assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
+    }
+    replaced = 0;
+    ledger.current = [](KilnEntity, uint32_t*) -> KilnResult { return KILN_ECS_ERR_BUSY; };
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
+    ledger.current = [](KilnEntity, uint32_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    assert(query() == KILN_OK && r.complete && hit.incarnation == 0);
+    ledger_on = child = false;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && hit.incarnation == 0);
     count = 9001;
     walks = transforms = reads = item_reads = resolves = 0;
     assert(query() == KILN_OK && r.complete && r.scanned == count && r.count == 1);
