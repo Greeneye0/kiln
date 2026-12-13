@@ -27,6 +27,22 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 `Move` and `Look` are world X/Z vectors. `Move` is clamped to unit length. `Look = Vector2.Zero` preserves facing input. `GroundGait` selects the body's configured movement speed. The command applies for one update. When the lease still owns input and you skip a refresh, Kiln supplies neutral movement on the next update. The body can coast. Releasing revokes drive permission immediately and completes after the broker restores or hands off the body. [Creature control](../services/creature-control.md)
 
+## Fly an authored creature
+
+[Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
+
+Run these commands from the repository root with a disposable copy of the game data for the cook.
+
+```sh
+python3 mods/samples/Paperwing/make-paperwing.py
+python3 tools/animcook/animcook.py --game /path/to/game-data recipe mods/samples/Paperwing/assets/cook.json --update-manifest
+dotnet build mods/samples/Paperwing -c Release
+```
+
+Use matching content on the server and Kiln clients. On a qualified server, an administrator can run `/paperwing hover` or `/paperwing momentum` beside a flat clearing. Both modes use the same route. Each run requests control of a temporary unmounted body, waits for steering to become available, climbs, turns and asks for a controlled landing. A successful result requires motion along both horizontal axes and confirmed ground contact. The command releases its lease and removes the temporary body on exit.
+
+The sample requires `creature_control.flight`, `creature_control.flight.landing` and full placement coverage. The voxel ray proposes the floor. A blocked or unloaded site can still fail the volume check. The source tests check how the rig and animation roles fit together. The current build still needs a physical flight and landing test.
+
 ## Attach a cosmetic prop to a joint
 
 In the CreatureBlocks sample's directory, run `python3 make-creature.py --game /path/to/disposable-game-data` to generate the source mesh and cook it. Run `dotnet build -c Release`, deploy the sample and use the same authored content on the players' Kiln clients. On a server reporting `attachments.slot` available, run `/jointprop` as an administrator on clear ground. The command spawns its own Stoneling and one temporary Twigs pickup as the badge. Use a noninteractive prop for a package that must prevent pickup. [CreatureBlocks project](../../../mods/samples/CreatureBlocks/CreatureBlocks.csproj) · [JointPropDemo.cs](../../../mods/samples/CreatureBlocks/JointPropDemo.cs)

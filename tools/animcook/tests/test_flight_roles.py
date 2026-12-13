@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
 import json
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,3 +51,29 @@ class FlightRoles(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.hover.*looping"):
             B.plan(self.root)
+
+
+class Paperwing(unittest.TestCase):
+    def test_sample_uses_its_own_animated_wings_saddle_and_flight_graph(self):
+        sample = Path(__file__).resolve().parents[3] / "mods/samples/Paperwing"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copyfile(sample / "make-paperwing.py", root / "make-paperwing.py")
+            shutil.copytree(sample / "blocks", root / "blocks", ignore=shutil.ignore_patterns("models_*"))
+            (root / "assets").mkdir()
+            subprocess.run([sys.executable, "-I", str(root / "make-paperwing.py")], check=True)
+            doc = json.loads((root / "models/paperwing.gltf").read_text())
+            nodes = doc["nodes"]
+            joints = {nodes[n]["name"] for n in doc["skins"][0]["joints"]}
+            self.assertTrue({"foil_l", "foil_r", "saddle"} <= joints)
+            clips = {clip["name"]: clip for clip in doc["animations"]}
+            for key in ("takeoff", "hover", "forward", "touchdown"):
+                moving = {nodes[c["target"]["node"]]["name"] for c in clips[key]["channels"]}
+                self.assertTrue({"foil_l", "foil_r"} <= moving)
+            self.assertTrue(any(c["target"] == {"node": 0, "path": "translation"}
+                                for c in clips["takeoff"]["channels"]))
+            graph = next(g for g in B.plan(root)["graphs"] if g["name"] == "paperwing-moves.paperwing-body")
+            self.assertEqual("saddle", graph["slots"]["Generic00"])
+            self.assertEqual("foil_l", graph["slots"]["Generic01"])
+            self.assertEqual({"grounded": "Idle", "takeoff": "TakeOff", "hover": "Hover",
+                              "forward": "Forward", "touchdown": "TouchDown"}, graph["flightRoles"])

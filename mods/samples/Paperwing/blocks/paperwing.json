@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "bodies": {
+    "paperwing-body": {
+      "model": "models/paperwing.gltf",
+      "slots": {
+        "Root": "root",
+        "Generic00": "saddle",
+        "Generic01": "foil_l"
+      },
+      "attachmentPoints": [
+        {
+          "name": "perch",
+          "slot": "Generic00",
+          "offset": [
+            0,
+            0.12,
+            0
+          ]
+        },
+        {
+          "name": "left-wing",
+          "slot": "Generic01",
+          "offset": [
+            0,
+            0.05,
+            0
+          ]
+        }
+      ],
+      "visualBounds": {
+        "min": [
+          -2,
+          0,
+          -1.35
+        ],
+        "max": [
+          2,
+          2.7,
+          0.95
+        ]
+      },
+      "size": {
+        "radius": 0.55,
+        "height": 1.75
+      },
+      "colliders": [
+        {
+          "shape": "capsule",
+          "radius": 0.55,
+          "height": 1.75
+        }
+      ]
+    }
+  },
+  "animations": {
+    "paperwing-moves": {
+      "clips": "models/paperwing.gltf",
+      "idle": "rest",
+      "walk": "rest",
+      "run": "rest",
+      "states": {
+        "TakeOff": {
+          "clip": "takeoff",
+          "loop": false,
+          "rootMotion": true
+        },
+        "Hover": {
+          "clip": "hover",
+          "loop": true
+        },
+        "Forward": {
+          "clip": "forward",
+          "loop": true
+        },
+        "TouchDown": {
+          "clip": "touchdown",
+          "loop": false
+        }
+      },
+      "flightRoles": {
+        "grounded": "Idle",
+        "takeoff": "TakeOff",
+        "hover": "Hover",
+        "forward": "Forward",
+        "touchdown": "TouchDown"
+      }
+    }
+  },
+  "creatures": {
+    "paperwing": {
+      "name": "Paperwing",
+      "body": "paperwing-body",
+      "animation": "paperwing-moves",
+      "ai": {
+        "template": "Enemy_Vulture_Hover_Roaming_Coldheights",
+        "faction": "PlayerAlly"
+      }
+    }
+  }
+}

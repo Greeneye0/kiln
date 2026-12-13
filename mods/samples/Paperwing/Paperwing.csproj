@@ -1,0 +1,18 @@
+<Project>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>paperwing</KilnModId>
+    <KilnModName>Paperwing</KilnModName>
+    <Version>0.1.0</Version>
+    <Description>A six-joint creature that takes off, turns and lands under scripted control.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <KilnSide>both</KilnSide>
+    <KilnClients>mod</KilnClients>
+    <KilnServices>Blocks;Chat;CreatureControl;Creatures;Queries;Spawn;World</KilnServices>
+    <KilnPackExclude>assets/cooked/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="models/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>
