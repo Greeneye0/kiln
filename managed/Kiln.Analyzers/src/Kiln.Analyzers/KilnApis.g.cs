@@ -475,6 +475,10 @@ internal static partial class KilnApis
         "M:Kiln.EntitySet.Refresh", // EntitySet.Refresh(): via EntitySet.Table()
         "M:Kiln.Events.Post``1(``0)", // Events.Post<T>(T): Game.AssertTickThread
         "M:Kiln.Explosions.Explode(Kiln.WorldPosition,Kiln.ExplosionSpec)", // Explosions.Explode(WorldPosition, ExplosionSpec): via Explosions.RequireService(string)
+        "M:Kiln.ExtraEquipmentSlot.Accepts(Kiln.ItemId)", // ExtraEquipmentSlot.Accepts(ItemId): Services.RequireTickThread
+        "M:Kiln.ExtraEquipmentSlot.Equip(Kiln.EntityId,Kiln.InventorySlot)", // ExtraEquipmentSlot.Equip(EntityId, InventorySlot): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
+        "M:Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId)", // ExtraEquipmentSlot.Equipped(EntityId): via ExtraEquipmentSlot.Cell(EntityId)
+        "M:Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId)", // ExtraEquipmentSlot.Unequip(EntityId): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
         "M:Kiln.Factions.Relate(Kiln.Faction,Kiln.Faction,Kiln.Relation,System.Boolean)", // Factions.Relate(Faction, Faction, Relation, bool): via Factions.Set(Faction, Faction, Relation)
         "M:Kiln.Factions.Reset", // Factions.Reset(): via Factions.RequireTick(string)

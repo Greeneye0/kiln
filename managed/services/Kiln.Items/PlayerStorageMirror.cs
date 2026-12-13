@@ -4,7 +4,7 @@
 //
 // Kiln's channel "kiln:storage" v1, opened by Kiln itself on both sides (not by a mod), not required: a game without it,
 // or without Kiln, joins as before and gets nothing. The server is the authority: no message from a game ever changes a
-// storage. About four times a second the server builds each player's rows (every ready storage of that player, any
+// storage directly. About four times a second the server builds each player's rows (every ready storage of that player, any
 // mod's) and, when they differ from what it sent, sends that player the whole set; never another player's.
 //
 //   server -> client  Update  v1: [view, seq] [storages: key, slots, rows: slot, item, count, level, flags]
@@ -20,6 +20,10 @@
 //                     lookup from these cells (native/services/items/storage_ammo.cpp). Sent on a change, again every
 //                     5 s while there are cells and once more 5 s after they went (no ack: the latest set wins); a game
 //                     without it ignores message 4.
+//
+//   server -> client  Sheet   v1 (5): extra equipment and the matching backpack choices for this revision
+//   client -> server  Pick    v1 (6): view, revision and two indices. -1 returns to the backpack.
+//   client -> server  Ack     v1 (7): view and revision of the sheet the owner applied.
 //
 // Delivery: kiln.net can accept an update and lose it later, so the server sends the latest set again when the game has
 // not acknowledged it after 5 s, each wait twice the one before up to 60 s (a game that never answers costs one update
@@ -253,7 +257,7 @@ internal sealed class StorageMirrorStore
 
 /// <summary>A player the server sends rows to: <paramref name="Local"/> is this machine's own player of a hosted
 /// game (rows go into this process's copy).</summary>
-internal readonly record struct StorageMirrorViewer(EntityId Player, ulong Account, bool Local);
+internal readonly record struct StorageMirrorViewer(EntityId Player, ulong Account, bool Local, uint Handle = 0, ulong Joined = 0);
 
 internal interface IStorageMirrorLink
 {
@@ -268,6 +272,8 @@ internal interface IStorageMirrorLink
     bool SendCells(EntityId player, StorageMirrorCells cells) => false;
     /// <summary>Client: sends a pick to the server; false without a Kiln server that has this channel.</summary>
     bool SendPick(StorageAmmoPick pick);
+    bool SendSheet(EntityId player, EquipmentSheet sheet) => false;
+    bool SendEquipmentPick(EquipmentPick pick) => false;
     /// <summary>Client: this game hosts the world it plays in.</summary>
     bool Hosting { get; }
     /// <summary>Client: the local player (a hosted game's own player).</summary>
@@ -275,7 +281,7 @@ internal interface IStorageMirrorLink
 }
 
 /// <summary>The real link: kiln.net's channel, kiln.players' list, kiln.client's session.</summary>
-internal sealed class NetStorageMirrorLink(NetChannel channel) : IStorageMirrorLink
+internal sealed class NetStorageMirrorLink(NetChannel? channel) : IStorageMirrorLink
 {
     public IReadOnlyList<StorageMirrorViewer> Viewers()
     {
@@ -287,7 +293,7 @@ internal sealed class NetStorageMirrorLink(NetChannel channel) : IStorageMirrorL
             var local = hosting ? LocalPlayer : EntityId.None;
             foreach (var p in Players.All)
                 if (p.InGame && !p.Entity.IsNone)
-                    list.Add(new StorageMirrorViewer(p.Entity, p.AccountId, hosting && (p.Entity == local || (local.IsNone && p.Slot == 0))));
+                    list.Add(new StorageMirrorViewer(p.Entity, p.AccountId, hosting && (p.Entity == local || (local.IsNone && p.Slot == 0)), p.Handle, p.JoinedStep));
         }
         catch (KilnUnavailableException)
         {
@@ -297,17 +303,31 @@ internal sealed class NetStorageMirrorLink(NetChannel channel) : IStorageMirrorL
     }
 
     public bool CanSend(EntityId player) =>
-        Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName);
+        channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName);
 
     public bool Send(EntityId player, StorageMirrorUpdate update) =>
-        Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
+        channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
         channel.SendTo(peer, update);
 
     public bool SendCells(EntityId player, StorageMirrorCells cells) =>
-        Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
+        channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
         channel.SendTo(peer, cells);
 
-    public bool SendPick(StorageAmmoPick pick) => channel.SendToServer(pick);
+    public bool SendPick(StorageAmmoPick pick) => channel?.SendToServer(pick) == true;
+    public bool SendSheet(EntityId player, EquipmentSheet sheet)
+    {
+        if (channel == null || Network.PeerOf(player) is not { State: NetPeerState.Ready } peer ||
+            !peer.HasChannel(PlayerStorageMirror.ChannelName)) return false;
+        // A server can configure a smaller message limit. An oversized sheet must not stop other storage updates.
+        if (channel.MaxMessageBytes < EquipmentSheet.MaxBytes)
+        {
+            var w = new NetWriter();
+            EquipmentSheet.Encode(sheet, w);
+            if (w.Length > channel.MaxMessageBytes) return false;
+        }
+        return channel.SendTo(peer, sheet);
+    }
+    public bool SendEquipmentPick(EquipmentPick pick) => channel?.SendToServer(pick) == true;
 
     public bool Hosting
     {
@@ -346,7 +366,7 @@ internal sealed class StorageAmmoAcceptor(string key, AmmoKinds kinds, bool acti
 }
 
 /// <summary>Both halves of the client copy: the server's sender and pick check, the game's copy and its picks.</summary>
-internal static class PlayerStorageMirror
+internal static partial class PlayerStorageMirror
 {
     public const string ChannelName = "kiln:storage";
     public const string ChannelVersion = "1";
@@ -373,7 +393,9 @@ internal static class PlayerStorageMirror
 
     private sealed class View
     {
-        public uint Id, Seq, SentSeq;
+        public uint Id, Seq, SentSeq, Handle;
+        public ulong Joined;
+        public SheetState Equipment = new();
         public ulong Account;
         public bool Local, Acked = true;
         public long SentMs, WaitMs = FirstWaitMs;
@@ -441,7 +463,7 @@ internal static class PlayerStorageMirror
         ModContext.CurrentMod = null;  // Kiln's own channel, not a mod's
         try
         {
-            var ch = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: StorageMirrorUpdate.MaxBytes)
+            var ch = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: Math.Max(StorageMirrorUpdate.MaxBytes, EquipmentSheet.MaxBytes))
                 .Register<StorageMirrorUpdate>(StorageMirrorUpdate.Id, static (m, w) => StorageMirrorUpdate.Encode(m, w),
                     static (ref NetReader r) => StorageMirrorUpdate.Decode(ref r), static (m, _) => OnUpdate(m), NetDirection.ToClient)
                 .Register<StorageMirrorAck>(StorageMirrorAck.Id, static (m, w) => StorageMirrorAck.Encode(m, w),
@@ -449,7 +471,13 @@ internal static class PlayerStorageMirror
                 .Register<StorageAmmoPick>(StorageAmmoPick.Id, static (m, w) => StorageAmmoPick.Encode(m, w),
                     static (ref NetReader r) => StorageAmmoPick.Decode(ref r), static (m, c) => OnPick(c.Player, m), NetDirection.ToServer)
                 .Register<StorageMirrorCells>(StorageMirrorCells.Id, static (m, w) => StorageMirrorCells.Encode(m, w),
-                    static (ref NetReader r) => StorageMirrorCells.Decode(ref r), static (m, _) => OnCells(m), NetDirection.ToClient);
+                    static (ref NetReader r) => StorageMirrorCells.Decode(ref r), static (m, _) => OnCells(m), NetDirection.ToClient)
+                .Register<EquipmentSheet>(EquipmentSheet.Id, EquipmentSheet.Encode, EquipmentSheet.Decode,
+                    static (m, _) => ReceiveSheet(m), NetDirection.ToClient)
+                .Register<EquipmentPick>(EquipmentPick.Id, EquipmentPick.Encode,
+                    EquipmentPick.Decode, static (m, c) => HandleEquipment(c.Player, m), NetDirection.ToServer)
+                .Register<EquipmentAck>(EquipmentAck.Id, static (m, w) => w.UInt32(m.View).UInt32(m.Seq),
+                    EquipmentAck.Decode, static (m, c) => AckSheet(c.Player, m), NetDirection.ToServer);
             Network.Disconnected += static _ => ClientGone();
             lock (Gate)
             {
@@ -590,6 +618,7 @@ internal static class PlayerStorageMirror
 
     private static void ClientGone()
     {
+        ApplySheet(null);
         ClearClientCells();
         try
         {
@@ -661,8 +690,14 @@ internal static class PlayerStorageMirror
     {
         IStorageMirrorLink? link;
         lock (Gate) link = _link;
-        if (link is null || !Game.IsTickThread) return;
+        if (!Game.IsTickThread) return;
+        if (link == null)
+        {
+            if (!LocalSheet.Hosting || (Sheet == null && PlayerStorageRuntime.EquipmentSlots().Length == 0)) return;
+            link = LocalSheet;
+        }
         while (LocalPicks.TryDequeue(out var p)) HandlePick(p.Player, p.Pick);
+        while (SheetPicks.TryDequeue(out var request)) HandleEquipment(request.Player, request.Pick);
         var now = Clock();
         if (_lastPass != long.MinValue && now - _lastPass < PassMs) return;
         _lastPass = now;
@@ -681,26 +716,36 @@ internal static class PlayerStorageMirror
     private static void Send(IStorageMirrorLink link, long now)
     {
         var present = new HashSet<uint>();
+        var slots = PlayerStorageRuntime.EquipmentSlots();
         foreach (var v in link.Viewers())
         {
             present.Add(v.Player.Value);
-            if (!Views.TryGetValue(v.Player.Value, out var view) || view.Account != v.Account || view.Local != v.Local)
+            if (!Views.TryGetValue(v.Player.Value, out var view) || view.Account != v.Account || view.Local != v.Local || view.Handle != v.Handle || view.Joined != v.Joined)
             {
-                if (view is { Local: true } && !v.Local)
+                if (view is { Local: true })
                 {
+                    ApplySheet(null);
                     Changed(Store.Clear());
                     ClearClientCells();
                 }
-                Views[v.Player.Value] = view = new View { Id = NewViewId(), Account = v.Account, Local = v.Local };
+                Views[v.Player.Value] = view = new View { Id = NewViewId(), Account = v.Account, Local = v.Local, Handle = v.Handle, Joined = v.Joined };
             }
             if (!v.Local && !link.CanSend(v.Player))
             {
+                if (view.Equipment.Sent != null)
+                {
+                    view.Id = NewViewId();
+                    view.Equipment = new();
+                }
                 view.Built = [];  // no Kiln game with the channel (yet): nothing is built for it; sent once it has one
                 view.Acked = true;
                 view.Cells = [];
                 view.CellsClearAgain = false;
                 continue;
             }
+            if (slots.Length != 0 || view.Equipment.Sent != null)
+                SendSheet(link, v, view, now, slots);
+            if (link == LocalSheet) continue;
             var storageSlots = new List<InventorySlot>();
             var built = Build(v.Player, storageSlots);
             SendCells(link, v, view, now, storageSlots);  // from the same reads as the rows
@@ -731,6 +776,7 @@ internal static class PlayerStorageMirror
         {
             if (Views[gone].Local)
             {
+                ApplySheet(null);
                 Changed(Store.Clear());
                 ClearClientCells();
             }
@@ -766,7 +812,9 @@ internal static class PlayerStorageMirror
         foreach (var info in infos)
         {
             if (info.Holder.IsNone) continue;
-            var mirrored = !full && info.Status.State == PlayerStorageState.Ready && info.Slots is >= 1 and <= StorageMirrorUpdate.MaxSlots &&
+            // Equipment has its own update. Older readers of message 1 do not recognise the reserved storage key.
+            var mirrored = !info.FullKey.Contains(":_e1.", StringComparison.Ordinal) && !full &&
+                           info.Status.State == PlayerStorageState.Ready && info.Slots is >= 1 and <= StorageMirrorUpdate.MaxSlots &&
                            list.Count < StorageMirrorUpdate.MaxStorages && Encoding.UTF8.GetByteCount(info.FullKey) <= StorageMirrorUpdate.MaxKeyBytes;
             if (!mirrored && slotsRead is null) continue;
             if (Items.Read(info.Holder) is not { } contents) continue;
@@ -1033,9 +1081,12 @@ internal static class PlayerStorageMirror
     /// and a hosting game's own copy empties now (the game's menu runs no pass that could notice).</summary>
     internal static void WorldStopping()
     {
+        SheetPicks.Clear();
+        ApplySheet(null);
         while (LocalPicks.TryDequeue(out _)) { }
         var local = Views.Values.Any(v => v.Local);
         Views.Clear();
+        EquipmentWatch.Clear();
         PickStates.Clear();
         PlayerStorageRuntime.ForgetActivations(null);
         _lastPass = long.MinValue;
@@ -1078,6 +1129,8 @@ internal static class PlayerStorageMirror
             _lastPass = long.MinValue;
             _sent = _picksRefused = 0;
         }
+        SheetPicks.Clear();
+        ApplySheet(null);
         while (LocalPicks.TryDequeue(out _)) { }
         Store.Clear();
         lock (CellsGate)

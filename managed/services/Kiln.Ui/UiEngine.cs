@@ -416,7 +416,7 @@ internal static unsafe partial class UiEngine
     {
         uint n;
         lock (Lock) n = (uint)(_windows.Count(w => w.Open && w.Options.Interactive) + _screens.Count(s => s.IsOpen && !s.Disposed));
-        return n + Ui.Crafting.FocusCapture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
+        return n + Ui.Crafting.FocusCapture + EquipmentPanel.Capture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
     }
 
     /// <summary>Drops every toast (the UI preview between its plates).</summary>
@@ -564,8 +564,8 @@ internal static unsafe partial class UiEngine
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         if (CommandBrowser.Pending.Active) demand++;
-        demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
-        var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
+        demand += EquipmentPanel.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
+        var hover = EquipmentPanel.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
         {
             _lastHover = hover;
@@ -654,6 +654,7 @@ internal static unsafe partial class UiEngine
         }
         DrawWindows(ui, windows);
         Ui.Crafting.DrawPanels(ui);
+        EquipmentPanel.Draw(ui);
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         try
         {
@@ -1630,6 +1631,7 @@ internal static class UiStartup
         // kiln:shields (0.2.0-dev.32.37): both sides, before any hello: shields (absorbs) from the server to its clients' bars
         ShieldBarsRuntime.Start();
         UiEngine.EnsureStarted();
+        EquipmentPanel.Install();
         PlayerStorageAmmoUi.Install();  // the HUD half of PlayerStorage.Client.ProvideAmmo (0.2.0-dev.30.7)
         ModAttributePanel.Install();    // mods' own attributes beside the character screen (0.2.0-dev.32.37); drawn only with some
         ModAttributeItemLines.Install();  // items' mod attribute bonuses in their tooltips, as the world that runs has them (0.2.0-dev.32.37)

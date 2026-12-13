@@ -44,6 +44,10 @@ does not pay crafting costs, and is excluded from default inventory scans. Read 
 [player storage contract](player-storage.md) and [modding guide](../modding/player-storage.md) for filters, death rules,
 parking, travel and trust limits.
 
+For a visible slot on the Character tab, use [`Items.RegisterEquipmentSlot`](../modding/inventory.md#extra-equipment-slots).
+The server moves one item at a time and raises `ExtraEquipmentChangedEvent`. A game client reads its own
+copy with `Items.LocalExtraEquipment`. Extra slots share the storage budget and grant no automatic effects.
+
 ## Give straight into equipment (since 0.2.0-dev.30.6)
 
 `Items.GiveEquip(player, item, count, EquipmentSlot slot, GiveEquipOptions? options = null)` returns

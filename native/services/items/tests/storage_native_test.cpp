@@ -180,6 +180,7 @@ uint32_t relocate_page = 0;
 std::vector<std::vector<uint8_t>> retired_pages;
 constexpr uint32_t late_item = 0xe4a53fe1;
 bool late_item_registered = false;
+bool move_no_room = false; // run_move: the target has no room (nothing moves)
 unsigned late_item_lookups = 0, registry_reads = 0;
 unsigned refuse_lookup = 0;
 void* __fastcall lookup_item(uint32_t item, void*) {
@@ -241,6 +242,12 @@ bool run_move(const Access&, const MoveJob& job, uint8_t*, KilnItemsMoveResult* 
                                                KILN_SLOT_INDEX(job.r.slot) * 12);
     auto& target = components[{101, kHashInventory}];
     auto& source = components[{KILN_SLOT_INVENTORY(job.r.slot), kHashInventory}];
+    if (move_no_room) {
+        *out = {};
+        out->status = KILN_ITEMS_NO_ROOM;
+        CHECK(src == 123 || src == late_item);
+        return true;
+    }
     uint32_t count = kitems::storage::read<uint32_t>(source.data(), KILN_SLOT_INDEX(job.r.slot) * 12 + 4);
     std::memcpy(target.data(), source.data() + KILN_SLOT_INDEX(job.r.slot) * 12, 12);
     std::memset(source.data() + KILN_SLOT_INDEX(job.r.slot) * 12, 0, 12);
@@ -248,7 +255,7 @@ bool run_move(const Access&, const MoveJob& job, uint8_t*, KilnItemsMoveResult* 
     out->status = KILN_ITEMS_DONE;
     out->done = count;
     out->stacks = 1;
-    CHECK(src == 123);
+    CHECK(src == 123 || src == late_item);
     return true;
 }
 void abandon_tx(uint8_t*) {}
@@ -975,6 +982,115 @@ void review_tests() {
         kitems::post(nullptr, nullptr);
         CHECK(kitems::state(53, handle, 6, &state) == KILN_OK && state.parked == 0 && state.stacks == 2 &&
               state.quarantined == 2);
+    }
+
+    // Extra equipment (dev.33): Kiln itself returns the item of a slot whose mod went away to the backpack (no mod
+    // callback). A full backpack keeps it parked and is tried again after 250 steps, logged once; an item that cannot
+    // be rebuilt waits for the item registry, without a temporary inventory every 250 steps; a registered slot whose
+    // item definition is still missing keeps the item for itself and takes it back when the definition arrives.
+    {
+        late_item_registered = false;
+        move_no_room = false;
+        const auto callbacks = kitems::returned.size();
+        auto equipment_doc = [](uint64_t account, KilnStorageEntry* entry, KilnStorageRecord* record) {
+            auto doc = review_doc(account, KIS_SOURCE_SERVER, entry, 1, record, 1);
+            doc.flags = KIS_DOC_PAIRED;
+            return doc;
+        };
+        auto logs_with = [](size_t from, const char* a, const char* b) {
+            return std::count_if(storage_logs.begin() + static_cast<ptrdiff_t>(from), storage_logs.end(),
+                                 [&](const std::string& l) {
+                                     return l.find(a) != std::string::npos && l.find(b) != std::string::npos;
+                                 });
+        };
+        auto parked_of = [](uint32_t player, const char* key) -> uint32_t {
+            KilnStorageState rows[8]{};
+            rows[0].size = sizeof rows[0];
+            uint32_t n = 0;
+            CHECK(kitems::list(player, rows, 8, &n) == KILN_OK);
+            const auto* row = review_row(rows, n, key);
+            return row ? row->parked : 0;
+        };
+        // a. registered slot, item definition not loaded yet
+        review_player(7);
+        const auto charm = review_register(54, "eq:_e1.charm", 1);
+        const auto join_a = kitems::model.join(6, 101, {}, 14, 1);
+        auto charm_record = review_record(0, late_item, 1);
+        auto charm_entry = review_entry("eq:_e1.charm", KIS_ENTRY_LIVE, 1, 0, 0, 1);
+        auto doc_a = equipment_doc(101, &charm_entry, &charm_record);
+        CHECK(kitems::restore(0, 6, join_a, &doc_a) == KILN_OK);
+        kitems::model.applied(6, 7);
+        // b. a removed mod's slot holding that mod's own item
+        review_player(8);
+        const auto join_b = kitems::model.join(7, 102, {}, 15, 1);
+        auto lamp_record = review_record(0, late_item, 1);
+        auto lamp_entry = review_entry("gone:_e1.lamp", KIS_ENTRY_LIVE, 1, 0, 0, 1);
+        auto doc_b = equipment_doc(102, &lamp_entry, &lamp_record);
+        CHECK(kitems::restore(0, 7, join_b, &doc_b) == KILN_OK);
+        kitems::model.applied(7, 8);
+        // c. a removed mod's slot holding a known item, the backpack full
+        review_player(9);
+        const auto join_c = kitems::model.join(8, 103, {}, 16, 1);
+        auto ring_record = review_record(0, 123, 1);
+        auto ring_entry = review_entry("gone:_e1.ring", KIS_ENTRY_LIVE, 1, 0, 0, 1);
+        auto doc_c = equipment_doc(103, &ring_entry, &ring_record);
+        CHECK(kitems::restore(0, 8, join_c, &doc_c) == KILN_OK);
+        kitems::model.applied(8, 9);
+        components[{101, kHashInventory}].assign(96, 0);
+        const auto logged = storage_logs.size();
+        kitems::post(nullptr, nullptr);
+        const auto start = kitems::step;
+        CHECK(logs_with(logged, "equipment: returning", "gone:_e1.ring") == 1);
+        CHECK(logs_with(logged, "equipment: returning", "gone:_e1.lamp") == 1);
+        CHECK(logs_with(logged, "cannot be rebuilt", "gone:_e1.lamp") == 1);
+        CHECK(logs_with(logged, "equipment:", "eq:_e1.charm") == 0);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().key == "gone:_e1.ring" &&
+              kitems::returns.front().phase == 1 && kitems::returns.front().equipment_return);
+        CHECK(kitems::state(54, charm, 7, &state) == KILN_OK && state.parked == 1 && state.stacks == 0);
+        CHECK(parked_of(8, "gone:_e1.lamp") == 1);
+        CHECK(kitems::model.players.at(7).equipment_retry.at("gone:_e1.lamp").registry == 1u);
+        move_no_room = true;
+        kitems::storage_program(access);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.empty() && parked_of(9, "gone:_e1.ring") == 1);
+        CHECK(kitems::model.players.at(8).equipment_retry.at("gone:_e1.ring").at == start + 250);
+        const auto quiet = storage_logs.size();
+        const auto created = creates;
+        for (int n = 0; n < 10; ++n) {
+            kitems::step += 24;
+            kitems::post(nullptr, nullptr);
+            CHECK(kitems::returns.empty());
+        }
+        CHECK(creates == created && storage_logs.size() == quiet);
+        kitems::step = start + 250;
+        const auto before_retry = kitems::model.last_event();
+        kitems::post(nullptr, nullptr); // the ring again; the lamp still has nothing to be rebuilt with
+        CHECK(events_after(before_retry, "gone:_e1.lamp", KIS_EVENT_RETURNED).empty());
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().key == "gone:_e1.ring" && creates > created);
+        const auto ring_created = creates; // its temporary holder and pages; the lamp built nothing
+        move_no_room = false;
+        kitems::storage_program(access);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.empty() && parked_of(9, "gone:_e1.ring") == 0);
+        CHECK(kitems::storage::read<uint32_t>(components[{101, kHashInventory}].data(), 0) == 123);
+        CHECK(!kitems::model.players.at(8).equipment_retry.count("gone:_e1.ring"));
+        CHECK(logs_with(quiet, "equipment: returning", "") == 0);
+        CHECK(logs_with(quiet, "equipment: returned 1 item(s)", "gone:_e1.ring") == 1);
+        CHECK(creates == ring_created && parked_of(8, "gone:_e1.lamp") == 1);
+        // The definitions load (the registry grows): the registered slot keeps its own item, the lamp goes home.
+        late_item_registered = true;
+        kitems::step = start + 500;
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::state(54, charm, 7, &state) == KILN_OK && state.parked == 0 && state.stacks == 1);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().key == "gone:_e1.lamp");
+        kitems::storage_program(access);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.empty() && parked_of(8, "gone:_e1.lamp") == 0);
+        CHECK(kitems::storage::read<uint32_t>(components[{101, kHashInventory}].data(), 0) == late_item);
+        CHECK(logs_with(quiet, "equipment: returned 1 item(s)", "gone:_e1.lamp") == 1);
+        CHECK(logs_with(logged, "equipment:", "eq:_e1.charm") == 0);
+        CHECK(kitems::model.players.at(7).equipment_retry.empty() && kitems::model.players.at(8).equipment_retry.empty());
+        CHECK(kitems::returned.size() == callbacks); // Kiln's own returns queue no mod callback
     }
 
     // 7. A character read at a join that does not parse: storage goes off (a layout mismatch, with a caps reason) and

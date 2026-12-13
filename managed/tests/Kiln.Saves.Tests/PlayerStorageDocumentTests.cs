@@ -380,4 +380,31 @@ public sealed class PlayerStorageDocumentTests
         var kept = Assert.Single(waiting["mod:bag"]!["records"]!.AsArray());
         Assert.Equal(2, kept!["item"]!.GetValue<int>());
     }
+
+    [Fact]
+    public void ExtraEquipmentKeepsTheCharacterPairAndTheExactRecordAcrossRemovalAndReturn()
+    {
+        const string key = "mod:_e1.ring";
+        var bag = Bag();
+        bag["slots"] = 1;
+        bag["refs"] = new JsonObject();
+        var original = bag.ToJsonString();
+        var doc = Doc("before", 1);
+        doc.Capture("worn", 4, new JsonObject { [key] = bag }, new());
+        var carried = PlayerStorageDocument.Read(doc.Write(8), Character);
+        var pair = PlayerStorageDocument.Choose("worn", null, carried)!;
+        Assert.True(pair.Paired);
+        var (active, parked) = PlayerStorageDocument.Partition(pair.Pair["storages"]!.AsObject(), new(), new Dictionary<string, int>());
+        Assert.Empty(active);
+        Assert.Equal(original, parked[key]!.ToJsonString());
+        carried.Capture("full", 5, active, parked);
+        carried.Capture("backpack", 6, new(), new());
+        var saved = PlayerStorageDocument.Read(carried.Write(8), Character);
+        var returned = PlayerStorageDocument.Choose("backpack", saved, null)!;
+        Assert.True(returned.Paired);
+        Assert.Empty(returned.Pair["storages"]!.AsObject());
+        Assert.Empty(returned.Pair["parked"]!.AsObject());
+        var old = PlayerStorageDocument.Choose("full", saved, null)!;
+        Assert.Equal(original, old.Pair["parked"]![key]!.ToJsonString());
+    }
 }

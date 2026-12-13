@@ -1,1 +1,29 @@
 #nullable enable
+Kiln.ExtraEquipmentChangedEvent
+Kiln.ExtraEquipmentChangedEvent.Current.get -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentChangedEvent.DisplayName.get -> string!
+Kiln.ExtraEquipmentChangedEvent.Player.get -> Kiln.EntityId
+Kiln.ExtraEquipmentChangedEvent.Previous.get -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentChangedEvent.Slot.get -> Kiln.ExtraEquipmentSlot!
+Kiln.ExtraEquipmentSlot
+Kiln.ExtraEquipmentSlot.Accepts(Kiln.ItemId item) -> bool
+Kiln.ExtraEquipmentSlot.DisplayName.get -> string!
+Kiln.ExtraEquipmentSlot.Equip(Kiln.EntityId player, Kiln.InventorySlot! from) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId player) -> Kiln.InventorySlot?
+Kiln.ExtraEquipmentSlot.FullId.get -> string!
+Kiln.ExtraEquipmentSlot.Group.get -> string!
+Kiln.ExtraEquipmentSlot.Icon.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlot.Id.get -> string!
+Kiln.ExtraEquipmentSlot.Order.get -> int
+Kiln.ExtraEquipmentSlot.Status(Kiln.EntityId player) -> Kiln.PlayerStorageStatus!
+Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId player) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+Kiln.ExtraEquipmentSlotView
+Kiln.ExtraEquipmentSlotView.Count.get -> int
+Kiln.ExtraEquipmentSlotView.DisplayName.get -> string!
+Kiln.ExtraEquipmentSlotView.FullId.get -> string!
+Kiln.ExtraEquipmentSlotView.Group.get -> string!
+Kiln.ExtraEquipmentSlotView.Icon.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlotView.Item.get -> Kiln.ItemId
+Kiln.ExtraEquipmentSlotView.Level.get -> int
+static Kiln.Items.LocalExtraEquipment.get -> System.Collections.Generic.IReadOnlyList<Kiln.ExtraEquipmentSlotView!>!
+static Kiln.Items.RegisterEquipmentSlot(string! id, string! displayName, Kiln.ItemId icon, Kiln.StorageFilter accepts = default(Kiln.StorageFilter), string! group = "Equipment", int order = 0) -> Kiln.ExtraEquipmentSlot!

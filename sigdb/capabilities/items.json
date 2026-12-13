@@ -2539,7 +2539,9 @@
       "api": [
         "Items.Move",
         "Items.QuickStack",
-        "Items.MoveAll"
+        "Items.MoveAll",
+        "ExtraEquipmentSlot.Equip",
+        "ExtraEquipmentSlot.Unequip"
       ],
       "evidence": [
         "native/services/items/items.cpp:2382-2390",
@@ -2848,7 +2850,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:1962"
+          "at": "native/services/items/storage.cpp:2004"
         }
       ],
       "writes": [
@@ -2876,15 +2878,17 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:1900-1948"
+          "at": "native/services/items/storage.cpp:1942-1990"
         }
       ],
       "api": [
-        "PlayerStorage"
+        "PlayerStorage",
+        "Items.RegisterEquipmentSlot",
+        "ExtraEquipmentSlot"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1900-1948",
-        "native/services/items/storage.cpp:170"
+        "native/services/items/storage.cpp:1942-1990",
+        "native/services/items/storage.cpp:173"
       ],
       "confidence": "guess",
       "note": "large service; the resolve lines name every layout; the guard (items/guard.*) and persistence paths were not walked"
@@ -2979,10 +2983,11 @@
         ]
       },
       "api": [
-        "PlayerStorage"
+        "PlayerStorage",
+        "Items.LocalExtraEquipment"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/PlayerStorage.cs:470"
+        "managed/services/Kiln.Items/PlayerStorage.cs:472"
       ],
       "confidence": "guess",
       "note": "the client's view of extra storage pages (Kiln channel)"
@@ -3002,11 +3007,11 @@
       "writes": [
         {
           "what": "the main page's baseline kept for extra pages",
-          "at": "native/services/items/storage.cpp:228"
+          "at": "native/services/items/storage.cpp:231"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:228"
+        "native/services/items/storage.cpp:231"
       ],
       "confidence": "guess",
       "note": "the main page's baseline kept for extra pages; not walked"
@@ -3026,11 +3031,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:1969"
+          "at": "native/services/items/storage.cpp:2011"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1969"
+        "native/services/items/storage.cpp:2011"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3048,7 +3053,7 @@
         ]
       },
       "evidence": [
-        "native/services/items/storage.cpp:561"
+        "native/services/items/storage.cpp:564"
       ],
       "confidence": "guess",
       "note": "the persistence's health (failed or late writes); not walked"
@@ -3720,7 +3725,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:1900-1948"
+          "at": "native/services/items/storage.cpp:1942-1990"
         }
       ],
       "api": [
