@@ -12,7 +12,7 @@ internal sealed class OwnedRecordStore(WorldStore world)
     private const string UncertainKey = "unmatchedWorldSave";
     private const string ScopeOwner = "kiln:owned-entities";
     private const int Schema = 1, MaxDefinition = 128, MaxDisplayName = 128, MaxPayload = 8192;
-    private static readonly JsonDocumentOptions PayloadOptions = new() { MaxDepth = 16 };
+    private static readonly JsonDocumentOptions PayloadOptions = new() { MaxDepth = 16, AllowDuplicateProperties = false };
 
     private readonly Dictionary<(CharacterKey Owner, Guid Id), Pending> _pending = [];
     private readonly Dictionary<uint, Batch> _staged = [];
@@ -172,7 +172,7 @@ internal sealed class OwnedRecordStore(WorldStore world)
         if (!PayloadFits(payloadJson))
             throw new ArgumentException($"an owned entity payload is at most {MaxPayload} UTF-8 bytes", nameof(payloadJson));
         try { using var doc = JsonDocument.Parse(payloadJson, PayloadOptions); }
-        catch (JsonException e) { throw new ArgumentException("an owned entity payload needs valid JSON with at most 16 nested levels", nameof(payloadJson), e); }
+        catch (JsonException e) { throw new ArgumentException("an owned entity payload needs valid JSON with unique property names and at most 16 nested levels", nameof(payloadJson), e); }
     }
 
     private static bool PayloadFits(string payload) =>

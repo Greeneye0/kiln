@@ -325,6 +325,12 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_duplicate_payload_property_cannot_invalidate_the_entire_world_save()
+    {
+        Assert.Throws<ArgumentException>(() => Create(Hero, payload: """{"data":{"k":1,"k":2}}"""));
+    }
+
+    [Fact]
     public void Only_valid_payloads_and_current_revisions_update_records()
     {
         Assert.Throws<ArgumentException>(() => Create(Hero, "  "));
