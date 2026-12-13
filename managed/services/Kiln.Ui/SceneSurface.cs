@@ -72,7 +72,9 @@ public enum SurfaceDrawState
 {
     /// <summary>Drawn at each of Kiln's overlay frames (<see cref="SurfaceDraw.LastFrame"/> says what the last one did). Since 0.2.0-dev.33.</summary>
     Live = 0,
-    /// <summary>Terminal: disposed, its mod unloaded, or the world changed. Since 0.2.0-dev.33.</summary>
+    /// <summary>Not drawn any more: disposed, its mod unloaded, the world changed or another record took its place. Only the
+    /// mod's own <see cref="SurfaceDraw.Update"/> makes an ended draw (not a disposed one) again; another mod's
+    /// <see cref="Render.OverrideSurface"/> never does. Since 0.2.0-dev.33.</summary>
     Ended = 1,
     /// <summary>No scene surfaces here (a dedicated server, Kiln's overlay off, an older Kiln, a render texture that never
     /// worked): <see cref="SurfaceDraw.Detail"/> says why. Since 0.2.0-dev.33.</summary>
@@ -288,7 +290,9 @@ public sealed unsafe class SurfaceDraw : IDisposable
     }
 
     /// <summary>Computes the effective pass with <paramref name="edits"/> and hands the surface to kiln.render, replacing the
-    /// live native record. An older override generation than the one applied is ignored (unless forced by a new placement).</summary>
+    /// live native record. An older override generation than the one applied is ignored (unless forced by a new placement).
+    /// Unforced (an override change) it only replaces a live record: an ended draw stays ended until its mod's own Update,
+    /// and a draw whose render texture was disposed stays live with NoTexture.</summary>
     internal SurfaceDrawReason Submit(SceneSurfaces.Edit[] edits, long generation, bool force = false)
     {
         SceneSurface surface;
@@ -308,18 +312,26 @@ public sealed unsafe class SurfaceDraw : IDisposable
             _effective = effective;
             _appliedGeneration = Math.Max(_appliedGeneration, generation);
             if (_table == null) return (SurfaceDrawReason)_info.Reason;
+            Refresh();  // the native record's state now, not the one the mod last looked at
+            var live = _handle != 0 && _info.State == (uint)SurfaceDrawState.Live;
+            if (!force && !live) return (SurfaceDrawReason)_info.Reason;  // never made again by another mod's override
             var texture = surface.Texture.NativeHandle;
+            if (texture == 0 && !force) return SurfaceDrawReason.None;  // its texture was disposed: live, NoTexture, as it was
             if (texture == 0)
             {
                 EndLocked(SurfaceDrawState.Unavailable, SurfaceDrawReason.NoBackend,
                     $"its render texture has no native texture ({surface.Texture.State}: {surface.Texture.Detail})");
                 return SurfaceDrawReason.NoBackend;
             }
-            var live = _handle != 0 && _info.State == (uint)SurfaceDrawState.Live;
             var s = surface.ToNative(effective, texture, live ? _handle : 0);
             ulong handle = 0;
             var rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
-            if (rc == 2 && live)  // the old record ended meanwhile (the world, surface_clear): a fresh one
+            if (rc == 2 && !force)  // it ended meanwhile (the world, surface_clear): it stays ended
+            {
+                Refresh();
+                return (SurfaceDrawReason)_info.Reason;
+            }
+            if (rc == 2 && live)  // the old record ended meanwhile (the world, surface_clear): its own Update makes a fresh one
             {
                 s.Replaces = 0;
                 rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);

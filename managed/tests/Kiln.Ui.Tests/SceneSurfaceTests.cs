@@ -217,6 +217,39 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     }
 
     [Fact]
+    public void AnOverrideChangeDoesNotMakeAnEndedDrawAgain()
+    {
+        using var texture = Render.CreateTexture(8, 8);
+        using var d = Render.DrawSurface(Wall(texture), SurfacePass.Default);
+        Assert.Equal(1, _created);
+        // the world ended the native record (menu -> join B); the mod has not looked at the draw since
+        (_info.State, _info.Reason, _info.WhyNot) =
+            ((uint)SurfaceDrawState.Ended, (uint)SurfaceDrawReason.WorldChanged, (uint)SurfaceDrawOutcome.Ended);
+        _notFoundOnReplace = true;
+        // another mod's override re-submits every draw: an ended one stays ended (never made again in the new world)
+        using var o = Render.OverrideSurface((s, p) => p with { Priority = 9 });
+        Assert.Equal(1, _created);
+        Assert.Equal((SurfaceDrawState.Ended, SurfaceDrawReason.WorldChanged), (d.State, d.Reason));
+        Assert.Equal(9, d.EffectivePass.Priority);
+        // its own mod's Update makes it again (documented: call Update in the new world)
+        _info = new() { Size = (uint)sizeof(RenderNative.SurfaceInfo), State = (uint)SurfaceDrawState.Live, WhyNot = (uint)SurfaceDrawOutcome.Waiting };
+        Assert.Equal(SurfaceDrawReason.None, d.Update(Wall(texture), SurfacePass.Default));
+        Assert.Equal((2, 0ul, 9), (_created, _last.Replaces, _last.Priority));
+    }
+
+    [Fact]
+    public void AnOverrideChangeLeavesADrawWhoseTextureWasDisposedLive()
+    {
+        var texture = Render.CreateTexture(8, 8);
+        using var d = Render.DrawSurface(Wall(texture), SurfacePass.Default);
+        texture.Dispose();  // the draw stays live and shows nothing (NoTexture), as documented
+        using var o = Render.OverrideSurface((s, p) => p with { Priority = 4 });
+        Assert.Equal(SurfaceDrawState.Live, d.State);
+        Assert.Equal((1, 0), (_created, _released));
+        Assert.Equal(4, d.EffectivePass.Priority);
+    }
+
+    [Fact]
     public void ValuesOutOfRangeAreRefusedBeforeTheNativeCall()
     {
         using var texture = Render.CreateTexture(8, 8);

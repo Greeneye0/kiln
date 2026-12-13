@@ -104,7 +104,8 @@ the old one's place in the same step. A moving surface calls `Update` when it mo
 `Dispose` ends a draw at once (`Ended`, `Released`). The mod's unload ends its draws (`OwnerUnloaded`) and removes its
 overrides (the other surfaces are re-submitted without them). The native record also ends when the client world it was
 made in stops or another starts (`WorldChanged`): menu -> host A -> menu -> join B gives every surface of A `Ended`; draw
-again in the new world. Disposing the render texture leaves the draw live but `NoTexture`. Native keeps up to 256 ended
+again in the new world (the draw's own `Update`, or a new `DrawSurface`; another mod's override change never makes an
+ended draw again). Disposing the render texture leaves the draw live but `NoTexture`, also across override changes. Native keeps up to 256 ended
 records per owner for `surface_info`; older ones answer `NOT_FOUND`, which the managed side reads as `Released`.
 
 **Refusals.** Out of range values throw `ArgumentOutOfRangeException` before any native call: a centre beyond 1e9 m, a
