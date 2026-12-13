@@ -317,10 +317,11 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     if (hash == 0 || hash == stop_id || sequences.contains(hash)) return false;
     // The game's registry uses 32-bit ids, even when kiln.assets would accept the full GUID.
     size_t count = 0;
-    assets->resource_list(fnv1a(kSequence), nullptr, 0, &count);
-    if (count > 65'536) return false;
+    const auto probe = assets->resource_list(fnv1a(kSequence), nullptr, 0, &count);
+    if ((probe != KILN_OK && (probe != KILN_ERR_BUFFER_TOO_SMALL || !count)) || count > 65'536) return false;
     std::vector<KilnAssetKey> keys(count);
-    if (count && assets->resource_list(fnv1a(kSequence), keys.data(), keys.size(), &count) != KILN_OK) return false;
+    if (count && (assets->resource_list(fnv1a(kSequence), keys.data(), keys.size(), &count) != KILN_OK ||
+                  count != keys.size())) return false;
     for (const auto& key : keys)
         if (fnv1a(key.guid, 16) == hash) return false;
 

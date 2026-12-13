@@ -380,7 +380,7 @@ bool playback_tests() {
             const size_t n = std::min(cap, fake.listed.size());
             if (n) std::memcpy(out, fake.listed.data(), n * sizeof(KilnAssetKey));
         }
-        return KILN_OK;
+        return cap < *count ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     };
     fake.assets.resource_put = [](KilnOwner, const KilnAssetKey* k, const void* data, size_t len, uint32_t) -> KilnResult {
         const uint32_t id = fnv1a(k->guid, 16);
@@ -463,6 +463,11 @@ bool playback_tests() {
     Guid::parse("44444444-4444-4444-4444-444444444444", &oneshot_id);
     Guid::parse("55555555-5555-5555-5555-555555555555", &anim_state);
 
+    const auto list = fake.assets.resource_list;
+    fake.assets.resource_list = [](uint32_t, KilnAssetKey*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    say(!playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop") && fake.stored.empty(),
+        "playback: a failed registry size probe cannot publish a sequence");
+    fake.assets.resource_list = list;
     const bool stop_ok = playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop");
     const bool pose1_ok = playback::register_sequence(db, pose1_id, anim_state, 216'000, "test.saddle", /*allow_actions=*/true);
     const bool pose2_ok = playback::register_sequence(db, pose2_id, anim_state, 216'000, "test.saddle_trot", /*allow_actions=*/true);
