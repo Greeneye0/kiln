@@ -472,6 +472,7 @@ enum {
     KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell of the box is not loaded now */
     KILN_BUILD_OVERLAP_UNPROVED = 1u << 3,         /* residency could not be checked (queries.collider_residency off,
                                                       kiln.queries missing, out of the world grid or not between steps) */
+    KILN_BUILD_OVERLAP_FILTER = 1u << 5,           /* a candidate's save flags could not be checked */
     KILN_BUILD_OVERLAP_PARTS = 1u << 4,            /* an entity's parent chain could not be followed */
 };
 

@@ -109,7 +109,7 @@ void build_template_map() {
 #endif
 
 bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr,
-               bool* classified = nullptr) {
+               bool* classified = nullptr, bool* save_known = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
@@ -136,8 +136,10 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
     KilnTemplateInfo ti{};
     ti.size = sizeof ti;
     if (classified) *classified = false;
+    if (save_known) *save_known = false;
     if (snap.has_template && g_spawn->template_get(&snap.template_guid, &ti) == KILN_OK) {
         if (classified) *classified = readable;
+        if (save_known) *save_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0;
         out->kind = ti.kind;
         std::memcpy(out->name, ti.name, sizeof out->name);
         out->name[sizeof out->name - 1] = 0;
@@ -643,7 +645,6 @@ bool candidate_kind(const KilnBuildPropInfo& info, uint32_t filter) {
     if (info.kind == KILN_TEMPLATE_CREATURE || info.kind == KILN_TEMPLATE_NPC) return false;
     if (!(filter & KILN_BUILD_PROPS_ALL) && info.kind == KILN_TEMPLATE_PICKUP) return false;
     if ((filter & KILN_BUILD_PROPS_PLACED) && !(info.flags & KILN_BUILD_PROP_PLACED)) return false;
-    if ((filter & KILN_BUILD_PROPS_SAVED) && !(info.flags & KILN_BUILD_PROP_SAVED)) return false;
     return true;
 }
 
@@ -766,13 +767,17 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
                 continue;
             }
         }
-        bool classified = false;
-        if (!fill_info(e, &g.prop, &row.snap, &classified) || !classified) {
+        bool classified = false, save_known = false;
+        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known) || !classified) {
             incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
             continue;
         }
         g.prop.size = sizeof g.prop;
         if (!candidate_kind(g.prop, q->filter)) continue;
+        if (q->filter & KILN_BUILD_PROPS_SAVED) {
+            if (!save_known) incomplete |= KILN_BUILD_OVERLAP_FILTER;
+            if (!(g.prop.flags & KILN_BUILD_PROP_SAVED)) continue;
+        }
         ++result->scanned;
         const kpb::Extent model = measure_into(scan, mr, e, &g);
         if (!seen.insert(e, g.incarnation)) continue;

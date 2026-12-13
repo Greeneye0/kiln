@@ -215,7 +215,7 @@ internal static unsafe class PropGeometryNative
         FMatchModel = 1u << 4, FModelNone = 1u << 6;
 
     public const uint IModelUnknown = 1u << 0, IUnloaded = 1u << 2, IUnproved = 1u << 3,
-        IParts = 1u << 4;
+        IParts = 1u << 4, IFilter = 1u << 5;
 
     // KilnBuildPropGeometry (288 bytes)
     [StructLayout(LayoutKind.Sequential)]
@@ -302,6 +302,7 @@ internal static unsafe class PropGeometryNative
         if ((r.Incomplete & IUnloaded) != 0) parts.Add("a streaming cell of the box is not loaded");
         if ((r.Incomplete & IUnproved) != 0) parts.Add("cell residency could not be checked");
         if ((r.Incomplete & IParts) != 0) parts.Add("a prop's parts could not be followed");
+        if ((r.Incomplete & IFilter) != 0) parts.Add("a prop's save flags are unknown");
         var complete = r.Complete == 1 && r.Incomplete == 0 && r.Undecided == 0 && r.Count == matches.Count &&
                        r.Count <= r.Scanned && matches.All(m => m is { ModelKnown: true, Model: not null, MatchedBy: PropExtent.Model });
         if (!complete && parts.Count == 0) parts.Add("not every candidate could be decided");

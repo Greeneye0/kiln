@@ -13,6 +13,7 @@ KilnQueriesApi queries{};
 KilnModelRefApi model{};
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
+uint32_t template_flags = 0;
 bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
@@ -75,7 +76,7 @@ int main() {
         s->has_template = 1;
         return KILN_OK;
     };
-    spawn.template_get = [](const KilnGuid*, KilnTemplateInfo*) -> KilnResult { return KILN_OK; };
+    spawn.template_get = [](const KilnGuid*, KilnTemplateInfo* t) -> KilnResult { t->flags = template_flags; return KILN_OK; };
     queries.header = {sizeof queries, KILN_QUERIES_VERSION};
     queries.coverage = [](uint32_t, const KilnVec3* lo, const KilnVec3*, KilnQueryCoverage* c) -> KilnResult {
         c->resident = lo->x >= 0;
@@ -104,6 +105,15 @@ int main() {
     auto query = [&] { return kb::props_overlapping(&q, &hit, 1, &r); };
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
+    q.filter = KILN_BUILD_PROPS_SAVED;
+    // An absent FLAG_KNOWN means save status is unverified, not that the template is unsaved.
+    assert(query() == KILN_OK && !r.complete && !r.count && (r.incomplete & KILN_BUILD_OVERLAP_FILTER));
+    template_flags = KILN_TEMPLATE_FLAG_KNOWN;
+    assert(query() == KILN_OK && r.complete && r.count == 1);
+    template_flags |= KILN_TEMPLATE_FLAG_DO_NOT_SAVE;
+    assert(query() == KILN_OK && r.complete && !r.count);
+    template_flags = 0;
+    q.filter = KILN_BUILD_PROPS_PLACED;
     helper = true;
     reads = 0;
     assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && reads == 2);
