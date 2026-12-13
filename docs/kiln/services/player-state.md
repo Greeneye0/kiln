@@ -228,9 +228,14 @@ private PlayerActionHold? hold;
 private bool TryBegin(Player player)
 {
     var required = PlayerActions.Movement | PlayerActions.Glider;
-    if (player.GetActionHoldAvailability(required).Available != required) return false;
-    hold = player.HoldActions(required);
-    return true;
+    if (hold != null || player.GetActionHoldAvailability(required).Available != required) return false;
+    try
+    {
+        hold = player.HoldActions(required);
+        return true;
+    }
+    catch (KilnUnavailableException e) { Log.Warn(e.Message); return false; }
+    catch (InvalidOperationException e) { Log.Warn(e.Message); return false; }
 }
 
 // Check on subsequent server ticks, both before starting and while running.
@@ -245,7 +250,8 @@ private void Finish()
 
 A successful `TryBegin` means you acquired the handle. Wait for `Ready()` before acting. Set a timeout for
 confirmation and stop if installation is lost. Call `Finish()` on completion, cancellation and timeout.
-Acquisition can still fail if the player leaves or the service becomes unavailable.
+Availability reserves no space. Acquisition can still fail if the player leaves, a gate closes or the server
+reaches its hold limit. Leave the interaction inactive when `TryBegin` returns false.
 
 Movement holds suppress the player's movement axes, jump and speed controls. Glider holds suppress deployment
 and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
