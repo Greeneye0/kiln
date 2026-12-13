@@ -24,10 +24,8 @@ public sealed unsafe class LocomotionAuthorityTests
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("gait-authority"));
         kiln.Boot();
-        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousTable = statesTable.GetValue(null);
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             (_idle, _move) = (1, 2);
@@ -58,8 +56,7 @@ public sealed unsafe class LocomotionAuthorityTests
         }
         finally
         {
-            tables.Remove(Native.Service);
-            statesTable.SetValue(null, previousTable);
+            animation.Dispose();
         }
     }
 
@@ -74,7 +71,7 @@ public sealed unsafe class LocomotionAuthorityTests
         var mod = kiln.Load<ProbeMod>(new ModManifest("gait-retry"));
         kiln.Boot();
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             _layout = _generation = 1;
@@ -100,7 +97,7 @@ public sealed unsafe class LocomotionAuthorityTests
         finally
         {
             _writeFailure = 0;
-            tables.Remove(Native.Service);
+            animation.Dispose();
         }
     }
 
@@ -111,7 +108,7 @@ public sealed unsafe class LocomotionAuthorityTests
         var mod = kiln.Load<ReleaseOnUnloadMod>(new ModManifest("gait-unload"));
         kiln.Boot();
         Native.Table table = default;
-        var tables = InstallNativeTable(kiln, &table);
+        var animation = InstallNativeTable(kiln, &table);
         try
         {
             _layout = _generation = 1;
@@ -134,7 +131,7 @@ public sealed unsafe class LocomotionAuthorityTests
         finally
         {
             ReleaseOnUnloadMod.Reset();
-            tables.Remove(Native.Service);
+            animation.Dispose();
         }
     }
 
@@ -166,7 +163,7 @@ public sealed unsafe class LocomotionAuthorityTests
         }
     }
 
-    private static Dictionary<string, nint> InstallNativeTable(KilnHarness kiln, Native.Table* table)
+    private static AnimationTableScope InstallNativeTable(KilnHarness kiln, Native.Table* table)
     {
         var pool = typeof(KilnHarness).GetProperty("TaskPool", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(kiln)!;
@@ -178,11 +175,7 @@ public sealed unsafe class LocomotionAuthorityTests
         table->SequenceAsset = &SequenceAsset;
         table->SequenceFrame = &SequenceFrame;
         table->SequenceChange = &SequenceChange;
-        var backend = typeof(KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend")!;
-        var tables = (Dictionary<string, nint>)backend.GetField("_tables", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(backend.GetProperty("Instance")!.GetValue(null))!;
-        tables.Add(Native.Service, (nint)table);
-        return tables;
+        return new AnimationTableScope(kiln, (nint)table);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

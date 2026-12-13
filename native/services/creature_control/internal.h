@@ -33,7 +33,9 @@ inline bool has_template_component_api(const KilnWorldApi* w) {
 // Registered once from on_ready; executes the ops each Pre hands it, in the step that follows.
 bool program_register(const KilnWorldApi* world, std::string* why);
 KilnResult control_phase();  // a server tick outside a program update, wrap or system hook
-uint32_t program_state(uint32_t* engine_id = nullptr);             // KILN_PROGRAM_* (PENDING before the first server world registers its programs)
+// KILN_PROGRAM_* (PENDING before the first server world registers its programs); *engine_id: the program's id in the
+// world while ACTIVE, else 0
+uint32_t program_state(uint32_t* engine_id = nullptr);
 // ground.cpp: the source-independent input program and its per-world capability.
 constexpr char kGroundRow[] = "creature_control.ground";
 bool ground_program_register(const KilnWorldApi* world, std::string* why);

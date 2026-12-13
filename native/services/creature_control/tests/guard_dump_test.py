@@ -14,8 +14,9 @@ here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[3]
 table = (here.parent / "types_guard.h").read_text()
 body = table[table.index("guard-table-begin"):table.index("guard-table-end")]
-rows = re.findall(r'\{"([^"]+)", "([^"]*)", (0x[0-9a-fA-F]+|\d+), (\d+), GuardUse::(\w+)\}', body)
-assert len(rows) >= 15, f"read {len(rows)} guard rows"
+# guard_runtime_test exercises the optional field enum and mask bindings through the production guard.
+rows = re.findall(r'\{"([^"]+)", "([^"]*)", (0x[0-9a-fA-F]+|\d+), (\d+), GuardUse::(\w+)(?:,[^}]*)?\}', body)
+assert len(rows) >= 15 and len(rows) == body.count("GuardUse::"), f"read {len(rows)} guard rows"
 
 
 def resolve(types, root, path):

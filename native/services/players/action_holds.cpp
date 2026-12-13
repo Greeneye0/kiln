@@ -111,11 +111,13 @@ bool field(const KilnTypesApi& types, const KilnType* type, std::string_view nam
     return false;
 }
 
-bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset, size_t bytes = sizeof(uint64_t)) {
+bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset,
+                  size_t bytes, const KilnType** out_type = nullptr) {
     KilnTypeField outer{}, inner{};
     KilnTypeInfo group_type{}, bits_type{};
     if (!field(types, types.type_by_name(str(root)), group, outer, group_type) ||
         !field(types, outer.type, name, inner, bits_type) || bits_type.type_size != bytes) return false;
+    if (out_type) *out_type = inner.type;
     offset = static_cast<size_t>(outer.offset + inner.offset);
     return true;
 }
@@ -130,6 +132,7 @@ bool enum_value(const KilnTypesApi& types, const KilnType* type, uint32_t count,
 }
 
 bool bind_frame_layout(FrameLayout& layout) {
+    const KilnType* logical = nullptr;
     const auto* types = service<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION,
                                              offsetof(KilnTypesApi, type_enum) + sizeof(void*));
     if (!types || !types->type_by_name || !types->type_info || !types->type_field || !types->type_enum ||
@@ -138,7 +141,8 @@ bool bind_frame_layout(FrameLayout& layout) {
         !layout_constant("playerHolds/context.job", layout.job) ||
         !layout_constant("playerHolds/job.slice_storage", layout.slice_storage) ||
         !playerstate::input::digital_input_offset(types, layout.digital_input) ||
-        !input_offset(*types, "keen::ecs::ServerConsumedPlayerInput", "inputConsumer", "logicalStates", layout.logical_states))
+        !input_offset(*types, "keen::ecs::ServerConsumedPlayerInput", "inputConsumer", "logicalStates",
+                      layout.logical_states, sizeof(uint64_t), &logical) || !player_input_mask(*types, logical))
         return false;
 
     const auto* input = types->type_by_name(str("keen::ecs::PlayerInputType"));

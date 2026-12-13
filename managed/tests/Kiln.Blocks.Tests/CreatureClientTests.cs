@@ -16,14 +16,11 @@ public sealed class CreatureClientTests : IDisposable
         NpcServerSide.OnTickThread = () => _tick;
         NpcServerSide.IsClient = () => _client;
         NpcServerSide.ServerRunning = () => _running;
-        (_tick, _running) = (true, true);
-        NpcServerSide.OnTick(0);   // nothing left from another test
-        (_tick, _running) = (false, false);
     }
 
-    private static readonly (Func<bool> Tick, Func<bool> Client, Func<bool> Running) Real = (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning);
+    private readonly NpcFixtureScope _npc = new();
 
-    public void Dispose() => (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning) = Real;
+    public void Dispose() => _npc.Dispose();
 
     private static ModBlocks Mod(string id) => new(id, 1);
 

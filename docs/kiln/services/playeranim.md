@@ -30,7 +30,8 @@ modder's guide is [modding/animations.md](../modding/animations.md), "Player sta
 - A wrong definition refuses that state, with its reason; the others load.
 - A merge that cannot be proven on the installed game (the game's graph does not re-encode to its own bytes, a field the
   merge writes is gone, the merged graph fails its checks, kiln.assets refuses it) serves nothing: the game's graph
-  stays, the state is `off`, every state is unavailable with the reason, and `anim.player_states` is unavailable.
+  stays, the state is `off`, and `anim.player_states` is unavailable. A state already refused for its own definition
+  keeps that reason; only the remaining states become unavailable, with the service's reason.
 - A mod's player states load only when its `kiln.mod.json` states `"side": "both"` and `"clients": "mod"`.
 - The player's graph is reserved: no other put of its key goes through ([assets.md](assets.md), "Limits").
 

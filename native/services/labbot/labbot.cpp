@@ -363,7 +363,7 @@ struct TypesFields final : labbot::Fields {
             if (t->type_field(ty, k, &f) != KILN_OK || std::string_view(f.name.ptr ? f.name.ptr : "", f.name.ptr ? f.name.len : 0) != name)
                 continue;
             KilnTypeInfo fi;
-            if (!info(f.type, &fi)) return false;
+            if (!info(f.type, &fi) || (name == "digitalInput" && !kiln::player_input_mask(*t, f.type))) return false;
             *offset = static_cast<int64_t>(f.offset);
             field_type->assign(fi.qualified_name.ptr ? fi.qualified_name.ptr : "", fi.qualified_name.ptr ? fi.qualified_name.len : 0);
             *field_size = fi.type_size;

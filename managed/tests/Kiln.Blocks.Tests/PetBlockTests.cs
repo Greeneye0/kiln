@@ -9,7 +9,7 @@ namespace Kiln.BlockTests;
 
 public sealed class PetBlockTests : IDisposable
 {
-    private static readonly (Func<bool> Tick, Func<bool> Client, Func<bool> Running) Real = (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning);
+    private readonly NpcFixtureScope _npc = new(pets: true);
 
     public PetBlockTests()
     {
@@ -18,7 +18,7 @@ public sealed class PetBlockTests : IDisposable
         NpcServerSide.ServerRunning = () => false;
     }
 
-    public void Dispose() => (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning) = Real;
+    public void Dispose() => _npc.Dispose();
 
     private static ModBlocks Mod(string id, string clients = "none") => new(id, 1) { ManifestClients = clients };
 

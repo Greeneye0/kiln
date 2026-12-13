@@ -55,6 +55,12 @@ sed -n -e '/^constexpr size_t kRecCopy/,/^} L;/p' -e '/^void load_layout()/,/^}/
     "$here/../players.cpp" > "$out/player_record_layout.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/player_record_layout_test.cpp" -o "$out/player_record_layout_test"
 "$out/player_record_layout_test"
+# The production roster diff assigns the join step used by input, holds and gear.
+sed -n -e '/^constexpr uint32_t kRing =/p' -e '/^struct SlotState {/,/^std::array<SlotState,/p' \
+    -e '/^std::string_view name_of(/p' -e '/^void push_event(/,/^}/p' "$here/../players.cpp" > "$out/roster.inc"
+sed -n '/^    \/\/ Diff against the previous scan\./,/^    }$/p' "$here/../players.cpp" > "$out/roster_diff.inc"
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/roster_test.cpp" -o "$out/roster_test"
+"$out/roster_test"
 # Exercise the actual client and hosted world selection without engine symbols.
 sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
     -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"

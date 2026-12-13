@@ -21,7 +21,7 @@
 namespace kcam {
 
 enum : uint32_t {
-    kSampleNone = 0,     // not sampled
+    kSampleNone = 0,     // no usable sample (entity is set if a read was attempted)
     kSamplePresent = 1,  // copied
     kSampleAbsent = 2,   // asked for, and the entity has no RenderTransform in the client world (gone, not replicated)
 };
@@ -30,7 +30,7 @@ enum : uint32_t {
 struct Sample {
     uint32_t entity = 0;
     uint32_t state = kSampleNone;
-    uint64_t step = 0;    // the client step whose Pre copied it
+    uint64_t step = 0;    // the client step at the Pre or render read
     int64_t ns = 0;       // when (the monotonic clock)
     uint32_t epoch = 0;   // the client world it is of
     uint32_t pad = 0;

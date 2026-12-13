@@ -68,11 +68,16 @@ internal static class BodyPoints
 
     internal static void Validate(BlockContext ctx, BodyBlock body, string path)
     {
+        if (body.Slots != null)
+            foreach (var (slot, joint) in body.Slots)
+                if (!Enum.IsDefined(slot) || string.IsNullOrWhiteSpace(joint))
+                    throw new BlockError(ctx.Block, (path.Length == 0 ? "" : path + ".") + $"slots[{slot}]",
+                        "a recognized animation slot mapped to a named joint");
         if (body.AttachmentPoints is not { Count: > 0 } points) return;
         var field = string.IsNullOrEmpty(path) ? "attachmentPoints" : $"{path}.attachmentPoints";
         if (body.Model == null) throw new BlockError(ctx.Block, field, "named points require an authored model");
         if (points.Count > SlotCount) throw new BlockError(ctx.Block, field, "at most 36 named points");
-        if (body.Slots == null || body.Slots.Count > SlotCount || body.Slots.Any(x => !Enum.IsDefined(x.Key) || string.IsNullOrWhiteSpace(x.Value)))
+        if (body.Slots == null || body.Slots.Count > SlotCount)
             throw new BlockError(ctx.Block, field, "an authored model with up to 36 recognized slots mapped to named joints");
 
         var names = new HashSet<string>(StringComparer.Ordinal);

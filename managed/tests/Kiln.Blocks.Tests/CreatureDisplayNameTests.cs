@@ -8,7 +8,8 @@ namespace Kiln.BlockTests;
 [Collection(nameof(CreatureDisplayNameTests))]
 public sealed class CreatureDisplayNameTests : IDisposable
 {
-    public void Dispose() => CreatureHandle.GameNameOverride = null;
+    private readonly Func<string, (string Name, DisplayNameSource Source)?>? _gameName = CreatureHandle.GameNameOverride;
+    public void Dispose() => CreatureHandle.GameNameOverride = _gameName;
 
     private static CreatureHandle Lower(string mod, string key, CreatureBlock block) =>
         Assert.IsType<CreatureHandle>(Compiler.Lower(new ModBlocks(mod, 1), key, block).Handle);

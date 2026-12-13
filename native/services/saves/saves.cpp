@@ -209,6 +209,21 @@ std::filesystem::path local_save_dir() {
     return dir;
 }
 
+// The Proton install path and the registry can name the same account through different
+// mounts. Count it once even before a new slot has a header. On error keep both candidates.
+void deduplicate_steam_dirs(std::vector<std::filesystem::path>& dirs) {
+    std::sort(dirs.begin(), dirs.end());
+    std::vector<std::filesystem::path> distinct;
+    for (const auto& dir : dirs) {
+        if (std::none_of(distinct.begin(), distinct.end(), [&](const auto& other) {
+                std::error_code ec;
+                return dir == other || (std::filesystem::equivalent(dir, other, ec) && !ec);
+            }))
+            distinct.push_back(dir);
+    }
+    dirs.swap(distinct);
+}
+
 std::vector<std::filesystem::path> steam_remote_dirs() {
     std::vector<std::filesystem::path> roots, out;
     wchar_t buf[2048];
@@ -231,8 +246,7 @@ std::vector<std::filesystem::path> steam_remote_dirs() {
         for (auto& e : std::filesystem::directory_iterator(r / L"userdata", ec))
             if (std::filesystem::is_directory(e.path() / L"1203620" / L"remote", ec))
                 out.push_back((e.path() / L"1203620" / L"remote").lexically_normal());
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
+    deduplicate_steam_dirs(out);
     return out;
 }
 
@@ -244,11 +258,8 @@ std::filesystem::path steam_dir_for(const std::wstring& name, const uint8_t (&gu
     for (const auto& d : g_steam_dirs) {
         Header h;
         if (!read_header(d / name, &h) || !kiln::saves::matches_world(h, guid, rev)) continue;
-        if (!match.empty()) {
-            // A Proton install path and the registry can name the same folder through different mounts.
-            std::error_code ec;
-            if (!std::filesystem::equivalent(match, d, ec) || ec) return {};
-        } else match = d;
+        if (!match.empty()) return {};
+        match = d;
     }
     return match;
 }

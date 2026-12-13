@@ -994,10 +994,13 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
   serialized unloads.
 
 ## In a game client (hosted worlds)
-- World files: a slot id is `(storage << 8) | (index + 1)`, storage 0 Local, 1 Steam. Steam:
-  `<Steam>\userdata\<account id>\1203620\remote\world<index>.ksd` (found through `STEAM_COMPAT_CLIENT_INSTALL_PATH` under
-  Proton, `SteamPath` in the registry on Windows; of several accounts the one whose file changed last). Local:
-  `<Saved Games>\keen games\Enshrouded\default\world<index>.ksd`. `SAVE_DIR` is the hosted world's folder.
+- A slot id is `(storage << 8) | (index + 1)`. Local slots (storage 0) use
+  `<Saved Games>\keen games\Enshrouded\default\world<index>.ksd`. Steam slots (storage 1) use
+  `<Steam>\userdata\<account id>\1203620\remote\world<index>.ksd`. Kiln finds Steam through
+  `STEAM_COMPAT_CLIENT_INSTALL_PATH` under Proton or the `SteamPath` registry value on Windows.
+  If several Steam accounts have save folders, exactly one folder must contain a file for that slot whose header
+  matches both the loaded world's GUID and its revision. Without a unique match, the world file path and
+  `SAVE_DIR` are unknown. Kiln uses a file's timestamp only when its header agrees with the loaded world.
 - kiln.saves only **reads** these files. Staged restores are refused on a client (`KILN_SAVES_CLIENT_HOSTED` in
   `status.features`; `Saves.RestoreOnNextStart` throws NotSupportedException, a `restore.json` left there is renamed to
   `restore.refused-<time>.json`): never write into a client's Steam cloud or local save folders.

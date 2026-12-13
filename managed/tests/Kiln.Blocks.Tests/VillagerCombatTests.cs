@@ -347,10 +347,8 @@ public sealed class VillagerCombatTests
     {
         var previousBackend = Backend.Current;
         var previousMods = ModsBackend.Current;
-        var previousPhase = Lifecycle.Phase;
+        using var lifecycle = new ServerPhaseScope();
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
-        var session = typeof(Lifecycle).GetField("_serverSession", flags)!;
-        var previousSession = session.GetValue(null);
         var side = typeof(VillagerCombatCaps).GetMethod("Side", flags)!;
         string Label() => (string)side.Invoke(null, null)!;
         // Kiln.World's native table is not visible to this test assembly; use its real layout, not a copied ABI.
@@ -393,8 +391,6 @@ public sealed class VillagerCombatTests
             _combatLogWorld = 0;
             Backend.Current = previousBackend;
             ModsBackend.Current = previousMods;
-            Lifecycle.Phase = previousPhase;
-            session.SetValue(null, previousSession);
             ResetWorld();
             System.Runtime.InteropServices.NativeMemory.Free(table);
         }

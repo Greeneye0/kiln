@@ -108,7 +108,7 @@ public sealed unsafe class NativesEcsTests
     public void Writes_from_a_previous_world_do_not_raise_events_in_the_next_world()
     {
         NativeWrites.Reset();
-        var previous = Lifecycle.Phase;
+        using var lifecycle = new ServerPhaseScope();
         var events = new List<ComponentWrittenEvent>();
         using var sub = Events.On<ComponentWrittenEvent>(events.Add);
         try
@@ -119,7 +119,7 @@ public sealed unsafe class NativesEcsTests
             Assert.Empty(events);
             Assert.Equal(0, NativeWrites.Waiting);
         }
-        finally { Lifecycle.Phase = previous; NativeWrites.Reset(); }
+        finally { NativeWrites.Reset(); }
     }
 
     [Fact]

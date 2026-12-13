@@ -20,8 +20,8 @@
  *
  * Fails closed. A wrong definition refuses that state only (KILN_PA_REFUSED, with the reason). A merge that cannot be
  * proven on this game build (the game's graph does not re-encode to its own bytes, a field the merge writes is gone,
- * the merged graph fails its own checks) serves nothing: the game's graph stays, state() is KILN_PA_OFF, and every
- * mod state is KILN_PA_UNAVAILABLE with the service's reason.
+ * the merged graph fails its own checks) leaves the game's graph in place. state() is KILN_PA_OFF. States already
+ * refused keep their reason. The remaining mod states are KILN_PA_UNAVAILABLE with the service's reason.
  *
  * Sides: both (a mod's player states need "side": "both" and "clients": "mod" in its kiln.mod.json, or they are
  * refused). Graph queries may run on any thread. Runtime actor operations require the server tick thread outside

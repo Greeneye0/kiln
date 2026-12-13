@@ -357,12 +357,15 @@ const char* reason_name(uint32_t r) {
     }
 }
 // Beside each place the state is decided (kiln_plugin_main, on_ready, publish): the row to kiln.caps, once decided.
+bool g_row_reported = false, g_vrow_reported = false;
 void report_row() {
+    g_row_reported = false;
     const CapabilityRow row = capability_row();
-    if (!row.decided || !g_caps) return;
+    if (!row.decided || !g_caps || !g_caps->report) return;
     const char* name = "anim.player_states";
     const KilnResult rc = g_caps->report(g_self, KilnStr{name, std::strlen(name)}, row.state, row.reason, KilnStr{row.text.c_str(), row.text.size()});
-    if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", name, rc);
+    g_row_reported = rc == KILN_OK;
+    if (!g_row_reported) PA_W("playeranim: kiln.caps refused the row %s (%d)", name, rc);
 }
 
 // The row of anim.villager_states, from the villager merge's state (as capability_row for the player's).
@@ -375,10 +378,12 @@ CapabilityRow villager_row() {
     }
 }
 void report_villager_row() {
+    g_vrow_reported = false;
     const CapabilityRow row = villager_row();
-    if (!row.decided || !g_caps) return;
+    if (!row.decided || !g_caps || !g_caps->report) return;
     const KilnResult rc = g_caps->report(g_self, KilnStr{kVillagerRow, std::strlen(kVillagerRow)}, row.state, row.reason, KilnStr{row.text.c_str(), row.text.size()});
-    if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", kVillagerRow, rc);
+    g_vrow_reported = rc == KILN_OK;
+    if (!g_vrow_reported) PA_W("playeranim: kiln.caps refused the row %s (%d)", kVillagerRow, rc);
 }
 ojson villager_status() {
     ojson v = ojson::object();
@@ -390,7 +395,7 @@ ojson villager_status() {
                        {"state", !cap.decided ? "pending" : cap.state == KILN_CAP_AVAILABLE ? "available" : "unavailable"},
                        {"reason", reason_name(cap.reason)},
                        {"text", cap.text},
-                       {"reported", cap.decided && g_caps != nullptr}};
+                       {"reported", cap.decided && g_vrow_reported}};
     v["merge"] = g_vreport.is_object() ? g_vreport : ojson(nullptr);
     v["entered"] = g_ventered.size();
     v["ms"] = {{"merge", g_vms}, {"put", g_vput}};
@@ -407,7 +412,7 @@ std::string status_text() {
                        {"state", !cap.decided ? "pending" : cap.state == KILN_CAP_AVAILABLE ? "available" : "unavailable"},
                        {"reason", reason_name(cap.reason)},
                        {"text", cap.text},
-                       {"reported", cap.decided && g_caps != nullptr}};
+                       {"reported", cap.decided && g_row_reported}};
     // the merge's lines, with the status the lookup gives (unavailable: taken by the merge being off)
     ojson states = g_report.contains("states") ? g_report["states"] : ojson::array();
     for (size_t i = 0; i < states.size() && i < g_kept.size(); ++i)
@@ -434,9 +439,7 @@ void keep_states() {
         KilnPaState s{};
         s.size = sizeof s;
         const bool live = st.status && *st.status == "live";
-        // a state the merge being off took (the Python's "the merge is off: ..."), or one refused for its own reason
-        const bool unavailable = !live && st.reason && st.reason->find(": the merge is off: ") != std::string::npos;
-        s.status = live ? KILN_PA_LIVE : unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED;
+        s.status = live ? KILN_PA_LIVE : st.merge_unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED;
         s.kind = st.pose ? KILN_PA_KIND_POSE : st.kind && *st.kind == "overlay" ? KILN_PA_KIND_OVERLAY : KILN_PA_KIND_STATE;
         s.id = st.id;
         Guid g;
@@ -455,7 +458,7 @@ void take_back(const std::string& why) {
     g_off_reason = why;
     g_off_code = KILN_CAP_REASON_FAULTED;
     for (State& st : g_states)
-        if (st.status && *st.status == "live") st.status = "refused", st.reason = "mod " + st.mod + ", state " + st.name + ": the merge is off: " + why;
+        if (st.status && *st.status == "live") st.mark_unavailable(why);
     g_report["graph"] = "off";
     g_report["reason"] = why;
     g_report["graphHash"] = kZeroHash;
@@ -484,7 +487,7 @@ void declare_state_refs() {
         j["asset"] = std::string("game:animation/") + kPlayerGraph;
         j["mod"] = st.mod;
         j["label"] = st.mod + ": player state " + st.name;
-        j["source"] = std::string("file:assets/") + kFileName;
+        j["source"] = st.from_boot ? "code" : std::string("file:assets/") + kFileName;
         j["state"] = live ? std::string("registered") : "refused: " + (st.reason ? *st.reason : std::string("not merged"));
         const std::string text = j.dump(-1, ' ', false, ojson::error_handler_t::replace);
         if (g_assets->ref_declare(g_self, KilnStr{text.data(), text.size()}) != KILN_OK) ++refused;
@@ -503,13 +506,15 @@ void publish() {
     g_hash_kept = keep(g_hash);
     keep_states();
     for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
-    size_t live = 0, refused = 0;
+    size_t live = 0, refused = 0, unavailable = 0;
     std::set<std::string> mods_live;
     for (const State& st : g_states) {
         if (st.status && *st.status == "live") {
             ++live;
             mods_live.insert(st.mod);
-        } else if (graph != "off") {
+        } else if (st.merge_unavailable) {
+            ++unavailable;
+        } else {
             ++refused;
             PA_W("playeranim: %s", st.reason ? st.reason->c_str() : "refused");
         }
@@ -528,7 +533,7 @@ void publish() {
     } else if (graph == "untouched") {
         PA_I("playeranim: no player state could be merged (%zu refused): the game's graph is untouched", refused);
     } else {
-        PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), g_states.size());
+        PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), unavailable);
     }
     declare_state_refs();
     write_status();
@@ -544,7 +549,7 @@ void go_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
     g_states.clear();
     for (const ModStates& m : g_mods)
         for (State st : m.states) {
-            if (!st.status) st.status = "refused", st.reason = "mod " + st.mod + ", state " + st.name + ": the merge is off: " + why;
+            if (!st.status) st.mark_unavailable(why);
             g_states.push_back(std::move(st));
         }
     std::stable_sort(g_states.begin(), g_states.end(), [](const State& a, const State& b) { return a.mod != b.mod ? a.mod < b.mod : a.name < b.name; });
@@ -571,7 +576,7 @@ void villager_locked() {
     KilnCapRow body{};
     body.size = sizeof body;
     const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
-                        g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
+                        g_caps->find && g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
     if (!bodies) {
         g_vstate.store(KILN_PA_UNTOUCHED);
         g_vrow_text = "no villager combat bodies in this start: the merge was not run; the game's villager graph is served";
@@ -785,6 +790,7 @@ void merge_boot_poses() {
             PA_W("playeranim: %s/%s: OnBoot pose rejected: %s", mod.c_str(), name.c_str(), e.what());
             continue;
         }
+        for (State& st : loaded.states) st.from_boot = true;
         if (file_counts[mod] > 1) {
             const auto [slot, inserted] = boot_slots.emplace(mod, g_mods.size());
             if (inserted) g_mods.push_back(std::move(loaded));
@@ -804,6 +810,8 @@ void merge_boot_poses() {
     }
 }
 
+void watch_mods();
+
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
@@ -822,11 +830,12 @@ void KILN_CALL on_resources_ready(void*) {
         villager_off("the villager merge faulted");
     }
     villager_publish();
-    if (g_state.load() != KILN_PA_WAITING) {  // no player state to merge (on_ready decided it): only the villager graph
+    if (g_state.load() != KILN_PA_WAITING) {  // neither files nor boot poses requested a player merge
         write_status();
         return;
     }
     try {
+        watch_mods();  // merge_boot_poses has now added the OnBoot-only authors
         merge_locked();
     } catch (const std::exception& e) {
         go_off(std::string("the merge failed: ") + e.what());
@@ -843,7 +852,7 @@ void KILN_CALL on_resources_ready(void*) {
 // at from a tick at most once a second; never touches the graph.
 std::mutex g_watch_mu;                 // the look below; one tick thread at a time
 std::atomic<int64_t> g_next_look{0};   // steady clock, ms
-std::set<std::string> g_watched;       // mods with player states (set in on_ready, then read only)
+std::set<std::string> g_watched;       // mods with player states (set at resource readiness, then read only)
 fs::path g_mods_file;
 fs::file_time_type g_mods_time{};
 fs::file_time_type g_watch_since{};  // a mods.json written before this is the last session's (Wine reuses pids)
@@ -879,7 +888,6 @@ void KILN_CALL on_tick(const KilnTickInfo*, void*) { look_at_mods(); }
 // The server world's ticks, and on a client its own world's (a joined client has no server world).
 void watch_mods() {
     g_mods_file = to_path(api_path(KILN_PATH_STATE)) / L"mods.json";
-    g_watch_since = fs::file_time_type::clock::now();
     for (const auto& [id, dir] : g_dir_of) g_watched.insert(id);
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_self, KILN_TICK_PRE, &on_tick, nullptr, &h) != KILN_OK) PA_W("playeranim: no server tick: mods that go or change are not reported");
@@ -1194,11 +1202,12 @@ void KILN_CALL on_ready(void*) {
         !g_assets->when_resources_ready || !g_assets->resource_read || !g_assets->resource_put) {
         g_assets = nullptr;
         go_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
-        publish();
         villager_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
+        publish();  // writes status.json for both graphs
         return;
     }
+    g_watch_since = fs::file_time_type::clock::now();
     size_t files = 0;
     try {
         for (const std::string& dir : mod_folders()) {
@@ -1231,11 +1240,12 @@ void KILN_CALL on_ready(void*) {
         // No file states. OnBoot poses may still require a player graph merge at resource readiness.
         g_state.store(KILN_PA_UNTOUCHED);
         for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
-        g_row_text = files == 0 ? std::string("no mod defines a player state: the merge was not run; the game's player graph is served")
-                                : std::to_string(files) + " player-states.json file(s) with no state in them: the merge was not run; the game's player graph is served";
+        // the log line keeps "no mod defines a player state" (docs/kiln/modding/animations.md, mods/tests/player-anim-test)
+        const std::string why = files == 0 ? std::string("no mod defines a player state in a player-states.json")
+                                           : std::to_string(files) + " player-states.json file(s), no state in them";
+        g_row_text = why + ": the game's player graph is served unless a mod defines a pose in OnBoot";
         report_row();
-        if (files == 0) PA_I("playeranim: no mod defines a player state: the game's graph is untouched");
-        else PA_I("playeranim: %zu player-states.json file(s), no state in them: the game's graph is untouched", files);
+        PA_I("playeranim: %s: the game's graph is untouched unless a mod defines a pose in OnBoot", why.c_str());
         write_status();
         // the villager graph's merge still waits for the resource service (bodies are decided after this, in the boot generation)
         const auto* assets = g_assets;
@@ -1251,16 +1261,15 @@ void KILN_CALL on_ready(void*) {
     }
     g_state.store(KILN_PA_WAITING);
     PA_I("playeranim: %zu player state(s) of %zu mod(s) to merge when the game's resources come up", states, g_mods.size());
-    watch_mods();
     const auto* assets = g_assets;  // the table is process-lived; everything else below is protected again on failure
     lock.unlock();  // assets may call on_resources_ready synchronously, and it takes g_mu itself
     if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
         lock.lock();
         g_started = true;
         go_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
-        publish();
         villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
+        publish();  // writes status.json for both graphs
     }
 }
 

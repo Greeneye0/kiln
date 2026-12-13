@@ -8,8 +8,11 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class BlockRangeTests
+public sealed class BlockRangeTests : IDisposable
 {
+    private readonly NpcFixtureScope _npc = new();
+    public void Dispose() => _npc.Dispose();
+
     private static string Repo([CallerFilePath] string self = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../.."));
     private static readonly JsonObject Schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Repo(), "schema/kiln-blocks.schema.json")))!.AsObject();
     private static readonly JsonArray Cases = JsonNode.Parse(File.ReadAllText(Path.Combine(Repo(), "schema/fixtures/block-ranges.json")))!.AsArray();
@@ -191,6 +194,27 @@ public sealed class BlockRangeTests
     }
 
     [Theory]
+    [InlineData("Run")]
+    [InlineData("0xdeadbeef")]
+    [InlineData("0xz")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void Attack_state_needs_a_guid_even_when_the_game_catalog_is_unavailable(string state)
+    {
+        var attack = new AttackBlock { Plays = state, OnHit = [new EffectBlock { Heal = 1 }] };
+        var mod = new ModBlocks("attack-state", 1) { ManifestClients = "mod" };
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Behaviour = new BehaviourBlock { Attacks = [attack] } };
+        Assert.Equal("behaviour.attacks[0].plays", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad", creature)).Field);
+        Assert.Equal("plays", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "attack", attack)).Field);
+    }
+
+    [Fact]
+    public void Attack_sequence_requires_a_nonempty_guid()
+    {
+        var mod = new ModBlocks("attack-sequence", 1);
+        Assert.Equal("sequence", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "attack", new AttackBlock { Sequence = Guid.Empty })).Field);
+    }
+
+    [Theory]
     [InlineData(179)]
     [InlineData(180)]
     [InlineData(359)]
@@ -221,6 +245,133 @@ public sealed class BlockRangeTests
         var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "slam", new AttackBlock { Plays = AnimState.Idle, Length = 0, OnHit = [new EffectBlock { Heal = 1 }] }));
         Assert.Equal("length", error.Field);
         Assert.Contains("more than 0 and at most 30", error.Problem, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("range")]
+    [InlineData("minRange")]
+    [InlineData("cooldown")]
+    [InlineData("chance")]
+    [InlineData("length")]
+    [InlineData("hitAt")]
+    public void Nonfinite_attack_values_are_refused_at_the_declared_field(string field)
+    {
+        var mod = new ModBlocks("attack-values", 1) { ManifestClients = "mod" };
+        var attack = new AttackBlock { Plays = AnimState.Idle, OnHit = [new EffectBlock { Heal = 1 }] };
+        attack = field switch
+        {
+            "range" => attack with { Range = double.NaN },
+            "minRange" => attack with { MinRange = double.NaN },
+            "cooldown" => attack with { Cooldown = double.PositiveInfinity },
+            "chance" => attack with { Chance = double.NaN },
+            "length" => attack with { Length = double.NaN },
+            _ => attack with { HitAt = double.NaN },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "slam", attack)).Field);
+    }
+
+    [Theory]
+    [InlineData("every")]
+    [InlineData("cooldown")]
+    [InlineData("chance")]
+    public void Nonfinite_rule_values_warn_alone_and_fail_when_used(string field)
+    {
+        var mod = new ModBlocks("rule-values", 1) { ManifestClients = "mod" };
+        var rule = new RuleBlock { Do = [Act.SetPhase("hurt")] };
+        rule = field switch
+        {
+            "every" => rule with { Every = double.NaN },
+            "cooldown" => rule with { Cooldown = double.PositiveInfinity },
+            _ => rule with { Chance = double.NaN },
+        };
+        Assert.Equal(field, Assert.Single(Compiler.Lower(mod, "alone", rule).Low.Tolerated).Field);
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Behaviour = new BehaviourBlock { Rules = [rule] } };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "uses-it", creature));
+        Assert.Equal($"behaviour.rules[0].{field}", error.Field);
+    }
+
+    [Fact]
+    public void Nonfinite_behaviour_interval_is_refused()
+    {
+        var mod = new ModBlocks("creature-values", 1) { ManifestClients = "mod" };
+        var behaviour = new BehaviourBlock { PickEvery = double.NaN };
+        Assert.Equal("pickEvery", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "picker", behaviour)).Field);
+    }
+
+    [Fact]
+    public void Creature_stats_must_be_finite_before_variant_serialization_or_registration()
+    {
+        var mod = new ModBlocks("stats-values", 1) { ManifestClients = "mod" };
+        void Refuses(CreatureStats stats, string field)
+        {
+            var creature = new CreatureBlock { Body = Bodies.Vukah, Stats = stats };
+            Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+        }
+        Refuses(new() { Damage = double.NaN }, "stats.damage");
+        Refuses(new() { Experience = double.NaN }, "stats.experience");
+        Refuses(new() { Takes = { [DamageKind.Fire] = double.NaN } }, "stats.takes[Fire]");
+    }
+
+    [Theory]
+    [InlineData("body")]
+    [InlineData("animation")]
+    [InlineData("ai")]
+    [InlineData("behaviour")]
+    public void Null_inline_parts_are_reported_at_their_own_field(string field)
+    {
+        // A typed null converts to a non-null PartRef with neither a block nor a name.
+        var mod = new ModBlocks("null-inline", 1);
+        var creature = new CreatureBlock { Body = Bodies.Vukah };
+        creature = field switch
+        {
+            "body" => creature with { Body = (BodyBlock)null! },
+            "animation" => creature with { Animation = (AnimationBlock)null! },
+            "ai" => creature with { AI = (AIBlock)null! },
+            _ => creature with { Behaviour = (BehaviourBlock)null! },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+    }
+
+    [Theory]
+    [InlineData("behaviour.rules[0]")]
+    [InlineData("behaviour.attacks[0]")]
+    [InlineData("behaviour.rules[0].when")]
+    [InlineData("behaviour.rules[0].do")]
+    [InlineData("behaviour.rules[0].when[0]")]
+    [InlineData("behaviour.rules[0].do[0]")]
+    [InlineData("spawns[0]")]
+    [InlineData("spawns[0].replaces")]
+    public void Malformed_creature_lists_identify_the_bad_entry(string field)
+    {
+        var mod = new ModBlocks("list-values", 1) { ManifestClients = "mod" };
+        var rule = new RuleBlock { Do = [Act.SetPhase("hurt")] };
+        rule = field switch
+        {
+            "behaviour.rules[0].when" => rule with { When = null! },
+            "behaviour.rules[0].do" => rule with { Do = null! },
+            "behaviour.rules[0].when[0]" => rule with { When = [null!] },
+            "behaviour.rules[0].do[0]" => rule with { Do = [null!] },
+            _ => rule,
+        };
+        var creature = new CreatureBlock { Body = Bodies.Vukah };
+        creature = field switch
+        {
+            "spawns[0]" => creature with { Spawns = [null!] },
+            "spawns[0].replaces" => creature with { Spawns = [new SpawnBlock { Replaces = " " }] },
+            "behaviour.rules[0]" => creature with { Behaviour = new BehaviourBlock { Rules = [null!] } },
+            "behaviour.attacks[0]" => creature with { Behaviour = new BehaviourBlock { Attacks = [null!] } },
+            _ => creature with { Behaviour = new BehaviourBlock { Rules = [rule] } },
+        };
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(mod, "beast", creature)).Field);
+    }
+
+    [Fact]
+    public void Nonfinite_spawn_chance_does_not_reach_registration()
+    {
+        var mod = new ModBlocks("spawn-values", 1) { ManifestClients = "mod" };
+        var spawn = new SpawnBlock { Replaces = "Enemy_Vukah_Melee", Chance = double.NaN };
+        var creature = new CreatureBlock { Body = Bodies.Vukah, Spawns = [spawn] };
+        Assert.Equal("spawns[0].chance", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "spawn", creature)).Field);
     }
 
     [Fact]
