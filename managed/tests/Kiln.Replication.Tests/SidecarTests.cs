@@ -190,9 +190,35 @@ public sealed class SidecarTests : IDisposable
         Assert.Null(client.Get(ext.Id, child));
         Assert.Empty(client.Due(12));
         client.OnTrack(ReplNetNative.TrackCreated, child, 103);
-        Assert.Equal(new SidecarWire.ResyncItem(child, 103), Assert.Single(client.Due(13)));
+        var request = new SidecarWire.ResyncItem(child, 103);
+        Assert.Equal(request, Assert.Single(client.Due(13, _ => false)));
+        Assert.Empty(client.Due(13.5));
+        Assert.Equal(request, Assert.Single(client.Due(14)));
+        Assert.Empty(client.Due(15));
         client.OnUpdate([new SidecarWire.Value(child, 103, ext.Id, bytes)], 3, 104);
         Assert.NotNull(client.Get(ext.Id, child));
+    }
+
+    [Fact]
+    public void A_full_gap_replay_leaves_other_expired_requests_for_the_next_batch()
+    {
+        var (water, client, _) = ClientWith(tracking: true);
+        var point = AttachmentPointSidecar.Register(_name + ".point");
+        _dispose.Add(point);
+        client.OnDefs(Sidecars.Defs());
+        var entities = Enumerable.Range(1, SidecarWire.MaxResync).Select(i => (uint)i).ToArray();
+        foreach (var entity in entities) client.OnTrack(ReplNetNative.TrackCreated, entity, 100);
+        client.OnUpdate(entities.Select(e => new SidecarWire.Value(e, 100, point.Id, new byte[point.Size])).ToArray(), 0, 101);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        foreach (var entity in entities) client.OnTrack(ReplNetNative.TrackCreated, entity, 102);
+        client.OnUpdate([V(900, 103, 1, water.Id)], 1);
+
+        Assert.Equal(SidecarWire.MaxResync, client.Due(7).Count);
+        Assert.Empty(client.Due(7.5));
+        var request = new SidecarWire.ResyncItem(900, 103);
+        Assert.Equal(request, Assert.Single(client.Due(8, _ => false)));
+        Assert.Equal(request, Assert.Single(client.Due(9)));
+        Assert.Empty(client.Due(10));
     }
 
     [Fact]
