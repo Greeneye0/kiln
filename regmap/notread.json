@@ -8,7 +8,7 @@
         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
         "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"
       ],
-      "evidence": "docs/re/content.md section 11 (server 26430253, client 26430625): no qword read of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe, only isSet (S 0x7c95b, C 0x26a17b); server 27235125: tools/registrygen/notread_scan.py finds the same eight +0x6e8 qword loads as on 26430253, one to one, the one isSet test (0x7d87f) and the same ItemInfo layout"
+      "evidence": "docs/re/content.md section 11 (server 26430253, client 26430625): no qword read of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe, only isSet (S 0x7c95b, C 0x26a17b); server 27235125: tools/registrygen/notread_scan.py finds the same eight +0x6e8 qword loads as on 26430253, one to one, the one isSet test (0x7d87f) and the same reflected burnTime (+0x6e8) and isSet (+0x6f4) offsets"
     },
     "movement.slide.downhillAcceleration": {
       "exes": [
