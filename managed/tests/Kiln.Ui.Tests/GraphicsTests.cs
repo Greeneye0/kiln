@@ -663,6 +663,10 @@ public unsafe class GraphicsTests : IDisposable
             GraphicsPage.FilesLine(GraphicsSettings.Default with { Upscaler = UpscalerChoice.Amd }));
         Assert.Equal("Intel XeSS's files are not in this game yet. Download them in the Kiln launcher (Settings, Graphics) while the game is closed. Until then the game's own FSR 3 runs.",
             GraphicsPage.FilesLine(GraphicsSettings.Default with { Upscaler = UpscalerChoice.Xess }));
+        // the files there: the version is the download's (AMD's FidelityFX SDK), not the FSR version that runs (dev.33:
+        // "AMD FSR 2.4.0" read as one). FilesLine keeps a state 2 s, so the text is checked as the page fills it in.
+        Assert.Equal("The files for AMD FSR (download version 2.4.0) are in kiln/vendor/amd/2.4.0.",
+            KilnText.T("graphics.upscaler.files.present", ("name", amd.Name), ("version", amd.Version), ("folder", VendorFiles.Folder(amd))));
     }
 
     [Fact]

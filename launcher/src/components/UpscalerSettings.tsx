@@ -12,7 +12,7 @@ import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
 import type { GameId, KilnError, Task } from "../api/commands";
-import { vendorDownload, vendorLicense, vendorRemove, vendorStatus, vk, type VendorComponent, type VendorDownloadReport, type VendorStatus } from "../api/vendor";
+import { vendorDownload, vendorLicense, vendorPackage, vendorRemove, vendorStatus, vk, type VendorComponent, type VendorDownloadReport, type VendorStatus } from "../api/vendor";
 import { t as tr, useT } from "../i18n";
 import { Banner, Button, EmptyState, KeyValue, Modal, ProgressBar, Skeleton, StatusPill, errorText, fmtBytes, toast, useTasks, waitTask, type Tone } from "../ui";
 
@@ -34,6 +34,14 @@ export interface UpscalerRow {
 const running = (task: Task | undefined) => !!task && (task.state === "running" || task.state === "queued");
 
 /** The row of a component from its status and the last download task of it in this window (if any). */
+/** A files row's title: whose upscaler files, and the download and its version ("AMD's upscaler files (FidelityFX SDK
+ * 2.4.0)"), so the version does not read as the upscaler's (dev.33). */
+export function filesTitle(c: Pick<VendorComponent, "id" | "vendorName" | "version">): string {
+  const pkg = vendorPackage(c.id);
+  return pkg ? tr("settings.upscalers.files", { vendor: c.vendorName, package: pkg, version: c.version })
+    : tr("settings.upscalers.filesVersion", { vendor: c.vendorName, version: c.version });
+}
+
 export function upscalerRow(c: VendorComponent, task?: Task): UpscalerRow {
   const host = c.hosts.join(", ");
   if (running(task)) return { state: "downloading", detail: task!.message ?? tr("settings.upscalers.starting"), progress: task!.progress ?? null, actions: ["cancel"] };
@@ -230,7 +238,7 @@ export function UpscalerRowView({ c, row, running, onDownload, onRemove, onCance
   return (
     <li className="k-upscaler" aria-label={c.name} data-state={row.state}>
       <div className="k-upscaler-head">
-        <span className="k-upscaler-name">{c.name} <span className="k-mono k-muted">{c.version}</span></span>
+        <span className="k-upscaler-name">{filesTitle(c)}</span>
         <StatusPill tone={TONE[row.state]}>{t(`settings.upscalers.state.${row.state}`)}</StatusPill>
         <span className="k-upscaler-actions">{row.actions.map(button)}</span>
       </div>

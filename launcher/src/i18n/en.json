@@ -4971,6 +4971,8 @@
       "failedTitle": "{name} was not downloaded",
       "size": "{size} from {host}.",
       "partial": "{done} of it arrived already: the download goes on from there.",
+      "files": "{vendor}'s upscaler files ({package} {version})",
+      "filesVersion": "{vendor}'s upscaler files (version {version})",
       "installed": "Version {version}, {size} on disk.",
       "update": "Version {installed} is downloaded. Version {version} is out: {size} from {host}.",
       "state": {

@@ -149,8 +149,11 @@ Details: [Upscaler files](#upscaler-files) below.
 - The game loads them only from `<game>/kiln/vendor/<vendor>/<version>/`, never from the game's own folder, and only
   after each file's SHA-256 matched the one built into the runtime (the same values as the launcher's manifest). A file
   that differs is not loaded (`filesBad`).
-- The game's Graphics page says whether the chosen vendor's files are there ("AMD FSR 2.4.0: the files are in
-  kiln/vendor/amd/2.4.0", or "not in this game yet. Download them in the Kiln launcher").
+- The game's Graphics page says whether the chosen vendor's files are there ("The files for AMD FSR (download version
+  2.4.0) are in kiln/vendor/amd/2.4.0", or "not in this game yet. Download them in the Kiln launcher"). The launcher's
+  rows name the download (0.2.0-dev.33: "AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS
+  SDK 3.0.2)"; "AMD FSR 2.4.0" read as an FSR version). The version is the download's, not the upscaler's: AMD's
+  FidelityFX SDK 2.4.0 holds FSR 3.1.6 and FSR 4.1.2.
 
 ### What runs now, and why not
 The Graphics page's "Now" block, the launcher's Graphics card and the Deck's "Upscaler now" row say what upscales behind

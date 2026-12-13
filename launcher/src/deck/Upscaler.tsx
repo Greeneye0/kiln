@@ -14,7 +14,7 @@ import { qk, useGameStatus } from "../api/hooks";
 import { vendorLicense, vk, type VendorComponent } from "../api/vendor";
 import { useT } from "../i18n";
 import { toast } from "../ui";
-import { licenseFacts, removeText, useUpscalerFiles, waitsForGame, type UpscalerAction, type UpscalerRowState } from "../components/UpscalerSettings";
+import { filesTitle, licenseFacts, removeText, useUpscalerFiles, waitsForGame, type UpscalerAction, type UpscalerRowState } from "../components/UpscalerSettings";
 import { AMD_MODES, UPSCALER_CHOICES, amdModeOf, choiceOf, upscalerView } from "../components/upscalerStatus";
 import { DeckButton, Dialog, Row, Word } from "./ui";
 
@@ -80,7 +80,7 @@ function Rows({ game }: { game: GameInstall }) {
         const a = wait ? undefined : row.actions[0];
         const pct = row.state === "downloading" && row.progress != null ? ` ${Math.round(row.progress * 100)}%` : "";
         return (
-          <Row key={c.id} id={`set-vendor-${c.id}`} title={`${c.name} ${c.version}`} disabled={!a && !wait} dim={!a}
+          <Row key={c.id} id={`set-vendor-${c.id}`} title={filesTitle(c)} disabled={!a && !wait} dim={!a}
             a={a ? (a === "remove" ? t("common.remove") : a === "cancel" ? t("common.cancel") : t(`settings.upscalers.action.${a}`)) : undefined}
             sub={<span className="deck-wrap" data-testid={wait ? "deck-vendor-wait" : undefined}>{wait ? t("settings.upscalers.gameRunning") : row.reason ?? row.detail}</span>}
             end={<Word tone={TONE[row.state]}>{t(`settings.upscalers.state.${row.state}`) + pct}</Word>}

@@ -213,7 +213,9 @@ test.describe("Steam Deck: Settings", () => {
 
     // the files' row: A opens the licence screen; the right stick scrolls the text; B goes back without a download
     const amd = row(page, "set-vendor-amd-fsr");
-    await expect(amd).toContainText("AMD FSR 2.4.0");
+    // dev.33: the version is the download's (AMD's FidelityFX SDK), not the FSR version that runs
+    await expect(amd).toContainText("AMD's upscaler files (FidelityFX SDK 2.4.0)");
+    await expect(amd).not.toContainText("AMD FSR 2.4.0");
     await expect(amd).toContainText("Not downloaded");
     await amd.focus();
     await pad(page, "a");

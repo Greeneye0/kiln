@@ -135,7 +135,8 @@ Notices are a short title and buttons. An error is a line at the top that goes a
   nothing ran. (0.2.0-dev.33) When Kiln steps aside, the row names the files too, as the desktop's step-aside lines do:
   kiln.ui's detail from the game's `graphics.json` ("Details: Kiln steps aside for ... (libxess_dx11.dll)"), else
   "Files next to the game that Kiln steps aside for: ..." from `GameStatus.graphicsStepAside`.
-- One row per vendor component ("AMD FSR 2.4.0", "Intel XeSS 3.0.2"): the state on the right ("Not downloaded",
+- One row per vendor component ("AMD's upscaler files (FidelityFX SDK 2.4.0)", "Intel's upscaler files (XeSS SDK
+  3.0.2)": the download's version, not the upscaler's): the state on the right ("Not downloaded",
   "Downloading 40%", "Downloaded", "Update available", "Failed", "Not available in this build"), the size and host or
   the reason under the title. A downloads (or goes on, updates, tries again), cancels while it downloads, and asks to
   remove when it is downloaded ("Remove AMD FSR?", the folder and size, Remove or Cancel). While the game runs A does
@@ -322,7 +323,7 @@ Tip: Desktop Mode's on-screen keyboard (Steam + X) is too big for the screen; a 
     In the game, is the stack 200? (Close the game before saving; the editor refuses while it runs.)
 18. Editor, an empty slot: A opens the catalog. Steam + X: does the keyboard type into the search? A on an item, A again:
     is it added?
-19. (0.2.0-dev.29.18) Settings, "Upscaler behind the game's FSR 3": A to AMD FSR. A on "AMD FSR 2.4.0": can you read the
+19. (0.2.0-dev.29.18) Settings, "Upscaler behind the game's FSR 3": A to AMD FSR. A on "AMD's upscaler files (FidelityFX SDK 2.4.0)": can you read the
     whole licence with the right stick? "I agree, download": does it finish? Start the game, choose FSR 3 in its
     graphics settings, load a world, quit: what does "Upscaler now" say (a photo helps)? Did the picture look right?
 20. Anything too small to read, hard to reach, or confusing?
