@@ -212,8 +212,18 @@ pub(super) fn app_record(library: &Path, app_id: u32) -> Result<Option<(crate::s
     Ok((app.app_id == app_id).then_some((app, text)))
 }
 
-/// What Steam installed for the app in this library, from its appmanifest and the depot manifests it names.
+/// What Steam installed for the app in this library, from its appmanifest and the depot manifests it names: the game's
+/// data files ([`super::DATA_FILES`]) only.
 pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
+    installed_with(library, app_id, roots, &|key| super::DATA_FILES.contains(&key))
+}
+
+/// [`installed`] with every file the manifests list (a dedicated server's whole folder, [`super::server`]).
+pub fn installed_all(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
+    installed_with(library, app_id, roots, &|_| true)
+}
+
+fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], wanted: &dyn Fn(&str) -> bool) -> Installed {
     let Ok(Some((app, text))) = app_record(library, app_id) else {
         return Installed::Unknown("Steam's app record is unavailable or belongs to another game.".into());
     };
@@ -235,10 +245,8 @@ pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed 
                 continue;
             }
             read_any = true;
-            for key in super::DATA_FILES {
-                if let Some(record) = m.files.get(key)
-                    && files.insert(key.to_string(), record.clone()).is_some_and(|prior| prior != *record)
-                {
+            for (key, record) in m.files.iter().filter(|(k, _)| wanted(k)) {
+                if files.insert(key.clone(), record.clone()).is_some_and(|prior| prior != *record) {
                     return Installed::Unknown("Steam's depots disagree about the installed files.".into());
                 }
             }

@@ -2892,15 +2892,23 @@ export interface DoctorServerCheck {
   files: DoctorServerFile[];
   count: number;
   reason?: string;
+  /** Kiln's own files next to the server program: copied to the launcher's data folder before SteamCMD runs (empty:
+   *  nothing of Kiln's is where SteamCMD writes). */
+  kept: string[];
+  /** The game data carries mods beside Steam's clean copy: SteamCMD may put Steam's back; the next start with mods
+   *  writes them again. */
+  dataMods: boolean;
   token: string;
+  /** The last repair ("waiting": SteamCMD ran, but Kiln could not compare the files afterwards). */
   last?: DoctorRecord;
 }
 export interface DoctorServerRepair {
   record: DoctorRecord;
   after: DoctorServerCheck;
   build?: string;
-  /** Kiln's files in the server are gone after SteamCMD's check: the server's "Install Kiln" puts them back. */
+  /** Kiln's files in the server are gone or replaced after SteamCMD's check: the server's "Install Kiln" puts them back. */
   kilnFilesMissing: boolean;
+  kilnFiles?: string[];
 }
 export const doctorServers = () => call<DoctorServerCheck[]>("doctor_servers");
 /** SteamCMD's check of the server's files (app_update 2278520 validate): a task whose result is a DoctorServerRepair. */

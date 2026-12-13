@@ -7,12 +7,18 @@ use super::TaskId;
 use super::app::{Sink, spawn_task_to, to_value};
 use crate::state::{blocking, dirs};
 use kiln_manage::doctor::{By, server};
-use kiln_manage::server::{instance, run, steamcmd};
+use kiln_manage::server::{adopt, instance, steamcmd};
 use kiln_manage::{Error, ErrorCode};
 use tauri::AppHandle;
 
 fn roots() -> Vec<kiln_manage::steam::SteamRoot> {
     server::steamcmd_roots(&steamcmd::program(), &crate::state::steam_roots())
+}
+
+/// A server process runs from the folder: this launcher's run, one started elsewhere, or one this user may not look
+/// into (fails closed, as a start does: [`adopt::identify`]).
+fn running(s: &instance::ServerInstance) -> bool {
+    !matches!(adopt::identify(s), adopt::Found::Stopped)
 }
 
 /// The check of every server SteamCMD keeps on this PC (reads only).
@@ -22,7 +28,7 @@ pub fn servers() -> Result<Vec<server::ServerCheck>, Error> {
     let mut out = Vec::new();
     for s in instance::list()?.iter().filter(|s| server::eligible(s)) {
         let Ok(dir) = s.local_dir() else { continue };
-        out.push(server::check(&d, &s.id, &s.name, dir, run::pid(s).is_some(), &roots));
+        out.push(server::check(&d, &s.id, &s.name, dir, running(s), &roots));
     }
     Ok(out)
 }
@@ -50,9 +56,9 @@ pub fn doctor_server_repair_to(sink: &Sink, server_id: String, token: String) ->
             return Err(Error::new(ErrorCode::Unsupported, "Kiln Doctor checks only servers that SteamCMD keeps on this PC."));
         }
         let dir = inst.local_dir()?.to_path_buf();
-        let running = || run::pid(&inst).is_some();
+        let is_running = || running(&inst);
         let mut validate = |dir: &std::path::Path, p: &mut dyn kiln_manage::task::Progress| steamcmd::update(dir, p);
-        let r = server::repair(&d, &inst.id, &inst.name, &dir, &token, By::Launcher, &roots(), &running, &mut validate, p);
+        let r = server::repair(&d, &inst.id, &inst.name, &dir, &token, By::Launcher, &roots(), &is_running, &mut validate, p);
         match &r {
             Ok(rep) => crate::commands::app::launcher_log(
                 "doctor",

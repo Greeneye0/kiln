@@ -1803,7 +1803,9 @@ function doctorServerCheck(rec: MockServer): DoctorServerCheck {
   return {
     serverId: id, name: rec.inst.name, dir: rec.inst.dir ?? "", state: differs ? "differs" : "ok", running: !!rec.status.pid,
     files: differs ? [{ path: "enshrouded_server.exe", size: 1024, steamSize: 48234496 }, { path: "steam_api64.dll", steamSize: 312320 }] : [],
-    count: differs ? 2 : 0, reason: differs ? "2 files are missing or have other sizes than Steam's record." : undefined,
+    count: differs ? 2 : 0, reason: differs ? "1 of the server's files is missing and 1 has other sizes than Steam's" : undefined,
+    // the lab server has Kiln installed: its proxy next to the program is copied before SteamCMD runs
+    kept: id === server.id ? ["dinput8.dll"] : [], dataMods: false,
     token: differs ? "mock-srv-1" : "mock-srv-ok", last: doctorServerHistory[id]?.[0],
   };
 }
@@ -2418,9 +2420,11 @@ const handlers: Record<string, Handler> = {
       [`SteamCMD checks ${rec.inst.name}'s files (app_update 2278520 validate)`, "Update state (0x5) verifying install, progress: 61.20", "Success! App '2278520' fully installed."], () => {
         doctorServerFixed.add(rec.inst.id);
         const at = new Date().toISOString();
-        const record: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-steamcmd-validate`, action: "steamcmd-validate", finding: `server-files-${rec.inst.id}`,
-          at, by: "launcher", state: "done", summary: `SteamCMD checked ${rec.inst.name}'s files and put back the ones that differed.`,
-          changes: [{ op: "steam-verify", path: "", to: "app_update 2278520 validate" }] };
+        const id = `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-steamcmd-validate-0123456789abcdef`;
+        const record: DoctorRecord = { id, action: "steamcmd-validate", finding: `server-files-${rec.inst.id}`,
+          at, by: "launcher", state: "done", summary: `SteamCMD checked ${rec.inst.name}'s files. They match Steam's record now.`,
+          changes: [{ op: "steam-verify", path: "", to: "app_update 2278520 validate" }],
+          files: before.kept.map((f) => ({ from: f, backup: `doctor/servers/${rec.inst.id}/${id}/files/${f}`, size: 10, sha256: "0".repeat(64) })) };
         (doctorServerHistory[rec.inst.id] ??= []).unshift(record);
         const out: DoctorServerRepair = { record, after: doctorServerCheck(rec), kilnFilesMissing: false };
         return out;

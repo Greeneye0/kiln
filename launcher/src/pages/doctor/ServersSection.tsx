@@ -2,8 +2,10 @@
 // each dedicated server this launcher runs here with SteamCMD's files is compared with SteamCMD's record (sizes only).
 // When files differ, Fix runs SteamCMD's check of the files (app_update 2278520 validate: what the server's Update runs)
 // as a server flow, with its progress here and in the server's activity, then checks again. A running server is never
-// touched: the row offers the server's own Stop first, with its own confirm. Kiln is not installed again here; when
-// SteamCMD's check took Kiln's files away, the row says so and opens the server's page, where "Install Kiln" is.
+// touched: the row offers the server's own Stop first, with its own confirm. The confirm names the server and its folder
+// and says what Kiln copies first (its own files next to the server program) or that nothing needs a copy. Kiln is not
+// installed again here; when SteamCMD's check took or replaced Kiln's files, the row says so and opens the server's
+// page, where "Install Kiln" is.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -59,7 +61,8 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
       steps: [{ key: REPAIR_STEP, label: t("doctor.servers.step"), run: () => api.doctorServerRepair(s.serverId, s.token), phase: "updating" }],
       done: t("doctor.servers.flowDone", { name: s.name }),
       detail: (r) => r.kilnFilesMissing ? t("doctor.servers.kilnMissing")
-        : r.after.state === "differs" ? t("doctor.servers.stillDiffers", { count: r.after.count }) : t("doctor.servers.fixedOk"),
+        : r.after.state === "differs" ? t("doctor.servers.stillDiffers", { count: r.after.count })
+        : r.record.state === "waiting" ? t("doctor.servers.waiting") : t("doctor.servers.fixedOk"),
     };
     await runFlow(qc, s.serverId, spec);
     await recheck();
@@ -114,11 +117,21 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
           <Button onClick={() => setAsk(null)}>{t("doctor.confirm.cancel")}</Button>
           <Button variant="primary" data-autofocus onClick={() => void fix()}>{t("doctor.confirm.yes")}</Button>
         </>}>
-        <div className="k-stack" style={{ gap: 10 }}>
+        <div className="k-stack" style={{ gap: 10 }} data-server-confirm={s.serverId}>
           <p style={{ margin: 0 }}>{t("doctor.confirm.lead")}</p>
           <ul style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.confirm.listLabel")}>
             <li>{t("doctor.servers.change", { name: s.name })}</li>
           </ul>
+          <p className="k-muted" style={{ margin: 0, overflowWrap: "anywhere" }} data-server-dir>{t("doctor.servers.folder", { dir: s.dir })}</p>
+          {s.kept.length > 0 ? (
+            <div data-server-backup>
+              <p style={{ margin: 0 }}>{t("doctor.servers.backup")}</p>
+              <ul className="k-muted" style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.servers.backupLabel")}>
+                {s.kept.map((f) => <li key={f}><code>{f}</code></li>)}
+              </ul>
+            </div>
+          ) : <p className="k-muted" style={{ margin: 0 }} data-server-backup="none">{t("doctor.servers.noBackup")}</p>}
+          {s.dataMods && <p className="k-muted" style={{ margin: 0 }} data-server-data-mods>{t("doctor.servers.dataMods")}</p>}
           <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.keeps")}</p>
           <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.kilnNote")}</p>
         </div>

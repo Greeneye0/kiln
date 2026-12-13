@@ -6,7 +6,7 @@ use crate::steam::{SteamFlavor, SteamRoot};
 
 const APP: u32 = crate::CLIENT_APP_ID;
 const DEPOT: &str = "1203621";
-const MANIFEST: &str = "5550001112223334446";
+const MANIFEST: &str = "5550001112223334445";
 
 struct Fx {
     root: PathBuf,
@@ -123,8 +123,11 @@ fn quick_check_compares_the_data_files_by_size_and_never_hashes_them() {
     fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
     let q = fx.quick();
     assert_eq!(ids(&q), ["game-data-not-steam"]);
-    let page = scan(&fx.input()).findings.into_iter().find(|f| f.id == "game-data-not-steam").unwrap();
-    assert_eq!(q.findings[0], page, "the quick check's finding is the page's (its fix and token too)");
+    let mut page = scan(&fx.input()).findings.into_iter().find(|f| f.id == "game-data-not-steam").unwrap();
+    assert!(!page.fix.as_ref().unwrap().token.is_empty());
+    assert!(q.findings[0].fix.as_ref().unwrap().token.is_empty(), "no plan from before Play: the page checks again");
+    page.fix.as_mut().unwrap().token.clear();
+    assert_eq!(q.findings[0], page, "the quick check's finding is the page's");
     // the same size with other bytes: only the page's check (it hashes the header file) sees it
     fx.write("enshrouded.kfc", b"steam's own header filX");
     assert!(fx.quick().findings.is_empty(), "no hashing before Play");
@@ -156,6 +159,32 @@ fn quick_check_finds_outside_loaders_chain_lines_and_missing_kiln_files() {
     let kiln = q.findings.iter().find(|f| f.id == "kiln-files").expect("a foreign dinput8.dll");
     assert_eq!(kiln.args["missing"], "0");
     assert!(kiln.args.contains_key("proxy"));
+}
+
+#[test]
+fn quick_check_shows_only_a_mismatch_with_steams_list_now() {
+    let mut fx = Fx::new("evidence");
+    fx.write("enshrouded.kfc", b"a modded header");
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    // no depot manifest of the installed build: nothing to compare with, so nothing shown
+    let q = fx.quick();
+    assert!(q.findings.is_empty(), "{:?}", ids(&q));
+    assert!(q.skipped.iter().any(|s| s.contains("Steam's file list is unavailable")), "{:?}", q.skipped);
+    // Steam's record of the game missing (or for another folder): no evidence either
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    assert_eq!(ids(&fx.quick()), ["game-data-not-steam"]);
+    std::fs::remove_file(fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"))).unwrap();
+    let q = fx.quick();
+    assert!(q.findings.is_empty(), "{:?}", ids(&q));
+    assert!(q.skipped.iter().any(|s| s.starts_with("game data: Steam's record")), "{:?}", q.skipped);
+    // under Proton another loader loads only with an override, which only the last start tells: not shown before Play
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    fx.install.platform = Platform::Windows;
+    assert!(ids(&fx.quick()).contains(&"outside-loader-eml"));
+    fx.install.platform = Platform::Proton;
+    assert!(!ids(&fx.quick()).contains(&"outside-loader-eml"));
 }
 
 #[test]

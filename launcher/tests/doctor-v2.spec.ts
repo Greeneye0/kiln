@@ -103,6 +103,10 @@ test.describe("servers on this PC", () => {
     const ask = page.getByRole("dialog", { name: "Check the files of Lab server?" });
     await expect(ask).toContainText("It's the same check the server's Update runs.");
     await expect(ask).toContainText("Kiln isn't installed again here.");
+    // the confirm names the server's folder and what Kiln copies first
+    await expect(ask.locator("[data-server-dir]")).toHaveText("Folder: /home/player/srv/enshrouded/lab");
+    await expect(ask.locator("[data-server-backup]")).toContainText("Kiln copies its own files next to the server program");
+    await expect(ask.getByRole("list", { name: "Kiln's files copied first" })).toHaveText("dinput8.dll");
     await ask.getByRole("button", { name: "Fix it" }).click();
     await expect(row.locator("[data-server-progress]")).toBeVisible();
     await expect(row.locator('[data-server-result="done"]')).toContainText("SteamCMD checked the files of Lab server. They match Steam's now.", { timeout: 10_000 });

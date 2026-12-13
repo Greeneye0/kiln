@@ -5,8 +5,10 @@
 //!
 //! Only cheap checks run here:
 //! - the game's data files against Steam's record by **size** only ([`super::game_data`] without hashing; the Doctor
-//!   page's full check also compares `enshrouded.kfc`'s SHA-1);
-//! - another loader's own loader next to the game ([`super::check_outside_loaders`]);
+//!   page's full check also compares `enshrouded.kfc`'s SHA-1). Only a mismatch with Steam's file list now counts: a
+//!   missing list, a Steam record that is missing, other or busy, and an earlier start's failure show nothing here;
+//! - another loader's own loader next to the game on Windows ([`super::check_outside_loaders`]; under Wine/Proton that
+//!   depends on the last start, which only the Doctor page reports);
 //! - `kiln/chain.ini` lines to DLLs that are gone ([`super::check_chain_missing`]);
 //! - Kiln's own files are there and `dinput8.dll` is Kiln's ([`kiln_files_present`]: file presence and the proxy's
 //!   class, no hashing; the page's check also hashes them).
@@ -30,7 +32,8 @@ pub struct Quick {
     pub at: String,
     /// How long it took, in milliseconds.
     pub ms: u64,
-    /// What it found, worst first: the same ids, words and fixes as the Doctor page's ([`super::scan`]).
+    /// What it found, worst first: the same ids, words and fixes as the Doctor page's ([`super::scan`]), without a plan
+    /// token (Fix opens the page, which checks again).
     pub findings: Vec<DoctorFinding>,
     /// Checks that did not run or failed, and why (English). The start goes on all the same.
     #[serde(default)]
@@ -55,16 +58,20 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         out.ms = t0.elapsed().as_millis() as u64;
         return out;
     }
-    let updating = super::steam_updating(install);
+    // Steam's own record must say the game is installed and idle: anything else (updating, a missing or other record)
+    // is no evidence, and the data files are not compared
+    let steam = super::steam_state(install).map_err(|e| e.message);
     let profile = crate::profile::read_game_profile(game).ok().flatten();
+    let windows = install.platform == Platform::Windows;
     let steps: Vec<Step<'_>> = vec![
-        ("game data", Box::new(move || {
-            if updating {
-                return Err("Steam is updating or checking the game's files: the data files were not compared.".into());
-            }
-            game_data(input, false).map(|f| f.into_iter().collect())
+        ("game data", Box::new(move || match steam {
+            Ok(false) => game_data(input, false).map(|f| f.into_iter().collect()),
+            Ok(true) => Err("Steam is updating or checking the game's files: the data files were not compared.".into()),
+            Err(why) => Err(why),
         })),
-        ("loaders", Box::new(|| Ok(check_outside_loaders(input, profile.as_ref())))),
+        // under Wine/Proton whether another loader loads is known only from the last start: the Doctor page says that,
+        // not the check before Play
+        ("loaders", Box::new(move || Ok(if windows { check_outside_loaders(input, profile.as_ref()) } else { Vec::new() }))),
         ("chain.ini", Box::new(|| Ok(check_chain_missing(game).into_iter().collect()))),
         ("Kiln's files", Box::new(|| Ok(kiln_files_present(game).into_iter().collect()))),
     ];
@@ -81,6 +88,10 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         }
     }
     out.findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.check.cmp(&b.check)).then(a.id.cmp(&b.id)));
+    // no plan to run from here: Fix opens the Doctor page, whose own full check makes the plan the player confirms
+    for fix in out.findings.iter_mut().filter_map(|f| f.fix.as_mut()) {
+        fix.token.clear();
+    }
     out.ms = t0.elapsed().as_millis() as u64;
     out
 }

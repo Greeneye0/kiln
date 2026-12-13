@@ -4,9 +4,11 @@
 use super::*;
 use crate::doctor::{By, depot};
 use crate::task::NoProgress;
+use std::time::Duration;
 
-const DEPOT: &str = "2278521";
-const MANIFEST: &str = "8880001112223334445";
+// the ids depot::build_manifest writes into its manifests (a real server's depot is 2278521)
+const DEPOT: &str = "1203621";
+const MANIFEST: &str = "5550001112223334445";
 
 struct Fx {
     root: PathBuf,
@@ -23,8 +25,8 @@ impl Drop for Fx {
 /// Steam's record of the fixture server: name, size.
 const LISTED: &[(&str, u64)] = &[
     ("enshrouded_server.exe", 12),
-    ("enshrouded.kfc", 20),
-    ("enshrouded.kfc_resources", 40),
+    ("enshrouded_server.kfc", 20),
+    ("enshrouded_server.kfc_resources", 40),
     ("Redist/steam_api64.dll", 8),
     ("Redist", 0),
 ];
@@ -72,6 +74,15 @@ impl Fx {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, vec![1u8; len]).unwrap();
     }
+
+    /// Kiln installed in the server: its proxy next to the program and a file in `kiln/`.
+    fn kiln_installed(&self) {
+        std::fs::write(self.dir.join("dinput8.dll"), b"kiln proxy").unwrap();
+        std::fs::create_dir_all(self.dir.join("kiln")).unwrap();
+        std::fs::write(self.dir.join("kiln/kiln-core.dll"), b"kiln core").unwrap();
+        std::fs::write(self.dir.join("kiln/.install.json"),
+            r#"{"format":1,"installId":"t","installed":"x","runtime":{"version":"0.2.0-dev.33.0"},"side":"server","files":[{"path":"dinput8.dll","sha256":"00"},{"path":"kiln/kiln-core.dll","sha256":"00"}]}"#).unwrap();
+    }
 }
 
 fn repair_with(fx: &Fx, token: &str, running: bool, validate: &mut Validate<'_>) -> Result<ServerRepair> {
@@ -94,11 +105,12 @@ fn server_files_compare_with_steamcmds_record_by_size() {
     fx.put_steams_files();
     assert_eq!(fx.check(false).state, ServerFiles::Ok, "Redist/ found though Steam lists it in lower case");
     // the data files may carry mods while their clean copy is Steam's (EML on the server)
-    fx.write("enshrouded.kfc", 33);
+    fx.write("enshrouded_server.kfc", 33);
     assert_eq!(fx.check(false).state, ServerFiles::Differs);
-    fx.write("enshrouded.kfc.bak", 20);
-    fx.write("enshrouded.kfc_resources.bak", 40);
-    assert_eq!(fx.check(false).state, ServerFiles::Ok);
+    fx.write("enshrouded_server.kfc.bak", 20);
+    fx.write("enshrouded_server.kfc_resources.bak", 40);
+    let c = fx.check(false);
+    assert_eq!((c.state, c.data_mods), (ServerFiles::Ok, true));
     // the token follows what differs
     let a = fx.check(false).token;
     fx.write("enshrouded_server.exe", 5);
@@ -142,17 +154,15 @@ fn server_repair_is_refused_while_the_server_runs_or_after_a_change() {
 #[test]
 fn server_repair_runs_steamcmd_checks_again_and_records_it_outside_the_server_folder() {
     let fx = Fx::new("repair", 4);
-    // Kiln is installed in the server; SteamCMD leaves its files alone
-    std::fs::write(fx.dir.join("dinput8.dll"), b"kiln").unwrap();
-    std::fs::create_dir_all(fx.dir.join("kiln")).unwrap();
-    std::fs::write(fx.dir.join("kiln/.install.json"),
-        r#"{"format":1,"installId":"t","installed":"x","runtime":{"version":"0.2.0-dev.33.0"},"side":"server","files":[{"path":"dinput8.dll","sha256":"00"}]}"#).unwrap();
-    std::fs::remove_file(fx.dir.join("enshrouded.kfc")).unwrap();
+    // Kiln is installed in the server: its proxy next to the program is copied first, its kiln/ folder is not Steam's
+    fx.kiln_installed();
+    std::fs::remove_file(fx.dir.join("enshrouded_server.kfc")).unwrap();
     let c = fx.check(false);
     assert_eq!(c.state, ServerFiles::Differs);
+    assert_eq!(c.kept, ["dinput8.dll"]);
     let mut steamcmd = |dir: &Path, p: &mut dyn Progress| -> Result<Option<String>> {
         p.report(Some(0.5), "Update state (0x61) downloading, progress: 50.00");
-        std::fs::write(dir.join("enshrouded.kfc"), vec![7u8; 20]).unwrap();
+        std::fs::write(dir.join("enshrouded_server.kfc"), vec![7u8; 20]).unwrap();
         Ok(Some("901".into()))
     };
     let r = repair_with(&fx, &c.token, false, &mut steamcmd).unwrap();
@@ -161,21 +171,97 @@ fn server_repair_runs_steamcmd_checks_again_and_records_it_outside_the_server_fo
     assert_eq!(r.build.as_deref(), Some("901"));
     assert!(!r.kiln_files_missing);
     assert_eq!(r.record.action, "steamcmd-validate");
+    // the copy, checked: in the launcher's data folder, the same bytes
+    assert_eq!(r.record.files.len(), 1);
+    let kept = &r.record.files[0];
+    assert_eq!((kept.from.as_str(), kept.size), ("dinput8.dll", 10));
+    assert_eq!(kept.backup, format!("doctor/servers/one/{}/files/dinput8.dll", r.record.id));
+    assert_eq!(std::fs::read(fx.dirs.root.join(&kept.backup)).unwrap(), b"kiln proxy");
+    assert_eq!(kept.sha256, crate::hash::sha256_hex(b"kiln proxy"));
     let h = history(&fx.dirs, "one");
     assert_eq!(h[0], r.record);
     assert_eq!(fx.check(false).last.as_ref(), Some(&r.record));
     assert!(!fx.dir.join("kiln/doctor").exists(), "nothing of the Doctor's is written into the server folder");
-    // a run that took Kiln's file: said, never reinstalled here
+    // a run that replaced and took Kiln's files: said, never reinstalled here
     fx.write("enshrouded_server.exe", 3);
     let c = fx.check(false);
     let mut takes_kiln = |dir: &Path, _: &mut dyn Progress| -> Result<Option<String>> {
         std::fs::write(dir.join(EXE), vec![7u8; 12]).unwrap();
-        std::fs::remove_file(dir.join("dinput8.dll")).unwrap();
+        std::fs::write(dir.join("dinput8.dll"), b"steam's own dll").unwrap();
+        std::fs::remove_file(dir.join("kiln/kiln-core.dll")).unwrap();
         Ok(None)
     };
     let r = repair_with(&fx, &c.token, false, &mut takes_kiln).unwrap();
     assert!(r.kiln_files_missing);
+    assert_eq!(r.kiln_files, ["kiln/kiln-core.dll", "dinput8.dll"]);
     assert!(r.record.summary.contains("install Kiln again"), "{}", r.record.summary);
+    assert_eq!(std::fs::read(fx.dirs.root.join(&r.record.files[0].backup)).unwrap(), b"kiln proxy", "the copy from before");
+}
+
+#[test]
+fn server_repair_holds_the_locks_and_checks_the_server_is_stopped_under_them() {
+    let fx = Fx::new("locks", 4);
+    fx.kiln_installed();
+    fx.write("enshrouded_server.exe", 3);
+    let c = fx.check(false);
+    let ran = std::cell::Cell::new(0);
+    let mut count = |_: &Path, _: &mut dyn Progress| -> Result<Option<String>> {
+        ran.set(ran.get() + 1);
+        Ok(None)
+    };
+    // a start with Kiln (or Kiln's installer) holds the folder's lock: the repair waits, then says busy
+    {
+        let _held = crate::state::lock_game(&fx.dir, Duration::from_secs(1), &|| false).unwrap().unwrap();
+        assert_eq!(repair_with(&fx, &c.token, false, &mut count).unwrap_err().code, ErrorCode::Busy);
+    }
+    // another Doctor repair of the same server
+    {
+        let _held = crate::state::lock_file(&lock_path(&fx.dirs, "one"), Duration::from_secs(1), &|| false, "x").unwrap();
+        assert_eq!(repair_with(&fx, &c.token, false, &mut count).unwrap_err().code, ErrorCode::Busy);
+    }
+    assert!(history(&fx.dirs, "one").is_empty());
+    // the server started after the preview, before SteamCMD: refused and recorded, SteamCMD never ran
+    let calls = std::cell::Cell::new(0);
+    let starts_late = || {
+        calls.set(calls.get() + 1);
+        calls.get() > 1
+    };
+    let e = repair(&fx.dirs, "one", "One", &fx.dir, &c.token, By::Launcher, &[], &starts_late, &mut count, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(ran.get(), 0, "SteamCMD never ran");
+    let h = history(&fx.dirs, "one");
+    assert_eq!(h[0].state, RecordState::Failed);
+    assert!(h[0].summary.contains("SteamCMD did not run"), "{}", h[0].summary);
+    // an unreadable history is not overwritten, and nothing runs
+    std::fs::write(history_path(&fx.dirs, "one"), b"{ not json").unwrap();
+    assert_eq!(repair_with(&fx, &c.token, false, &mut count).unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(std::fs::read(history_path(&fx.dirs, "one")).unwrap(), b"{ not json");
+    assert_eq!(ran.get(), 0);
+}
+
+#[test]
+fn server_repair_is_done_only_on_a_positive_check_afterwards() {
+    let fx = Fx::new("evidence", 4);
+    fx.write("enshrouded_server.exe", 3);
+    let c = fx.check(false);
+    // SteamCMD said success, but its record is gone afterwards: Kiln could not compare, so the record waits
+    let manifest = fx.dir.join(format!("steamapps/depotcache/{DEPOT}_{MANIFEST}.manifest"));
+    let saved = std::fs::read(&manifest).unwrap();
+    let mut loses_record = |dir: &Path, _: &mut dyn Progress| -> Result<Option<String>> {
+        std::fs::write(dir.join(EXE), vec![7u8; 12]).unwrap();
+        std::fs::remove_file(&manifest).unwrap();
+        Ok(None)
+    };
+    let r = repair_with(&fx, &c.token, false, &mut loses_record).unwrap();
+    assert_eq!((r.after.state, r.record.state), (ServerFiles::Unknown, RecordState::Waiting));
+    assert_eq!(fx.check(false).last.unwrap().state, RecordState::Waiting);
+    // a later check that matches Steam's record shows it done
+    std::fs::write(&manifest, saved).unwrap();
+    let later = fx.check(false);
+    assert_eq!((later.state, later.last.unwrap().state), (ServerFiles::Ok, RecordState::Done));
+    // nothing to repair: refused
+    let mut nothing = |_: &Path, _: &mut dyn Progress| -> Result<Option<String>> { Ok(None) };
+    assert_eq!(repair_with(&fx, &later.token, false, &mut nothing).unwrap_err().code, ErrorCode::Refused);
 }
 
 #[test]
