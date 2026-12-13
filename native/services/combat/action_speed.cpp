@@ -362,7 +362,7 @@ void sampler_off(const char* why) {
     g_detail += std::string("melee sampling: off, ") + why + "; ";
 }
 
-void refuse_creature_wrap(uint32_t kind, const char* program);
+void refuse_creature_wrap(WrapSpec& w);
 
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
 void try_wraps() {
@@ -389,7 +389,7 @@ void try_wraps() {
         if (rc != KILN_OK) {
             w.refused = true;
             if ((w.prog == kProgSim || w.prog == kProgGraph) && w.world_kind != KILN_WORLD_PREDICTION) {
-                refuse_creature_wrap(w.world_kind, w.program);
+                refuse_creature_wrap(w);
             }
             const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : w.world_kind == KILN_WORLD_CLIENT ? "client" : "prediction";
             LOGW("kiln.world refused the %s wrap of %s (%d): %s runs of it are not scaled", kind, w.program, rc,
@@ -959,7 +959,17 @@ void creatures_refresh(bool force) {
 
 // Immediate registration failures and later refusals have the same effect. Do not
 // disturb shared player hooks or a working direction in the other world.
-void refuse_creature_wrap(uint32_t kind, const char* program) {
+void refuse_creature_wrap(WrapSpec& w) {
+    // A lone BEFORE would leave the worker marked after its slice. A lone
+    // AFTER could clear another mark. Retire only this broken pair under g_mu.
+    w.refused = true;
+    if (g_world->game_program_unwrap) {
+        for (auto* handle : {&w.before, &w.after}) {
+            if (*handle) g_world->game_program_unwrap(*handle);
+            *handle = 0;
+        }
+    }
+    const auto kind = w.world_kind;
     const uint32_t part = kind == KILN_WORLD_SERVER ? KILN_CREATURE_SPEED_AUTHORITY : KILN_CREATURE_SPEED_PRESENTATION;
     std::lock_guard lock(g_cmu);
     g_cparts.fetch_and(~part);
@@ -971,7 +981,7 @@ void refuse_creature_wrap(uint32_t kind, const char* program) {
     } else {
         g_cremote.replace(nullptr, 0);
     }
-    g_cdetail = std::string("kiln.world refused or disabled the wrap of ") + program;
+    g_cdetail = std::string("kiln.world refused or disabled the wrap of ") + w.program;
 }
 
 // Wrap registration queues stages. Pending is a valid request, but hooks must stay
@@ -981,7 +991,7 @@ bool creature_wraps(uint32_t kind) {
     std::lock_guard lock(g_mu);
     if (!(g_cparts.load() & part)) return false;
     bool ready = true;
-    for (const auto& w : g_wraps) {
+    for (auto& w : g_wraps) {
         if (w.world_kind != kind || (w.prog != kProgSim && w.prog != kProgGraph)) continue;
         for (const auto h : {w.before, w.after}) {
             if (!h && !w.refused) {
@@ -992,7 +1002,7 @@ bool creature_wraps(uint32_t kind) {
             info.size = sizeof info;
             if (w.refused || g_world->game_wrap_info(h, &info) != KILN_OK || info.disabled || info.remove_queued || info.gone ||
                 (info.state != KILN_WRAP_ACTIVE && info.state != KILN_WRAP_PENDING)) {
-                refuse_creature_wrap(kind, w.program);
+                refuse_creature_wrap(w);
                 return false;
             }
             ready &= info.state == KILN_WRAP_ACTIVE;

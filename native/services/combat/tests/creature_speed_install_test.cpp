@@ -13,7 +13,7 @@ static KilnApi* g_api = &api;
 static std::mutex g_cmu, g_mu;
 static KilnWorldApi world{};
 static const KilnWorldApi* g_world = &world;
-static uint32_t wrap_state = KILN_WRAP_ACTIVE, wrap_disabled = KILN_WRAP_OK;
+static uint32_t wrap_state = KILN_WRAP_ACTIVE, wrap_disabled = KILN_WRAP_OK, unwraps = 0;
 static std::atomic<uint32_t> g_cwraps{0};
 static cs::CreatureTable g_ctable;
 static cs::Records g_crec_auth, g_crec_pres;
@@ -40,6 +40,7 @@ int main() {
     api.on_tick_thread = [] { return true; };
     api.server_world = [] { return uintptr_t{1}; };
     for (auto& w : g_wraps) w.before = 1, w.after = 2;
+    world.game_program_unwrap = [](KilnHandle) -> KilnResult { ++unwraps; return KILN_OK; };
     world.game_wrap_info = [](KilnHandle h, KilnGameWrapInfo* out) -> KilnResult {
         out->state = h == 2 ? wrap_state : static_cast<uint32_t>(KILN_WRAP_ACTIVE);
         out->disabled = h == 2 ? wrap_disabled : 0;
@@ -164,11 +165,13 @@ int main() {
     wrap_state = KILN_WRAP_REFUSED;
     creatures_server_pre(10);
     assert(!(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY));
+    assert(unwraps == 2 && !g_wraps[0].before && !g_wraps[0].after);
     assert(!g_ctable.any() && t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE);
     assert(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION);
     wrap_state = KILN_WRAP_ACTIVE;
     wrap_disabled = KILN_WRAP_BUDGET;
     assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(unwraps == 4);
     assert(!g_cremote.any());
     std::puts("creature speed: installation and world checks passed");
 }
