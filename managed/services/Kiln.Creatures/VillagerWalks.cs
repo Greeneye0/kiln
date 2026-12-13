@@ -204,7 +204,7 @@ public static partial class Villagers
     /// kiln.creatures' walk to a post. Since dev.33.</summary>
     public const string WalkFightingCapability = "villagers.walk.fighting";
 
-    internal static readonly VillagerWalks Walks = new() { HooksWorldStop = true };
+    internal static VillagerWalks Walks = new() { HooksWorldStop = true };
 }
 
 /// <summary>The walks of the running world, one per villager (tick thread).</summary>

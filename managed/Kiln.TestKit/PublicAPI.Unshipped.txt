@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.TestKit.KilnHarness.SetVillagerPosition(Kiln.Villager! villager, Kiln.WorldPosition position) -> void
