@@ -466,8 +466,16 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         var w = new Waiter(DateTime.UtcNow + timeout);
         lock (Waiting)
         {
-            Waiting[(session(), impact.Value)] = w;
-            Volatile.Write(ref _wantedSession, session());
+            var key = (Session: session(), Entity: impact.Value);
+            if (Waiting.TryGetValue(key, out var earlier))
+            {
+                // An answer carries no incarnation. Resolve both as unconfirmed and keep the
+                // ambiguous key until timeout, so a third caller cannot receive either reply.
+                earlier.Done.TrySetResult(null);
+                w.Done.TrySetResult(null);
+            }
+            Waiting[key] = w;
+            Volatile.Write(ref _wantedSession, key.Session);
         }
         return w.Done.Task;
     }
@@ -478,7 +486,9 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         Waiter? w;
         lock (Waiting)
         {
-            if (!Waiting.Remove((session(), self.Value), out w)) return;
+            var key = (session(), self.Value);
+            if (!Waiting.TryGetValue(key, out w) || w.Done.Task.IsCompleted) return;
+            Waiting.Remove(key);
         }
         w.Done.TrySetResult(new TerrainAnswer(error, value));
     }
@@ -499,6 +509,7 @@ internal sealed class TerrainAnswerTracker(Func<long> session, Func<bool> observ
         lock (Waiting)
         {
             var now = DateTime.UtcNow;
+            if (Waiting.Count == 0) return;
             foreach (var (k, w) in Waiting.ToArray())
                 if (k.Session != session() || w.Until <= now)
                 {

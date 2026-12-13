@@ -46,6 +46,19 @@ public sealed class ExplosionTests
         Assert.Null(await old);
     }
 
+    [Fact]
+    public async Task ReusedImpactNeverOrphansAWaiterOrAttributesAnAmbiguousAnswer()
+    {
+        var tracker = new TerrainAnswerTracker(() => 1, () => true);
+        var impact = new EntityId(50);
+        var first = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        var second = tracker.Wait(impact, TimeSpan.FromSeconds(10));
+        tracker.Deliver(impact, 0, 1);
+        Assert.True(first.IsCompleted && second.IsCompleted);
+        Assert.Null(await first);
+        Assert.Null(await second);
+    }
+
     internal sealed class FakeWorld : IExplosionWorld
     {
         public long Session { get; set; } = 1;
