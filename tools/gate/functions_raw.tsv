@@ -59,6 +59,7 @@ native/services/rules/steer.cpp	symbol_lookup 2
 native/services/rules/view_ranges.cpp	symbol_lookup 1
 native/services/saves/saves.cpp	symbol_lookup 4
 native/services/skills/canvas.cpp	symbol_lookup 2
+native/services/skills/page_overflow.cpp	raw_hook 8, symbol_lookup 11
 native/services/skills/skills.cpp	symbol_lookup 1
 native/services/steamguard/steamguard.cpp	symbol_lookup 1
 native/services/tools/hooks/presentation.cpp	symbol_lookup 1

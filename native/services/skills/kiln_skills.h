@@ -18,8 +18,9 @@
  *    client: the hosted server world and the client world, so the game's own skill-tree screen draws the nodes).
  *  - Limits of the game (hard caps, by index): PlayerSkillsUi keeps 256 mask bits (one per tree index) and 100 level
  *    bytes (one per levelIndex). The vanilla tree uses 243 nodes and levelIndex 0..90, so 13 nodes, 9 of them with
- *    levels, fit natively. Shadow nodes include section entries even below index 256. The SKILLS page holds 256
- *    nodes total on measured clients. The tree holds up to 4096. Shadow unlocks live in Kiln's table, never in
+ *    levels, fit natively. Shadow nodes include section entries even below index 256. The game's SKILLS page holds
+ *    256 nodes total; skills.page_overflow (page_overflow.h, kiln#274) shows up to 4096 on qualified clients. The tree
+ *    holds up to 4096. Shadow unlocks live in Kiln's table, never in
  *    UnlockedSkillNodes / PlayerSkillsUi / the character save. Hooks make the game's IsUnlocked (every IsSkillUnlocked
  *    native and requiredSkill check), NodeSet (unlock / unlearn), Reachable, PointsSpent and Reset (respec) consult
  *    it, and the client's skill-tree screen shows it. Without every one of those hooks shadow nodes are refused

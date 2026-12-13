@@ -289,7 +289,7 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
   (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
   (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 410 features declared and
-  all 410 on (`skills.canvas` also needs a qualified build: all three are; `ui.entity_screens.nav`, since
+  all 410 on (`skills.canvas` and, since 0.2.0-dev.33, `skills.page_overflow` also need a qualified build: all three are; `ui.entity_screens.nav`, since
   0.2.0-dev.32.16, is on for all four client builds). Since 0.2.0-dev.32.14
   `ui.gemforge.sources`, `stations.stock_ui` and `net.client_guard` are on there (the guard ported to the newer create
   reader, [network](../re/network.md) "The guard on a Kiln client"), as are the new `limits.altar_ui_layout`,

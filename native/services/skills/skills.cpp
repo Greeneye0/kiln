@@ -47,6 +47,7 @@
 #include "shadow.h"
 #include "canvas.h"
 #include "client_view.h"
+#include "page_overflow.h"
 #include "game_request.h"
 #include "login_diagnostic.h"
 #include "save_repair.h"
@@ -1971,6 +1972,7 @@ void KILN_CALL on_ready(void*) {
     shadow::ready();
     client_view::ready();
     canvas::ready();
+    page_overflow::ready();
     if (g_api->side() == KILN_SIDE_CLIENT && shadow::level()) {
         KilnHandle h = 0;
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
@@ -2071,6 +2073,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     shadow::set_native_cost(&native_cost);
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
     canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
+    page_overflow::init(api, owner);  // kiln#274: expands the SKILLS page past its 256-node inline cap on clients
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

@@ -202,8 +202,9 @@ public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool Ga
 }
 
 /// <summary>A node for the game's own skill tree (drawn by the game's skill-tree screen, unlocked with the game's skill
-/// points, effects run by the game). The SKILLS page on measured clients holds 256 nodes across the game and all mods.
-/// With 243 game nodes, 13 additions fit. Larger trees can hide game nodes. The game stores 256 native nodes and
+/// points, effects run by the game). The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game
+/// nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for, and
+/// without it larger trees can hide game nodes. The game stores 256 native nodes and
 /// 100 level slots. Kiln keeps additional unlocks in shadow storage, up to 4096 nodes in all. Keep released GUIDs
 /// stable because the node id is FNV-1a of <see cref="Guid"/>. Edit existing nodes with <see cref="GameTree.Edit(GameNodeEdit[])"/>.</summary>
 public sealed class GameNodeDefinition

@@ -35,6 +35,7 @@
 #include "canvas_logic.h"
 #include "game_functions/skills.g.h"
 #include "game_functions/ui.g.h"
+#include "page_overflow.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_skills_canvas.h"
 
@@ -280,6 +281,12 @@ void work(bool glide) {
         if (read_fault) g_tree = 0;
         return set_text(g_skip, sizeof g_skip, why ? why : "no copy");
     }
+    // kiln#274: when skills.page_overflow holds >256 nodes in its sidecar, export all of them instead of the proxy slot.
+    std::vector<KilnSkillsCanvasNode> overflow_nodes;
+    if (page_overflow::snapshot_nodes(g_tree, &overflow_nodes)) {
+        c.nodes = std::move(overflow_nodes);
+        c.view.nodes = static_cast<uint32_t>(c.nodes.size());
+    }
     std::lock_guard lock(g_mu);
     g_copy = std::move(c);
     g_have = true;
@@ -463,8 +470,12 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
 }
 
 void warn_if_overfull(uint32_t nodes) {
-    const auto warning = page_warning(L, nodes);
-    if (!warning.empty()) logf(KILN_LOG_WARN, "skills: %s", warning.c_str());
+    // kiln#274: a server only notes what clients without skills.page_overflow miss; past what any page holds it warns
+    const bool server = g_api && g_api->side() == KILN_SIDE_SERVER;
+    const auto reach = server ? PageReach::Server : page_overflow::is_on() ? PageReach::Expanded : PageReach::Game;
+    const auto note = page_warning(L, nodes, reach);
+    if (note.empty()) return;
+    logf(server && nodes <= KILN_SKILLS_CANVAS_MAX_NODES ? KILN_LOG_INFO : KILN_LOG_WARN, "skills: %s", note.c_str());
 }
 
 void ready() {

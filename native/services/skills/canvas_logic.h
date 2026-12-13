@@ -64,17 +64,41 @@ struct Layout {
     }
 };
 
-// kiln#274: dedicated servers have no page layout. Warn about compatibility with known clients
-// there too. This advisory threshold is never used to read the page or admit nodes to a tree.
-inline std::string page_warning(const Layout& l, uint32_t nodes) {
+// kiln#274: where a tree's nodes are shown. Game: the game's own SKILLS page (its inline capacity, 256 on the measured
+// clients). Expanded: skills.page_overflow is on here, so the page shows up to KILN_SKILLS_CANVAS_MAX_NODES nodes.
+// Server: a dedicated server has no page; the note says what its clients show.
+enum class PageReach { Game, Expanded, Server };
+
+// The note for a tree of `nodes` nodes, empty when every node shows. Advisory only: never used to read the page or
+// admit nodes to a tree.
+inline std::string page_warning(const Layout& l, uint32_t nodes, PageReach reach = PageReach::Game) {
     constexpr uint32_t known_client_capacity = 256;
+    constexpr uint32_t most = KILN_SKILLS_CANVAS_MAX_NODES;
+    const std::string has = "The skill tree has " + std::to_string(nodes) + " nodes. ";
+    if (reach == PageReach::Expanded) {
+        if (nodes <= most) return {};
+        return has + "The SKILLS page with skills.page_overflow holds " + std::to_string(most) + ". At least " +
+               std::to_string(nodes - most) + " will be missing, possibly including game nodes and their links. "
+               "Keep the combined tree at or below " + std::to_string(most) + " nodes.";
+    }
+    if (reach == PageReach::Server) {
+        if (nodes <= known_client_capacity) return {};
+        std::string s = has + "Kiln clients with skills.page_overflow show up to " + std::to_string(most) +
+                        " on the SKILLS page; clients without it show " + std::to_string(known_client_capacity) +
+                        ", so at least " + std::to_string(nodes - known_client_capacity) +
+                        " would be missing there, possibly including game nodes and their links.";
+        if (nodes > most)
+            s += " At least " + std::to_string(nodes - most) + " are missing on every client. Keep the combined tree at or below " +
+                 std::to_string(most) + " nodes.";
+        return s;
+    }
     const bool measured = l.ok();
     const uint32_t room = measured ? l.node_capacity() : known_client_capacity;
     if (nodes <= room) return {};
-    return "The skill tree has " + std::to_string(nodes) + " nodes. The SKILLS page " +
-           (measured ? "on this client" : "on known clients") + " holds " + std::to_string(room) +
-           ". At least " + std::to_string(nodes - room) + " will be missing, possibly including game nodes and their links. "
-           "Keep the combined tree at or below " + std::to_string(room) + " nodes. skills.shadow_ui cannot expand the page.";
+    return has + "The SKILLS page " + (measured ? "on this client" : "on known clients") + " holds " + std::to_string(room) +
+           " (skills.page_overflow is off here). At least " + std::to_string(nodes - room) +
+           " will be missing, possibly including game nodes and their links. Keep the combined tree at or below " +
+           std::to_string(room) + " nodes, or play on a game build where skills.page_overflow is qualified.";
 }
 
 // Game memory through the host: false = the read or write failed (faulted, null).

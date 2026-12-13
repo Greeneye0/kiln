@@ -200,4 +200,25 @@ public sealed class SkillTreeCanvasTests : IDisposable
         Assert.Empty(SkillTreeCanvasMath.Marks(frame, PageNodes, [h], 1000));  // ended
         Assert.Empty(SkillTreeCanvasMath.Marks(frame with { Scale = default }, PageNodes, [h], 100));  // no scale, no pixels
     }
+
+    [Fact]
+    public void ExpandedPageExposesNodesPast256()
+    {
+        // kiln#274: 243 game + 21 mod = 264 nodes on an expanded SKILLS page; node #264 projects, highlights, and glides.
+        var many = Enumerable.Range(0, 264)
+            .Select(i => new SkillTreeCanvasNative.Node { Id = 0x50000u + (uint)i, Type = i == 0 ? 0u : 1u, X = i == 263 ? 200f : -1000f - i, Y = i == 263 ? -100f : 0f })
+            .ToArray();
+        var state = Page() with { Nodes = (uint)many.Length };
+        SkillTreeCanvas.SourceOverride = () => new SkillTreeCanvas.Snapshot(true, true, true, state, many, "");
+
+        var nodes = SkillTreeCanvas.Nodes;
+        Assert.Equal(264, nodes.Count);
+        var last = nodes[^1];
+        Assert.Equal(0x50000u + 263u, last.Id);
+        Assert.Equal(new Vector2(2112, 964), last.Screen);
+        Assert.True(last.Visible);
+        Assert.True(SkillTreeCanvas.Highlight(last.Id).Ok);
+        Assert.True(SkillTreeCanvas.CenterOn(last.Id).Ok);
+        Assert.Equal((4343ul, 200f, -100f), _glides[^1]);
+    }
 }

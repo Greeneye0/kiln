@@ -1,0 +1,604 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.skills page overflow (kiln-skills.dll, feature skills.page_overflow, kiln#274): removes the 256-node, 512-link, 32-root, 8-neighbor, and 256-visited inline caps of the SKILLS page's UI state block (SkillTreePageState, 0x5e08 bytes) without patching game bytes or changing the block size. Every symbol and every struct offset/cap constant is captured directly from instructions on the running build (no fixed fallback offsets). When the live skill tree fits inside the game's inline caps, the hooks pass straight through to the game's own code; when any cap is exceeded, Kiln keeps the full dynamic node/link/root/adjacency/visited graph in a sidecar keyed by SkillTreePageState* and feeds the game's DrawOneNode, DrawLink, DrawHover, DrawTooltip, learn/unlearn input, and badge-cost paths through the state block's proxy slots. Static proofs: native/services/skills/tests/page_overflow_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833; off on 26430625). Qualified (static) on those four: the hooks were measured on 27093864, and on the other three the hooked page functions and every function they call are the same instructions, relocations aside.",
+  "symbols": {
+    "@skills/TreePage.overflow": {
+      "comment": "Captures the page helpers called by skills/TreePage and the state block's header/array offsets directly from skills/TreePage instructions.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "48 8D 96 ?? ?? ?? ?? 49 89 46 18 49 8B CE 49 89 46 20 E8 {skills/TreePageInit:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "8B 90 {skills/page.entries:d32} 41 3B D1 74 ?? 48 FF C1 48 83 C0 {skills/page.entry_size:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "41 C7 46 {skills/page.min_dist:d8} FF FF 7F 7F 66 45 3B BE {skills/page.node_count:d32} 0F 83"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "49 8B 46 {skills/page.canvas:d8} 48 8B 0B F3 0F 10 40 ?? F3 0F 10 60 {skills/page.canvas_size:d8} F3 0F 10 51 ?? 0F 28 CC F3 0F 59 48 {skills/page.canvas_zoom:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "49 8B 46 {skills/page.canvas:d8} F3 0F 10 40 {skills/page.canvas_centre:d8} F3 0F 5C 41 {skills/page.rec_pos:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "49 89 7E {skills/page.nearest:d8} 8B 43 ?? 41 89 46 {skills/page.min_dist:d8} 44 88 7B ?? 48 FF C7 41 0F B7 86 {skills/page.node_count:d32} 48 83 C3 {skills/page.entry_size:d8} 48 3B F8 0F 82 ?? ?? ?? ?? 49 8B CE 45 88 7E ?? E8 {skills/TreePageUpdate:rel32} 49 8B 4E {skills/page.active:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "66 45 89 BE {skills/page.visited_count:d32} 45 38 BE {skills/page.root_count:d32} 76 ?? 49 8D BE {skills/page.roots:d32} ?? ?? ?? ?? ?? ?? ?? ?? 48 8B 17 45 33 C9 44 8B C3 49 8B CE E8 {skills/TreePageRootWalk:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "41 B0 01 48 8D 54 24 ?? 49 8B CE E8 {skills/TreePageDrawNodes:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "66 45 3B BE {skills/page.link_count:d32} 73 ?? 49 8D 9E {skills/page.links:d32} ?? ?? ?? 4C 8B C3 48 8D 4D ?? 49 8B D6 E8 {skills/TreePageDrawLink:rel32}"
+        }
+      ]
+    },
+    "@skills/TreePageInit.layout": {
+      "comment": "Captures the G38UiPlayData::records map/links offsets, inline array caps, and SkillTreeNodeEntry fields from skills/TreePageInit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "48 8D 4A {skills/page.map_bits:d8} E8 ?? ?? ?? ?? 48 8B D8 49 3B 46 {skills/page.map_cap:d8} 0F 84 ?? ?? ?? ?? 41 BC {skills/page.node_cap:d32} 0F B7 87 {skills/page.node_count:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "44 88 7E {skills/page.entry_visible:d8} C7 46 {skills/page.entry_dist:d8} FF FF 7F 7F 44 88 7E {skills/page.entry_hovered:d8} 44 88 7E {skills/page.entry_neighbor_count:d8} 66 C7 46 {skills/page.entry_reachable:d8} 00 FF 44 89 7E ?? 4C 89 7E {skills/page.entry_record:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "49 8B 46 {skills/page.map_values:d8} 48 8D 54 24 ?? 48 6B CB {skills/page.rec_size:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "48 89 46 {skills/page.entry_record:d8} 44 38 78 {skills/page.rec_type:d8} 75 ?? 0F B6 8F {skills/page.root_count:d32} B8 {skills/page.root_cap:d32} 3A C1 74 ?? 48 89 B4 CF {skills/page.roots:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "4D 39 7E {skills/page.links_count:d8} 0F 86 ?? ?? ?? ?? 49 8B F7 41 BC {skills/page.none_index:d32} 41 BD {skills/page.link_cap:d32} ?? ?? ?? ?? ?? ?? ?? 44 0F B7 97 {skills/page.node_count:d32} 45 0F B7 CC 4D 8B 5E {skills/page.links_ptr:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "42 8B 5C 1E {skills/page.link_from:d8} 48 8D 8F {skills/page.entries:d32} 66 90 44 8B 01 44 3B C3 75 ?? 44 0F B7 C8 EB ?? 46 3B 44 1E {skills/page.link_to:d8} 66 0F 44 D0 66 FF C0 48 83 C1 {skills/page.entry_size:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "B8 {skills/page.neighbor_cap:d32} 3A C1 74 ?? 4D 8D 04 3B"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "48 FF C5 48 83 C6 {skills/page.link_stride:d8} 49 3B 6E {skills/page.links_count:d8} 0F 82"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageInit",
+            "size": 1024
+          },
+          "pattern": "4C 89 B7 {skills/page.ui_records:d32} 49 8B E3"
+        }
+      ]
+    },
+    "@skills/TreePageRootWalk.layout": {
+      "comment": "Captures the visited array and count offsets from skills/TreePageRootWalk.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageRootWalk",
+            "size": 256
+          },
+          "pattern": "44 0F B7 81 {skills/page.visited_count:d32} 48 8D 91 {skills/page.visited:d32}"
+        }
+      ]
+    },
+    "@skills/TreePageDrawNodes.layout": {
+      "comment": "Captures skills/TreePageDrawNode, skills/TreePageIsGamepad, the gamepad hover radius constant, and selection/hover state offsets.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodes",
+            "size": 640
+          },
+          "pattern": "F3 0F 10 35 {skills/TreePageHoverRadius:rel32} ?? ?? ?? ?? 0F 2F 36 48 8B 0D ?? ?? ?? ?? 48 8B 6F {skills/page.nearest:d8} 41 0F 97 C6 E8 {skills/TreePageIsGamepad:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodes",
+            "size": 640
+          },
+          "pattern": "48 8B 47 {skills/page.selected:d8} 48 3D {skills/page.none_index:d32} 74 ?? 48 3B D8 EB ?? 48 3B 5F {skills/page.hovered:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodes",
+            "size": 640
+          },
+          "pattern": "C6 46 04 00 48 8D 56 ?? 4C 8B C3 48 8B CF E8 {skills/TreePageDrawNode:rel32} 0F B7 87 {skills/page.node_count:d32} 48 FF C3 48 83 C6 {skills/page.entry_size:d8}"
+        }
+      ]
+    },
+    "@skills/TreePageDrawNode.layout": {
+      "comment": "Captures skills/TreePageDrawNodeVisual and entry screenPos/visible/unlockAnimTime offsets from skills/TreePageDrawNode.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNode",
+            "size": 1280
+          },
+          "pattern": "F3 0F 10 57 {skills/page.entry_screen_pos:d8} 0F 28 F8 48 8B 43 {skills/page.canvas:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNode",
+            "size": 1280
+          },
+          "pattern": "41 B0 01 C6 47 {skills/page.entry_visible:d8} 01 48 8B D3 48 8B CF E8 {skills/TreePageDrawNodeVisual:rel32} 48 8B 47 {skills/page.entry_record:d8} 80 78 {skills/page.rec_max_level:d8} 00 74 ?? 40 0F B6 D6 48 8B CF E8 ?? ?? ?? ?? 48 8B 77 {skills/page.entry_unlock_time:d8}"
+        }
+      ]
+    },
+    "@skills/TreePageDrawNodeVisual.layout": {
+      "comment": "Captures skills/TreePageCanUnlearn from its call inside skills/TreePageDrawNodeVisual.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageDrawNodeVisual",
+            "size": 1024
+          },
+          "pattern": "48 8B D3 89 8D ?? ?? ?? ?? 49 8B CE 48 8B 85 ?? ?? ?? ?? 48 89 44 24 ?? E8 {skills/TreePageCanUnlearn:rel32} 0F B6 F0 40 80 F6 01"
+        }
+      ]
+    },
+    "@skills/TreePageCanUnlearn.layout": {
+      "comment": "Captures the node record level/maxLevel offsets from skills/TreePageCanUnlearn.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageCanUnlearn",
+            "size": 128
+          },
+          "pattern": "48 8B 42 {skills/page.entry_record:d8} 48 8B DA 48 8B F1 80 78 {skills/page.rec_max_level:d8} 00 76 ?? 80 78 {skills/page.rec_level:d8} 01 77"
+        }
+      ]
+    },
+    "@skills/TreePageIsGamepad.layout": {
+      "comment": "Captures the UiApp input-state pointer and gamepad-mode byte offset from skills/TreePageIsGamepad.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePageIsGamepad",
+            "size": 32
+          },
+          "pattern": "48 8B 41 {skills/page.app_input:d8} 0F B6 40 {skills/page.gamepad_flag:d8} C3"
+        }
+      ]
+    },
+    "skills/TreePageBestNode": {
+      "comment": "Finds the highest-cost reachable/unleveled node in a SkillTreePageState (used by the HUD skill-point badge check).",
+      "find": [
+        {
+          "pattern": "0F B7 81 {skills/page.node_count:d32} 48 83 E9 ?? 45 33 C9 4C 8D 14 80 49 C1 E2 04 4C 03 D1 49 3B CA 74 ?? 66 90 4C 8B 41 {skills/page.entry_record:d8} 0F B6 51 {skills/page.entry_reachable:d8} 41 80 78 {skills/page.rec_type:d8} 00 74 ?? 41 80 78 {skills/page.rec_unlocked:d8} 00 74 ?? 41 0F B6 40 {skills/page.rec_max_level:d8} 41 38 40 {skills/page.rec_level:d8} 0F 95 C0 0A D0 84 D2 74 ?? 4D 85 C9 74 ?? 49 8B 41 {skills/page.entry_record:d8} 0F B7 50 {skills/page.rec_cost:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "skills/page.entries": {"min_votes": 2},
+    "skills/page.entry_size": {"min_votes": 3},
+    "skills/page.node_count": {"min_votes": 5},
+    "skills/page.node_cap": {"min_votes": 1},
+    "skills/page.roots": {"min_votes": 2},
+    "skills/page.root_count": {"min_votes": 2},
+    "skills/page.root_cap": {"min_votes": 1},
+    "skills/page.links": {"min_votes": 1},
+    "skills/page.link_count": {"min_votes": 1},
+    "skills/page.link_cap": {"min_votes": 1},
+    "skills/page.visited": {"min_votes": 1},
+    "skills/page.visited_count": {"min_votes": 2},
+    "skills/page.ui_records": {"min_votes": 1},
+    "skills/page.canvas": {"min_votes": 3},
+    "skills/page.canvas_zoom": {"min_votes": 1},
+    "skills/page.canvas_centre": {"min_votes": 1},
+    "skills/page.canvas_size": {"min_votes": 1},
+    "skills/page.min_dist": {"min_votes": 2},
+    "skills/page.nearest": {"min_votes": 2},
+    "skills/page.hovered": {"min_votes": 1},
+    "skills/page.active": {"min_votes": 1},
+    "skills/page.selected": {"min_votes": 1},
+    "skills/page.none_index": {"min_votes": 2},
+    "skills/page.entry_screen_pos": {"min_votes": 1},
+    "skills/page.entry_visible": {"min_votes": 2},
+    "skills/page.entry_dist": {"min_votes": 1},
+    "skills/page.entry_hovered": {"min_votes": 1},
+    "skills/page.entry_unlock_time": {"min_votes": 1},
+    "skills/page.entry_reachable": {"min_votes": 2},
+    "skills/page.entry_neighbor_count": {"min_votes": 1},
+    "skills/page.entry_record": {"min_votes": 6},
+    "skills/page.neighbor_cap": {"min_votes": 1},
+    "skills/page.map_bits": {"min_votes": 1},
+    "skills/page.map_cap": {"min_votes": 1},
+    "skills/page.map_values": {"min_votes": 1},
+    "skills/page.links_ptr": {"min_votes": 1},
+    "skills/page.links_count": {"min_votes": 2},
+    "skills/page.link_from": {"min_votes": 1},
+    "skills/page.link_to": {"min_votes": 1},
+    "skills/page.link_stride": {"min_votes": 1},
+    "skills/page.rec_size": {"min_votes": 1},
+    "skills/page.rec_type": {"min_votes": 2},
+    "skills/page.rec_pos": {"min_votes": 1},
+    "skills/page.rec_cost": {"min_votes": 1},
+    "skills/page.rec_max_level": {"min_votes": 3},
+    "skills/page.rec_level": {"min_votes": 2},
+    "skills/page.rec_unlocked": {"min_votes": 1},
+    "skills/page.app_input": {"min_votes": 1},
+    "skills/page.gamepad_flag": {"min_votes": 1}
+  },
+  "features": {
+    "skills.page_overflow": {
+      "symbols": [
+        "skills/TreePage",
+        "@skills/TreePage.states",
+        "@skills/TreePage.overflow",
+        "@skills/TreePageInit.layout",
+        "@skills/TreePageRootWalk.layout",
+        "@skills/TreePageDrawNodes.layout",
+        "@skills/TreePageDrawNode.layout",
+        "@skills/TreePageDrawNodeVisual.layout",
+        "@skills/TreePageCanUnlearn.layout",
+        "@skills/TreePageIsGamepad.layout",
+        "skills/TreePageInit",
+        "skills/TreePageUpdate",
+        "skills/TreePageRootWalk",
+        "skills/TreePageCanUnlearn",
+        "skills/TreePageDrawNodes",
+        "skills/TreePageDrawNode",
+        "skills/TreePageDrawLink",
+        "skills/TreePageBestNode",
+        "skills/TreePageHoverRadius",
+        "skills/TreePageIsGamepad",
+        "ui/UiApp"
+      ],
+      "constants": [
+        "skills/tree.state_size",
+        "skills/page.entries",
+        "skills/page.entry_size",
+        "skills/page.node_count",
+        "skills/page.node_cap",
+        "skills/page.roots",
+        "skills/page.root_count",
+        "skills/page.root_cap",
+        "skills/page.links",
+        "skills/page.link_count",
+        "skills/page.link_cap",
+        "skills/page.visited",
+        "skills/page.visited_count",
+        "skills/page.ui_records",
+        "skills/page.canvas",
+        "skills/page.canvas_zoom",
+        "skills/page.canvas_centre",
+        "skills/page.canvas_size",
+        "skills/page.min_dist",
+        "skills/page.nearest",
+        "skills/page.hovered",
+        "skills/page.active",
+        "skills/page.selected",
+        "skills/page.none_index",
+        "skills/page.entry_screen_pos",
+        "skills/page.entry_visible",
+        "skills/page.entry_dist",
+        "skills/page.entry_hovered",
+        "skills/page.entry_unlock_time",
+        "skills/page.entry_reachable",
+        "skills/page.entry_neighbor_count",
+        "skills/page.entry_record",
+        "skills/page.neighbor_cap",
+        "skills/page.map_bits",
+        "skills/page.map_cap",
+        "skills/page.map_values",
+        "skills/page.links_ptr",
+        "skills/page.links_count",
+        "skills/page.link_from",
+        "skills/page.link_to",
+        "skills/page.link_stride",
+        "skills/page.rec_size",
+        "skills/page.rec_type",
+        "skills/page.rec_pos",
+        "skills/page.rec_cost",
+        "skills/page.rec_max_level",
+        "skills/page.rec_level",
+        "skills/page.rec_unlocked",
+        "skills/page.app_input",
+        "skills/page.gamepad_flag"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "skills/tree.state_size": 24072,
+              "skills/page.entries": 128,
+              "skills/page.entry_size": 80,
+              "skills/page.node_count": 20608,
+              "skills/page.node_cap": 256,
+              "skills/page.roots": 20616,
+              "skills/page.root_count": 20872,
+              "skills/page.root_cap": 32,
+              "skills/page.links": 20880,
+              "skills/page.link_count": 22928,
+              "skills/page.link_cap": 512,
+              "skills/page.visited": 22932,
+              "skills/page.visited_count": 23956,
+              "skills/page.ui_records": 24064,
+              "skills/page.canvas": 64,
+              "skills/page.canvas_zoom": 16,
+              "skills/page.canvas_centre": 32,
+              "skills/page.canvas_size": 56,
+              "skills/page.min_dist": 72,
+              "skills/page.nearest": 80,
+              "skills/page.hovered": 88,
+              "skills/page.active": 96,
+              "skills/page.selected": 104,
+              "skills/page.none_index": 65535,
+              "skills/page.entry_screen_pos": 4,
+              "skills/page.entry_visible": 20,
+              "skills/page.entry_dist": 24,
+              "skills/page.entry_hovered": 28,
+              "skills/page.entry_unlock_time": 32,
+              "skills/page.entry_reachable": 40,
+              "skills/page.entry_neighbor_count": 64,
+              "skills/page.entry_record": 72,
+              "skills/page.neighbor_cap": 8,
+              "skills/page.map_bits": 8,
+              "skills/page.map_cap": 16,
+              "skills/page.map_values": 64,
+              "skills/page.links_ptr": 88,
+              "skills/page.links_count": 96,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/page.link_stride": 16,
+              "skills/page.rec_size": 68,
+              "skills/page.rec_type": 4,
+              "skills/page.rec_pos": 20,
+              "skills/page.rec_cost": 28,
+              "skills/page.rec_max_level": 64,
+              "skills/page.rec_level": 65,
+              "skills/page.rec_unlocked": 67,
+              "skills/page.app_input": 16,
+              "skills/page.gamepad_flag": 1
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "skills/tree.state_size": 24072,
+              "skills/page.entries": 128,
+              "skills/page.entry_size": 80,
+              "skills/page.node_count": 20608,
+              "skills/page.node_cap": 256,
+              "skills/page.roots": 20616,
+              "skills/page.root_count": 20872,
+              "skills/page.root_cap": 32,
+              "skills/page.links": 20880,
+              "skills/page.link_count": 22928,
+              "skills/page.link_cap": 512,
+              "skills/page.visited": 22932,
+              "skills/page.visited_count": 23956,
+              "skills/page.ui_records": 24064,
+              "skills/page.canvas": 64,
+              "skills/page.canvas_zoom": 16,
+              "skills/page.canvas_centre": 32,
+              "skills/page.canvas_size": 56,
+              "skills/page.min_dist": 72,
+              "skills/page.nearest": 80,
+              "skills/page.hovered": 88,
+              "skills/page.active": 96,
+              "skills/page.selected": 104,
+              "skills/page.none_index": 65535,
+              "skills/page.entry_screen_pos": 4,
+              "skills/page.entry_visible": 20,
+              "skills/page.entry_dist": 24,
+              "skills/page.entry_hovered": 28,
+              "skills/page.entry_unlock_time": 32,
+              "skills/page.entry_reachable": 40,
+              "skills/page.entry_neighbor_count": 64,
+              "skills/page.entry_record": 72,
+              "skills/page.neighbor_cap": 8,
+              "skills/page.map_bits": 8,
+              "skills/page.map_cap": 16,
+              "skills/page.map_values": 64,
+              "skills/page.links_ptr": 88,
+              "skills/page.links_count": 96,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/page.link_stride": 16,
+              "skills/page.rec_size": 68,
+              "skills/page.rec_type": 4,
+              "skills/page.rec_pos": 20,
+              "skills/page.rec_cost": 28,
+              "skills/page.rec_max_level": 64,
+              "skills/page.rec_level": 65,
+              "skills/page.rec_unlocked": 67,
+              "skills/page.app_input": 16,
+              "skills/page.gamepad_flag": 1
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "skills/tree.state_size": 24072,
+              "skills/page.entries": 128,
+              "skills/page.entry_size": 80,
+              "skills/page.node_count": 20608,
+              "skills/page.node_cap": 256,
+              "skills/page.roots": 20616,
+              "skills/page.root_count": 20872,
+              "skills/page.root_cap": 32,
+              "skills/page.links": 20880,
+              "skills/page.link_count": 22928,
+              "skills/page.link_cap": 512,
+              "skills/page.visited": 22932,
+              "skills/page.visited_count": 23956,
+              "skills/page.ui_records": 24064,
+              "skills/page.canvas": 64,
+              "skills/page.canvas_zoom": 16,
+              "skills/page.canvas_centre": 32,
+              "skills/page.canvas_size": 56,
+              "skills/page.min_dist": 72,
+              "skills/page.nearest": 80,
+              "skills/page.hovered": 88,
+              "skills/page.active": 96,
+              "skills/page.selected": 104,
+              "skills/page.none_index": 65535,
+              "skills/page.entry_screen_pos": 4,
+              "skills/page.entry_visible": 20,
+              "skills/page.entry_dist": 24,
+              "skills/page.entry_hovered": 28,
+              "skills/page.entry_unlock_time": 32,
+              "skills/page.entry_reachable": 40,
+              "skills/page.entry_neighbor_count": 64,
+              "skills/page.entry_record": 72,
+              "skills/page.neighbor_cap": 8,
+              "skills/page.map_bits": 8,
+              "skills/page.map_cap": 16,
+              "skills/page.map_values": 64,
+              "skills/page.links_ptr": 88,
+              "skills/page.links_count": 96,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/page.link_stride": 16,
+              "skills/page.rec_size": 68,
+              "skills/page.rec_type": 4,
+              "skills/page.rec_pos": 20,
+              "skills/page.rec_cost": 28,
+              "skills/page.rec_max_level": 64,
+              "skills/page.rec_level": 65,
+              "skills/page.rec_unlocked": 67,
+              "skills/page.app_input": 16,
+              "skills/page.gamepad_flag": 1
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "skills/tree.state_size": 24072,
+              "skills/page.entries": 128,
+              "skills/page.entry_size": 80,
+              "skills/page.node_count": 20608,
+              "skills/page.node_cap": 256,
+              "skills/page.roots": 20616,
+              "skills/page.root_count": 20872,
+              "skills/page.root_cap": 32,
+              "skills/page.links": 20880,
+              "skills/page.link_count": 22928,
+              "skills/page.link_cap": 512,
+              "skills/page.visited": 22932,
+              "skills/page.visited_count": 23956,
+              "skills/page.ui_records": 24064,
+              "skills/page.canvas": 64,
+              "skills/page.canvas_zoom": 16,
+              "skills/page.canvas_centre": 32,
+              "skills/page.canvas_size": 56,
+              "skills/page.min_dist": 72,
+              "skills/page.nearest": 80,
+              "skills/page.hovered": 88,
+              "skills/page.active": 96,
+              "skills/page.selected": 104,
+              "skills/page.none_index": 65535,
+              "skills/page.entry_screen_pos": 4,
+              "skills/page.entry_visible": 20,
+              "skills/page.entry_dist": 24,
+              "skills/page.entry_hovered": 28,
+              "skills/page.entry_unlock_time": 32,
+              "skills/page.entry_reachable": 40,
+              "skills/page.entry_neighbor_count": 64,
+              "skills/page.entry_record": 72,
+              "skills/page.neighbor_cap": 8,
+              "skills/page.map_bits": 8,
+              "skills/page.map_cap": 16,
+              "skills/page.map_values": 64,
+              "skills/page.links_ptr": 88,
+              "skills/page.links_count": 96,
+              "skills/page.link_from": 4,
+              "skills/page.link_to": 8,
+              "skills/page.link_stride": 16,
+              "skills/page.rec_size": 68,
+              "skills/page.rec_type": 4,
+              "skills/page.rec_pos": 20,
+              "skills/page.rec_cost": 28,
+              "skills/page.rec_max_level": 64,
+              "skills/page.rec_level": 65,
+              "skills/page.rec_unlocked": 67,
+              "skills/page.app_input": 16,
+              "skills/page.gamepad_flag": 1
+            }
+          }
+        ]
+      }
+    }
+  }
+}

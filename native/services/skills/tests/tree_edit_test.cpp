@@ -397,7 +397,9 @@ int main() {
         const Built full = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
         check(full.nodes == 264 && full.edited_nodes == base && full.shadow_nodes == 8, "the world keeps all 264 nodes, 8 shadow");
         check(full.free_native_slots() == 0 && canvas::page_warning({}, full.nodes).find("At least 8 ") != std::string::npos,
-              "264 nodes and no native slots free: warn about eight missing page entries");
+              "264 nodes and no native slots free: warn about eight missing page entries when page_overflow is off");
+        check(canvas::page_warning({}, full.nodes, canvas::PageReach::Expanded).empty(),
+              "264 nodes fit without warning when skills.page_overflow is on");
         check(full.graph.size() == 256 && section.front().shadow && list_of(full.bytes, 1, F::out).empty(),
               "a real root link leaves native allocation and the native root walk alone");
         check(list_of(full.bytes, section.front().node.id, F::in).size() == 1, "the entry has an incoming link on the page");
@@ -418,8 +420,9 @@ int main() {
         defs.push_back(&section[13]);
         const Built overflow = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
         check(overflow.nodes == 257 && overflow.shadow_nodes == 14 && overflow.graph.size() == base &&
-              overflow.free_native_slots() == 13 && !canvas::page_warning({}, overflow.nodes).empty(),
-              "one more shadow node triggers a warning with the same 13 native slots free");
+              overflow.free_native_slots() == 13 && !canvas::page_warning({}, overflow.nodes).empty() &&
+              canvas::page_warning({}, overflow.nodes, canvas::PageReach::Expanded).empty(),
+              "one more shadow node warns when page_overflow is off and fits when page_overflow is on");
     }
 
     std::puts("== save repair (the game's join-check rules)");
