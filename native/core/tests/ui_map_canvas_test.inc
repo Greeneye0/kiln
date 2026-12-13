@@ -773,6 +773,40 @@ void pan() {
           "pan_info: short or missing struct");
 }
 
+void focus_and_glide() {
+    for (const uint8_t hud : {ctl::kMap, ctl::kMenu}) {
+        reset();
+        FakeGame g;
+        ctl::zoom_view(g);
+        const KilnMapWorldBounds b{1000, 1000, 9000, 9000};
+        KilnHandle h = 0;
+        CHECK(map_table()->pan_limit(9, &b, &h) == KILN_OK, "limit before opening the map on HUD %u", hud);
+        fake::tick();
+        ctl::g_ui = ctl::Ui{hud, true, ctl::kTabMap};
+        ctl::frame(g);
+        const auto s = ctl::state_now();
+        uint64_t id = 0;
+        CHECK(s.screen == (hud == ctl::kMap ? KILN_MAP_SCREEN_STANDALONE : KILN_MAP_SCREEN_MENU_TAB) &&
+                  ctl::center(&id, 10000, 10000, -1, s.generation) == KILN_OK,
+              "CenterOn accepted in the current map generation on HUD %u", hud);
+        ctl::frame(g);
+        CHECK(ctl::focuses.size() == 1 && ctl::ended.size() == 1 && ctl::ended[0].r.status == KILN_MAP_DONE,
+              "the game gets a single focus request on HUD %u", hud);
+        if (ctl::focuses.empty()) continue;
+        // The fake focus records the game's target. Simulate the next update reaching it, then two
+        // frames of outward inertia. No extra CenterOn requests should be issued by the clamp.
+        pan_view(g, ctl::focuses[0].x, ctl::focuses[0].y);
+        for (float extra : {0.f, 12.f, 4.f}) {
+            FakeGame::put(g.view, 0x20, at(g, 0x20) + extra);
+            FakeGame::put(g.view, 0x24, at(g, 0x24) - extra);
+            merge(g, kMenuRet);
+            CHECK(near(at(g, 0x20), 8000) && near(at(g, 0x24), 10240 - 8400) && ctl::focuses.size() == 1,
+                  "post-focus view and glide stay at the north-east edge on HUD %u", hud);
+        }
+        CHECK(map_table()->pan_limit_remove(h) == KILN_OK, "release after focus");
+    }
+}
+
 void reserved_fields() {
     reset();
     const auto* t = map_table();
@@ -994,6 +1028,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    focus_and_glide();
     clip_failures();
     skipped_hud();
     pan_world_lifetime();

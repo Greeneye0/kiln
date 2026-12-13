@@ -157,7 +157,9 @@ update was called by the world map menu (checked by the return address, `ui/MapM
 drives the skill tree and other pan-and-zoom views, which are left alone. It keeps the visible rectangle (the shown middle
 and the half extents of the frame at the current zoom, with the zoom-about-the-cursor pivot) inside the bounds and moves
 the view's centre and its drag base by the same amount, so a drag, the pad, the glide after a drag, a zoom about the
-cursor and `Map.CenterOn` all stop at the edges. A failed write turns pan limits off for the process (`map.pan_bounds`
+cursor and `Map.CenterOn` all stop at the edges. The focus request still reaches the game once after the current
+draw. Its completion reports that the game accepted the focus. The next view update constrains the visible centre,
+including during the glide. A failed write turns pan limits off for the process (`map.pan_bounds`
 goes off, kiln.log says why).
 
 ## Kiln.Map
