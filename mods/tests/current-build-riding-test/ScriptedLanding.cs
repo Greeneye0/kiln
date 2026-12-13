@@ -6,13 +6,13 @@ namespace CurrentBuildRidingTest;
 
 public sealed partial class CurrentBuildRidingTestMod
 {
-    private async Task<string> ScriptedLanding(EntityId observer, bool momentum)
+    private async Task<string> ScriptedLanding(EntityRef observer, bool momentum)
     {
         Require(Capabilities.Is("creature_control.flight.landing"), Capabilities.Why("creature_control.flight.landing"));
         // The current-build L03 research lab verified resident collider clearance here.
         var site = new WorldPosition(3021.6499, 903.008, 1536.25);
         await Build.Load(Build.BoxAround(site, 18, 12, 18));
-        var observed = await Teleport.To(observer, site with { X = site.X + 4, Y = site.Y + 1 },
+        var observed = await Teleport.To(Live(observer), site with { X = site.X + 4, Y = site.Y + 1 },
             new TeleportOptions { FindGround = true });
         Require(observed.Ok, $"observer could not load the selected site: {observed.Reason}");
         var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", site with { Y = site.Y + 8 }, 0,
