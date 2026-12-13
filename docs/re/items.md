@@ -509,7 +509,7 @@ them off (xfer_logic.h `world_check`, `tx_action`).
 
 **The sort (`gameplay/InventorySort`, S `0x19f360` / C `0x3fe080`, the SortInventoryAction handler; EMBER #1) [dis].**
 Structurally the same function on both exes (591 instructions, only displacements differ). `(rcx ProgramContext, rdx the
-program's accessor block: [rdx+0x10] PlayerInput, target at +0x74)`, r14 = rdx for the whole function. It builds its own
+program's accessor block: [rdx+0x10] PlayerInput, target at +0x74)`, r14 = rdx through the take loop. It builds its own
 transaction in its frame (`rbp+0xeb0`: ctor `0x3ed10`, init `0x1b9300` from a setup block at `rbp+0x60` that has **no Fuel
 and no AttributeRegistry**, so kiln.items reads it with `access_from_tx_reads`), then:
 1. the target's page list (`0x19c340` → records `{u32 entity, u8 kind}`); for each page of kind 4 that is not one of a
@@ -527,7 +527,9 @@ kiln.items' three mid hooks: `items/SortTxReady` (`0x19f632`, after the init: re
 `items/SortTake` (`0x19f760`: a kept slot's take is skipped, rip = `items/SortTakeNext` `0x19f88a`), `items/SortPut`
 (`0x19fb11`: rax = the r15-th slot that is not kept). Puts never exceed the free slots (only the slots taken come back,
 merged), a kept stack is never in the array, and the selection of a kept slot is never retracked, so it stays on that slot.
-Pinned by `native/services/items/tests/sort_keep_sigdb_test.py`. Not run in a game yet.
+`native/services/items/tests/sort_keep_sigdb_test.py` checks the sites against the build records. The client overlay
+no longer resolves `SortTxReady` on 26430625, so that client's layout above is historical. The hook resolves at
+`0x4037b9` on client 27234833 and `0x1a2899` on server 27235125. These are static checks.
 
 **Expanded backpack sort workspaces (kiln#258; server 27235125 `0x1a25d0`, client 27234833 `0x4034f0`; also 27094742 and
 27093864) [dis].** Reported, traced and prototyped by sdfox945 (a backpack past 128 slots: G played its sound and sorted
