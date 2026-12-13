@@ -136,7 +136,7 @@ int main() {
     client.event = KILN_WORLD_STOPPING;
     creature_world_event(&client, nullptr);
     assert(!g_crec_pres.used());
-    // Once a step passes without running the sequence, it cannot be a live join instance.
+    // A missed server step retires the attack from status and local host playback.
     assert(t_set_creature_rates(&row, 1) == KILN_OK);
     const auto seq = g_cinputs[0].attacks.front();
     g_crec_auth.put(5000, cs::Records::Cache{seq, 1, g_ctable.generation(), 100, 2, true}, 7);
