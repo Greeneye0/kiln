@@ -30,7 +30,13 @@ bool WriteFile(HANDLE, const void*, DWORD size, DWORD* written, void*) {
 }
 bool CloseHandle(HANDLE) { ++closes; return mode != Write::CloseFailed; }
 KilnResult read_result = KILN_OK;
-KilnResult op_blob_read(const KilnContentHash*, void*, size_t, size_t* n, bool) { *n = 4; return KILN_OK; }
+size_t first_blob_capacity = SIZE_MAX;
+KilnResult op_blob_read(const KilnContentHash*, void*, size_t cap, size_t* n, bool) {
+    if (first_blob_capacity == SIZE_MAX) first_blob_capacity = cap;
+    if (read_result != KILN_OK) return read_result;
+    *n = 4;
+    return cap < *n ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
 KilnResult op_resource_read(const KilnAssetKey*, void*, size_t, size_t* n) { *n = 4; return read_result; }
 KilnResult resource_list_json(uint32_t, std::string& text, size_t& count) {
     text = "[]";
@@ -69,5 +75,8 @@ int main() {
     assert(dump(guid + ":keen::UiTextureResource:2", &report) == KILN_OK && last_file != base && last_file != part);
     read_result = KILN_ERR_NOT_FOUND;
     assert(dump(guid + ":keen::RenderModel:3", &report) == KILN_ERR_NOT_FOUND && report.find(guid) != report.npos);
+    read_result = KILN_ERR_INTERNAL;
+    first_blob_capacity = SIZE_MAX;
+    assert(dump("blob:4000-a-b-c", &report) == KILN_ERR_INTERNAL && first_blob_capacity == 0);
     std::puts("assets dump checks passed");
 }

@@ -636,10 +636,19 @@ KilnResult dump(const std::string& spec, std::string* report) {
             *report = "bad blob spec (want blob:<decimal size>-<h0>-<h1>-<h2>, the words in hex)";
             return KILN_ERR_INVALID_ARGUMENT;
         }
-        std::vector<uint8_t> buf(hk.size);
+        // The size is caller text. Verify the blob and its extent before allocating.
+        std::vector<uint8_t> buf(1);
         size_t n = 0;
         KilnContentHash ch{hk.size, hk.h0, hk.h1, hk.h2};
-        if (op_blob_read(&ch, buf.data(), buf.size(), &n) != KILN_OK) { *report = "blob not found"; return KILN_ERR_NOT_FOUND; }
+        auto rc = op_blob_read(&ch, buf.data(), 0, &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL && n && n <= UINT32_MAX) {
+            buf.resize(n);
+            rc = op_blob_read(&ch, buf.data(), buf.size(), &n);
+        }
+        if (rc != KILN_OK) {
+            *report = rc == KILN_ERR_NOT_FOUND ? "blob not found" : "could not read blob " + hash_str(hk);
+            return rc;
+        }
         if (!write(hash_str(hk) + ".blob", buf.data(), n)) {
             *report = "could not write blob " + hash_str(hk);
             return KILN_ERR_INTERNAL;
