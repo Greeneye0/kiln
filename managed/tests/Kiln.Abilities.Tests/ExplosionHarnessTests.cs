@@ -20,6 +20,10 @@ public sealed class ExplosionHarnessTests
     }
 
     [Fact]
+    public void ADefaultRecordingHasADisplayName() =>
+        Assert.False(string.IsNullOrWhiteSpace(default(FakeExplosion).DisplayName));
+
+    [Fact]
     public void UnsetKeepsEachPathsOwnBehaviour()
     {
         using var kiln = new KilnHarness();

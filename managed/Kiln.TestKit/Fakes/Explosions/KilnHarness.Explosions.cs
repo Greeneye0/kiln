@@ -27,7 +27,7 @@ public readonly record struct FakeExplosion(ExplosionPath Path, WorldPosition At
 
     /// <summary>A name for logs, never null or empty ("carrier Explosion_Player_Tool_TNT_T1, unblockable").</summary>
     public string DisplayName =>
-        (Path == ExplosionPath.Exact ? "exact blast" : $"carrier {(Template.Length > 0 ? Template : "blast")}") +
+        (Path == ExplosionPath.Exact ? "exact blast" : $"carrier {(!string.IsNullOrWhiteSpace(Template) ? Template : "blast")}") +
         (BlockedBy(true) ? ", blockable" : ", unblockable") + (Blockable is null ? " (the path's own)" : "");
 }
 
