@@ -219,9 +219,9 @@ void perks_resolve(const KilnApi* a, KilnOwner plugin) {
     KilnBuildInfo b{};
     b.size = sizeof b;
     if (!api->feature(str("items.gear.perks"))) return;
-    if (!api->build_info || api->build_info(&b) != KILN_OK || b.side != KILN_SIDE_SERVER || !b.verified ||
+    if (!api->build_info || api->build_info(&b) != KILN_OK || !b.verified ||
         !b.hooks_enabled || !api->feature(str("qualified/items.gear.perks")) || !addresses()) {
-        items_log(KILN_LOG_WARN, "items.gear.perks: off, needs a verified dedicated build and all three qualified consumers");
+        items_log(KILN_LOG_WARN, "items.gear.perks: off, needs a verified build and all three qualified consumers");
     }
 }
 

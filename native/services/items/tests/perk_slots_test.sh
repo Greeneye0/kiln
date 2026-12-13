@@ -7,3 +7,4 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$here/../../../core/abi" "$here/perk_slots_test.cpp" "$here/../perks.cpp" -o "$out/slots"
 "$out/slots"
+"$out/slots" hosted

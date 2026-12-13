@@ -19,9 +19,9 @@
     }
   },
   "declared": {
-    "symbols": 2198,
-    "constants": 2324,
-    "features": 478
+    "symbols": 2210,
+    "constants": 2346,
+    "features": 481
   },
   "features": {
     "abilities.attributes": true,
@@ -190,6 +190,7 @@
     "items.fuel": true,
     "items.gear": true,
     "items.gear.armor": true,
+    "items.gear.perks": true,
     "items.gear.power": true,
     "items.gear.rolls": true,
     "items.give_equip": true,
@@ -390,6 +391,7 @@
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
+    "taming.native_flow": true,
     "tick": true,
     "tick.wait_jobs": true,
     "time.read": true,
@@ -496,6 +498,7 @@
     "world.queue": true,
     "world.read_other": true,
     "world.rider_fall_guard": true,
+    "world.rider_realm": true,
     "world.rider_teleport": true,
     "world.slice_record": true,
     "world.systems": true,
@@ -937,6 +940,10 @@
     "items/MoveAll": "0x419850",
     "items/PageBuilder": "0xe76ae0",
     "items/PageTemplateGuid": "0x1deb9f8",
+    "items/PerkArmor": "0x387e46",
+    "items/PerkDamage": "0x3f64b9",
+    "items/PerkEquip": "0x38ac5e",
+    "items/PerkRegistryFind": "0xeb9540",
     "items/PideFromRecord": "0xe70aa0",
     "items/PideLevelIndex": "0x20334a8",
     "items/PideLevelMaxIndex": "0x201e8c8",
@@ -1477,9 +1484,16 @@
     "steamguard/AchievementUnlockText": "0x1e0f680",
     "steamguard/ReportAchievements": "0x10b0a00",
     "survivors/AssignNpcProgram": "0x2db2d0",
+    "taming/BaitSensor": "0x48d110",
+    "taming/EatBait": "0x490720",
     "taming/EnemyTransformer": "0x48ea30",
     "taming/FarmTransformer": "0x48ee20",
     "taming/InteractionTaming": "0x2ade00",
+    "taming/PursueBait": "0x490990",
+    "taming/StateTransition": "0x48d4f0",
+    "taming/StepEvents": "0x48b2e0",
+    "taming/SyncedSequenceEmit": "0x269990",
+    "taming/TransitionTable": "0x48c170",
     "taming/Wildlife": "0x48e830",
     "time/DaytimeSyncIfChanged": "0xee91c0",
     "time/DaytimeUpdate": "0xee2ec0",
@@ -2504,6 +2518,11 @@
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
+    "items/PerkSlots.delta": "0x644",
+    "items/PerkSlots.ids": "0x65c",
+    "items/PerkSlots.item": "0x8",
+    "items/PerkSlots.pide": "0xc",
+    "items/PerkSlots.registry": "0x78",
     "items/attr.durability": "0xed71dc01",
     "items/attr.durability_max": "0x3c8a292f",
     "items/attr.fuel": "0x5b0bf75",
@@ -3185,6 +3204,10 @@
     "respec/client.ui.cost": "0x44e80c",
     "respec/client.ui.item": "0x44e808",
     "respec/item": "0x41a792dc",
+    "riderRealm/actor.contract": "0x1e83c1df",
+    "riderRealm/collider.physics": "0x1a0",
+    "riderRealm/movement.contract": "0x919cf345",
+    "riderRealm/queries.world_thread_realm": "0x0",
     "routines/common.failures": "0x68e",
     "routines/common.flags": "0x0",
     "routines/common.sleep": "0x50",
@@ -3569,12 +3592,25 @@
     "survivors/npc_saved.home": "0x0",
     "survivors/npc_saved.size": "0x30",
     "survivors/npc_tpl.bed_radius": "0xbc",
+    "taming/Actor.interactionHostId": "0x78",
+    "taming/Actor.interactionHostType": "0x80",
+    "taming/Actor.interactionOfferId": "0x88",
+    "taming/Actor.size": "0xef8",
+    "taming/ActorInput.size": "0x1c8",
+    "taming/ActorInput.triggerContext": "0x8",
     "taming/DynamicWildlife.foodBaitEntityId": "0x88",
+    "taming/DynamicWildlife.foodBaitNeedinessTimeStamp": "0x78",
     "taming/DynamicWildlife.hasFullyAtenFoodBait": "0x8d",
+    "taming/DynamicWildlife.hasSensedFoodBait": "0x8c",
     "taming/DynamicWildlife.size": "0xb0",
     "taming/DynamicWildlife.state": "0x0",
     "taming/DynamicWildlife.tamingProgress": "0x8e",
     "taming/FoodBait.size": "0x1",
+    "taming/InteractionOfferRuntime.lastAcceptGuest": "0x18",
+    "taming/InteractionOfferRuntime.lastAcceptTime": "0x0",
+    "taming/InteractionOfferRuntime.offerId": "0x28",
+    "taming/InteractionOfferRuntime.overrideSequence": "0xc",
+    "taming/InteractionOfferRuntime.size": "0x38",
     "taming/IsTame.size": "0x1",
     "taming/NetworkWildlife.isEatingFoodBait": "0x11",
     "taming/NetworkWildlife.size": "0x18",
@@ -7608,6 +7644,28 @@
         "pacing.task_workers": "static"
       }
     },
+    "perk-slots": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/PerkDamageEntity": "static",
+        "items/PerkArmor": "static",
+        "items/PerkDamage": "static",
+        "items/PerkEquip": "static",
+        "items/PerkRegistryFind": "static"
+      },
+      "constants": {
+        "items/PerkSlots.delta": "static",
+        "items/PerkSlots.ids": "static",
+        "items/PerkSlots.item": "static",
+        "items/PerkSlots.pide": "static",
+        "items/PerkSlots.registry": "static"
+      },
+      "features": {
+        "items.gear.perks": "static"
+      }
+    },
     "personal-map-pins": {
       "level": "static",
       "date": "2026-12-09",
@@ -8355,6 +8413,21 @@
       "constants": {},
       "features": {
         "world.rider_fall_guard": "static"
+      }
+    },
+    "rider-realm": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {},
+      "constants": {
+        "riderRealm/actor.contract": "static",
+        "riderRealm/collider.physics": "static",
+        "riderRealm/movement.contract": "static",
+        "riderRealm/queries.world_thread_realm": "static"
+      },
+      "features": {
+        "world.rider_realm": "static"
       }
     },
     "rider-teleport": {
@@ -9373,18 +9446,38 @@
       "date": "2026-12-09",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "taming/BaitSensor": "static",
+        "taming/EatBait": "static",
         "taming/EnemyTransformer": "static",
         "taming/FarmTransformer": "static",
         "taming/InteractionTaming": "static",
+        "taming/PursueBait": "static",
+        "taming/StateTransition": "static",
+        "taming/StepEvents": "static",
+        "taming/SyncedSequenceEmit": "static",
+        "taming/TransitionTable": "static",
         "taming/Wildlife": "static"
       },
       "constants": {
+        "taming/Actor.interactionHostId": "static",
+        "taming/Actor.interactionHostType": "static",
+        "taming/Actor.interactionOfferId": "static",
+        "taming/Actor.size": "static",
+        "taming/ActorInput.size": "static",
+        "taming/ActorInput.triggerContext": "static",
         "taming/DynamicWildlife.foodBaitEntityId": "static",
+        "taming/DynamicWildlife.foodBaitNeedinessTimeStamp": "static",
         "taming/DynamicWildlife.hasFullyAtenFoodBait": "static",
+        "taming/DynamicWildlife.hasSensedFoodBait": "static",
         "taming/DynamicWildlife.size": "static",
         "taming/DynamicWildlife.state": "static",
         "taming/DynamicWildlife.tamingProgress": "static",
         "taming/FoodBait.size": "static",
+        "taming/InteractionOfferRuntime.lastAcceptGuest": "static",
+        "taming/InteractionOfferRuntime.lastAcceptTime": "static",
+        "taming/InteractionOfferRuntime.offerId": "static",
+        "taming/InteractionOfferRuntime.overrideSequence": "static",
+        "taming/InteractionOfferRuntime.size": "static",
         "taming/IsTame.size": "static",
         "taming/NetworkWildlife.isEatingFoodBait": "static",
         "taming/NetworkWildlife.size": "static",
@@ -9397,7 +9490,8 @@
         "taming/Wildlife.tamingSetup": "static"
       },
       "features": {
-        "taming.native": "static"
+        "taming.native": "static",
+        "taming.native_flow": "static"
       }
     },
     "time": {

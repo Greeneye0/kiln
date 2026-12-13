@@ -146,9 +146,10 @@ KilnResult gear_read_with_defaults(KilnEntity e, uint32_t s, KilnItemsGearState*
 }
 }  // namespace kitems
 
-int main() {
+int main(int argc, char**) {
+    server = argc == 1;
     setup();
-    for (auto* flag : {&verified, &qualified, &enabled, &server, &missing, &hooks_enabled}) {
+    for (auto* flag : {&verified, &qualified, &enabled, &missing, &hooks_enabled}) {
         *flag = !*flag;
         perks_resolve(&host, 1);
         CHECK(perk_slots_write(7, nullptr) == KILN_ERR_UNAVAILABLE);
