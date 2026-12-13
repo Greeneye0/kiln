@@ -33,6 +33,7 @@ public sealed class PlayerStorageMirrorTests
         public readonly Dictionary<uint, StorageMirrorStore> Games = new();
         public readonly Dictionary<uint, List<StorageMirrorUpdate>> Sent = new();
         public readonly HashSet<uint> NoChannel = [];
+        public bool RefuseRows;
         public readonly List<StorageAmmoPick> Picks = [];
         public bool Hosting { get; set; }
         public EntityId LocalPlayer { get; set; }
@@ -50,7 +51,7 @@ public sealed class PlayerStorageMirrorTests
 
         public bool Send(EntityId player, StorageMirrorUpdate update)
         {
-            if (NoChannel.Contains(player.Value)) return false;
+            if (RefuseRows || NoChannel.Contains(player.Value)) return false;
             var w = new NetWriter();
             StorageMirrorUpdate.Encode(update, w);
             Assert.True(w.Length <= StorageMirrorUpdate.MaxBytes);
@@ -331,6 +332,70 @@ public sealed class PlayerStorageMirrorTests
         r.Link.NoChannel.Clear();
         r.Pass();
         Assert.Single(r.Link.Sent[r.Ada.Entity.Value]);
+    }
+
+    [Theory]
+    [InlineData("channel")]
+    [InlineData("roster")]
+    [InlineData("refusal")]
+    public void TheLastStorageAndItsCellsClearAfterAnInterruptedUpdate(string interruption)
+    {
+        using var r = new Run();
+        r.Register("quiver", 8);
+        r.Kiln.Step();
+        r.Kiln.PlayerStorage.JoinAndRestore(r.Ada);
+        r.Kiln.Step();
+        r.Link.See(r.Ada);
+        var viewer = Assert.Single(r.Link.Now);
+        var id = viewer.Player.Value;
+        PlayerStorageMirror.CellsHook = _ => [new StorageMirrorCell(14, Cell(4100, 2), r.Arrow.Value)];
+        r.Pass();
+        var first = Assert.Single(r.Link.Sent[id]);
+        Assert.Single(r.Link.Games[id].Keys());
+        Assert.Single(r.Link.CellsSent[id].Last().Cells);
+        r.Kiln.Run(() => PlayerStorageMirror.OnAck(viewer.Player, new(first.View, first.Seq)));
+        if (interruption == "channel") r.Link.NoChannel.Add(id);
+        if (interruption == "roster") r.Link.Now.Clear();
+        if (interruption == "refusal") r.Link.RefuseRows = true;
+        r.Kiln.PlayerStorage.Leave(r.Ada);
+        PlayerStorageMirror.CellsHook = _ => [];
+        r.Pass();
+        Assert.Single(r.Link.Games[id].Keys());
+        r.Link.NoChannel.Clear();
+        if (interruption == "roster") r.Link.Now.Add(viewer);
+        r.Link.RefuseRows = false;
+        r.Pass();
+        Assert.Empty(r.Link.Games[id].Keys());
+        Assert.Empty(r.Link.CellsSent[id].Last().Cells);
+        var clear = r.Link.Sent[id].Last();
+        r.Kiln.Run(() => PlayerStorageMirror.OnAck(viewer.Player, new(clear.View, clear.Seq)));
+        r.Pass(5100);
+        Assert.Equal(3, r.Link.CellsSent[id].Count);
+        Assert.Equal(2, r.Link.Sent[id].Count);
+    }
+
+    [Fact]
+    public void AnotherAccountOnTheSameSlotAfterARosterGapGetsNoLeftoverClear()
+    {
+        using var r = new Run();
+        r.Register("quiver", 8);
+        r.Kiln.Step();
+        r.Kiln.PlayerStorage.JoinAndRestore(r.Ada);
+        r.Kiln.Step();
+        r.Link.See(r.Ada);
+        var viewer = Assert.Single(r.Link.Now);
+        var id = viewer.Player.Value;
+        r.Pass();
+        var first = Assert.Single(r.Link.Sent[id]);
+        r.Kiln.Run(() => PlayerStorageMirror.OnAck(viewer.Player, new(first.View, first.Seq)));
+        r.Link.Now.Clear();
+        r.Kiln.PlayerStorage.Leave(r.Ada);
+        r.Pass();
+        r.Link.Now.Add(viewer with { Account = viewer.Account + 1 });  // a different game took the slot
+        r.Pass();
+        r.Pass(5100);
+        Assert.Single(r.Link.Sent[id]);
+        Assert.False(r.Link.CellsSent.ContainsKey(id));
     }
 
     [Fact]

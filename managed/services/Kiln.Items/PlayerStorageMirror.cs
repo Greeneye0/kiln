@@ -405,6 +405,12 @@ internal static partial class PlayerStorageMirror
         public StorageMirrorCell[] Cells = [];
         public bool CellsClearAgain;  // the set just went empty: sent once more after CellsRefreshMs (kiln.net may lose it)
         public bool LocalPushed = true;  // a hosting game's own cells reached its lookup
+        // The game may still hold rows or cells this view no longer tracks (a channel or roster gap, or a refused send):
+        // the next pass sends the current set even when it is empty.
+        public bool RowsStale, CellsStale;
+
+        public bool MayHoldRows => Built.Length != 0 || !Acked || RowsStale;
+        public bool MayHoldCells => Cells.Length != 0 || CellsClearAgain || CellsStale;
 
         public bool Matches(StorageMirrorViewer viewer) =>
             Account == viewer.Account && Local == viewer.Local && Handle == viewer.Handle && Joined == viewer.Joined;
@@ -422,6 +428,8 @@ internal static partial class PlayerStorageMirror
     // A missing roster entry need not mean the transport disconnected. Keep only the account
     // per player slot until its remote sheet is cleared, even if its server view is retired.
     private static readonly Dictionary<uint, ulong> RemoteSheets = new();
+    // The same for rows and cells: a remote game whose copy may still hold them when its view is retired.
+    private static readonly Dictionary<uint, ulong> RemoteRows = new();
     private static readonly Dictionary<uint, PickState> PickStates = new();
     private static readonly Dictionary<string, StorageAmmoAcceptor> Acceptors = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<(EntityId Player, StorageAmmoPick Pick)> LocalPicks = new();
@@ -710,7 +718,7 @@ internal static partial class PlayerStorageMirror
         PruneRates(now);
         try
         {
-            if (!Capabilities.Is(PlayerStorage.Capability) && Views.Count == 0 && RemoteSheets.Count == 0) return;
+            if (!Capabilities.Is(PlayerStorage.Capability) && Views.Count == 0 && RemoteSheets.Count == 0 && RemoteRows.Count == 0) return;
             Send(link, now);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
@@ -738,15 +746,20 @@ internal static partial class PlayerStorageMirror
             present.Add(v.Player.Value);
             if (!Views.TryGetValue(v.Player.Value, out var view) || !view.Matches(v))
             {
+                if (view != null) Retire(v.Player.Value, view);
                 Views[v.Player.Value] = view = new View { Id = NewViewId(), Account = v.Account, Local = v.Local, Handle = v.Handle, Joined = v.Joined };
                 if (RemoteSheets.TryGetValue(v.Player.Value, out var account))
                 {
                     if (!v.Local && account == v.Account) view.Equipment.NeedsRefresh = true;
                     else RemoteSheets.Remove(v.Player.Value);
                 }
+                if (RemoteRows.Remove(v.Player.Value, out var rowsAccount) && !v.Local && rowsAccount == v.Account)
+                    view.RowsStale = view.CellsStale = true;
             }
             if (!v.Local && !link.CanSend(v.Player))
             {
+                view.RowsStale = view.MayHoldRows;
+                view.CellsStale = view.MayHoldCells;
                 if (view.Equipment.Sent != null)
                 {
                     // Invalidate picks, but remember the remote copy even if the last slot
@@ -766,11 +779,13 @@ internal static partial class PlayerStorageMirror
             var storageSlots = new List<InventorySlot>();
             var built = Build(v.Player, storageSlots);
             SendCells(link, v, view, now, storageSlots);  // from the same reads as the rows
-            var same = built.Length == view.Built.Length && built.Zip(view.Built).All(x => x.First.SameAs(x.Second));
+            var same = !view.RowsStale && built.Length == view.Built.Length && built.Zip(view.Built).All(x => x.First.SameAs(x.Second));
             if (same && (view.Acked || now - view.SentMs < view.WaitMs)) continue;
             if (same) view.WaitMs = Math.Min(MaxWaitMs, view.WaitMs * 2);  // the game did not acknowledge: again, later each time
             else view.WaitMs = FirstWaitMs;
+            var mayHold = view.MayHoldRows;
             view.Built = built;
+            view.RowsStale = false;
             var update = new StorageMirrorUpdate(view.Id, ++view.Seq, built);
             if (view.Local)
             {
@@ -782,6 +797,7 @@ internal static partial class PlayerStorageMirror
             {
                 view.Built = [];  // no Kiln game with the channel (yet): try again when it has one
                 view.Acked = true;
+                view.RowsStale = mayHold;  // what it held before stays until a later set arrives, even an empty one
                 continue;
             }
             Interlocked.Increment(ref _sent);
@@ -791,9 +807,16 @@ internal static partial class PlayerStorageMirror
         }
         foreach (var gone in Views.Keys.Where(k => !present.Contains(k)).ToList())
         {
+            Retire(gone, Views[gone]);
             Views.Remove(gone);
             PlayerStorageRuntime.ForgetActivations(gone);  // the player's session ended
         }
+    }
+
+    // A remote game keeps its copy until it disconnects or applies a later set. Remember it by player and account.
+    private static void Retire(uint player, View view)
+    {
+        if (!view.Local && (view.MayHoldRows || view.MayHoldCells)) RemoteRows[player] = view.Account;
     }
 
     private static uint NewViewId()
@@ -917,8 +940,10 @@ internal static partial class PlayerStorageMirror
             view.Cells = cells;
             return;
         }
+        if (view.CellsStale) same = false;
         if (same && ((cells.Length == 0 && !view.CellsClearAgain) || now - view.CellsSentMs < CellsRefreshMs)) return;
         if (!link.SendCells(v.Player, new StorageMirrorCells(view.Id, ++view.CellSeq, cells))) return;
+        view.CellsStale = false;
         view.CellsClearAgain = cells.Length == 0 && !same;
         view.Cells = cells;
         view.CellsSentMs = now;
@@ -1098,6 +1123,7 @@ internal static partial class PlayerStorageMirror
         var local = Views.Values.Any(v => v.Local);
         Views.Clear();
         RemoteSheets.Clear();
+        RemoteRows.Clear();
         EquipmentWatch.Clear();
         PickStates.Clear();
         PlayerStorageRuntime.ForgetActivations(null);
@@ -1137,6 +1163,7 @@ internal static partial class PlayerStorageMirror
             Acceptors.Clear();
             Views.Clear();
             RemoteSheets.Clear();
+            RemoteRows.Clear();
             PickStates.Clear();
             RefusalLogged.Clear();
             _lastPass = long.MinValue;
