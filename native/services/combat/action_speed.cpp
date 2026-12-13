@@ -146,6 +146,7 @@ std::vector<KilnCreatureRate> g_crows;
 std::vector<cs::RowInput> g_cinputs;
 std::string g_cdetail;                     // why a creature part is off
 bool g_clayered = false;                   // a Kiln arsenal may have changed under an existing GUID
+bool g_cworld = false, g_cserver_pre = false, g_cclient_pre = false;  // registrations, immutable after boot
 bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
 
 bool creatures_on() { return g_ctable.any() || g_cremote.any(); }
@@ -1479,8 +1480,14 @@ void creatures_ready() {
             fields = false;
     }
     fields = fields && g_clayout.ok();
+    const bool lifecycle = g_cworld && feat("world.lifecycle");
+    if (!lifecycle) why += "creature world cleanup is unavailable (world.lifecycle); ";
+    if (!g_cserver_pre) why += "no server Pre for creature attacks; ";
+    if (g_api->side() == KILN_SIDE_CLIENT && !g_cclient_pre) why += "no client Pre for creature attacks; ";
     const bool sites = (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS)) ==
-                       (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS) && g_world->game_program_info;
+                       (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS) && g_world->game_program_info &&
+                       g_world->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(void*) &&
+                       g_world->in_program && g_world->game_program_unwrap;
     if (!sites) why += "the sequence and graph sites or kiln.world's wraps are off (see kiln.combat.speed's status); ";
     if (!fields) why += "the game's sequence runtime fields or attack and reaction triggers are unavailable (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
@@ -1499,9 +1506,10 @@ void creatures_ready() {
     if (!g_creatures) why += "kiln.creatures has no arsenals here (creatures.attacks; update Kiln); ";
     if (!g_lifetime) why += "kiln.world publishes no entity lifetime ledger (world.entity_incarnation); ";
     uint32_t parts = 0;
-    if (sites && fields && g_creatures && g_lifetime) parts |= KILN_CREATURE_SPEED_AUTHORITY;
-    if (g_api->side() == KILN_SIDE_CLIENT && fields && sites && (g_parts & KILN_SPEED_PRESENTATION)) parts |= KILN_CREATURE_SPEED_PRESENTATION;
-    else if (g_api->side() == KILN_SIDE_CLIENT && fields && sites) why += "the presentation sites are off on this game client (combat.action_speed.client); ";
+    if (lifecycle && g_cserver_pre && sites && fields && g_creatures && g_lifetime) parts |= KILN_CREATURE_SPEED_AUTHORITY;
+    if (g_api->side() == KILN_SIDE_CLIENT && lifecycle && g_cclient_pre && fields && sites && (g_parts & KILN_SPEED_PRESENTATION))
+        parts |= KILN_CREATURE_SPEED_PRESENTATION;
+    else if (g_api->side() == KILN_SIDE_CLIENT && fields && sites && !(g_parts & KILN_SPEED_PRESENTATION)) why += "the presentation sites are off on this game client (combat.action_speed.client); ";
     g_cparts.store(parts);
     {
         std::lock_guard lock(g_cmu);
@@ -1558,11 +1566,11 @@ void boot(const KilnApi* api, KilnOwner owner) {
          (g_parts & KILN_SPEED_GRAPH) ? "yes" : "NO", (g_parts & KILN_SPEED_BOW) ? "yes" : "NO",
          client ? ((g_parts & KILN_SPEED_PRESENTATION) ? ", presentation yes" : ", presentation NO") : "");
     KilnHandle h = 0;
-    api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h);
+    g_cserver_pre = api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h) == KILN_OK;
     if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(void*) && api->subscribe_world)
-        api->subscribe_world(owner, &creature_world_event, nullptr, &h);
+        g_cworld = api->subscribe_world(owner, &creature_world_event, nullptr, &h) == KILN_OK;
     if (client && api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof(void*) && api->subscribe_world_tick)
-        api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
+        g_cclient_pre = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) == KILN_OK;
     api->register_service(owner, KilnStr{KILN_ACTION_SPEED_SERVICE, std::strlen(KILN_ACTION_SPEED_SERVICE)}, &kTable);
     // kiln.internal.actionspeed: the items registry's attackSpeed back-end (Kiln-internal; kiln-content resolves it)
     if (api->register_service(owner, KilnStr{KILN_ACTIONSPEED_INTERNAL_SERVICE, std::strlen(KILN_ACTIONSPEED_INTERNAL_SERVICE)},
