@@ -1159,4 +1159,16 @@ public sealed class VillagerWalkTests
         }
         finally { (Villagers.Walks, Villagers.Follows) = previous; }
     }
+
+    [Fact]
+    public void An_immediate_replacement_still_resets_the_paused_orders_progress()
+    {
+        var s = new Script();
+        s.W.CivilianResume = _ => s.Resumes++;
+        var first = s.W.Start(Ann, Far, 1);
+        var second = s.W.Start(Ann, Home, 1);
+        Assert.Equal(VillagerWalkState.Superseded, Result(first).State);
+        Assert.Equal(VillagerWalkState.Arrived, Result(second).State);
+        Assert.Equal(1, s.Resumes);
+    }
 }

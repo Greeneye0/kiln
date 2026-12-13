@@ -729,7 +729,8 @@ internal sealed class VillagerWalks
         }
         else if (at is { } here)
         {
-            if (state != VillagerWalkState.Superseded) Attempt(() => CivilianResume(e));
+            // A replacement may finish immediately or leave a paused spot in place.
+            Attempt(() => CivilianResume(e));
             if (stop && w.Sent) Attempt(() =>
             {
                 if (BusyWith(StateOf(e)) != null || FightOf(e) is { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed }) return;
