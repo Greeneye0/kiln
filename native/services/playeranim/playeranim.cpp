@@ -1227,7 +1227,7 @@ void KILN_CALL on_ready(void*) {
     size_t states = 0;
     for (const ModStates& m : g_mods) states += m.states.size();
     if (states == 0) {
-        // nothing to merge: nothing is read from the game, nothing is put
+        // No file states. OnBoot poses may still require a player graph merge at resource readiness.
         g_state.store(KILN_PA_UNTOUCHED);
         for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
         g_row_text = files == 0 ? std::string("no mod defines a player state: the merge was not run; the game's player graph is served")
