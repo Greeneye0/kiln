@@ -3,6 +3,7 @@
 #include "../playeranim.cpp"
 
 #include "../../../core/src/services/animation_sequences.h"
+#include "../../world/kiln_world_lifetime_internal.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_players.h"
 #include "services/kiln_world.h"
@@ -209,7 +210,9 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true) {
+    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback };
+    auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true,
+                        BadLayout bad = BadLayout::None) {
         TypeDb db;
         db.add(make_type("keen::bool", K_BOOL, 1, 1));
         db.add(make_type("keen::uint8", K_U8, 1, 1));
@@ -220,7 +223,7 @@ bool playback_tests() {
         {
             auto t = make_type("keen::ecs::DynamicNetworkLocomotion", K_STRUCT, 8, 4);
             add_field(t, "currentIdleAnimation", "keen::uint32", 0);
-            add_field(t, "currentWalkAnimation", "keen::uint32", 4);
+            add_field(t, "currentWalkAnimation", "keen::uint32", bad == BadLayout::Locomotion ? 2 : 4);
             db.add(std::move(t));
         }
         db.add(make_type("keen::BlobString", K_BLOB_STRING, 8, 4));
@@ -325,7 +328,7 @@ bool playback_tests() {
             auto t = make_type("keen::actor::SequenceRuntimeId", K_STRUCT, 24, 8);
             add_field(t, "sequenceId", "keen::uint32", 0);
             add_field(t, "triggerTime", "keen::int64", 8);
-            add_field(t, "callIndex", "keen::uint8", 16);
+            add_field(t, "callIndex", "keen::uint8", bad == BadLayout::Runtime ? 15 : 16);
             db.add(std::move(t));
         }
         {
@@ -335,7 +338,7 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::actor::PlaybackContext", K_STRUCT, 8, 8);
-            add_field(t, "state", "keen::uint8", 0);
+            add_field(t, "state", "keen::uint8", bad == BadLayout::Playback ? 8 : 0);
             db.add(std::move(t));
         }
         {
@@ -352,7 +355,8 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::ecs::ActorInput", K_STRUCT, 24, 8);
-            add_field(t, "triggerContext", "keen::actor::ActionSequenceTriggerContext", 0);
+            add_field(t, "triggerContext", bad == BadLayout::TriggerType ? "keen::actor::SequenceRuntimeId" :
+                      "keen::actor::ActionSequenceTriggerContext", 0);
             db.add(std::move(t));
         }
         db.finish();
@@ -371,6 +375,14 @@ bool playback_tests() {
         bool has_ranged = true;
         uint32_t ranged_size = sizeof ranged_buf;
         uint64_t joined_step = 1;
+        uint64_t live_account = 77;
+        uint64_t session = 1;
+        uint32_t generation = 1;
+        uint32_t ecs = KILN_WORLD_CAP_ECS_READ;
+        bool covered = true;
+        KilnWorldLifetimeInternalApi lifetime{};
+        KilnCapsApi caps{};
+        KilnCapsChangedFn changed{};
         KilnApi api{};
         KilnAssetsApi assets{};
         KilnWorldApi world{};
@@ -399,12 +411,22 @@ bool playback_tests() {
     fake.bridge.stage = [](const uint8_t[16]) -> KilnResult { return KILN_OK; };
     fake.bridge.ready = [](uint32_t, uintptr_t) -> bool { return true; };
 
+    fake.caps.header.size = sizeof fake.caps;
+    fake.caps.report = caps_report;
+    fake.caps.subscribe = [](KilnOwner, KilnCapsChangedFn cb, void*, KilnHandle* out) -> KilnResult {
+        fake.changed = cb;
+        *out = 1;
+        return KILN_OK;
+    };
+    fake.lifetime.header = {sizeof fake.lifetime, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    fake.lifetime.ready = [](char*, size_t) -> KilnResult { return fake.covered ? KILN_OK : KILN_ERR_UNAVAILABLE; };
     fake.world.header.size = sizeof fake.world;
+    fake.world.capabilities = []() -> uint32_t { return fake.ecs; };
     fake.world.in_program = []() -> uint32_t { return 0; };
     fake.world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef* out) -> KilnResult {
         *out = {};
-        out->session = 1;
-        out->generation = 1;
+        out->session = fake.session;
+        out->generation = fake.generation;
         out->layout_stamp = 1;
         return KILN_OK;
     };
@@ -433,10 +455,20 @@ bool playback_tests() {
     fake.players.header.size = sizeof fake.players;
     fake.players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
         out->entity = e;
-        out->handle = 7;
+        out->slot = e - 1;
+        out->handle = 64 + out->slot;
+        out->account_id = 77;
         out->joined_step = fake.joined_step;
         out->state = KILN_PLAYER_IN_GAME;
         out->flags = KILN_PLAYER_FROM_RECORDS;
+        return KILN_OK;
+    };
+    fake.players.raw_slot = [](uint32_t slot, KilnPlayerSlotRaw* out) -> KilnResult {
+        if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        out->state = 3;
+        out->entity = slot + 1;
+        out->handle = 64 + slot;
+        out->account_id = fake.live_account;
         return KILN_OK;
     };
 
@@ -459,6 +491,8 @@ bool playback_tests() {
     fake.api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string_view n(name.ptr, name.len);
         if (n == KILN_WORLD_SERVICE) return &fake.world;
+        if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &fake.lifetime;
+        if (n == KILN_CAPS_SERVICE) return &fake.caps;
         if (n == KILN_PLAYERS_SERVICE) return &fake.players;
         if (n == KILN_ABILITIES_SERVICE) return &fake.abilities;
         if (n == kiln::animation::service) return &fake.bridge;
@@ -551,14 +585,62 @@ bool playback_tests() {
     fake.world.component = nullptr;
     playback::bind(&fake.api, 1, &fake.assets, nullptr);
     say(playback::capture(1, &target) == KILN_ERR_UNAVAILABLE, "playback: a missing world callback disables capture");
+    auto identity = [] { return rows.at("anim.nonplayer_identity").first; };
+    say(identity() == KILN_CAP_UNAVAILABLE, "playback: a missing world callback also holds nonplayer identity");
     fake.world.component = component;
+    fake.ecs = 0;
     playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    KilnPaTarget actor{};
+    say(identity() == KILN_CAP_UNAVAILABLE && playback::capture(2048, &actor) == KILN_ERR_UNAVAILABLE,
+        "playback: a ledger alone cannot qualify actor capture before world reads are ready");
+    fake.ecs = KILN_WORLD_CAP_ECS_READ;
+    KilnCapRow row{};
+    row.size = sizeof row;
+    row.name = {"world.ecs_read", sizeof("world.ecs_read") - 1};
+    row.state = KILN_CAP_AVAILABLE;
+    if (fake.changed) fake.changed(&row, KILN_CAP_CHANGE_SET, nullptr);
+    say(identity() == KILN_CAP_AVAILABLE && playback::capture(2048, &actor) == KILN_OK,
+        "playback: a later world ready callback qualifies the same binding");
+    uint32_t a = 100, b = 200;
+    auto write = [&] { return playback::locomotion(&actor, &a, &b, &a, &b); };
+    ++fake.generation;
+    say(write() == KILN_ECS_ERR_STALE, "playback: reuse of the actor id invalidates the old target");
+    fake.generation = 0;
+    KilnPaTarget other{};
+    say(playback::capture(2048, &other) == KILN_ERR_UNAVAILABLE, "playback: no incarnation refuses capture");
+    fake.generation = 1;
+    ++fake.session;
+    say(write() == KILN_ECS_ERR_STALE, "playback: switching worlds invalidates the old target");
+    fake.session = 1;
+    fake.covered = false;
+    say(write() == KILN_ERR_UNAVAILABLE && playback::capture(2048, &other) == KILN_ERR_UNAVAILABLE &&
+        playback::capture(1, &other) == KILN_OK && fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
+        "playback: ledger loss blocks actor writes even before world withdraws the row, players still work");
+    fake.covered = true;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(identity() == KILN_CAP_AVAILABLE, "playback: a world already ready at bind qualifies actor capture");
     const bool cap_ok = playback::capture(1, &target) == KILN_OK;
+    fake.players.header.size = offsetof(KilnPlayersApi, raw_slot);
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(playback::capture(1, &other) != KILN_OK && playback::capture(2048, &other) == KILN_OK,
+        "playback: a short player table cannot qualify a login and leaves nonplayer identity intact");
+    fake.players.header.size = sizeof fake.players;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
     KilnPaFrame frame{};
     KilnPaSequence idle{}, queued{};
     const uint32_t p1 = fnv_guid(pose1_id), p2 = fnv_guid(pose2_id);
 
     uint32_t rest = 30, walk = 40;
+    playback::load_layouts(build_db(true, true, true, BadLayout::Locomotion));
+    say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_ERR_UNAVAILABLE &&
+        fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
+        "playback: overlapping locomotion fields refuse the exchange before writing");
+    for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback}) {
+        playback::load_layouts(build_db(true, true, true, malformed));
+        say(playback::sequence_frame(&target, &frame) == KILN_ERR_UNAVAILABLE,
+            "playback: refuse an aliased ticket, unrelated trigger type or out-of-bounds nested state");
+    }
+    playback::load_layouts(db);
     say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_OK && rest == 10 && walk == 20 &&
         fake.locomotion[0] == 30 && fake.locomotion[1] == 40,
         "playback: in-place locomotion exchange writes both requested values and returns the previous pair");
@@ -647,6 +729,12 @@ bool playback_tests() {
         std::memcpy(fake.actor_buf + 32, &s1.call, 1);
         // Queue direct swap s1 -> s2 (s2 is now pending in input_buf while s1 remains active in actor_buf)
         pending_cancel_ok = pending_cancel_ok && playback::sequence_change(&target, p2, &s1, &s2) == KILN_OK && s2.id == p2;
+        // The live slot can change before the next Pre scan advances joined_step.
+        ++fake.live_account;
+        const auto lost = playback::sequence_change(&target, 0, &s2, &cleared);
+        --fake.live_account;
+        say(lost == KILN_ERR_NOT_FOUND && playback::sequence_frame(&target, &frame) == KILN_OK && frame.pending.id == p2,
+            "playback: a stale roster cannot cancel a replacement player's pending animation");
         // The same player slot on a later join must not consume the previous connection's cancellation.
         ++fake.joined_step;
         const bool stale = playback::sequence_change(&target, 0, &s2, &cleared) == KILN_ECS_ERR_STALE;

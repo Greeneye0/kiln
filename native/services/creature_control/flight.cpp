@@ -84,9 +84,8 @@ uint32_t reported = KILN_CAP_REASON_SESSION;
 uint64_t epoch = 0, step = 0, now_ns = 0;
 std::atomic<uintptr_t> server_storage{0};
 std::atomic<bool> frame_ready{false};
-// The tick thread owns the map; only the server Pre publishes the worker frame, at its world-job barrier. A tick-thread
-// call can run mid-step (a game program on that thread) while the ground programs read ownership on workers, so every
-// change to the map's members or a flight's phase holds flights_mu, and so does flight_owns_body.
+// The tick thread owns the map and publishes the worker frame at the server Pre job barrier.
+// Ground programs read ownership on workers, so map and phase changes share flights_mu with flight_owns_body.
 std::mutex flights_mu;
 std::unordered_map<KilnEntity, Flight> flights;
 std::vector<Frame> frames;

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+// Real dump selection, GUID/hash parsing and result handling. No files on disk.
+#include "assets.h"
+
+#include <cassert>
+#include <charconv>
+#include <cstdio>
+
+namespace ka {
+KilnApi api{};
+const KilnApi* g_api = &api;
+KilnOwner g_self = 1;
+enum class Write { Ok, OpenFailed, Short, Failed, CloseFailed } mode;
+unsigned opens = 0, closes = 0;
+constexpr DWORD GENERIC_WRITE = 1, CREATE_ALWAYS = 2;
+void CreateDirectoryW(const wchar_t*, void*) {}
+HANDLE CreateFileW(const wchar_t*, DWORD, DWORD, void*, DWORD, DWORD, void*) {
+    if (mode == Write::OpenFailed) return INVALID_HANDLE_VALUE;
+    ++opens;
+    return &api;
+}
+bool WriteFile(HANDLE, const void*, DWORD size, DWORD* written, void*) {
+    assert(size > 0);
+    *written = mode == Write::Short ? size - 1 : size;
+    return mode != Write::Failed;
+}
+bool CloseHandle(HANDLE) { ++closes; return mode != Write::CloseFailed; }
+KilnResult op_blob_read(const KilnContentHash*, void*, size_t, size_t* n, bool) { *n = 4; return KILN_OK; }
+KilnResult op_resource_read(const KilnAssetKey*, void*, size_t, size_t* n) { *n = 4; return KILN_OK; }
+KilnResult resource_list_json(uint32_t, std::string& text, size_t& count) {
+    text = "[]";
+    count = 0;
+    return KILN_OK;
+}
+#include "dump.inc"
+}  // namespace ka
+
+int main() {
+    using namespace ka;
+    api.path = [](int32_t, char*, size_t, size_t* len) -> KilnResult { *len = 0; return KILN_OK; };
+    std::string report;
+    const std::string guid = "11111111-1111-1111-1111-111111111111";
+    for (const auto& spec : {std::string("list"), std::string("blob:4-a-b-c"), guid + ":keen::RenderModel:1"}) {
+        for (const auto failure : {Write::Ok, Write::OpenFailed, Write::Short, Write::Failed, Write::CloseFailed}) {
+            mode = failure;
+            const auto rc = dump(spec, &report);
+            assert(rc == (failure == Write::Ok ? KILN_OK : KILN_ERR_INTERNAL));
+            assert(!report.empty() && (failure == Write::Ok || !report.starts_with("wrote ")));
+            assert(opens == closes);
+        }
+    }
+    assert(opens == 12);
+    mode = Write::Ok;
+    for (const auto& spec : {guid + "::1", guid + ":", guid + ":keen::RenderModel:4294967296",
+                             guid + ":keen::RenderModel:-1", std::string("type:"), std::string("type:0x1x"),
+                             guid + ":0x100000000"})
+        assert(dump(spec, &report) == KILN_ERR_INVALID_ARGUMENT && opens == 12);
+    for (const auto& spec : {guid, guid + ":keen::RenderModel", guid + ":0xFFFFFFFF:4294967295", std::string("type:0x0")})
+        assert(dump(spec, &report) == KILN_OK);
+    std::puts("assets dump checks passed");
+}

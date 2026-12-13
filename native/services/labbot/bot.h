@@ -146,7 +146,7 @@ private:
 // What the bot's client says in its input: PlayerInput, the component a client's input messages fill (ServerReceive's
 // player channel 8 queues one per client tick, the GameServer's InputApply copies the step's into the component; no
 // message ever arrives for a bot's slot, so nothing else writes a bot's PlayerInput). kiln.labbot writes the parts a
-// script set after each GameServer receive while the bot is in game, where a client's input would land. The game's own
+// script set after each GameServer receive until drive takes over all input writes in server Pre. The game's own
 // programs read them as a client's: the camera is where an item's "Crosshair" spawn starts (a thrown bait: the
 // SpawnEntityEvent's spawn transform, 0x40580: the camera position + its orientation x (0, 0, distance)), the readiness
 // lets actor_is_ready_for_gameplay set IsReadyForGameplay (a use of an item refuses a player that is not ready).

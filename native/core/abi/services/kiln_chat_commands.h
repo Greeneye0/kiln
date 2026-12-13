@@ -4,7 +4,9 @@
  * nodes), so a native owner does not claim "/name" lines itself. No registration-count limit. No game memory is read.
  * Set/remove/visit: any thread. Dispatch: the current server world's tick thread only.
  * Strings are UTF-8; borrowed only for the duration of a call. Owner retirement removes its declarations; a fault
- * disables the command.
+ * disables only the registration that faulted. Replacement, removal and owner retirement do not wait for an
+ * in-flight dispatch. Keep the old callback and its user data alive until that dispatch returns. For example,
+ * remove the registration on the server tick thread outside dispatch before freeing the data.
  * Capability: kiln.chat.commands (both sides).
  */
 #ifndef KILN_CHAT_COMMANDS_H

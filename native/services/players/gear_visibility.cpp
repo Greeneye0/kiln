@@ -507,7 +507,8 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnPlayerGearVisibility* out) {
     std::memset(out, 0, sizeof *out);
     out->size = out_size;
     if (!entity || !g_api) return KILN_ERR_INVALID_ARGUMENT;
-    if (has_program_check() && g_world->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!has_program_check()) return KILN_ERR_UNAVAILABLE;
+    if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
 
     const GearLayout layout = current_layout();
     if (!layout.valid) return KILN_ERR_UNAVAILABLE;

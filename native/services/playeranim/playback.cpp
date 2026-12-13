@@ -29,7 +29,6 @@ const kiln::animation::Bridge* sequences_bridge;
 KilnOwner owner;
 std::map<uint32_t, std::pair<Guid, uint32_t>> sequences;  // populated in the resource-ready callback before the first world
 uint32_t stop_id;
-bool actor_lifetime_qualified;
 
 constexpr const char* kLocomotion = "keen::ecs::DynamicNetworkLocomotion";
 constexpr const char* kActor = "keen::ecs::Actor";
@@ -66,6 +65,8 @@ const KilnWorldLifetimeInternalApi* lifetime_table() {
 
 const char* actor_lifetime_refusal() {
     static thread_local char why[192];
+    if (!world || !world->capabilities) return "kiln.world lacks the callbacks for actor capture";
+    if (!(world->capabilities() & KILN_WORLD_CAP_ECS_READ)) return "actor capture requires world.ecs_read";
     const auto* t = lifetime_table();
     if (!t) return "kiln.world publishes no entity lifetime ledger (kiln.internal.world.lifetime)";
     why[0] = 0;
@@ -75,12 +76,15 @@ const char* actor_lifetime_refusal() {
 
 void report_actor_lifetime() {
     const char* refusal = actor_lifetime_refusal();
-    actor_lifetime_qualified = !refusal;
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report)
         caps->report(owner, str("anim.nonplayer_identity"), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
                      refusal ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_NONE, str(refusal ? refusal : ""));
-    if (refusal) api->log(owner, KILN_LOG_INFO, str(refusal));
+}
+
+void KILN_CALL world_changed(const KilnCapRow* row, uint32_t, void*) {
+    if (row && row->name.ptr && std::string_view(row->name.ptr, row->name.len) == "world.ecs_read")
+        report_actor_lifetime();
 }
 
 const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
@@ -89,21 +93,26 @@ const Field* field(const TypeDb& db, const Type* t, std::string_view name) {
     return nullptr;
 }
 
-bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out) {
+bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out, const Type* expected = nullptr) {
     size_t result = 0;
-    const size_t bound = t ? t->size : 0;
     for (;;) {
         const auto dot = path.find('.');
         const auto* f = field(db, t, path.substr(0, dot));
-        if (!f || !f->t || f->offset > bound - result || f->t->size > bound - result - f->offset) return false;
+        // Each member must fit its immediate container, including a nested playback context.
+        if (!f || !f->t || f->offset > t->size || f->t->size > t->size - f->offset) return false;
         result += f->offset;
         t = f->t;
         if (dot == path.npos) break;
         path.remove_prefix(dot + 1);
     }
-    if (!t || t->size != len) return false;
+    if (!t || t->size != len || (expected && db.resolve(t) != expected)) return false;
     *out = result;
     return true;
+}
+
+// Called after offset has bounded both ranges to a reflected component.
+bool separate(size_t a, size_t len_a, size_t b, size_t len_b) {
+    return a + len_a <= b || b + len_b <= a;
 }
 
 uint64_t bit(const TypeDb& db, const char* type, const char* name) {
@@ -228,7 +237,8 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     owner = o;
     assets = store;
     players = static_cast<const KilnPlayersApi*>(a->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
-    if (players && players->header.size < offsetof(KilnPlayersApi, get) + sizeof(players->get)) players = nullptr;
+    if (players && (players->header.size < offsetof(KilnPlayersApi, raw_slot) + sizeof(players->raw_slot) ||
+                    !players->get || !players->raw_slot)) players = nullptr;
     world = static_cast<const KilnWorldApi*>(a->service(str(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     if (world && (world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) ||
                   !world->in_program || !world->entity_open || !world->component ||
@@ -237,6 +247,15 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     if (abilities && (abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play) ||
                       !abilities->sequence_play))
         abilities = nullptr;
+    // on_ready runs in module order. The world table and ledger can already be published
+    // while the ECS reader is still waiting for its own on_ready. Recheck its actual bit
+    // when that decision arrives. World withdraws dependent rows on ledger suspension.
+    if (world && world->capabilities && !(world->capabilities() & KILN_WORLD_CAP_ECS_READ)) {
+        const auto* caps = static_cast<const KilnCapsApi*>(api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
+        KilnHandle handle{};
+        if (caps && caps->header.size >= offsetof(KilnCapsApi, subscribe) + sizeof(caps->subscribe) && caps->subscribe)
+            caps->subscribe(owner, &world_changed, nullptr, &handle);
+    }
     report_actor_lifetime();
 }
 
@@ -244,7 +263,7 @@ void load_layouts(const TypeDb& db) {
     layout = {};
     const auto* loco = db.get(kLocomotion);
     if (loco && offset(db, loco, "currentIdleAnimation", 4, &layout.idle) &&
-        offset(db, loco, "currentWalkAnimation", 4, &layout.moving) && layout.idle != layout.moving)
+        offset(db, loco, "currentWalkAnimation", 4, &layout.moving) && separate(layout.idle, 4, layout.moving, 4))
         layout.size = loco->size;
 
     const auto* actor = db.get(kActor);
@@ -277,12 +296,17 @@ void load_layouts(const TypeDb& db) {
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
     if (!offset(db, actor, "currentState", 8, &layout.state) ||
         !offset(db, actor, "currentAction.playbackContext.state", 1, &layout.playing) ||
-        !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active) ||
-        !offset(db, input, "triggerContext", context->size, &layout.context) ||
-        !offset(db, context, "sequenceRuntimeId", runtime->size, &layout.id) || layout.id != 0 ||
+        !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active, runtime) ||
+        !separate(layout.state, 8, layout.playing, 1) ||
+        !separate(layout.state, 8, layout.active, runtime->size) ||
+        !separate(layout.playing, 1, layout.active, runtime->size) ||
+        !offset(db, input, "triggerContext", context->size, &layout.context, context) ||
+        !offset(db, context, "sequenceRuntimeId", runtime->size, &layout.id, runtime) || layout.id != 0 ||
         !offset(db, runtime, "sequenceId", 4, &layout.id) ||
         !offset(db, runtime, "triggerTime", 8, &layout.time) ||
-        !offset(db, runtime, "callIndex", 1, &layout.call)) return;
+        !offset(db, runtime, "callIndex", 1, &layout.call) ||
+        !separate(layout.id, 4, layout.time, 8) || !separate(layout.id, 4, layout.call, 1) ||
+        !separate(layout.time, 8, layout.call, 1)) return;
     layout.actor_size = actor->size;
     layout.input_size = input->size;
     layout.context_size = context->size;
@@ -380,7 +404,7 @@ KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     // Every write and its cleanup recaptures. Only the lifetime ledger's incarnation distinguishes two actors under one
     // id, even with the same layout and animation state.
     const bool actor = entity > kiln::entitystamp::kMaxPlayerId;
-    if (actor && (!actor_lifetime_qualified || actor_lifetime_refusal())) return KILN_ERR_UNAVAILABLE;
+    if (actor && actor_lifetime_refusal()) return KILN_ERR_UNAVAILABLE;
     KilnObjectRef result{};
     if (auto rc = world->entity_open(owner, owner, KILN_WORLD_SERVER, 0, entity, &result); rc != KILN_OK) return rc;
     if (!result.session || !result.layout_stamp) return KILN_ERR_UNAVAILABLE;
@@ -391,9 +415,16 @@ KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target) {
     if (entity <= kiln::entitystamp::kMaxPlayerId) {
         KilnPlayer player{};
         player.size = sizeof(player);
-        if (!players || !players->get || players->get(entity, &player) != KILN_OK ||
+        if (!players || players->get(entity, &player) != KILN_OK ||
             !(player.flags & KILN_PLAYER_FROM_RECORDS) || player.entity != entity ||
             player.state != KILN_PLAYER_IN_GAME || !player.handle)
+            return KILN_ERR_NOT_FOUND;
+        // get() is the last Pre scan. A slot may already belong to a different
+        // connection before joined_step advances, including during cleanup.
+        KilnPlayerSlotRaw live{};
+        live.size = sizeof live;
+        if (auto rc = players->raw_slot(player.slot, &live); rc != KILN_OK) return rc;
+        if (live.state != 3 || live.entity != entity || live.handle != player.handle || live.account_id != player.account_id)
             return KILN_ERR_NOT_FOUND;
         player_session = kiln::entitystamp::player(player.handle, player.joined_step);
     }

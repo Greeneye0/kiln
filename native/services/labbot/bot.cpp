@@ -283,7 +283,11 @@ bool Publisher::apply(Ops& ops) {
 // --------------------------------------------------------------------------------------------- client input ----------
 bool InputLayout::valid() const {
     auto fits = [&](int64_t off, int64_t n) { return off >= 0 && off <= int64_t(size) - n; };
-    return size > 0 && fits(camera_position, 24) && fits(camera_orientation, 16) && fits(camera_distance, 4) && fits(ready, 1);
+    auto separate = [](int64_t a, int64_t n, int64_t b, int64_t m) { return a + n <= b || b + m <= a; };
+    return size > 0 && fits(camera_position, 24) && fits(camera_orientation, 16) && fits(camera_distance, 4) && fits(ready, 1) &&
+           separate(camera_position, 24, camera_orientation, 16) && separate(camera_position, 24, camera_distance, 4) &&
+           separate(camera_orientation, 16, camera_distance, 4) && separate(ready, 1, camera_position, 24) &&
+           separate(ready, 1, camera_orientation, 16) && separate(ready, 1, camera_distance, 4);
 }
 
 bool InputLayout::drive_valid() const {
@@ -343,7 +347,9 @@ bool resolve_input(Fields& f, InputLayout* out, std::string* why) {
         if ((!want.empty() && t != want) || (want_size && n != want_size))
             return fail(std::string(type) + "." + std::string(name) + " is " + t + " (" + std::to_string(n) + " bytes), not " +
                         std::string(want) + " (" + std::to_string(want_size) + ")");
-        if (*off < 0 || *off > L.size) return fail(std::string(type) + "." + std::string(name) + " has an invalid offset");
+        const auto parent = f.size_of(type);
+        if (!n || n > parent || *off < 0 || *off > parent - n || (got_type && n != f.size_of(t)))
+            return fail(std::string(type) + "." + std::string(name) + " has an invalid extent");
         if (got_type) *got_type = t;
         return true;
     };
@@ -357,15 +363,18 @@ bool resolve_input(Fields& f, InputLayout* out, std::string* why) {
     if (!part(cam_type, "distance", "", 4, &off, nullptr)) return false;
     L.camera_distance = from + cam + off;
     if (!part(kInput, "fromClientIsReadyForGameplay", "", 1, &L.ready, nullptr)) return false;
-    if (!L.valid()) return fail("PlayerInput's client parts do not fit its " + std::to_string(L.size) + " bytes");
+    const auto from_size = f.size_of(from_type);
+    const auto cam_size = f.size_of(cam_type);
+    if (!L.valid() || (L.ready >= from && L.ready < from + from_size))
+        return fail("PlayerInput's client parts overlap or do not fit its " + std::to_string(L.size) + " bytes");
     // Legacy camera/readiness are independently useful when a build lacks drive fields.
     const auto drive_part = [&](std::string_view name, std::string_view expected, int64_t* target) {
         int64_t offset;
         std::string type;
         uint32_t size;
-        const auto from_size = f.size_of(from_type);
+        // Protect the whole camera, including untouched fields such as fovY.
         if (!f.field(from_type, name, &offset, &type, &size) || type != expected || size != 8 || from_size < size ||
-            offset < 0 || offset > from_size - size || from < 0 || from > L.size || offset > L.size - from)
+            offset < 0 || offset > from_size - size || (offset < cam + cam_size && offset + size > cam))
             return;
         *target = from + offset;
     };

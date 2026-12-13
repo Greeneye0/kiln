@@ -10,6 +10,8 @@ namespace gf = kiln::gate::functions;
 namespace input = kiln::playerstate::input;
 namespace holds = kiln::actionholds;
 
+struct KilnType { uint32_t kind, size, count; };
+
 namespace {
 constexpr uint64_t Jump = 1ull << 32, Sprint = 1ull << 33, Glide = 1ull << 34, Other = 1ull << 35;
 constexpr uint32_t Buttons = KILN_PLAYER_INPUT_JUMP | KILN_PLAYER_INPUT_SPRINT;
@@ -103,6 +105,75 @@ void setup() {
         out->sessions[KILN_WORLD_SERVER] = 1;
         return KILN_OK;
     };
+}
+
+void reflected_buttons() {
+    static KilnType raw{KILN_TYPE_STRUCT, 16, 1}, client{KILN_TYPE_STRUCT, 16, 2};
+    static KilnType consumed{KILN_TYPE_STRUCT, 8, 1}, consumer{KILN_TYPE_STRUCT, 8, 1};
+    static KilnType word{KILN_TYPE_U64, 8, 0}, buttons{KILN_TYPE_ENUM, 1, 9};
+    static bool alias = false;
+    static uint64_t digital_offset = 8;
+    static KilnTypesApi types{};
+    types.header.size = sizeof types;
+    types.type_by_name = [](KilnStr name) -> const KilnType* {
+        if (view(name) == input::PlayerInputType) return &raw;
+        if (view(name) == input::ClientInputType) return &client;
+        if (view(name) == input::ButtonType) return &buttons;
+        if (view(name) == "keen::ecs::ServerConsumedPlayerInput") return &consumed;
+        return nullptr;
+    };
+    types.type_info = [](const KilnType* type, KilnTypeInfo* info) -> KilnResult {
+        if (!type) return KILN_ERR_NOT_FOUND;
+        info->kind = type->kind;
+        info->type_size = type->size;
+        info->field_count = type->count;
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* type, uint32_t i, KilnTypeField* out) -> KilnResult {
+        if (type == &raw) { out->name = input::str("fromClient"); out->type = &client; }
+        else if (type == &client) {
+            out->name = input::str(i ? "digitalInput" : "movementStick");
+            out->offset = i ? digital_offset : 0;
+            out->type = &word;
+        } else if (type == &consumed) { out->name = input::str("inputConsumer"); out->type = &consumer; }
+        else if (type == &consumer) { out->name = input::str("logicalStates"); out->type = &word; }
+        else return KILN_ERR_NOT_FOUND;
+        return KILN_OK;
+    };
+    types.type_enum = [](const KilnType*, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
+        constexpr const char* names[]{"Jump", "Sprint", "Sneak", "Evade", "Glider", "DiveAscend", "DiveDescend", "Walk", "Other"};
+        if (i >= std::size(names)) return KILN_ERR_NOT_FOUND;
+        *name = input::str(names[i]);
+        *value = alias && i == 8 ? 0 : i;
+        return KILN_OK;
+    };
+    KilnApi reflection{};
+    reflection.service = [](KilnStr name, uint32_t) -> const void* {
+        return view(name) == KILN_TYPES_SERVICE ? &types : nullptr;
+    };
+    reflection.constant = [](KilnStr, int64_t* out) -> KilnResult { *out = 8; return KILN_OK; };
+    input::g_api = holds::g_api = &reflection;
+    for (bool duplicate : {false, true}) {
+        alias = duplicate;
+        input::g_layout = {};
+        input::resolve_layout();
+        holds::FrameLayout layout{};
+        assert(holds::bind_frame_layout(layout));
+        assert(layout.dodge && layout.glide && (input::g_layout.fields & KILN_PLAYER_INPUT_SPRINT));
+        assert(bool(input::g_layout.fields & KILN_PLAYER_INPUT_JUMP) == !duplicate);
+        assert(bool(layout.move) == !duplicate);
+    }
+    // Both fields still fit the enclosing record, but the same bytes cannot
+    // be both the second movement axis and a set of pressed buttons.
+    alias = false;
+    digital_offset = 4;
+    input::g_layout = {};
+    input::resolve_layout();
+    assert(!(input::g_layout.fields & (KILN_PLAYER_INPUT_MOVE | kiln::playerstate::InputHistory::Buttons)));
+    holds::FrameLayout overlapping{};
+    assert(!holds::bind_frame_layout(overlapping));
+    input::g_layout = {};
+    input::g_api = holds::g_api = &api;
 }
 
 void capture() {
@@ -309,6 +380,7 @@ void consumers() {
 
 int main() {
     setup();
+    reflected_buttons();
     consumers();
     capture();
     std::puts("input callback checks passed");

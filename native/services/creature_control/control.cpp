@@ -246,10 +246,10 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
 
 // ---- the table ----
 
-#define TICK_ONLY()                                         \
-    do {                                                    \
-        if (!g_broker) return KILN_ERR_UNAVAILABLE;         \
-        if (!on_tick()) return KILN_ERR_WRONG_THREAD;       \
+#define TICK_ONLY()                                              \
+    do {                                                         \
+        if (!g_broker) return KILN_ERR_UNAVAILABLE;              \
+        if (auto rc = control_phase(); rc != KILN_OK) return rc; \
     } while (0)
 
 KilnResult KILN_CALL t_bind_body(KilnOwner owner, KilnEntity entity, uint32_t kind, uint32_t retire, KilnControlBodyKey* out) {

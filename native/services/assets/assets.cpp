@@ -5,6 +5,7 @@
 // docs/kiln/services/assets.md.
 #include "kiln_mod_files.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -621,12 +622,13 @@ KilnResult dump(const std::string& spec, std::string* report) {
     CreateDirectoryW(widen(api_path(KILN_PATH_DATA) + "\\assets").c_str(), nullptr);
     CreateDirectoryW(widen(dir).c_str(), nullptr);
     auto write = [&](const std::string& name, const uint8_t* d, size_t n) {
+        if (n > UINT32_MAX) return false;
         HANDLE h = CreateFileW(widen(dir + "\\" + name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE) return false;
         DWORD w = 0;
         const bool written = WriteFile(h, d, static_cast<DWORD>(n), &w, nullptr) && w == n;
-        CloseHandle(h);
-        return written;
+        const bool closed = CloseHandle(h) != 0;
+        return written && closed;
     };
     if (spec.rfind("blob:", 0) == 0) {
         HashK hk;
@@ -638,13 +640,30 @@ KilnResult dump(const std::string& spec, std::string* report) {
         size_t n = 0;
         KilnContentHash ch{hk.size, hk.h0, hk.h1, hk.h2};
         if (op_blob_read(&ch, buf.data(), buf.size(), &n) != KILN_OK) { *report = "blob not found"; return KILN_ERR_NOT_FOUND; }
-        write(hash_str(hk) + ".blob", buf.data(), n);
+        if (!write(hash_str(hk) + ".blob", buf.data(), n)) {
+            *report = "could not write blob " + hash_str(hk);
+            return KILN_ERR_INTERNAL;
+        }
         *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + hash_str(hk) + ".blob";
         return KILN_OK;
     }
-    if (spec == "list" || spec.rfind("type:", 0) == 0) {
+    auto read_type = [&](const std::string& text, uint32_t& type) {
+        *report = "bad resource type";
+        if (text.empty() || text.front() == ':' || text.back() == ':') return false;
+        if (text.starts_with("0x") || text.starts_with("0X")) {
+            const auto end = text.data() + text.size();
+            const auto parsed = std::from_chars(text.data() + 2, end, type, 16);
+            return parsed.ec == std::errc{} && parsed.ptr == end;
+        }
+        for (auto i = text.find(':'); i != text.npos; i = text.find(':', i + 2))
+            if (text[i + 1] != ':') return false;
         bool ok;
-        uint32_t type = spec == "list" ? KILN_ASSET_TYPE_UI_TEXTURE : type_hash(spec.substr(5), &ok);
+        type = type_hash(text, &ok);
+        return ok;
+    };
+    if (spec == "list" || spec.rfind("type:", 0) == 0) {
+        uint32_t type = KILN_ASSET_TYPE_UI_TEXTURE;
+        if (spec != "list" && !read_type(spec.substr(5), type)) return KILN_ERR_INVALID_ARGUMENT;
         std::string out;
         size_t cnt = 0;
         const auto rc = resource_list_json(type, out, cnt);
@@ -660,32 +679,36 @@ KilnResult dump(const std::string& spec, std::string* report) {
         return KILN_OK;
     }
     // "<guid>[:<type>[:<part>]]" where <type> may contain "::"; the part, if present, is the trailing numeric token.
-    std::string g = spec, ts = "keen::RenderModel", ps = "0";
+    KilnAssetKey k{};
+    std::string g = spec, ts = "keen::RenderModel";
     if (auto c = spec.find(':'); c != std::string::npos) {
         g = spec.substr(0, c);
         std::string rest = spec.substr(c + 1);
         const auto last = rest.rfind(':');
-        if (last != std::string::npos && last + 1 < rest.size() &&
-            rest.find_first_not_of("0123456789", last + 1) == std::string::npos &&
-            rest[last - 1] != ':') {  // a trailing :<digits>, not the second ':' of "::"
+        if (last != std::string::npos && last > 0 && rest[last - 1] != ':') {
+            const auto end = rest.data() + rest.size();
+            const auto parsed = std::from_chars(rest.data() + last + 1, end, k.part);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) {
+                *report = "bad resource part";
+                return KILN_ERR_INVALID_ARGUMENT;
+            }
             ts = rest.substr(0, last);
-            ps = rest.substr(last + 1);
         } else {
             ts = rest;
         }
     }
-    KilnAssetKey k{};
     if (!parse_guid(g, k.guid)) { *report = "bad guid"; return KILN_ERR_INVALID_ARGUMENT; }
-    bool ok;
-    k.type = type_hash(ts, &ok);
-    k.part = static_cast<uint32_t>(std::strtoul(ps.c_str(), nullptr, 10));
+    if (!read_type(ts, k.type)) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<uint8_t> buf(16);
     size_t n = 0;
     KilnResult r = op_resource_read(&k, buf.data(), buf.size(), &n);
     if (r == KILN_ERR_BUFFER_TOO_SMALL) { buf.resize(n); r = op_resource_read(&k, buf.data(), buf.size(), &n); }
     if (r != KILN_OK) { *report = "resource not found: " + key_str({{0}, k.type, k.part}); return r; }
     const std::string name = guid_str(k.guid) + "." + type_name(k.type) + ".bin";
-    write(name, buf.data(), n);
+    if (!write(name, buf.data(), n)) {
+        *report = "could not write resource " + name;
+        return KILN_ERR_INTERNAL;
+    }
     *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + name;
     return KILN_OK;
 }

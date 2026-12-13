@@ -1569,6 +1569,7 @@ void test_ground_program_dependencies() {
     auto& world = h.world_api;
     world.component_hash = [](KilnStr) -> uint32_t { return 1; };
     world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity, uint32_t*) -> const void* { return nullptr; };
+    world.in_program = []() -> uint32_t { return 0; };
     h.fail_slot = true;
     CHECK(!program_register(&world, &why) && !h.program_each);
     CHECK(!ground_program_register(&world, &why) && !h.program_each);
@@ -1576,7 +1577,16 @@ void test_ground_program_dependencies() {
     world.component_hash = &Harness::world_hash; // no DynamicLocomotion
     CHECK(!ground_program_register(&world, &why) && !h.program_each);
     world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.in_program = nullptr;
+    CHECK(!program_register(&world, &why) && !h.program_each);
+    world.in_program = []() -> uint32_t { return 0; };
+    world.header.size = offsetof(KilnWorldApi, in_program);
+    CHECK(!program_register(&world, &why) && !h.program_each);
+    world.header.size = sizeof world;
     CHECK(program_register(&world, &why));
+    CHECK(control_phase() == KILN_OK);
+    world.in_program = []() -> uint32_t { return 1; };
+    CHECK(control_phase() == KILN_ERR_WRONG_THREAD);
     uint32_t id = 0;
     h.program_state_val = KILN_PROGRAM_PENDING;
     CHECK(program_state(&id) == KILN_PROGRAM_PENDING && id == 0);
