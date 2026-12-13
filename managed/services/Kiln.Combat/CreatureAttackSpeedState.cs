@@ -90,7 +90,10 @@ internal static unsafe class CreatureAttackSpeedState
                     if (creature.HasSerial && v.Serial != creature.Serial) return 1.0;
                     p.Multiply(v.Multiplier);
                 }
-            return p.Rate;
+            // A queued stage can fail after Set returned. A ledger hit by itself
+            // proves the body, not that the native service still accepts rates.
+            var rate = p.Rate;
+            return rate != 1.0 && Available ? rate : 1.0;
         }
     }
 
@@ -389,7 +392,12 @@ internal static unsafe class CreatureAttackSpeedState
         lock (Gate)
         {
             NewSessionLocked();
-            if (step % 30 == 7 && (ByMod.Count > 0 || _applied.Count > 0)) ApplyLocked();
+            if (step % 30 != 7 || (ByMod.Count == 0 && _applied.Count == 0)) return;
+            // A disabled authority has retired its table. Release even cancelling
+            // contributions and forget the publication before a later install.
+            if (CreatureSpeedNative.Read() is { } status && (status.Parts & CreatureSpeedNative.Authority) == 0)
+                ByMod.Clear();
+            ApplyLocked();
         }
     }
 

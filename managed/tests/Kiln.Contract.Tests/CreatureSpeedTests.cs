@@ -230,6 +230,22 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_deferred_install_refusal_retires_the_product()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Parts = CreatureSpeedNative.Ledger;
+        CreatureSpeedFake.Detail = "the graph wrap failed";
+        CreatureSpeedFake.Pushed.Clear(); // native refusal retires its table
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Step(7);
+        Assert.Empty(CreatureAttackSpeedState.Applied);
+        Assert.Contains("graph wrap", CreatureAttackSpeed.Reason);
+        CreatureSpeedFake.Parts |= CreatureSpeedNative.Authority;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Assert.Single(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
     public void A_client_world_callback_cannot_clear_host_authority()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);
