@@ -212,5 +212,13 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
 
     public EntityId LocalPlayer => Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None;
 
-    public GrapplePeers Peers => GrappleTargets.Published.ForWorld(Role, Client.ServerWorldSession, Client.ClientWorldSession);
+    public GrapplePeers Peers
+    {
+        get
+        {
+            var role = Role;
+            var peers = GrappleTargets.Published.ForWorld(role, Client.ServerWorldSession, Client.ClientWorldSession);
+            return role == ClientState.Remote ? peers.ForServer(Network.Server) : peers;
+        }
+    }
 }

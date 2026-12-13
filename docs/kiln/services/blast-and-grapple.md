@@ -176,7 +176,8 @@ facts and supplied facts. A side whose link is unavailable declares an empty lis
 - A joined client sends its list when the channel opens and when the list changes. It predicts only after the
   server echoes the current process session and sequence with its own ordered registrations. A change invalidates
   the previous acknowledgement. The client retries unanswered requests and renews a match every ten seconds.
-  The server drops a match after thirty seconds of silence, even when the connection stays open.
+  A request made before spawn binds to the first local player. Losing or changing that player requires a fresh
+  acknowledgement. The server drops a match after thirty seconds of silence, even when the connection stays open.
 - The authority matches its own rules to the live connection’s declarations. It ignores older sequences and sends
   updated registrations to each declaring peer when its rules change. A player leaving, a reassigned slot or a
   lost channel retires that declaration, even if the same ID reappears. Neither side sends decisions.

@@ -279,6 +279,7 @@ public static unsafe class GrappleTargets
         var running = GrappleDecision.Original;
         // A joined client may load the same mods in a different order. The declaration preserves the
         // authority's order. Never let a client's list reorder the server's own subscriptions.
+        if (role == ClientState.Remote) peers = peers.ForLocal(local);
         var order = role == ClientState.Remote ? peers.Server : null;
         if (role == ClientState.Remote && (order is null || player != local)) return GrappleDecision.Original;
         for (var i = 0; i < (order?.Length ?? subs.Length); ++i)
@@ -374,6 +375,7 @@ public static unsafe class GrappleTargets
             }
             case ClientState.Remote:
             {
+                peers = peers.ForLocal(world.LocalPlayer);
                 var server = peers.ServerDeclared(sub);
                 // the facts the server supplies for the same registration (same revision and requirement), else none
                 var authority = server is { } s && s.Revision == sub.Revision && s.Requires == (int)req

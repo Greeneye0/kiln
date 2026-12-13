@@ -65,11 +65,20 @@ public sealed class HarnessGrapple
     }
 
     /// <summary>This client's own player while hosting or joined (default player 1). A host's subscriptions are asked about
-    /// it without a peer; a joined client predicts only for it.</summary>
+    /// it without a peer. A joined client predicts only for it and needs a new match after reassignment.</summary>
     public EntityId LocalPlayer
     {
         get { lock (State.Lock) return State.LocalPlayer; }
-        set { lock (State.Lock) State.LocalPlayer = value; }
+        set
+        {
+            var state = State;
+            lock (state.Lock)
+            {
+                if (state.Role == ClientState.Remote && state.LocalPlayer.IsPlayer && state.LocalPlayer != value)
+                    state.ServerMatches = false;
+                state.LocalPlayer = value;
+            }
+        }
     }
 
     /// <summary>While joined (<see cref="ClientState.Remote"/>): the server declares this side's registrations (the same

@@ -87,6 +87,21 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
+    public void LocalPlayerReassignmentDropsTheJoinedMatch()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Grapple.Role = ClientState.Remote;
+        using var rule = kiln.Run(() => GrappleTargets.Subscribe("x", "1", GrappleFacts.None, _ => GrappleDecision.Accept));
+        kiln.Grapple.ServerMatches = true;
+        Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Host, Wolf));
+        kiln.Grapple.LocalPlayer = Guest;
+        Assert.False(kiln.Grapple.ServerMatches);
+        Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(Guest, Wolf));
+        kiln.Grapple.ServerMatches = true;
+        Assert.Equal(GrappleDecision.Accept, kiln.Grapple.Offer(Guest, Wolf));
+    }
+
+    [Fact]
     public void ALinkThatIsOffRefusesSubscribing()
     {
         using var kiln = new KilnHarness();

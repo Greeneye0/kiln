@@ -807,6 +807,45 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
+    public void AJoinedAcknowledgementCannotFollowAReassignedLocalPlayer()
+    {
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P1;
+        var mod = Mod("a", 302);
+        using var x = Sub(mod, "x", _ => GrappleDecision.Accept);
+        _world.Peers = Server(Reg("a/x"));
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        _world.LocalPlayer = P2;
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+        Assert.False(Readiness(mod, "x").Ready);
+        _world.LocalPlayer = P1;
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        _world.Peers = Server(Reg("a/x"));
+        Assert.True(Readiness(mod, "x").Ready);
+    }
+
+    [Fact]
+    public void AnInflightEchoCannotAcknowledgeAReplacementPlayerOrServer()
+    {
+        var hs = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        var reply = new GrappleHello(1, 8, 1, request.Regs, 7, 1);
+        hs.Worlds(0, 1, P1);
+        hs.Request(link, request, P1);
+        hs.Worlds(0, 1, P2);
+        Assert.False(hs.FromServer(link, reply));
+        hs.Request(link, request with { Seq = 2 }, P2);
+        Assert.True(hs.FromServer(link, reply with { AckSeq = 2 }));
+        var published = hs.Snapshot([]);
+        Assert.NotNull(published.ForServer(link).ForLocal(P2).Server);
+        Assert.Null(published.ForServer(Peer(NetNative.PeerServer)).Server);
+        Assert.Null(published.ForLocal(EntityId.None).Server);
+        Assert.Null(published.ForLocal(P2).Server);
+        Assert.False(hs.HasRequest(link));
+    }
+
+    [Fact]
     public void RetirementDuringFirstLinkCannotLeaveADeadSubscription()
     {
         var mod = Mod("a", 304);
