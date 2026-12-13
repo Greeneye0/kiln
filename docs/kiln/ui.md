@@ -1621,6 +1621,8 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
   the keyboard key and keeps the button; `"None"` unbinds both, and `Reset` puts the default back with nothing on the
   other device. The Keys page unbinds one column at a time. The chat log's key (`kiln.chat.log`) stays one key for both
   devices (kiln.ui's chat router takes one): a key there replaces the other device's, and the Keys page says so first.
+  Each device's press has its own release: held on the keyboard and pressed on the controller as well, the binding gets
+  two `OnPress` and two `OnRelease`, and `IsDown` stays true until both are let go.
 - The player's choice is kept in `kiln/config/keybinds.json` (`{"bindings": {"mymod.toggle": "F9"}, "controller":
   {"mymod.toggle": "Pad:LB+A"}}`): `bindings` holds the keyboard key (the controller button when there is none, as an
   older Kiln reads it), `controller` the controller button (`None` for none). An entry without `controller` (a file from

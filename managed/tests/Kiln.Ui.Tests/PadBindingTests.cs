@@ -299,6 +299,38 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.Equal("Pad:LB+A", old.PadKey.ToString());
     }
 
+    // A key on each device (0.2.0-dev.33.1): the keyboard's presses come on the window thread, the controller's on the game's
+    // pad poll. Each device's press has its own release: held on the keyboard and pressed on the controller too, the binding
+    // gets two presses and two releases (a mod counting its holds never stays held), and it is down while either is.
+    [Fact]
+    public void Held_on_both_devices_each_press_gets_its_release()
+    {
+        int presses = 0, releases = 0;
+        var b = Register("t.hold2", "F9", () => presses++);
+        b.OnRelease = () => releases++;
+        Assert.True(KeyBindings.Rebind("t.hold2", "Pad:A"));
+        Assert.True(Send(0x78));                  // F9 down
+        Assert.True(b.IsDown);
+        Assert.True(Send(A));                     // A down while F9 is held
+        Assert.Equal(2, presses);
+        Send(A, down: false);                     // A up: F9 still holds it
+        Assert.Equal(1, releases);
+        Assert.True(b.IsDown);
+        Send(0x78, down: false);                  // F9 up
+        Assert.Equal(2, releases);
+        Assert.False(b.IsDown);
+        Send(0x78, down: false);                  // a second release of F9 releases nothing
+        Assert.Equal(2, releases);
+
+        // a device's press that never went down here (its release alone) releases nothing either
+        Assert.True(Send(0x78));
+        Send(A, down: false);
+        Assert.True(b.IsDown);
+        Assert.Equal(2, releases);
+        Send(0x78, down: false);
+        Assert.Equal(3, releases);
+    }
+
     [Theory]
     [InlineData("F9", null, null, "F9", "None")]               // nothing saved: the default
     [InlineData("F9", "Pad:A", null, "None", "Pad:A")]          // an older Kiln's one key, on its device

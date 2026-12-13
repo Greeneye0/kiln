@@ -1172,8 +1172,8 @@ internal static unsafe partial class UiEngine
             if (!b.Enabled || b.Disposed || key.IsNone || !KeyNames.Matches(key.VirtualKey, k.Vk, k.Scan)) continue;
             if (!down)
             {
-                if (!b.IsDown) continue;
-                b.IsDown = false;
+                // the release of the device whose press held it (a binding held on both devices gets a release for each)
+                if (!b.LetGo(pad)) continue;
                 if (b.OnRelease is { } r)
                 {
                     if (pad) UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), r, $"key {b.Id} release"); }, release: true);
@@ -1192,7 +1192,7 @@ internal static unsafe partial class UiEngine
                 consumed |= b.Consume;
                 continue;
             }
-            b.IsDown = !wheel;  // a notch has no release
+            if (!wheel) b.Hold(pad);  // a notch has no release
             Interlocked.Increment(ref b._presses);
             if (b.OnPress is { } p)
             {
@@ -1200,7 +1200,7 @@ internal static unsafe partial class UiEngine
                 {
                     if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), p, $"key {b.Id}"); }))
                     {
-                        b.IsDown = false;
+                        b.LetGo(pad);
                         Interlocked.Decrement(ref b._presses);
                         continue; // a full queue must not take a press it cannot deliver
                     }

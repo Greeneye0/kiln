@@ -399,9 +399,25 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>False: the binding does not fire. Default true.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Held right now (Forge: isDown()). Never true for a binding on the wheel (a notch is a press without a
-    /// hold).</summary>
-    public bool IsDown { get; internal set; }
+    /// <summary>Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
+    /// Never true for a binding on the wheel (a notch is a press without a hold).</summary>
+    public bool IsDown => Volatile.Read(ref _down) != 0;
+
+    // The devices holding it (DownKeyboard, DownPad): each press has its own release. The keyboard's presses come on the
+    // window thread and the controller's on the game's pad poll, so each sets and clears its own bit atomically.
+    internal int _down;
+    internal const int DownKeyboard = 1, DownPad = 2;
+
+    /// <summary>Marks the binding held by the device of a press (<paramref name="pad"/>: the controller's).</summary>
+    internal void Hold(bool pad) => Interlocked.Or(ref _down, pad ? DownPad : DownKeyboard);
+
+    /// <summary>The device of a release (<paramref name="pad"/>: the controller's) lets go of the binding: true when that
+    /// device held it (its press began a hold here).</summary>
+    internal bool LetGo(bool pad)
+    {
+        var bit = pad ? DownPad : DownKeyboard;
+        return (Interlocked.And(ref _down, ~bit) & bit) != 0;
+    }
 
     /// <summary>Presses since the last call (Forge: consumeClick()); counts even without <see cref="OnPress"/>.</summary>
     public int TakePresses() => Interlocked.Exchange(ref _presses, 0);
