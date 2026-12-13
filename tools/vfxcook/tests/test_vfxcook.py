@@ -1284,6 +1284,20 @@ class Schema(Base):
         c = cook(Mod(self.tmp / "m", "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / "m")
         self.assertEqual(list(c.blocks()), ["x"])
 
+    def test_a_model_key_the_schema_takes_the_builder_takes(self):
+        # api-appearance D: the schema's "model" pattern is the builder's model_key (cook/define.cpp): no zero item, at most 8 hex
+        # digits, a prop key without surrounding spaces or control characters, 1 to 127 bytes
+        takes = ["item:0x1234abcd", "item:0xABCD", "item:0x0000abcd", "item:305441741", "prop:Prop_Lantern_01", "prop:a b", "prop:" + "a" * 127]
+        refuses = ["item:0", "item:0x0", "item:0x00000000", "item:0x123456789", "item:", "prop:", "prop: Lantern", "prop:Lantern ",
+                   "prop:a\u0001b", "prop:" + "a" * 128, "Prop_Lantern_01", "live", "none"]
+        for i, key in enumerate(takes + refuses):
+            with self.subTest(key):
+                block = {"particles": [{"burst": 1, "model": key}]}
+                schema_takes = not self.check({"x": block})
+                c = cook(Mod(self.tmp / f"k{i}", "m", {"x": block}), tmp=self.tmp / f"k{i}", ok=(0, 1))
+                self.assertEqual(schema_takes, key in takes)
+                self.assertEqual(list(c.blocks()) == ["x"], key in takes)
+
 
 def run_relaxed(text):
     """Comments and trailing commas out, for Python's json, on the sample only."""
