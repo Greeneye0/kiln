@@ -78,8 +78,8 @@ public sealed class AttachmentLifecycleTestMod : Mod
         var relation = Relation(parent, child, offset);
         Require(Attachments.Attach(relation with { InheritScale = false }).Snapshot.Reason == AttachmentReason.Invalid,
             "root accepted without scale consent");
-        Require(Attachments.Attach(relation with { Target = AttachmentTarget.Point(1) }).Snapshot.Reason == AttachmentReason.PointUnavailable,
-            "reserved point bypassed its capability");
+        Require(Attachments.Attach(relation with { Target = AttachmentTarget.Point(1) }).Snapshot.Reason == AttachmentReason.Invalid,
+            "animated point accepted root scale inheritance");
         var handle = await Attach(relation);
         Require(Attachments.Attach(Relation(child, parent, offset)).Snapshot.Reason == AttachmentReason.Cycle, "cycle was accepted");
 
