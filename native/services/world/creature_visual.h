@@ -16,7 +16,7 @@ struct VisualRig {
     VisualGuid graph;
     uint64_t slots;
 };
-static_assert(sizeof(VisualRig) == 48);
+static_assert(sizeof(VisualRig) == 48);  // kiln-game-value: not a game value: Kiln's own creature_visuals v1 rig
 
 struct VisualApi {
     KilnServiceHeader header;
@@ -26,7 +26,7 @@ struct VisualApi {
     uint32_t (KILN_CALL* remove)(KilnOwner, KilnHandle);
 };
 
-static_assert(sizeof(VisualApi) == 40);
+static_assert(sizeof(VisualApi) == 40);  // kiln-game-value: not a game value: Kiln's own creature_visuals v1 table
 
 struct DeathLink {
     uint32_t parent;
