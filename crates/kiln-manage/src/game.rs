@@ -195,6 +195,41 @@ pub const UPSCALER_FILES: [&str; 10] = [
     "libxess_fg.dll",
 ];
 
+/// (0.2.0-dev.33) A copy of an [`UPSCALER_FILES`] name Kiln knows by its contents: the game's own file, whoever put it
+/// there, never a reason to step aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownUpscalerFile {
+    pub name: &'static str,
+    pub size: u64,
+    /// 64 lower-case hex digits
+    pub sha256: &'static str,
+}
+
+/// (0.2.0-dev.33) The copies Kiln knows: since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's XeSS SDK
+/// 3.0.2 `libxess.dll` in its folder, byte for byte the file of Kiln's `intel-xess` download (vendor/manifest.rs). Add an
+/// entry when the game ships another upscaler file. The same list as kiln.ui's (`graphics_aside.h` `kKnownUpscalerFiles`).
+pub const KNOWN_UPSCALER_FILES: [KnownUpscalerFile; 1] = [KnownUpscalerFile {
+    name: "libxess.dll",
+    size: 77_795_704,
+    sha256: "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7",
+}];
+
+/// (0.2.0-dev.33) The upscaler file the game ships itself. A copy Kiln does not know that sits alone, with no other tool's
+/// upscaler file next to it, is taken for the game's own (a game update of XeSS), as kiln.ui does (`kGameXessFile`); next
+/// to another tool's file it is named too.
+pub const GAME_XESS_FILE: &str = "libxess.dll";
+
+/// `file` (`name` of [`UPSCALER_FILES`]) is a copy in `known`: its size first, then its SHA-256, read only for a known
+/// size and remembered while the file is unchanged (`filecache::sha256`; the status asks on every refresh).
+fn known_upscaler_copy(file: &Path, name: &str, known: &[KnownUpscalerFile]) -> bool {
+    let Ok(size) = std::fs::metadata(file).map(|m| m.len()) else { return false };
+    let sized: Vec<&KnownUpscalerFile> = known.iter().filter(|k| k.name.eq_ignore_ascii_case(name) && k.size == size).collect();
+    if sized.is_empty() {
+        return false;
+    }
+    crate::filecache::sha256(file).is_ok_and(|sha| sized.iter().any(|k| k.sha256.eq_ignore_ascii_case(&sha)))
+}
+
 /// The entry in `dir` whose name is `name` in any case (Windows and Wine match names so; the game folder may sit on a
 /// case-sensitive file system) and that is a file (`want_dir` false) or a folder, a symbolic link followed as the game
 /// follows it (Linux mod managers link mods into the game folder). The first in sorted order when several match.
@@ -225,9 +260,15 @@ fn dir_named(dir: &Path, name: &str) -> Option<String> {
 /// OptiScaler (`engines::optiscaler_in`), NVIDIA Streamline (`sl.interposer.dll` in the folder or `Streamline/`), a DLSS
 /// frame generation mod (`EnshroudedVKFG.ini`), DLSSTweaks (`dlsstweaks.ini`), another DLSS loader (`nvngx.dll` or
 /// `_nvngx.dll`; the game's own `nvngx_dlss.dll` is not one) and (dev.29.18) another tool's upscaler DLLs
-/// ([`UPSCALER_FILES`], the first found). The first three take the frame cap too; the first three and the last take
-/// Kiln's upscaler swap (kiln.ui's `kAsideUpscale`). Names match in any case.
+/// ([`UPSCALER_FILES`], the first found; (0.2.0-dev.33) not the game's own copies, [`KNOWN_UPSCALER_FILES`], and not an
+/// unknown [`GAME_XESS_FILE`] alone). The first three take the frame cap too; the first three and the last take Kiln's
+/// upscaler swap (kiln.ui's `kAsideUpscale`). Names match in any case.
 pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {
+    graphics_step_aside_with(game_dir, &KNOWN_UPSCALER_FILES)
+}
+
+/// [`graphics_step_aside`] with the copies Kiln knows given (`known`; tests pass their own).
+pub fn graphics_step_aside_with(game_dir: &Path, known: &[KnownUpscalerFile]) -> Vec<GraphicsStepAside> {
     let entry = |kind: &str, file: String, frame_cap: bool| GraphicsStepAside { kind: kind.to_string(), file, frame_cap, upscaler: frame_cap };
     let mut out = Vec::new();
     if let Some(file) = crate::engines::optiscaler_in(game_dir) {
@@ -249,8 +290,14 @@ pub fn graphics_step_aside(game_dir: &Path) -> Vec<GraphicsStepAside> {
     if let Some(file) = file_named(game_dir, "nvngx.dll").or_else(|| file_named(game_dir, "_nvngx.dll")) {
         out.push(entry("nvngx", file, false));
     }
-    if let Some(file) = UPSCALER_FILES.iter().find_map(|f| file_named(game_dir, f)) {
-        out.push(GraphicsStepAside { kind: "upscaler".into(), file, frame_cap: false, upscaler: true });
+    // another tool's upscaler DLLs: any file not a known copy, besides the game's libxess.dll name, makes it one; then the
+    // first not known is named (an unknown libxess.dll too). A libxess.dll alone is never read here.
+    let found: Vec<(&str, String)> = UPSCALER_FILES.iter().filter_map(|f| file_named(game_dir, f).map(|disk| (*f, disk))).collect();
+    let known_copy = |name: &str, disk: &str| known_upscaler_copy(&game_dir.join(disk), name, known);
+    if found.iter().any(|(name, disk)| !name.eq_ignore_ascii_case(GAME_XESS_FILE) && !known_copy(name, disk))
+        && let Some((_, file)) = found.iter().find(|(name, disk)| !known_copy(name, disk))
+    {
+        out.push(GraphicsStepAside { kind: "upscaler".into(), file: file.clone(), frame_cap: false, upscaler: true });
     }
     out
 }

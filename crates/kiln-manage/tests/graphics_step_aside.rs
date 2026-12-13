@@ -1,7 +1,7 @@
 //! game::graphics_step_aside: the tools in a game folder next to which Kiln's graphics tools (kiln.json "graphics")
 //! step aside, each kind, names in any case, the game's own nvngx_dlss.dll, and the order. Temp folders and fake DLLs.
 
-use kiln_manage::game::{graphics_step_aside, GraphicsStepAside};
+use kiln_manage::game::{graphics_step_aside, graphics_step_aside_with, GraphicsStepAside, KnownUpscalerFile};
 use kiln_manage::pe::build_test_dll;
 use std::path::{Path, PathBuf};
 
@@ -107,8 +107,8 @@ fn another_tools_upscaler_dlls_next_to_the_game_take_kilns_upscaler_swap() {
     put(&t.0, "kiln/vendor/amd/2.4.0/amd_fidelityfx_loader_vk.dll", b"x");
     put(&t.0, "kiln/vendor/intel/3.0.2/libxess.dll", b"x");
     assert!(graphics_step_aside(&t.0).is_empty());
-    put(&t.0, "LIBXESS.dll", b"x");
-    let up = GraphicsStepAside { kind: "upscaler".into(), file: "LIBXESS.dll".into(), frame_cap: false, upscaler: true };
+    put(&t.0, "libxess_fg.dll", b"x");
+    let up = GraphicsStepAside { kind: "upscaler".into(), file: "libxess_fg.dll".into(), frame_cap: false, upscaler: true };
     assert_eq!(graphics_step_aside(&t.0), [up.clone()]);
     // one entry, the list's first found; after the others
     put(&t.0, "amd_fidelityfx_vk.dll", b"x");
@@ -116,6 +116,83 @@ fn another_tools_upscaler_dlls_next_to_the_game_take_kilns_upscaler_swap() {
     let all = graphics_step_aside(&t.0);
     assert_eq!(all, [aside("dlsstweaks", "dlsstweaks.ini", false),
         GraphicsStepAside { file: "amd_fidelityfx_vk.dll".into(), ..up }]);
+}
+
+/// (0.2.0-dev.33) The game ships Intel's libxess.dll itself since its 2026-12-01 patch: Kiln's upscaler does not step aside
+/// for the game's copy (known by size and SHA-256), nor for an unknown one alone (a game update of XeSS); next to another
+/// tool's upscaler file it does, and names an unknown libxess.dll as before.
+#[test]
+fn the_games_own_libxess_is_no_other_tools() {
+    let t = tmp("game-xess");
+    let game_copy: &[u8] = b"the game's libxess.dll";
+    let sha = kiln_manage::hash::sha256_hex(game_copy);
+    let sha: &'static str = Box::leak(sha.into_boxed_str());
+    let known = [KnownUpscalerFile { name: "libxess.dll", size: game_copy.len() as u64, sha256: sha }];
+    let up = |file: &str| GraphicsStepAside { kind: "upscaler".into(), file: file.into(), frame_cap: false, upscaler: true };
+    // the game's copy alone, in any case
+    put(&t.0, "LibXeSS.dll", game_copy);
+    assert!(graphics_step_aside_with(&t.0, &known).is_empty());
+    // an unknown copy alone (another build of the same size, or another size): taken for the game's own
+    let mut other = game_copy.to_vec();
+    other[0] = b'T';
+    put(&t.0, "LibXeSS.dll", &other);
+    assert!(graphics_step_aside_with(&t.0, &known).is_empty());
+    put(&t.0, "LibXeSS.dll", b"x");
+    assert!(graphics_step_aside(&t.0).is_empty(), "the real list: a tiny libxess.dll alone is no tool either");
+    // an unknown copy next to another tool's file: Kiln steps aside, and names libxess.dll (the list's order)
+    put(&t.0, "libxess_dx11.dll", b"x");
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [up("LibXeSS.dll")]);
+    assert_eq!(graphics_step_aside(&t.0), [up("LibXeSS.dll")]);
+    // the game's copy next to another tool's file: Kiln steps aside for that tool and names its file only
+    put(&t.0, "LibXeSS.dll", game_copy);
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [up("libxess_dx11.dll")]);
+    // ... and next to OptiScaler (by its DLL's contents): the OptiScaler entry only
+    std::fs::remove_file(t.0.join("libxess_dx11.dll")).unwrap();
+    put(&t.0, "winmm.dll", &build_test_dll(&["x"], b"OptiScaler.ini"));
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [aside("optiscaler", "winmm.dll", true)]);
+    // replaced by another build of the same size (by rename: a new file, so a new filecache key): read again, no longer
+    // the known copy, so named before libxess_dx11.dll
+    std::fs::remove_file(t.0.join("winmm.dll")).unwrap();
+    put(&t.0, "libxess_dx11.dll", b"x");
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [up("libxess_dx11.dll")]);
+    put(&t.0, "LibXeSS.dll.new", &other);
+    std::fs::rename(t.0.join("LibXeSS.dll.new"), t.0.join("LibXeSS.dll")).unwrap();
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [up("LibXeSS.dll")]);
+    // the list's order still decides between other tools' files
+    put(&t.0, "amd_fidelityfx_dx12.dll", b"x");
+    assert_eq!(graphics_step_aside_with(&t.0, &known), [up("amd_fidelityfx_dx12.dll")]);
+}
+
+/// The copies Kiln knows are kiln.ui's (`graphics_aside.h` `kKnownUpscalerFiles`), entry for entry, and the game's
+/// libxess.dll is Kiln's pinned intel-xess download, byte for byte.
+#[test]
+fn the_known_upscaler_files_are_kiln_ui_s_and_the_pinned_xess() {
+    let h = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/services/ui/graphics_aside.h")).unwrap();
+    let start = h.find("kKnownUpscalerFiles[] = {").expect("graphics_aside.h has kKnownUpscalerFiles");
+    let end = start + h[start..].find("};").expect("kKnownUpscalerFiles ends");
+    let native: Vec<(String, u64, String)> = h[start..end]
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let inner = l.strip_prefix('{')?.split('}').next()?;
+            let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+            let [name, size, sha] = parts[..] else { return None };
+            Some((name.trim_matches('"').to_string(), size.trim_end_matches('u').parse().ok()?, sha.trim_matches('"').to_string()))
+        })
+        .collect();
+    let rust: Vec<(String, u64, String)> =
+        kiln_manage::game::KNOWN_UPSCALER_FILES.iter().map(|k| (k.name.to_string(), k.size, k.sha256.to_string())).collect();
+    assert!(!rust.is_empty());
+    assert_eq!(native, rust);
+    let names = h.find("kGameXessFile = \"libxess.dll\"").is_some();
+    assert!(names && kiln_manage::game::GAME_XESS_FILE == "libxess.dll");
+    // every entry is a name of the step-aside list, and the libxess.dll entry is the pinned intel-xess file
+    assert!(kiln_manage::game::KNOWN_UPSCALER_FILES.iter().all(|k| kiln_manage::game::UPSCALER_FILES.contains(&k.name) && k.sha256.len() == 64));
+    let m = kiln_manage::vendor::manifest::builtin().unwrap();
+    let xess = m.component("intel-xess").unwrap();
+    let pin = xess.files.iter().find(|f| f.name == "libxess.dll").unwrap();
+    let k = kiln_manage::game::KNOWN_UPSCALER_FILES.iter().find(|k| k.name == "libxess.dll").unwrap();
+    assert_eq!((k.size, k.sha256), (pin.size, pin.sha256.as_str()));
 }
 
 /// The launcher's list of another tool's upscaler DLLs is kiln.ui's (`native/services/ui/graphics_aside.h`
