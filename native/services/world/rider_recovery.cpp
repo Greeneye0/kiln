@@ -276,6 +276,7 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     if (!rider || !token) return KILN_ERR_INVALID_ARGUMENT;
     *token = 0;
     if (!edge()) return KILN_ERR_WRONG_THREAD;
+    if (!lab_available()) return KILN_ERR_UNAVAILABLE;
     KilnTickInfo tick{};
     auto game = frame();
     if (!now(tick) || !providers_present(game, tick.clock) ||
@@ -317,11 +318,15 @@ KilnResult KILN_CALL drill_detached(KilnHandle token) {
 }
 
 uint32_t KILN_CALL drill_outcome(KilnHandle token, uint32_t* moves) {
+    if (!edge() || !lab_available()) {
+        if (moves) *moves = 0;
+        return static_cast<uint32_t>(Outcome::None);
+    }
     if (moves) *moves = recovery.moves(token);
     return static_cast<uint32_t>(recovery.outcome(token));
 }
 
-bool KILN_CALL drill_faulted() { return recovery.faulted(); }
+bool KILN_CALL drill_faulted() { return !edge() || !lab_available() || recovery.faulted(); }
 
 KilnResult KILN_CALL drill_reset() {
     if (!edge()) return KILN_ERR_WRONG_THREAD;

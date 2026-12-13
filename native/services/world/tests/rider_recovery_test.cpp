@@ -132,7 +132,8 @@ const KilnRiderFallApi svc_fall{
     &fake_fall_begin, &fake_fall_valid, &fake_fall_release, &fake_fall_suppress, &fake_fall_armed,
 };
 
-bool KILN_CALL fake_on_tick() { return true; }
+bool svc_on_tick = true;
+bool KILN_CALL fake_on_tick() { return svc_on_tick; }
 KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
     out->world_kind = KILN_WORLD_SERVER;
     out->step = svc_step;
@@ -403,6 +404,16 @@ static void drill_service_guards() {
     svc_pre(&tick, svc_pre_user);
     assert(svc_places == before_places && svc_releases == before_release + 1);
     assert(svc_drill->outcome(token, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Ended));
+    assert(!svc_drill->faulted());
+    for (bool off_thread : {true, false}) {
+        svc_on_tick = !off_thread;
+        svc_labbot_available = off_thread;
+        uint32_t refused_moves = 99;
+        assert(svc_drill->outcome(token, &refused_moves) == static_cast<uint32_t>(kw::recover::Outcome::None) && !refused_moves);
+        assert(svc_drill->faulted());
+    }
+    svc_labbot_available = 1;
+    assert(!svc_drill->faulted());
 
     // A terminal reason cannot turn into a forced move if a missing provider returns after respawn.
     req.child.world = svc_world_session;
