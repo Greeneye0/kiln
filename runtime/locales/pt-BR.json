@@ -826,6 +826,8 @@
     "names_more": {
       "other": "{names} e mais {count}"
     },
+    "template_risk": "Com {count} ou mais modelos novos, o mundo pode não carregar",
+    "template_action": "Se você usa pacotes de criaturas, desative alguns e reinicie o jogo antes de carregar o mundo.",
     "where": "Veja Mods no menu do Kiln ou a página Jogar do launcher."
   },
   "changelog": {

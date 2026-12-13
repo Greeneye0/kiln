@@ -828,6 +828,8 @@
     "names_more": {
       "other": "{names} y {count} más"
     },
+    "template_risk": "Puede que el mundo no cargue con {count} plantillas nuevas o más",
+    "template_action": "Si usas paquetes de criaturas, desactiva algunos y reinicia el juego antes de cargar el mundo.",
     "where": "Mira Mods en el menú de Kiln o la página Jugar del launcher."
   },
   "changelog": {

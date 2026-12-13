@@ -19,6 +19,28 @@ public sealed class ModStartNoticeTests : IDisposable
 
     public void Dispose() => KilnText.ResetForTests();
 
+    [Fact]
+    public void Template_warning_names_creators_without_calling_them_failed_mods()
+    {
+        const string report = """{"base":{"templateAdvisory":{"count":85,"packages":["wilds","beasts","bear","extra"]}}}""";
+        var text = ModStartNotice.TemplateWarning(report);
+        Assert.NotNull(text);
+        Assert.Contains("85", text);
+        Assert.Contains("wilds, beasts, bear and 1 more", text);
+        Assert.Contains("before loading", text);
+        Assert.DoesNotContain("did not start", text);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("""{"base":{"writer":"kiln-eml"}}""")]
+    [InlineData("""{"base":{"templateAdvisory":{"count":-1,"packages":["wilds"]}}}""")]
+    [InlineData("""{"base":{"templateAdvisory":{"count":85,"packages":["bad\nname"]}}}""")]
+    public void Absent_or_malformed_template_warnings_are_ignored(string report) =>
+        Assert.Null(ModStartNotice.TemplateWarning(report));
+
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
         var d = Path.GetDirectoryName(source);
@@ -41,8 +63,12 @@ public sealed class ModStartNoticeTests : IDisposable
     public void Every_locale_has_the_split_text_without_english_or_key_fallback(string language, string fiveNames)
     {
         var table = ModLocale.ParseText(File.ReadAllText(Path.Combine(KilnText.Directory, language + ".json")), _ => { });
+        Assert.NotNull(table);
         Assert.True(table.ContainsKey("modstart.names_more.other"), language + " lacks modstart.names_more.other");
         KilnText.Configure(language);
+        var warning = ModStartNotice.TemplateWarning("""{"base":{"templateAdvisory":{"count":72,"packages":["A","B","C","D","E"]}}}""");
+        Assert.Equal(ModLocale.Fill(table["modstart.template_risk"], [new Dictionary<string, object?> { ["count"] = 72 }]) +
+            "\n" + fiveNames + "\n" + table["modstart.template_action"], warning);
         foreach (var count in new[] { 1, 3, 5 })
         {
             var lines = ModStartNotice.Text(new[] { "A", "B", "C", "D", "E" }.Take(count).ToArray())!.Split('\n');

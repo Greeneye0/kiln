@@ -1306,6 +1306,8 @@
       "many": "{names} i jeszcze {count}",
       "other": "{names} i jeszcze {count}"
     },
+    "template_risk": "Co najmniej {count} nowych szablonów może uniemożliwić wczytanie świata",
+    "template_action": "Jeśli używasz pakietów stworzeń, wyłącz część z nich i uruchom grę ponownie przed wczytaniem świata.",
     "where": "Zobacz Mody w menu Kiln lub stronę Graj w launcherze."
   },
   "changelog": {

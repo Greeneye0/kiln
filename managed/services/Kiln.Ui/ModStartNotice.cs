@@ -14,6 +14,8 @@
 // mod's OnLoad), so the game can be at its main menu already when Kiln.Ui starts, and the main menu can come before the
 // last OnLoad: Start covers the first, and the read waits for Lifecycle.ModsLoaded. Kiln.Ui never starts on a dedicated
 // server (no kiln.ui there: UiEngine.EnsureStarted), so neither does this.
+using System.Text.Json;
+
 namespace Kiln;
 
 internal static class ModStartNotice
@@ -58,6 +60,35 @@ internal static class ModStartNotice
         if (Text(Names(rows.Where(m => !Package(m)))) is { } summary) texts.Add(summary);
         foreach (var name in Names(rows.Where(Package))) texts.Add(Text([name])!);
         return texts;
+    }
+
+    // Only the running registry can vouch for the archive generation. Never fall back
+    // to yesterday's registry.json. A missing advisory must not suppress other notices.
+    internal static string? TemplateWarning(string report)
+    {
+        if (report.Length > PageConflicts.MaxReport || !report.Contains("\"templateAdvisory\"", StringComparison.Ordinal)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(report);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("base", out var b) || b.ValueKind != JsonValueKind.Object ||
+                !b.TryGetProperty("templateAdvisory", out var a) || a.ValueKind != JsonValueKind.Object ||
+                !a.TryGetProperty("count", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out int count) || count <= 0 ||
+                !a.TryGetProperty("packages", out var ids) || ids.ValueKind != JsonValueKind.Array) return null;
+            var names = new List<string>();
+            foreach (var id in ids.EnumerateArray().Take(NamesShown))
+            {
+                if (id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 and <= 80 } name ||
+                    name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-'))) return null;
+                names.Add(name);
+            }
+            var shown = string.Join(", ", names);
+            if (ids.GetArrayLength() > NamesShown)
+                shown = KilnText.Plural("modstart.names_more", ids.GetArrayLength() - NamesShown, ("names", shown));
+            return KilnText.T("modstart.template_risk", ("count", count)) +
+                   (shown.Length == 0 ? "" : "\n" + shown) + "\n" + KilnText.T("modstart.template_action");
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>A runtime refusal from the host, consumed once on the UI thread (including failures after startup).</summary>
@@ -111,6 +142,10 @@ internal static class ModStartNotice
                 var texts = Texts(snap.Mods);
                 foreach (var text in texts) UiEngine.AddToast(text, ToastKind.Warning, Seconds, HudAnchor.BottomRight, dismiss: true);
                 if (texts.Count > 0) UiEngine.Log(LogLevel.Info, $"mod start notice shown: {Names(snap.Mods).Count} mod(s) need attention");
+                if (snap.Mods.Any(m => m.Engine is "eml" or "shroudforge") &&
+                    RegistryReads.Backend() is { } registry && registry.Report(out var report) == RegistryReads.Ok &&
+                    TemplateWarning(report) is { } advisory)
+                    UiEngine.AddToast(advisory, ToastKind.Warning, Seconds, HudAnchor.BottomRight, dismiss: true);
             }
             catch (Exception e)
             {

@@ -828,6 +828,8 @@
     "names_more": {
       "other": "{names} und {count} weitere"
     },
+    "template_risk": "Mit mindestens {count} neuen Vorlagen lädt die Welt eventuell nicht",
+    "template_action": "Wenn du Kreaturenpakete nutzt, deaktiviere einige und starte das Spiel vor dem Laden neu.",
     "where": "Siehe Mods im Kiln-Menü oder die Seite Spielen im Launcher."
   },
   "changelog": {

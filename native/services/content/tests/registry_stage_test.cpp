@@ -2948,6 +2948,88 @@ void other_mapping_report(const std::string& dir) {
     check(rep["regmap"]["verified"] == false && rep["regmap"]["record"].is_string(), "registry.json: a record of another mapping is not verified");
 }
 
+// #272: these are creations in the published archive, before the game builds a world.
+void template_pressure(const std::string& dir) {
+    const std::string client = "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6";
+    // A copied, malformed or server record must not inherit client measurements.
+    json record = {{"regmap", 1}, {"side", "client"}, {"verified", true}, {"exeSha256", client},
+                   {"templateAdvisory", {{"measuredExeSha256", client}, {"warnAt", 72u}}}};
+    auto read_threshold = [&] {
+        map::BuildRecord build;
+        std::vector<std::string> errors;
+        check(map::load_record(record, &build, &errors) && errors.empty(), "optional advisory cannot disable mappings");
+        return build.template_advisory_at;
+    };
+    check(read_threshold() == 72, "measured client record enables the warning");
+    record["side"] = "server";
+    check(read_threshold() == 0, "no client threshold on the server");
+    record["side"] = "client";
+    record["exeSha256"] = kExe;
+    check(read_threshold() == 0, "no carried threshold across builds");
+    record["exeSha256"] = client;
+    record["templateAdvisory"]["warnAt"] = -1;
+    check(read_threshold() == 0, "malformed threshold ignored");
+    const std::string live(64, 'b');
+    auto run = [&](int total, bool hosted, bool stale, const std::string& exe, Files files = {}) {
+        const auto package = [](const std::string& id) {
+            return json{{"id", id}, {"kind", "eml"}, {"version", "1"}, {"contentSha256", std::string(64, 'a')},
+                        {"changed", json::array()}, {"created", json::array()}, {"contents", json::array()}};
+        };
+        auto small = package("bear"), large = package("wilds"), other = package("cosmetics");
+        for (int i = 1; i <= total; ++i) {
+            auto& p = i <= 9 ? small : large;
+            p["created"].push_back({{"guid", g(10000 + i)}, {"typeHash", "39768775"}, {"part", 0},
+                                    {"ordinal", p["created"].size() + 1}, {"explicit", false}});
+        }
+        // A repeated GUID, a non-root part, an edited template and an unrelated resource add no templates.
+        large["created"].push_back(small["created"].front());
+        other["created"].push_back({{"guid", g(30)}, {"typeHash", "39768775"}, {"part", 1}});
+        other["created"].push_back({{"guid", g(31)}, {"typeHash", "8c3dbe3d"}, {"part", 0}});
+        other["changed"].push_back({{"guid", g(32)}, {"typeHash", "39768775"}, {"part", 0}, {"paths", {""}}});
+        json doc = {{"format", 2}, {"dialect", hosted ? "shroudforge" : "eml"}, {"generation", live},
+                    {"packages", {small, large, other}}};
+        if (hosted) doc["writer"] = "shroudforge";
+        TreeView view = world();
+        stage::Env e = env_of(&view, &files, dir, &no_sections);
+        e.side = "client";
+        e.exe_sha256 = exe;
+        e.regmap = [&](map::RegMap* out, std::vector<std::string>* errs) {
+            return map::load_dir(dir, "client", exe, out, errs);
+        };
+        e.writer = hosted ? "shroudforge-hosted" : "kiln-eml";
+        e.archive_journal_writer = hosted ? "shroudforge" : "kiln-eml";
+        if (hosted) e.archive_journal_text = [&](std::string*) -> std::optional<std::string> { return doc.dump(); };
+        e.archive_journal = [&](std::string* generation, std::string*) -> std::optional<std::string> {
+            *generation = stale ? std::string(64, 'c') : live;
+            return doc.dump();
+        };
+        files.log.clear();
+        stage::Runner runner(std::move(e));
+        runner.run({});
+        runner.finish({});
+        const auto base = json::parse(files.report).at("base");
+        const bool expect = total >= 72 && !stale && exe == client;
+        check(base.contains("templateAdvisory") == expect, "template warning only on the measured client and live archive: " + base.dump());
+        if (expect) {
+            const auto& a = base.at("templateAdvisory");
+            check(a.at("count") == total && a.at("packages") == json::array({"wilds", "bear"}), "distinct new root templates by creator");
+        }
+        check(std::count_if(files.log.begin(), files.log.end(), [](const std::string& line) {
+            return line.starts_with("1 ") && line.find("wilds") != std::string::npos && line.find("bear") != std::string::npos &&
+                   line.find("world") != std::string::npos;
+        }) == (expect ? 1 : 0), "one by-name warning per affected start");
+        return files;
+    };
+    run(71, false, false, client);
+    run(72, false, false, client);
+    run(85, false, false, client);
+    run(85, false, true, client);
+    run(85, false, false, kExe);
+    auto files = run(85, true, false, client);
+    run(85, true, false, client, files);
+    run(85, true, true, client, files);
+}
+
 // kiln-eml's change journal of this start names the package that wrote the plank before Kiln (archive_journal.h): its row
 // lies below the registry edits, named, and the conflict line says the registry edit wins (D1); a journal of another
 // generation names nobody and registry.json says why; without one, base.journal says this start has none.
@@ -4873,6 +4955,7 @@ int main(int argc, char** argv) {
         {"migrated_names_of_a_callback_turn", [&] { migrated_names_of_a_callback_turn(dir); }},
         {"a_start_without_a_base_is_not_a_good_plan", [&] { a_start_without_a_base_is_not_a_good_plan(dir); }},
         {"plans_are_pruned_at_the_end_of_a_successful_start", [&] { plans_are_pruned_at_the_end_of_a_successful_start(dir); }},
+        {"template_pressure", [&] { template_pressure(dir); }},
         {"archive_journal_writers", [&] { archive_journal_writers(dir); }},
         {"archive_journal_shared_resources", [&] { archive_journal_shared_resources(dir); }},
         {"effect_replay", [&] { effect_replay(dir); }},

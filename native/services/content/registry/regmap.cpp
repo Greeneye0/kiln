@@ -365,6 +365,11 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
     if (out->exe_sha256.size() != 64 || !std::all_of(out->exe_sha256.begin(), out->exe_sha256.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
         errs->push_back("record: exeSha256 is the exe's SHA-256 in 64 lower-case hex digits");
     out->game_build = str(doc, "gameBuild"), out->steam_build = str(doc, "steamBuild"), out->proof = str(doc, "proof");
+    // A layout carry to another exe cannot establish the same world-load headroom.
+    // Ignore missing or malformed advisory metadata without affecting registry edits.
+    if (const auto a = doc.find("templateAdvisory"); out->side == "client" && a != doc.end() && a->is_object() &&
+        str(*a, "measuredExeSha256") == out->exe_sha256 && a->contains("warnAt") && a->at("warnAt").is_number_unsigned())
+        out->template_advisory_at = a->at("warnAt").get<uint64_t>();
     out->regmap_digest = str(doc, "regmapDigest");
     if (doc.contains("regmapDigest") && (out->regmap_digest.size() != 64 ||
                                          !std::all_of(out->regmap_digest.begin(), out->regmap_digest.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })))

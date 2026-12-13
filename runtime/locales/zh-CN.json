@@ -815,6 +815,8 @@
     "names_more": {
       "other": "{names}，另有 {count} 个"
     },
+    "template_risk": "已新增至少 {count} 个模板，世界可能无法加载",
+    "template_action": "如果正在使用生物包，请先禁用其中一部分并重启游戏，再加载世界。",
     "where": "请查看 Kiln 菜单中的「模组」，或启动器的「开始游戏」页面。"
   },
   "changelog": {

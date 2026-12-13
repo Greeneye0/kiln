@@ -196,7 +196,16 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   registered until the process ends (a template cannot be removed); a pack definition that goes away is listed as
   `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the template table holds
   13,000 (12,269 game templates; lab on 1285601), Kiln refuses clones beyond that. Kiln reads the room from the running
-  game; the game data of Enshrouded Patch #2 (Kiln knows it since 0.2.0-dev.32.8) has 12,454 templates, so with the same table 546 are left.
+  game. The game data of Enshrouded Patch #2 has 12,454 templates. The remaining 546 table entries are only one limit.
+- **World load with creature packs.** The game also stores each template's component data in a shared span arena.
+  On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reports 331,176 of
+  340,000 entries used without packs, 339,683 with 72 added templates, and a world-load failure with 85.
+  Templates differ in cost. There is no universal safe number of creatures.
+  On that client Kiln warns at the main menu when the current kiln-eml or hosted ShroudForge change journal
+  records at least 72 distinct new root templates. The warning names the largest contributors first. See
+  `kiln.log` for counts. If you use creature packs, try disabling some and restarting before loading the world.
+  The count excludes edits, extra resource parts and runtime clones. A missing or incomplete journal can leave
+  additions uncounted. The advisory cannot measure free space, block a pack or enlarge the arena.
 - **Clients**: a clone is a new template, so clients need its definition. The content sync sends every definition as the
   section's `"add"` list and a Kiln client registers it in its own world before the values. A mod with clones declares
   `"clients": "kiln"` in its manifest; servers then refuse vanilla clients unless `modSync` is `off`.

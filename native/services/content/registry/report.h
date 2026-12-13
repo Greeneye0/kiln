@@ -47,6 +47,7 @@ struct ReportMeta {
         } journal;
         // registry.json base.archive (archive_base.h): what Kiln knows the archive writer did and what it rests on; null: none.
         json archive;
+        json template_advisory;  // optional, from the current start's verified journal
     } base;
     struct Order {
         std::string mod, version, edits_hash;
