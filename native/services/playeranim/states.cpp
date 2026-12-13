@@ -126,6 +126,12 @@ void State::refuse(const std::string& why) {
     reason = "mod " + mod + ", state " + name + ": " + why;
 }
 
+void State::mark_unavailable(const std::string& why) {
+    if (status && *status == "refused") return;  // preserve the definition's own refusal
+    refuse("the merge is off: " + why);  // the reference merge report still uses "refused"
+    merge_unavailable = true;
+}
+
 nlohmann::ordered_json State::entry() const {
     auto opt = [](const std::optional<std::string>& s) { return s ? nlohmann::ordered_json(*s) : nlohmann::ordered_json(nullptr); };
     nlohmann::ordered_json e;

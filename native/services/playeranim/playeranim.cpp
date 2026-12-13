@@ -434,9 +434,7 @@ void keep_states() {
         KilnPaState s{};
         s.size = sizeof s;
         const bool live = st.status && *st.status == "live";
-        // a state the merge being off took (the Python's "the merge is off: ..."), or one refused for its own reason
-        const bool unavailable = !live && st.reason && st.reason->find(": the merge is off: ") != std::string::npos;
-        s.status = live ? KILN_PA_LIVE : unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED;
+        s.status = live ? KILN_PA_LIVE : st.merge_unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED;
         s.kind = st.pose ? KILN_PA_KIND_POSE : st.kind && *st.kind == "overlay" ? KILN_PA_KIND_OVERLAY : KILN_PA_KIND_STATE;
         s.id = st.id;
         Guid g;
@@ -455,7 +453,7 @@ void take_back(const std::string& why) {
     g_off_reason = why;
     g_off_code = KILN_CAP_REASON_FAULTED;
     for (State& st : g_states)
-        if (st.status && *st.status == "live") st.status = "refused", st.reason = "mod " + st.mod + ", state " + st.name + ": the merge is off: " + why;
+        if (st.status && *st.status == "live") st.mark_unavailable(why);
     g_report["graph"] = "off";
     g_report["reason"] = why;
     g_report["graphHash"] = kZeroHash;
@@ -503,13 +501,15 @@ void publish() {
     g_hash_kept = keep(g_hash);
     keep_states();
     for (const std::string& e : g_errors) PA_W("playeranim: %s", e.c_str());
-    size_t live = 0, refused = 0;
+    size_t live = 0, refused = 0, unavailable = 0;
     std::set<std::string> mods_live;
     for (const State& st : g_states) {
         if (st.status && *st.status == "live") {
             ++live;
             mods_live.insert(st.mod);
-        } else if (graph != "off") {
+        } else if (st.merge_unavailable) {
+            ++unavailable;
+        } else {
             ++refused;
             PA_W("playeranim: %s", st.reason ? st.reason->c_str() : "refused");
         }
@@ -528,7 +528,7 @@ void publish() {
     } else if (graph == "untouched") {
         PA_I("playeranim: no player state could be merged (%zu refused): the game's graph is untouched", refused);
     } else {
-        PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), g_states.size());
+        PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), unavailable);
     }
     declare_state_refs();
     write_status();
@@ -544,7 +544,7 @@ void go_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
     g_states.clear();
     for (const ModStates& m : g_mods)
         for (State st : m.states) {
-            if (!st.status) st.status = "refused", st.reason = "mod " + st.mod + ", state " + st.name + ": the merge is off: " + why;
+            if (!st.status) st.mark_unavailable(why);
             g_states.push_back(std::move(st));
         }
     std::stable_sort(g_states.begin(), g_states.end(), [](const State& a, const State& b) { return a.mod != b.mod ? a.mod < b.mod : a.name < b.name; });

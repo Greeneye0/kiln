@@ -863,6 +863,30 @@ int main(int argc, char** argv) {
                       j.value("state", "").rfind("refused: ", 0) == 0);
     }
     std::cout << (ref ? "PASS" : "FAIL") << " a mod's player state is declared as the asset reference a:animation/slash" << std::endl;
+    // A definition can quote the service's own words. Only a failure of the merge makes a state unavailable.
+    g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
+    g_started = false;
+    std::ofstream(root + "/mods/a/assets/player-states.json") << R"({"format":1,"states":{
+        "bad":{"clip":"x","like":"Parry_FullBody","kind":"pose","broken: the merge is off: key":1},
+        "good":{"clip":"x","like":"Parry_FullBody","kind":"pose"}}})";
+    logged.clear();
+    on_ready(nullptr);
+    const auto mixed_status = ojson::parse(status_text()).at("states");
+    const bool mixed = g_kept.size() == 2 && g_kept[0].status == KILN_PA_REFUSED && g_kept[1].status == KILN_PA_UNAVAILABLE &&
+        mixed_status.at(0).at("status") == "refused" && mixed_status.at(1).at("status") == "unavailable" &&
+        logged.find("mod a, state bad: unknown keys broken: the merge is off: key") != std::string::npos &&
+        logged.find("the game's graph is untouched, 1 state(s) unavailable") != std::string::npos;
+    std::cout << (mixed ? "PASS" : "FAIL") << " individual refusals and merge failure agree across lookup, status and log" << std::endl;
+    // A refused put takes back only the live state, leaving the definition error alone.
+    if (g_states.size() == 2) {
+        g_states[1].status = "live";
+        g_states[1].merge_unavailable = false;
+        take_back("put refused");
+        keep_states();
+    }
+    const bool revoked = g_kept.size() == 2 && g_kept[0].status == KILN_PA_REFUSED && g_kept[1].status == KILN_PA_UNAVAILABLE &&
+        std::string_view(g_kept[1].reason.ptr, g_kept[1].reason.len).ends_with("the merge is off: put refused");
+    std::cout << (revoked ? "PASS" : "FAIL") << " taking back the graph preserves individual refusals" << std::endl;
     // A malformed definitions file must retain its named states as Refused in the public lookup.
     g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
     g_started = false; callbacks = 0;
@@ -904,7 +928,7 @@ int main(int argc, char** argv) {
     bool multi_pose = g_mods.size() == 1 && g_mods[0].mod == "kiln-warhorse" && g_mods[0].states.size() == 3 &&
         merged_3.report.value("graph", "") == "off" && merged_3.states.size() == 3 &&
         std::all_of(merged_3.states.begin(), merged_3.states.end(), [](const State& st) {
-            return st.reason && st.reason->find("given more than once") == std::string::npos;
+            return st.merge_unavailable && st.reason && st.reason->find("given more than once") == std::string::npos;
         });
     // Coexistence with player-states.json: non-colliding OnBoot pose appends to the same ModStates, colliding name is shadowed.
     g_mods.clear(); g_boot_poses.clear();
@@ -924,6 +948,7 @@ int main(int argc, char** argv) {
     const MergeResult merged_sentinel = merge(GraphSource{}, TypeDb{}, g_mods, no_facts);
     multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 3 &&
         merged_sentinel.report.value("graph", "") == "off" && merged_sentinel.states.size() == 3 &&
+        !merged_sentinel.states[0].merge_unavailable && merged_sentinel.states[1].merge_unavailable && merged_sentinel.states[2].merge_unavailable &&
         merged_sentinel.states[0].name == "<file>" && merged_sentinel.states[0].reason &&
         merged_sentinel.states[0].reason->find("not strict JSON") != std::string::npos &&
         merged_sentinel.states[1].reason && merged_sentinel.states[1].reason->find("given more than once") == std::string::npos &&
@@ -978,5 +1003,5 @@ int main(int argc, char** argv) {
     const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
     std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && mixed && revoked && multi_pose ? 0 : 1;
 }
