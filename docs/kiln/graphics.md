@@ -196,6 +196,31 @@ Kiln's upscaler stays off, with the reason `aside` and the tool's name, next to:
 pass already patched by another module, and Kiln's overlay hooks off. DLSSTweaks and another DLSS loader leave it alone
 (they only touch DLSS). See the table in [Living next to other tools](#living-next-to-other-tools).
 
+**The game's own XeSS (0.2.0-dev.33).** Since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's
+`libxess.dll` of the XeSS SDK 3.0.2 in its folder (77,795,704 bytes, SHA-256 `251659dd…b807e5d5b7`, byte for byte the
+file of Kiln's `intel-xess` download) and loads it by name for its own XeSS option ("Disabling XeSS support on non-Intel
+devices for now" in `enshrouded.log` elsewhere). Up to 0.2.0-dev.32.38 the name alone made Kiln's upscaler step aside for
+every player. Now:
+- a file of the step-aside list with the size and SHA-256 of a copy Kiln knows (`graphics_aside.h` `kKnownUpscalerFiles`,
+  the launcher's `game::KNOWN_UPSCALER_FILES`, kept equal by `crates/kiln-manage/tests/graphics_step_aside.rs`) is the
+  game's own, whoever put it there, and never a reason;
+- a `libxess.dll` Kiln does not know that sits alone, with no other tool's upscaler file next to it, is taken for the
+  game's own too (a game update of XeSS, or a newer copy a player swapped in), and logged with its size and SHA-256. A
+  `libxess.dll` by itself does nothing to Kiln's swap: AMD FSR never loads XeSS, Kiln's Intel XeSS loads its pinned copy
+  from `kiln/vendor/` by its full path, and a tool that hooks the game's FSR 3 pass is caught at run time. So a game
+  update of XeSS does not turn Kiln's upscaler off for everyone again;
+- next to another tool's upscaler file (OptiScaler's set has `libxess_dx11.dll` and the FidelityFX DLLs; OptiScaler's own
+  DLL is found by its contents) Kiln steps aside as before, and names an unknown `libxess.dll` too.
+
+The contents are read only when an upscaler other than the game's own is chosen and the file's size is a known one: once
+per game start (the launcher's status remembers the hash while the file is unchanged). Each start with such a file logs
+one line in kiln.log, whatever upscaler is chosen:
+> graphics: upscaler: libxess.dll next to the game is the game's own XeSS (a copy Kiln knows by its size and SHA-256): Kiln's upscaler does not step aside for it
+
+Add an entry to both lists when the game ships another upscaler file (its size and SHA-256 from a clean install). The
+support report's "Upscaler files" line lists every name Kiln steps aside for, the game's `libxess.dll` included, by name,
+size and time. Client-side graphics only: the same on a hosted world and a dedicated server's players.
+
 ### Limits
 - Only behind the game's **FSR 3** option. With DLSS chosen in the game, Kiln's DLSS settings apply instead; the game's
   XeSS entry is a name only (the game has no XeSS code) and is not where Kiln's XeSS runs.
@@ -239,7 +264,7 @@ the Graphics page, when another tool does the same (the files are looked up in t
 | `dlsstweaks.ini` (DLSSTweaks) | stays | aside | stays |
 | `nvngx.dll` or `_nvngx.dll` next to the game (another DLSS loader: NGX loads it before the driver's) | stays | aside | stays |
 | NGX's exports already patched when the core loads (another tool hooks DLSS) | stays | aside | stays |
-| another tool's upscaler DLLs next to the game (`amd_fidelityfx_*.dll`, `libxess*.dll`), or the game's FSR 3 pass already patched | stays | stays | aside |
+| another tool's upscaler DLLs next to the game (`amd_fidelityfx_*.dll`, `libxess*.dll`; not the game's own `libxess.dll`: [Stepping aside](#stepping-aside)), or the game's FSR 3 pass already patched | stays | stays | aside |
 | Kiln's overlay hooks off (`KILN_UI_OVERLAY=0`, kiln.json `ui.overlay` "off", the crash guard) | aside | aside | aside |
 
 The readout stays where Kiln's overlay draws. Kiln's overlay itself steps aside for NVIDIA Streamline and for OptiScaler

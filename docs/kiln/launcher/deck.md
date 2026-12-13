@@ -132,7 +132,9 @@ Notices are a short title and buttons. An error is a line at the top that goes a
 - **AMD FSR version** (with AMD FSR): "Auto (FSR 4 where it runs)" or "FSR 3.1"; A switches (`graphics.amdUpscaler`).
 - **Upscaler now**: the heading on the right (Now, Last game, When you play) and the desktop card's lines under the
   title ([app.md](app.md) "Upscaler behind FSR 3 and the upscaler files"); not there while the game's own is chosen and
-  nothing ran.
+  nothing ran. (0.2.0-dev.33) When Kiln steps aside, the row names the files too, as the desktop's step-aside lines do:
+  kiln.ui's detail from the game's `graphics.json` ("Details: Kiln steps aside for ... (libxess_dx11.dll)"), else
+  "Files next to the game that Kiln steps aside for: ..." from `GameStatus.graphicsStepAside`.
 - One row per vendor component ("AMD FSR 2.4.0", "Intel XeSS 3.0.2"): the state on the right ("Not downloaded",
   "Downloading 40%", "Downloaded", "Update available", "Failed", "Not available in this build"), the size and host or
   the reason under the title. A downloads (or goes on, updates, tries again), cancels while it downloads, and asks to
