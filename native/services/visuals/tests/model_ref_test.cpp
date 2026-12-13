@@ -109,17 +109,16 @@ int main() {
         CHECK(!(d.flags & KILN_MODEL_HAS_GEOMETRY));
         CHECK(d.flags & KILN_MODEL_SKINNED);
     }
-    // No LOD records: every mesh counts.
-    {
-        Model m = make({0, 3}, {}, false, mn, mx);
+    // The game loader refuses a missing LOD table even with meshes (docs/re/models.md, loader state 0x16).
+    for (const auto& indices : {std::vector<uint32_t>{0, 3}, std::vector<uint32_t>{}}) {
+        Model m = make(indices, {}, false, mn, mx);
         KilnModelDescriptor d = fresh();
-        CHECK(kmr::read_model(m.b.data(), m.b.size(), l, &d));
-        CHECK(d.flags & KILN_MODEL_HAS_GEOMETRY);
-        CHECK(d.mesh_count == 2);
+        CHECK(!kmr::read_model(m.b.data(), m.b.size(), l, &d));
+        CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && d.flags == 0);
     }
     // No meshes at all: known empty, still a box.
     {
-        Model m = make({}, {}, false, mn, mx);
+        Model m = make({}, {{0, 0}}, false, mn, mx);
         KilnModelDescriptor d = fresh();
         CHECK(kmr::read_model(m.b.data(), m.b.size(), l, &d));
         CHECK(d.flags & KILN_MODEL_EMPTY);

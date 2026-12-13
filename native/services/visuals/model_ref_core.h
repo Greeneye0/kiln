@@ -84,15 +84,17 @@ inline bool read_model(const uint8_t* data, size_t len, const ModelLayout& l, Ki
         out->reason = KILN_MODEL_REASON_LAYOUT;
         return false;
     }
-    // LOD 0's meshes (a model without LOD records: every mesh). Geometry = a mesh with indices.
-    uint32_t first = 0, count = meshes;
-    if (lods > 0) {
-        std::memcpy(&first, data + lod_at + l.lod_mesh_offset, 4);
-        std::memcpy(&count, data + lod_at + l.lod_mesh_count, 4);
-        if (first > meshes || count > meshes - first) {
-            out->reason = KILN_MODEL_REASON_LAYOUT;
-            return false;
-        }
+    // The model loader refuses a resource without LOD records (docs/re/models.md, state 0x16).
+    if (!lods) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return false;
+    }
+    uint32_t first = 0, count = 0;
+    std::memcpy(&first, data + lod_at + l.lod_mesh_offset, 4);
+    std::memcpy(&count, data + lod_at + l.lod_mesh_count, 4);
+    if (first > meshes || count > meshes - first) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return false;
     }
     bool geometry = false;
     for (uint32_t i = first; i < first + count && !geometry; ++i) {
