@@ -139,6 +139,8 @@ internal static unsafe class ContentNative
 
         // ---- appended to v4 since 0.2.0-dev.32.37 (check Header.Size, HasOwnText): Kiln's own texts by loca tag, any side ----
         public delegate* unmanaged[Cdecl]<uint, NativeStr, byte*, nuint, nuint*, uint*, int> OwnText;
+
+        // ---- appended to v4 since dev.33 (check Header.Size): custom offer text snapshot ----
         public delegate* unmanaged[Cdecl]<NativeStr, int> ReplaceOfferTexts;
     }
 

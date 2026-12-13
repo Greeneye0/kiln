@@ -436,6 +436,9 @@ typedef struct KilnContentApi {
      * the tag the id stands in for, whose text a client shows instead (a clone's name or description tag: its base's of that
      * slot, the game's or Kiln's; 0: none), else 0. KILN_ERR_INVALID_ARGUMENT: a language that is no key. */
     KilnResult(KILN_CALL* own_text)(uint32_t loca_id, KilnStr language, char* buffer, size_t cap, size_t* out_len, uint32_t* stands_for);
+
+    /* ---- appended to v4, since dev.33 (check header.size) ---- */
+
     /* dev.33: replace the active custom-offer text snapshot in the client process (thread-safe). JSON array of
      * {"id": uint32, "text": string}. An empty array clears the active texts. The existing game/content tags take
      * precedence. The table keeps at most 128 active tags and 4096 stable text views over the process lifetime. */

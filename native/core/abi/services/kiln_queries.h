@@ -447,6 +447,9 @@ typedef struct KilnQueriesApi {
      * mapping is not the world's FogVoxelMapping, or the game's sampler faulted: off for the process). */
     KilnResult(KILN_CALL* playable_bounds)(KilnQueryPlayableBounds* out);
     KilnResult(KILN_CALL* shroud_sample)(KilnOwner owner, const KilnQueryShroudRequest* request, KilnQueryShroudResult* out);
+
+    /* ---- since dev.33. Check header.size before calling them. ---- */
+
     /* Since dev.33. A bounded overworld placement origin check, between world steps. request->shape is BOX and
      * request->exclude is 0. Up to 9 IDs in excluded. Nonempty exclusions are refused with EntityLifetimeUnverified
      * unless the build has a qualified entity lifetime stamp (queries.placement_exclusions).

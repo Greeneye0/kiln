@@ -118,10 +118,21 @@ internal static unsafe partial class QueriesNative
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesBy;
     }
 
+    // since dev.33: follows the 176-byte shipped kiln.queries prefix (TableWaterWrites = 104 bytes +
+    // path_submit_ex, path_poll_ex, door_bind/state/set/lock/release_owner, playable_bounds, shroud_sample = 72 bytes).
     [StructLayout(LayoutKind.Sequential)]
     public struct PlacementTail
     {
-        public TableTail Base;
+        public TableWaterWrites Base;
+        public nint PathSubmitExSlot;
+        public nint PathPollExSlot;
+        public nint DoorBindSlot;
+        public nint DoorStateSlot;
+        public nint DoorSetSlot;
+        public nint DoorLockSlot;
+        public nint DoorReleaseOwnerSlot;
+        public nint PlayableBoundsSlot;
+        public nint ShroudSampleSlot;
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
     }
 
