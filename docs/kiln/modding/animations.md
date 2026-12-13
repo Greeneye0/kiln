@@ -340,7 +340,8 @@ and guard are states of its own, with their clips written by a script):
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
 | `blendIn` | seconds to blend into your state, 0 to 5. Default: the neighbour's |
-| `loop` | `true` or `false`. Default: the clip's own |
+| `kind` | Set to `"pose"` for a looping whole-body pose. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
+| `loop` | A pose defaults to `true` and refuses `false`. Other states default to the clip's own loop flag. |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
@@ -520,9 +521,13 @@ A copied client folder also holds the models; a server skips them by their type.
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
-- `Define(PlayerAnimState)`: definitions from code are not supported and cannot change the running game. The result
-  is `Refused`, with the reason "definitions from code are not available in this build; write the state in
-  assets/player-states.json". Put your states in the file.
+- `Define(PlayerAnimState)` still returns `Refused`. Put ordinary states in the file.
+
+For a [looping player pose](../services/playeranim.md#looping-player-poses), you can instead call
+`PlayerAnimStates.DefinePose(boot, name, clip)` during `OnBoot` with `"boot": true`. The server and clients
+need the same mod and boot graph. Check the served state with `Find` after boot. On the server tick, call
+`PlayerAnimStates.RequestPose(player, name)` and keep the returned lease until you release it with
+`ActorAnimations.Release`. Reloading the mod cannot change the running graph.
 
 ### Limits
 
