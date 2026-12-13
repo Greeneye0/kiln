@@ -28,8 +28,8 @@ Mod-facing guide with examples: [../modding/windows-content-and-controller.md](.
 ### Contract and side
 
 Nothing new to call. `Assets.AddBlob`, `Assets.OverrideBlob`, assets.json and native `blob_add` keep their contract and
-their capability (`assets.content`). With the disk container on, kiln.assets also writes each blob into its own file, and
-the game reads it there through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
+their capability (`assets.content`). With the disk container on, kiln.assets writes each blob into a separate range of one
+file. The game reads those ranges through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
 
 Game client only, on Windows 11 with the game's I/O ring. A dedicated server, Windows 10, Wine/Proton and
 `--disable-ioring` have no ring: there Kiln serves its container from memory through the game's fallback queue, as before.
@@ -80,7 +80,7 @@ Read statically in client 27234833:
 - The ring's open is `CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING | OVERLAPPED)` at
   `0xf64d5b`.
 - `GetFileSizeEx` at `0xf64d7f` is only a success check; the size is never read again. A file that grows after the open is
-  therefore read at every offset the map lists, and no generation switch is needed.
+  expected to work without a generation switch. Reading newly appended ranges still needs a real-client check.
 - The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
 
 **Still to be seen on a real Windows 11 client:** the ring submitting reads of the file, and streamed textures that are
@@ -113,7 +113,7 @@ correct with and without served blobs. Proton cannot show this.
   rumble works as before.
 - **Scanning.** Once started, Kiln looks for controllers every second and at each device change. It opens a controller
   after a successful query only, and a controller that failed is retried after 5 s.
-- **The rows.** They are PENDING until a wired DualSense is served, then AVAILABLE ("a wired DualSense at controller
+- **The rows.** They are PENDING until a wired DualSense opens and starts its reader, then AVAILABLE ("a wired DualSense at controller
   N"). The reason names what is there instead: none, Bluetooth, Steam Input, or another Sony controller.
 
 ### Controller slots
@@ -175,7 +175,8 @@ No report is ever sent to a controller Kiln does not serve.
   - a read fails.
 
   At focus loss and client world changes, unread presses are discarded before the next UI tick.
-  A click held through the release, or pressed while the window was in the back, stays up until the player releases it.
+  A click held on the same controller through either change, or pressed while the window was in the back, stays
+  up until the player releases it. Reconnecting a controller starts a fresh input history.
 - **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
   from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.
   `PadInput.Touchpad(c)` never throws for a missing backend: `Available` is false and `Reason` says why.

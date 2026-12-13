@@ -47,7 +47,8 @@ public sealed class TouchpadPing : Mod
 - **What a sample carries.** `t.Fingers` holds the first contact. Its `X` runs from 0 (left edge) to 1 (right edge). Y
   and a second finger are unverified and omitted from the API.
 - **Kiln's releases.** When the game window loses the front, the world changes or the controller is unplugged, Kiln sends
-  a release with `t.Reset` set. A click the player keeps holding through it counts again only once it is released.
+  a release with `t.Reset` set. A held click stays released across focus and world changes
+  until the player lets go. Plugging in again starts a fresh input history.
 - **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.
 - **No backend.** `PadInput.Touchpad(c)` never throws for one: `Available` is false and `Reason` says why (none
   connected, Bluetooth, Steam Input has it, an Xbox controller).
@@ -83,7 +84,8 @@ kiln.Input.FocusLost();                          // Kiln's release: got[^1].Rese
 ## Mod content on Windows 11
 
 Nothing changes for mods. `Assets.AddBlob`, `Assets.OverrideBlob` and assets.json work as before. With
-`"assets": {"ioRing": "disk"}` in kiln.json (opt-in for now), Kiln writes each blob to its own file, reads it back, and
-only then lets the game's Windows 11 I/O ring read it. A blob that could not be written is refused with
-`KilnUnavailableException` and is never served half-written. `Capabilities.Is("assets.disk_container")` says whether this
+`"assets": {"ioRing": "disk"}` in kiln.json (opt-in for now), Kiln writes each blob to a fresh range in one file, reads it back, and
+only then lists it for the game's Windows 11 I/O ring. A failed initial file setup falls back to `auto`. After setup,
+a failed write refuses the registration with `KilnUnavailableException`. Registrations made before the queue
+exists still depend on the game opening the file. `Capabilities.Is("assets.disk_container")` says whether this
 start uses the file.
