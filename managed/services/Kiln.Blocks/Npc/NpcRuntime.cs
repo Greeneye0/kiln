@@ -268,6 +268,7 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
 
     /// <summary>Starts selecting authored gaits from this body's measured speed on each authoritative server step.
     /// Returns null when the animation declares no speed gaits. Call after the caller's ground control lease is Active.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public CreatureGaitDriver? StartGaits(ControlLeaseId lease, int priority = 0)
     {
@@ -283,6 +284,7 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <exception cref="ArgumentException"><paramref name="ride"/> does not identify a session.</exception>
     /// <exception cref="InvalidOperationException">The caller lacks a current active ride and ground lease
     /// on a body of this template in the authoritative server world.</exception>
+    [ServerOnly]
     [TickThreadOnly]
     public CreatureGaitDriver? StartGaits(RideSessionId ride, int priority = 0)
     {
@@ -317,6 +319,9 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; }
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; }
+
+    /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
+    public string DisplayName => Block.Name;
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>

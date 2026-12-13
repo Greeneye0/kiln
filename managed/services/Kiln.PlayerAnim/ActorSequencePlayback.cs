@@ -29,6 +29,7 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
     /// equal priorities keep the earliest live request. Native actions keep precedence.</summary>
+    [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)
     {

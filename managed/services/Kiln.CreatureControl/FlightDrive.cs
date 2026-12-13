@@ -67,7 +67,8 @@ public readonly record struct FlightState(
 public static unsafe partial class CreatureControl
 {
     /// <summary>Requests native takeoff from the ground or takes over an already-airborne compatible body.</summary>
-    /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. The profile is fixed for the transition. The
+    /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. A <see cref="ControlRole.Ridden"/>
+    /// transition qualifies only in a marked lab session with ridden flight switched on. The profile is fixed for the transition. The
     /// native transition finishes before steering begins. This operation controls the creature alone.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -189,7 +190,7 @@ public static unsafe partial class CreatureControl
     }
 
     /// <summary>Starts a controlled approach to the chosen loaded surface under an active scripted flight lease.</summary>
-    /// <param name="authority">The exact active PetFollow transition.</param>
+    /// <param name="authority">The exact active PetFollow transition, or a Ridden one in a marked lab session with ridden flight switched on.</param>
     /// <param name="site">The intended standing surface at its centre, in world metres. Approach within 3 m
     /// horizontally and 32 m above the site before requesting landing.</param>
     /// <remarks>Keep the lease while the approach runs. The controller revalidates support and body space before

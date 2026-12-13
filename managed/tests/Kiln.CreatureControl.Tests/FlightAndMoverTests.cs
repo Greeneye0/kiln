@@ -481,7 +481,7 @@ public sealed unsafe class FlightAndMoverTests
                 // 6. SpawnGroundMover & GroundMover.Retire round-trip and refusal mapping
                 var tpl = Guid.NewGuid();
                 var spawnPos = new WorldPosition(10.5, 20.25, -30.75);
-                var spawned = CreatureControl.SpawnGroundMover(tpl, "Test Cart", spawnPos, 135f);
+                var spawned = CreatureControl.SpawnGroundMover(tpl, "  Test Cart\t", spawnPos, 135f);
                 Assert.True(spawned.Ok, spawned.Reason);
                 Assert.Equal("Test Cart", spawned.Mover!.DisplayName);
                 Assert.Equal(tpl, _stub.LastMoverSpawn.Template);
