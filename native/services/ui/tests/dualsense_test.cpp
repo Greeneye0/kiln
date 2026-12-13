@@ -47,8 +47,13 @@ static std::mutex g_io;
 static std::atomic<SetStateFn> g_last_fn{};
 static std::atomic<bool> g_any_running{};
 static bool g_muted = false, g_failed_said = false, g_exited = false;
-static unsigned xinput_writes = 0;
-static DWORD call_set(SetStateFn, uint32_t, rumble::Motors) { return ++xinput_writes, 0; }
+static unsigned xinput_writes = 0, xinput_writes_to[4] = {};
+static rumble::Motors xinput_last[4] = {};
+static DWORD call_set(SetStateFn, uint32_t c, rumble::Motors m) {
+    ++xinput_writes_to[c & 3];
+    xinput_last[c & 3] = m;
+    return ++xinput_writes, 0;
+}
 static bool dualsense_rumble(uint32_t c, float low, float high, uint32_t* result) {
     return active_manager->rumble(c, low, high, result);
 }
@@ -393,18 +398,19 @@ int main() {
         auto port = t.ports["direct"];
         kui::active_manager = &m;
         kui::xinput_loaded = true;
-        const unsigned before = kui::xinput_writes;
+        const unsigned before = kui::xinput_writes_to[1];
         KilnUiRumble effect{};
         effect.size = sizeof effect;
         effect.controller = 1;
         effect.low = 1;
         KilnHandle h{};
         CHECK(kui::rumble_play(40, &effect, &h) == KILN_OK);
-        CHECK(kui::xinput_writes == before && port->writes.empty());
+        CHECK(kui::xinput_writes_to[1] == before && port->writes.empty());
         uint32_t result = 0;
         CHECK(m.rumble(1, 0, 0, &result) == false);  // a stop is never held back
         seen = 2;
-        m.on_slot_changed = [](int c) {
+        m.on_slot_changed = [&](int c) {
+            CHECK(port->stopped && port->writes.empty());  // direct output ended first, and never ran
             {
                 std::lock_guard lk(kui::g_mu);
                 kui::g_sent.forget(static_cast<uint32_t>(c));
@@ -412,8 +418,8 @@ int main() {
             kui::pass();
         };
         m.rescan(2, true, 2);
-        CHECK(port->stopped && m.open_ports() == 0 && kui::xinput_writes == before + 1);
-        CHECK(kui::rumble_stop(h) == KILN_OK && kui::xinput_writes == before + 2);
+        CHECK(m.open_ports() == 0 && kui::xinput_writes_to[1] > before && kui::xinput_last[1].low > 0);  // the held start
+        CHECK(kui::rumble_stop(h) == KILN_OK && kui::xinput_last[1].low == 0);
         m.on_slot_changed = {};
         m.shutdown();
         kui::active_manager = nullptr;
