@@ -207,8 +207,13 @@ KilnPaSequence ticket(const uint8_t* runtime) {
 
 bool is_ranged_busy(KilnEntity entity, uint64_t state_flags) {
     if ((state_flags & layout.ranged_mask) != 0) return true;
-    const auto* ranged = layout.ranged_size ? component(entity, kRangedWeapon, layout.ranged_size) : nullptr;
-    return ranged && load<uint8_t>(ranged, layout.ranged_state) != layout.ranged_holster;
+    uint32_t size = 0;
+    const auto* ranged = static_cast<const uint8_t*>(world->component(entity, fnv1a(kRangedWeapon), &size));
+    if (!ranged) return false;  // actors without this component can play as usual
+    // A present component must positively report Holster before a pose can take over.
+    // The actor flags can already be clear while the native animation is easing out.
+    return !layout.ranged_size || size != layout.ranged_size ||
+           load<uint8_t>(ranged, layout.ranged_state) != layout.ranged_holster;
 }
 
 bool registered(uint32_t id) {
@@ -251,7 +256,9 @@ void load_layouts(const TypeDb& db) {
     const auto* ranged_enum = db.get("keen::ranged_weapon::State");
     uint8_t holster = 0;
     bool has_holster = false;
-    if (ranged_enum) {
+    const auto* machine = field(db, ranged, "stateMachine");
+    const auto* current = machine ? field(db, machine->t, "currentState") : nullptr;
+    if (ranged_enum && ranged_enum->kind == K_ENUM && current && db.resolve(current->t) == ranged_enum) {
         for (const auto& value : ranged_enum->values)
             if (value.name == "Holster" && value.value <= 255) {
                 holster = static_cast<uint8_t>(value.value);

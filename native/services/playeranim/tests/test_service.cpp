@@ -209,7 +209,7 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    auto build_db = [&](bool with_enable_event, bool with_primary_flag) {
+    auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true) {
         TypeDb db;
         db.add(make_type("keen::bool", K_BOOL, 1, 1));
         db.add(make_type("keen::uint8", K_U8, 1, 1));
@@ -301,6 +301,7 @@ bool playback_tests() {
         {
             auto t = make_type("keen::ranged_weapon::State", K_ENUM, 1, 1, "keen::uint8");
             t.values = {{"Holster", 0}, {"Aim", 1}, {"AimAndCharge", 2}, {"Fire", 3}, {"FireEaseOut", 4}};
+            if (!with_holster) t.values.erase(t.values.begin());
             t.has_values = true;
             db.add(std::move(t));
         }
@@ -361,6 +362,8 @@ bool playback_tests() {
         uint8_t input_buf[24]{};
         uint8_t ranged_buf[16]{};
         bool has_ranged = true;
+        uint32_t ranged_size = sizeof ranged_buf;
+        uint64_t joined_step = 1;
         KilnApi api{};
         KilnAssetsApi assets{};
         KilnWorldApi world{};
@@ -407,7 +410,7 @@ bool playback_tests() {
         if (type == fnv1a("keen::ecs::Actor")) { *size = sizeof fake.actor_buf; return fake.actor_buf; }
         if (type == fnv1a("keen::ecs::ActorInput")) { *size = sizeof fake.input_buf; return fake.input_buf; }
         if (type == fnv1a("keen::ecs::RangedWeapon") && fake.has_ranged) {
-            *size = sizeof fake.ranged_buf;
+            *size = fake.ranged_size;
             return fake.ranged_buf;
         }
         *size = 0;
@@ -418,7 +421,7 @@ bool playback_tests() {
     fake.players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
         out->entity = e;
         out->handle = 7;
-        out->joined_step = 1;
+        out->joined_step = fake.joined_step;
         out->state = KILN_PLAYER_IN_GAME;
         out->flags = KILN_PLAYER_FROM_RECORDS;
         return KILN_OK;
@@ -602,6 +605,12 @@ bool playback_tests() {
         std::memcpy(fake.actor_buf + 32, &s1.call, 1);
         // Queue direct swap s1 -> s2 (s2 is now pending in input_buf while s1 remains active in actor_buf)
         pending_cancel_ok = pending_cancel_ok && playback::sequence_change(&target, p2, &s1, &s2) == KILN_OK && s2.id == p2;
+        // The same player slot on a later join must not consume the previous connection's cancellation.
+        ++fake.joined_step;
+        const bool stale = playback::sequence_change(&target, 0, &s2, &cleared) == KILN_ECS_ERR_STALE;
+        --fake.joined_step;
+        say(stale && playback::sequence_frame(&target, &frame) == KILN_OK && frame.pending.id == p2,
+            "playback: late cancellation never clears a rejoined rider's matching pending ticket");
         // Cancel pending s2: clears input_buf, leaves s1 active, then stopping s1 queues stop_id cleanly
         pending_cancel_ok = pending_cancel_ok &&
                             playback::sequence_change(&target, 0, &s2, &cleared) == KILN_OK && cleared.id == 0 &&
@@ -611,6 +620,22 @@ bool playback_tests() {
                             s_stop.id == fnv_guid(stop_id);
         say(pending_cancel_ok, "playback: cancelling pending swap clears input and allows immediate stop of previous active pose");
     }
+
+    // An existing component with unknown layout is not evidence that the native animation finished.
+    for (bool missing_enum : {false, true}) {
+        std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+        std::memset(fake.actor_buf, 0, sizeof fake.actor_buf);
+        fake.ranged_buf[0] = 4;
+        fake.ranged_size = missing_enum ? sizeof fake.ranged_buf : sizeof fake.ranged_buf - 1;
+        if (missing_enum) playback::load_layouts(build_db(true, true, false));
+        const auto call = fake.next_call;
+        say(playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing && !frame.active.id &&
+            playback::sequence_change(&target, p1, &idle, &ignored) == KILN_ECS_ERR_CONFLICT && fake.next_call == call,
+            missing_enum ? "playback: missing Holster mapping blocks pose re-entry" :
+                           "playback: mismatched animation component size blocks pose re-entry");
+    }
+    fake.ranged_size = sizeof fake.ranged_buf;
+    playback::load_layouts(db);
 
     // Simulate actor without RangedWeapon component (creatures / non-ranged actors)
     std::memset(fake.input_buf, 0, sizeof fake.input_buf);
