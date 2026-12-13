@@ -499,8 +499,10 @@ void dualsense_exit() {
         g_exit.store(true, std::memory_order_release);
     }
     if (g_wake) SetEvent(g_wake);
-    if (g_thread) WaitForSingleObject(g_thread, kExitWaitMs);  // not closed: the process is ending
-    g_mgr->shutdown();  // every open DualSense's motors to 0, then its reads cancelled
+    // Retire the manager before waiting. An enumerator returning during the wait must
+    // already see stopped_ and an in-flight open must drop its handle without starting a reader.
+    g_mgr->shutdown();
+    if (g_thread) WaitForSingleObject(g_thread, kExitWaitMs);  // scan resources live until process exit
 }
 
 KilnResult dualsense_touch_status(uint32_t controller, KilnUiTouchStatus* out) {

@@ -74,6 +74,12 @@ static void report_row(const char*, unsigned, unsigned, const char*) {
     subscriber.join();
 }
 #include "dualsense_attached.inc"
+static std::atomic<bool> g_exit{false};
+static Manager* g_mgr = nullptr;
+static constexpr int g_wake = 1, g_thread = 2, kExitWaitMs = 1000;
+static void SetEvent(int) {}
+static void WaitForSingleObject(int, int) { g_mgr->rescan(0, false, 1); }
+#include "dualsense_exit.inc"
 }  // namespace kui
 
 // kiln_ui_input.h's numbers and layouts are dualsense.h's and Kiln.Ui's (UiNative.RumbleState, TouchStatus, TouchSample)
@@ -275,6 +281,18 @@ int main() {
         CHECK(m.rumble(0, 0, 1, &result) && result == 1167 && p->writes.size() == 1);
         CHECK(m.rumble(0, 0, 0, &result) && !result && is_zero_report(p->writes.back()));
         m.shutdown();
+    }
+    // Simulate discovery finishing during the exit wait on the scanner.
+    {
+        FakeTransport t;
+        t.devices = {usb("late")};
+        Manager m(&t);
+        kui::g_mgr = &m;
+        kui::g_state = 1;
+        kui::dualsense_exit();
+        CHECK(kui::g_exit && t.opened.empty() && m.open_ports() == 0);
+        kui::dualsense_exit();
+        kui::g_mgr = nullptr;
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
