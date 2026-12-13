@@ -15,7 +15,7 @@
 #include <windows.h>
 #include "snapshot_stage.h"
 #include "stage_barrier.h"
-#include "restore_policy.h"
+#include "restore_inventory.h"
 #include "new_world.h"
 #include "io_stats.h"
 #include "world_save_identity.h"
@@ -770,38 +770,19 @@ void apply_staged_restore() {
             logf(KILN_LOG_ERROR, "saves: staged restore NOT applied: %s (the save was left as it was)", err.c_str());
     };
     try {
-        std::ifstream rf(req, std::ios::binary);
-        std::stringstream rs;
-        rs << rf.rdbuf();
-        rf.close();
-        const auto r = nlohmann::json::parse(rs.str(), nullptr, false);
-        if (!r.is_object() || !r.contains("backup") || !r["backup"].is_string()) return err = "bad restore.json", finish(false);
-        const std::string name = r["backup"].get<std::string>();
-        result["backup"] = name;
-        if (name.empty() || name.find_first_of("/\\") != std::string::npos || name.rfind("..", 0) == 0)
-            return err = "bad backup name", finish(false);
-        const std::filesystem::path dir = g_backups / u8p(name);
-        std::ifstream bf(dir / "backup.json", std::ios::binary);
-        std::stringstream bs;
-        bs << bf.rdbuf();
-        const auto b = nlohmann::json::parse(bs.str(), nullptr, false);
-        if (!b.is_object() || !b.contains("worldId") || !b.contains("revision") || !b.contains("saveFiles"))
-            return err = "backup.json missing or incomplete in " + u8s(dir), finish(false);
-        const std::string world = b["worldId"].get<std::string>();
-        const uint32_t rev = b["revision"].get<uint32_t>();
-        // Check every world file first: header GUID + revision as recorded.
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path src = dir / "savegame" / u8p(f.get<std::string>());
+        const auto backup = ksaves::restore::validate(g_backups, ksaves::restore::document(req), [](const auto& path) {
+            struct Identity { std::string id; uint32_t revision, time; };
             Header h;
-            if (!read_header(src, &h)) return err = "unreadable world file " + u8s(src), finish(false);
-            if (guid_text(h.guid) != world || h.revision != rev)
-                return err = "world file " + u8s(src) + " is " + guid_text(h.guid) + " rev " + std::to_string(h.revision) +
-                             ", backup.json says " + world + " rev " + std::to_string(rev),
-                       finish(false);
-        }
+            ksaves::restore::require(read_header(path, &h) && !zero16(h.guid), "unreadable world header");
+            return Identity{guid_text(h.guid), h.revision, h.unix_s};
+        });
+        const auto dir = g_backups / backup.name;
+        const auto& world = backup.world;
+        const auto rev = backup.revision;
+        result["backup"] = backup.name;
         const std::filesystem::path safety = g_backups / ("_before-restore-" + stamp_now()) / "savegame";
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path name_f = u8p(f.get<std::string>());
+        for (const auto& f : {backup.slot}) {
+            const std::filesystem::path name_f = u8p(f);
             const std::filesystem::path cur = g_save_dir / name_f;
             if (std::filesystem::exists(cur, ec)) {
                 std::filesystem::create_directories(safety, ec);
@@ -809,10 +790,10 @@ void apply_staged_restore() {
                 if (ec) return err = "safety copy of " + u8s(cur) + ": " + ec.message(), finish(false);
             }
         }
-        for (const auto& f : b["saveFiles"]) {
-            const std::filesystem::path name_f = u8p(f.get<std::string>());
+        for (const auto& f : {backup.slot}) {
+            const std::filesystem::path name_f = u8p(f);
             if (!copy_atomic(dir / "savegame" / name_f, g_save_dir / name_f, err)) return finish(false);
-            done.push_back("savegame/" + f.get<std::string>());
+            done.push_back("savegame/" + f);
         }
         const std::filesystem::path wsrc = dir / "worlds" / u8p(world);
         if (std::filesystem::exists(wsrc, ec)) {
