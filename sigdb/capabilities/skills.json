@@ -242,7 +242,7 @@
         "SkillTreeCanvas.PanBy"
       ],
       "evidence": [
-        "native/services/skills/canvas.cpp:446-469",
+        "native/services/skills/canvas.cpp:459-482",
         "native/core/abi/services/kiln_skills_canvas.h:1-40"
       ],
       "confidence": "checked",
@@ -259,7 +259,7 @@
         {
           "symbol": "skills/TreePage",
           "mode": "steer",
-          "at": "native/services/skills/canvas.cpp:460"
+          "at": "native/services/skills/canvas.cpp:473"
         }
       ],
       "writes": [
@@ -277,7 +277,7 @@
             "skills/canvas.app_time",
             "skills/canvas.time_now"
           ],
-          "at": "native/services/skills/canvas_logic.h:289"
+          "at": "native/services/skills/canvas_logic.h:291"
         },
         {
           "what": "an empty probe layer of Kiln's own with one named widget, opened and closed to find the UI system (Find's probe)",
@@ -298,7 +298,7 @@
             "ui/scope.node",
             "skills/canvas.node_system"
           ],
-          "at": "native/services/skills/canvas.cpp:171"
+          "at": "native/services/skills/canvas.cpp:175"
         }
       ],
       "api": [
@@ -313,7 +313,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-canvas.json:1-5",
-        "native/services/skills/canvas.cpp:224-290",
+        "native/services/skills/canvas.cpp:228-294",
         "native/services/skills/canvas_logic.h:147-290"
       ],
       "confidence": "checked",
@@ -403,7 +403,7 @@
             "skills/page.entry_unlock_time",
             "skills/page.entry_reachable"
           ],
-          "at": "native/services/skills/page_overflow_logic.h:462"
+          "at": "native/services/skills/page_overflow_logic.h:463"
         }
       ],
       "api": [
@@ -415,7 +415,7 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-page.json:1-5",
         "native/services/skills/page_overflow.cpp:257-315",
-        "native/services/skills/page_overflow_logic.h:797-1071"
+        "native/services/skills/page_overflow_logic.h:798-1072"
       ],
       "confidence": "checked",
       "note": "kiln#274: the game's page keeps 256 nodes, 512 links, 32 roots and 8 neighbours per node inline; past any of them the hooks run the game's own per-node draw, hover, link, learn and respec code for every node of Kiln's copy (up to 4096) through a few stand-in entries, and pass straight through below the caps. Qualified (static) on clients 27054636, 27063612, 27093864 and 27234833: measured on 27093864, the same page code on the other three. Checked against an emulation of the page's code (test_page_overflow.cpp), not in a game here."

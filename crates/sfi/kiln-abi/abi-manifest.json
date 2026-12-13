@@ -1913,7 +1913,7 @@
           "size": 40
         }
       },
-      "sha256": "c49a718ff11e994538433f800aebc8d2ec4f45fcec3fd2a7b9c213890c278b18"
+      "sha256": "b3ff49908bf0d6529e3dda5bc20a039f161d59d9ce4eba795cf70323279a6347"
     },
     "native/core/abi/services/kiln_client_crosshair.h": {
       "function_macros": [],
@@ -10404,7 +10404,7 @@
           "size": 224
         }
       },
-      "sha256": "9534d0f3224264e2b2d3e9bb259f267f0fdb576013e1304dd9dc825c14aa033e"
+      "sha256": "5494d907bc8e379caee340eceb0fcb61be0f899e7113ca840edf4d945fc12f8b"
     },
     "native/core/abi/services/kiln_skills_client.h": {
       "function_macros": [],

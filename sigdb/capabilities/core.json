@@ -232,11 +232,11 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:482",
+          "at": "native/core/src/services/client_build_cursor.cpp:490",
           "literals": [
             "native/core/src/services/client_build_cursor.cpp:14 the result's position: 3 x i64 at +0 (24 bytes)",
             "native/core/src/services/client_build_cursor.cpp:15 kFixedOne=2^32 (the game's WorldPosition is 32.32 fixed point)",
-            "native/core/src/services/client_build_cursor.cpp:460-480 set 1 and hovered material from the explicit target, the exact current hit, the live terrain voxel sampled at a moved target, or 0 (no voxel)"
+            "native/core/src/services/client_build_cursor.cpp:468-488 set 1 and hovered material from the explicit target, the exact current hit, the live terrain voxel sampled at a moved target, or 0 (no voxel)"
           ]
         }
       ],
@@ -251,8 +251,8 @@
         "native/core/src/services/caps.cpp:650-679",
         "native/core/src/services/client_build_cursor_service.cpp:91",
         "native/core/src/services/client_build_cursor_service.cpp:80-146",
-        "native/core/src/services/client_build_cursor.cpp:198-216",
-        "native/core/src/services/client_build_cursor.cpp:440-489",
+        "native/core/src/services/client_build_cursor.cpp:231-249",
+        "native/core/src/services/client_build_cursor.cpp:448-497",
         "sigdb/symbols/client.d/client-build-cursor.json:6-60"
       ],
       "confidence": "checked",
@@ -291,7 +291,7 @@
             "client/cursorq.valid_at",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:482"
+          "at": "native/core/src/services/client_build_cursor.cpp:490"
         }
       ],
       "api": [
@@ -1440,7 +1440,7 @@
             "client/cursorq.valid",
             "client/cursorq.material_at"
           ],
-          "at": "native/core/src/services/client_build_cursor.cpp:482"
+          "at": "native/core/src/services/client_build_cursor.cpp:490"
         }
       ],
       "api": [

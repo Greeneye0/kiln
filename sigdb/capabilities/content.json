@@ -1359,12 +1359,12 @@
         {
           "symbol": "gamedata/RegisterTemplateInfo",
           "mode": "steer",
-          "at": "native/services/content/gamedata_span_arena.cpp:374"
+          "at": "native/services/content/gamedata_span_arena.cpp:378"
         },
         {
           "symbol": "gamedata/DestroyTemplateStorage",
           "mode": "observe",
-          "at": "native/services/content/gamedata_span_arena.cpp:366"
+          "at": "native/services/content/gamedata_span_arena.cpp:370"
         }
       ],
       "writes": [
@@ -1393,7 +1393,7 @@
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_span_arena.h:179-184",
+        "native/services/content/gamedata_span_arena.h:182-187",
         "native/services/content/gamedata_span_arena.cpp:101-186"
       ],
       "confidence": "checked",
