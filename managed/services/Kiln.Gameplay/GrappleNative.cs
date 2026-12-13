@@ -178,18 +178,21 @@ internal sealed unsafe class NativeGrappleWorld : IGrappleWorld
                 return false;
             }
             var backend = Backend.Current;
-            if (_handle != 0 && ReferenceEquals(_backend, backend)) return true;
-            if (!ReferenceEquals(_backend, backend)) _owner = 0;
+            if (!ReferenceEquals(_backend, backend))
+            {
+                _backend = backend;
+                _owner = _handle = 0;
+            }
+            if (_handle != 0) return true;
             if (_owner == 0) _owner = backend.OwnerCreate("kiln.gameplay.grapple");
             ulong handle = 0;
             var rc = t->SetDecider(_owner, &GrappleNative.Dispatch, null, &handle);
-            if (rc != GrappleNative.Ok)
+            if (rc != GrappleNative.Ok || handle == 0)
             {
                 why = $"{Reason} (kiln.gameplay.grapple set_decider: {rc})";
                 return false;
             }
             _handle = handle;
-            _backend = backend;
             return true;
         }
     }

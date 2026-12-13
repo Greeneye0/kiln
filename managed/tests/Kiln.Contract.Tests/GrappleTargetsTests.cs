@@ -27,7 +27,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
             lock (test._logs) test._logs.Add((owner, level, text));
         }
         public nint Service(string name, uint minVersion) => name == GrappleNative.Name && _table != null ? (nint)_table : 0;
-        public ulong OwnerCreate(string id) => 0x6700;
+        public ulong OwnerCreate(string id) { test._ownersCreated++; return 0x6700; }
     }
 
     internal sealed class FakeWorld : IGrappleWorld
@@ -978,6 +978,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     // ---- the native mirror ----
+
+    private int _ownersCreated;
+    [Fact]
+    public void RetryingARefusedInstallReusesTheServiceOwner()
+    {
+        MakeTable();
+        var native = NativeGrappleWorld.Instance;
+        _table->SetDecider = &RefuseDecider;
+        Assert.False(native.SetDecider(out _));
+        _table->SetDecider = &SetDecider;
+        Assert.True(native.SetDecider(out _));
+        native.ClearDecider();
+        Assert.Equal(1, _ownersCreated);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RefuseDecider(ulong owner, delegate* unmanaged[Cdecl]<GrappleNative.Candidate*, void*, uint> fn, void* user, ulong* handle)
+        => GrappleNative.Unavailable;
 
     private static GrappleNative.Table* _table;
     private static readonly List<(ulong Handle, ulong Owner, nint Fn)> Deciders = [];
