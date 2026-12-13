@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed class OfferLifecycleTests : ContractTest
+{
+    private static readonly EntityId Target = new(2048);
+    private readonly ServerPhase _previous = Lifecycle.Phase;
+    private readonly OfferWorld _world = new();
+
+    public OfferLifecycleTests()
+    {
+        Lifecycle.Phase = ServerPhase.Running;
+        Offers.Reset();
+        Offers.World = _world;
+    }
+
+    public override void Dispose()
+    {
+        Offers.Reset();
+        Lifecycle.Phase = _previous;
+        base.Dispose();
+    }
+
+    private sealed class OfferWorld : IOfferWorld
+    {
+        private readonly List<(uint Hash, byte[]? Data)> _changes = [];
+        internal readonly Dictionary<uint, byte[]> Components = [];
+        internal int Capacity = 256;
+
+        public bool Available => true;
+        public bool Exists(uint entity) => entity == Target.Value;
+        public bool Has(uint entity, uint hash) => Exists(entity) && Components.ContainsKey(hash);
+        public bool IsPlayer(uint entity) => false;
+        public WorldPosition? Position(uint entity) => default(WorldPosition);
+        public EntityRef Reference(uint entity) => new(new EntityId(entity), 0);
+        public (uint Sequence, uint Verb)? ReadRuntime(uint entity) =>
+            Components.TryGetValue(Offers.InteractionOfferRuntime, out var bytes)
+                ? (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(bytes, 16)) : null;
+
+        public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
+        {
+            if (_changes.Count >= Capacity) return 5; // KILN_ERR_BUFFER_TOO_SMALL
+            _changes.Add((hash, data));
+            return 0;
+        }
+
+        internal void Apply()
+        {
+            foreach (var (hash, data) in _changes)
+                if (data is null) Components.Remove(hash);
+                else Components.Add(hash, data);
+            _changes.Clear();
+        }
+    }
+
+    private void Advance()
+    {
+        _world.Apply();
+        Step();
+    }
+
+    [Fact]
+    public void Returning_to_the_menu_forgets_unstamped_offers_before_the_next_server_boot()
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        Assert.Equal(OfferStatus.Active, Offers.Status(Target));
+
+        // Hosting stopped. The mod is still loaded and ServerSession advances only at the next boot.
+        Lifecycle.Phase = ServerPhase.Idle;
+        Backend.ServerWorldThread = false;
+        _world.Components.Clear();
+        Step();
+        Assert.Equal(OfferStatus.None, Offers.Status(Target));
+        Assert.Empty(Offers.List());
+        Assert.False(Offers.Wanted);
+        Assert.False(Offers.Available);
+        Assert.False(Offers.TryAdd(Target, "Inspect", 0, _ => { }, out _));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Partially_queued_offers_are_refused_and_cleaned_up(int room)
+    {
+        _world.Capacity = room;
+        var accepted = Offers.TryAdd(Target, "Inspect", 0, _ => { }, out var reason);
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.False(accepted);
+        Assert.Contains("5", reason);
+        Assert.Empty(_world.Components);
+        Assert.False(Offers.Wanted);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Removal_retries_components_that_did_not_fit_in_the_native_queue(int room)
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        Assert.Equal(3, _world.Components.Count);
+        _world.Capacity = room;
+        Assert.True(Offers.Remove(Target));
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.Empty(_world.Components);
+        Assert.False(Offers.Wanted);
+    }
+
+    [Fact]
+    public void Removal_does_not_retry_over_the_games_replacement_offer()
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        Advance();
+        _world.Capacity = 0;
+        Assert.True(Offers.Remove(Target));
+        BitConverter.TryWriteBytes(_world.Components[Offers.InteractionOfferRuntime].AsSpan(16), OfferVerbs.Open);
+        _world.Capacity = 256;
+        Advance();
+        Advance();
+        Assert.Equal(3, _world.Components.Count);
+        Assert.False(Offers.Wanted);
+    }
+}

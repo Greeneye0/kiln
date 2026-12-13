@@ -42,12 +42,15 @@ internal static class SpeedGaits
         Validate(ctx, bands, path);
         if (!states.TryGetValue("Idle", out var idle) || idle == 0)
             throw new BlockError(ctx.Block, path, "the cooked graph needs a usable Idle state");
+        var used = new HashSet<uint> { idle };
         var resolved = new (uint, double, double)[bands.Count];
         for (var i = 0; i < bands.Count; i++)
         {
             var band = bands[i];
             if (!states.TryGetValue(band.State, out var state) || state == 0)
                 throw new BlockError(ctx.Block, $"{path}[{i}].state", $"'{band.State}' is absent from the cooked graph");
+            if (!used.Add(state))
+                throw new BlockError(ctx.Block, $"{path}[{i}].state", $"'{band.State}' shares its cooked state ID with Idle or an earlier gait");
             resolved[i] = (state, band.EnterAt, band.LeaveBelow);
         }
         uint? turnLeft = states.TryGetValue("turn_left", out var tl) && tl != 0 ? tl : null;

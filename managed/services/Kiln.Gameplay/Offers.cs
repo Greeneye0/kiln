@@ -76,6 +76,7 @@ public static class Offers
         CheckPlayerInRange = 0x50311280u;
     internal const int VerifySteps = 10, UpkeepSteps = 30;
     private const byte DefaultRange = 32;
+    private const int QueueFull = 5; // KILN_ERR_BUFFER_TOO_SMALL
 
     internal sealed class Spec
     {
@@ -93,6 +94,7 @@ public static class Offers
         public readonly uint Hash = hash;
         public readonly bool Add = add;
         public int Waited;
+        public bool RetryRemove;
     }
 
     internal sealed class Entry
@@ -121,14 +123,7 @@ public static class Offers
     internal static IOfferWorld World { get => _world ??= new NativeOfferWorld(); set => _world = value; }
 
     /// <summary>True when the server can change offer components, intercept interactions, and read positions.</summary>
-    public static bool Available
-    {
-        get
-        {
-            Gameplay.Used();
-            return World.Available;
-        }
-    }
+    public static bool Available => Lifecycle.Phase != ServerPhase.Idle && World.Available;
 
     /// <summary>
     /// Puts an offer on <paramref name="entity"/>: players near it see a prompt; <paramref name="handler"/> runs (tick
@@ -149,7 +144,6 @@ public static class Offers
     public static bool TryAdd(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason,
         OfferOptions? options = null)
     {
-        Gameplay.Used();
         Services.RequireTickThread("Offers.Add");
         ArgumentNullException.ThrowIfNull(handler);
         var spec = SpecOf(text, verb, options);
@@ -249,7 +243,9 @@ public static class Offers
     private static void SyncWorld()
     {
         var session = Lifecycle.ServerSession;
-        if (_worldSession == session) return;
+        // A host keeps client and both-side mods loaded in the menu. The session counter
+        // advances only on the next boot, so drop the previous server's handlers in Idle.
+        if (_worldSession == session && Lifecycle.Phase != ServerPhase.Idle) return;
         _worldSession = session;
         if (Entries.Count == 0) return;
         var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
@@ -271,6 +267,7 @@ public static class Offers
     private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
     {
         SyncWorld();
+        if (Lifecycle.Phase == ServerPhase.Idle) return "no server world is running";
         if (owner is { Alive: false }) return "the mod is unloading";
         var w = World;
         if (!w.Available) return "offers need gameplay component changes, interaction events, and world positions";
@@ -307,13 +304,27 @@ public static class Offers
             Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
             Owner = owner, Spec = spec, Handler = handler,
         };
-        var rc = w.Change(owner?.Owner ?? 0, entity, InteractionOfferRuntime, RuntimeBytes(spec), true);
-        if (rc != 0) return $"changing components was refused (kiln error {rc})";
-        entry.Pending.Add(new Change(InteractionOfferRuntime, true));
-        if (!w.Has(entity, ClientInteractionOffer) && w.Change(owner?.Owner ?? 0, entity, ClientInteractionOffer, new byte[12], true) == 0)
-            entry.Pending.Add(new Change(ClientInteractionOffer, true));
-        if (!w.Has(entity, CheckPlayerInRange) && w.Change(owner?.Owner ?? 0, entity, CheckPlayerInRange, [spec.Range], true) == 0)
-            entry.Pending.Add(new Change(CheckPlayerInRange, true));
+        int AddComponent(uint hash, byte[] data)
+        {
+            var result = w.Change(owner?.Owner ?? 0, entity, hash, data, true);
+            if (result == 0) entry.Pending.Add(new Change(hash, true));
+            return result;
+        }
+
+        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(spec));
+        if (rc == 0 && !w.Has(entity, ClientInteractionOffer))
+            rc = AddComponent(ClientInteractionOffer, new byte[12]);
+        if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
+            rc = AddComponent(CheckPlayerInRange, [spec.Range]);
+        var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
+        if (rc != 0)
+        {
+            if (entry.Pending.Count == 0) return reason;
+            // The queue can fill partway through an offer. Track the accepted changes
+            // until they land so Step can undo them without ever activating the offer.
+            entry.Removing = entry.Lost = true;
+            entry.Handler = static _ => { };
+        }
         Entries[entity] = entry;
         Watch(owner);
         if (_tick is null || _tickGeneration != ServiceTick.Generation)
@@ -321,8 +332,7 @@ public static class Offers
             _tickGeneration = ServiceTick.Generation;
             _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
         }
-        Gameplay.Enable();
-        return "";
+        return reason;
     }
 
     private static void Watch(ModContext? owner)
@@ -357,8 +367,11 @@ public static class Offers
         var w = World;
         if (w.Exists(e.Entity) && SameEntity(e) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e)))
             foreach (var hash in new[] { InteractionOfferRuntime, ClientInteractionOffer, CheckPlayerInRange })
-                if (e.Added.Contains(hash) && w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false) == 0)
-                    e.Pending.Add(new Change(hash, false));
+                if (e.Added.Contains(hash))
+                {
+                    var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false);
+                    if (rc is 0 or QueueFull) e.Pending.Add(new Change(hash, false) { RetryRemove = rc == QueueFull });
+                }
         if (e.Pending.Count == 0) Entries.Remove(e.Entity);
     }
 
@@ -397,6 +410,19 @@ public static class Offers
                         if (c.Add) e.Added.Add(c.Hash);
                         else e.Added.Remove(c.Hash);
                         e.Pending.RemoveAt(i);
+                    }
+                    else if (exists && c.RetryRemove)
+                    {
+                        // Only retry an unqueued removal. Recheck ownership after every wait,
+                        // and start the verification clock only once the queue accepts it.
+                        if (w.Has(e.Entity, InteractionOfferRuntime) && !StillOurs(e))
+                        {
+                            e.Pending.RemoveAt(i);
+                            continue;
+                        }
+                        var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, c.Hash, null, false);
+                        if (rc == 0) c.RetryRemove = false;
+                        else if (rc != QueueFull) e.Pending.RemoveAt(i);
                     }
                     else if (!exists || ++c.Waited >= VerifySteps)
                     {
@@ -535,7 +561,6 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         ("defaultSequence.value", sizeof(uint)), ("defaultVerbId.value", sizeof(uint)));
     private bool _layoutWarned;
     private WorldTable* _w;
-    private bool _looked;
 
     private static uint Hash(string name)
     {
@@ -544,17 +569,8 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         return h;
     }
 
-    private WorldTable* W
-    {
-        get
-        {
-            if (_looked) return _w;
-            _looked = true;
-            var w = Services.Get<WorldTable>("kiln.world", 1);
-            if (w != null && w->Header.Size >= (uint)sizeof(WorldTable)) _w = w;
-            return _w;
-        }
-    }
+    // A probe can precede service publication. Cache only a successful lookup.
+    private WorldTable* W => _w != null ? _w : (_w = Services.Get<WorldTable>("kiln.world", 1));
 
     private static delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint, uint, int> ChangeFn =>
         GameplayNative.ComponentChange(GameplayNative.T);
@@ -563,6 +579,9 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     {
         get
         {
+            // Interception can be present even when the gameplay subscription was
+            // refused. Never install a prompt without its request and acceptance events.
+            if (!Gameplay.Enable()) return false;
             var t = GameplayNative.T;
             if (W == null || W->Position == null || ChangeFn == null || t == null) return false;
             GameplayNative.Status status = default;

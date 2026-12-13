@@ -172,6 +172,7 @@ internal static class NpcCompiler
     {
         var gaits = Join(path, "gaits");
         SpeedGaits.Validate(ctx, a.Gaits, gaits);
+        if (a.States == null) throw new BlockError(ctx.Block, Join(path, "states"), "a map of state names to clips is required");
         if (a.Template != null && a.Clips != null) throw new BlockError(ctx.Block, Join(path, "clips"), $"an animation is the game's graph of {a.Template} or clips of yours, not both");
         if (a.Template == null && a.Clips == null) throw new BlockError(ctx.Block, Join(path, "clips"), "an animation is a glTF of the mod with its clips, or a game creature's: say clips, or start from a premade (like)");
         if (a.Template != null)
@@ -205,15 +206,18 @@ internal static class NpcCompiler
 
     private static void CheckClip(BlockContext ctx, Clip c, string path)
     {
-        if (c.Name == null && c.Blend == null) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
+        if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
         if (c.Name is { Length: 0 }) ctx.Tolerate(path, "a glTF animation's name, or a blend; no glTF animation has an empty name, so the cook makes no clip of it");
+        if (c.BlendIn is { } blendIn && !double.IsFinite(blendIn))
+            throw new BlockError(ctx.Block, $"{path}.blendIn", "a finite number of seconds is required");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
         // play state only at the clip's end, so after the first hit the creature would stay in that pose
-        if (c.Speed is <= 0) throw new BlockError(ctx.Block, $"{path}.speed", $"{c.Speed} must be more than 0");
+        if (c.Speed is { } speed && (!double.IsFinite(speed) || speed <= 0))
+            throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite");
         if (c.Blend is { } b)
         {
-            if (b.Clips.Count < 2) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
+            if (b.Clips is not { Count: >= 2 }) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
             foreach (var k in b.Clips.Keys)
                 // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
                 if (!double.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !double.IsFinite(point))
@@ -345,14 +349,21 @@ internal static class NpcCompiler
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    private static bool ResourceId(JsonNode? node, out Guid id)
+    {
+        id = Guid.Empty;
+        return node is JsonValue value && value.TryGetValue<string>(out var text) &&
+            Guid.TryParse(text, out id) && id != Guid.Empty;
+    }
+
     private static Graph CookedGraph(BlockContext ctx, string mod, string graph, string path, string file)
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
         BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
         static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-        if (j is not JsonObject || !Guid.TryParse(Text(j["guid"]), out var guid) ||
-            !Guid.TryParse(Text(j["skeleton"]), out var skeleton)) throw Invalid("graph or skeleton GUID");
+        if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
+            throw Invalid("graph or skeleton GUID");
         if (j["states"] is not JsonObject rows) throw Invalid("states");
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
         foreach (var (k, v) in rows)
@@ -401,8 +412,10 @@ internal static class NpcCompiler
         var stem = model.Replace('/', '_');
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{stem}.model.json"))
                 ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it");
+        if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
+            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again");
         if (body != null) NpcPhysics.CheckCooked(ctx, body, j, model, "body");
-        return (Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]?.GetValue<string>() ?? Guid.Empty.ToString()), j["boundingBox"]);
+        return (guid, skeleton, j["boundingBox"]);
     }
 
     /// <summary>On a dedicated server whose cook skipped the renderer (no <c>&lt;stem&gt;.model.json</c>): the model's GUID from the body

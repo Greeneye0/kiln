@@ -72,11 +72,17 @@ internal static class PetCreatures
     }
 
     // A later registration for this id owns its own name, template and level limit.
-    internal static void RefreshBlockName(PetCreatureInfo registered, string name, DisplayNameSource source)
+    internal static void RefreshBlock(PetCreatureInfo registered, CreatureTemplate? template, string name, DisplayNameSource source)
     {
         lock (Gate)
             if (Blocks.TryGetValue(registered.Id, out var current) && ReferenceEquals(current, registered))
-                Blocks[registered.Id] = registered with { DisplayName = name, NameSource = source };
+                Blocks[registered.Id] = registered with
+                {
+                    Template = template?.Id ?? registered.Template,
+                    LevelMax = template?.LevelMax ?? registered.LevelMax,
+                    DisplayName = name,
+                    NameSource = source,
+                };
     }
 
     internal static void ResetForTests()

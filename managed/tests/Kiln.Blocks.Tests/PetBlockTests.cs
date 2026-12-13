@@ -149,8 +149,10 @@ public sealed class PetBlockTests : IDisposable
     {
         var mod = Mod(late ? "pets-late-catalog" : "pets-catalog");
         var ready = !late;
-        CreatureHandle.GameNameOverride = template => ready && template == Bodies.Vukah.Template
-            ? ("Vukah Warrior", DisplayNameSource.Catalog) : null;
+        var template = new CreatureTemplate(Guid.NewGuid(), Bodies.Vukah.Template!, "Vukah Warrior", CreatureKind.Enemy,
+            CreatureFlags.None, Faction.None, 1, 25, 0, default, default, 0, 0, 1, 1, default, default);
+        var previous = NpcCompiler.GameTemplate;
+        NpcCompiler.GameTemplate = name => ready && name == template.Name ? template : null;
         try
         {
             Compiler.Define(mod, "wolf-pet", new CreatureBlock { Body = Bodies.Vukah });
@@ -165,8 +167,14 @@ public sealed class PetBlockTests : IDisposable
             Assert.Equal(("Vukah Warrior", DisplayNameSource.Catalog), PetNames.Of(definition, definition.Id));
             Assert.Equal(("Nightfang", DisplayNameSource.Mod), PetNames.Of(named, named.Id));
             Assert.Equal(("Rex", DisplayNameSource.Mod), PetNames.Of(definition with { Name = "Rex" }, definition.Id));
+            // Taming matches a game body by template, and pet summoning uses the catalog level cap.
+            foreach (var pet in new[] { named, definition })
+            {
+                var resolved = PetCreatures.Resolve(pet.Creature, out _)!;
+                Assert.Equal((template.Id, template.LevelMax), (resolved.Template, resolved.LevelMax));
+            }
         }
-        finally { CreatureHandle.GameNameOverride = null; }
+        finally { NpcCompiler.GameTemplate = previous; }
     }
 
     [Fact]
@@ -178,7 +186,9 @@ public sealed class PetBlockTests : IDisposable
         Compiler.Lower(mod, "wolf", new PetBlock { Creature = "wolf-pet" }).Low.CommitAfter();
         var replacement = Guid.NewGuid();
         PetCreatures.RegisterBlock(id, id, replacement, id, 20, "New wolf");
-        CreatureHandle.GameNameOverride = _ => ("Old wolf", DisplayNameSource.Catalog);
+        var previous = NpcCompiler.GameTemplate;
+        NpcCompiler.GameTemplate = name => new CreatureTemplate(Guid.NewGuid(), name, "Old wolf", CreatureKind.Enemy,
+            CreatureFlags.None, Faction.None, 1, 25, 0, default, default, 0, 0, 1, 1, default, default);
         try
         {
             foreach (var check in mod.ReadyChecks.ToList()) check(problem => Assert.Fail(problem));
@@ -186,7 +196,7 @@ public sealed class PetBlockTests : IDisposable
             Assert.Equal((replacement, 20, "New wolf", DisplayNameSource.Mod),
                 (current.Template, current.LevelMax, current.DisplayName, current.NameSource));
         }
-        finally { CreatureHandle.GameNameOverride = null; }
+        finally { NpcCompiler.GameTemplate = previous; }
     }
 
     [Fact]
