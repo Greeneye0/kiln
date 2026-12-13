@@ -950,6 +950,14 @@ fn refused(msg: impl Into<String>) -> Error {
 pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn Fn(&str) -> Result<()>) -> Result<RepairRecord> {
     let install = input.install;
     let game = install.path.as_path();
+    if let Some(p) = crate::proc::find_game(install)? {
+        return Err(Error::new(ErrorCode::GameRunning, format!("{} is running (pid {}): close the game first.", install.exe, p.pid)));
+    }
+    if steam_updating(install) {
+        return Err(Error::new(ErrorCode::SteamUpdating, "Steam is updating or checking the game's files: wait until it is done."));
+    }
+    // the lock first: the plan checked against the token below is the one that runs (cooks, installs and starts hold it too)
+    let _lock = crate::state::lock_game(game, std::time::Duration::from_secs(3), &|| false)?;
     let finding = find(input, id).ok_or_else(|| Error::not_found(format!("Kiln Doctor finds no \"{id}\" now: check again.")))?;
     let fix = finding.fix.as_ref().ok_or_else(|| refused(format!("\"{id}\" has no repair.")))?;
     if fix.kind != FixKind::Doctor {
@@ -958,13 +966,6 @@ pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn F
     if fix.token != token {
         return Err(Error::new(ErrorCode::Conflict, "Something changed since the check: check again, then look at the repair before you say yes."));
     }
-    if let Some(p) = crate::proc::find_game(install)? {
-        return Err(Error::new(ErrorCode::GameRunning, format!("{} is running (pid {}): close the game first.", install.exe, p.pid)));
-    }
-    if steam_updating(install) {
-        return Err(Error::new(ErrorCode::SteamUpdating, "Steam is updating or checking the game's files: wait until it is done."));
-    }
-    let _lock = crate::state::lock_game(game, std::time::Duration::from_secs(3), &|| false)?;
     let action = fix.action.clone().unwrap_or_default();
     let now = crate::util::now_unix();
     let rid = format!("{}-{action}", crate::util::ts_compact(now));
@@ -993,7 +994,8 @@ pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn F
                 .ok_or_else(|| Error::not_found("The loader is not there now: check again."))?;
             run_set_aside(game, &plan, &mut rec)
         }
-        "chain-off" => run_chain_off(game, &missing_chain_entries(game), &mut rec),
+        // exactly the lines the preview listed (its token matched just now)
+        "chain-off" => run_chain_off(game, &fix.changes.iter().filter_map(|c| c.line.clone()).collect::<Vec<_>>(), &mut rec),
         other => Err(refused(format!("Kiln Doctor has no repair \"{other}\"."))),
     };
     if let Err(e) = &result {
