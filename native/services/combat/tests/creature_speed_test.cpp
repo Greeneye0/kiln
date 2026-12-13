@@ -454,6 +454,29 @@ static void players_identical() {
     CHECK(a.counters.seq == b.counters.seq && a.counters.unmarked == b.counters.unmarked);
     CHECK(a.counters.graph > 0 && a.counters.graph == b.counters.graph);
     CHECK(b.cc.authority == 0 && b.cc.presentation == 0 && b.cc.graph == 0);
+    // The original binder is dormant at identity. A creature rate must not
+    // blank a player binding while player rates are temporarily disabled.
+    KilnRegisters player_graph{};
+    uint8_t storage[0x200]{};
+    player_graph.rbp = reinterpret_cast<uintptr_t>(storage + 0x100);
+    player_graph.rax = player_graph.rcx = 0x10000;
+    const uint32_t actor = 4;
+    std::memcpy(storage + 0x100 + a.L.server_actor, &actor, 4);
+    const float normal[] = {1, 1, 1};
+    for (auto* world : {&a, &b}) {
+        world->records.put(kAuthority, actor, 2.5f, 999);
+        CHECK(world->rates.set(normal, nullptr, 0, &any) && !any);
+        CHECK(world->bindings.put(player_graph.rax, 2.5f, 3000));
+    }
+    graph_bind(player_graph, a.L, a.env(kAuthority, kProgGraph, 999, 4, 3001));
+    graph_bind_all(player_graph, b.L, b.env(kAuthority, kProgGraph, 999, 4, 3001), b.cenv());
+    CHECK(a.rates.set(d, p, 1, &any) && b.rates.set(d, p, 1, &any));
+    const float delta = 0.02f;
+    std::memcpy(player_graph.xmm3.bytes, &delta, 4);
+    auto mixed = player_graph;
+    graph_eval(player_graph, a.env(kScopeNone, kProgNone, 0, 0, 3002), a.counters);
+    graph_eval_all(mixed, b.env(kScopeNone, kProgNone, 0, 0, 3002), b.counters, b.cenv(), b.cc);
+    CHECK(std::memcmp(&player_graph, &mixed, sizeof mixed) == 0);
     // with no creature rows at all, seq_clock_all is seq_clock (and creature ids keep the game's timing)
     auto c_p = std::make_unique<World>();
     World& c = *c_p;

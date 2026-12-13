@@ -840,10 +840,8 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
     std::memcpy(&actor, reinterpret_cast<const uint8_t*>(r.rbp) + slot, 4);
     // Rebinding the pointer to the other kind of actor clears its old entry, without allocating a slot.
     const bool player = is_player(actor);
-    const float rate = player && env.rates->scaling() && run_allows(env.mark.scope, actor, env.local_player)
-                           ? env.records->recent(env.mark.scope, actor, env.mark.step)
-                           : 1.0f;
-    env.bindings->put(r.rax, rate, env.now_ms);
+    if (player) graph_bind(r, L, env);
+    else env.bindings->put(r.rax, 1.0f, env.now_ms);  // retire an old player binding on pointer reuse
     CreatureBindings::Record record;
     const auto scope = env.mark.scope;
     const auto* records = scope == kAuthority ? ce.authority : scope == kPresentation && ce.presentation_on ? ce.presentation : nullptr;
