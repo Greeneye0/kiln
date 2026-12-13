@@ -13,7 +13,7 @@ one (`compose.h` `Result::game_texts`; a later mod's same slot and language is a
 `plan_cache.cpp` `gameTexts`, compose version 3). At each start's live handoff (`stage_service.cpp` `hand_game_texts`) the
 set goes to kiln.content (`newcontent.cpp` "game entries' own texts"):
 
-- Client Pre or a handoff on that live client world thread verifies the world and session. A worker or menu
+- Client Pre or a handoff on that live client world thread verifies the world, session, numeric item ID and object GUID. A worker or menu
   handoff only queues the plan. The client retains the item identity, original 16 bytes and replacement for each slot.
   Clones inherit the original tag. The hosted server can flush or reset its store independently.
 - the Kiln tag is derived from the item's own GUID, the slot and an attempt number (the same on every client and start). A
@@ -31,8 +31,8 @@ perks and buffs have no resident-record text backend in kiln.content, so their r
 their edits are refused by name, per mod, in `registry.json`.
 
 **Capabilities.** `registry.<registry>.game_texts`, one per registry whose entries take texts (items, perks, buffs), from
-`Env::game_text_support` (`nc_registry_game_text_reason`): items available on a client with client step and stop callbacks, `layouts()`, 16-byte name and
-description fields and the loca hook; wrong-side on a dedicated server; the text hook's own reason when it is off.
+`Env::game_text_support` (`nc_registry_game_text_reason`): items require the verified build and its item identity mapping, client step and stop
+callbacks, reflected 16-byte GUID fields for the name and description, and the loca hook; wrong-side on a dedicated server; the text hook's own reason when it is off.
 
 **Evidence boundary.** Host tests drive the real `newcontent.cpp` code over a fake item map, fake reflection, a fake store
 and the fake loca lookup (`tests/registry_game_text_test.cpp`): shared tags, languages, derivation collisions, a new

@@ -66,6 +66,7 @@
 #include "drop_walk.h"  // G6b: the lists this back-end extends, for the walk
 #include "services/kiln_gamedata.h"  // KILN_GD_TEMPLATES: an added station's placed form is a template clone
 #include "registry_live.h"
+#include "registry/game_texts.h"
 #include "registry/visibility.h"
 #include "shown_self.h"  // the game's shown-item swap: a copy of a building tool shows as itself (client hooks below)
 #include "text_names.h"  // text_language() / item_name(): the pool's languages and the item-name copy (since 0.2.0-dev.32.17)
@@ -5746,6 +5747,7 @@ struct GameTextWant {
     int slot = 0;              // kTextPaths index: 0 name, 2 description
     TextSet texts;
     std::string mods;          // contributors in load order
+    std::array<uint8_t, 16> guid;
     bool operator==(const GameTextWant&) const = default;
 };
 using GameTextKey = std::pair<uint32_t, int>;  // item, slot
@@ -5896,6 +5898,10 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             fail("the item's record is unreadable or its id changed");
             continue;
         }
+        if (std::memcmp(w.guid.data(), applied.item, 16)) {
+            fail("the item number now belongs to a different object");
+            continue;
+        }
         if (store_game_original(addr, 16, under)) {
             fail("another content layer owns the item's tag");
             continue;
@@ -5950,14 +5956,13 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
 // A worker, menu or hosted server handoff publishes intent only. Client Pre also runs after an early registry load.
 bool nc_registry_game_text_support(const std::string& registry, std::string* why);
 
-void nc_registry_game_texts(const std::vector<std::tuple<std::string, std::string, uint32_t, std::string, std::map<std::string, std::string>, std::string>>& rows,
-                            std::map<std::string, std::string>* failed) {
+void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::string, std::string>* failed) {
     std::lock_guard lock(store_mutex());
     const bool client = g_api && g_api->side() == KILN_SIDE_CLIENT;
     std::string items_why;
     const bool items_ok = nc_registry_game_text_support("items", &items_why);
     std::vector<GameTextWant> want;
-    for (const auto& [registry, id, num, slot, texts, mods] : rows) {
+    for (const auto& [registry, id, num, slot, texts, mods, guid] : rows) {
         const std::string key = registry + "|" + id;
         if (registry != "items") {
             (*failed)[key] = registry + " " + id + ": this kiln.content has no record text backend for " + registry + " yet; its texts stay the game's";
@@ -5972,7 +5977,12 @@ void nc_registry_game_texts(const std::vector<std::tuple<std::string, std::strin
         if (index != 0 && index != 2) { (*failed)[key] = "items " + id + ": its " + slot + " is not a text an item takes"; continue; }
         TextSet t;
         for (const auto& [lang, text] : texts) t[lang_key(lang)] = text;
-        if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods});
+        std::array<uint8_t, 16> expected{};
+        if (!guid_parse(guid, expected.data()) || expected == std::array<uint8_t, 16>{}) {
+            (*failed)[key] = "items " + id + " has no stable object identity on this build";
+            continue;
+        }
+        if (!t.empty()) want.push_back({registry, id, num, index, std::move(t), mods, expected});
     }
     if (want != g_game_text_want) {
         g_game_text_write = &write_batch;

@@ -17,7 +17,6 @@
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
-#include <tuple>
 #include <utility>
 
 #include "../../../core/src/services/boot_archive_view.h"
@@ -52,6 +51,7 @@
 #include "assets_section.h"
 #include "status_fill.h"
 #include "../../assets/kiln_assets_internal.h"
+#include "game_texts.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -63,10 +63,6 @@
 
 namespace kc {
 bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootview_eml.cpp
-// 0.2.0-dev.33 F (newcontent.cpp, "game entries' own texts"): rows (registry, id, item number, slot, language -> text, mods).
-void nc_registry_game_texts(const std::vector<std::tuple<std::string, std::string, uint32_t, std::string, std::map<std::string, std::string>, std::string>>& rows,
-                            std::map<std::string, std::string>* failed);
-uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* why);
 #if KC_GAMEDATA
 namespace gd {
 uint64_t clones_export_fingerprint();  // gamedata.h (gamedata_clones.cpp)
@@ -1164,19 +1160,20 @@ void look_for_other_hooks(bool force) {
     runner().set_hook_lines(std::move(lines));
 }
 
-
 // 0.2.0-dev.33 F: the composed game entries' own texts go to kiln.content (nc_registry_game_texts), which gives each listed item's
 // record a text tag of its own on the client world; what this side cannot do is refused by name (each mod that gave a text) and
 // leaves the plan's texts. An unchanged set does nothing there, so the same start's handoff again (a world load) is free.
-void hand_game_texts(const std::map<std::string, uint32_t>& nums, Result* result) {
-    std::vector<std::tuple<std::string, std::string, uint32_t, std::string, std::map<std::string, std::string>, std::string>> rows;
+void hand_game_texts(const RegistryLive& in, Result* result) {
+    std::vector<GameTextRow> rows;
     for (const auto& [ref, texts] : result->game_texts) {
-        const auto num = nums.find(ref.registry + "|" + ref.id);
+        const std::string key = ref.registry + "|" + ref.id;
+        const auto num = in.nums.find(key);
+        const auto guid = in.ids.find(key);
         std::string mods;
         for (const auto& mod : texts.mods) mods += (mods.empty() ? "" : ", ") + mod;
         for (const auto& [slot, set] : texts.texts)
-            rows.emplace_back(ref.registry, ref.id, num == nums.end() ? 0u : num->second, slot,
-                              std::map<std::string, std::string>(set.begin(), set.end()), mods);
+            rows.push_back({ref.registry, ref.id, num == in.nums.end() ? 0u : num->second, slot,
+                            {set.begin(), set.end()}, mods, guid == in.ids.end() ? std::string() : guid->second});
     }
     std::map<std::string, std::string> failed;
     nc_registry_game_texts(rows, &failed);
@@ -1435,7 +1432,7 @@ void bind_service() {
         wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         registry_entries_start(&in);  // the added entries, and the links between game skill nodes (review-gate-g6b: with no entry too)
         Result reconciled = in.result;
-        hand_game_texts(in.nums, &reconciled);  // 0.2.0-dev.33 F: game entries' own texts, presentation on the client world's records
+        hand_game_texts(in, &reconciled);  // 0.2.0-dev.33 F: game entries' own texts, presentation on the client world's records
         const auto schema = in.schema;
         registry_live_install(std::move(in));
         // the Gate (DESIGN 1.1): the registries are its definitions kinds; a core without the Gate takes none

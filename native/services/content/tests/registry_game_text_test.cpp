@@ -394,6 +394,9 @@ bool guid_parse(const std::string& s, uint8_t out[16]) {
         if (c != '-') hex += c;
     if (hex.size() != 32) return false;
     for (int i = 0; i < 16; ++i) out[i] = static_cast<uint8_t>(std::strtoul(hex.substr(i * 2, 2).c_str(), nullptr, 16));
+    std::reverse(out, out + 4);
+    std::reverse(out + 4, out + 6);
+    std::reverse(out + 6, out + 8);
     return true;
 }
 std::string guid_text(const uint8_t*) { return "00000000-0000-0000-0000-000000000000"; }
@@ -584,7 +587,8 @@ void check(bool ok, const std::string& what) {
     if (!ok) ++failures;
 }
 
-using Rows = std::vector<std::tuple<std::string, std::string, uint32_t, std::string, std::map<std::string, std::string>, std::string>>;
+using Rows = std::vector<kc::GameTextRow>;
+constexpr auto kLvl5Guid = "53525150-5554-5756-5859-5a5b5c5d5e5f";
 
 // the game's shared name tag (two ice bolt ammo items name themselves with it) and its texts, a description tag
 const uint8_t kSharedName[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xf0, 0x01};
@@ -624,7 +628,7 @@ void client_world() {
 }
 
 Rows frost_lance(const std::map<std::string, std::string>& name = {{"en", "Frost Lance"}}) {
-    return {{"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "name", name, "frost-mod"}};
+    return {{"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "name", name, "frost-mod", kLvl5Guid}};
 }
 
 void case_shared_tag() {
@@ -647,7 +651,7 @@ void case_shared_tag() {
     // the description too, in every language
     fake::set_language(1);
     Rows rows = frost_lance();
-    rows.emplace_back("items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "description", std::map<std::string, std::string>{{"*", "A lance of frost."}}, "frost-mod");
+    rows.push_back({"items", "ammo_t1_spell_ice_bolt_lvl5", kLvl5, "description", {{"*", "A lance of frost."}}, "frost-mod", kLvl5Guid});
     kc::nc_registry_game_texts(rows, &failed);
     const uint32_t desc = tag_at(g_lvl5, 0x68);
     check(failed.empty() && desc != kDescTag && desc != own, "the description gets a Kiln tag of its own, not the name's");
@@ -854,10 +858,23 @@ void case_guarded_undo() {
     check(tag_at(g_lvl5, 0x48) == kDescTag, "undo leaves a later writer's bytes alone");
 }
 
+void case_reused_number() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    auto rows = frost_lance();
+    rows[0].guid.clear();
+    kc::nc_registry_game_texts(rows, &failed);
+    check(!fake::puts && !failed.empty(), "missing object identity cannot authorize a write");
+    failed.clear();
+    g_lvl5[4] ^= 1;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!fake::puts && !failed.empty() && tag_at(g_lvl5, 0x48) == kNameTag, "a different object with the same item number is never edited");
+}
+
 void case_missing_item() {
     client_world();
     std::map<std::string, std::string> failed;
-    Rows rows = {{"items", "not_in_this_world", kMissing, "name", {{"en", "Nothing"}}, "frost-mod"}};
+    Rows rows = {{"items", "not_in_this_world", kMissing, "name", {{"en", "Nothing"}}, "frost-mod", kLvl5Guid}};
     kc::nc_registry_game_texts(rows, &failed);
     check(failed.count("items|not_in_this_world") && failed["items|not_in_this_world"].find("not in this world's item registry") != std::string::npos,
           "an item the world's registry lacks: refused by name: " + (failed.empty() ? std::string("(none)") : failed.begin()->second));
@@ -870,9 +887,9 @@ void case_missing_item() {
 void case_refused() {
     client_world();
     std::map<std::string, std::string> failed;
-    Rows rows = {{"perks", "perk_x", 0x1234, "name", {{"en", "X"}}, "a"},
-                 {"buffs", "buff_y", 0x2345, "description", {{"en", "Y"}}, "b"},
-                 {"items", "no_number", 0, "name", {{"en", "Z"}}, "c"}};
+    Rows rows = {{"perks", "perk_x", 0x1234, "name", {{"en", "X"}}, "a", {}},
+                 {"buffs", "buff_y", 0x2345, "description", {{"en", "Y"}}, "b", {}},
+                 {"items", "no_number", 0, "name", {{"en", "Z"}}, "c", {}}};
     kc::nc_registry_game_texts(rows, &failed);
     check(failed.count("perks|perk_x") && failed["perks|perk_x"].find("no record text backend for perks") != std::string::npos, "a perk: refused, no backend");
     check(failed.count("buffs|buff_y") && failed["buffs|buff_y"].find("no record text backend for buffs") != std::string::npos, "a buff: refused, no backend");
@@ -928,6 +945,7 @@ int main() {
         {"the handoff on another thread", &case_other_thread},
         {"a failed join and a new host", &case_join_stop},
         {"guarded tag undo", &case_guarded_undo},
+        {"a number reused for a different item", &case_reused_number},
         {"an item the world lacks", &case_missing_item},
         {"perks, buffs and an item without a number", &case_refused},
         {"a dedicated server", &case_server},

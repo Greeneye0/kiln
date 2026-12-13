@@ -245,8 +245,8 @@ void registry_caps(const std::string& dir) {
         Rows rows;
         stage::Env e;
         e.side = "client";
-        e.exe_sha256 = kExe;
-        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) { return map::load_dir(dir, "client", kExe, rm, errs); };
+        e.exe_sha256 = kClientExe;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) { return map::load_dir(dir, "client", kClientExe, rm, errs); };
         e.report_cap = [&](const std::string& name, uint32_t state, uint32_t reason, const std::string& detail) {
             check(rows.emplace(name, Row{state, reason, detail}).second, "row reported once: " + name);
             return KILN_OK;
@@ -256,6 +256,18 @@ void registry_caps(const std::string& dir) {
             *why = "this kiln.content has no record text backend for " + registry + " yet";
             return KILN_CAP_REASON_SERVICE_OLDER;
         };
+        auto unknown = e;
+        unknown.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.verified = false;
+            return ok;
+        };
+        stage::Runner unverified(std::move(unknown));
+        unverified.run({});
+        const auto unavailable = rows.find("registry.items.game_texts");
+        check(unavailable != rows.end() && unavailable->second.state == KILN_CAP_UNAVAILABLE &&
+              unavailable->second.reason == KILN_CAP_REASON_POLICY, "an unverified map cannot authorize item tag writes");
+        rows.clear();
         stage::Runner runner(std::move(e));
         runner.run({});
         size_t text_rows = 0;
@@ -411,6 +423,53 @@ std::vector<boothook::OldDoc> old_patch() {
     d.type = "keen::BalancingTable";
     d.sets = {{"playerLevelCap", 55}, {"skillPointsPerLevel", {{"mul", 2}}}};
     return {d};
+}
+
+void stock_text_stage(const std::string& dir) {
+    auto run = [&](Files& files, const std::string& side, const std::string& name, const std::string& local = "", bool verified = true) {
+        TreeView view = world();
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.exe_sha256 = side == "client" ? kClientExe : kExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            if (!verified) rm->build.verified = false;
+            return ok;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
+            return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
+        };
+        e.data = [&](const Schema& schema) {
+            auto edit = [&](const std::string& mod, const std::string& value) {
+                json row = {{"registry", "items"}, {"select", "game:plank"}, {"gameTexts", true}, {"name", {{"de", value}}}};
+                return stage::read_sections(mod, "1", {{"content/words.json", json{{"registry", {{"alter", json::array({row})}}}}.dump()}}, schema);
+            };
+            auto rows = edit("shared", name);
+            if (!local.empty()) {
+                auto only = edit("personal", local);
+                rows.insert(rows.end(), only.begin(), only.end());
+            }
+            return rows;
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"shared","version":"1","side":"both","registry":true},{"mod":"personal","version":"1","side":"client","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        json report = json::parse(files.report);
+        if (!verified) {
+            check(!report.contains("gameTexts") && report["counts"]["refused"] == 1 &&
+                  live.result && live.result->game_texts.empty(), "an unverified build hands no item tag to the writer");
+        } else {
+            check(report.contains("gameTexts") && report["gameTexts"].size() == 1 && report["counts"]["refused"] == 0,
+                  "a stock text plan reaches the live handoff: " + report["refused"].dump());
+        }
+        return report["bootSync"];
+    };
+    Files unsupported;
+    run(unsupported, "client", "Brett", "", false);
 }
 
 void client_only_stage(const std::string& dir) {
@@ -5054,6 +5113,7 @@ int main(int argc, char** argv) {
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }}, {"plan_cache_keeps_an_entrys_texts", [&] { plan_cache_keeps_an_entrys_texts(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"stock_text_stage", [&] { stock_text_stage(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

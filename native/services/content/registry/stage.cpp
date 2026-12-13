@@ -1417,6 +1417,22 @@ struct Runner::Impl {
         });
     }
 
+    uint32_t game_text_reason(const std::string& name, std::string* why) const {
+        if (!env.game_text_support)
+            return *why = "no record text backend", KILN_CAP_REASON_SERVICE_MISSING;
+        const auto reason = env.game_text_support(name, why);
+        if (reason != KILN_CAP_REASON_NONE) return reason;
+        if (!rm.verified() || rm.build.exe_sha256 != rm.exe_sha256 || rm.build.side != env.side || rm.side != env.side)
+            return *why = "unverified regmap record for this game build", KILN_CAP_REASON_POLICY;
+        const auto it = rm.registries.find(name);
+        if (it == rm.registries.end()) return *why = "missing item identity map", KILN_CAP_REASON_SYMBOL_MISSING;
+        const auto& src = it->second.entries;
+        if (src.kind != map::EntryKind::Resource || src.resource_type != "keen::ItemInfo" || src.id != "itemId" ||
+            src.guid != "objectId" || src.name != "debugName" || (src.side != "both" && src.side != env.side))
+            return *why = "unverified item identity mapping", KILN_CAP_REASON_SYMBOL_MISSING;
+        return KILN_CAP_REASON_NONE;
+    }
+
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
@@ -1505,7 +1521,7 @@ struct Runner::Impl {
         if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
             if (spec.texts.empty() || declared::is_declared_name(name)) continue;
             std::string why;
-            const uint32_t reason = env.game_text_support(name, &why);
+            const uint32_t reason = game_text_reason(name, &why);
             const bool available = reason == KILN_CAP_REASON_NONE;
             env.report_cap("registry." + name + ".game_texts", available ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
                            "GameStart only; " + (available ? std::string("one game entry's own texts: its record gets a text tag of its own on this "
@@ -2921,6 +2937,29 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     for (const auto& ref : refused_families) r.fields.erase(ref);
     r.refused.insert(r.refused.end(), family_refusals.begin(), family_refusals.end());
     d.outside.insert(d.outside.end(), family_refusals.begin(), family_refusals.end());
+    // Validate cached and newly composed rows alike before handing anything to the client writer.
+    // The dedicated server retains the item plan for peer comparison without publishing any tag.
+    for (auto it = r.game_texts.begin(); it != r.game_texts.end();) {
+        const auto& ref = it->first;
+        std::string why;
+        const auto reason = d.game_text_reason(ref.registry, &why);
+        if (reason == KILN_CAP_REASON_NONE ||
+            (reason == KILN_CAP_REASON_WRONG_SIDE && d.env.side == "server" && ref.registry == "items")) {
+            ++it;
+            continue;
+        }
+        for (const auto& mod : it->second.mods) {
+            Refusal failure;
+            failure.mod = mod;
+            failure.registry = ref.registry;
+            failure.id = ref.id;
+            failure.field = "game_texts";
+            failure.reason = ref.registry + " " + ref.id + ": " + why;
+            r.refused.push_back(failure);
+            d.outside.push_back(std::move(failure));
+        }
+        it = r.game_texts.erase(it);
+    }
     d.result = std::move(r);
     d.boot = boot;
     d.fronts = std::move(verdicts);
