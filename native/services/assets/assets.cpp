@@ -1341,7 +1341,10 @@ void ioring_decide_now() {
     in.client = g_client;
     std::string no_ring, disk_why;
     in.ring = !g_client || ring_here(&no_ring);
-    if (ioring_wants_disk(in.mode, in.client, in.ring)) in.disk = disk_admit(&disk_why);
+    if (ioring_wants_disk(in.mode, in.client, in.ring)) {
+        if (content_hooks_on()) in.disk = disk_admit(&disk_why);
+        else disk_why = "assets.content hooks are unavailable";
+    }
     in.serving = serving_now();
     const std::vector<IoRingMod> mods = active_mods();
     for (const IoRingMod& m : mods) in.active.push_back(m.id);
@@ -1433,7 +1436,11 @@ void ioring_decide() {
         LOGW("assets: the I/O ring decision failed: Kiln's container joins the game's queue, as before");
     }
     std::lock_guard lock(g_ioring_mu);
-    g_ioring.store(1);
+    // A later exception (for example while tracking the mod list) cannot unwind a generation
+    // that the store already accepted. Its offsets and all later registrations belong to that file.
+    const bool disk_committed = disk::active().load(std::memory_order_acquire) != nullptr;
+    g_ioring_disk.store(disk_committed);
+    g_ioring.store(disk_committed ? 0 : 1);
     g_ioring_racing.clear();
 }
 }  // namespace
