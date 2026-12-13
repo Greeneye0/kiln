@@ -354,7 +354,7 @@ DWORD WINAPI scan_thread(void*) {
 }  // namespace
 
 void dualsense_attached() {
-    std::lock_guard lk(g_start_mu);
+    // caps.report can synchronously call a subscriber that queries this backend.
     if (g_state.load(std::memory_order_acquire) != 0) return;
     report_row("ui.pad_rumble.usb", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
     report_row("ui.pad_touch", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
@@ -365,12 +365,13 @@ bool dualsense_start() {
     if (st == 1) return true;
     if (st != 0) return false;
     if (!input_attached()) return false;  // a game client with its window (never a dedicated server); asked again later
-    std::lock_guard lk(g_start_mu);
+    std::unique_lock lk(g_start_mu);
     if (g_state.load() != 0) return g_state.load() == 1;
     std::string why;
     if (!g_hid.load(&why)) {
         g_why = why;
         g_state.store(2, std::memory_order_release);
+        lk.unlock();
         logf(KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble or touch", why.c_str());
         report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
@@ -393,6 +394,7 @@ bool dualsense_start() {
         g_wake = nullptr;
         g_why = "cannot start DualSense discovery";
         g_state.store(2, std::memory_order_release);
+        lk.unlock();
         report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         return false;

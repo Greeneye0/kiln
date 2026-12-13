@@ -2486,8 +2486,8 @@ void input_attach(HWND hwnd) {
             logf(KILN_LOG_INFO, "ui: game window %p subclassed (a key's down within %u ms of its last, without a release, "
                  "is a repeat)", reinterpret_cast<void*>(hwnd), g_keys.window());
             rumble_focus(g_focused.load(std::memory_order_acquire));
+            dualsense_attached();  // publish Pending before a first scan can report a device
             g_attached.store(hwnd, std::memory_order_release);
-            dualsense_attached();  // 0.2.0-dev.33: ui.pad_rumble.usb / ui.pad_touch wait for the first rumble or touch call
             break;
         case chain::Result::Again:
             logf(KILN_LOG_INFO, "ui: the game set its own window procedure again; game window %p subclassed again",

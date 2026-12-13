@@ -33,6 +33,20 @@ static bool dualsense_served() { return true; }
 static uint32_t dualsense_slot(uint32_t) { return KILN_UI_PAD_SLOT_READY; }
 static uint32_t input_xinput_connected_mask() { return 0; }
 #include "rumble_state.inc"
+
+// Capability changes synchronously invoke native subscribers. A subscriber can start discovery.
+static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
+static std::mutex g_start_mu;
+static std::atomic<int> g_state{0};
+static int reentrant_reports = 0;
+static void report_row(const char*, unsigned, unsigned, const char*) {
+    std::thread subscriber([] {
+        std::unique_lock lk(g_start_mu, std::try_to_lock);
+        if (lk) ++reentrant_reports;
+    });
+    subscriber.join();
+}
+#include "dualsense_attached.inc"
 }  // namespace kui
 
 // kiln_ui_input.h's numbers and layouts are dualsense.h's and Kiln.Ui's (UiNative.RumbleState, TouchStatus, TouchSample)
@@ -158,6 +172,8 @@ static bool is_zero_report(const std::vector<uint8_t>& w) {
 }
 
 int main() {
+    kui::dualsense_attached();
+    CHECK(kui::reentrant_reports == 2);
     {
         KilnUiRumbleState s{};
         s.backend = s.slot = 0xfeedbeef;
