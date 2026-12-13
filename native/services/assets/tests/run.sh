@@ -15,6 +15,12 @@ printf '#include <stddef.h>\n#include "services/kiln_assets.h"\n#include "servic
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$here/../../../core/abi" -x c -
 echo "PASS kiln_assets.h compiles as C11"
 
+# The dump entry point with fake file handles and resource reads.
+sed -n '/^KilnResult dump(/,/^}/p' "$here/../assets.cpp" > "$out/dump.inc"
+g++ -std=c++20 -O1 -g -Wall -Wextra -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_dump.cpp" "$here/../util.cpp" -o "$out/test_dump"
+"$out/test_dump"
+
 # Compile the production index-copy function with only its game-memory seams replaced.
 sed -n '/^GameIndex game_index_keys(/,/^std::string game_container_path/p' "$here/../hooks.cpp" | sed '$d' > "$out/catalog_index.inc"
 g++ -std=c++20 -O1 -g -Wall -Wextra -I"$here/platform" -I"$here/.." \

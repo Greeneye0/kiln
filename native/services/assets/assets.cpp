@@ -621,12 +621,13 @@ KilnResult dump(const std::string& spec, std::string* report) {
     CreateDirectoryW(widen(api_path(KILN_PATH_DATA) + "\\assets").c_str(), nullptr);
     CreateDirectoryW(widen(dir).c_str(), nullptr);
     auto write = [&](const std::string& name, const uint8_t* d, size_t n) {
+        if (n > UINT32_MAX) return false;
         HANDLE h = CreateFileW(widen(dir + "\\" + name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE) return false;
         DWORD w = 0;
         const bool written = WriteFile(h, d, static_cast<DWORD>(n), &w, nullptr) && w == n;
-        CloseHandle(h);
-        return written;
+        const bool closed = CloseHandle(h) != 0;
+        return written && closed;
     };
     if (spec.rfind("blob:", 0) == 0) {
         HashK hk;
@@ -638,7 +639,10 @@ KilnResult dump(const std::string& spec, std::string* report) {
         size_t n = 0;
         KilnContentHash ch{hk.size, hk.h0, hk.h1, hk.h2};
         if (op_blob_read(&ch, buf.data(), buf.size(), &n) != KILN_OK) { *report = "blob not found"; return KILN_ERR_NOT_FOUND; }
-        write(hash_str(hk) + ".blob", buf.data(), n);
+        if (!write(hash_str(hk) + ".blob", buf.data(), n)) {
+            *report = "could not write blob " + hash_str(hk);
+            return KILN_ERR_INTERNAL;
+        }
         *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + hash_str(hk) + ".blob";
         return KILN_OK;
     }
@@ -685,7 +689,10 @@ KilnResult dump(const std::string& spec, std::string* report) {
     if (r == KILN_ERR_BUFFER_TOO_SMALL) { buf.resize(n); r = op_resource_read(&k, buf.data(), buf.size(), &n); }
     if (r != KILN_OK) { *report = "resource not found: " + key_str({{0}, k.type, k.part}); return r; }
     const std::string name = guid_str(k.guid) + "." + type_name(k.type) + ".bin";
-    write(name, buf.data(), n);
+    if (!write(name, buf.data(), n)) {
+        *report = "could not write resource " + name;
+        return KILN_ERR_INTERNAL;
+    }
     *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + name;
     return KILN_OK;
 }
