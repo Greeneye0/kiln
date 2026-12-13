@@ -269,10 +269,12 @@ inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L,
     }
 
     // the links between two known, different nodes (the game's Init skips the others too; the first kMaxPageLinks of
-    // them), both ways into the adjacency
+    // them), in the records' order: the page draws each one, a link the records list twice twice
     if (sig.links_count > 0 && !sig.links_ptr) return false;
     const uint64_t n_links = std::min<uint64_t>(sig.links_count, kMaxPageLinks);
     sc.links.reserve(static_cast<size_t>(n_links));
+    std::vector<uint64_t> pairs;  // each link's two nodes, (lower index << 32) | higher index
+    pairs.reserve(static_cast<size_t>(n_links));
     for (uint64_t i = 0; i < n_links; ++i) {
         const uintptr_t lp = sig.links_ptr + static_cast<uintptr_t>(i * static_cast<uint64_t>(L.link_stride));
         uint32_t from_id = 0, to_id = 0;
@@ -280,18 +282,24 @@ inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L,
         const uint64_t a = sc.index_of(from_id), b = sc.index_of(to_id);
         if (a == kNoIdx || b == kNoIdx || a == b) continue;
         sc.links.push_back(Link{static_cast<uint32_t>(a), static_cast<uint32_t>(b)});
+        pairs.push_back(std::min(a, b) << 32 | std::max(a, b));
     }
+    // the adjacency lists a neighbour once, as the game's Init does (it skips one the entry lists already), so a link
+    // listed twice (either way) neither counts twice against the neighbour cap nor walks twice
+    std::sort(pairs.begin(), pairs.end());
+    pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
     sc.adj_off.assign(sc.node_ids.size() + 1, 0);
-    for (const Link& lk : sc.links) {
-        ++sc.adj_off[lk.from + 1];
-        ++sc.adj_off[lk.to + 1];
+    for (const uint64_t p : pairs) {
+        ++sc.adj_off[static_cast<size_t>(p >> 32) + 1];
+        ++sc.adj_off[static_cast<size_t>(p & 0xffffffffull) + 1];
     }
     for (size_t i = 1; i < sc.adj_off.size(); ++i) sc.adj_off[i] += sc.adj_off[i - 1];
     sc.adj.resize(sc.adj_off.back());
     std::vector<uint32_t> fill(sc.adj_off.begin(), sc.adj_off.end() - 1);
-    for (const Link& lk : sc.links) {
-        sc.adj[fill[lk.from]++] = lk.to;
-        sc.adj[fill[lk.to]++] = lk.from;
+    for (const uint64_t p : pairs) {
+        const uint32_t a = static_cast<uint32_t>(p >> 32), b = static_cast<uint32_t>(p & 0xffffffffull);
+        sc.adj[fill[a]++] = b;
+        sc.adj[fill[b]++] = a;
     }
     uint32_t max_deg = 0;
     for (uint32_t i = 0; i < sc.node_count(); ++i) max_deg = std::max(max_deg, sc.adj_off[i + 1] - sc.adj_off[i]);

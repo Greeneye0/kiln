@@ -991,7 +991,10 @@ void drive(World& v, World& k, const char* tag) {
 
 void test_equivalence() {
     std::puts("== equivalence: the game's page alone vs Kiln serving a tree the game holds (caps lowered for Kiln)");
-    const Tree t = make_tree(150, 3, 60, 11);
+    Tree t = make_tree(150, 3, 60, 11);
+    // one link the records list ten times, either way: the game draws each, lists the neighbour once and still fits
+    for (int i = 0; i < 9; ++i)
+        t.links.push_back(i % 2 ? t.links[0] : std::make_pair(t.links[0].second, t.links[0].first));
     struct Variant {
         const char* tag;
         std::function<void(PageLayout&)> lower;
