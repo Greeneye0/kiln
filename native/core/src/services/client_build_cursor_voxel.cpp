@@ -90,7 +90,7 @@ void store_binding_locked(const WorldBinding& b) {
     uint64_t w[kBindingWords];
     std::memcpy(w, &b, sizeof w);
     g_bseq.fetch_add(1, std::memory_order_acq_rel);
-    for (size_t i = 0; i < kBindingWords; ++i) g_bwords[i].store(w[i], std::memory_order_relaxed);
+    for (size_t i = 0; i < kBindingWords; ++i) g_bwords[i].store(w[i], std::memory_order_release);  // reader fence
     g_bseq.fetch_add(1, std::memory_order_release);
     g_cur = b;
     g_bound_session.store(b.session, std::memory_order_release);

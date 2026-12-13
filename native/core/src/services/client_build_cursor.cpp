@@ -52,7 +52,7 @@ void store_target(const Target& t) {
     uint64_t w[kWords];
     std::memcpy(w, &t, sizeof w);
     g_tseq.fetch_add(1, std::memory_order_acq_rel);
-    for (size_t i = 0; i < kWords; ++i) g_twords[i].store(w[i], std::memory_order_relaxed);
+    for (size_t i = 0; i < kWords; ++i) g_twords[i].store(w[i], std::memory_order_release);  // pairs with reader fence
     if (g_held_for_tests.load(std::memory_order_relaxed)) return;  // the write stays half-done
     g_tseq.fetch_add(1, std::memory_order_release);
 }
