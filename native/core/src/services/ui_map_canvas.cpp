@@ -305,7 +305,10 @@ void on_canvas_close_impl() {
     std::vector<CanvasDraw> items;
     {
         std::lock_guard lk(canvas_mu());
-        if (canvases().list.empty()) return;
+        if (canvases().list.empty()) {
+            canvases().drawn_session = 0;
+            return;
+        }
         items.reserve(canvases().list.size());
         for (const MapCanvas& c : canvases().list) {
             CanvasDraw d;

@@ -468,6 +468,9 @@ void draws() {
     frame(g);
     CHECK(drawn.size() == 1, "a destroyed canvas is not drawn");
     CHECK(t->canvas_destroy(0) == KILN_ERR_NOT_FOUND, "destroy(0): NOT_FOUND");
+    t->canvas_destroy(h);
+    frame(g);
+    CHECK(!info().canvases && info().state == KILN_MAP_CANVAS_WAITING, "no stale service draw after last release");
 }
 
 void when_not_drawn() {
