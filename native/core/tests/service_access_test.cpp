@@ -195,6 +195,11 @@ void managed_host_view() {
           "only a Kiln service owner through the services view may publish kiln.internal.player_action_holds_link_v2");
     constexpr char visual_name[] = "kiln.internal.creature_visuals";
     const KilnStr visuals{visual_name, sizeof visual_name - 1};
+    check(api_service_managed_host(visuals, 1) == nullptr, "before publish, the host view does not resolve the creature visual bridge");
+    check(api_register_service(1, visuals, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, visuals, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, visuals, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod cannot publish kiln.internal.creature_visuals ahead of kiln-world");
     check(api_register_service_services(1, visuals, &holds_tbl) == KILN_OK &&
           api_service_managed_host(visuals, 1) == &holds_tbl && !api_service(visuals, 1),
           "only the host and Kiln services see the creature visual bridge");
