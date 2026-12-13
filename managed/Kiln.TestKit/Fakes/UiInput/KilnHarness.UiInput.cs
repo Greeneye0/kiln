@@ -128,13 +128,18 @@ public sealed class HarnessInput
     }
 
     /// <summary>The game's next poll of <paramref name="controller"/> reads these: <paramref name="held"/> buttons, the sticks
-    /// (-1..1, after the dead zone) and the triggers (0..1), as PadInput.Read returns them.</summary>
+    /// (-1..1, after the dead zone) and the triggers (0..1), as PadInput.Read returns them. Replaces any wired
+    /// DualSense at the slot and releases its touchpad.</summary>
     public void SetPad(int controller, PadButtons held, Vector2 leftStick = default, Vector2 rightStick = default, float leftTrigger = 0,
         float rightTrigger = 0)
     {
         Check(controller);
+        bool release;
         lock (State.Lock)
         {
+            var touch = State.Touch[controller];
+            release = touch.DualSense && UiInputFake.TouchReset(State, controller);
+            State.Touch[controller] = new UiInputFakeState.Touchpad { Published = touch.Published };
             ref var p = ref State.Pads[controller];
             var polls = p.Polls;
             var packet = p.Packet;
@@ -157,6 +162,7 @@ public sealed class HarnessInput
             p.Polls = polls + 1;
             p.PollMs = (ulong)Environment.TickCount64;
         }
+        if (release) PadTouchPump.Pump();
     }
 
     /// <summary>The game's next poll of <paramref name="controller"/> fails (unplugged): PadInput.Read says not connected.</summary>
@@ -185,6 +191,7 @@ public sealed class HarnessInput
             if (State.Pads[controller].Connected != 0)
                 throw new InvalidOperationException($"an XInput controller has slot {controller} (SetPad): a DualSense takes a free one");
             var t = State.Touch[controller];
+            if (t.DualSense) return;
             var published = t.Published;
             State.Touch[controller] = new UiInputFakeState.Touchpad { DualSense = true, Published = published };
         }

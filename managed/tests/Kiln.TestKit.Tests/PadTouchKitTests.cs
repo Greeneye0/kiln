@@ -69,6 +69,23 @@ public sealed class PadTouchKitTests
     }
 
     [Fact]
+    public void ARepeatedPlugKeepsThePressAndXInputReleasesIt()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var got = new List<PadTouch>();
+        using var sub = kiln.Run(() => PadInput.OnTouchpad(got.Add));
+        kiln.Input.PlugDualSense();
+        kiln.Input.Touch(0, true);
+        kiln.Input.PlugDualSense();
+        Assert.False(kiln.Input.Touch(0, true));
+        kiln.Input.SetPad(0, PadButtons.A);
+        Assert.Equal(PadBackend.XInput, kiln.Run(() => PadInput.Touchpad(0)).Backend);
+        Assert.True(got[^1].Reset && got[^1].ClickUp);
+        Assert.Throws<InvalidOperationException>(() => kiln.Input.Touch(0, true));
+    }
+
+    [Fact]
     public void WithTheTouchRowOffNothingComes()
     {
         using var kiln = new KilnHarness();

@@ -434,7 +434,7 @@ internal sealed unsafe class UiInputFake : IKitFake
             else if (st.Pads[controller].Connected != 0)
             {
                 out_->Backend = UiNative.PadBackendXInput;
-                out_->Slot = UiNative.PadSlotReady;
+                out_->Slot = UiNative.PadSlotOccupied;
             }
             else if (t.Unplugged) out_->Slot = UiNative.PadSlotDisconnected;
             out_->Samples = t.Published;
