@@ -332,6 +332,7 @@ void rumble_focus(bool foreground) {
 }
 
 void rumble_window_gone() {
+    dualsense_focus(false);
     {
         std::lock_guard lk(g_mu);
         g_muted = true;

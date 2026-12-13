@@ -293,7 +293,7 @@ WinTransport* g_transport = nullptr;
 HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<int> g_state{0};  // 0 not started, 1 running, 2 failed to start, 3 exited
 std::string g_why;            // why it did not start (g_state 2)
-std::atomic<bool> g_exit{false};
+std::atomic<bool> g_exit{false}, g_foreground{true};
 std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
 
 void report_row(const char* name, uint32_t state, uint32_t reason, const std::string& text) {
@@ -377,6 +377,7 @@ bool dualsense_start() {
     }
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
+    g_mgr->focus(g_foreground.load(), GetTickCount64());
     g_mgr->on_slot_changed = [](int c) {
         dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
@@ -396,6 +397,7 @@ bool dualsense_start() {
         return false;
     }
     g_state.store(1, std::memory_order_release);
+    g_mgr->focus(g_foreground.load(), GetTickCount64());  // a focus change during startup
     logf(KILN_LOG_INFO, "ui: DualSense: looking for wired DualSense controllers (rumble and touch; Bluetooth ones are never written)");
     return true;
 }
@@ -428,6 +430,7 @@ uint64_t dualsense_samples(uint32_t controller) {
 }
 
 void dualsense_focus(bool foreground) {
+    g_foreground.store(foreground);  // the window can lose focus before the first subscriber
     if (dualsense_running()) g_mgr->focus(foreground, GetTickCount64());
 }
 

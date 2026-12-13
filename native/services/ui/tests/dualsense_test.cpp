@@ -405,6 +405,23 @@ int main() {
         m.shutdown();
     }
 
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("background")};
+        m.focus(false, 1);  // first open follows a focus loss
+        m.rescan(0, false, 2);
+        const auto press = touch(true, true, 200);
+        int moved = 0;
+        m.on_moved = [&](int) { ++moved; };
+        m.on_report(t.tokens["background"], press.data(), press.size(), 3);
+        CHECK(m.published(0) == 0 && moved == 0);
+        m.focus(true, 4);
+        m.on_report(t.tokens["background"], press.data(), press.size(), 5);
+        Sample out[8];
+        CHECK(m.read(0, out, 8) == 1 && !out[0].click_down);
+        m.shutdown();
+    }
     // ---- the manager over a fake transport ----
     {
         // no DualSense at all: an XInput controller coming and going is XInput's own business (input.cpp re-sends its
