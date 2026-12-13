@@ -15,9 +15,8 @@
  * Full-body poses declared by a committed OnBoot author are included before the first read.
  * A mod's unload leaves the served graph in place until restart.
  *
- * Costs nothing without states: when no enabled mod defines one, nothing is read from the game at boot and nothing is
- * put; the game's graph is the game's own (state() is KILN_PA_UNTOUCHED). The first question about a game state
- * (game_state, game_state_ids) then decodes the game's graph once.
+ * With no player states to merge the game's graph stays in use (KILN_PA_UNTOUCHED). Actor playback still reads
+ * type layouts at boot and may register sequences. Game state queries decode the player graph on demand.
  *
  * Fails closed. A wrong definition refuses that state only (KILN_PA_REFUSED, with the reason). A merge that cannot be
  * proven on this game build (the game's graph does not re-encode to its own bytes, a field the merge writes is gone,
@@ -25,9 +24,9 @@
  * mod state is KILN_PA_UNAVAILABLE with the service's reason.
  *
  * Sides: both (a mod's player states need "side": "both" and "clients": "mod" in its kiln.mod.json, or they are
- * refused). Threads: every function may be called from any thread. Strings stay valid for the life of the process.
- * Capability: anim.player_states (decided when the resource service comes up, before mods load); the villager graph's
- * merge (the table's end) anim.villager_states.
+ * refused). Graph queries may run on any thread. Runtime actor operations require the server tick thread outside
+ * world programs. Strings stay valid for the life of the process.
+ * The graph merge capabilities are anim.player_states and anim.villager_states.
  */
 #ifndef KILN_PLAYERANIM_H
 #define KILN_PLAYERANIM_H
@@ -58,7 +57,7 @@ enum {
 enum {
     KILN_PA_LIVE = 0,        /* in the served graph */
     KILN_PA_REFUSED = 1,     /* not merged: `reason` says why */
-    KILN_PA_PENDING = 2,     /* defined from code after the boot merge: in the graph from the next start */
+    KILN_PA_PENDING = 2,     /* reserved. Late declarations are refused. */
     KILN_PA_UNAVAILABLE = 3, /* the merge is off on this game build: `reason` is the service's */
 };
 
@@ -164,7 +163,7 @@ typedef struct KilnPlayerAnimApi {
     KilnResult(KILN_CALL* capture)(KilnEntity entity, KilnPaTarget* target);
     KilnResult(KILN_CALL* locomotion)(const KilnPaTarget* target, uint32_t* idle, uint32_t* moving,
                                      const uint32_t* new_idle, const uint32_t* new_moving);
-    /* Recognises a single animation-only event in a served resource; duration in game-clock units (60 Hz). */
+    /* Looks up a registered actor or pose sequence by its full GUID. Duration is in ticks at 60 Hz. */
     KilnResult(KILN_CALL* sequence_asset)(const uint8_t guid[16], uint32_t* duration);
     KilnResult(KILN_CALL* sequence_frame)(const KilnPaTarget* target, KilnPaFrame* frame);
     /* Start a proven sequence when idle or when the given ticket still owns the actor. With sequence 0, retract the

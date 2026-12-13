@@ -232,7 +232,7 @@ struct SlotState {
     bool in_game = false;
     uint32_t handle = 0, peer = 0;
     std::string name;
-    uint64_t joined_step = 0;
+    uint64_t joined_step = 0, account = 0;
     KilnPlayer last{};  // as last seen in game
 };
 
@@ -553,18 +553,22 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             SlotState& s = g_slot_state[i];
             const KilnPlayer* p = cur[i];
             const bool in_game = p && p->state == KILN_PLAYER_IN_GAME;
-            // A reconnect can reuse both the handle and name. The machine peer distinguishes that case.
+            // A slot can reuse its handle, name and even peer. Keep the last known account across
+            // scans where the record has no account yet, and start a new session if it changes.
             const bool same = in_game && s.in_game && p->handle == s.handle && peers[i] == s.peer &&
+                              (!s.account || !p->account_id || p->account_id == s.account) &&
                               (p->name_len == 0 || s.name.empty() || name_of(*p) == s.name);
             if (s.in_game && !same) {
                 push_event(KILN_PLAYER_LEFT, step, s.last, fired);
                 s.in_game = false;
             }
             if (same && s.name.empty() && p->name_len) s.name.assign(name_of(*p));
+            if (same && p->account_id) s.account = p->account_id;
             if (in_game && !s.in_game) {
                 s.in_game = true;
                 s.handle = p->handle;
                 s.peer = peers[i];
+                s.account = p->account_id;
                 s.name.assign(name_of(*p));
                 s.joined_step = step;
                 KilnPlayer j = *p;

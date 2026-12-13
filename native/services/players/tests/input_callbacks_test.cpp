@@ -21,6 +21,7 @@ struct Storage { uint8_t kind = KILN_WORLD_SERVER; uint32_t clock = 100; };
 struct World { uintptr_t pad{}; Storage storage; } world;
 uint64_t step = 10, written = step;
 bool missing = false;
+uint64_t live_account = 7;
 KilnApi api{};
 KilnPlayersApi players{};
 KilnWorldApi components{};
@@ -39,6 +40,7 @@ void setup() {
         out->handle = 64 + out->slot;
         out->entity = entity;
         out->joined_step = 1;
+        out->account_id = 7;
         return KILN_OK;
     };
     players.raw_slot = [](uint32_t slot, KilnPlayerSlotRaw* out) -> KilnResult {
@@ -46,6 +48,7 @@ void setup() {
         out->entity = slot + 1;
         out->handle = 64 + slot;
         out->peer = 128 + slot;
+        out->account_id = live_account;
         return KILN_OK;
     };
     components.header.size = sizeof components;
@@ -149,6 +152,12 @@ void capture() {
     frame(Jump | Sprint);
     assert(read(0).source == KILN_PLAYER_INPUT_REPLICATED && read(1).source == KILN_PLAYER_INPUT_SYNTHETIC);
     for (int i : {0, 1}) assert(read(i).pressed == Buttons && read(i).move[0] == 0.5f);
+    // Between a record change and the next roster scan, the previous connection must not see held input.
+    live_account = 8;
+    KilnPlayerInputSession pending{};
+    assert(input::session(1, &pending) == KILN_ERR_NOT_FOUND);
+    assert(read(0).status == KILN_PLAYER_INPUT_STALE && !read(0).held);
+    live_account = 7;
     const auto accepted = step;
     frame(0, addr(&world));
     frame(0, 0);
@@ -239,7 +248,19 @@ void consumers() {
     frame(all, all, true, true);
     assert(!calls);
     const auto stamp = kiln::entitystamp::player(64, 1);
+    uint32_t machine = 0;
+    KilnPlayer cached{};
+    assert(holds::current_player(1, cached) && holds::player_machine(cached, machine));
+    live_account = 8;
+    assert(!holds::player_machine(cached, machine));
+    live_account = 7;
     KilnHandle both = 0, glide = 0;
+    KilnWorldApi phases{};
+    holds::g_world = &phases;
+    assert(holds::acquire(11, 1, stamp, holds::Move, &both) == KILN_ERR_WRONG_THREAD && !both);
+    phases.in_program = []() -> uint32_t { return 1; };
+    assert(holds::acquire(11, 1, stamp, holds::Move, &both) == KILN_ERR_WRONG_THREAD && !both);
+    phases.in_program = []() -> uint32_t { return 0; };
     assert(holds::acquire(11, 1, stamp, holds::Move | holds::Glide, &both) == KILN_OK);
     assert(holds::acquire(22, 1, stamp, holds::Glide, &glide) == KILN_OK);
     resolved = false;

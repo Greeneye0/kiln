@@ -1384,6 +1384,8 @@ void test_render_refresh_follow_target() {
     g.frame(4);
     CHECK(spy.calls == before_fault + 1 && g.sampler.faulted(2) && g.pose_is_stock());
     CHECK((g.backend.caps() & KILN_CAMERA_CAP_LOCAL_PROFILE) == 0);
+    g.backend.note_sample_fault(1);  // late reports cannot clear the current world's fault
+    CHECK((g.backend.caps() & KILN_CAMERA_CAP_LOCAL_PROFILE) == 0);
     g.frame(4);  // capability already off: refresh is not invoked again before Pre
     CHECK(spy.calls == before_fault + 1 && g.pose_is_stock());
     CHECK(g.pre());  // caps changed; active follow lease ended CapabilityLost

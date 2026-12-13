@@ -121,7 +121,11 @@ public:
     // The sampler faulted in `epoch`: turns KILN_CAMERA_CAP_LOCAL_PROFILE off for that world only (never poisons a
     // newer world if a stop/start raced). Any thread.
     void note_sample_fault(uint32_t epoch) {
-        if (epoch && frames_->epoch() == epoch) sample_fault_epoch_.store(epoch, std::memory_order_release);
+        uint32_t seen = sample_fault_epoch_.load(std::memory_order_acquire);
+        while (epoch && seen != epoch && frames_->epoch() == epoch) {
+            // A newer world may have reported its own fault since the epoch check.
+            if (sample_fault_epoch_.compare_exchange_strong(seen, epoch, std::memory_order_acq_rel)) return;
+        }
     }
     // A write or the capture faulted in this client world: no visual write until the next one. Any thread.
     bool faulted() const { return write_fault_.load(std::memory_order_acquire) || frames_->faulted(); }

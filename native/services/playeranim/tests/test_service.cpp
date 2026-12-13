@@ -380,7 +380,7 @@ bool playback_tests() {
             const size_t n = std::min(cap, fake.listed.size());
             if (n) std::memcpy(out, fake.listed.data(), n * sizeof(KilnAssetKey));
         }
-        return KILN_OK;
+        return cap < *count ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     };
     fake.assets.resource_put = [](KilnOwner, const KilnAssetKey* k, const void* data, size_t len, uint32_t) -> KilnResult {
         const uint32_t id = fnv1a(k->guid, 16);
@@ -463,6 +463,16 @@ bool playback_tests() {
     Guid::parse("44444444-4444-4444-4444-444444444444", &oneshot_id);
     Guid::parse("55555555-5555-5555-5555-555555555555", &anim_state);
 
+    const auto ready = fake.bridge.ready;
+    fake.bridge.ready = nullptr;
+    say(!playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop") && fake.stored.empty(),
+        "playback: a missing readiness callback prevents registration");
+    fake.bridge.ready = ready;
+    const auto list = fake.assets.resource_list;
+    fake.assets.resource_list = [](uint32_t, KilnAssetKey*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    say(!playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop") && fake.stored.empty(),
+        "playback: a failed registry size probe cannot publish a sequence");
+    fake.assets.resource_list = list;
     const bool stop_ok = playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop");
     const bool pose1_ok = playback::register_sequence(db, pose1_id, anim_state, 216'000, "test.saddle", /*allow_actions=*/true);
     const bool pose2_ok = playback::register_sequence(db, pose2_id, anim_state, 216'000, "test.saddle_trot", /*allow_actions=*/true);
@@ -524,6 +534,12 @@ bool playback_tests() {
 
     // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
     KilnPaTarget target{};
+    const auto component = fake.world.component;
+    fake.world.component = nullptr;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(playback::capture(1, &target) == KILN_ERR_UNAVAILABLE, "playback: a missing world callback disables capture");
+    fake.world.component = component;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
     const bool cap_ok = playback::capture(1, &target) == KILN_OK;
     KilnPaFrame frame{};
     KilnPaSequence idle{}, queued{};
@@ -661,6 +677,8 @@ int main(int argc, char** argv) {
     std::ofstream(root + "/mods/a/assets/player-states.json") << R"({"format":1,"states":{"slash":{"clip":"slash","like":"Parry_FullBody"}}})";
     assets.header.size = sizeof assets;
     assets.when_resources_ready = ready;
+    assets.resource_read = res_read;
+    assets.resource_put = res_put;
     assets.ref_declare = ref_declare;
     api.path = path;
     api.service = service;
@@ -668,6 +686,28 @@ int main(int argc, char** argv) {
     api.subscribe_tick = tick;
     api.side = side;
     g_api = &api;
+    g_assets = &assets;
+    KilnTypesApi types{};
+    types.header.size = sizeof types;
+    g_types = &types;
+    std::string why;
+    uint32_t code = 0;
+    const bool incomplete = !build_types(&why, &code) && code == KILN_CAP_REASON_SERVICE_MISSING;
+    g_types = nullptr;
+    std::cout << (incomplete ? "PASS" : "FAIL") << " boot layout loading refuses an incomplete type table" << std::endl;
+    auto define = [](ojson generation, ojson duration) {
+        const auto json = ojson{{"mod", "a"}, {"name", "idle"}, {"generation", generation}, {"duration", duration},
+                                {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
+        return t_define({json.data(), json.size()}, nullptr, 0, nullptr);
+    };
+    const bool numbers = define(1, 0x1'0000'003cULL) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(1, 60.5) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(true, 60) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(-1, 60) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(1.5, 60) == KILN_ERR_INVALID_ARGUMENT && g_actor_sequences.empty() &&
+                         define(1, 60) == KILN_OK && g_actor_sequences.size() == 1;
+    std::cout << (numbers ? "PASS" : "FAIL") << " boot declarations require bounded integer ticks and unsigned generations" << std::endl;
+    g_actor_sequences.clear();
     on_ready(nullptr);
     const bool ok = callbacks == 1 && g_started && g_state == KILN_PA_OFF && g_off_reason.find("kiln.types") != std::string::npos;
     std::cout << (ok ? "PASS" : "FAIL") << " synchronous assets-ready callback completes and publishes status" << std::endl;
@@ -762,6 +802,17 @@ int main(int argc, char** argv) {
         });
     std::cout << (multi_pose ? "PASS" : "FAIL") << " multiple OnBoot poses from one mod merge into one ModStates entry" << std::endl;
     g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
+    g_started = false;
+    g_caps = nullptr;
+    assets.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    on_ready(nullptr);
+    const bool with_file = define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
+    g_mods.clear();
+    g_started = false;
+    fs::remove(root + "/mods/a/assets/player-states.json");
+    on_ready(nullptr);
+    const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
+    std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
     fs::remove_all(root);
-    return ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }
