@@ -90,6 +90,90 @@ public sealed class PlayerHoldProjectionTests
     }
 
     [Fact]
+    public void Dropped_masks_and_receipts_retry_until_the_exact_hold_or_clear_is_installed()
+    {
+        var peer = new Projection.PeerProjection();
+        var client = new Projection.ClientProjection();
+        long now = 0;
+        foreach (var snapshot in new[] { Initial, Initial with { Revision = 24, Actions = 0 } })
+        {
+            peer.Published(snapshot, snapshot.Actions == 0 ? 0ul : 17ul, now);
+            // The first frame is lost after the sender accepts it.
+            Assert.False(peer.RetryDue(now + Projection.RetryMs - 1));
+            now += Projection.RetryMs;
+            Assert.True(peer.RetryDue(now));
+            peer.Published(peer.Sent, peer.NewestHold, now);
+            client.Receive(peer.Sent);
+            Assert.Equal(snapshot, client.Pending);
+            client.Installed(snapshot, 13);
+            Assert.Equal(snapshot, client.Due(now)!.Value.Snapshot);
+            client.Queued(now); // the first reply is also lost
+            Assert.Null(client.Due(now));
+            now += Projection.RetryMs;
+            Assert.True(peer.RetryDue(now));
+            client.Receive(peer.Sent);
+            Assert.Equal(snapshot, client.Pending);
+            client.Installed(snapshot, 13);
+            var ack = client.Due(now)!.Value;
+            Assert.True(peer.Accepts(ack));
+            peer.Confirmed(ack);
+            client.Queued(now);
+            Assert.False(peer.RetryDue(now + 60_000));
+        }
+        Assert.Null(client.Applied);
+        client.Receive(Initial);
+        client.Receive(Initial with { Revision = 24 });
+        Assert.Null(client.Pending);
+    }
+
+    [Fact]
+    public void Lost_installation_is_repeated_until_the_server_echoes_its_sequence()
+    {
+        var peer = new Projection.PeerProjection();
+        var client = new Projection.ClientProjection();
+        peer.Published(Initial, 17, 0);
+        client.Receive(Initial);
+        client.Installed(Initial, 13);
+        peer.Confirmed(client.Due(0)!.Value);
+        client.Queued(0);
+        client.Lost(Initial);
+        var loss = client.Due(1)!.Value;
+        client.Queued(1); // dropped
+        Assert.Null(client.Due(Projection.RetryMs));
+        Assert.Equal(loss, client.Due(1 + Projection.RetryMs));
+        client.Receive(Initial);
+        Assert.Null(client.Pending);
+        Assert.True(peer.Accepts(loss));
+        peer.Confirmed(loss);
+        Assert.True(peer.NeedsRefresh);
+        Assert.False(peer.RetryDue(60_000));
+        var fresh = Initial with { Revision = 24, SeenClientSequence = peer.LastSequence };
+        peer.Published(fresh, 17, 1000);
+        client.Receive(fresh);
+        Assert.Equal(fresh, client.Pending);
+        client.Installed(fresh, 14);
+        Assert.True(peer.Accepts(client.Due(1000)!.Value));
+        client.Queued(1000);
+        Assert.Null(client.Due(60_000));
+    }
+
+    [Fact]
+    public void A_clear_can_be_acknowledged_but_cannot_report_a_lost_hold()
+    {
+        var clear = Initial with { Actions = 0, Revision = 24 };
+        var sent = new Projection.PeerProjection { Sent = clear };
+        var ack = new Projection.Acknowledgement(clear, 13, 5, true);
+        var writer = new NetWriter();
+        ack.Encode(writer);
+        Assert.Equal(ack, DecodeAck(writer.ToArray()));
+        Assert.True(sent.Accepts(ack));
+        writer = new NetWriter();
+        (ack with { Installed = false }).Encode(writer);
+        Assert.Throws<NetFormatException>(() => DecodeAck(writer.ToArray()));
+        Assert.False(sent.Accepts(ack with { Installed = false }));
+    }
+
+    [Fact]
     public void Stale_or_mismatched_installations_cannot_confirm_a_current_snapshot()
     {
         var sent = new Projection.PeerProjection { Sent = Initial };

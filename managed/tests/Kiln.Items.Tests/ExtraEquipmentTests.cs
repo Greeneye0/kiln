@@ -223,13 +223,42 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Empty(Items.LocalExtraEquipment);
     }
 
+    [Fact]
+    public void LosingTheChannelWhileTheLastSlotDisappearsStillSendsAClear()
+    {
+        Ready();
+        var link = Connect(false);
+        var first = Assert.Single(link.Updates);
+        PlayerStorageMirror.ReceiveSheet(first);
+        PlayerStorageMirror.AckSheet(_player.Entity, new(first.View, first.Seq));
+        Assert.Single(Items.LocalExtraEquipment);
+        link.Online = false;
+        Pass();
+        _kit.Run(_mod.Retire);
+        Pass();
+        Assert.Single(link.Updates);
+        link.Online = true;
+        Pass();
+        var clear = link.Updates.Last();
+        Assert.Empty(clear.Slots);
+        Assert.NotEqual(first.View, clear.View);
+        Pass(5100);
+        Assert.Equal(3, link.Updates.Count);
+        PlayerStorageMirror.ReceiveSheet(link.Updates.Last());
+        Assert.Empty(Items.LocalExtraEquipment);
+        PlayerStorageMirror.AckSheet(_player.Entity, new(clear.View, clear.Seq));
+        Pass(60_000);
+        Assert.Equal(3, link.Updates.Count);
+    }
+
     private sealed class Link(StorageMirrorViewer viewer) : IStorageMirrorLink
     {
         internal readonly List<EquipmentSheet> Updates = [];
         public bool Hosting => viewer.Local;
         public EntityId LocalPlayer => viewer.Local ? viewer.Player : default;
         public IReadOnlyList<StorageMirrorViewer> Viewers() => [viewer];
-        public bool CanSend(EntityId player) => player == viewer.Player;
+        public bool Online = true;
+        public bool CanSend(EntityId player) => Online && player == viewer.Player;
         public bool Send(EntityId player, StorageMirrorUpdate update)
         {
             Assert.Empty(update.Storages);

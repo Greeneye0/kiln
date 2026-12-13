@@ -501,6 +501,7 @@ public static unsafe partial class Assets
 
     // ---- tools --------------------------------------------------------------------------------------------------
     /// <summary>Write resources / blobs to &lt;game&gt;/kiln/data/assets/dump/. See the guide for the spec grammar.</summary>
+    /// <returns>The native success or error report, or a diagnostic if the report was missing or incomplete.</returns>
     [RequiresCapability(Caps.Service)]
     public static string Dump(string spec)
     {
@@ -510,9 +511,13 @@ public static unsafe partial class Assets
         u.With(s =>
         {
             nuint n = 0;
-            t->Dump(s, null, 0, &n);
-            var buf = new byte[n + 1];
-            fixed (byte* p = buf) { t->Dump(s, p, (nuint)buf.Length, &n); result = System.Text.Encoding.UTF8.GetString(p, (int)n); }
+            // Even a size probe writes the file. The native report length excludes the terminating NUL.
+            var buf = new byte[4096];
+            int rc;
+            fixed (byte* p = buf) rc = t->Dump(s, p, (nuint)buf.Length, &n);
+            result = n == 0 || n >= (nuint)buf.Length || rc == AssetsNative.BufferTooSmall
+                ? (rc == AssetsNative.Ok ? "Asset dump report incomplete." : $"Asset dump failed ({rc}), report incomplete.")
+                : System.Text.Encoding.UTF8.GetString(buf, 0, (int)n);
         });
         return result;
     }

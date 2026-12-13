@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 #define XXH_INLINE_ALL
 #include "xxhash/xxhash.h"
@@ -175,9 +176,9 @@ inline bool derive_layout(const std::array<int64_t, 8>& v, Layout* l, std::strin
 }
 // The leading underscore cannot occur in a mod's storage name. Keep its id rules on both
 // sides of the version marker, including the full 32 characters for the slot id.
-inline bool equipment_key(const std::string& key) {
+inline bool equipment_key(std::string_view key) {
     auto colon = key.find(':');
-    return colon != std::string::npos && key.compare(colon, 5, ":_e1.") == 0;
+    return colon != std::string_view::npos && key.compare(colon, 5, ":_e1.") == 0;
 }
 inline bool key_ok(const std::string& key) {
     auto colon = key.find(':');
@@ -387,7 +388,7 @@ struct Player {
         std::optional<uint32_t> registry; // the last attempt rebuilt nothing: wait for the item registry to change
         bool announced = false;           // the "returning" line is logged once per removal
     };
-    std::map<std::string, EquipmentRetry> equipment_retry;
+    std::map<std::string, EquipmentRetry, std::less<>> equipment_retry;
 };
 
 // Only ordinary automatic parking is reversible here. Never use an admin release to resolve
@@ -427,7 +428,10 @@ inline void schedule_equipment_return(Player& p, uint64_t step, Registered regis
         i = pending ? std::next(i) : p.equipment_retry.erase(i);
     }
     for (const auto& e : p.entries) {
-        if (!equipment_return_due(p, e, step, registered(std::string(e.row.key))))
+        // Only a parked equipment key awaiting registration needs a lookup on this per-step scan.
+        const bool waiting = e.row.kind == KIS_ENTRY_PARKED && e.row.reason == KIS_PARK_UNREGISTERED &&
+                             equipment_key(e.row.key) && registered(e.row.key);
+        if (!equipment_return_due(p, e, step, waiting))
             continue;
         auto& retry = p.equipment_retry[e.row.key];
         retry.at = step + 250;
@@ -457,7 +461,7 @@ class Model {
 
   public:
     std::map<uint32_t, Player> players;
-    std::map<std::string, Registration> registrations;
+    std::map<std::string, Registration, std::less<>> registrations;
     std::deque<KilnStorageEvent> events;
     std::set<KilnOwner> retired;
     void event(uint32_t kind, const Player* p = nullptr, const std::string& key = {}, uint64_t tag = 0,

@@ -127,9 +127,15 @@ public sealed class StageWriteTests : IDisposable
     [Fact]
     public void APowerLossAfterUnforcedConfirmationsFallsBackToTheNewestForcedGenerationWhichPruningKeeps()
     {
+        using var native = new FakeSavesTable(barrier: false);
+        _h.WriteCurrentWorld(1);
         FiveBundles(5);
         _h.Save(1);                                                            // forced: the base of what follows
-        for (uint gen = 2; gen <= 41; gen++) _h.Save(gen);                     // unchanged: nothing forced; pruned at 11, 21, 31, 41
+        for (uint gen = 2; gen <= 41; gen++)                                  // unchanged: nothing forced; pruned at 11, 21, 31, 41
+        {
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
         var manifests = Path.Combine(_h.Root, "manifests");
         Assert.True(File.Exists(Path.Combine(manifests, "0000000001-1001.json")));   // kept beyond the newest 30
         Assert.False(File.Exists(Path.Combine(manifests, "0000000005-1005.json")));  // an unforced one beyond them is not
@@ -233,6 +239,8 @@ public sealed class StageWriteTests : IDisposable
     [Fact]
     public void ASlowStagingOrCommitLogsAtInfoWithEveryPartTimedAndTheTickThreadApart()
     {
+        using var native = new FakeSavesTable(barrier: false);
+        _h.WriteCurrentWorld(1);
         var backend = Backend.Current;
         var slow = WorldStore.SlowMs;
         var log = new Capture();
@@ -247,7 +255,7 @@ public sealed class StageWriteTests : IDisposable
             var staged = log.Single("Kiln.Saves: staged mod data generation 1 ");
             Assert.Equal(LogLevel.Debug, staged.Level);
             Assert.Contains("5 bundles, 5 new blobs", staged.Text);
-            // no stage barrier here (no native table): the tick thread wrote its files itself, as before, and says so
+            // no stage barrier here (table without a barrier): the tick thread wrote its files itself, as before, and says so
             Assert.Matches(@" in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \(this kiln\.saves does not hold the world write, so the tick " +
                            @"thread writes the files itself, as before 0\.2\.0-dev\.29\.3; \d+\.\d ms waiting for the writer\); files \d+\.\d ms: 6 files " +
                            @"written \(1 forced to disk, 5 written through\): \d+\.\d ms creating, \d+\.\d ms writing, " +
@@ -259,7 +267,7 @@ public sealed class StageWriteTests : IDisposable
             Assert.Matches(@"^Kiln\.Saves: confirmed mod data generation 1 \(autosave\) in \d+\.\d ms \(tick thread \d+\.\d ms, all of it \([^)]*\); " +
                            @"files \d+\.\d ms: 1 file written \(1 written through\): \d+\.\d ms creating, \d+\.\d ms writing, \d+\.\d ms forcing to disk, \d+\.\d ms closing, " +
                            @"\d+\.\d ms renaming; 1 deleted in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else; pruning \d+\.\d ms: no file written; " +
-                           @"1 read in \d+\.\d ms; 3 folders listed in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", confirmed.Text);
+                           @"2 read in \d+\.\d ms; 4 folders listed in \d+\.\d ms; \d+\.\d ms hashing and JSON; \d+\.\d ms else\)$", confirmed.Text);
             ItemsAddUp(confirmed.Text);
 
             WorldStore.SlowMs = 0;                                               // every staging and commit is slow now

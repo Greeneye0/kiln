@@ -741,8 +741,10 @@ internal static partial class PlayerStorageMirror
             {
                 if (view.Equipment.Sent != null)
                 {
+                    // Invalidate picks, but remember the remote copy even if the last slot
+                    // disappears during the gap. Keep any in-flight move until it settles.
                     view.Id = NewViewId();
-                    view.Equipment = new();
+                    view.Equipment = new() { NeedsRefresh = true, Pending = view.Equipment.Pending, Owner = view.Equipment.Owner };
                 }
                 view.Built = [];  // no Kiln game with the channel (yet): nothing is built for it; sent once it has one
                 view.Acked = true;
@@ -750,7 +752,7 @@ internal static partial class PlayerStorageMirror
                 view.CellsClearAgain = false;
                 continue;
             }
-            if (slots.Length != 0 || view.Equipment.Sent != null)
+            if (slots.Length != 0 || view.Equipment.Sent != null || view.Equipment.NeedsRefresh)
                 SendSheet(link, v, view, now, slots);
             if (link == LocalSheet) continue;
             var storageSlots = new List<InventorySlot>();

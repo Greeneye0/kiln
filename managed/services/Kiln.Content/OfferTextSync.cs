@@ -8,12 +8,13 @@ namespace Kiln;
 internal static unsafe class OfferTextSync
 {
     internal const string Property = "kiln.content.offer_texts";
+    internal const string AckProperty = "kiln.content.offer_ack";
     internal const int MaxActive = 128;
     private const int MaxRetained = 4096;
     private const string DefinitionKey = "offerTexts";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly Dictionary<uint, string> Known = new(); // server process; a hash cannot change its meaning
-    private static readonly Dictionary<uint, (NetPeer Peer, Snapshot Value)> Sent = new();
+    private static readonly Dictionary<uint, (NetPeer Peer, Delivery State)> Sent = new();
     private static readonly object InboxLock = new();
     private static Snapshot _server = new(0, 0, []);
     private static Snapshot? _sentSnapshot, _joinSnapshot, _installed;
@@ -39,6 +40,25 @@ internal static unsafe class OfferTextSync
     private static uint _clientSession;
 
     internal readonly record struct Text(uint Id, string Value);
+
+    internal readonly record struct Delivery(Snapshot Value, long QueuedAt, bool Confirmed)
+    {
+        internal bool Due(Snapshot next, long now) => next.IsNewerThan(Value) ||
+            (!Confirmed && now - QueuedAt >= 2000 && next.Epoch == Value.Epoch && next.Revision == Value.Revision);
+
+        internal Delivery Confirm(Ack ack) => ack.Epoch == Value.Epoch && ack.Revision == Value.Revision
+            ? this with { Confirmed = true } : this;
+    }
+
+    internal readonly record struct Ack(ulong Epoch, ulong Revision)
+    {
+        internal static Ack Decode(ref NetReader reader)
+        {
+            var reply = new Ack(reader.UInt64(), reader.UInt64());
+            if (reply.Epoch == 0 || reader.Remaining != 0) throw new NetFormatException("invalid offer-text receipt");
+            return reply;
+        }
+    }
 
     internal sealed record Snapshot(ulong Epoch, ulong Revision, IReadOnlyList<Text> Texts)
     {
@@ -189,6 +209,22 @@ internal static unsafe class OfferTextSync
         }
     }
 
+    // Receipt means the update reached this link's inbox. Native installation may still be
+    // waiting on a client world. Answer duplicates too, in case the first reply was dropped.
+    internal static void ReceiveLive(Snapshot snapshot, NetContext ctx)
+    {
+        Receive(snapshot, ctx.Sender, ClientWorld);
+        if (CurrentLink(ctx.Sender) && ctx.Sender.Properties.GetValueOrDefault(AckProperty) == "1")
+            ctx.Reply(new Ack(snapshot.Epoch, snapshot.Revision));
+    }
+
+    internal static void Acknowledge(Ack ack, NetContext ctx)
+    {
+        var peer = ctx.Sender;
+        if (Sent.TryGetValue(peer.Id, out var delivery) && ReferenceEquals(delivery.Peer, peer))
+            Sent[peer.Id] = (peer, delivery.State.Confirm(ack));
+    }
+
     internal static void StopServing()
     {
         _server = new Snapshot(0, 0, []);
@@ -224,12 +260,14 @@ internal static unsafe class OfferTextSync
             _sentSnapshot = _server;
             var peers = Network.Peers;
             var value = send ? _server : new Snapshot(_server.Epoch, _server.Revision, []);
+            var now = Environment.TickCount64;
             foreach (var peer in peers)
             {
                 if (peer.State != NetPeerState.Ready || !peer.HasChannel(ContentSync.ChannelName) ||
                     peer.Properties.GetValueOrDefault(Property) != "1") continue;
-                if (Sent.TryGetValue(peer.Id, out var sent) && ReferenceEquals(sent.Peer, peer) && !value.IsNewerThan(sent.Value)) continue;
-                if (channel.SendTo(peer, value)) Sent[peer.Id] = (peer, value);
+                if (Sent.TryGetValue(peer.Id, out var sent) && ReferenceEquals(sent.Peer, peer) && !sent.State.Due(value, now)) continue;
+                if (channel.SendTo(peer, value))
+                    Sent[peer.Id] = (peer, new Delivery(value, now, peer.Properties.GetValueOrDefault(AckProperty) != "1"));
             }
             foreach (var id in Sent.Keys.Where(id => !peers.Any(p => p.Id == id)).ToArray()) Sent.Remove(id);
             return;

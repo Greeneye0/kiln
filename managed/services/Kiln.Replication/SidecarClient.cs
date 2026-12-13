@@ -29,7 +29,9 @@ internal sealed class SidecarClientCore
     private readonly Dictionary<(uint Entity, ushort Ext), Pending> _pending = new();
     private readonly Dictionary<uint, uint> _live = new();  // entity -> the generation this client has (receive track)
     private readonly Dictionary<(uint Entity, ushort Ext), (uint Create, uint Frame)> _ordered = new();
-    private readonly Dictionary<uint, uint> _resyncOnCreate = new();
+    // Expiring the bytes must not forget which create the server already sent. An older
+    // create or destroy may still be in the native receive track.
+    private readonly Dictionary<uint, (uint MinCreate, uint Ready)> _resyncOnCreate = new();
     private HashSet<uint>? _createdAfterGap;
     private readonly HashSet<ReplicatedExtension> _dirty = [];
     private readonly List<(ReplicatedExtension Ext, uint Entity, uint Ct, byte[]? Value)> _changes = [];
@@ -122,6 +124,12 @@ internal sealed class SidecarClientCore
         }
     }
 
+    private void AwaitCreate(uint entity, uint create)
+    {
+        var previous = _resyncOnCreate.GetValueOrDefault(entity);
+        _resyncOnCreate[entity] = (Math.Max(create, previous.MinCreate), 0);
+    }
+
     /// <summary>The receive track's events (kind as KILN_REPL_TRACK_*).</summary>
     public void OnTrack(byte kind, uint entity, uint tick)
     {
@@ -130,7 +138,8 @@ internal sealed class SidecarClientCore
             case ReplNetNative.TrackCreated:
                 _live[entity] = tick;
                 _createdAfterGap?.Add(entity);
-                if (_resyncOnCreate.ContainsKey(entity)) _resyncOnCreate[entity] = tick;
+                if (_resyncOnCreate.TryGetValue(entity, out var replay) && tick >= replay.MinCreate)
+                    _resyncOnCreate[entity] = (tick, tick);
                 foreach (var ext in _values.Keys.ToList())
                     if (Get(ext, entity) is { } v && v.Ct != tick) Drop(ext, entity);  // an older generation of the id
                 foreach (var (key, p) in _pending.Where(kv => kv.Key.Entity == entity).ToList())
@@ -150,7 +159,8 @@ internal sealed class SidecarClientCore
             case ReplNetNative.TrackLeft:
                 _live.Remove(entity);
                 _createdAfterGap?.Remove(entity);
-                _resyncOnCreate.Remove(entity);
+                if (_resyncOnCreate.TryGetValue(entity, out var waiting) && (tick == 0 || waiting.MinCreate <= tick))
+                    _resyncOnCreate.Remove(entity);
                 foreach (var ext in _values.Keys.ToList()) Drop(ext, entity);
                 // Sidecar frames can precede the native destroy list for the previous occupant. Keep
                 // a newer create's waiting value and ordering watermark until its own create arrives.
@@ -168,19 +178,19 @@ internal sealed class SidecarClientCore
             case ReplNetNative.TrackGap:
                 _createdAfterGap ??= [];
                 _createdAfterGap.Clear();
-                foreach (var key in _resyncOnCreate.Keys.ToArray()) _resyncOnCreate[key] = 0;
+                foreach (var key in _resyncOnCreate.Keys.ToArray()) AwaitCreate(key, 0);
                 foreach (var (id, def) in _defs)
                 {
                     if (def.Local?.StrictOrder != true) continue;
                     if (_values.TryGetValue(id, out var visible))
                         foreach (var key in visible.Keys.ToArray())
                         {
-                            _resyncOnCreate[key] = 0;
+                            AwaitCreate(key, visible[key].Ct);
                             Drop(id, key);
                         }
                     foreach (var key in _pending.Keys.Where(k => k.Ext == id).ToArray())
                     {
-                        _resyncOnCreate[key.Entity] = 0;
+                        AwaitCreate(key.Entity, _pending[key].CreateTick);
                         _pending.Remove(key);
                     }
                     foreach (var key in _ordered.Keys.Where(k => k.Ext == id).ToArray()) _ordered.Remove(key);
@@ -217,20 +227,20 @@ internal sealed class SidecarClientCore
     {
         if (now - _lastResync < ResyncSeconds || (_resyncOnCreate.Count == 0 && _pending.Count == 0)) return [];
         List<SidecarWire.ResyncItem>? due = null;
-        foreach (var (entity, createTick) in _resyncOnCreate)
+        foreach (var (entity, replay) in _resyncOnCreate)
         {
-            if (createTick == 0) continue;
-            (due ??= []).Add(new(entity, createTick));
+            if (replay.Ready == 0) continue;
+            (due ??= []).Add(new(entity, replay.Ready));
             if (due.Count == SidecarWire.MaxResync) break;
         }
         List<(uint Entity, ushort Ext)>? selected = null;
         foreach (var (key, p) in _pending)
         {
             if (now - p.Since < PendingSeconds) continue;
-            if (_createdAfterGap is { } confirmed && !confirmed.Contains(key.Entity) &&
+            if (_createdAfterGap is { } confirmed && (!confirmed.Contains(key.Entity) || _live.GetValueOrDefault(key.Entity) != p.CreateTick) &&
                 _defs.TryGetValue(key.Ext, out var def) && def.Local?.StrictOrder == true)
             {
-                _resyncOnCreate.TryAdd(key.Entity, 0);
+                AwaitCreate(key.Entity, p.CreateTick);
                 _pending.Remove(key);
                 continue;
             }
@@ -246,7 +256,7 @@ internal sealed class SidecarClientCore
         _lastResync = now;
         if (send != null && !send(due)) return due;
         foreach (var item in due)
-            if (_resyncOnCreate.TryGetValue(item.Entity, out var tick) && tick == item.CreateTick && tick != 0)
+            if (_resyncOnCreate.TryGetValue(item.Entity, out var replay) && replay.Ready == item.CreateTick && replay.Ready != 0)
                 _resyncOnCreate.Remove(item.Entity);
         if (selected != null)
             foreach (var key in selected) _pending.Remove(key);

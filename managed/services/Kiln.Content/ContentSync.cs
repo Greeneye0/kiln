@@ -106,7 +106,7 @@ public static unsafe class ContentSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     internal const byte CodecDeflate = 1;
-    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4;
+    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4, MsgOfferAck = 5;
     // Compressed bytes per message at most. The server cuts parts to fit one kiln.net frame (its max frame minus the
     // headers), so the state never depends on Kiln.Network's fragmentation; up to PartBytes a client accepts any size.
     internal const int PartBytes = 96 * 1024;
@@ -409,7 +409,9 @@ public static unsafe class ContentSync
                     .Register<ResendMsg>(MsgResend, static (m, w) => m.Encode(w), static (ref NetReader r) => ResendMsg.Decode(ref r), OnResend, NetDirection.ToServer)
                     .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
                     .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
-                        static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender, OfferTextSync.ClientWorld), NetDirection.ToClient);
+                        OfferTextSync.ReceiveLive, NetDirection.ToClient)
+                    .Register<OfferTextSync.Ack>(MsgOfferAck, static (m, w) => w.UInt64(m.Epoch).UInt64(m.Revision),
+                        OfferTextSync.Ack.Decode, OfferTextSync.Acknowledge, NetDirection.ToServer);
                 _channel.Ready += peer =>
                 {
                     if (OfferTextSync.PeerReady(peer)) _offerJoinExport = JoinExport.Immediate;
@@ -421,6 +423,7 @@ public static unsafe class ContentSync
                 Network.SetHandshakeProperty(MissingItemsProperty, static () => "1");
                 Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
                 Network.SetHandshakeProperty(OfferTextSync.Property, static () => ServerRole || OfferTextSync.NativeAvailable ? "1" : "");
+                Network.SetHandshakeProperty(OfferTextSync.AckProperty, static () => "1");
                 EnsureContentAdmission();
             }
             finally
@@ -1181,16 +1184,24 @@ public static unsafe class ContentSync
     }
 
     /// <summary>Client: defines the server's definitions as the sync owner (skipping GUIDs this game defines itself).</summary>
-    private static (int Defined, int Local, List<string> Errors) DefineFromServer(JsonObject server)
+    internal static (int Defined, int Local, List<string> Errors) DefineFromServer(JsonObject server)
     {
         var errors = new List<string>();
         var t = Content.T;
-        if (!ContentNative.Has(t, 4) || t->UndefineOwner == null) return (0, 0, errors);
-        t->UndefineOwner(_owner);  // the previous server state's definitions are set aside, the current ones adopted again
+        var canReset = ContentNative.Has(t, 4) && t->UndefineOwner != null;
+        if (canReset) t->UndefineOwner(_owner); // retire the prior state even for a prompt-only update
         if (server["@definitions"] is not JsonArray arr || arr.Count == 0) return (0, 0, errors);
+        // Offer text shares the join document but needs no item or recipe registry.
+        var definitions = arr.OfType<JsonObject>().Where(row => row["definition"] is JsonObject).ToArray();
+        if (definitions.Length == 0) return (0, 0, errors);
+        if (!canReset || !NewContent.Available || t->Definitions == null || !Capabilities.Is(ContentCaps.New))
+        {
+            errors.Add("This game cannot define new items or recipes (content.new is unavailable).");
+            return (0, 0, errors);
+        }
         var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
         int defined = 0, skipped = 0;
-        foreach (var n in arr.OfType<JsonObject>().OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
+        foreach (var n in definitions.OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
         {
             if (n["definition"] is not JsonObject body || !Guid.TryParse((string?)body["guid"], out var g)) continue;
             if (local.Contains(g))

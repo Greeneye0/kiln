@@ -12,6 +12,7 @@ public class AssetsBlobTests : KilnTest
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OverrideFn(ulong owner, nint hash, nint data, nuint length);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int RemoveFn(ulong owner, nint hash);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void RevertFn(ulong owner);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int DumpFn(NativeStr spec, nint report, nuint cap, out nuint length);
 
     private readonly nint _table;
     private readonly FakeServiceRegistration _service;
@@ -74,6 +75,40 @@ public class AssetsBlobTests : KilnTest
     }
 
     private static byte[] Bytes(int n, byte seed) => Enumerable.Range(0, n).Select(i => (byte)(i + seed)).ToArray();
+
+    [Theory]
+    [InlineData(0, "wrote 8 bytes to café")]
+    [InlineData(2, "blob not found")]
+    public void Dump_writes_once_and_returns_the_native_report(int result, string message)
+    {
+        int calls = 0;
+        Bind("Dump", new DumpFn((NativeStr spec, nint report, nuint cap, out nuint length) =>
+        {
+            calls++;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(message);
+            length = (nuint)bytes.Length;
+            if (cap > length) Marshal.Copy(bytes, 0, report, bytes.Length);
+            return result;
+        }));
+        Assert.Equal(message, Assets.Dump("list"));
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dump_identifies_an_incomplete_report_without_repeating_the_write(bool truncated)
+    {
+        int calls = 0;
+        Bind("Dump", new DumpFn((NativeStr spec, nint report, nuint cap, out nuint length) =>
+        {
+            calls++;
+            length = truncated ? cap : 0;
+            return truncated ? AssetsNative.Ok : AssetsNative.Unavailable;
+        }));
+        Assert.Contains(truncated ? "incomplete" : "failed", Assets.Dump("list"));
+        Assert.Equal(1, calls);
+    }
 
     [Fact]
     public void Fixture_teardown_reverts_the_mods_native_blobs()

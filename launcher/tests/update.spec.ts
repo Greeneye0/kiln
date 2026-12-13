@@ -268,6 +268,22 @@ test("offer with strip visible flies into the strip Update button, marks it, and
   await expect(page.locator(".k-upd-pop")).toHaveCount(0);
 });
 
+test("the collapsed header button reopens a departing offer on the first activation", async ({ page }) => {
+  await open(page);
+  await pauseOfferClock(page);
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.43" } });
+  const header = word(page, "Update");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await page.clock.fastForward(2000);
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await header.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await page.clock.fastForward(4000);
+  await expect(page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" })).toBeVisible();
+  await header.press("Enter");
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0);
+});
+
 test("hovering or focusing the offer toast holds it until interaction leaves, then it flies into the strip button", async ({ page }) => {
   await open(page);
   await mock(page, "offer", "0.2.0-dev.43");
