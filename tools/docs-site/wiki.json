@@ -33,6 +33,7 @@
     "Kiln.Network": [["network", "Network: channels and the join"], ["steam-messages", "Steam messages: your own peer-to-peer traffic"]],
     "Kiln.Permissions": [["permissions", "Permissions"]],
     "Kiln.Pets": [["pets", "Pets: owned creatures that follow you"], ["taming", "Taming: steps, costs and a pet at the end"]],
+    "Kiln.PlayerAnim": [["models", "3D models"]],
     "Kiln.Players": [["multiplayer", "Multiplayer"]],
     "Kiln.Queries": [["world-edits", "World edits"]],
     "Kiln.Quests": [["quests", "Quests and dialogue"], ["world-progress", "World progress"], ["survivors", "Survivors, routines and NPC bodies"]],
