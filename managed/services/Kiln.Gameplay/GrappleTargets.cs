@@ -288,6 +288,13 @@ public static unsafe class GrappleTargets
         {
             var sub = order is null ? subs[i] : FindMatch(subs, order[i]);
             if (sub is null || !sub.Live || (sub.Requires & Supplied) != sub.Requires) continue;
+            // A previous callback may have outlived the connection or the local assignment.
+            // Never let its captured order stand in for a live acknowledgement.
+            if (order is not null)
+            {
+                var current = world.LocalPlayer;
+                if (peers.ForLocal(current).Server is null || current != player) return GrappleDecision.Original;
+            }
             if (order is null ? !Allowed(sub, player, role, local, peers) : !peers.Acknowledged(sub)) continue;
             candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, FlyingEnemy: flyingEnemy, DisplayName: "");
             if (Call(sub, candidate) is not { } answer)

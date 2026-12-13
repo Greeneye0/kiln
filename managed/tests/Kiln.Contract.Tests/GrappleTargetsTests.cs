@@ -171,6 +171,34 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.HasRequest(link));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AJoinedDispatchStopsWhenAnEarlierCallbackOutlivesTheMatch(bool disconnect)
+    {
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P1;
+        var link = Peer(NetNative.PeerServer);
+        var hs = new GrappleHandshake();
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x"), Reg("b/y")]);
+        hs.Request(link, request, P1);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, request.Regs, 7, 1)));
+        _world.Peers = hs.Snapshot([]);
+        using var x = Sub(Mod("a", 503), "x", _ =>
+        {
+            if (disconnect) link.State = NetPeerState.Closed;
+            else _world.LocalPlayer = P2;
+            return GrappleDecision.Original;
+        });
+        var called = false;
+        using var y = Sub(Mod("b", 504), "y", _ => { called = true; return GrappleDecision.Accept; });
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.False(called);
+        link.State = NetPeerState.Ready;
+        _world.LocalPlayer = P1;
+        Assert.False(hs.HasRequest(link));
+    }
+
     // ---- decisions ----
 
     [Fact]
