@@ -241,6 +241,7 @@ struct Sample {
     uint8_t id = 0;
     float x = 0.f;
     uint32_t flags = 0;
+    uint64_t released_at = 0;  // original click-up sequence if a world or focus reset folded it into a later lift
     bool motion = false;  // only the contact's X changed (a later move not read yet may merge into it)
 };
 
@@ -315,10 +316,13 @@ public:
         // A UI frame may have been skipped. Do not replay a previous world's press, but keep the last
         // release per controller with its sequence so a reader that saw the press still gets the release.
         for (int c = 0; c < kSlots; ++c) reset(c, now);
-        uint64_t release[kSlots]{};
+        uint64_t release[kSlots]{}, up[kSlots]{};
         for (auto& s : q_) {
+            if (s.click_up) up[s.controller] = s.seq;
+            if (s.released_at) up[s.controller] = s.released_at;
             if (!s.clicked && !s.active) {
                 s.flags |= kTouchReset;
+                s.released_at = up[s.controller];
                 release[s.controller] = s.seq;
             }
         }
@@ -343,6 +347,7 @@ public:
             if (n >= cap) break;
             if (s.seq <= after) continue;
             out[n] = s;
+            if (s.released_at > after) out[n].click_up = true;
             if (n == 0 && after < dropped_upto_) out[n].flags |= kTouchGap;
             ++n;
         }

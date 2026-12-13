@@ -440,6 +440,22 @@ int main() {
         CHECK(n && out[n - 1].click_down);
         m.shutdown();
     }
+    // A finger can stay on the touchpad through click-up, then lift before the UI reads either change.
+    {
+        Feed f;
+        Input in;
+        Sample out[8];
+        in.click = in.active = true;
+        f.report(0, in, 1, false);
+        CHECK(f.read(0, out, 8) == 1 && out[0].click_down);
+        in.click = false;
+        f.report(0, in, 2, false);
+        in.active = false;
+        f.report(0, in, 3, false);
+        f.reset_all(4);
+        CHECK(f.read(1, out, 8) == 1 && out[0].click_up && (out[0].flags & kTouchReset) && !out[0].active);
+        CHECK(f.read(2, out, 8) == 1 && !out[0].click_up);  // do not repeat an already observed click-up
+    }
     // A slow device open can return after the scan thread exit wait.
     {
         FakeTransport t;
