@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+// Exercise the real lifetime subscriptions and the placement call against the function registry.
+#include "../lifetime.cpp"
+#include "../../queries/placement_colliders.cpp"
+#include "services/game_functions_core.h"
+#include <cassert>
+
+namespace kw {
+const KilnApi* g_api;
+KilnOwner g_owner = 1;
+Layout L{};
+std::atomic<uintptr_t> g_world{0x10000};
+void logf(int, const char*, ...) {}
+bool seh_copy(void* out, const void* src, size_t n) {
+    if (!src) return false;
+    std::memcpy(out, src, n);
+    return true;
+}
+}
+namespace kq {
+const KilnApi* g_api;
+KilnOwner g_owner = 2;
+bool seh_copy(uintptr_t, void* out, size_t n) {
+    assert(n == sizeof(uintptr_t));
+    uintptr_t physics = 1;
+    std::memcpy(out, &physics, n);
+    return true;
+}
+}
+
+namespace gf = kiln::gate::functions;
+struct Entry { void* record; uint8_t fresh; };
+static bool qualified = true;
+
+int main() {
+    KilnApi api{};
+    api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };
+    api.feature = [](KilnStr) { return qualified; };
+    api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
+        const std::string_view name(key.ptr, key.len);
+        if (name == "spawn/storage.entity_map") *out = 64;
+        else if (name == "spawn/record.id") *out = 0;
+        else if (name == "world/lifetime.emplace_inserted") *out = offsetof(Entry, fresh);
+        else if (name == "queries/box.bytes") *out = 96;
+        else if (name == "queries/box.half") *out = 80;
+        else if (name == "queries/hit.stride") *out = 104;
+        else if (name == "speed/cast.box") *out = 7;
+        else *out = 4;
+        return KILN_OK;
+    };
+    api.build_info = [](KilnBuildInfo* info) -> KilnResult {
+        info->side = KILN_SIDE_SERVER;
+        info->verified = 1;
+        return KILN_OK;
+    };
+    api.server_world = []() -> uintptr_t { return kw::g_world.load(); };
+    api.singleton = [](uintptr_t, KilnStr) -> uintptr_t { return 0x20000; };
+    kw::g_api = kq::g_api = &api;
+    kw::L.world_storage = 128;
+    kiln::gate::GameFunctionsEnv env{};
+    env.resolve_symbol = [](void*, std::string_view, uintptr_t* out) { *out = 0x1000; return true; };
+    env.feature_on = [](void*, std::string_view) { return true; };
+    env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* h) -> KilnResult {
+        *h = 1;
+        return KILN_OK;
+    };
+    kiln::gate::GameFunctionsCore core(env);
+    gf::bind(core.table());
+    const auto storage = kw::storage_of(kw::g_world.load());
+    void* map = reinterpret_cast<void*>(storage + 64);
+    uint32_t id = 1025, child = 2049, serial = 0;
+    Entry other{&child, 1};
+    bool nested = false, bad_result = false;
+    auto insert = gf::world::entityMapEmplace::set_fake([&](void* m, void* out, const void* key) -> void* {
+        assert(m == map && (key == &id || key == &child));
+        // Even reusing the same pointer and id, the old serial must be gone before the original.
+        uint32_t current = 0;
+        assert(kw::lifetime_current(*static_cast<const uint32_t*>(key), &current) == KILN_ERR_NOT_FOUND);
+        if (nested && key == &id) {
+            assert(gf::world::entityMapEmplace::invoke_for_test(map, &other, &child).ok());
+            assert(kw::lifetime_current(child, &current) == KILN_OK);
+            assert(kw::lifetime_current(id, &current) == KILN_ERR_NOT_FOUND);
+        }
+        return bad_result ? nullptr : out;
+    });
+    auto retire = gf::world::entityRetire::set_fake([&](void*, const void*, uint8_t) -> uint64_t {
+        uint32_t current = 0;
+        assert(kw::lifetime_current(id, &current) == KILN_ERR_NOT_FOUND);
+        return 47;
+    });
+    qualified = false;
+    kw::lifetime_init();
+    assert(kw::lifetime_refusal());
+    qualified = true;
+    kw::lifetime_init();
+    assert(!kw::lifetime_refusal());
+    Entry entry{&id, 1};
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    assert(kw::lifetime_current(id, &serial) == KILN_OK);
+    const auto first = serial;
+    entry.fresh = 0;
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    assert(kw::lifetime_current(id, &serial) == KILN_OK && first != serial);
+    auto result = gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0);
+    assert(result.ok() && result.value == 47);
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+
+    nested = true;
+    assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
+    uint32_t child_serial = 0;
+    assert(kw::lifetime_current(id, &serial) == KILN_OK);
+    assert(kw::lifetime_current(child, &child_serial) == KILN_OK && serial != child_serial);
+    // A missing result leaves neither the old ID nor any other serial trusted.
+    nested = false;
+    bad_result = true;
+    const auto epoch = kw::lifetime::ledger().epoch();
+    auto failed = gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id);
+    assert(failed.ok() && !failed.value);
+    assert(kw::lifetime::ledger().epoch() != epoch);
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
+    assert(kw::lifetime_current(child, &child_serial) == KILN_ERR_NOT_FOUND);
+    kw::observer_disabled(0);
+    assert(kw::lifetime_refusal());
+    assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
+
+    bool complete = true;
+    auto overlap = gf::queries::colliderVolume::set_fake([&](void* hits, void* world, uint32_t a, uint32_t b,
+                                                            uint32_t type, const void* ref, const void* poses, uint8_t flags) {
+        assert(hits && reinterpret_cast<uintptr_t>(world) == 0x20000);
+        assert(a == UINT32_MAX && b == UINT32_MAX && type == 7 && ref && poses && !flags);
+        return complete;
+    });
+    KilnQueryEntityRequest box{};
+    box.half_extents = {1, 1, 1};
+    kq::resolve_collider_volume();
+    auto clear = kq::check_collider_volume(box, nullptr, 0);
+    assert(clear.known && !clear.occupied);
+    complete = false;
+    auto unknown = kq::check_collider_volume(box, nullptr, 0);
+    assert(!unknown.known && std::string_view(unknown.reason) == "ColliderHitLimit");
+    qualified = false;
+    kq::resolve_collider_volume();
+    assert(!kq::check_collider_volume(box, nullptr, 0).known);
+    gf::bind(nullptr);
+    std::puts("lifetime and placement hooks passed");
+}

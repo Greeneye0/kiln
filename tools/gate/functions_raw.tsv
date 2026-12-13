@@ -45,6 +45,8 @@ native/services/items/wear.cpp	symbol_lookup 1
 native/services/net/net.cpp	symbol_lookup 2
 native/services/net/steam_messages.cpp	fn_cast 10
 native/services/npcspeech/npcspeech.cpp	symbol_lookup 2
+native/services/players/action_holds.cpp	raw_hook 3, symbol_lookup 3
+native/services/players/player_input.cpp	raw_hook 1, symbol_lookup 1
 native/services/queries/queries.cpp	symbol_lookup 1
 native/services/queries/water.cpp	symbol_lookup 1
 native/services/repl/messages.cpp	symbol_lookup 5
@@ -79,4 +81,5 @@ native/services/ui/menu_scroll.cpp	symbol_lookup 2
 native/services/ui/ngx_param.h	fn_cast 6
 native/services/ui/vk.cpp	raw_hook 6
 native/services/world/area.cpp	symbol_lookup 2
+native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

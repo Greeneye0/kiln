@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (scoped action holds in the game's input producer and consumers)
+// gate: raw-function checked playerHolds mid-sites use live program frames and paired Build*Next instruction pointers to skip held actions
 #include <windows.h>
 
 #include <atomic>
@@ -13,6 +14,7 @@
 #include "action_holds.h"
 #include "action_holds_link.h"
 #include "action_holds_state.h"
+#include "game_functions/world.g.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_client.h"
 #include "services/kiln_labbot.h"
@@ -32,8 +34,6 @@ const KilnOwnersInternalApi* g_owners = nullptr;
 const KilnClientApi* g_client = nullptr;
 const KilnWorldApi* g_world = nullptr;
 const KilnPlayersApi* g_players = nullptr;
-using CurrentEntityFn = uint32_t* (*)(void*, uint32_t*);
-CurrentEntityFn g_current_entity = nullptr;
 int64_t g_storage_kind = -1, g_world_storage = -1;
 uint32_t g_installed = 0;
 const char* g_setup_reason = "player hold gates are not initialized";
@@ -75,13 +75,6 @@ KilnStr str(const char* s) { return {s, std::strlen(s)}; }
 template <class T> const T* service(const char* name, uint32_t version, size_t need) {
     const auto* table = static_cast<const T*>(g_api->service(str(name), version));
     return table && table->header.size >= need ? table : nullptr;
-}
-
-template <class F> bool resolve(const char* name, F& fn) {
-    uintptr_t a = 0;
-    if (g_api->symbol(str(name), &a) != KILN_OK || !a) return false;
-    fn = reinterpret_cast<F>(a);
-    return true;
 }
 
 bool layout_constant(const char* name, size_t& offset) {
@@ -229,8 +222,8 @@ bool program_player(uintptr_t ctx, ProgramPlayer& p) {
     if (g_api->session(&session) != KILN_OK || !session.worlds[p.kind] ||
         reinterpret_cast<uintptr_t>(storage) != session.worlds[p.kind] + g_world_storage)
         return false;
-    g_current_entity(reinterpret_cast<void*>(ctx), &p.key.entity);
-    if (!p.key.entity || p.key.entity > kPlayers) return false;
+    const auto current = gate::functions::world::currentEntityId::call(g_owner, reinterpret_cast<void*>(ctx), &p.key.entity);
+    if (!current.ok() || !current.value || !p.key.entity || p.key.entity > kPlayers) return false;
 
     if (p.kind != KILN_WORLD_SERVER) {
         KilnClientState client{};
@@ -686,7 +679,7 @@ void install() {
         return;
     }
     if (!g_api->feature(str("world.lifecycle")) ||
-        !resolve("world/CurrentEntityId", g_current_entity) ||
+        !gate::functions::world::currentEntityId::is_resolved() ||
         g_api->constant(str("storage.kind"), &g_storage_kind) != KILN_OK || g_storage_kind < 0 ||
         g_api->constant(str("world.storage"), &g_world_storage) != KILN_OK || g_world_storage < 0) {
         g_setup_reason = "the game's action input gate or world lifecycle is unavailable";

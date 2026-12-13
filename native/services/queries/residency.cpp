@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (a bounded read of stock scene and terrain residency during a placement query)
+#include "game_functions/build.g.h"
 #include "internal.h"
 #include "seh.h"
 
@@ -85,10 +86,11 @@ Profile resolve_profile() {
         !offset("build/world.levels", &p.world_levels) ||
         !offset("build/level.stride", &p.level_stride) ||
         !offset("build/voxel.level", &p.voxel_level) ||
-        !offset("build/grid.interface", &p.grid_interface) ||
-        g_api->symbol(ks("build/VoxelGridReady"), &p.grid_ready) != KILN_OK || !p.grid_ready ||
-        g_api->symbol(ks("build/VoxelGridRead"), &p.grid_read) != KILN_OK || !p.grid_read)
+        !offset("build/grid.interface", &p.grid_interface))
         return {};
+    p.grid_ready = kiln::gate::functions::build::voxelGridReady::address();
+    p.grid_read = kiln::gate::functions::build::voxelGridRead::address();
+    if (!p.grid_ready || !p.grid_read) return {};
     return p;
 }
 

@@ -1011,6 +1011,81 @@ inline CallResult<void> invoke_for_test(void* sim, const void* box, uintptr_t ki
 
 }  // namespace queries::waterClearBox
 
+namespace queries::colliderVolume {
+
+inline constexpr const char* kId = "queries.colliderVolume";
+inline constexpr uint32_t kStableId = 0x00360250u;
+inline constexpr const char* kSymbol = "queries/ColliderVolume";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_SERVER;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_SERVER_TICK;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const contacts;
+    void* const system;
+    uint32_t const maskA;
+    uint32_t const maskB;
+    uint32_t const shapeType;
+    const void* const shape;
+    const void* const poses;
+    uint8_t const flags;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    bool result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : contacts(detail::read_arg<void*, 0>(kiln_call_->frame)), system(detail::read_arg<void*, 1>(kiln_call_->frame)), maskA(detail::read_arg<uint32_t, 2>(kiln_call_->frame)), maskB(detail::read_arg<uint32_t, 3>(kiln_call_->frame)), shapeType(detail::read_arg<uint32_t, 4>(kiln_call_->frame)), shape(detail::read_arg<const void*, 5>(kiln_call_->frame)), poses(detail::read_arg<const void*, 6>(kiln_call_->frame)), flags(detail::read_arg<uint8_t, 7>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<bool>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    bool result_;
+};
+
+inline CallResult<bool> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return detail::call_impl<bool, 4, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7>{}, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> call(KilnOwner kiln_owner_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return call(bound(), kiln_owner_, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return detail::call_ex_impl<bool, 4, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7>{}, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> call_unhooked(KilnOwner kiln_owner_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return call_unhooked(bound(), kiln_owner_, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return detail::call_ex_impl<bool, 4, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7>{}, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, void*, uint32_t, uint32_t, uint32_t, const void*, const void*, uint8_t>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<bool>(api, kStableId, detail::TypeList<void*, void*, uint32_t, uint32_t, uint32_t, const void*, const void*, uint8_t>{}, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, void*, uint32_t, uint32_t, uint32_t, const void*, const void*, uint8_t>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<bool> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<bool, 4>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7>{}, contacts, system, maskA, maskB, shapeType, shape, poses, flags);
+}
+inline CallResult<bool> invoke_for_test(void* contacts, void* system, uint32_t maskA, uint32_t maskB, uint32_t shapeType, const void* shape, const void* poses, uint8_t flags, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), contacts, system, maskA, maskB, shapeType, shape, poses, flags, kiln_caller_);
+}
+
+}  // namespace queries::colliderVolume
+
 }  // namespace kiln::gate::functions
 
 #endif /* KILN_GAME_FUNCTIONS_AREA_QUERIES_G_H */

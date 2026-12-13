@@ -511,7 +511,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:268-269"
+        "native/services/players/player_input.cpp:271-272"
       ],
       "confidence": "checked",
       "note": "Typed server input reader in a dedicated or hosted server world."
@@ -529,7 +529,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:264-267"
+        "native/services/players/player_input.cpp:267-270"
       ],
       "confidence": "checked",
       "note": "Typed game-accepted packet reader in a dedicated or hosted server world."
@@ -547,7 +547,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:274"
+        "native/services/players/player_input.cpp:277"
       ],
       "confidence": "checked",
       "note": "Typed local movement axes in a dedicated or hosted server world."
@@ -565,7 +565,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:275"
+        "native/services/players/player_input.cpp:278"
       ],
       "confidence": "checked",
       "note": "Typed camera orientation in a dedicated or hosted server world."
@@ -583,7 +583,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:28"
+        "native/services/players/player_input.cpp:30"
       ],
       "confidence": "checked",
       "note": "Typed held Jump in a dedicated or hosted server world."
@@ -601,7 +601,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:29"
+        "native/services/players/player_input.cpp:31"
       ],
       "confidence": "checked",
       "note": "Typed held Sprint in a dedicated or hosted server world."
@@ -619,7 +619,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:30"
+        "native/services/players/player_input.cpp:32"
       ],
       "confidence": "checked",
       "note": "Typed held Sneak in a dedicated or hosted server world."
@@ -1149,7 +1149,7 @@
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp:274",
+          "at": "native/services/players/action_holds.cpp:267",
           "constants": [
             "playerHolds/frame.raw_slot",
             "playerHolds/frame.consumed_slot",
@@ -1193,7 +1193,7 @@
           "via": [
             "playerHolds/Movement"
           ],
-          "at": "native/services/players/action_holds.cpp:305"
+          "at": "native/services/players/action_holds.cpp:298"
         }
       ],
       "evidence": [
@@ -1215,7 +1215,7 @@
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp:262-264",
+          "at": "native/services/players/action_holds.cpp:255-257",
           "enums": [
             "keen::ecs::PlayerInputType.Evade"
           ]
@@ -1240,7 +1240,7 @@
           "via": [
             "playerHolds/Frame"
           ],
-          "at": "native/services/players/action_holds.cpp:302",
+          "at": "native/services/players/action_holds.cpp:295",
           "layouts": [
             "keen::ecs::ServerInputConsumer.logicalStates",
             "keen::ecs::ServerCursor.currentBuildingItemInstance",
@@ -1266,7 +1266,7 @@
             "playerHolds/BuildDismantle",
             "playerHolds/BuildUndo"
           ],
-          "at": "native/services/players/action_holds.cpp:330"
+          "at": "native/services/players/action_holds.cpp:323"
         }
       ],
       "evidence": [
@@ -1289,7 +1289,7 @@
           "via": [
             "playerHolds/GliderHint"
           ],
-          "at": "native/services/players/action_holds.cpp:315"
+          "at": "native/services/players/action_holds.cpp:308"
         }
       ],
       "evidence": [
@@ -1314,7 +1314,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp:483"
+          "at": "native/services/players/action_holds.cpp:476"
         }
       ],
       "api": [

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (tracked stock Teleport requests and checked recovery writes in the current world)
+// gate: raw-function world/GuardedTeleportUpdate is a comparison anchor for the ECS program table, never called directly
 // Teleport the way the game's fast travel does it (EMF docs/engine_parts/re_teleport.md §5 and §8.3, re-verified on
 // svn 1285601): kiln.world's own system program pushes a kind-3 "add component" record carrying the engine's 80-byte
 // Teleport component into its slice's command buffer; the engine adds it at the end of the step, its `teleport`

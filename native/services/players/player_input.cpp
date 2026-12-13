@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (observes the accepted player input copy and reads reflected controls)
+// gate: raw-function players/InputApplied is a checked post-copy mid-site with a build-specific stack destination and no catalogued entry point
 // Observes the server's accepted input copy before gameplay and publishes values scoped to a live connection.
 #include <windows.h>
 
@@ -7,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 
+#include "game_functions/gameplay.g.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
 #include "player_input.h"
@@ -38,7 +40,6 @@ const KilnPlayersApi* g_players = nullptr;
 const KilnWorldApi* g_components = nullptr;
 const KilnLabBotApi* g_lab = nullptr;
 kiln::MidHook2 g_applied;
-kiln::RawHook g_deliver;
 
 struct Layout {
     uint32_t fields = 0, component_hash = 0;
@@ -211,13 +212,12 @@ void capture_synthetic(uintptr_t storage) {
     }
 }
 
-uintptr_t __fastcall on_deliver(uintptr_t storage, uintptr_t a, uintptr_t b, uintptr_t c) {
+void on_deliver(gate::functions::gameplay::deliverEvents::BeforeEvent& ev) {
     try {
-        capture_synthetic(storage);
+        capture_synthetic(reinterpret_cast<uintptr_t>(ev.storage));
     } catch (...) {
         // A lab producer failure cannot prevent the game's event dispatch.
     }
-    return g_deliver.call<uintptr_t>(storage, a, b, c);
 }
 
 bool read_constant(std::string_view name, uint64_t& value) {
@@ -250,11 +250,14 @@ void install() {
         g_applied.install_checked(g_api, g_owner, address, &on_applied, "players/InputApplied");
 
     g_lab = static_cast<const KilnLabBotApi*>(g_api->service(str(KILN_LABBOT_SERVICE), KILN_LABBOT_VERSION));
+    bool synthetic = false;
     if (g_lab && g_lab->header.size >= offsetof(KilnLabBotApi, drive_sample) + sizeof(g_lab->drive_sample) &&
         g_lab->list && g_lab->drive_sample && g_api->feature(str("players.client_action_hold")) &&
-        g_api->symbol(str("gameplay/DeliverEvents"), &address) == KILN_OK && address)
-        g_deliver.install(g_api, g_owner, address, reinterpret_cast<void*>(&on_deliver), "players/SyntheticInput", -10);
-    if (g_applied || g_deliver) g_fields.store(g_layout.fields, std::memory_order_release);
+        gate::functions::gameplay::deliverEvents::is_resolved()) {
+        auto sub = gate::functions::gameplay::deliverEvents::before(g_owner, &on_deliver, -10, 0, "players/SyntheticInput");
+        if (sub) synthetic = sub.detach() != 0;
+    }
+    if (g_applied || synthetic) g_fields.store(g_layout.fields, std::memory_order_release);
 }
 }  // namespace
 

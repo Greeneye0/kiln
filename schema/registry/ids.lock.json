@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.19",
+      "version": "0.1.20",
       "since": "0.1.0",
       "history": [
         {
@@ -8921,6 +8921,9 @@
         },
         {
           "version": "0.1.19"
+        },
+        {
+          "version": "0.1.20"
         }
       ],
       "fields": {
@@ -24756,6 +24759,78 @@
             "materials:constOpaquePtr@r9"
           ],
           "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "queries.colliderVolume": {
+          "id": 592,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "server",
+          "stability": "internal",
+          "symbol": "queries/ColliderVolume",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "serverTick",
+          "params": [
+            "contacts:opaquePtr@rcx",
+            "system:opaquePtr@rdx",
+            "maskA:u32@r8d",
+            "maskB:u32@r9d",
+            "shapeType:u32@stack0",
+            "shape:constOpaquePtr@stack1",
+            "poses:constOpaquePtr@stack2",
+            "flags:u8@stack3"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "world.entityRetire": {
+          "id": 593,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "server",
+          "stability": "internal",
+          "symbol": "world/EntityRetire",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "storage:opaquePtr@rcx",
+            "record:constOpaquePtr@rdx",
+            "reason:u8@r8b"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "world.entityMapEmplace": {
+          "id": 594,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "server",
+          "stability": "internal",
+          "symbol": "world/EntityMapEmplace",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "map:opaquePtr@rcx",
+            "out:opaquePtr@rdx",
+            "key:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

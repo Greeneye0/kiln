@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -22941,6 +22941,128 @@
       ],
       "returns": "u8",
       "notes": "Nonzero on success. The blob is a byte array owned by the game. The aligned box contains two padded float3 bounds in metres. Materials points at the 256 GUIDs copied into the header."
+    },
+    {
+      "id": "queries.colliderVolume",
+      "displayName": "Collider Volume Overlap",
+      "side": "server",
+      "thread": "serverTick",
+      "symbol": "queries/ColliderVolume",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.collider_volume",
+      "doc": "Checks a box against registered colliders and reports whether all contacts fit in the caller-owned buffer.",
+      "params": [
+        {
+          "name": "contacts",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "system",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "maskA",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "maskB",
+          "type": "u32",
+          "reg": "r9d"
+        },
+        {
+          "name": "shapeType",
+          "type": "u32",
+          "reg": "stack0"
+        },
+        {
+          "name": "shape",
+          "type": "constOpaquePtr",
+          "reg": "stack1"
+        },
+        {
+          "name": "poses",
+          "type": "constOpaquePtr",
+          "reg": "stack2"
+        },
+        {
+          "name": "flags",
+          "type": "u8",
+          "reg": "stack3"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "world.entityRetire",
+      "displayName": "Retire Entity Record",
+      "side": "server",
+      "thread": "any",
+      "symbol": "world/EntityRetire",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "world.entity_incarnation",
+      "doc": "Ends the current incarnation before the engine dismantles the entity record.",
+      "params": [
+        {
+          "name": "storage",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "record",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "reason",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "world.entityMapEmplace",
+      "displayName": "Insert Entity Record",
+      "side": "server",
+      "thread": "any",
+      "symbol": "world/EntityMapEmplace",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "world.entity_incarnation",
+      "doc": "Brackets insertion in the entity map. The lifetime ledger invalidates the previous incarnation before insertion and records the returned entry on completion.",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "out",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "key",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

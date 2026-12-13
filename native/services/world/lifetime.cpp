@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-// gate: binder frame (kiln.world: the entity lifetime ledger's two observing detours, record retirement and the entity map's emplace, and their record reads, on the exact qualified server)
+// gate: binder frame (kiln.world: the entity lifetime ledger's paired lifetime observers, record retirement and the entity map's emplace, and their record reads, on the exact qualified server)
 // kiln.world's entity lifetime ledger in the game (world.entity_incarnation, dev.33; lifetime_ledger.h has the rules,
-// docs/re/entity-lifetime.md the reverse engineering): two observing detours, installed at load and only on an exact
-// build sigdb qualifies (qualified/world.entity_incarnation, the dedicated server 27054986 today):
+// docs/re/entity-lifetime.md the reverse engineering): paired lifetime observers, installed at load and only on an exact
+// build sigdb qualifies (qualified/world.entity_incarnation, dedicated server only):
 //   - world/EntityRetire, the lower retirement routine (storage, record, reason): the record's incarnation ends before
 //     the routine's teardown runs. Every engine destroy path calls it (five direct calls, no other reference);
 //   - world/EntityMapEmplace, the entity map's emplace (map, result, &id): the id's incarnation ends before the call,
 //     and the record the call leaves under the id gets a new one after it. It is the only insertion into an entity map
 //     (CreateEntity's birth and the grid/delta applier's create-or-update: two direct calls).
-// Neither detour changes anything the game does: they read the id and the result, then continue. A record or a result
+// No observer changes anything the game does: they read the id and the result, then continue. A record or a result
 // that cannot be read forgets every incarnation (the invalidation epoch). Publishes kiln.internal.world.lifetime
 // (kiln_world_lifetime_internal.h) and the capability row world.entity_incarnation.
 #include <windows.h>
@@ -16,9 +16,10 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 
-#include "kiln_hook.hpp"
+#include "game_functions/world.g.h"
 #include "kiln_world_lifetime_internal.h"
 #include "lifetime_ledger.h"
 #include "services/kiln_caps.h"
@@ -30,50 +31,80 @@ namespace {
 constexpr char kRow[] = "world.entity_incarnation";
 constexpr char kFeature[] = "qualified/world.entity_incarnation";
 
-kiln::RawHook g_retire, g_emplace;
+namespace retire = kiln::gate::functions::world::entityRetire;
+namespace emplace = kiln::gate::functions::world::entityMapEmplace;
 uintptr_t g_map = 0;        // spawn/storage.entity_map: the entity map inside a storage
 uintptr_t g_record_id = 0;  // spawn/record.id
 uintptr_t g_inserted = 0;   // world/lifetime.emplace_inserted: the "inserted" byte of the emplace's result
 std::atomic<bool> g_covering{false};
+std::atomic<bool> g_observer_failed{false};
 const char* g_off = "kiln.world's lifetime ledger has not started";  // static strings only
-char g_why[160] = "";
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
-uintptr_t sym(const char* n) {
-    uintptr_t a = 0;
-    return g_api->symbol(ks(n), &a) == KILN_OK ? a : 0;
-}
 int64_t cst(const char* n) {
     int64_t v = -1;
     return g_api->constant(ks(n), &v) == KILN_OK ? v : -1;
 }
 
-// The game's (storage, record, reason) teardown of one record. Its return value, if any, passes through.
-uintptr_t retire_detour(uintptr_t storage, uintptr_t record, uint8_t reason) {
-    uint32_t id = 0;
-    if (record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
-        lifetime::ledger().retiring(storage, id, record);
-    else
-        lifetime::ledger().invalidate("a retired entity record could not be read");
-    return g_retire.call<uintptr_t>(storage, record, reason);
+void observer_disabled(KilnHandle) {
+    // Neither births nor retirements alone can establish identity after a fault.
+    g_observer_failed.store(true, std::memory_order_release);
+    lifetime::ledger().suspend("an entity lifetime observer stopped");
 }
 
-// The entity map's try-emplace: result {record, inserted} at `out`, returns `out`.
-void* emplace_detour(uintptr_t map, void* out, const uint32_t* key) {
+void before_retire(const retire::BeforeEvent& event) {
     uint32_t id = 0;
-    const bool known = key && seh_copy(&id, key, sizeof id);
-    const uintptr_t storage = map - g_map;
-    if (known) lifetime::ledger().before_insert(storage, id);
-    void* const r = g_emplace.call<void*>(map, out, key);
-    uint64_t record = 0;
-    uint8_t fresh = 0;
-    if (known && out && seh_copy(&record, out, sizeof record) &&
-        seh_copy(&fresh, static_cast<const uint8_t*>(out) + g_inserted, sizeof fresh))
-        lifetime::ledger().inserted(storage, id, static_cast<uintptr_t>(record), fresh != 0);
+    const auto record = reinterpret_cast<uintptr_t>(event.record);
+    if (record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
+        lifetime::ledger().retiring(reinterpret_cast<uintptr_t>(event.storage), id, record);
     else
-        lifetime::ledger().invalidate("an entity map emplace could not be read");
-    return r;
+        lifetime::ledger().invalidate("a retired entity record could not be read");
+}
+
+// Keep the key that was invalidated on entry. A new value at the key address
+// on return must never enroll a different entity. Pair even on engine unwind.
+struct Insertion {
+    uintptr_t storage;
+    uint32_t id;
+    void* out;
+};
+thread_local Insertion pending[8];
+thread_local unsigned depth = 0;
+
+void before_emplace(const emplace::BeforeEvent& event) {
+    if (!g_covering.load(std::memory_order_acquire)) return;
+    if (depth++ >= std::size(pending)) {
+        lifetime::ledger().suspend("entity map insertion nesting exceeded the tracking limit");
+        return;
+    }
+    auto& entry = pending[depth - 1];
+    entry = {reinterpret_cast<uintptr_t>(event.map) - g_map, 0, event.out};
+    if (!event.key || !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
+        entry.out = nullptr;
+        lifetime::ledger().invalidate("an entity map key could not be read");
+        return;
+    }
+    lifetime::ledger().before_insert(entry.storage, entry.id);
+}
+
+void after_emplace(const emplace::AfterEvent& event) {
+    if (!depth) {
+        lifetime::ledger().invalidate("unpaired entity map insertion");
+        return;
+    }
+    if (--depth >= std::size(pending)) return;
+    const auto entry = pending[depth];
+    uintptr_t record = 0;
+    uint8_t fresh = 0;
+    if (event.unwinding() || event.cancelled() || !entry.out || event.result() != entry.out ||
+        event.out != entry.out || reinterpret_cast<uintptr_t>(event.map) - g_map != entry.storage ||
+        !seh_copy(&record, entry.out, sizeof record) ||
+        !seh_copy(&fresh, static_cast<const uint8_t*>(entry.out) + g_inserted, sizeof fresh)) {
+        lifetime::ledger().invalidate("an entity map emplace could not be confirmed");
+        return;
+    }
+    lifetime::ledger().inserted(entry.storage, entry.id, record, fresh != 0);
 }
 
 uintptr_t server_storage() {
@@ -133,10 +164,9 @@ void lifetime_init() {
         g_off = "this build has no exact qualification of the entity lifetime points (qualified/world.entity_incarnation)";
         return;
     }
-    const uintptr_t retire = sym("world/EntityRetire"), emplace = sym("world/EntityMapEmplace");
     const int64_t map = cst("spawn/storage.entity_map"), id = cst("spawn/record.id"),
                   inserted = cst("world/lifetime.emplace_inserted");
-    if (!retire || !emplace || map <= 0 || id < 0 || inserted <= 0) {
+    if (!retire::is_resolved() || !emplace::is_resolved() || map <= 0 || id < 0 || inserted <= 0) {
         g_off = "the entity lifetime points or their offsets did not resolve on this build";
         return;
     }
@@ -144,23 +174,26 @@ void lifetime_init() {
     g_record_id = static_cast<uintptr_t>(id);
     g_inserted = static_cast<uintptr_t>(inserted);
     // The ledger runs only with both points observed: one without the other would miss births or retirements.
-    if (!g_retire.install(g_api, g_owner, retire, reinterpret_cast<void*>(&retire_detour), "kiln.world lifetime: retire")) {
-        std::snprintf(g_why, sizeof g_why, "the retirement observer was not installed: %s", g_retire.error() ? g_retire.error() : "?");
-        g_off = g_why;
-        return;
+    auto retirement = retire::before(g_owner, &before_retire, 0, 0, "world/EntityRetire", &observer_disabled);
+    auto opening = emplace::before(g_owner, &before_emplace, 0, 0, "world/EntityMapEmplace", &observer_disabled);
+    auto closing = emplace::after(g_owner, &after_emplace, 0, 0, "world/EntityMapEmplace", &observer_disabled);
+    if (!retirement || !opening || !closing) {
+        g_off = "the entity retirement and insertion observers could not all be installed";
+        return;  // the scoped subscriptions roll back together
     }
-    if (!g_emplace.install(g_api, g_owner, emplace, reinterpret_cast<void*>(&emplace_detour), "kiln.world lifetime: emplace")) {
-        g_retire.revoke();
-        std::snprintf(g_why, sizeof g_why, "the birth observer was not installed: %s", g_emplace.error() ? g_emplace.error() : "?");
-        g_off = g_why;
-        return;
-    }
-    // Serials of a ledger made again in this process (kiln.world reloaded) start elsewhere than its predecessor's.
+    (void)retirement.detach();
+    (void)opening.detach();
+    (void)closing.detach();
+    // A reloaded service starts its serials elsewhere than its predecessor.
     lifetime::ledger().start(1u + static_cast<uint32_t>(GetTickCount64() % 0x40000000u));
+    // A hook can be disabled between registration and start(). Never let start()
+    // reactivate a ledger that already lost an observer during that window.
+    if (g_observer_failed.load(std::memory_order_acquire))
+        lifetime::ledger().suspend("an entity lifetime observer stopped");
     g_covering.store(true, std::memory_order_release);
     const uintptr_t storage = server_storage();
-    KW_I("entity lifetime ledger: covering births (emplace %p) and retirements (%p) from now on%s", reinterpret_cast<void*>(emplace),
-         reinterpret_cast<void*>(retire),
+    KW_I("entity lifetime ledger: covering births (emplace %p) and retirements (%p) from now on%s", reinterpret_cast<void*>(emplace::address()),
+         reinterpret_cast<void*>(retire::address()),
          storage ? "; a server world already exists: its entities from before have no incarnation and refuse identity-bound writes" : "");
 }
 

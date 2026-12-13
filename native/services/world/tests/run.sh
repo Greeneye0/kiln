@@ -6,6 +6,7 @@ mkdir -p "$out"
 # AI target byte codec and its per-build layout (the game's reflection), under ASan/UBSan.
 "$here/ai_target_codec_test.sh"
 "$here/test-gate-ai-target.sh"
+"$here/lifetime_hooks_test.sh"
 # Placement scans read both ordinary and colliderless CurrentTransform rows in bounded typed columns.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/placement_origins_test.cpp" -o "$out/placement_origins_test"

@@ -104,7 +104,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
-            "native/services/world/teleport.cpp:36 Teleport size 80"
+            "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
           "at": "native/services/world/world.cpp:529",
           "layouts": [
@@ -406,7 +406,7 @@
           "world.teleport"
         ],
         "literals": [
-          "native/services/world/teleport.cpp:269 actor state bit 7 = dead"
+          "native/services/world/teleport.cpp:270 actor state bit 7 = dead"
         ]
       },
       "writes": [
@@ -419,15 +419,15 @@
             "world/actor.state"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:269 actor state bit 7 = dead"
+            "native/services/world/teleport.cpp:270 actor state bit 7 = dead"
           ],
-          "at": "native/services/world/teleport.cpp:265-272"
+          "at": "native/services/world/teleport.cpp:266-273"
         }
       ],
       "evidence": [
         "native/services/world/world.cpp:86",
         "native/services/world/world.cpp:188",
-        "native/services/world/teleport.cpp:265-272"
+        "native/services/world/teleport.cpp:266-273"
       ],
       "confidence": "checked",
       "note": "A read that picks a write path: it gates world.teleport's write. The dead bit is compiled in."
@@ -1028,12 +1028,12 @@
             "world/record.data"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:30 keen::ecs::Teleport hash 0x23384d40",
-            "native/services/world/teleport.cpp:36 Teleport size 80",
-            "native/services/world/teleport.cpp:658 checkpoint record kind 0x10, size 0x10, entity at +0xC",
-            "native/services/world/teleport.cpp:260 CurrentTransform at least 52 bytes"
+            "native/services/world/teleport.cpp:31 keen::ecs::Teleport hash 0x23384d40",
+            "native/services/world/teleport.cpp:37 Teleport size 80",
+            "native/services/world/teleport.cpp:659 checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp:261 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:643-659",
+          "at": "native/services/world/teleport.cpp:644-660",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",
@@ -1053,8 +1053,8 @@
       "evidence": [
         "native/services/world/world.cpp:85",
         "native/services/world/world.cpp:125-129",
-        "native/services/world/teleport.cpp:293-311",
-        "native/services/world/teleport.cpp:643-659",
+        "native/services/world/teleport.cpp:294-312",
+        "native/services/world/teleport.cpp:644-660",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
@@ -1523,12 +1523,12 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:53"
+          "at": "native/services/world/lifetime.cpp:56"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:63"
+          "at": "native/services/world/lifetime.cpp:75"
         }
       ],
       "api": [
@@ -1541,14 +1541,15 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:127-165",
-        "native/services/world/lifetime.cpp:172-179",
+        "native/services/world/lifetime.cpp:91-108",
+        "native/services/world/lifetime.cpp:158-198",
+        "native/services/world/lifetime.cpp:205-212",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
       ],
       "confidence": "checked",
-      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two observing detours (the entity map emplace and the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build and only in a dedicated server (27054986). The client 27063612 matches statically and stays off (a live-test candidate). Entities from before coverage have no incarnation and refuse identity-bound writes; an unreadable point, a fifth storage or the world's stop forgets every incarnation. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
+      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build and only in a dedicated server (27054986). The client 27063612 matches statically and stays off (a live-test candidate). Entities from before coverage have no incarnation and refuse identity-bound writes; an unreadable point, a fifth storage or the world's stop forgets every incarnation. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
     },
     "kiln.internal.world.lifetime": {
       "kind": "service",
@@ -1571,8 +1572,8 @@
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:85-112",
-        "native/services/world/lifetime.cpp:167-170"
+        "native/services/world/lifetime.cpp:116-143",
+        "native/services/world/lifetime.cpp:200-203"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (every client, any build sigdb does not qualify), and its consumers then keep their nonplayer identity rows held."

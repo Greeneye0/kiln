@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.19, experimental (KILNX035)
+- Version: 0.1.20, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -605,6 +605,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.hudEventPost` | HUD Event Post | client | clientMain | internal | call | `ui.focus_full_cue` | `ui/HudEventPost` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | `abilities/SpecialAbilityUpdate` | chargeCheck |
 | `build.voxelSaveRecord` | Save Voxel Region Record | both | any | internal | observe, after | `build.voxel_save` | `build/VoxelSaveRecord` | - |
+| `queries.colliderVolume` | Collider Volume Overlap | server | serverTick | internal | call | `queries.collider_volume` | `queries/ColliderVolume` | - |
+| `world.entityRetire` | Retire Entity Record | server | any | internal | before | `world.entity_incarnation` | `world/EntityRetire` | - |
+| `world.entityMapEmplace` | Insert Entity Record | server | any | internal | before, after | `world.entity_incarnation` | `world/EntityMapEmplace` | - |
 
 ## Signatures and taps
 
@@ -7117,4 +7120,34 @@ Writes the terrain blob of one save region. Kiln checks the completed v6 blob ag
 - Stability: internal; capability: `build.voxel_save`
 - Parameters: blob: opaquePtr (rcx), store: opaquePtr (rdx), box: constOpaquePtr (r8), materials: constOpaquePtr (r9)
 - Returns: `u8`
+
+### `queries.colliderVolume`
+
+Checks a box against registered colliders and reports whether all contacts fit in the caller-owned buffer.
+
+- Stable id: `0x00360250`
+- Symbol: `queries/ColliderVolume` (server, serverTick, win64)
+- Stability: internal; capability: `queries.collider_volume`
+- Parameters: contacts: opaquePtr (rcx), system: opaquePtr (rdx), maskA: u32 (r8d), maskB: u32 (r9d), shapeType: u32 (stack0), shape: constOpaquePtr (stack1), poses: constOpaquePtr (stack2), flags: u8 (stack3)
+- Returns: `bool`
+
+### `world.entityRetire`
+
+Ends the current incarnation before the engine dismantles the entity record.
+
+- Stable id: `0x00360251`
+- Symbol: `world/EntityRetire` (server, any, win64)
+- Stability: internal; capability: `world.entity_incarnation`
+- Parameters: storage: opaquePtr (rcx), record: constOpaquePtr (rdx), reason: u8 (r8b)
+- Returns: `u64`
+
+### `world.entityMapEmplace`
+
+Brackets insertion in the entity map. The lifetime ledger invalidates the previous incarnation before insertion and records the returned entry on completion.
+
+- Stable id: `0x00360252`
+- Symbol: `world/EntityMapEmplace` (server, any, win64)
+- Stability: internal; capability: `world.entity_incarnation`
+- Parameters: map: opaquePtr (rcx), out: opaquePtr (rdx), key: constOpaquePtr (r8)
+- Returns: `opaquePtr`
 

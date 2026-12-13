@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (read-only stock geometry overlap with a caller-owned hit buffer)
 #include "placement_colliders.h"
+#include "game_functions/queries.g.h"
 #include "internal.h"
 #include "seh.h"
 #include <windows.h>
@@ -15,12 +16,12 @@ struct ShapeRef { const void* data; uint64_t bytes; };
 struct alignas(16) Pose { float xyz[3]; float scale; float rotation[4]; };
 struct alignas(16) PosePair { Pose end, start; };
 struct Buffer { void* data; size_t count, capacity; void* grow; };
-using Query = bool (*)(Buffer*, uintptr_t, uint32_t, uint32_t, uint32_t, const ShapeRef*, const PosePair*, uint8_t);
+namespace overlap = kiln::gate::functions::queries::colliderVolume;
 struct Layout {
     int64_t physics{}, mask{}, rotation{}, half{}, shape_bytes{}, entity{}, stride{}, box_type{}, skin_um{};
 };
 Layout layout;
-Query query{};
+bool available{};
 bool failed{};
 constexpr size_t capacity = 32;
 constexpr size_t max_hit_bytes = 128, max_shape_bytes = 128;
@@ -29,23 +30,17 @@ KilnStr str(const char* s) {return {s, std::strlen(s)};}
 bool within(int64_t offset, size_t width, int64_t bytes) {
     return offset >= 0 && bytes >= 0 && uint64_t(offset) + width <= uint64_t(bytes);
 }
-bool invoke(Query fn, Buffer& out, uintptr_t system, uint32_t type, const ShapeRef& ref, const PosePair& pair, bool& complete) {
-    __try {
-        complete = fn(&out, system, UINT32_MAX, UINT32_MAX, type, &ref, &pair, 0);
-        return true;
-    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
-}
 }
 
 void resolve_collider_volume() {
     KilnBuildInfo build{sizeof(KilnBuildInfo)};
-    uintptr_t address{};
+    available = false;
     auto constant = [](const char* name, int64_t& out) {
         return g_api->constant(str(name), &out) == KILN_OK;
     };
     if (g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified ||
         !g_api->feature(str("qualified/queries.collider_volume")) ||
-        g_api->symbol(str("queries/ColliderVolume"), &address) != KILN_OK || !address ||
+        !overlap::is_resolved() ||
         !constant("queries/volume.physics", layout.physics) || !constant("speed/cast.box", layout.box_type) ||
         !constant("queries/box.mask", layout.mask) || !constant("queries/box.rotation_w", layout.rotation) ||
         !constant("queries/box.half", layout.half) || !constant("queries/box.bytes", layout.shape_bytes) ||
@@ -55,10 +50,10 @@ void resolve_collider_volume() {
         layout.stride > max_hit_bytes || !within(layout.entity, 4, layout.stride) ||
         !within(layout.mask, 4, layout.shape_bytes) || !within(layout.rotation, 4, layout.shape_bytes) ||
         !within(layout.half, 12, layout.shape_bytes)) return;
-    query = reinterpret_cast<Query>(address);
+    available = true;
 }
 VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const KilnEntity* excluded, uint32_t count) {
-    if (!query || failed) return {false, false, "ColliderQueryUnavailable"};
+    if (!available || failed) return {false, false, "ColliderQueryUnavailable"};
     const uintptr_t system = g_api->singleton(g_api->server_world(), str("ecs::ColliderSystem"));
     uintptr_t physics{};
     if (!system || !seh_copy(system + layout.physics, &physics, sizeof(physics)) || !physics)
@@ -85,12 +80,13 @@ VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const Kiln
     const ShapeRef ref{shape, static_cast<uint64_t>(layout.shape_bytes)};
     alignas(16) uint8_t contacts[capacity * max_hit_bytes]{};
     Buffer out{contacts, 0, capacity, nullptr};
-    bool complete = false;
-    if (!invoke(query, out, system, static_cast<uint32_t>(layout.box_type), ref, pair, complete)) {
+    const auto result = overlap::call(g_owner, &out, reinterpret_cast<void*>(system), UINT32_MAX, UINT32_MAX,
+                                      static_cast<uint32_t>(layout.box_type), &ref, &pair, 0);
+    if (!result.ok()) {
         failed = true;
         return {false, false, "ColliderQueryFault"};
     }
     if (out.data != contacts || out.capacity != capacity) return {false, false, "InvalidColliderBuffer"};
-    return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, complete, excluded, count);
+    return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, result.value, excluded, count);
 }
 } // namespace kq
