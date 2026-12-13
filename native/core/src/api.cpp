@@ -781,6 +781,14 @@ bool service_owner(KilnOwner owner) {
     return std::find(g_service_owners.begin(), g_service_owners.end(), owner) != g_service_owners.end();
 }
 
+KilnOwner world_service_owner() {
+    std::lock_guard lock(g_published_mutex);
+    for (const auto& p : g_published)
+        if (p.name == "kiln.world" && std::find(g_service_owners.begin(), g_service_owners.end(), p.owner) != g_service_owners.end())
+            return p.owner;
+    return 0;
+}
+
 bool trusted_plugin_owner(KilnOwner owner) {
     if (!owner || !reg::owner_alive(owner)) return false;
     std::lock_guard lock(g_published_mutex);
