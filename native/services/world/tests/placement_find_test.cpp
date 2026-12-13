@@ -13,6 +13,8 @@ Layout L;
 Features F;
 std::atomic<uintptr_t> g_world{0};
 thread_local bool t_in_program = false;
+bool in_system = false;
+uint32_t KILN_CALL in_program() { return t_in_program || in_system; }
 
 const void* blocked_address = nullptr;
 uint32_t failed_component = 0;
@@ -108,7 +110,16 @@ int main() {
     kw::blocked_address = nullptr;
 
     KilnEntity out[3]{};
-    uint32_t count = 0;
+    uint32_t count = 9;
+    kw::t_in_program = true;
+    check(kw::find(1, out, 2, &count, 64) == KILN_ERR_WRONG_THREAD && !count,
+          "a program on the tick thread cannot scan a changing entity map");
+    kw::t_in_program = false;
+    kw::in_system = true;
+    count = 9;
+    check(kw::find(1, out, 2, &count, 64) == KILN_ERR_WRONG_THREAD && !count,
+          "a system callback cannot scan a changing entity map");
+    kw::in_system = false;
     check(kw::find(1, out, 2, &count, 64) == KILN_OK && count == 1 && out[0] == 1,
           "the bounded scan excludes an entity with a known absent component");
     records[1] = nullptr;

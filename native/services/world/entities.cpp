@@ -10,6 +10,7 @@
 #include "game_functions/world.g.h"
 #include "transform_layout.h"
 #include "world_internal.h"
+#include "wraps.h"
 
 namespace kw {
 namespace {
@@ -230,7 +231,9 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
     if (out_count) *out_count = 0;
     if (!hash || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     if (!F.find || !F.entities) return KILN_ERR_UNAVAILABLE;
-    if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;
+    // A complete placement scan needs the drained tick edge, even when a
+    // program or system callback happens to execute on the tick thread.
+    if (!may_touch_world() || (max_slots && in_program())) return KILN_ERR_WRONG_THREAD;
     const uintptr_t world = g_world.load(std::memory_order_acquire);
     if (!world) return KILN_ERR_UNAVAILABLE;
     if (max_slots) return find_complete(world, hash, out, capacity, out_count, max_slots);
