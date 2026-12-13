@@ -52,13 +52,38 @@ Tick thread, server side (a dedicated server, or a game that hosts its world).
 | Order | He | Ends |
 |---|---|---|
 | `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport (since 0.2.0-dev.31.34 not while the player glides, falls or flies, Kiln's character flight included: once they have landed) | the player leaves the world: he stands down (`PlayerLeft`) |
-| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: his enemy brain's home zone is the post, he takes on hostiles within `Radius` m and goes back beyond `Leash` m | `Stand`, another order |
+| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: the post is his enemy brain's home zone. Away from it with no target, he walks there with the game's own walk home and stays there ([Walking to the post](#walking-to-the-post)); his worker stays skipped, so the game never takes him home to his bed. He takes on hostiles within `Radius` m, on his way there too, and walks back to the post once the fight ends. `Leash` is accepted and checked but is not a limit his enemy brain has: he follows a fight as far as it goes | `Stand`, another order |
 | `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
 | `Attack(Target)` | goes for the target (the game's threat, held as his target and held again every 4 s) | the target is gone or dead: he stands down (`TargetGone`) |
 
 A Watch is the mod's order, not Kiln's: Kiln never makes a villager fight by itself. Its check runs once a second
 (the creatures hostile to the players' side within `AlertRadius` of the post); a player talking with him holds the alarm
 until the talk is over.
+
+#### Walking to the post
+
+Since 0.2.0-dev.33, a `Hold`, and a `Watch` while alarmed, walks him to the post when he stands away from it with no
+target. Before, he did not: the game's enemy brain walks home only when a fight ends (its `ReturnHome` state follows
+`Combat` or `Investigate`, never `Idle`), so with no hostile near a villager held at a far post stayed where he stood. A
+walk back after a fight also stopped `Leash` m short of the post, because the post's radius was `Leash`.
+
+- **The walk is the game's.** Kiln starts his enemy brain's `ReturnHome` toward the post (kiln.creatures'
+  `villager_return_to_post`, [below](#native)). The game's path walker takes him there on the navigation grid, which the
+  game keeps near players. The walk ends within 1.5 m of the end of the path (the post's radius). No teleport.
+- **At the post** means within 2 m across and 3 m up or down. Away from it with no target, Kiln starts the walk again 3 s
+  later. A walk still under way to the same post is left alone. A walk that brought him less than 1 m nearer doubles the
+  wait, up to 24 s: a post the grid cannot reach (in the air, behind walls) costs a path query per wait, and he gives up
+  each walk at once (no Stuck retries: villager bodies lack the game's `UseTaunt` feature). Where there is no grid yet (no
+  player near), the walk may instead wait for the grid's query in `ReturnHome` (not seen in a game). At the post he
+  stands in his brain's `Idle`.
+- **Fights first.** With a target he fights where the fight takes him; a hostile that comes near while he walks there
+  turns the walk into a fight (the game's `ReturnHome` to `Combat`). When the fight ends, the game's own `ReturnHome`
+  walks him back.
+- **Another order ends the walk.** A new order, `Stand`, a calm `Watch` or a downing ends a walk to the post at once
+  (his brain back in `Idle`), so an `Escort` does not first finish the walk to the old post.
+- **`Leash` holds no one.** The game's chase leash is a template setting (`EnemySettings.maxTargetDistanceToHomeZone`)
+  that villager bodies do not have, and the post's radius only ends the walk home. So `Leash` (checked: at least
+  `Radius`, at most 200) limits nothing.
 
 ### Options
 
@@ -201,7 +226,7 @@ Kiln lets exactly one move him on a step:
   him there.
 
 Every layer a fight puts on his enemy brain (level, damage, the Combat feature, his private copy's guard distances, home
-zone, leash and aggro range, the held target) belongs to Kiln's own owner `kiln.villagers:combat`: a mod's own
+zone, its radius and aggro range, the held target) belongs to Kiln's own owner `kiln.villagers:combat`: a mod's own
 `CreatureRef` layers on him are its own, and `Stand` drops only Kiln's.
 
 ## Owners, worlds and saves
@@ -249,6 +274,30 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   it; an on counts from the next Pre and ensures `DynamicPathWalker.isWalkingActive` is 1 for `enemy01`, an off at once and zeroes `DynamicPathWalker.targetPosition` / `lookAtTarget` so `path_walking` stops cleanly; `UNAVAILABLE` for an entity without `DynamicActiveNpcState` and `DynamicEnemy01BehaviorState`, or a start without
   bodies), `villager_brains_status(&status)` (any thread; `KilnVillagerBrainsStatus`, 216 bytes: `state` `OFF`, `WAITING`,
   `PENDING`, `ACTIVE`, `FAILED`, the villagers found, the brains on, the slices seen and the switches written), and `anim_state_set(owner, entity, state_id, flags)` / `anim_state_get` / `anim_state_status` (`After` stage on `locomotion_animation` overriding `ServerAnimationGraphInput.animationStateId` and one-shot `retriggerCount` for downed villager poses).
+- **kiln.creatures** (since 0.2.0-dev.33): `villager_return_to_post(owner, entity, post)` (tick; [Walking to the
+  post](#walking-to-the-post)). On the brain's next update, in the villager brain gate's `Before` stage on `enemy01`
+  (or in Pre while that stage is not active), from `Idle` or `WaitAtHome`, or from a `ReturnHome` toward another point, it
+  writes what `ReturnHome`'s enter writes that the walk reads: `homeZonePosition` and `movementTarget` the post,
+  `movementTargetIsValid` 1 and `returnHomeStartTime` 0 (no start delay). Then it writes the state `ReturnHome` and
+  leaves the path walker as the game's state change does: its state `Unknown` (the walk's first move request waits for
+  `path_walking`'s grid query instead of reading a stale `TargetReached` and ending at once) and its walk request reset
+  (no target, `lookAtMovementTarget` 1, `queryPriority` 1, and 0 for `keepDistance`, `pathQueryCheck`, `maxIterations`,
+  `checkFreePathToTarget`, `queryScoreType`, `queryOptions` and the leash), so the walk never asks the grid with what the
+  villager's own requests left there. In `Combat` the request is used up and never interrupts the fight; in `Invalid`,
+  `Start` or another state it waits. A null post drops the request and ends a `ReturnHome` to his home zone at once
+  (`Idle`, `movementTargetIsValid` 0 and a zero path walker target, as `ReturnHome`'s exit leaves it). Evidence (server
+  41bef0566 / client 598f0973, the same code on both): `enemy01`'s transition table (filled by `0x12edc0` / its client
+  twin) enters `ReturnHome` only from `Combat` (TargetLost, IsFinished) and `Investigate` (IsFinished), and leaves it for
+  `Combat` on TargetSelected and `Idle` on IsFinished; `ReturnHome`'s update (`0x13b874` / `0x37e244`) moves to
+  `movementTarget` and copies the template's `homeZoneSetup.radius` into `DynamicPathWalker.maxArriveTargetDistance`;
+  the move request (`0x118890` / `0x35b2f0`) reads the walker's state before `path_walking` runs. The game's state change
+  (`0x12ce80`) runs the old state's exit, sets the walker's state `Unknown` (`0x16b230` / `0x3c2720`) and resets its walk
+  request (`0x16b1c0` / `0x3c26b0`), then runs the new state's enter. This write skips `Idle`'s exit (empty), the parts of
+  the state change and of `ReturnHome`'s enter that the walk does not read (the state's change time, `targetCounter` and
+  `executedStates`; the walk's start point and time, the investigate timer, a random start delay and a taunt), and the
+  arsenal's rules on a state's exit or entry (Kiln's style arsenals have none). The contract, for a later building block
+  on it, is in `kiln_creatures.h`: the caller owns his home zone (it stays the post), the arrival distance and his worker,
+  and the call skips the game's own gates (the `ReturnHome` and `Move` features, a guard order).
 - kiln.log (since 0.2.0-dev.32.3): every line starts `villagers.combat:`, so `grep "villagers.combat:" kiln.log` says why
   villagers do not fight. Each line comes once when its state or reason changes, never again while it stays:
   - `villagers.combat: on (<side>): ...` or `villagers.combat: off (<side>; <reason> at the <check>): <why>`: the row
@@ -260,7 +309,10 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   - `villagers.combat: brain gate <off|waiting|pending|active|failed> (<server world of a dedicated server|of a self-hosted
     client>): <why>` from kiln.creatures at each change of the gate's state or reason, and `villagers.combat: brain gate
     not armed (...)` once when a world starts without villager combat bodies (with kiln.content's
-    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off.
+    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off;
+  - since 0.2.0-dev.33, a warning `villagers.combat: no walk to a post on this build (...): the game's layout has no
+    <fields>` once per process when the game's layout lacks a field the [walk to a post](#walking-to-the-post) writes:
+    fights go on, but a `Hold` or an alarmed `Watch` stays where he stands.
 
 ## Not seen in a real game yet
 
@@ -268,4 +320,7 @@ Everything here was checked on the host (the managed rules over a fake game; kil
 worker; kiln.creatures' gate over a fake kiln.world, and since 0.2.0-dev.32.3 over kiln.world's real wraps and layout on an
 `enemy01` fixture with the game's lists). Not seen: a fight with a player near (both brains then run in the
 game), the enemy brain walking him, an escort's catch-up, a Watch's alarm, the moves, a hosted world, a client joined to a
-server.
+server. Since 0.2.0-dev.33, not seen either: the walk to a far post ([Walking to the post](#walking-to-the-post)), whose
+`ReturnHome` entry and its end on another order are host tests over a fake brain, from static reading of the game's
+code; whether `path_walking` queries the grid for the reset walker on the first steps, and how the walk looks, needs a
+game.

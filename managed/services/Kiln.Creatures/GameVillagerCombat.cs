@@ -20,6 +20,13 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
         HomeRadius = "homeZoneSetup.radius", Aggro = "combatCommitmentSetup.gain.inRange.range",
         HealthScale = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
 
+    // enemy01's ReturnHome (server 41bef0566 0x13b912 / client 598f0973 0x37e2e2) copies his template's homeZoneSetup.radius
+    // into DynamicPathWalker.maxArriveTargetDistance every update: the walk home ends that far from the end of its path. Its
+    // only other reader is the IsTargetInHomeZoneConstraint (0x11ffff), which no arsenal of the game uses; the chase
+    // leash is EnemySettings.maxTargetDistanceToHomeZone (0x13536c), a component villager bodies do not have. Before
+    // 0.2.0-dev.33 the post's radius was the order's Leash, so a walk back stopped Leash m short of the post.
+    internal const double PostArriveRadius = 1.5;
+
     private static bool _downingHooked;
 
     public GameVillagerCombat()
@@ -167,14 +174,17 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
     {
         var c = Ref(v);
         c.Home = post;  // his enemy brain's home zone (never his villager home: enemy01 never writes ActiveNpcStateSaved)
-        c.Ai.Set(HomeRadius, leash);
+        c.Ai.Set(HomeRadius, PostArriveRadius);
         c.Ai.Set(Aggro, radius);
     }
+
+    public void ReturnToPost(EntityId v, WorldPosition post) => VillagerPostNative.ReturnToPost(Owner.Native, v, post);
 
     public void Attack(EntityId v, EntityId target) => Ref(v).PreferTarget(target, 6, 5000);
 
     public void StopOrders(EntityId v)
     {
+        VillagerPostNative.Clear(Owner.Native, v);
         if (!World.Exists(v)) return;
         var c = Ref(v);
         if (Guarding.Orders.TryGetValue(v, out var g) && g.Owner == Owner) c.Command.StopGuarding(g.Target);
@@ -381,6 +391,43 @@ internal static unsafe class VillagerAnimStateNative
     {
         var t = T;
         return t != null && t->AnimStateSet(owner, entity.Value, 0u, 0u) == CreaturesNative.Ok;
+    }
+}
+
+/// <summary>kiln.creatures' villager_return_to_post (kiln_creatures.h, appended after anim_state_status): starts his enemy
+/// brain's walk home to a post; a null post ends that walk (an order that no longer holds the post).</summary>
+internal static unsafe class VillagerPostNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public VillagerAnimStateNative.Table Base;  // 0..415
+        public delegate* unmanaged[Cdecl]<ulong, uint, CreaturesNative.Vec3*, int> VillagerReturnToPost;  // 416
+    }
+
+    private static Table* T
+    {
+        get
+        {
+            var t = (Table*)CreaturesNative.T;
+            return t != null && t->Base.Base.Header.Size >= (uint)sizeof(Table) && t->VillagerReturnToPost != null ? t : null;
+        }
+    }
+
+    public static bool Here => T != null;
+
+    public static bool ReturnToPost(ulong owner, EntityId entity, WorldPosition post)
+    {
+        var t = T;
+        if (t == null) return false;
+        var v = new CreaturesNative.Vec3 { X = post.X, Y = post.Y, Z = post.Z };
+        return t->VillagerReturnToPost(owner, entity.Value, &v) == CreaturesNative.Ok;
+    }
+
+    public static bool Clear(ulong owner, EntityId entity)
+    {
+        var t = T;
+        return t != null && t->VillagerReturnToPost(owner, entity.Value, null) == CreaturesNative.Ok;
     }
 }
 

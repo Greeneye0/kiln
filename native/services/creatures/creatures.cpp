@@ -478,6 +478,7 @@ const KilnCreaturesApi kTable = {
     &t_gate_set, &t_gate_below,
     &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
+    &villager_return_to_post_api,
 };
 
 }  // namespace

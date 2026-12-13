@@ -571,12 +571,48 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* anim_state_get)(KilnEntity entity, uint32_t* out_state_id);
     /* Any thread. Stage state and counters. */
     KilnResult(KILN_CALL* anim_state_status)(KilnAnimStateStatus* out);
+    /* Tick thread (since 0.2.0-dev.33). Kiln's own (VillagerCombat; movement building blocks may build on it): starts the
+     * enemy brain's walk home (enemy01's ReturnHome) to `post` for a villager body (DynamicActiveNpcState and
+     * DynamicEnemy01BehaviorState). The game enters ReturnHome only from Combat or Investigate, so a fighter with no target
+     * never walks to a far home zone by himself.
+     * - Result: OK = queued; nothing is done yet, and nothing reports when it is (read his position). WRONG_THREAD;
+     *   UNAVAILABLE (no server world, a start without villager combat bodies, not a body, a field missing in this build's
+     *   layout); INVALID_ARGUMENT (owner or entity 0, a post not finite); NOT_FOUND; REVOKED (a retired owner). One request
+     *   per villager: a later one replaces it, whoever's.
+     * - When: at his enemy brain's next update while it is on (villager_brain; the request waits while it is off or an AI
+     *   switch layer holds him), in the brain gate's Before stage on enemy01, or in Pre while that stage is not active.
+     *   From Idle or WaitAtHome, or from a ReturnHome toward another point, it is applied. In Combat it is used up and the
+     *   fight goes on (the game's own ReturnHome follows it, to his home zone). A ReturnHome to the same point is left
+     *   alone (used up). Invalid, Start and any other state: it waits.
+     * - Writes what the walk reads of ReturnHome's enter and of the game's state change (SetState): homeZonePosition =
+     *   movementTarget = *post, movementTargetIsValid 1, returnHomeStartTime 0 (no start delay), the state ReturnHome; the
+     *   DynamicPathWalker's state Unknown (no stale TargetReached) and its walk request reset (no target,
+     *   lookAtMovementTarget 1, queryPriority 1, keepDistance, maxIterations, the query options, checks and leash 0).
+     *   Not written: the state's change time, targetCounter, executedStates, the walk's start point and time, the
+     *   investigate timer, the enter's taunt, and the arsenal's rules on a state's exit or entry (Kiln's villager style
+     *   arsenals have none).
+     * - The caller owns: his home zone (homeZonePosition stays the post after the walk, and the game's walk home after a
+     *   later fight goes there: hold it with an owner's home layer, whose release brings his own back); the arrival
+     *   distance (his template's homeZoneSetup.radius, which ReturnHome copies into maxArriveTargetDistance every update);
+     *   his villager worker (skip it, or it walks him too); and the game's gates this skips: without the ReturnHome or
+     *   Move feature, or with a guard order (guardEntityId), the game never walks him home, and this still does.
+     * - The walk is the game's: ReturnHome's path walker on the navigation grid (kept near players) to the end of the path,
+     *   then Idle. A hostile turns it into a fight (TargetSelected). A walk the grid cannot finish (Stuck,
+     *   TargetNotReachable) ends at once in Idle: the game's 0.5 s give-up counts from returnHomeStartTime 0 (a creature
+     *   with the UseTaunt feature taunts and tries again after a delay instead).
+     * - post == NULL drops `owner`'s pending request (another owner's stays) and ends any ReturnHome toward his home zone
+     *   at once, the game's own after a fight too, whoever started it: Idle, movementTargetIsValid 0 and a zero walker
+     *   target, as ReturnHome's exit leaves it. OK when there is none, or the entity is gone or no body.
+     * - Pending requests go with `owner`, his brain's last owner turning it off, despawn and world stop.
+     * Check header.size first. */
+    KilnResult(KILN_CALL* villager_return_to_post)(KilnOwner owner, KilnEntity entity, const KilnVec3* post);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
 static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerBrainsNative.Status)");
 static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Status)");
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 #endif
 
 #ifdef __cplusplus

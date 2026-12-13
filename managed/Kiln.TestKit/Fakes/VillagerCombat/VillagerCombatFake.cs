@@ -217,6 +217,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     public void Combat(EntityId v, bool on) { }
     public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"{v}: escort {player}");
     public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"{v}: post {post}");
+    public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"{v}: return to post {post}");
 
     public void Attack(EntityId v, EntityId target)
     {
