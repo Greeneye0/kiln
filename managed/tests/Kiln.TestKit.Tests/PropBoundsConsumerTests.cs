@@ -38,6 +38,45 @@ public sealed class PropBoundsConsumerTests
     }
 
     [Fact]
+    public void PropBounds_InvalidScriptedExtentsStayUndecided()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        var prop = Prop(4000, PropFlags.Placed);
+        foreach (var bad in new[]
+        {
+            prop with { Model = new(new(double.NaN, 0, 0), default) },
+            prop with { Model = new(default, new(1, double.PositiveInfinity, 1)) },
+            prop with { Model = new(new(1, 0, 0), default) },
+            prop with { Model = null },
+            prop with { ModelKnown = false },
+        })
+        {
+            kiln.SetPropBounds([bad, Prop(4001, PropFlags.Placed)]);
+            var hits = kiln.Run(() => Build.PropsOverlapping(default, new(10, 1, 1)));
+            Assert.False(hits.Complete);
+            Assert.Equal(1, hits.Undecided);
+            Assert.Equal(4001u, Assert.Single(hits.Matches).Prop.Entity.Value);
+            var bounds = kiln.Run(() => Build.PropBounds(new(4000)))!;
+            Assert.False(bounds.ModelKnown);
+            Assert.Null(bounds.Model);
+            Assert.Null(bounds.HasVisibleModel);
+            Assert.NotEmpty(bounds.Reason);
+        }
+    }
+
+    [Fact]
+    public void PropBounds_InvalidBoxesCannotProveOverlapOrContainment()
+    {
+        var full = new WorldAabb(default, new(2, 2, 2));
+        var inverted = new WorldAabb(new(1, 0, 0), default);
+        Assert.False(full.Intersects(inverted));
+        Assert.False(inverted.Intersects(full));
+        Assert.False(new WorldAabb(default, new(1, 1, double.PositiveInfinity)).Contains(default));
+    }
+
+    [Fact]
     public void PropBounds_ExcludesPlayerAndMissingIds()
     {
         using var kiln = new KilnHarness();

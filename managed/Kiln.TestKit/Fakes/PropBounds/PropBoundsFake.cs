@@ -11,7 +11,7 @@ public sealed partial class KilnHarness
         Run(() =>
         {
             var state = KitFakes.State<PropBoundsFake.Snapshot>(this);
-            state.Rows = props.ToDictionary(r => r.Prop.Entity);
+            state.Rows = props.ToDictionary(r => r.Prop.Entity, PropBoundsFake.Snapshot.Qualify);
             state.Resident = resident;
             Build.OfflineBounds = state.Bounds;
             Build.OfflineOverlap = state.Overlap;
@@ -40,6 +40,16 @@ internal sealed class PropBoundsFake : IKitFake
         internal Dictionary<EntityId, PropGeometry> Rows = [];
         internal bool Resident;
         private static bool Disabled => FakeTables.Off(Build.Caps.Service) || FakeTables.Off(Build.GeometryCaps.ModelBounds);
+
+        internal static PropGeometry Qualify(PropGeometry row)
+        {
+            if (row.ModelKnown && (row.Model?.Valid ?? row.HasVisibleModel != true)) return row;
+            return row with
+            {
+                ModelKnown = false, Model = null, HasVisibleModel = null, MatchedBy = null,
+                Reason = string.IsNullOrWhiteSpace(row.Reason) ? "model bounds are unavailable" : row.Reason,
+            };
+        }
 
         internal PropGeometry? Bounds(EntityId entity)
         {

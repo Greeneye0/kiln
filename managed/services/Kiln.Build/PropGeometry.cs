@@ -35,13 +35,18 @@ public sealed record WorldAabb(WorldPosition Min, WorldPosition Max)
 
     private static double Midpoint(double a, double b) => double.IsFinite(a + b) ? (a + b) / 2 : a / 2 + b / 2;
 
-    /// <summary>Whether <paramref name="position"/> is inside or on the box.</summary>
+    internal bool Valid => double.IsFinite(Min.X) && double.IsFinite(Min.Y) && double.IsFinite(Min.Z) &&
+                           double.IsFinite(Max.X) && double.IsFinite(Max.Y) && double.IsFinite(Max.Z) &&
+                           Min.X <= Max.X && Min.Y <= Max.Y && Min.Z <= Max.Z;
+
+    /// <summary>Whether <paramref name="position"/> is inside or on a finite, ordered box.</summary>
     public bool Contains(WorldPosition position) =>
-        position.X >= Min.X && position.X <= Max.X && position.Y >= Min.Y && position.Y <= Max.Y &&
+        Valid && position.X >= Min.X && position.X <= Max.X && position.Y >= Min.Y && position.Y <= Max.Y &&
         position.Z >= Min.Z && position.Z <= Max.Z;
 
-    /// <summary>Whether the two closed boxes share any point (touching counts).</summary>
+    /// <summary>Whether the two finite, ordered boxes share any point. Touching counts.</summary>
     public bool Intersects(WorldAabb other) =>
+        Valid && other.Valid &&
         Max.X >= other.Min.X && Min.X <= other.Max.X && Max.Y >= other.Min.Y && Min.Y <= other.Max.Y &&
         Max.Z >= other.Min.Z && Min.Z <= other.Max.Z;
 
