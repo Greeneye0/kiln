@@ -357,12 +357,15 @@ const char* reason_name(uint32_t r) {
     }
 }
 // Beside each place the state is decided (kiln_plugin_main, on_ready, publish): the row to kiln.caps, once decided.
+bool g_row_reported = false, g_vrow_reported = false;
 void report_row() {
+    g_row_reported = false;
     const CapabilityRow row = capability_row();
-    if (!row.decided || !g_caps) return;
+    if (!row.decided || !g_caps || !g_caps->report) return;
     const char* name = "anim.player_states";
     const KilnResult rc = g_caps->report(g_self, KilnStr{name, std::strlen(name)}, row.state, row.reason, KilnStr{row.text.c_str(), row.text.size()});
-    if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", name, rc);
+    g_row_reported = rc == KILN_OK;
+    if (!g_row_reported) PA_W("playeranim: kiln.caps refused the row %s (%d)", name, rc);
 }
 
 // The row of anim.villager_states, from the villager merge's state (as capability_row for the player's).
@@ -375,10 +378,12 @@ CapabilityRow villager_row() {
     }
 }
 void report_villager_row() {
+    g_vrow_reported = false;
     const CapabilityRow row = villager_row();
-    if (!row.decided || !g_caps) return;
+    if (!row.decided || !g_caps || !g_caps->report) return;
     const KilnResult rc = g_caps->report(g_self, KilnStr{kVillagerRow, std::strlen(kVillagerRow)}, row.state, row.reason, KilnStr{row.text.c_str(), row.text.size()});
-    if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", kVillagerRow, rc);
+    g_vrow_reported = rc == KILN_OK;
+    if (!g_vrow_reported) PA_W("playeranim: kiln.caps refused the row %s (%d)", kVillagerRow, rc);
 }
 ojson villager_status() {
     ojson v = ojson::object();
@@ -390,7 +395,7 @@ ojson villager_status() {
                        {"state", !cap.decided ? "pending" : cap.state == KILN_CAP_AVAILABLE ? "available" : "unavailable"},
                        {"reason", reason_name(cap.reason)},
                        {"text", cap.text},
-                       {"reported", cap.decided && g_caps != nullptr}};
+                       {"reported", cap.decided && g_vrow_reported}};
     v["merge"] = g_vreport.is_object() ? g_vreport : ojson(nullptr);
     v["entered"] = g_ventered.size();
     v["ms"] = {{"merge", g_vms}, {"put", g_vput}};
@@ -407,7 +412,7 @@ std::string status_text() {
                        {"state", !cap.decided ? "pending" : cap.state == KILN_CAP_AVAILABLE ? "available" : "unavailable"},
                        {"reason", reason_name(cap.reason)},
                        {"text", cap.text},
-                       {"reported", cap.decided && g_caps != nullptr}};
+                       {"reported", cap.decided && g_row_reported}};
     // the merge's lines, with the status the lookup gives (unavailable: taken by the merge being off)
     ojson states = g_report.contains("states") ? g_report["states"] : ojson::array();
     for (size_t i = 0; i < states.size() && i < g_kept.size(); ++i)
@@ -571,7 +576,7 @@ void villager_locked() {
     KilnCapRow body{};
     body.size = sizeof body;
     const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
-                        g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
+                        g_caps->find && g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
     if (!bodies) {
         g_vstate.store(KILN_PA_UNTOUCHED);
         g_vrow_text = "no villager combat bodies in this start: the merge was not run; the game's villager graph is served";

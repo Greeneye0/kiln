@@ -164,6 +164,18 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
             std::string_view(t_villager_hash().ptr, 16) == g_vreport["graphHash"].get<std::string>() && t_villager_state() == KILN_PA_MERGED,
         "villager merge: the lookup enters the hit state, the hash and the row");
     say(status_text().find("\"villager\"") != std::string::npos, "villager merge: status.json has the villager part");
+    auto reported = [](bool expected) {
+        const auto status = ojson::parse(status_text());
+        return status.at("capability").at("reported") == expected &&
+               status.at("villager").at("capability").at("reported") == expected;
+    };
+    report_row();
+    say(reported(true), "status counts both accepted capability rows");
+    caps.report = [](KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    report_row();
+    report_villager_row();
+    say(reported(false), "status clears both reported flags when kiln.caps refuses the rows");
+    caps.report = caps_report;
     // kiln.assets refuses the put: off, the reason, the row unavailable, nothing entered
     put_rc = KILN_ERR_UNAVAILABLE;
     villager_start();
