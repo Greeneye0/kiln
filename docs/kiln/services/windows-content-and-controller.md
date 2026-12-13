@@ -172,6 +172,7 @@ No report is ever sent to a controller Kiln does not serve.
   - the controller is unplugged;
   - a read fails.
 
+  At focus loss and client world changes, unread presses are discarded before the next UI tick.
   A click held through the release, or pressed while the window was in the back, stays up until the player releases it.
 - **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
   from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.

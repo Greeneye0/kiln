@@ -367,6 +367,7 @@ uint32_t dualsense_slot(uint32_t controller);  // KILN_UI_PAD_SLOT_* (ABSENT whi
 bool dualsense_served();  // a wired DualSense has an open port at any controller
 uint64_t dualsense_samples(uint32_t controller);
 void dualsense_focus(bool foreground);
+void dualsense_world_changed();  // client generation changed, before this frame reaches mods
 void dualsense_crash_zero();       // rumble.cpp's crash stop
 void dualsense_exit();             // rumble_exit: motors to 0, reads cancelled
 const char* dualsense_slot_name(uint32_t slot);

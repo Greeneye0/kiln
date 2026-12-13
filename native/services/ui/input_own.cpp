@@ -91,7 +91,7 @@ uint32_t generation() {
             if (c) client.store(c, std::memory_order_release);
         }
     }
-    if (!c || !c->state) return 0;
+    if (!c || c->header.size < offsetof(KilnClientApi, state) + sizeof(c->state) || !c->state) return 0;
     KilnClientState s{};
     s.size = sizeof s;
     return c->state(&s) == KILN_OK ? s.generation : 0;
@@ -263,9 +263,11 @@ void own_focus_lost() {
 }
 
 void own_world_poll() {
-    if (g_table.empty()) return;
+    if (g_table.empty() && !dualsense_running()) return;
     const uint32_t gen = generation();
     if (gen == g_world.exchange(gen, std::memory_order_acq_rel)) return;
+    dualsense_world_changed();  // after_frame, before UI ticks, even with no key owners
+    if (g_table.empty()) return;
     std::vector<own::Note> notes;
     g_table.end_world(gen, &notes);
     deliver(notes, nullptr, false);

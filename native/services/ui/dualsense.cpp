@@ -24,7 +24,6 @@
 
 #include "dualsense.h"
 #include "services/kiln_caps.h"
-#include "services/kiln_client.h"
 #include "ui.h"
 
 namespace kui {
@@ -297,22 +296,6 @@ std::string g_why;            // why it did not start (g_state 2)
 std::atomic<bool> g_exit{false};
 std::atomic<uint32_t> g_caps_said{0xFFFFFFFFu};
 
-uint32_t world_generation() {
-    static const KilnClientApi* client = nullptr;
-    static uint64_t next_try = 0;
-    if (!client && g_api) {
-        const uint64_t now = GetTickCount64();
-        if (now >= next_try) {
-            next_try = now + 1000;
-            client = static_cast<const KilnClientApi*>(g_api->service(KilnStr{KILN_CLIENT_SERVICE, sizeof(KILN_CLIENT_SERVICE) - 1}, 1));
-        }
-    }
-    if (!client || !client->state) return 0;
-    KilnClientState s{};
-    s.size = sizeof s;
-    return client->state(&s) == KILN_OK ? s.generation : 0;
-}
-
 void report_row(const char* name, uint32_t state, uint32_t reason, const std::string& text) {
     if (!g_api || !g_api->service) return;
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
@@ -358,16 +341,10 @@ void report_rows() {
 bool steam_overlay() { return GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr; }
 
 DWORD WINAPI scan_thread(void*) {
-    uint32_t gen = world_generation();
     while (!g_exit.load(std::memory_order_acquire)) {
         g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
         if (g_exit.load(std::memory_order_acquire)) break;
         report_rows();
-        const uint32_t now_gen = world_generation();
-        if (now_gen != gen) {
-            gen = now_gen;
-            g_mgr->world(GetTickCount64());  // no click or finger held across worlds
-        }
         WaitForSingleObject(g_wake, kScanMs);
     }
     return 0;
@@ -452,6 +429,10 @@ uint64_t dualsense_samples(uint32_t controller) {
 
 void dualsense_focus(bool foreground) {
     if (dualsense_running()) g_mgr->focus(foreground, GetTickCount64());
+}
+
+void dualsense_world_changed() {
+    if (dualsense_running()) g_mgr->world(GetTickCount64());
 }
 
 void dualsense_crash_zero() {

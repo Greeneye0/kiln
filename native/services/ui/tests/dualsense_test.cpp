@@ -383,6 +383,28 @@ int main() {
         m.shutdown();
     }
 
+    // Menu, host A, menu, join, host B and back to A. Never flush an unread click into a new world.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("p")};
+        m.rescan(0, false, 1);
+        const auto press = touch(true, true, 200), up = touch(false, false, 200);
+        Sample out[8];
+        uint64_t seq = 0;
+        for (uint64_t i = 0; i < 5; ++i) {
+            m.on_report(t.tokens["p"], up.data(), up.size(), 10 * i + 2);
+            m.on_report(t.tokens["p"], press.data(), press.size(), 10 * i + 3);
+            m.world(10 * i + 4);
+            CHECK(m.read(seq, out, 8) == 1 && (out[0].flags & kTouchReset) && out[0].click_up);
+            seq = out[0].seq;
+            m.on_report(t.tokens["p"], press.data(), press.size(), 10 * i + 5);
+            CHECK(m.read(seq, out, 8) == 1 && !out[0].clicked && !out[0].click_down);
+            seq = out[0].seq;
+        }
+        m.shutdown();
+    }
+
     // ---- the manager over a fake transport ----
     {
         // no DualSense at all: an XInput controller coming and going is XInput's own business (input.cpp re-sends its

@@ -309,7 +309,17 @@ public:
         p.click = p.active = false;
     }
     void reset_all(uint64_t now) {
+        // A UI frame may have been skipped. Do not replay a previous world's press, but keep the last
+        // release per controller with its sequence so a reader that saw the press still gets the release.
         for (int c = 0; c < kSlots; ++c) reset(c, now);
+        uint64_t release[kSlots]{};
+        for (auto& s : q_) {
+            if (!s.clicked && !s.active) {
+                s.flags |= kTouchReset;
+                release[s.controller] = s.seq;
+            }
+        }
+        std::erase_if(q_, [&](const Sample& s) { return s.seq != release[s.controller]; });
     }
     // The device left slot c: its next sample is a first one again.
     void forget(int c, uint64_t now) {
@@ -483,6 +493,7 @@ public:
             if (c < 0) return;
             ++reports_[c];
             feed_.report(c, in, now, quiet_);
+            if (quiet_) return;
         }
         if (in.moved && on_moved) on_moved(c);
     }
