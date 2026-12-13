@@ -9,9 +9,9 @@
 // comes late; createTick 0 = created before the tracking began, or, after a GAP, a generation nobody trusts: a full ring
 // drops records whole, and the map is built from the ones kept, so an id that went and came back inside the dropped span
 // still shows its old generation, and the client (which saw the real create) would drop every value named with it as
-// stale. A GAP therefore sets that peer's ticks to 0 and sends every value of it again (a CLEAR for one it may hold that is
-// gone now; not for the hosted world's own client, which drops nothing as stale); the client applies a createTick 0 value
-// to the generation it has, and the next create event for an id names its generation again. DEFS go to a Kiln peer
+// stale. A remote peer's GAP replays ordinary values and clears at tick 0 for the client's current generation.
+// Ordered points instead retract the last proven create and wait for fresh proof. The hosted world's own client
+// reads the server view directly and needs no such replay. DEFS go to a Kiln peer
 // after its handshake and whenever an extension comes or goes (its values are then sent again under the new ids). Every 5 s
 // a safety net compares the cached component tests with World.Find. A vanilla peer, a lab fake no kiln.net peer stands for,
 // and a peer without kiln:repl never get a frame; a hosted world's own client (machine 0) gets none either: the providers'
