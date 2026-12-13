@@ -75,6 +75,22 @@ public sealed class SpeedGaitTests
         Assert.Equal(field, error.Field);
     }
 
+    [Theory]
+    [InlineData(double.NaN, 0, "speed")]
+    [InlineData(double.PositiveInfinity, 0, "speed")]
+    [InlineData(1, double.NaN, "blendIn")]
+    [InlineData(1, double.PositiveInfinity, "blendIn")]
+    public void Gaits_require_finite_clip_timing(double speed, double blendIn, string field)
+    {
+        var animation = new AnimationBlock
+        {
+            Clips = "horse.gltf", Idle = "Idle", Gaits = [new("trot", 1, .75)],
+            States = new Dictionary<AnimState, Clip> { ["trot"] = new("Trot") { Speed = speed, BlendIn = blendIn } },
+        };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("gait-test", 1), "horse", animation));
+        Assert.Equal($"states[trot].{field}", error.Field);
+    }
+
     [Fact]
     public void Speed_sampling_uses_horizontal_distance_and_rejects_gaps_or_identity_changes()
     {
