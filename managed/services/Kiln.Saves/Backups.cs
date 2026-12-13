@@ -44,18 +44,13 @@ internal static class SavesBackups
         var h = WorldStore.ReadHeader(world) ?? throw new InvalidOperationException($"{world} is not readable");
         if (h.Revision != rev) throw new InvalidOperationException($"{Path.GetFileName(world)} is at revision {h.Revision}, expected {rev}");
         var id = h.Guid.ToString();
-        // Its mod data, decided before anything is copied: its confirmation, else its pending manifest (the same generation,
-        // when its confirmation could not be written; a restore loads it as staged), one that reads and names only blobs
-        // that are there. A generation whose newest staging could not be written has neither that is its own.
-        string? manifest = null;
-        if (store.WorldId == id && store.Root is { } root)
-        {
-            if (store.Writer.WriteFailed(root, rev))
-                throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
-                                                    "the error); the backup would bring the world back without its mods' data");
-            manifest = store.UsableManifest(rev, h.Unix)
+        if (h.Guid == Guid.Empty || store.WorldId != id || store.Root is not { } root || (unix != 0 && h.Unix != unix))
+            throw new InvalidOperationException($"backup '{name}' not made: the world file does not match the completed save");
+        if (store.Writer.WriteFailed(root, rev))
+            throw new InvalidOperationException($"backup '{name}' not made: Kiln.Saves could not write mod data generation {rev} (kiln.log has " +
+                                                "the error); the backup would bring the world back without its mods' data");
+        var manifest = store.UsableManifest(rev, h.Unix)
                        ?? throw new InvalidOperationException($"backup '{name}' not made: mod data generation {rev} has no usable manifest on disk");
-        }
         var created = DateTimeOffset.UtcNow;
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";
         var dest = Path.Combine(Dir, folder);
@@ -76,23 +71,19 @@ internal static class SavesBackups
         var worldName = Path.GetFileName(world);
         Add(world, Path.Combine("savegame", worldName));
         var copied = WorldStore.ReadHeader(Path.Combine(tmp, "savegame", worldName));
-        if (copied is not { } c || c.Revision != rev || c.Guid != h.Guid)
+        if (copied != h)
         {
             Directory.Delete(tmp, true);
             throw new InvalidOperationException("the world file changed while it was copied");
         }
         var bundles = 0;
-        if (manifest != null)
+        Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
+        foreach (var blob in store.BlobsOf(manifest))
         {
-            Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
-            foreach (var blob in store.BlobsOf(manifest))
-            {
-                Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
-                bundles++;
-            }
+            Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
+            bundles++;
         }
-        if (store.WorldId == id && store.Root is { } directory)
-            ServerCharacterStore.Backup(directory, id, Add);
+        ServerCharacterStore.Backup(root, id, Add);
         var info = new JsonObject
         {
             ["format"] = 1,
@@ -103,7 +94,7 @@ internal static class SavesBackups
             ["worldUnix"] = h.Unix,
             ["reason"] = Saves.Text(reason),
             ["saveFiles"] = new JsonArray(worldName),
-            ["dataManifest"] = manifest != null ? Path.GetFileName(manifest) : null,
+            ["dataManifest"] = Path.GetFileName(manifest),
             ["dataBundles"] = bundles,
             ["files"] = files,
             ["bytes"] = bytes,
@@ -112,7 +103,7 @@ internal static class SavesBackups
         File.WriteAllText(Path.Combine(tmp, "backup.json"), info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Directory.Move(tmp, dest);
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: backup {folder}: {worldName} revision {rev} + mod data generation " +
-                                        $"{(manifest != null ? rev.ToString() : "none")} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
+                                        $"{rev} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
         return Read(dest)!;
     }
 

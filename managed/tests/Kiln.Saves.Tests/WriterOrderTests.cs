@@ -416,6 +416,20 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(22, Value(Store, 0));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABackupRefusesADifferentWorldFileAtTheSameRevision(bool otherWorld)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(1);
+        _h.Save(1);
+        FakeSavesTable.WriteWorldHeader(file, otherWorld ? Guid.NewGuid() : world, 1, 1001);
+        Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("stale", 1, otherWorld ? 1001u : 2001u, SaveReason.Backup));
+        Assert.Empty(SavesBackups.List());
+    }
+
     [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
