@@ -91,6 +91,7 @@ KilnApi g_fake_api = [] {
     return a;
 }();
 const KilnApi* g_api = &g_fake_api;
+const KilnAssetsApi* assets_api() { return nullptr; }
 StoreMutex mu;
 StoreMutex& store_mutex() { return mu; }
 Engine E{};

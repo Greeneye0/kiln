@@ -236,6 +236,7 @@ KilnResult KILN_CALL nc_text_info_api(KilnContentTextInfo*) { return KILN_ERR_UN
 // since 0.2.0-dev.32.17: the table appends text_language and item_name (newcontent.cpp, not built here)
 KilnResult KILN_CALL nc_text_language_api(KilnContentTextLanguage*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_item_name_api(uint32_t, uint32_t, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_own_text_api(uint32_t, KilnStr, char*, size_t, size_t*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_offer_texts_api(KilnStr) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace kc
 
