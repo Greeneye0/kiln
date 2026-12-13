@@ -155,8 +155,11 @@ public sealed record ParticleBlock
 /// other way.</param>
 /// <param name="PhaseDegrees">Where on the circle each particle starts. 0 is the effect's x axis, flattened onto the circle's plane; for an
 /// axis along x, the effect's z axis. Default 0.</param>
-public sealed record ParticleOrbit(Vector3 Axis, float Radius, VfxRange DegreesPerSecond, float PhaseDegrees = 0)
+public sealed record ParticleOrbit([property: JsonRequired] Vector3 Axis, [property: JsonRequired] float Radius,
+    [property: JsonRequired] VfxRange DegreesPerSecond, float PhaseDegrees = 0)
 {
+    // JsonRequired: a data file gives axis, radius and degreesPerSecond, as the native builder requires them (cook/define.cpp parse_model).
+
     /// <summary>A readable name, never null or empty, for example "Orbit 1.5 m at 180 to 360 degrees/s".</summary>
     [JsonIgnore]
     public string DisplayName

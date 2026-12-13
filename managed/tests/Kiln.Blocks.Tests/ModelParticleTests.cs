@@ -98,6 +98,19 @@ public sealed class ModelParticleTests
         Assert.Contains(says, e.Message);
     }
 
+    [Theory]
+    [InlineData("""{"radius": 1, "degreesPerSecond": 30}""", "axis")]
+    [InlineData("""{"axis": [0, 1, 0], "degreesPerSecond": 30}""", "radius")]
+    [InlineData("""{"axis": [0, 1, 0], "radius": 1}""", "degreesPerSecond")]
+    public void An_orbit_in_a_data_file_needs_its_axis_radius_and_rate(string orbit, string missing)
+    {
+        // as the native builder says (orbit.<field>: required); before, a missing one read as 0 here
+        var e = Assert.ThrowsAny<JsonException>(() => Read($$"""{"particles": [{"burst": 1, "model": "prop:P", "orbit": {{orbit}}}]}"""));
+        Assert.Contains(missing, e.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0f, Read("""{"particles": [{"burst": 1, "model": "prop:P", "orbit": {"axis": [0, 1, 0], "radius": 1, "degreesPerSecond": 30}}]}""")
+            .Particles![0].Orbit!.PhaseDegrees);
+    }
+
     [Fact]
     public void A_live_or_empty_reference_is_refused_in_code_and_never_written()
     {
