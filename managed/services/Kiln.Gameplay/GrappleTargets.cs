@@ -22,7 +22,7 @@ namespace Kiln;
 /// player and on a game client for its own player (the prediction that shows the prompt). A subscriber is asked on both,
 /// with the same facts, only where both sides declared the same registration (<see cref="Readiness"/>): the authority
 /// for a player whose client runs the same mod with the same id, revision and required facts (a host's own player
-/// always); a joined client when its server declared it. A client's answer never decides for the server: the
+/// always). A joined client waits for the server to acknowledge its declaration and match the registration. A client's answer never decides for the server: the
 /// authority asks its own subscribers. An unmatched peer, an unknown player or target, a missing required fact or a
 /// subscriber that throws keeps the game's answer.</para>
 /// <para>Threads: <see cref="Subscribe"/>, <see cref="Readiness"/> and disposing a subscription: any thread. The callback
@@ -40,9 +40,11 @@ public static unsafe class GrappleTargets
     public const string FlyingEnemyCapability = "gameplay.grapple_flying_enemy";
 
     /// <summary>A never-empty name of this API.</summary>
+    [AnyThread]
     public static string DisplayName => "Grounding Hook pull targets";
 
     /// <summary>The native link resolves here and is not failed (<see cref="EligibilityCapability"/>). Any thread.</summary>
+    [AnyThread]
     [CapabilityGuard(EligibilityCapability)]
     public static bool Available => Usable(World, out _);
 
@@ -61,6 +63,9 @@ public static unsafe class GrappleTargets
     /// <param name="decide">The answer for one candidate. Runs on the game's worker thread; must not read the world.</param>
     /// <exception cref="ArgumentException">A bad id, revision or facts value, or the mod already has this id.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="EligibilityCapability"/> is off here.</exception>
+    /// <exception cref="ArgumentNullException">The callback is null.</exception>
+    /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
+    [AnyThread]
     [RequiresCapability(EligibilityCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable Subscribe(string id, string revision, GrappleFacts requires, Func<GrappleCandidate, GrappleDecision> decide)
@@ -108,6 +113,7 @@ public static unsafe class GrappleTargets
     /// <summary>Where this mod's registration <paramref name="id"/> stands here (see <see cref="GrappleReadiness"/>):
     /// on the authority its own facts (and how many connected clients match, in the reason); on a joined client what the
     /// server declared for it. Any thread.</summary>
+    [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static GrappleReadiness Readiness(string id)
     {
