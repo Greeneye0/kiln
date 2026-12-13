@@ -20,9 +20,9 @@ List `Blocks` and `Vfx` (and `Ui` for the preview and the silhouette) in your mo
 
 ## A model particle
 
-The model is a [`GameModelRef`](prop-geometry-and-attachments.md): an item's model (`GameModelRef.Item(itemId)`) or a template's,
-by its name (`GameModelRef.Prop("Prop_Lantern_01")`). It draws with the game's own materials and shadows, like the game's own
-model particles.
+The model is a [`GameModelRef`](prop-geometry-and-attachments.md): an item's icon model (`GameModelRef.Item(itemId)`; the game
+may hold or drop the item with a different model) or a template's model, by its name (`GameModelRef.Prop("Prop_Lantern_01")`).
+It draws with the game's own materials and shadows, like the game's own model particles.
 
 **Kiln learns a model the first time a world is loaded, then keeps it for that game build.** VFX are built when the game
 starts, before any world exists, so a model you name for the first time draws from the **next** start. The build says so in

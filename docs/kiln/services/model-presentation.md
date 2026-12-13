@@ -20,7 +20,8 @@ dedicated-only hold.
 
 ### Surface
 
-- `ParticleBlock.Model : GameModelRef?`: JSON `"model"`, the reference's `Key` (`"item:0x%08x"`, `"prop:<template name>"`;
+- `ParticleBlock.Model : GameModelRef?`: JSON `"model"`, the reference's `Key` (`"item:0x%08x"` for the item's icon model,
+  `"prop:<template name>"`;
   `"item:<decimal>"` is read too). C# writes the hex key. `"none"`, `"live"`, a zero item, a key longer than 127 bytes and a
   padded key are refused. A `LiveVisual` reference is never serialized (`ModelKeyConverter` throws), because it is bound to one
   entity in one world session.
