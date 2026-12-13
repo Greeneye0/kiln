@@ -57,7 +57,12 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
         return local is not null && local.Current(player) ? this : Empty;
     }
 
-    internal GrapplePeers ForServer(NetPeer? current) => ReferenceEquals(current, link) ? this : Empty;
+    internal GrapplePeers ForServer(NetPeer? current)
+    {
+        if (ReferenceEquals(current, link)) return this;
+        local?.End();  // Even a transient replacement ends this exchange, including its in-flight reply.
+        return Empty;
+    }
 
     private long Now => clock?.Invoke() ?? Environment.TickCount64;
 

@@ -156,6 +156,21 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(Readiness(old, "x").Ready);
     }
 
+    [Fact]
+    public void ObservingAChangedServerEndsTheOldAcknowledgement()
+    {
+        var hs = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        hs.Request(link, request, P1);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, request.Regs, 7, 1)));
+        var peers = hs.Snapshot([]);
+        Assert.NotNull(peers.ForServer(link).Server);
+        Assert.Null(peers.ForServer(Peer(NetNative.PeerServer)).Server);
+        Assert.Null(peers.ForServer(link).Server);
+        Assert.False(hs.HasRequest(link));
+    }
+
     // ---- decisions ----
 
     [Fact]
@@ -876,7 +891,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
-    public void AnInflightEchoCannotAcknowledgeAReplacementPlayerOrServer()
+    public void AnInflightEchoCannotAcknowledgeAReplacementPlayer()
     {
         var hs = new GrappleHandshake();
         var link = Peer(NetNative.PeerServer);
@@ -890,7 +905,6 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.True(hs.FromServer(link, reply with { AckSeq = 2 }));
         var published = hs.Snapshot([]);
         Assert.NotNull(published.ForServer(link).ForLocal(P2).Server);
-        Assert.Null(published.ForServer(Peer(NetNative.PeerServer)).Server);
         Assert.Null(published.ForLocal(EntityId.None).Server);
         Assert.Null(published.ForLocal(P2).Server);
         Assert.False(hs.HasRequest(link));
