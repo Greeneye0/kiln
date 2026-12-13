@@ -109,7 +109,7 @@ and provides the command sequence, first and latest producer steps, and the late
 `ActorInput` movement. It also reports HP and world position. If the server has yet to apply a command, the previous
 applied sequence can still appear. Join and receive counters in `info()` use a different clock.
 
-`accept(target, offer=None)` queues `Gameplay.Inject.Interact` and returns the synthetic request details. The game and
+`accept(target, *, offer=None)` queues `Gameplay.Inject.Interact` and returns the synthetic request details. The game and
 Kiln process the request normally. An explicit offer ID can exercise stale-target cases. The reply acknowledges queueing;
 it does not report the game's result. Run `python3 tools/labbot/verify_ride_inputs.py <labPort>` in a disposable lab for
 the two-bot movement and stock-creature offer scenario. It spawns and destroys a stock body and displaces the bots when
