@@ -18,7 +18,8 @@ The host can populate the server map before publishing a tick. Classify each cal
 Only server storage contributes births or retirements. Pair a nested client insertion with its own ignored
 return, even if it uses the same ID. Stopping a storage drops its table. An old insertion cannot complete
 across a server epoch change. First use still requires the live server world and a covered incarnation.
-Neither a client-only storage nor a menu tick authorizes server writes. Hosted rendering needs a live check.
+Neither a client-only storage nor a menu tick authorizes server writes. An earlier hosted run on client 27234833 (Proton, `eff8076`) captured a live wolf and showed a model
+following its Chest point. That observation leaves numeric ID reuse and remote rendering unverified.
 
 After permanent observer loss the next drained server Pre or server stop withdraws the lifetime row
 and any active rider teleport, placement exclusion, nonplayer animation identity and ground control rows.
