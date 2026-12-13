@@ -1496,6 +1496,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_SETFOCUS:
             g_focused.store(true, std::memory_order_release);
+            rumble_focus(true);
             g_arrow_suspended = false;
             g_arrow_nonclient = false;
             if (cap) hide_arrow();
@@ -1507,6 +1508,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_KILLFOCUS:
             g_focused.store(false, std::memory_order_release);
+            rumble_focus(false);  // focus can move within the application without WM_ACTIVATEAPP
             g_arrow_suspended = true;
             release_mouse_capture(h);
             restore_arrow();
