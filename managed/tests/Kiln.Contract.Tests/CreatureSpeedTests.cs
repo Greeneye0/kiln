@@ -242,6 +242,33 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Assert.Equal([(Wolf, 3u, 2f)], CreatureSpeedFake.Last);
     }
 
+    private sealed class SpawnSource : IEntitySerialSource
+    {
+        public bool TryGetSerial(EntityId entity, out ulong serial)
+        {
+            serial = 22;
+            return true;
+        }
+    }
+
+    [Fact]
+    public void A_stale_serial_cannot_clear_or_read_a_new_bodys_rate()
+    {
+        var previous = IdentitySources.Entities;
+        try
+        {
+            IdentitySources.Entities = new SpawnSource();
+            var stale = new EntityRef(new EntityId(Wolf), 21);
+            var current = new EntityRef(new EntityId(Wolf), 22);
+            CreatureAttackSpeed.Set(current, 2.0);
+            Assert.Equal(1.0, CreatureAttackSpeed.Get(stale));
+            CreatureAttackSpeed.Clear(stale);
+            Assert.Equal(2.0, CreatureAttackSpeed.Get(current));
+            Assert.Equal([(Wolf, 3u, 2f)], CreatureSpeedFake.Last);
+        }
+        finally { IdentitySources.Entities = previous; }
+    }
+
     [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
@@ -338,7 +365,7 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Assert.Empty(CreatureSpeedFake.Last);
         Assert.Empty(CreatureAttackSpeedState.Applied);
         CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrBusy;  // the old body's value is gone, not only unplayed:
-        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));             // a busy ledger reads what is kept, and nothing is
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));             // no old value can be confirmed
         CreatureSpeedFake.IncarnationRc = 0;
         CreatureAttackSpeed.Set(C(Wolf), 0.5);  // the new body's own value
         Assert.Equal([(Wolf, 4u, 0.5f)], CreatureSpeedFake.Last);
@@ -359,7 +386,7 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         CreatureSpeedFake.IncarnationRc = CreatureSpeedNative.ErrBusy;
         var e = Assert.Throws<KilnUnavailableException>(() => CreatureAttackSpeed.Set(C(Troll), 2.0));
         Assert.Contains("combat.creature_speed", e.Message);
-        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));  // busy: the values kept read as they are
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));  // busy: keep the override but never assume the old body
         CreatureSpeedFake.IncarnationRc = 0;
         CreatureAttackSpeed.Set(C(Troll), 2.0);
         Assert.Equal(2, CreatureSpeedFake.Last.Length);

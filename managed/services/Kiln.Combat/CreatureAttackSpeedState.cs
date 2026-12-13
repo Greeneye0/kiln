@@ -14,7 +14,7 @@ internal static unsafe class CreatureAttackSpeedState
     public const string Capability = "combat.creature_speed";
     public const string ClientCapability = "combat.creature_speed.client";
 
-    private readonly record struct Value(uint Incarnation, double Multiplier);
+    private readonly record struct Value(uint Incarnation, ulong Serial, double Multiplier);
 
     private static readonly object Gate = new();
     private static readonly object NoMod = new();  // values set outside any mod's code
@@ -75,14 +75,15 @@ internal static unsafe class CreatureAttackSpeedState
     {
         if (creature.IsNone || creature.Id.IsPlayer) return 1.0;
         var e = creature.Id.Value;
-        if (Incarnation(e, out var now) is var rc && rc != CreatureSpeedNative.Ok && rc != CreatureSpeedNative.ErrBusy) return 1.0;
+        if (Incarnation(e, out var now) != CreatureSpeedNative.Ok) return 1.0;
         lock (Gate)
         {
             if (_session != Session()) return 1.0;  // values of another server world session (it stopped unseen)
             var p = new Product();
             foreach (var values in ByMod.Values)
-                if (values.TryGetValue(e, out var v) && (rc == CreatureSpeedNative.ErrBusy || v.Incarnation == now))
+                if (values.TryGetValue(e, out var v) && v.Incarnation == now)
                 {
+                    if (creature.HasSerial && v.Serial != 0 && v.Serial != creature.Serial) return 1.0;
                     p.Multiply(v.Multiplier);
                 }
             return p.Rate;
@@ -115,7 +116,7 @@ internal static unsafe class CreatureAttackSpeedState
             default:
                 throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: no server world runs here now (kiln.world's lifetime ledger does not cover one)");
         }
-        if (creature.HasSerial && !StillAlive(creature)) return;  // the ref's spawn is gone: its id is another body's now
+        if (!TrySerial(creature, out var serial)) return;
         var mod = ModContext.CurrentMod;
         lock (Gate)
         {
@@ -129,7 +130,7 @@ internal static unsafe class CreatureAttackSpeedState
             NewSessionLocked();
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var values)) ByMod[key] = values = new Dictionary<uint, Value>();
-            values[e] = new Value(incarnation, multiplier);  // replaces this mod's value, also one for an earlier body
+            values[e] = new Value(incarnation, serial, multiplier);  // replaces this mod's value, also one for an earlier body
         }
         EnsureWatchers();  // even an identity product must retire with the world
         Apply();
@@ -140,6 +141,7 @@ internal static unsafe class CreatureAttackSpeedState
         if (IsJoinedClient()) return;  // a joined client never set one: nothing of this mod's to clear (cleanup code may run there)
         if (creature.IsNone || creature.Id.IsPlayer) return;
         Services.RequireTickThread("CreatureAttackSpeed.Clear");
+        if (creature.HasSerial && !TrySerial(creature, out _)) return;
         var mod = ModContext.CurrentMod;
         lock (Gate)
         {
@@ -164,16 +166,18 @@ internal static unsafe class CreatureAttackSpeedState
             throw new ArgumentException($"CreatureAttackSpeed.{api}: {creature.Id} is a player; a player's attacks are ActionSpeed's", nameof(creature));
     }
 
-    private static bool StillAlive(EntityRef creature)
+    // Only the tick thread may ask the spawn source. Keep the stamp for Get on worker threads.
+    private static bool TrySerial(EntityRef creature, out ulong serial)
     {
         try
         {
-            return creature.IsAlive;
+            serial = EntityRef.Of(creature.Id).Serial;
         }
         catch (KilnUnavailableException)
         {
-            return true;  // no entity source to ask: the ledger's incarnation binds the value to the body of now
+            serial = 0;
         }
+        return !creature.HasSerial || serial == creature.Serial;
     }
 
     internal static int Incarnation(uint entity, out uint incarnation)

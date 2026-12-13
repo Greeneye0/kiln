@@ -123,7 +123,7 @@ public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
     }
 
     /// <summary>While true, kiln.world's lifetime ledger has no answer (it is being written): a <c>Set</c> throws
-    /// <see cref="KilnUnavailableException"/> and reads keep the values they have.</summary>
+    /// <see cref="KilnUnavailableException"/> and <c>Get</c> returns 1 until the body can be confirmed.</summary>
     public bool Busy
     {
         get
