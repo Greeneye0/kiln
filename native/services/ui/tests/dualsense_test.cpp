@@ -241,7 +241,9 @@ int main() {
         port->before_write = [] { kui::g_sent.forget(0); };
         CHECK(kui::rumble_play(17, &effect, &a) == KILN_OK && !is_zero_report(port->writes.back()));
         port->before_write = {};
+        CHECK(kui::g_any_running.load());  // crash cleanup also covers a stale successful write
         CHECK(kui::rumble_stop(a) == KILN_OK && is_zero_report(port->writes.back()));
+        CHECK(!kui::g_any_running.load());
         CHECK(kui::rumble_play(18, &effect, &b) == KILN_OK);
         kui::rumble_window_gone();
         CHECK(is_zero_report(port->writes.back()) && kui::xinput_writes == 0);

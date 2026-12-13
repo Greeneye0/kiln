@@ -181,7 +181,7 @@ public:
     Motors last(uint32_t c) const { return c < kControllers ? last_[c] : Motors{}; }
     bool any_running() const {
         for (uint32_t c = 0; c < kControllers; ++c)
-            if (valid_[c] && (speed(last_[c].low) || speed(last_[c].high))) return true;
+            if (stop_due_[c] || (valid_[c] && (speed(last_[c].low) || speed(last_[c].high)))) return true;
         return false;
     }
 };
