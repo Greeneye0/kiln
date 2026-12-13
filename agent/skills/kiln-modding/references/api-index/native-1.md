@@ -492,7 +492,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `upcoming` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 416 bytes
+### KilnCreaturesApi — 424 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -544,6 +544,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.anim_state_set` @392 `0.2.54` — Tick thread.
 - kiln_creatures.h `KilnCreaturesApi.anim_state_get` @400 `0.2.54` — Tick thread.
 - kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
+- kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `upcoming` — Tick thread (since 0.2.0-dev.33).
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes

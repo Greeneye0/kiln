@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 2229,
-    "constants": 2395,
-    "features": 482
+    "symbols": 2240,
+    "constants": 2407,
+    "features": 483
   },
   "features": {
     "abilities.attributes": true,
@@ -192,6 +192,7 @@
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
+    "gamedata.template_span_layout": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
     "gameplay.build": true,
@@ -874,9 +875,12 @@
     "events/PickupInRangeItem": "0x400ef1",
     "events/PickupToInventory": "0x401260",
     "events/PlayerMaskTest": "0x9b4de3",
+    "gamedata/DestroyTemplateStorage": "0x964730",
     "gamedata/GetBuffType": "0xead430",
     "gamedata/LoadBalancingTable": "0xee01f0",
     "gamedata/RegisterTemplateInfo": "0x9d1ed0",
+    "gamedata/SpanArenaAlloc": "0x9e4ed0",
+    "gamedata/SpanArenaSetCapacity": "0xa05340",
     "gameplay/CraftRecipe": "0x47ea30",
     "gameplay/DeliverEvents": "0xa2c830",
     "gameplay/DismantleBlock": "0x494fe0",
@@ -2474,9 +2478,21 @@
     "events/storage.players_mask": "0x7ddc0a",
     "gamedata/balancereg.table": "0x20",
     "gamedata/buffreg.collection": "0x20",
+    "gamedata/sarr.alloc": "0x20",
+    "gamedata/sarr.cap": "0x10",
+    "gamedata/sarr.count": "0x8",
+    "gamedata/sarr.grow": "0x18",
+    "gamedata/sarr.inline_buf": "0x28",
+    "gamedata/span.arena": "0x2155e8",
+    "gamedata/span.entry_shift": "0x4",
+    "gamedata/span.inline_cap": "0x53020",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
     "gamedata/tmpl.array": "0x280",
+    "gamedata/tmplres.comp_count": "0x14",
+    "gamedata/ts.span_alloc": "0x215388",
+    "gamedata/ts.span_arena": "0x215368",
+    "gamedata/ts.span_grow": "0x215380",
     "gameplay/blueprint.material_id": "0x458",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
@@ -6422,22 +6438,46 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@gamedata/LoadBalancingTable.fields": "static",
+        "@gamedata/RegisterTemplateInfo.comp_count1": "static",
+        "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
+        "@gamedata/RegisterTemplateInfo.span1": "static",
+        "@gamedata/RegisterTemplateInfo.span2": "static",
+        "@gamedata/SpanArenaAlloc.fast": "static",
+        "@gamedata/SpanArenaAlloc.fields": "static",
+        "@gamedata/SpanArenaSetCapacity.entry": "static",
+        "@gamedata/SpanArenaSetCapacity.inline_reset": "static",
+        "gamedata/DestroyTemplateStorage": "static",
         "gamedata/GetBuffType": "static",
         "gamedata/LoadBalancingTable": "static",
-        "gamedata/RegisterTemplateInfo": "static"
+        "gamedata/RegisterTemplateInfo": "static",
+        "gamedata/SpanArenaAlloc": "static",
+        "gamedata/SpanArenaSetCapacity": "static"
       },
       "constants": {
         "gamedata/balancereg.table": "static",
         "gamedata/buffreg.collection": "static",
+        "gamedata/sarr.alloc": "static",
+        "gamedata/sarr.cap": "static",
+        "gamedata/sarr.count": "static",
+        "gamedata/sarr.grow": "static",
+        "gamedata/sarr.inline_buf": "static",
+        "gamedata/span.arena": "static",
+        "gamedata/span.entry_shift": "static",
+        "gamedata/span.inline_cap": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
-        "gamedata/tmpl.array": "static"
+        "gamedata/tmpl.array": "static",
+        "gamedata/tmplres.comp_count": "static",
+        "gamedata/ts.span_alloc": "static",
+        "gamedata/ts.span_arena": "static",
+        "gamedata/ts.span_grow": "static"
       },
       "features": {
         "gamedata.balance_resident": "static",
         "gamedata.buff_lookup": "static",
-        "gamedata.template_clones": "static"
+        "gamedata.template_clones": "static",
+        "gamedata.template_span_layout": "static"
       }
     },
     "gameplay": {

@@ -4,7 +4,7 @@
 use crate::*;
 pub const KILN_SKILLS_CANVAS_DEMAND_MS: u32 = 5000;
 pub const KILN_SKILLS_CANVAS_GLIDE_WAIT_MS: u32 = 2000;
-pub const KILN_SKILLS_CANVAS_MAX_NODES: u32 = 1024;
+pub const KILN_SKILLS_CANVAS_MAX_NODES: u32 = 4096;
 pub const KILN_SKILLS_CANVAS_OPEN_MS: u32 = 250;
 pub const KILN_SKILLS_CANVAS_SERVICE: &[u8] = b"kiln.skills.canvas\0";
 pub const KILN_SKILLS_CANVAS_VERSION: u32 = 1;

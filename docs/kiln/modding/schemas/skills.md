@@ -69,7 +69,7 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 
 ## gameNode
 
-A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The SKILLS page on measured clients holds 256 nodes across the game and all mods. With 243 game nodes, 13 additions fit. Larger trees can hide game nodes even with skills.shadow_ui on.
+A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

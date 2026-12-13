@@ -3,8 +3,8 @@
   "area": "creatures",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creatures.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Creatures/VillagerCombat.cs:145-160": "/// var r = VillagerCombat",
-    "managed/services/Kiln.Creatures/VillagerCombat.cs:154": "internal const string",
+    "managed/services/Kiln.Creatures/VillagerCombat.cs:147-162": "/// var r = VillagerCombat",
+    "managed/services/Kiln.Creatures/VillagerCombat.cs:156": "internal const string",
     "managed/services/Kiln.Creatures/VillagerHolds.cs:106-108": "/// <summary>The capability",
     "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47": "/// <summary>The capability",
     "native/core/abi/services/kiln_creatures.h:27": "#define KILN_CREATURES_SERVICE",

@@ -707,9 +707,9 @@ enum: GoHome, Recover, StayDown
 - `Distance { get; init; } -> double` — How close he keeps (metres; 1 to 30).
 - `Player { get; init; } -> EntityId` — The player he follows.
 
-## VillagerFightOrder.Hold `0.2.30` — A Vanguard who fights from the start: he holds `Post`, takes on hostiles within `Radius` metres of it and goes back to it beyond `Leash` metres.
+## VillagerFightOrder.Hold `0.2.30` — A Vanguard who fights from the start: he holds `Post` and takes on hostiles within `Radius` metres of it.
 - `Hold(WorldPosition Post, double Radius = 15, double Leash = 30)`
-- `Leash { get; init; } -> double` — How far from the post he chases (metres; at least `Radius`, at most 200).
+- `Leash { get; init; } -> double` — Checked (metres; at least `Radius`, at most 200) but no limit on his chase: the game's chase leash is a setting his...
 - `Post { get; init; } -> WorldPosition` — Where he stands.
 - `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; 2 to 100).
 
