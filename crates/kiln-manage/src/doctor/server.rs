@@ -134,7 +134,8 @@ pub struct ServerRepair {
 
 /// The servers the Doctor checks: on this PC, with files SteamCMD keeps (kilnctl and Windows runners, a folder).
 pub fn eligible(s: &ServerInstance) -> bool {
-    matches!(s.runner, ServerRunner::Kilnctl | ServerRunner::Windows) && s.dir.is_some()
+    s.kind == crate::server::instance::InstanceKind::Local && s.remote.is_none()
+        && matches!(s.runner, ServerRunner::Kilnctl | ServerRunner::Windows) && s.dir.is_some()
 }
 
 /// Folders SteamCMD may keep its depot manifests in besides the server folder's own: SteamCMD's program folder (Valve's
@@ -142,10 +143,20 @@ pub fn eligible(s: &ServerInstance) -> bool {
 /// shares the Steam client's folder).
 pub fn steamcmd_roots(program: &Path, steam: &[SteamRoot]) -> Vec<SteamRoot> {
     let mut v: Vec<SteamRoot> = Vec::new();
-    if program.is_absolute()
-        && let Some(dir) = program.parent()
-    {
-        v.push(SteamRoot { path: dir.to_path_buf(), flavor: crate::steam::SteamFlavor::Native });
+    let resolved = if program.is_absolute() {
+        Some(program.to_owned())
+    } else {
+        std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(if cfg!(windows) { "steamcmd.exe" } else { "steamcmd" }))
+            .find(|p| p.is_file()))
+    };
+    if let Some(exe) = resolved {
+        for file in std::iter::once(exe.clone()).chain(std::fs::canonicalize(&exe).ok()) {
+            if let Some(dir) = file.parent() && !v.iter().any(|r| r.path == dir) {
+                v.push(SteamRoot { path: dir.to_path_buf(), flavor: crate::steam::SteamFlavor::Native });
+            }
+        }
     }
     v.extend(steam.iter().cloned());
     v
@@ -166,26 +177,30 @@ fn rel_join(dir: &Path, rel: &str) -> Option<PathBuf> {
 /// Finds `key` (lower case, '/' separated, as a depot manifest lists it) under `dir`, whatever the case of its parts on
 /// disk. `listing` remembers each folder's names.
 fn find_ci(dir: &Path, key: &str, listing: &mut HashMap<PathBuf, Vec<String>>) -> Option<PathBuf> {
-    let exact = rel_join(dir, key)?;
-    if std::fs::symlink_metadata(&exact).is_ok() {
-        return Some(exact);
-    }
+    crate::bundle::safe_rel_path(key).ok()?;
+    if key.split('/').any(crate::winpath::dos_device_name) { return None; }
     let mut at = dir.to_path_buf();
     for part in key.split('/').filter(|p| !p.is_empty()) {
         let names = listing.entry(at.clone()).or_insert_with(|| {
             std::fs::read_dir(&at).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
         });
-        let name = names.iter().find(|n| n.eq_ignore_ascii_case(part))?.clone();
-        at.push(name);
+        let mut matched = names.iter().filter(|n| n.eq_ignore_ascii_case(part));
+        at.push(matched.next()?);
+        if matched.next().is_some() { return None; }
+        crate::engine_mods::refuse_symlink_path(dir, &at).ok()?;
     }
     Some(at)
 }
 
 /// `StateFlags` of the server's appmanifest (4: fully installed), None without one.
 fn state_flags(dir: &Path) -> Option<u32> {
-    let text = std::fs::read_to_string(dir.join(format!("steamapps/appmanifest_{APP}.acf"))).ok()?;
+    let (app, text) = super::depot::app_record(dir, APP).ok()??;
+    if app.state_flags == 0 { return None; }
     let v = crate::vdf::parse(&text).ok()?;
-    v.get("AppState")?.str_at(&["StateFlags"])?.trim().parse().ok()
+    if let Some(result) = v.get("AppState")?.str_at(&["UpdateResult"]) && result.trim() != "0" {
+        return Some(0);
+    }
+    Some(app.state_flags)
 }
 
 /// What [`compare`] found.
@@ -198,10 +213,17 @@ struct Compared {
 }
 
 /// Compares the server folder `dir` with Steam's record of its installed build. Reads only.
-fn compare(dir: &Path, roots: &[SteamRoot]) -> Compared {
-    let unfinished = |flags| Some(format!("SteamCMD's last run did not finish (StateFlags {flags})"));
+fn compare(dir: &Path, roots: &[SteamRoot], strict: bool) -> Compared {
+    let unfinished = |flags| Some(if flags == 0 { "SteamCMD reported an update error.".into() }
+        else { format!("SteamCMD's last run did not finish (StateFlags {flags})") });
     let files = match super::depot::installed_all(dir, APP, roots) {
-        super::depot::Installed::Known { files, .. } => files,
+        super::depot::Installed::Known { files, .. } => {
+            if ![EXE, DATA_FILES[0], DATA_FILES[1]].iter().all(|k| files.get(*k).is_some_and(|m| m.size > 0)) {
+                return Compared { state: ServerFiles::Unknown, files: Vec::new(), count: 0,
+                    reason: Some("The server file list is incomplete.".into()), data_mods: false };
+            }
+            files
+        }
         super::depot::Installed::Unknown(why) => {
             // no record to compare with: the program and SteamCMD's own word still tell
             if !dir.join(EXE).is_file() {
@@ -232,15 +254,19 @@ fn compare(dir: &Path, roots: &[SteamRoot]) -> Compared {
             continue;
         }
         let now = size_of(key, &mut listing);
-        if clean_copy && data_keys.contains(key) {
+        if clean_copy && data_keys.contains(key) && now.is_some_and(|size| size > 0) {
             data_mods |= now != Some(listed.size);
-            continue;
+            if !strict { continue; }
         }
         if now != Some(listed.size) {
             differ.push(ServerFile { path: key.clone(), size: now, steam_size: listed.size });
         }
     }
     if differ.is_empty() {
+        if state_flags(dir).is_none() {
+            return Compared { state: ServerFiles::Unknown, files: Vec::new(), count: 0,
+                reason: Some("SteamCMD's installation record is unavailable.".into()), data_mods };
+        }
         if let Some(flags) = state_flags(dir).filter(|f| *f != 4) {
             return Compared { state: ServerFiles::Differs, files: Vec::new(), count: 0, reason: unfinished(flags), data_mods };
         }
@@ -254,45 +280,63 @@ fn compare(dir: &Path, roots: &[SteamRoot]) -> Compared {
         (m, c) => format!("{m} of the server's files {} missing and {c} {} other sizes than Steam's",
             if m == 1 { "is" } else { "are" }, if c == 1 { "has" } else { "have" }),
     };
-    differ.truncate(LIST_MAX);
     Compared { state: ServerFiles::Differs, files: differ, count, reason: Some(reason), data_mods }
 }
 
-/// Kiln's own files next to the server program, from its install receipt: outside the `kiln` folder, there now, with
-/// their sizes. These are copied before SteamCMD runs.
-fn kiln_beside_program(dir: &Path) -> Vec<(String, u64)> {
-    let Ok(Some(receipt)) = crate::install::read_receipt(dir) else { return Vec::new() };
-    let mut v: Vec<(String, u64)> = receipt
-        .files
-        .iter()
-        .map(|f| f.path.replace('\\', "/"))
-        .filter(|p| crate::bundle::safe_rel_path(p).is_ok())
-        .filter(|p| !p.to_ascii_lowercase().starts_with("kiln/"))
-        .filter_map(|p| {
-            let m = std::fs::symlink_metadata(rel_join(dir, &p)?).ok().filter(|m| m.is_file())?;
-            Some((p, m.len()))
-        })
-        .collect();
-    v.sort();
-    v.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
-    v
+/// Bind the preview to the actual bytes, not just the lengths. A missing receipt is normal on
+/// a vanilla server. An unreadable receipt or a link cannot be taken as "nothing to copy".
+fn kiln_beside_program(dir: &Path) -> Result<Vec<(String, String, u64)>> {
+    let receipt_path = dir.join(crate::paths::game::RECEIPT);
+    crate::engine_mods::refuse_symlink_path(dir, &receipt_path)?;
+    let Some(receipt) = crate::install::read_receipt(dir)? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for f in receipt.files {
+        let rel = f.path.replace('\\', "/");
+        if rel.to_ascii_lowercase().starts_with("kiln/") { continue; }
+        let from = rel_join(dir, &rel).ok_or_else(changed)?;
+        crate::engine_mods::refuse_symlink_path(dir, &from)?;
+        match std::fs::symlink_metadata(&from) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(m) if m.is_file() && m.len() <= 256 << 20 => {}
+            _ => return Err(changed()),
+        }
+        let (sha, size) = crate::hash::sha256_file(&from)?;
+        out.push((rel, sha, size));
+    }
+    out.sort_by_key(|f| f.0.to_lowercase());
+    if out.windows(2).any(|w| w[0].0.eq_ignore_ascii_case(&w[1].0)) { return Err(changed()); }
+    Ok(out)
 }
 
-/// Checks one server folder (`running`: the server's process runs now). Reads only.
+/// Checks one server folder. No repair is offered with an unreadable backup plan.
 pub fn check(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool, roots: &[SteamRoot]) -> ServerCheck {
-    let c = compare(dir, roots);
-    let kept = kiln_beside_program(dir);
-    let mut parts = vec!["steamcmd-validate".to_string(), id.to_string(), dir.display().to_string(), format!("{:?}", c.state)];
-    parts.extend(c.files.iter().map(|f| format!("{} {:?} {}", f.path, f.size, f.steam_size)));
-    parts.push(format!("count {} data mods {}", c.count, c.data_mods));
-    parts.extend(kept.iter().map(|(p, size)| format!("keep {p} {size}")));
-    let mut last = history(dirs, id).into_iter().next();
+    check_files(dirs, id, name, dir, running, roots, false)
+}
+
+fn check_files(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool, roots: &[SteamRoot], strict: bool) -> ServerCheck {
+    let mut c = compare(dir, roots, strict);
+    let data_mods = c.data_mods || BACKUP_FILES.iter().any(|file| dir.join(file).is_file());
+    let backup = kiln_beside_program(dir);
+    let safe_to_copy = backup.is_ok();
+    let kept = backup.unwrap_or_default();
+    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    let mut parts = vec!["steamcmd-validate".to_string(), id.to_string(), name.to_string(), dir.display().to_string(),
+        real.display().to_string(), format!("{:?}", c.state), c.reason.clone().unwrap_or_default()];
+    if let Ok(Some((_, text))) = super::depot::app_record(dir, APP) { parts.push(crate::hash::sha256_hex(text.as_bytes())); }
+    parts.push(serde_json::to_string(&c.files).expect("file list"));
+    c.files.truncate(LIST_MAX);
+    parts.push(format!("count {} data mods {}", c.count, data_mods));
+    parts.push(serde_json::to_string(&kept).expect("backup list"));
+    let target = server_target(id, dir);
+    let mut last = history(dirs, id).into_iter().find(|r| r.action == "steamcmd-validate" && r.finding == target);
     // a run Kiln could not compare afterwards counts once a later check matches Steam's record
     if let Some(r) = &mut last
         && r.state == RecordState::Waiting
-        && c.state == ServerFiles::Ok
+        && r.action == "steamcmd-validate" && !running && !c.data_mods && c.state == ServerFiles::Ok
     {
         r.state = RecordState::Done;
+        r.error = None;
+        r.summary = "The server files now match Steam’s list.".into();
     }
     ServerCheck {
         server_id: id.to_string(),
@@ -303,15 +347,20 @@ pub fn check(dirs: &DataDirs, id: &str, name: &str, dir: &Path, running: bool, r
         files: c.files,
         count: c.count,
         reason: c.reason,
-        kept: kept.into_iter().map(|(p, _)| p).collect(),
-        data_mods: c.data_mods,
-        token: super::token_of(&parts),
+        kept: kept.into_iter().map(|(p, _, _)| p).collect(),
+        data_mods,
+        token: if safe_to_copy { super::token_of(&parts) } else { String::new() },
         last,
     }
 }
 
 /// Who runs SteamCMD's check: the launcher's [`crate::server::steamcmd::update`] (tests give their own).
 pub type Validate<'a> = dyn FnMut(&Path, &mut dyn Progress) -> Result<Option<String>> + 'a;
+
+fn server_target(id: &str, dir: &Path) -> String {
+    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    format!("server-files-{id}-{}", crate::hash::sha256_hex(real.to_string_lossy().as_bytes()))
+}
 
 fn changed() -> Error {
     Error::new(ErrorCode::Conflict, "The server's files changed since the check: check again, then look at the repair before you say yes.")
@@ -352,13 +401,15 @@ pub fn repair(
 ) -> Result<ServerRepair> {
     // one Doctor repair of a server at a time; then the folder's Kiln lock (a start with Kiln and Kiln's installer hold
     // it); a folder without Kiln has none
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &lock_path(dirs, id))?;
     let _doctor = crate::state::lock_file(&lock_path(dirs, id), LOCK_WAIT, &|| false, "Kiln Doctor is already working on this server.")?;
+    let _operation = crate::server::run::lock_operation(dir)?;
     let _kiln = crate::state::lock_game(dir, LOCK_WAIT, &|| false)?;
     stopped(name, running)?;
     // an unreadable history is not overwritten
     read_history(dirs, id)?;
     let before = check(dirs, id, name, dir, false, roots);
-    if before.token != token {
+    if token.is_empty() || before.token != token {
         return Err(changed());
     }
     if before.state == ServerFiles::Ok {
@@ -369,7 +420,7 @@ pub fn repair(
     let mut rec = RepairRecord {
         id: format!("{}-steamcmd-validate-{}", crate::util::ts_compact(now), crate::hash::hex(&crate::util::random_bytes::<8>()?)),
         action: "steamcmd-validate".into(),
-        finding: format!("server-files-{id}"),
+        finding: server_target(id, dir),
         at: crate::util::rfc3339(now),
         by: by.word().into(),
         state: RecordState::Done,
@@ -393,16 +444,41 @@ pub fn repair(
         Ok(files) => rec.files = files,
         Err(e) => return Err(fail(&mut rec, &e, format!("Kiln could not copy its files from {name} first. SteamCMD did not run; nothing changed."))),
     }
-    if let Err(e) = stopped(name, running) {
-        return Err(fail(&mut rec, &e, format!("{name} started before SteamCMD ran. SteamCMD did not run; nothing changed.")));
+    // Rebind the complete list after copying, and keep a recovery record even on interruption.
+    let ready = || -> Result<()> {
+        if check(dirs, id, name, dir, false, roots).token != token { return Err(changed()); }
+        for file in &rec.files {
+            let expected = (file.sha256.clone(), file.size);
+            if crate::hash::sha256_file(&dirs.root.join(&file.backup))? != expected
+                || crate::hash::sha256_file(&dir.join(&file.from))? != expected {
+                return Err(changed());
+            }
+        }
+        if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Server check canceled.")); }
+        stopped(name, running)
+    };
+    if let Err(e) = ready() {
+        discard_unused(dirs, id, &mut rec);
+        return Err(fail(&mut rec, &e, "SteamCMD did not run. Nothing changed.".into()));
+    }
+    rec.state = RecordState::Failed;
+    rec.summary = "SteamCMD did not confirm completion.".into();
+    if let Err(e) = push(dirs, id, rec.clone()) {
+        discard_unused(dirs, id, &mut rec);
+        return Err(e);
     }
     progress.report(Some(0.0), &format!("SteamCMD checks {name}'s files (app_update {APP} validate)"));
+    if let Err(e) = stopped(name, running) {
+        discard_unused(dirs, id, &mut rec);
+        return Err(fail(&mut rec, &e, "SteamCMD did not run. Nothing changed.".into()));
+    }
     let ran = validate(dir, progress);
-    let after = check(dirs, id, name, dir, false, roots);
+    let mut after = check_files(dirs, id, name, dir, running(), roots, true);
     let build = match ran {
         Ok(b) => b,
         Err(e) => return Err(fail(&mut rec, &e, format!("SteamCMD's check of {name}'s files did not finish."))),
     };
+    rec.state = RecordState::Done;
     match after.state {
         ServerFiles::Ok => rec.summary = format!("SteamCMD checked {name}'s files. They match Steam's record now."),
         ServerFiles::Unknown => {
@@ -436,8 +512,18 @@ pub fn repair(
         ));
     }
     push(dirs, id, rec.clone())?;
+    after.last = Some(rec.clone());
     progress.report(Some(1.0), &rec.summary);
     Ok(ServerRepair { record: rec, after, build, kiln_files_missing: !kiln_files.is_empty(), kiln_files })
+}
+
+/// Only called with a fresh, locally generated record before SteamCMD has started.
+fn discard_unused(dirs: &DataDirs, id: &str, rec: &mut RepairRecord) {
+    if rec.files.is_empty() { return; }
+    let root = dirs.root.join("doctor/servers").join(safe(id)).join(&rec.id);
+    if crate::engine_mods::refuse_symlink_path(&dirs.root, &root).is_ok() && std::fs::remove_dir_all(root).is_ok() {
+        rec.files.clear();
+    }
 }
 
 /// Copies Kiln's files `kept` (server-relative) to `doctor/servers/<id>/<record>/files/` in the launcher's data folder,
@@ -448,6 +534,7 @@ fn keep(dirs: &DataDirs, id: &str, record: &str, dir: &Path, kept: &[String]) ->
     }
     let rel_root = format!("doctor/servers/{}/{record}", safe(id));
     let root = dirs.root.join(&rel_root);
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &root)?;
     if let Some(parent) = root.parent() {
         std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
     }
@@ -464,7 +551,12 @@ fn keep(dirs: &DataDirs, id: &str, record: &str, dir: &Path, kept: &[String]) ->
             if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
             }
-            std::fs::copy(&from, &to).map_err(crate::util::io_at(&from, "copying"))?;
+            crate::engine_mods::refuse_symlink_path(&root, &to)?;
+            let mut source = std::fs::File::open(&from).map_err(crate::util::io_at(&from, "reading"))?;
+            let mut dest = std::fs::File::create_new(&to).map_err(crate::util::io_at(&to, "creating"))?;
+            std::io::copy(&mut source, &mut dest).map_err(crate::util::io_at(&from, "copying"))?;
+            dest.sync_all()?;
+            drop(dest);
             if crate::hash::sha256_file(&to)? != (sha.clone(), size) || crate::hash::sha256_file(&from)? != (sha.clone(), size) {
                 return Err(changed());
             }
@@ -508,6 +600,7 @@ fn lock_path(dirs: &DataDirs, id: &str) -> PathBuf {
 
 fn read_history(dirs: &DataDirs, id: &str) -> Result<History> {
     let unusable = || Error::new(ErrorCode::Refused, "Kiln Doctor cannot read this server's repair history. It will leave the server alone.");
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &history_path(dirs, id))?;
     let Some(bytes) = super::read_bounded(&history_path(dirs, id), MAX_HISTORY).map_err(|_| unusable())? else {
         return Ok(History { format: 1, records: Vec::new() });
     };
@@ -532,6 +625,7 @@ fn push(dirs: &DataDirs, id: &str, rec: RepairRecord) -> Result<()> {
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
     }
+    if serde_json::to_vec_pretty(&h)?.len() as u64 >= MAX_HISTORY { return Err(changed()); }
     crate::util::write_json_atomic(&p, &h)
 }
 

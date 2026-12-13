@@ -31,7 +31,7 @@ export function ServersSection() {
       actions={<Button onClick={() => void q.refetch()} disabled={q.isFetching}>{q.isFetching ? <Spinner /> : null} {t("doctor.servers.again")}</Button>}>
       {q.error ? <p className="k-muted" style={{ margin: 0 }}>{errorText(q.error)}</p> : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 14 }} aria-label={t("doctor.servers.title")}>
-          {list.map((s) => <ServerRow key={s.serverId} s={s} />)}
+          {list.map((s) => <ServerRow key={JSON.stringify([s.serverId, s.token, s.running])} s={s} />)}
         </ul>
       )}
     </Card>
@@ -60,9 +60,14 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
       title: t("doctor.servers.flowTitle", { name: s.name }),
       steps: [{ key: REPAIR_STEP, label: t("doctor.servers.step"), run: () => api.doctorServerRepair(s.serverId, s.token), phase: "updating" }],
       done: t("doctor.servers.flowDone", { name: s.name }),
-      detail: (r) => r.kilnFilesMissing ? t("doctor.servers.kilnMissing")
-        : r.after.state === "differs" ? t("doctor.servers.stillDiffers", { count: r.after.count })
-        : r.record.state === "waiting" ? t("doctor.servers.waiting") : t("doctor.servers.fixedOk"),
+      detail: (r) => {
+        const message = r.record.state === "failed"
+          ? r.after.count ? t("doctor.servers.stillDiffers", { count: r.after.count }) : t("doctor.servers.unfinished")
+          : r.record.state === "waiting" ? t("doctor.servers.waiting") : t("doctor.servers.fixedOk");
+        const detail = r.kilnFilesMissing ? message + " " + t("doctor.servers.kilnMissing") : message;
+        if (r.record.state === "failed") throw { code: "conflict", message: detail };
+        return detail;
+      },
     };
     await runFlow(qc, s.serverId, spec);
     await recheck();
@@ -71,21 +76,21 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
   const state = t(`doctor.servers.state.${s.state}`, { count: s.count });
   const step = mine?.steps[0];
   const lastLine = step?.lines[step.lines.length - 1]?.text;
-  const kilnMissing = !!mine && mine.state === "done" && mine.detail === t("doctor.servers.kilnMissing");
+  const kilnMissing = (step?.result as DoctorServerRepair | undefined)?.kilnFilesMissing;
   return (
     <li data-server={s.serverId} data-server-state={s.state} data-running={s.running ? "" : undefined} className="k-stack" style={{ gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <StatusPill tone={STATE_TONE[s.state]}>{state}</StatusPill>
         <strong style={{ flex: 1 }}>{s.name}</strong>
-        {s.state !== "ok" && (s.running
+        {s.state !== "ok" && !!s.token && (s.running
           ? <Button disabled={busy} onClick={() => setAsk("stop")} aria-label={t("doctor.servers.stopAria", { name: s.name })}>{t("doctor.servers.stop")}</Button>
           : <Button variant="primary" disabled={busy} onClick={() => setAsk("fix")} aria-label={t("doctor.servers.fixAria", { name: s.name })}>
               {busy && mine ? <Spinner /> : t("doctor.fix")}
             </Button>)}
       </div>
-      {s.state === "differs" && <p style={{ margin: 0 }}>{t("doctor.servers.differs", { count: s.count })}</p>}
+      {!s.token && <p className="k-tone-err" style={{ margin: 0 }}>{t("doctor.servers.unsafeBackup")}</p>}
+      {s.state === "differs" && <p style={{ margin: 0 }}>{s.count ? t("doctor.servers.differs", { count: s.count }) : t("doctor.servers.unfinished")}</p>}
       {s.state === "unknown" && <p style={{ margin: 0 }}>{t("doctor.servers.unknown")}</p>}
-      {s.reason && s.state !== "ok" && <p className="k-muted" style={{ margin: 0 }}>{s.reason}</p>}
       {s.files.length > 0 && (
         <ul className="k-muted" style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.servers.filesLabel", { name: s.name })}>
           {s.files.map((f) => <li key={f.path}>{f.size == null
@@ -94,7 +99,7 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
           {s.count > s.files.length && <li>{t("doctor.servers.more", { count: s.count - s.files.length })}</li>}
         </ul>
       )}
-      {s.running && s.state !== "ok" && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.runningHint")}</p>}
+      {s.running && !!s.token && s.state !== "ok" && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.runningHint")}</p>}
       {mine && mine.state === "running" && (
         <div data-server-progress style={{ display: "grid", gap: 4 }}>
           <ProgressBar value={step?.progress} />
@@ -118,7 +123,6 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
           <Button variant="primary" data-autofocus onClick={() => void fix()}>{t("doctor.confirm.yes")}</Button>
         </>}>
         <div className="k-stack" style={{ gap: 10 }} data-server-confirm={s.serverId}>
-          <p style={{ margin: 0 }}>{t("doctor.confirm.lead")}</p>
           <ul style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.confirm.listLabel")}>
             <li>{t("doctor.servers.change", { name: s.name })}</li>
           </ul>
@@ -131,7 +135,7 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
               </ul>
             </div>
           ) : <p className="k-muted" style={{ margin: 0 }} data-server-backup="none">{t("doctor.servers.noBackup")}</p>}
-          {s.dataMods && <p className="k-muted" style={{ margin: 0 }} data-server-data-mods>{t("doctor.servers.dataMods")}</p>}
+          {(s.dataMods || s.state === "unknown") && <p className="k-muted" style={{ margin: 0 }} data-server-data-mods>{t("doctor.servers.dataMods")}</p>}
           <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.keeps")}</p>
           <p className="k-muted" style={{ margin: 0 }}>{t("doctor.servers.kilnNote")}</p>
         </div>

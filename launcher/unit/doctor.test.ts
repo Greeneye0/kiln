@@ -36,6 +36,7 @@ describe("Kiln Doctor", () => {
     const base: DoctorRecord = { id: "r", action: "chain-off", finding: "chain-missing", at: "2026-12-12T00:00:00Z", by: "launcher", state: "done", summary: "", changes: [] };
     expect(doctorCanUndo({ ...base, changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(true);
     expect(doctorCanUndo({ ...base, files: [{ from: "dbghelp.dll", backup: "kiln/doctor/backups/r/files/dbghelp.dll", size: 1, sha256: "a" }] })).toBe(true);
+    expect(doctorCanUndo({ ...base, action: "steamcmd-validate", files: [{ from: "dinput8.dll", backup: "copy", size: 1, sha256: "a" }] })).toBe(false);
     expect(doctorCanUndo(base)).toBe(false);
     expect(doctorCanUndo({ ...base, state: "undone", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(false);
     expect(doctorCanUndo({ ...base, action: "steam-verify", state: "waiting" })).toBe(false);

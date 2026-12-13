@@ -196,7 +196,7 @@ pub enum Installed {
 
 /// Folders a depot manifest may be in: each Steam root's `depotcache`, then the library's own.
 pub fn depotcache_dirs(library: &Path, roots: &[SteamRoot]) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = roots.iter().map(|r| r.path.join("depotcache")).collect();
+    let mut v: Vec<PathBuf> = roots.iter().flat_map(|r| [r.path.join("depotcache"), r.path.join("steamapps/depotcache")]).collect();
     v.push(library.join("depotcache"));
     v.push(library.join("steamapps").join("depotcache"));
     let mut seen = std::collections::HashSet::new();
@@ -215,15 +215,15 @@ pub(super) fn app_record(library: &Path, app_id: u32) -> Result<Option<(crate::s
 /// What Steam installed for the app in this library, from its appmanifest and the depot manifests it names: the game's
 /// data files ([`super::DATA_FILES`]) only.
 pub fn installed(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
-    installed_with(library, app_id, roots, &|key| super::DATA_FILES.contains(&key))
+    installed_with(library, app_id, roots, false, &|key| super::DATA_FILES.contains(&key))
 }
 
 /// [`installed`] with every file the manifests list (a dedicated server's whole folder, [`super::server`]).
 pub fn installed_all(library: &Path, app_id: u32, roots: &[SteamRoot]) -> Installed {
-    installed_with(library, app_id, roots, &|_| true)
+    installed_with(library, app_id, roots, true, &|_| true)
 }
 
-fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], wanted: &dyn Fn(&str) -> bool) -> Installed {
+fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], all: bool, wanted: &dyn Fn(&str) -> bool) -> Installed {
     let Ok(Some((app, text))) = app_record(library, app_id) else {
         return Installed::Unknown("Steam's app record is unavailable or belongs to another game.".into());
     };
@@ -232,10 +232,17 @@ fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], wanted: &dyn
     if depots.is_empty() {
         return Installed::Unknown(format!("appmanifest_{app_id}.acf names no installed depot"));
     }
+    if all {
+        let count = crate::vdf::parse(&text).ok().and_then(|v| Some(v.get("AppState")?.get("InstalledDepots")?.entries().len()));
+        if count != Some(depots.len()) || app.state_flags == 0 {
+            return Installed::Unknown("SteamCMD's installation record is incomplete.".into());
+        }
+    }
     let dirs = depotcache_dirs(library, roots);
     let mut files = BTreeMap::new();
     let mut read_any = false;
     for (depot, manifest) in &depots {
+        let mut found = false;
         let name = format!("{depot}_{manifest}.manifest");
         for dir in &dirs {
             let path = dir.join(&name);
@@ -244,12 +251,16 @@ fn installed_with(library: &Path, app_id: u32, roots: &[SteamRoot], wanted: &dyn
             if m.encrypted || m.depot != depot.parse().ok() || m.gid != manifest.parse().ok() || m.gid.is_none() || m.depot.is_none() {
                 continue;
             }
+            found |= !m.files.is_empty();
             read_any = true;
             for (key, record) in m.files.iter().filter(|(k, _)| wanted(k)) {
                 if files.insert(key.clone(), record.clone()).is_some_and(|prior| prior != *record) {
                     return Installed::Unknown("Steam's depots disagree about the installed files.".into());
                 }
             }
+        }
+        if all && !found {
+            return Installed::Unknown("A depot manifest of the installed build is unavailable.".into());
         }
     }
     if !read_any {

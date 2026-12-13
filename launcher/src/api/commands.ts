@@ -2866,7 +2866,7 @@ export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { 
 export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });
 export const doctorUndo = (gameId: GameId, recordId: string) => call<DoctorRecord>("doctor_undo", { gameId, recordId });
 /** A Doctor record can be undone: a Doctor repair that moved a file or changed chain.ini, not undone yet. */
-export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off"));
+export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && (r.action === "chain-off" || r.action === "set-aside-loader") && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off"));
 /** (0.2.0-dev.33, kiln_manage::doctor::quick) The quick check before Play: sizes, loaders, chain.ini, Kiln's files. */
 export interface DoctorQuick {
   gameId: GameId;

@@ -228,7 +228,8 @@ pub struct RepairRecord {
 impl RepairRecord {
     /// Undo is possible: a Doctor repair that changed files and was not undone.
     pub fn can_undo(&self) -> bool {
-        self.state == RecordState::Done && (!self.files.is_empty() || self.changes.iter().any(|c| c.op == ChangeOp::SwitchOff))
+        self.state == RecordState::Done && matches!(self.action.as_str(), "set-aside-loader" | "chain-off")
+            && (!self.files.is_empty() || self.changes.iter().any(|c| c.op == ChangeOp::SwitchOff))
     }
 }
 

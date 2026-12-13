@@ -173,6 +173,7 @@ fn server_repair_runs_steamcmd_checks_again_and_records_it_outside_the_server_fo
     assert_eq!(r.record.action, "steamcmd-validate");
     // the copy, checked: in the launcher's data folder, the same bytes
     assert_eq!(r.record.files.len(), 1);
+    assert!(!r.record.can_undo(), "SteamCMD downloads cannot be undone");
     let kept = &r.record.files[0];
     assert_eq!((kept.from.as_str(), kept.size), ("dinput8.dll", 10));
     assert_eq!(kept.backup, format!("doctor/servers/one/{}/files/dinput8.dll", r.record.id));
@@ -231,6 +232,8 @@ fn server_repair_holds_the_locks_and_checks_the_server_is_stopped_under_them() {
     assert_eq!(ran.get(), 0, "SteamCMD never ran");
     let h = history(&fx.dirs, "one");
     assert_eq!(h[0].state, RecordState::Failed);
+    assert!(h[0].files.is_empty());
+    assert!(!fx.dirs.root.join("doctor/servers/one").join(&h[0].id).exists());
     assert!(h[0].summary.contains("SteamCMD did not run"), "{}", h[0].summary);
     // an unreadable history is not overwritten, and nothing runs
     std::fs::write(history_path(&fx.dirs, "one"), b"{ not json").unwrap();
@@ -297,5 +300,72 @@ fn only_local_steamcmd_servers_are_eligible() {
     let (program, folder) = if cfg!(windows) { (r"C:\steamcmd\steamcmd.exe", r"C:\steamcmd") } else { ("/opt/steamcmd/steamcmd.sh", "/opt/steamcmd") };
     let roots = steamcmd_roots(Path::new(program), &[SteamRoot { path: "/home/x/.steam".into(), flavor: crate::steam::SteamFlavor::Native }]);
     assert_eq!(roots.iter().map(|r| r.path.clone()).collect::<Vec<_>>(), [PathBuf::from(folder), PathBuf::from("/home/x/.steam")]);
-    assert_eq!(steamcmd_roots(Path::new("steamcmd"), &[]).len(), 0, "steamcmd on PATH: no folder of its own");
+    assert!(steamcmd_roots(Path::new("steamcmd"), &[]).iter().all(|r| r.path.is_absolute()));
+}
+
+#[test]
+fn repair_excludes_launcher_start_even_under_a_different_id_without_kiln() {
+    let fx = Fx::new("no-kiln", 4);
+    fx.write(EXE, 5);
+    let inst: ServerInstance = serde_json::from_value(serde_json::json!({
+        "id": "alias", "name": "Alias", "kind": "local", "dir": fx.dir, "port": 15636, "queryPort": 15637,
+        "policy": "manual", "source": "launcher", "runner": "windows", "stopTimeoutS": 30
+    })).unwrap();
+    let mut validate = |_: &Path, _: &mut dyn Progress| {
+        let err = crate::server::run::start_via(Some(&fx.dirs), &inst, &mut NoProgress,
+            &mut |_, _, _, _| Err(Error::invalid("the spawn must not run"))).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Busy);
+        fx.put_steams_files();
+        Ok(None)
+    };
+    let result = repair_with(&fx, &fx.check(false).token, false, &mut validate).unwrap();
+    assert_eq!(result.record.state, RecordState::Done);
+    assert!(!fx.dir.join("kiln").exists());
+}
+
+#[test]
+fn a_backup_never_masks_missing_live_data_or_a_partial_depot_list() {
+    let fx = Fx::new("partial", 4);
+    fx.write(BACKUP_FILES[0], 20);
+    fx.write(BACKUP_FILES[1], 40);
+    std::fs::remove_file(fx.dir.join(DATA_FILES[0])).unwrap();
+    assert_eq!(fx.check(false).state, ServerFiles::Differs);
+    fx.put_steams_files();
+    let acf = fx.dir.join(format!("steamapps/appmanifest_{APP}.acf"));
+    let original = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(&acf, original.replace(&format!("\"{DEPOT}\""), &format!("\"123\" {{ \"manifest\" \"456\" }} \"{DEPOT}\""))).unwrap();
+    assert_eq!(fx.check(false).state, ServerFiles::Unknown);
+    std::fs::write(&acf, original.replace("\"StateFlags\"", "\"other\"")).unwrap();
+    assert_eq!(fx.check(false).state, ServerFiles::Unknown);
+}
+
+#[test]
+fn receipt_and_same_size_kiln_changes_require_a_new_preview() {
+    let fx = Fx::new("bind", 4);
+    fx.kiln_installed();
+    fx.write(EXE, 3);
+    let plan = fx.check(false);
+    fx.write("dinput8.dll", 10);
+    assert_ne!(plan.token, fx.check(false).token);
+    std::fs::write(fx.dir.join("kiln/.install.json"), b"{").unwrap();
+    let now = fx.check(false);
+    assert!(repair_with(&fx, &now.token, false, &mut |_, _| panic!("invalid receipt")).is_err());
+}
+
+#[test]
+fn post_validation_needs_live_sizes_even_with_backups_and_a_success_message() {
+    let fx = Fx::new("live-match", 4);
+    fx.write(EXE, 3);
+    fx.write(BACKUP_FILES[0], 20);
+    fx.write(BACKUP_FILES[1], 40);
+    fx.write(DATA_FILES[0], 33);
+    let before = fx.check(false);
+    assert!(before.data_mods);
+    let r = repair_with(&fx, &before.token, false, &mut |_, _| {
+        fx.write(EXE, 12);
+        Ok(None)
+    }).unwrap();
+    assert_eq!(r.record.state, RecordState::Failed);
+    assert_eq!(r.after.last.as_ref(), Some(&r.record));
+    assert_eq!(r.after.files[0].path, DATA_FILES[0]);
 }
