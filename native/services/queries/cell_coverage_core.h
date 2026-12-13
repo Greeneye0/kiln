@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries streaming cell coverage (33.x, api-geometry): the pure part, host-tested
-// (tests/collider_ray_test.cpp via tests/collider_ray_test.sh). No game memory.
+// (tests/cell_coverage_test.cpp via tests/cell_coverage_test.sh). No game memory.
 //  - coverage: which streaming cells a closed box touches, as one probe per terrain cell (128 m; every terrain cell
 //    lies inside one 256 m scene cell, so the probe at its centre answers both grids: residency_core.h).
 #pragma once

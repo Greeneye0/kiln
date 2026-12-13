@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "attachment_visibility.h"
-#include "attachment_visibility_core.h"
+#include "creature_attachments.h"
+#include "creature_attachments_core.h"
 #include "kiln_api.h"
 #include "kiln_game_enum.hpp"
 #include "seh.h"

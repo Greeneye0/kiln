@@ -337,11 +337,11 @@
         "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
-        "native/services/visuals/attachment_visibility.cpp:248",
-        "native/services/visuals/attachment_visibility.cpp:176",
-        "native/services/visuals/attachment_visibility.cpp:221",
-        "native/services/visuals/attachment_visibility.cpp:395",
-        "native/services/visuals/attachment_visibility_core.h:43",
+        "native/services/visuals/creature_attachments.cpp:248",
+        "native/services/visuals/creature_attachments.cpp:176",
+        "native/services/visuals/creature_attachments.cpp:221",
+        "native/services/visuals/creature_attachments.cpp:395",
+        "native/services/visuals/creature_attachments_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"

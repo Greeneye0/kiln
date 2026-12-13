@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Production enumeration, backed by in-memory service tables and a reflected slot layout.
 #include <cassert>
-#include "../attachment_visibility.cpp"
+#include "../creature_attachments.cpp"
 
 bool kvis::seh::copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);

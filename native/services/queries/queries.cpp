@@ -42,7 +42,7 @@
 #include "internal.h"
 #include "placement_colliders.h"
 #include "placement_voxels.h"
-#include "collider_ray_core.h"
+#include "cell_coverage_core.h"
 
 namespace kq {
 const KilnApi* g_api = nullptr;
@@ -539,7 +539,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     return KILN_OK;
 }
 
-// ---- streaming cell coverage (33.x, api-geometry; collider_ray_core.h) -------------------------------------------
+// ---- streaming cell coverage (33.x, api-geometry; cell_coverage_core.h) -------------------------------------------
 // coverage: one residency probe per terrain cell of the box (queries.collider_residency), all on one step.
 KilnResult KILN_CALL t_coverage(uint32_t realm, const KilnVec3* lo, const KilnVec3* hi, KilnQueryCoverage* out) {
     if (!lo || !hi || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;

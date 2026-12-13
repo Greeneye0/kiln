@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The pure parts of kiln.visuals' creature attachments (attachment_visibility.cpp): which direct child of a creature is a
+// The pure parts of kiln.visuals' creature attachments (creature_attachments.cpp): which direct child of a creature is a
 // rigid visual attachment, the slot catalog read from kiln.types' keen::AttachmentSlot, and the component hash. No game,
-// no Windows: the host test (tests/attachment_visibility_test.cpp) drives every branch.
+// no Windows: the host test (tests/creature_attachments_test.cpp) drives every branch.
 #pragma once
 #include <array>
 #include <cstdint>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Streaming cell coverage used by prop model overlaps.
-#include "../collider_ray_core.h"
+#include "../cell_coverage_core.h"
 
 #include <cstdio>
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// kiln.visuals creature attachments (attachment_visibility_core.h): which direct child of a creature is listed as a rigid
+// kiln.visuals creature attachments (creature_attachments_core.h): which direct child of a creature is listed as a rigid
 // visual attachment (fixtures: a stock weapon, a lantern, a weak spot, a VFX link, a merged/skinned part, a dedicated
 // server without model data, a resolver that cannot answer), the typed slot catalog and the component hashes against the
 // server type dump (sigdb/types/server/41bef056...json). Host-only.
 #include <cstdio>
 #include <cstring>
 
-#include "../attachment_visibility_core.h"
+#include "../creature_attachments_core.h"
 
 namespace {
 int g_checks = 0;
@@ -167,6 +167,6 @@ int main() {
     if (int rc = test_fixtures()) return rc;
     if (int rc = test_slot_catalog()) return rc;
     if (int rc = test_abi()) return rc;
-    std::printf("attachment-visibility: %d checks passed\n", g_checks);
+    std::printf("creature-attachments: %d checks passed\n", g_checks);
     return 0;
 }

@@ -22,7 +22,7 @@
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
 
-#include "attachment_visibility.h"
+#include "creature_attachments.h"
 #include "model_ref.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
@@ -785,7 +785,7 @@ const KilnVisualsApi kVisualsTable = {
     &api_set_ex,
     &api_set_batch_ex,
     &api_get_effective_ex,
-    &kav::creature_attachments,  // 33.x (api-geometry): attachment_visibility.cpp
+    &kav::creature_attachments,  // 33.x (api-geometry): creature_attachments.cpp
 };
 
 void KILN_CALL on_unload(void*) {
