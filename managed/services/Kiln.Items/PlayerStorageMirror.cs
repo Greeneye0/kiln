@@ -405,6 +405,9 @@ internal static partial class PlayerStorageMirror
         public StorageMirrorCell[] Cells = [];
         public bool CellsClearAgain;  // the set just went empty: sent once more after CellsRefreshMs (kiln.net may lose it)
         public bool LocalPushed = true;  // a hosting game's own cells reached its lookup
+
+        public bool Matches(StorageMirrorViewer viewer) =>
+            Account == viewer.Account && Local == viewer.Local && Handle == viewer.Handle && Joined == viewer.Joined;
     }
 
     // a player's pick rate (a token bucket), by player entity (a slot + 1: bounded), kept apart from the views so that a
@@ -717,17 +720,21 @@ internal static partial class PlayerStorageMirror
     {
         var present = new HashSet<uint>();
         var slots = PlayerStorageRuntime.EquipmentSlots();
-        foreach (var v in link.Viewers())
+        var viewers = link.Viewers();
+        // Retire the previous local copy before publishing any replacement. Clearing it during
+        // pruning could erase the new host's already acknowledged sheet, rows and cells.
+        foreach (var (entity, previous) in Views)
+        {
+            if (!previous.Local) continue;
+            var local = viewers.FirstOrDefault(static v => v.Local);
+            if (entity != local.Player.Value || !previous.Matches(local)) ClientGone();
+            break;
+        }
+        foreach (var v in viewers)
         {
             present.Add(v.Player.Value);
-            if (!Views.TryGetValue(v.Player.Value, out var view) || view.Account != v.Account || view.Local != v.Local || view.Handle != v.Handle || view.Joined != v.Joined)
+            if (!Views.TryGetValue(v.Player.Value, out var view) || !view.Matches(v))
             {
-                if (view is { Local: true })
-                {
-                    ApplySheet(null);
-                    Changed(Store.Clear());
-                    ClearClientCells();
-                }
                 Views[v.Player.Value] = view = new View { Id = NewViewId(), Account = v.Account, Local = v.Local, Handle = v.Handle, Joined = v.Joined };
             }
             if (!v.Local && !link.CanSend(v.Player))
@@ -774,12 +781,6 @@ internal static partial class PlayerStorageMirror
         }
         foreach (var gone in Views.Keys.Where(k => !present.Contains(k)).ToList())
         {
-            if (Views[gone].Local)
-            {
-                ApplySheet(null);
-                Changed(Store.Clear());
-                ClearClientCells();
-            }
             Views.Remove(gone);
             PlayerStorageRuntime.ForgetActivations(gone);  // the player's session ended
         }
