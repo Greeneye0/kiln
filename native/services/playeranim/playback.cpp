@@ -410,12 +410,14 @@ KilnResult KILN_CALL locomotion(const KilnPaTarget* target, uint32_t* idle, uint
     if (!layout.size || !program("locomotion_animation", 0xd318945f, target->session, qualified_session)) return KILN_ERR_UNAVAILABLE;
     auto* loco = component(target->entity, kLocomotion, layout.size);
     if (!loco) return KILN_ERR_NOT_FOUND;
-    *idle = load<uint32_t>(loco, layout.idle);
-    *moving = load<uint32_t>(loco, layout.moving);
+    const auto previous_idle = load<uint32_t>(loco, layout.idle);
+    const auto previous_moving = load<uint32_t>(loco, layout.moving);
     if (new_idle) {
         store(loco, layout.idle, *new_idle);
         store(loco, layout.moving, *new_moving);
     }
+    *idle = previous_idle;
+    *moving = previous_moving;
     return KILN_OK;
 }
 
@@ -460,11 +462,13 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
     auto* input = component(target->entity, kInput, layout.input_size);
     const auto* actor = component(target->entity, kActor, layout.actor_size);
     if (!input || !actor) return KILN_ERR_NOT_FOUND;
-    *queued = {};
     if (!sequence && expected->id && same(frame.pending, *expected)) {
         // The game's clear-input step clears the same context, leaving the call counter alone.
         std::memset(input + layout.context, 0, layout.context_size);
-        if (!frame.playing || !same(frame.active, *expected)) return KILN_OK;
+        if (!frame.playing || !same(frame.active, *expected)) {
+            *queued = {};
+            return KILN_OK;
+        }
         frame.pending = {};
     }
     if (frame.pending.id || frame.dead) return KILN_ECS_ERR_CONFLICT;
@@ -476,8 +480,10 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
     if (!registered(requested)) return KILN_ERR_UNAVAILABLE;
     if (auto rc = abilities->sequence_play(target->entity, requested, KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE); rc != KILN_OK)
         return rc;
-    *queued = ticket(input + layout.context);
-    return queued->id == requested ? KILN_OK : KILN_ERR_INTERNAL;
+    const auto result = ticket(input + layout.context);
+    if (result.id != requested) return KILN_ERR_INTERNAL;
+    *queued = result;
+    return KILN_OK;
 }
 
 }  // namespace kpa::playback
