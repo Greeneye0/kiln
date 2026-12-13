@@ -168,6 +168,7 @@ public sealed class VillagerWalkTests
     [InlineData(QueryPathStatus.Refused)]
     [InlineData(QueryPathStatus.TimedOut)]
     [InlineData(QueryPathStatus.IterationLimit)]
+    [InlineData(QueryPathStatus.OwnerIdentityUnavailable)]
     public void A_query_that_cannot_answer_leaves_it_to_the_walk(QueryPathStatus status)
     {
         var s = new Script();
@@ -971,5 +972,22 @@ public sealed class VillagerWalkTests
         Assert.Equal([(w, false)], released);
         Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
         Assert.Equal(0, s.Resumes);
+    }
+
+    [Theory]
+    [InlineData(QueryPathStatus.MalformedResult)]
+    [InlineData((QueryPathStatus)999)]
+    public void Losing_the_query_service_or_receiving_an_unknown_answer_cannot_authorize_movement(QueryPathStatus status)
+    {
+        var s = new Script();
+        var w = s.W.Start(Ann, Far, 1);
+        s.Answer(status);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
+        s.W.RequestPath = (_, _, _) => throw new InvalidOperationException("no path service");
+        var second = s.W.Start(Ann, Far, 1);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(second).State);
+        Assert.Empty(s.GoTos);
+        Assert.Equal(2, s.Unholds);
     }
 }

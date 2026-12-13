@@ -487,10 +487,7 @@ internal sealed class VillagerWalks
 
     private void AskPath(VillagerWalk w, WorldPosition from, long now)
     {
-        (ulong Request, Task<QueryPathResult> Result)? ticket;
-        try { ticket = RequestPath(w.Villager.Entity, from, w.Target); }
-        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException) { ticket = null; }
-        if (ticket is { } t)
+        if (RequestPath(w.Villager.Entity, from, w.Target) is { } t)
         {
             if (w.Settled)
             {
@@ -526,7 +523,7 @@ internal sealed class VillagerWalks
         if (r.Request != request) return (VillagerWalkState.Interrupted, "the path ticket changed");
         switch (r.Status)
         {
-            case QueryPathStatus.Found when r.ReachesTarget:
+            case QueryPathStatus.Found when r.Ok && r.ReachesTarget:
                 w.State = VillagerWalkState.Walking;
                 return null;
             case QueryPathStatus.Found or QueryPathStatus.Partial or QueryPathStatus.NoPath or QueryPathStatus.NoTargetNode:
@@ -543,11 +540,13 @@ internal sealed class VillagerWalks
                 return (VillagerWalkState.Interrupted, "the path's server world closed");
             case QueryPathStatus.OutOfGrid or QueryPathStatus.UnsupportedTraversal:
                 return (VillagerWalkState.Unreachable, $"no walking route here ({r.Status})");
-            case QueryPathStatus.NotLoadedOrUnknown or QueryPathStatus.MalformedResult or QueryPathStatus.Pending:
-                return (VillagerWalkState.Unavailable, $"no reliable path answer ({r.Status})");
-            default:  // no search result, e.g. a search budget or a saved NPC with no SpawnTime
+            case QueryPathStatus.Refused or QueryPathStatus.TimedOut or QueryPathStatus.IterationLimit or
+                QueryPathStatus.OwnerIdentityUnavailable or QueryPathStatus.QueueFull:
+                // No search result, e.g. a search budget or a saved NPC without SpawnTime.
                 w.State = VillagerWalkState.Walking;
                 return null;
+            default:
+                return (VillagerWalkState.Unavailable, $"no reliable path answer ({r.Status})");
         }
     }
 

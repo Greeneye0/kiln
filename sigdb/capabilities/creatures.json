@@ -458,11 +458,11 @@
         },
         {
           "what": "the game's GoTo toward the point",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:590"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:588"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:607"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:605"
         }
       ],
       "api": [
@@ -470,7 +470,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Creatures/VillagerWalks.cs:293-375",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-607"
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:553-605"
       ],
       "confidence": "guess",
       "note": "composes villagers.hold, the GoTo command and queries.path; unit-tested over seams, not walked in a game"
@@ -503,7 +503,7 @@
         },
         {
           "what": "his walk back to the post resumed when the walk ends",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:676-677"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:674-675"
         }
       ],
       "api": [
@@ -511,7 +511,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Creatures/VillagerFights.cs:745-756",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-573",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:553-571",
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:8-20"
       ],
       "confidence": "guess",
