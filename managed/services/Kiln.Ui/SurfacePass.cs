@@ -6,7 +6,7 @@ using System.Numerics;
 namespace Kiln;
 
 /// <summary>How a <see cref="SceneSurface"/> draws (<see cref="Render.DrawSurface"/>): its tint, how it meets the scene's
-/// depth and its texture coordinates. Immutable: a change is a new pass (<see cref="SurfaceDraw.SetPass"/>), and
+/// depth and its texture coordinates. Immutable: a change is a new pass (<see cref="SurfaceDraw.Update"/>), and
 /// <see cref="Render.OverrideSurface"/> edits it before Kiln hands it to the overlay. Since 0.2.0-dev.33.</summary>
 /// <param name="Tint">Multiplies each texel, alpha included (<see cref="Color.White"/>: as captured).</param>
 /// <param name="Depth">How the surface meets the scene (<see cref="WorldFaceDepth.Tested"/>: a part behind terrain, a wall
