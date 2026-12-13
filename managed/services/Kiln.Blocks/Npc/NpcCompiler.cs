@@ -221,11 +221,16 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, $"{path}.speed", $"{speed} must be more than 0 and finite");
         if (c.Blend is { } b)
         {
+            if (c.Name != null) throw new BlockError(ctx.Block, $"{path}.blend", "choose either a clip or a blend");
+            if (string.IsNullOrWhiteSpace(b.Input)) throw new BlockError(ctx.Block, $"{path}.blend.input", "a blend needs a named input");
             if (b.Clips is not { Count: >= 2 }) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
-            foreach (var k in b.Clips.Keys)
+            foreach (var (k, name) in b.Clips)
+            {
                 // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
-                if (!double.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !double.IsFinite(point))
-                    throw new BlockError(ctx.Block, $"{path}.blend.clips", $"\"{k}\" is not a number: the input's value where that animation plays");
+                if (!float.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !float.IsFinite(point))
+                    throw new BlockError(ctx.Block, $"{path}.blend.clips", $"\"{k}\" must be a finite blend position");
+                if (string.IsNullOrWhiteSpace(name)) throw new BlockError(ctx.Block, $"{path}.blend.clips[{k}]", "a glTF animation name is required");
+            }
         }
     }
 

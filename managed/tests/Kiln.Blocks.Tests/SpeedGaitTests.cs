@@ -76,6 +76,27 @@ public sealed class SpeedGaitTests
     }
 
     [Theory]
+    [InlineData("input", "blend.input")]
+    [InlineData("clip", "blend.clips[1]")]
+    [InlineData("both", "blend")]
+    [InlineData("overflow", "blend.clips")]
+    public void Blend_states_require_an_input_and_named_clips_at_finite_positions(string fault, string field)
+    {
+        var blend = new BlendSpace
+        {
+            Input = fault == "input" ? " " : "direction",
+            Clips = new Dictionary<string, string> { ["0"] = "A", [fault == "overflow" ? "1e90" : "1"] = fault == "clip" ? null! : "B" },
+        };
+        var animation = new AnimationBlock
+        {
+            Clips = "horse.gltf", Idle = "Idle",
+            States = new Dictionary<AnimState, Clip> { ["trot"] = new() { Name = fault == "both" ? "Trot" : null, Blend = blend } },
+        };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("blend-test", 1), "horse", animation));
+        Assert.Equal($"states[trot].{field}", error.Field);
+    }
+
+    [Theory]
     [InlineData(double.NaN, 0, "speed")]
     [InlineData(double.PositiveInfinity, 0, "speed")]
     [InlineData(1, double.NaN, "blendIn")]
