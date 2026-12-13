@@ -166,7 +166,7 @@ class Dependents(unittest.TestCase):
             self.assertTrue(reaches(row), f"{row} is held without the lifetime ledger ({why}) but does not depend on {FEATURE}")
 
     def test_attachment_rows_say_the_ledger_holds_them(self):
-        """On a player-hosted world or an unqualified server, Capabilities.Why on each row attachments_ready holds names
+        """On an unqualified hosted or dedicated build, Capabilities.Why on each row attachments_ready holds names
         the ledger's refusal, never an earlier placeholder such as a service still waiting."""
         source = (ROOT / "native/services/world/attachments.cpp").read_text()
         start = source.index("if (const char* reason = ::kw::lifetime_refusal()) {")

@@ -2,6 +2,16 @@
 // Exercise the real lifetime subscriptions and the placement call against the function registry.
 #include "../lifetime.cpp"
 #include "../../queries/placement_colliders.cpp"
+// The host exercises profile resolution and wrong-thread refusal, never the Windows terrain lock.
+using LONG = int32_t;
+static LONG InterlockedCompareExchange(volatile LONG*, LONG, LONG) { std::abort(); }
+static LONG InterlockedDecrement(volatile LONG*) { std::abort(); }
+#ifndef __try
+#define __try try
+#endif
+#define __except(filter) catch (...)
+#include "../../queries/residency.cpp"
+#undef __except
 #include "services/game_functions_core.h"
 #include <cassert>
 
@@ -18,6 +28,9 @@ bool seh_copy(void* out, const void* src, size_t n) {
 }
 }
 namespace kq {
+const KilnWorldApi* g_world = nullptr;
+Clock now() { return {}; }
+bool world_ready(const Clock&) { return false; }
 const KilnApi* g_api;
 KilnOwner g_owner = 2;
 bool seh_copy(uintptr_t, void* out, size_t n) {
@@ -264,7 +277,12 @@ int main(int argc, char**) {
     kq::resolve_collider_volume();
     on_server = false;
     assert(!kq::check_collider_volume(box, nullptr, 0).known);
+    assert(!kq::check_collider_residency({}, 0, box.center, box.half_extents));
     on_server = true;
+    assert(kq::resolve_profile().storage == 4);
+    qualified = false;
+    assert(!kq::resolve_profile().storage);
+    qualified = true;
     auto clear = kq::check_collider_volume(box, nullptr, 0);
     assert(clear.known && !clear.occupied);
     complete = false;
