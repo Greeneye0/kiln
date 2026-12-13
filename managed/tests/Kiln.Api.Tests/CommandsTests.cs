@@ -48,9 +48,19 @@ public sealed class AttributeCommands
 }
 
 /// <summary>Async commands: one that waits for the test, one that refuses later, one that refuses before its first await.</summary>
-public sealed class AsyncCommands
+public sealed class AsyncCommands : IDisposable
 {
     public readonly TaskCompletionSource Gate = new();
+    private readonly IReadOnlyList<CommandRegistration> _registrations;
+
+    // Host registrations survive Commands.ResetForTests just like built-ins.
+    public AsyncCommands() => _registrations = Commands.RegisterAll(this);
+
+    public void Dispose()
+    {
+        foreach (var registration in _registrations) registration.Dispose();
+        Gate.TrySetCanceled();
+    }
 
     [Command("slow")]
     public async Task Slow(CommandContext c)
@@ -466,8 +476,7 @@ public sealed class CommandsTests : KilnTest
     [Fact]
     public async Task The_log_line_says_what_an_async_command_ended_with()
     {
-        var target = new AsyncCommands();
-        Commands.RegisterAll(target);  // Kiln's own: a mod's continuations would wait for its scheduler, which the host runs
+        using var target = new AsyncCommands();
 
         var refused = Run("refuse");
         Assert.False(refused.Ok);
@@ -493,8 +502,7 @@ public sealed class CommandsTests : KilnTest
     [Fact]
     public async Task Console_folder_waits_for_commands_still_running()
     {
-        var target = new AsyncCommands();
-        Commands.RegisterAll(target);  // Kiln's own: a mod's continuations would wait for its scheduler, which the host runs
+        using var target = new AsyncCommands();
         var dir = Path.Combine(Root, "control", "console");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "w.cmd"), "slow\nslowfail\n");
@@ -514,11 +522,17 @@ public sealed class CommandsTests : KilnTest
         Assert.False(results[1]!["ok"]!.GetValue<bool>());
         Assert.Equal("refused later", results[1]!["error"]!.GetValue<string>());
         Assert.False(doc["ok"]!.GetValue<bool>());
+    }
 
-        // one that doesn't end in time is written anyway, marked running
-        var stuck = new AsyncCommands();
-        Commands.ResetForTests();
-        Commands.RegisterAll(stuck);
+    [Fact]
+    public void Console_folder_marks_a_command_still_running_after_the_wait()
+    {
+        Assert.Null(Commands.Find("slow"));
+        Assert.Null(Commands.Find("slowfail"));
+        Assert.Null(Commands.Find("refuse"));
+        using var stuck = new AsyncCommands();
+        var dir = Path.Combine(Root, "control", "console");
+        Directory.CreateDirectory(dir);
         ConsoleControl.WaitForRunning = TimeSpan.Zero;
         File.WriteAllText(Path.Combine(dir, "s.cmd"), "slow\n");
         ConsoleControl.Poll(dir);

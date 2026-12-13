@@ -417,21 +417,48 @@ switched off, unless the value changed again since:
   `kiln-emf.<mod id>` in the difficulty registry. Uninstalling the mod takes that layer away.
 
 ## Commands
-EMF mods register commands (`tp`, `herald.say`, `raids.status`, ...). On Kiln they run from two places:
-- **Players' chat:** `/<command> args`. The line is consumed, so nobody else sees it. Replies come back as chat lines
-  only that player sees (`[EMF] ...`).
-  - **Who may run them:** commands a mod marks for players (`EMF_COMMAND_PLAYERS`: `/home`, `/unstuck`,
-    `/players`, `/sleep.status`, ...) are for everyone. Every other command is for admins only.
-  - **Admins:** players with the game's admin flag while Kiln's row `players.admin_rights` is on (0.2.0-dev.32.9;
-    the same rule gives a mod message its `from.admin`), accounts listed in `[chat] admins=0x...` in
-    `<configDir>/emf/emf_core.ini` (EMF's own `<game>/emf/emf_core.ini` is read when that file is missing), or
-    everyone with `everyone=1`.
-  - `[chat] deny=...` takes players' commands away from non-admins. Non-admins may send at most 5 commands in 10 s.
+EMF mods register commands (`tp`, `herald.say`, `raids.status`, ...), from the C API and from Lua (`emf.command`). On Kiln
+they run from two places:
+- **Kiln's command system** (where the core has `kiln.chat.commands`): kiln-emf declares each
+  command to Kiln.Chat, which runs it as one of its own. It is in `/help`, `Commands.Describe`, the command index of Kiln
+  clients, the console folder and `kilnctl cmd`; a player types `/<command> args` in the game's chat and gets the reply
+  there. Its owner is the mod (`emf:<mod id>`; kiln-emf's own name for a command with no package) and its permission node
+  is `<owner>.command.<name>`, so `permissions.json` can grant or take it away like any Kiln command.
+  - **Who may run them:** Kiln's rule decides first. A command a mod marks for players (`EMF_COMMAND_PLAYERS`: `/home`,
+    `/unstuck`, `/players`, `/sleep.status`, ...) is level `Everyone`; every other command is level `Admin`: a player whose
+    user group may kick and ban, or whom a `permissions.json` group makes an admin. The console, the console folder and
+    `kilnctl` are admins.
+  - **emf_core.ini still counts, on top of that:** `<configDir>/emf/emf_core.ini` (EMF's own `<game>/emf/emf_core.ini` is
+    read when that file is missing). `[chat] deny=...` takes a command away from a sender who is no admin: kiln-emf
+    answers "refused: you may not run <name>". A player in `[chat] admins=0x...`, everyone with `everyone=1`, or one with the
+    game's admin flag (while Kiln's row `players.admin_rights` is on) is an admin to the mod: its `command_sender.admin`
+    says so. These lists no longer let a sender past Kiln's rule: an account in `admins` who is no admin for Kiln gets
+    Kiln's "You may not use /name". A node grant passes Kiln's check. EMF still checks the sender's admin status
+    for admin-only commands. A node grant alone does not change `command_sender.admin`.
+  - **Settings results.** A rejected `emf.set`, missing arguments or an unknown `emf.settings` target return
+    a refusal with the reason. Only a successful update reports that the setting was saved.
+  - **Replies:** every line the mod gives with `command_reply` (or `emf.reply`) goes back to whoever ran it as Kiln's own
+    command replies do: no `[EMF]` prefix, no cap of 10 lines, and no limit of 5 commands in 10 s for a non-admin. The run
+    ends with the command: a refusal or a fault is told to the sender with its reason. Commands still run after the server
+    world's step, as in EMF, so the reply comes at the end of that step. A command that waited for a step that never
+    came (the world stopped) is refused with "the world it was meant for is gone".
+  - **Names:** a command name is one name in Kiln. An EMF command named like another command of Kiln, a Kiln mod or
+    another EMF mod's (the first to register keeps it) is not added to Kiln: Kiln.Chat logs why and the EMF command runs
+    from `commands.txt` only. Kiln.Chat retries when the commands change. A successful declaration means the core
+    recorded the command. If Kiln.Chat is absent, declared commands still work from `commands.txt` and have no
+    chat handler. A mod may register the same name again with the
+    same function (Lua reloads do), which replaces the declaration.
+  - **Older core:** without `kiln.chat.commands`, or for a command the service refused, kiln-emf claims the chat line itself
+    as before: the line is consumed so nobody else sees it, replies come back as `[EMF] ...` lines only that player sees
+    (at most 10), a non-admin may send at most 5 commands in 10 s, and `[chat] admins` and `everyone=1` decide who is an
+    admin as they did.
 - **The console file:** `<game>/emf/commands.txt`, one command per line. It runs as the server owner, and replies go
-  to `kiln.log` as `[cmd] ...`.
+  to `kiln.log` as `[cmd] ...`. This works unchanged.
 
-Built-ins: `emf.help [page]`, `emf.mods`, `emf.settings <mod>`, `emf.set <mod> <key> <value>`, `chat.players` (in
-`commands.txt` also without the `emf.` prefix). `/help` stays Kiln's own command.
+Built-ins, declared to Kiln under kiln-emf's own name: `emf.help [page]` (for everyone), `emf.mods`, `emf.settings <mod>`
+and `emf.set <mod> <key> <value>` (admins), and `chat.players` (`commands.txt` only). In `commands.txt` the built-ins also
+answer without the `emf.` prefix; only the prefixed forms are declared to Kiln, so Kiln's own `/help` stays Kiln's.
+`emf.help` lists the EMF commands the sender may run, all of them on one page when Kiln runs it.
 
 ## Compatibility by mod
 The following table preserves an earlier lab snapshot on svn 1285601, with a copy of a real world and no players
@@ -535,7 +562,7 @@ listed. **No** means it logs `emf: <mod> called <fn>, not supported` once and re
 | `teleport` | full | `kiln.world` teleport. `NOTIFY_READY` for players: READY 1 s after MOVED. |
 | `chat_tell`, `chat_broadcast` | partial | `kiln.chat` typed lines: a private copy under each recipient's own name; the local host gets a `kiln.ui` note. No line budget (EMF has one; Kiln sets no arbitrary limit). Unspawned broadcast recipients still differ; see [parity](emf-parity.md#c-api). |
 | `player_name`, `on_chat` | full | `kiln.chat` |
-| `register_command`, `register_command_ex`, `command_reply`, `command_sender` | full | players' chat via `kiln.chat` + `emf/commands.txt` |
+| `register_command`, `register_command_ex`, `command_reply`, `command_sender` | full | Kiln's command system via `kiln.chat.commands` ([Commands](#commands)); the chat line itself on an older core; `emf/commands.txt` |
 | `on_save`, `on_load`, `request_save` | full | `kiln.saves` events / request |
 | `world_setting_get/set/reset/info`, `on_world_setting_changed` | full | `kiln.settings` (short names, minutes; `persist` per world slot) |
 | `setting_*`, `on_setting_changed`, `mod_info`, `mod_info_at` | full | kept by kiln-emf (`<configDir>/emf/<id>.ini`) |

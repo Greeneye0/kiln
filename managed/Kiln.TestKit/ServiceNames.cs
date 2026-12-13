@@ -23,6 +23,7 @@ internal static class ServiceNames
         "kiln.caps",
         "kiln.characters",
         "kiln.chat",
+        "kiln.chat.commands",
         "kiln.client",
         "kiln.client.build_cursor",
         "kiln.client.crosshair",

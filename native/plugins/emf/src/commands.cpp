@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF commands (API v6 register_command, v15 command_sender, v17 register_command_ex) and players' chat lines (v19
-// on_chat). Two native sources, as EMF has on a dedicated server:
-//  - players' chat (kiln.chat, Pre): "/<command> args" naming a registered EMF command is consumed (nobody else
-//    sees it) and run after the step; replies come back as chat lines only that player sees ("[EMF] ..."). Who may:
-//    [chat] admins / everyone / deny in <configDir>/emf/emf_core.ini (else <game>/emf/emf_core.ini, EMF's file), and
-//    players with the game's admin bit (kiln.players); EMF_COMMAND_PLAYERS commands are for everyone. Lines that are
-//    no command go to on_chat after the step.
+// on_chat). Three native sources, as EMF has on a dedicated server:
+//  - Kiln.Chat (kiln.chat.commands): every command is declared to Kiln, which runs it as one of its
+//    own (/help, the command index, the console folder, kilnctl cmd, the node <owner>.command.<name>) and decides who may
+//    by its permission rule first. The command runs after the server step, as before, and answers through the reply Kiln
+//    gave it: any number of lines (no 10-line cap, no "[EMF]" prefix), then done, refused or failed. emf_core.ini's
+//    [chat] lists keep working on top of Kiln's rule: `deny` refuses a command to a sender who is no admin, and a listed
+//    account or everyone=1 is an admin to the mod's command_sender (they no longer let a sender past Kiln's rule).
+//  - players' chat (kiln.chat, Pre), only where the service above is not there (an older core) or refused a name:
+//    "/<command> args" naming a registered EMF command is consumed (nobody else sees it) and run after the step;
+//    replies come back as chat lines only that player sees ("[EMF] ..."). Who may: [chat] admins / everyone / deny in
+//    <configDir>/emf/emf_core.ini (else <game>/emf/emf_core.ini, EMF's file), and players with the game's admin bit
+//    (kiln.players); EMF_COMMAND_PLAYERS commands are for everyone; at most 10 lines come back and a player who is no
+//    admin may run 5 commands in 10 s. Lines that are no command go to on_chat after the step.
 //  - <game>/emf/commands.txt: one command per line, run as the console (admin); replies go to kiln.log.
 // Since 0.2.0-dev.29.17 the tick never touches the disk here: kiln-emf's disk thread (io.cpp) looks for commands.txt
 // every 500 ms while the server world steps (as the Pre did), and re-reads emf_core.ini when its time stamp changes; the
 // tick only takes the queued commands and the parsed [chat] configuration.
 // Kiln's own /help stays Kiln.Chat's: EMF's built-ins answer to "emf.help", "emf.mods", "emf.settings", "emf.set" in
-// the chat (and also without the prefix in commands.txt).
+// the chat (and also without the prefix in commands.txt; only the prefixed forms are declared to Kiln).
 #include <intrin.h>
 
 #include <algorithm>
@@ -32,6 +39,7 @@ struct Command {
     uint32_t flags;
     Mod* mod;
     std::atomic<bool> dead{false};
+    bool declared = false;  // Kiln.Chat has it (kiln.chat.commands set took it): Kiln runs it, the chat subscription does not
 };
 std::mutex g_mutex;
 std::vector<std::unique_ptr<Command>> g_cmds;
@@ -72,6 +80,39 @@ ChatConfig cfg() {
     return g_cfg;
 }
 
+// kiln.chat.commands, null on a core without it: commands then run from the chat subscription as before.
+const KilnChatCommandsApi* g_kcmds = nullptr;
+bool g_builtin_declared[4] = {};  // emf.help, emf.mods, emf.settings, emf.set (g_mutex)
+struct Builtin {
+    const char* name;
+    const char* description;
+    const char* usage;
+    uint32_t flags;
+};
+const Builtin kBuiltinDecl[4] = {
+    {"emf.help", "lists the EMF commands you may run", "[page]", EMF_COMMAND_PLAYERS},
+    {"emf.mods", "lists the EMF mods and their state", "", 0},
+    {"emf.settings", "shows a mod's settings", "<mod>", 0},
+    {"emf.set", "changes a mod's setting", "<mod> <key> <value>", 0},
+};
+
+void KILN_CALL on_kiln_command(const KilnChatCommandRequest* r, KilnChatCommandReplyFn reply, void* reply_user, void*);
+
+// Declares (or declares again, replacing) one command to Kiln.Chat. False: no service or it took no declaration.
+bool declare(KilnOwner owner, const char* name, const char* description, const char* usage, uint32_t flags) {
+    if (!g_kcmds) return false;
+    KilnChatCommandSpec spec{sizeof spec, (flags & EMF_COMMAND_PLAYERS) ? static_cast<uint32_t>(KILN_CHAT_COMMAND_PLAYERS) : 0u, kstr(name),
+                             kstr(description ? description : ""), kstr(usage ? usage : "")};
+    const KilnResult rc = g_kcmds->set(owner, &spec, &on_kiln_command, nullptr);
+    if (rc != KILN_OK) logf(KILN_LOG_WARN, "kiln.chat.commands: %s was not declared (result %d): it runs from the chat subscription", name, static_cast<int>(rc));
+    return rc == KILN_OK;
+}
+
+KilnOwner command_owner(const Mod* m) { return m && m->owner ? m->owner : g_owner; }
+
+// Is `name` (a typed command, any case) one Kiln.Chat runs? Under g_mutex.
+bool kiln_runs(std::string_view name);
+
 bool valid_name(std::string_view n) {
     if (n.empty() || n.size() > 32) return false;
     for (char c : n)
@@ -86,6 +127,14 @@ Command* find_cmd(std::string_view name) {
     return nullptr;
 }
 
+bool kiln_runs(std::string_view name) {
+    const std::string l = lower(name);
+    for (size_t i = 0; i < 4; ++i)
+        if (g_builtin_declared[i] && l == kBuiltinDecl[i].name) return true;
+    const Command* c = find_cmd(name);
+    return c && c->declared;
+}
+
 bool add(Mod* m, const char* name, const char* help, EmfCommandCallback cb, void* user, uint32_t flags, const char* fn) {
     if (!name || !valid_name(name) || !cb) return refuse(m, fn, format("bad command name \"%s\" (1-32 of A-Z a-z 0-9 _ . -)", name ? name : "").c_str()), false;
     if (flags & ~static_cast<uint32_t>(EMF_COMMAND_PLAYERS)) return refuse(m, fn, "unknown flags"), false;
@@ -94,6 +143,7 @@ bool add(Mod* m, const char* name, const char* help, EmfCommandCallback cb, void
         if (c->cb == cb && c->user == user) {
             c->help = help ? help : "";
             c->flags = flags;
+            if (g_kcmds) c->declared = declare(command_owner(c->mod), c->name.c_str(), c->help.c_str(), "", flags);
             return true;
         }
         return refuse(m, fn, format("the command %s exists already", name).c_str()), false;
@@ -109,6 +159,7 @@ bool add(Mod* m, const char* name, const char* help, EmfCommandCallback cb, void
     c->user = user;
     c->flags = flags;
     c->mod = m;
+    if (g_kcmds) c->declared = declare(command_owner(m), c->name.c_str(), c->help.c_str(), "", flags);
     g_cmds.push_back(std::move(c));
     return true;
 }
@@ -268,6 +319,33 @@ std::vector<std::string> split_args(std::string_view s) {
 
 void reply(const std::shared_ptr<CommandRun>& run, const std::string& t) { command_reply_text(run, t); }
 
+// Legacy callers get a line. Kiln.Chat delivers the reason with the final refusal.
+void refuse_run(const std::shared_ptr<CommandRun>& run, const std::string& t) {
+    if (run->kiln_reply) run->refusal = t;
+    else reply(run, t);
+}
+
+// The end of a run Kiln.Chat started: its refusal, its failure or done. After this the run answers nowhere.
+void finish_run(const std::shared_ptr<CommandRun>& run, const char* refused_text = nullptr) {
+    if (!run || !run->kiln_reply) return;
+    KilnChatCommandReply r{sizeof r, KILN_CHAT_COMMAND_REPLY_DONE, kstr("")};
+    const std::string* why = nullptr;
+    if (refused_text) {
+        r.kind = KILN_CHAT_COMMAND_REPLY_REFUSED;
+        r.text = kstr(refused_text);
+    } else if (!run->refusal.empty()) {
+        r.kind = KILN_CHAT_COMMAND_REPLY_REFUSED;
+        why = &run->refusal;
+    } else if (!run->failure.empty()) {
+        r.kind = KILN_CHAT_COMMAND_REPLY_FAILED;
+        why = &run->failure;
+    }
+    if (why) r.text = kstr(*why);
+    const auto fn = run->kiln_reply;
+    run->kiln_reply = nullptr;
+    fn(&r, run->kiln_user);
+}
+
 bool may_run(const CommandRun& run, const Command* c) {
     if (run.sender.admin) return true;
     if (!c || !(c->flags & EMF_COMMAND_PLAYERS)) return false;
@@ -307,7 +385,10 @@ void command_reply_text(const std::shared_ptr<CommandRun>& run, std::string_view
         if (j == std::string_view::npos) j = text.size();
         const std::string line(text.substr(i, j - i));
         logf(KILN_LOG_INFO, "[cmd] %s", line.c_str());
-        if (run->to_chat && S.chat && run->sender.entity && run->replies <= 10) {
+        if (run->kiln_reply) {  // Kiln.Chat delivers it to whoever ran the command: every line, as it is
+            KilnChatCommandReply r{sizeof r, KILN_CHAT_COMMAND_REPLY_LINE, kstr(line)};
+            run->kiln_reply(&r, run->kiln_user);
+        } else if (run->to_chat && S.chat && run->sender.entity && run->replies <= 10) {
             const std::string out = run->replies == 10 ? std::string("[EMF] ...") : "[EMF] " + line;
             ++run->replies;
             const KilnEntity to = run->sender.entity;
@@ -328,13 +409,14 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
         base = base.substr(4);
     if (base == "help") return builtin_help(run, args), true;
     if (base == "mods" || base == "settings" || base == "set" || base == "chat.players") {
-        if (!run->sender.admin) return reply(run, "you may not run " + name), true;
+        if (!run->sender.admin) return refuse_run(run, "you may not run " + name), true;
         if (base == "mods") builtin_mods(run);
         else if (base == "settings") {
             Mod* m = args.size() > 1 ? find_mod(args[1]) : nullptr;
-            reply(run, m ? m->id + ": " + settings_summary(m) : std::string("usage: settings <mod>"));
+            if (m) reply(run, m->id + ": " + settings_summary(m));
+            else refuse_run(run, "usage: settings <mod>");
         } else if (base == "set") {
-            if (args.size() < 4) return reply(run, "usage: set <mod> <key> <value>"), true;
+            if (args.size() < 4) return refuse_run(run, "usage: set <mod> <key> <value>"), true;
             std::string why;
             std::string value = args[3];
             for (size_t i = 4; i < args.size(); ++i) value += " " + args[i];
@@ -342,7 +424,7 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
                 reply(run, format("%s.%s = %s (saved%s)", args[1].c_str(), args[2].c_str(), value.c_str(),
                                   args[2] == "enabled" ? "; applies at the next start" : ""));
             else
-                reply(run, format("not changed: %s", why.c_str()));
+                refuse_run(run, format("not changed: %s", why.c_str()));
         } else if (S.chat) {
             KilnChatPlayer ps[64];
             uint32_t n = 0;
@@ -360,7 +442,7 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
     }
     if (!c) return false;
     if (!may_run(*run, c)) {
-        reply(run, "you may not run " + c->name);
+        refuse_run(run, "you may not run " + c->name);
         logf(KILN_LOG_INFO, "chat command %s refused from account 0x%016llx", c->name.c_str(),
              static_cast<unsigned long long>(run->sender.account));
         return true;
@@ -384,7 +466,9 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
                  },
                  &call)) {
         c->dead = true;
-        reply(run, c->name + " faulted and was switched off");
+        if (run->kiln_reply) run->failure = c->name + " faulted and was switched off";
+        else reply(run, c->name + " faulted and was switched off");
+        if (c->declared && g_kcmds) g_kcmds->remove(command_owner(c->mod), kstr(c->name));  // Kiln forgets it
     }
     return true;
 }
@@ -398,10 +482,15 @@ bool KILN_CALL on_chat_line(const KilnChatMessage* msg, void*) {
         if (!args.empty()) {
             const std::string l = lower(args[0]);
             bool ours = l == "emf.help" || l == "emf.mods" || l == "emf.settings" || l == "emf.set";
+            bool kiln = false;
             {
                 std::lock_guard lock(g_mutex);
                 ours = ours || find_cmd(args[0]) != nullptr;
+                kiln = kiln_runs(args[0]);
             }
+            // A command Kiln.Chat runs is Kiln's to consume (its own subscription takes the line); here it is only kept
+            // away from on_chat, as when this subscription consumed it.
+            if (kiln) return false;
             if (ours) {
                 const ChatConfig c = cfg();  // kept current by the disk thread (no disk call here)
                 auto run = std::make_shared<CommandRun>();
@@ -454,8 +543,60 @@ bool KILN_CALL on_chat_line(const KilnChatMessage* msg, void*) {
 
 }  // namespace
 
+namespace {
+
+// Kiln.Chat runs a declared command (kiln.chat.commands dispatch, on the tick thread, Kiln's permission rule has said yes):
+// kiln-emf queues it for the end of the server step, as for chat lines before, and answers through `reply` then.
+void KILN_CALL on_kiln_command(const KilnChatCommandRequest* r, KilnChatCommandReplyFn reply, void* reply_user, void*) {
+    if (!reply) return;
+    const auto end = [&](uint32_t kind, const char* why) {
+        KilnChatCommandReply e{sizeof e, kind, kstr(why)};
+        reply(&e, reply_user);
+    };
+    if (!r || r->size < sizeof *r) return end(KILN_CHAT_COMMAND_REPLY_FAILED, "bad request");
+    auto run = std::make_shared<CommandRun>();
+    run->line = std::string(sv(r->name));
+    if (r->args.len) run->line += " " + std::string(sv(r->args));
+    run->sender.size = sizeof(EmfCommandSender);
+    const bool player = r->source == KILN_CHAT_COMMAND_SOURCE_PLAYER;
+    if (player) {
+        run->sender.entity = r->entity;
+        run->sender.account = r->account;
+        run->sender.from_chat = 1;
+    }
+    bool admin = r->admin != 0 || r->source == KILN_CHAT_COMMAND_SOURCE_CONSOLE;
+    if (player) {
+        const ChatConfig c = cfg();  // kept current by the disk thread (no disk call here)
+        const bool listed = std::find(c.admins.begin(), c.admins.end(), r->account) != c.admins.end();
+        admin = admin || c.everyone || listed || game_admin(r->entity);
+    }
+    run->sender.admin = admin ? 1 : 0;
+    run->kiln_reply = reply;
+    run->kiln_user = reply_user;
+    std::lock_guard lock(g_mutex);
+    if (g_queue.size() >= 256) return end(KILN_CHAT_COMMAND_REPLY_REFUSED, "too many commands are waiting");
+    g_queue.push_back(std::move(run));
+}
+
+}  // namespace
+
 void commands_on_ready() {
     read_config();
+    // kiln.chat.commands: every command is declared to Kiln.Chat, which runs it as its own. An older core has no such
+    // service and EMF's commands run from the chat subscription below.
+    if (g_api && g_api->service) {
+        auto* k = static_cast<const KilnChatCommandsApi*>(g_api->service(kstr(KILN_CHAT_COMMANDS_SERVICE), KILN_CHAT_COMMANDS_VERSION));
+        if (k && k->header.size >= sizeof *k && k->set && k->remove) g_kcmds = k;
+    }
+    if (g_kcmds) {
+        std::lock_guard lock(g_mutex);
+        for (size_t i = 0; i < 4; ++i)
+            g_builtin_declared[i] = declare(g_owner, kBuiltinDecl[i].name, kBuiltinDecl[i].description, kBuiltinDecl[i].usage, kBuiltinDecl[i].flags);
+        // commands registered before this (none: the mods load after) are declared too
+        for (auto& c : g_cmds)
+            if (!c->dead && !c->declared) c->declared = declare(command_owner(c->mod), c->name.c_str(), c->help.c_str(), "", c->flags);
+        logf(KILN_LOG_INFO, "EMF commands run through Kiln.Chat (kiln.chat.commands)");
+    }
     if (!S.chat) {
         logf(KILN_LOG_INFO, "kiln.chat is not available: EMF commands run from emf\\commands.txt only, on_chat is off");
         return;
@@ -468,6 +609,25 @@ void commands_on_ready() {
     }
     g_chat_on = S.chat->subscribe(g_owner, &on_chat_line, nullptr, &g_chat_sub) == KILN_OK;
     logf(KILN_LOG_INFO, "players' chat: %s", g_chat_on ? "EMF commands and on_chat on (kiln.chat)" : "subscribe failed");
+}
+
+// The server world is going: a command Kiln.Chat started and that waits for the next step will never run here. Each answers
+// "refused", with the reason. (Commands from commands.txt and the chat subscription stay queued, as before.)
+void commands_world_stopping(uint8_t kind) {
+    if (kind != KILN_WORLD_SERVER) return;
+    std::vector<std::shared_ptr<CommandRun>> gone;
+    {
+        std::lock_guard lock(g_mutex);
+        for (auto it = g_queue.begin(); it != g_queue.end();) {
+            if ((*it)->kiln_reply) {
+                gone.push_back(*it);
+                it = g_queue.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& run : gone) finish_run(run, "the world it was meant for is gone");
 }
 
 void commands_server_pre() {
@@ -523,8 +683,13 @@ void commands_after_step(EmfWorld* w, uint8_t kind) {
         for (const auto& r : g_chat_regs)
             if (!r->dead) regs.push_back(r.get());
     }
-    for (auto& run : runs)
-        if (!run_builtin_or_mod_command(w, run)) command_reply_text(run, "unknown command: " + run->line);
+    for (auto& run : runs) {
+        if (!run_builtin_or_mod_command(w, run)) {
+            if (run->kiln_reply) run->failure = "unknown command: " + run->line;
+            else command_reply_text(run, "unknown command: " + run->line);
+        }
+        finish_run(run);  // a run from Kiln.Chat ends here: done, or refused / failed as it was marked
+    }
     for (const ChatLine& l : lines)
         for (ChatReg* r : regs) {
             if (r->dead) continue;

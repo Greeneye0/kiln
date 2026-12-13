@@ -474,6 +474,71 @@ are ignored; read when first needed and again whenever the file changes, so an e
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.
 
+## Native commands (`kiln.chat.commands`)
+
+A native owner (a plugin, kiln-emf and its mods) declares chat commands in a small registry of its own, the independent v1
+table in `native/core/abi/services/kiln_chat_commands.h` (`kiln.chat.commands`, `native/core/src/services/chat_commands.cpp`).
+It changes no slot of `kiln.chat`. Kiln.Chat reads the registry and runs each declared command through its own command
+system, so a native command shows in `/help`, `Commands.Describe`, the command index, the console folder and `kilnctl
+cmd`, and answers to Kiln's permissions (Kiln.Chat's side: [Native commands in Kiln.Chat](#native-commands-in-kilnchat)).
+The owner no longer claims "/name" lines in its own `kiln.chat` subscription.
+
+| Function | Contract |
+|---|---|
+| `set(owner, spec, fn, user)` | Copy the name (1-48 of letters, digits, `_ . - :`, not case sensitive), description, usage and flags; add or replace only this owner's command of that name. `KILN_CHAT_COMMAND_PLAYERS` in `flags`: every player may run it, else admins (the level of its permission node). Any thread. |
+| `remove(owner, name)` | Remove only that owner's command; `NOT_FOUND` for none, `REVOKED` for a retired owner. Any thread. |
+| `visit(visitor, user, revision)` | Snapshot of the declarations in registration order, with a revision that grows with every set, remove, retirement and fault; the visitor runs outside the lock, strings are borrowed for the call. A null visitor reads just the revision. Any thread. |
+| `dispatch(owner, name, request, reply, reply_user)` | Kiln.Chat's bridge, only on the current server world's tick thread; checks the live owner and name, a known source and the reply function. The owner's function runs guarded inside it. A fault answers `INTERNAL` and removes that registration alone. |
+
+Two owners may declare the same name; the registry keeps both and Kiln.Chat refuses the second with a log line, by the rule
+every command name follows. Owner retirement removes all of an owner's declarations. There is no count cap and no game
+memory is read; the `kiln.chat.commands` capability row says whether the table is there.
+
+**Answers are not synchronous.** The owner's `KilnChatCommandFn(request, reply, reply_user, user)` answers through
+`reply(&{size, kind, text}, reply_user)`: any number of `KILN_CHAT_COMMAND_REPLY_LINE` lines, then one final
+`DONE`, `REFUSED` or `FAILED` (the last two with a reason the sender is told). It may do so before it returns or in a later
+step on the tick thread, as kiln-emf runs EMF commands after the world's step. `reply` and `reply_user` stay valid until the
+final reply; calls after it, or after Kiln.Chat gave up on the run, are dropped. `KILN_OK` from `dispatch` means the owner
+was called, not that the run has ended. The request carries the declared name, the argument line as typed (not split), the
+source (`CONSOLE`, `PLAYER`, `REMOTE`), the player's entity and account, and whether Kiln's rules count the sender an
+admin. Kiln has already let the sender run it; the owner may still refuse (`REFUSED`).
+
+Host evidence: `native/core/tests/test-chat-commands.sh` (C11 header, production service, registry and fault boundary).
+
+### Native commands in Kiln.Chat
+
+Kiln.Chat (`NativeCommands.cs`) mirrors the registry into its own: on each service tick it reads the registry's revision,
+and when it moved it adds, replaces and removes the matching commands, so a native command is an ordinary command with
+no mod behind it.
+
+- **What it is.** Owner: the native owner's name (`emf:<mod>` for a kiln-emf mod, kiln-emf's own name for its built-ins).
+  Name: the declared name in lower case. Permission node: `<owner>.command.<name>` (its owner part cut to what
+  Kiln.Permissions takes, so `emf:my mod` gives `emf:my_mod.command.heal`), level `Everyone` with the PLAYERS flag, else
+  `Admin`. The description and usage are the declared ones. It is in `/help`, `Commands.Find`, `Commands.List`,
+  `Commands.Describe`, the command index of Kiln clients, the console folder and `kilnctl cmd`, and its node is in
+  `permissions.json` like any other.
+- **Who may run it.** Kiln's rule alone, before the owner is called: the node, else the level (Admin: the sender's user
+  group may kick and ban, or a `permissions.json` group says so; the console and the control folder always). Kiln then tells
+  the owner whether it counts the sender an admin; the owner may still refuse, and answers "refused" with its reason.
+- **The run.** The handler asks the owner's function to run (`dispatch`, tick thread) with the argument line as typed
+  (`ctx.Rest(0)`: not split, so the owner reads quotes its own way), the source (console, player or remote), the player's
+  entity and account. The result is open until the owner's final reply: the run is an async command (`Completion`), so the
+  console folder waits up to 10 seconds for completion. A result marked `"running": true` means the command is still
+  pending, even when the world is paused. Avoid resubmitting a change just because the wait ended.
+  `kilnctl cmd` has its own [wait for the result file](../commands.md). Lines reach the sender through `ctx.Reply`.
+  `refused` and `failed` return the reason as an error. Kiln.Chat checks the 30-second deadline on replies and ticks.
+  An answer received on time still counts if a pause delays delivery. A timeout ends the wait for replies without
+  cancelling work the owner already queued. World stop ends every open run and later replies are ignored.
+- **Name clashes.** A name is one command in Kiln: if another command (a mod's, Kiln's, another native owner's, the first
+  in registration order wins) has it, the native one is not added and Kiln.Chat logs why once
+  (`kiln.chat: /heal of emf:alpha is not available: command 'heal' is already registered by legacy`). It is tried again
+  whenever the commands change, so it takes the name when the other one goes.
+- **Chat lines.** Declaring a command asks for players' lines, as a mod registering one does (Kiln.Chat subscribes to
+  `kiln.chat` then and takes the lines that name a command). A native owner does not subscribe for them.
+- **Tests.** `managed/tests/Kiln.Api.Tests/NativeCommandsTests.cs` (the mirror, the node, the rule, answers at once and
+  later, refusal, a dispatch that does not start, clashes and their retry, timeout, a stopping world, answers from another
+  thread) over `NativeCommands.SnapshotOverride` and `DispatchOverride`.
+
 ## C (native plugins)
 ```c
 const KilnChatApi* c = api->service(KilnStr{"kiln.chat", 9}, 1);

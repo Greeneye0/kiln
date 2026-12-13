@@ -286,7 +286,7 @@
             "native/services/players/players.cpp:351 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
             "native/services/players/players.cpp:355 the entry names its entity at +0 (not info.handle)"
           ],
-          "at": "native/plugins/emf/src/commands.cpp:242"
+          "at": "native/plugins/emf/src/commands.cpp:293"
         },
         {
           "what": "Kiln.Skills' /talents grant by a player whose game admin bit is set (TalentCommands.MayGrant): the bit chooses the grant; refused while this row is off",
@@ -312,9 +312,9 @@
       "evidence": [
         "native/services/players/players.cpp:1021",
         "native/services/players/players.cpp:1089",
-        "native/plugins/emf/src/commands.cpp:235",
-        "native/plugins/emf/src/commands.cpp:414",
-        "native/plugins/emf/src/commands.cpp:555",
+        "native/plugins/emf/src/commands.cpp:286",
+        "native/plugins/emf/src/commands.cpp:503",
+        "native/plugins/emf/src/commands.cpp:720",
         "native/plugins/emf/src/api_net.cpp:303",
         "native/plugins/emf/src/net/net_service.cpp:270",
         "managed/services/Kiln.Skills/TreeNet.cs:298"

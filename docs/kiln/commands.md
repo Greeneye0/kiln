@@ -61,6 +61,11 @@ Commands.Register(Commands.Literal("give").Describe("gives items")
     CommandPermission.Everyone);
 ```
 
+Native plugins declare commands through [`kiln.chat.commands`](services/chat.md#native-commands-kilnchatcommands).
+Kiln.Chat lists them under the native owner (`emf:<mod>` for EMF mods) with the node `<owner>.command.<name>`.
+You can complete them by name and run them from chat, the console folder or `kilnctl cmd`. The reply may arrive
+on a later step.
+
 ## Argument types (`Arg.*`)
 | Factory | Text | Value |
 |---|---|---|
@@ -182,7 +187,10 @@ kilnctl cmd ~/srv/enshrouded/labs/api --as steam:76561190000000002:Gus apitest v
 kilnctl cmd ~/srv/enshrouded/labs/api --complete "/apitest m"
 kilnctl cmd <instance> --json time set 7                                                # raw result
 ```
-Exit codes: 0 ok, 1 a line failed, 2 no answer within `--timeout` (default 15 s; the service tick needs one loaded mod).
+`kilnctl cmd` exits with 0 when the commands finish successfully and 1 if a line fails. Exit 2 means the
+console folder reported a command still running or the file did not arrive within `--timeout` (default 15 s).
+The console folder waits up to 10 seconds for async completion. A command can still run when a paused world
+resumes. Check the server log before retrying. With `--json`, check each line's `running` flag for pending work.
 
 ## Kiln's own commands
 ### `/unlimitedflight on|off|status` (Kiln.Rules)

@@ -1753,6 +1753,70 @@
       },
       "sha256": "c83236000b664ebe67363d86949fe2801c93e253ec5b59237d7d36a00e6234ed"
     },
+    "native/core/abi/services/kiln_chat_commands.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnChatCommandDeclaration": {
+          "align": 8,
+          "fields": {
+            "description": 48,
+            "flags": 4,
+            "name": 32,
+            "owner": 8,
+            "owner_id": 16,
+            "size": 0,
+            "usage": 64
+          },
+          "size": 80
+        },
+        "KilnChatCommandReply": {
+          "align": 8,
+          "fields": {
+            "kind": 4,
+            "size": 0,
+            "text": 8
+          },
+          "size": 24
+        },
+        "KilnChatCommandRequest": {
+          "align": 8,
+          "fields": {
+            "account": 16,
+            "admin": 12,
+            "args": 40,
+            "entity": 8,
+            "name": 24,
+            "size": 0,
+            "source": 4
+          },
+          "size": 56
+        },
+        "KilnChatCommandSpec": {
+          "align": 8,
+          "fields": {
+            "description": 24,
+            "flags": 4,
+            "name": 8,
+            "size": 0,
+            "usage": 40
+          },
+          "size": 56
+        },
+        "KilnChatCommandsApi": {
+          "align": 8,
+          "fields": {
+            "dispatch": 32,
+            "header": 0,
+            "remove": 16,
+            "set": 8,
+            "visit": 24
+          },
+          "size": 40
+        }
+      },
+      "sha256": "edefbad111cbb8d2af69774dc63bc01a3ba86e2fe52180234731c74224db5b8e"
+    },
     "native/core/abi/services/kiln_client.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -15660,7 +15724,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "735f9cf86487cf4cdc05b77f19280535a55dfd57dba7de0f7dfa99847d9ceedf",
+    "src/layout.rs": "8463d8b06ed91fdc770db5e1bb6f6cb60cdc7fda290742554567973656092b81",
     "src/services/kiln_abilities.rs": "9e878cf91fa289ccdb410f7656e22bc5ed392c1013b07fe20d58e15aff5c3f0a",
     "src/services/kiln_action_speed.rs": "763c6710b9833cf5263cce42a2850af11b73d46c27cd10ecd7f819218a4d45ce",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -15676,6 +15740,7 @@
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "e6d461cfccf8b2cf3aaa74fa4055cc4f300fe16282383154c3512b0d892926aa",
     "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
+    "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
     "src/services/kiln_client_build_cursor.rs": "38f5415afe8e705a1984f2b3a528af6f26f53122e9ec976a0c97fc10c3621729",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
@@ -15801,7 +15866,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "72857ad4c3e33eed50a62cb76993d33c46e81cabea4f7c9864120bc4242b3a6f"
+    "src/services/mod.rs": "b56252a3a4c1c4eb2b8bdc7e764a3209f716487a244b4fc94bec13563728bf1d"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

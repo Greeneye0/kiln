@@ -1332,6 +1332,19 @@
       "confidence": "checked",
       "note": "the registry of rows and capabilities.json; it derives rows from sigdb verdicts and Kiln state, touches no game memory, code or hook"
     },
+    "kiln.chat.commands": {
+      "kind": "service",
+      "sides": ["client", "server"],
+      "producer": "kiln.chat.commands",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/src/services/chat_commands.cpp:11-60",
+        "native/core/src/services/chat_commands.cpp:61-68"
+      ],
+      "confidence": "checked",
+      "note": "Core stores and visits native command declarations. Dispatch checks server tick and world availability before invoking the owner's callback. It reads no game data."
+    },
     "kiln.client": {
       "kind": "service",
       "sides": [

@@ -273,6 +273,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.33`
 - kiln_chat.h `KilnChatApi.send_tagged_by` @104 `0.2.39` — since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2.
 
+## services/kiln_chat_commands.h — service `kiln.chat.commands`
+### KilnChatCommandsApi — 40 bytes
+- kiln_chat_commands.h `KilnChatCommandsApi.set` @8 `upcoming` — Add or replace only this owner's command of that name.
+- kiln_chat_commands.h `KilnChatCommandsApi.remove` @16 `upcoming` — NOT_FOUND: no such command owned by this owner.
+- kiln_chat_commands.h `KilnChatCommandsApi.visit` @24 `upcoming` — Immutable declaration snapshot in registration order, callbacks outside the registry lock, with its...
+- kiln_chat_commands.h `KilnChatCommandsApi.dispatch` @32 `upcoming` — Trusted host bridge for Kiln.Chat, not a network endpoint: the sender's identity and rights come from...
+
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes
 - kiln_client.h `KilnClientApi.state` @8
