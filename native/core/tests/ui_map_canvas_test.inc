@@ -258,16 +258,20 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         g_ui.current[13] = 0;
         g_ui.current[14] = 0;
         if (g_ui.leave_layer) {
-            g_ui.layers[0] = g_ui.current[0];
+            uint64_t n = 0;
+            std::memcpy(&n, g_ui.ctx.data() + 0x20, sizeof n);
+            g_ui.layers[n] = g_ui.current[0];
             g_ui.current[0] = 0x180;
             FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
-            FakeGame::put(g_ui.ctx.data(), 0x20, uint64_t{1});
+            FakeGame::put(g_ui.ctx.data(), 0x20, n + 1);
         }
         calls.push_back("draw " + open_node);
     } else if (fn == 0xb700) {
-        g_ui.current[0] = g_ui.layers[0];
+        uint64_t n = 0;
+        std::memcpy(&n, g_ui.ctx.data() + 0x20, sizeof n);
+        g_ui.current[0] = g_ui.layers[n - 1];
         FakeGame::put(g_ui.ctx.data(), 0x6ce8, g_ui.current[0]);
-        FakeGame::put(g_ui.ctx.data(), 0x20, uint64_t{0});
+        FakeGame::put(g_ui.ctx.data(), 0x20, n - 1);
         calls.emplace_back("layer pop");
     } else if (fn == kEnd) {
         calls.emplace_back("close");
@@ -1566,6 +1570,70 @@ void prior_clip_storage() {
           "do not call ClipPop when the clip its common update reads is gone (%s)", g_ui.fatal.c_str());
 }
 
+// A base near the top of the address space plus an index wraps to a low address before the guarded read. Such a
+// base is never a game pointer: refuse it rather than read what the wrapped address holds.
+bool g_wrapped = false;
+bool (*g_read_before)(void*, uintptr_t, size_t) = nullptr;
+void watch_wraps(bool on) {
+    if (!on) {
+        env().read = g_read_before;
+        return;
+    }
+    g_wrapped = false;
+    g_read_before = env().read;
+    env().read = [](void* dst, uintptr_t src, size_t n) {
+        if (src < 0x10000 || n > UINTPTR_MAX - src) {
+            g_wrapped = true;
+            return false;
+        }
+        if (src >= (uintptr_t{1} << 47)) return false;  // not a user address: unreadable on the client too
+        return g_read_before(dst, src, n);
+    };
+}
+void address_wrap() {
+    const char* what[] = {"the window stack", "the parent clip", "the pushed clip", "the stranded sub-layer"};
+    for (int mode = 0; mode < 4; ++mode) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Wrap", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        uint8_t* ctx = g_ui.ctx.data();
+        static int s_mode;
+        s_mode = mode;
+        if (mode == 0) {
+            FakeGame::put(ctx, 0x4698, uint64_t{2});
+            FakeGame::put(ctx, 0x4690, uintptr_t{0x10} - 24);  // + (2 - 1) * 24 wraps to 0x10
+        }
+        if (mode == 1) {
+            FakeGame::put(ctx, kDepth, int64_t{3});
+            FakeGame::put(ctx, kDepth + 8, uint64_t{3});
+            FakeGame::put(ctx, kDepth - 8, uintptr_t{0x10} - 32);  // + (3 - 1) * 16 wraps to 0x10
+        }
+        if (mode == 3) {
+            FakeGame::put(ctx, 0x20, uint64_t{1});
+            g_ui.layers[0] = 0x41;
+            g_ui.leave_layer = true;
+        }
+        const auto call = env().call_map_canvas;
+        env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+            const bool ok = fake_call(fn, a, b, c);
+            if (s_mode == 2 && fn == kPush)  // the clip slice moved: + 1 * 16 wraps to 0x8
+                FakeGame::put(g_ui.ctx.data(), kDepth - 8, uintptr_t{0x8} - 16);
+            if (s_mode == 3 && fn == kDraw)  // the sub-layer entries: + 1 * 2 wraps to 1
+                FakeGame::put(g_ui.ctx.data(), 0x18, UINTPTR_MAX);
+            return ok;
+        };
+        watch_wraps(true);
+        frame(g);
+        watch_wraps(false);
+        env().call_map_canvas = call;
+        CHECK(!g_wrapped && drawn.empty() == (mode < 3) && info(h).state != KILN_MAP_CANVAS_DRAWN,
+              "no guarded read through a wrapped address (%s)", what[mode]);
+    }
+}
+
 void clip_failures() {
     reset();
     FakeGame g;
@@ -1625,6 +1693,7 @@ void run() {
     retired_scissor_storage();
     append_storage();
     prior_clip_storage();
+    address_wrap();
     mid_frame_switch();
     skipped_hud();
     world_publication();

@@ -272,7 +272,7 @@ bool canvas_window(uintptr_t ctx) {
     float rect[4] = {};
     constexpr size_t stride = 24;  // kiln-game-value: @map/canvas.window indexes (3 * count - 3) pointers
     return game_read(ctx + g_cs.window_count, &n) && n && n < (1 << 20) &&
-           game_read(ctx + g_cs.windows, &windows) && windows &&
+           game_read(ctx + g_cs.windows, &windows) && windows && n <= (UINTPTR_MAX - windows) / stride &&
            game_read(windows + (n - 1) * stride, &window) && window &&
            game_read(window + g_cs.window_node, &node) && node && env().read(rect, node + g_cs.node_rect, sizeof rect) &&
            std::isfinite(rect[0]) && std::isfinite(rect[1]) && std::isfinite(rect[2]) && std::isfinite(rect[3]) &&
@@ -437,6 +437,7 @@ struct CanvasBindings {
             uintptr_t entries = 0;
             uint16_t previous = 0;
             balanced = game_read(ctx + g_cs.layer_depth - sizeof(uintptr_t), &entries) && entries &&
+                       depth < (UINTPTR_MAX - entries) / sizeof previous &&
                        game_read(entries + depth * sizeof previous, &previous) && previous == saved.layer &&
                        canvas_call(g_cs.layer_pop, 0);
             if (!active(&n)) return false;
