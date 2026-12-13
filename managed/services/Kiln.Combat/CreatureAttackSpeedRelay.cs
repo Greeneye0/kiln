@@ -332,13 +332,13 @@ internal static unsafe class CreatureAttackSpeedRelay
             {
                 Entity = kv.Key.Entity, Sequence = kv.Key.Sequence, TriggerTime = kv.Key.Trigger, Rate = kv.Value.Rate,
             }).ToArray();
+            // Serialize the copy and the write together. A disconnect must not clear native state
+            // between a host tick taking its copy and publishing that stale copy.
+            var m = CreatureSpeedNative.M;
+            if (m == null || m->SetRemoteCreatureInstances == null) return;
+            fixed (CreatureSpeedNative.Instance* p = list)
+                _dirty = m->SetRemoteCreatureInstances(p, (uint)list.Length) != CreatureSpeedNative.Ok;
         }
-        var m = CreatureSpeedNative.M;
-        if (m == null || m->SetRemoteCreatureInstances == null) return;
-        int rc;
-        fixed (CreatureSpeedNative.Instance* p = list) rc = m->SetRemoteCreatureInstances(p, (uint)list.Length);
-        if (rc != CreatureSpeedNative.Ok)
-            lock (Lock) _dirty = true;  // retry the latest view, including an empty one, on the next service tick
     }
 
     /// <summary>A client left its server (or a host's world stopped): everything kept goes.</summary>
