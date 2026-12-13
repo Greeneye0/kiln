@@ -263,6 +263,7 @@ Tree make_tree(uint32_t n, uint32_t roots, uint32_t extra, uint64_t seed, uint32
 struct Input {
     uint32_t mouse = 0;  // the node id under the mouse
     bool click = false, gamepad = false, learn = false, unlearn = false, lock = false, hidden = false, respec = false;
+    bool inactive = false;  // the page's UI takes no input this frame (0xa54650 false): no badge scan, no respec walk
     uint8_t allow = 1;
     uint32_t focus = 0;  // a focus request when the page opens
     bool move = false;
@@ -683,17 +684,16 @@ struct World {
         const uint64_t a = get<uint64_t>(s + G::ACTIVE);
         const uintptr_t r13 = a != G::NONE && a < get<uint16_t>(s + G::NCOUNT) ? entry(s, a) : 0;
         f.r13 = r13 ? get<uint32_t>(r13) : 0;
-        // the badge scan
+        // the badge scan and the respec walk, only while the page's UI takes input (0xcd3f97: 0xa54650 false skips both)
         uintptr_t best = 0;
-        for (uint64_t i = 0; i < get<uint16_t>(s + G::NCOUNT); ++i) {
+        for (uint64_t i = 0; !in.inactive && i < get<uint16_t>(s + G::NCOUNT); ++i) {
             const uintptr_t e = entry(s, i), r = rec(e);
             bool cand = get<uint8_t>(e + G::E_REACH) != 0;
             if (on(r)) cand = cand || get<uint8_t>(r + G::R_LVL) != get<uint8_t>(r + G::R_MAXL);
             if (cand && (!best || get<uint16_t>(r + G::R_COST) > get<uint16_t>(rec(best) + G::R_COST))) best = e;
         }
         f.badge = best ? get<uint16_t>(rec(best) + G::R_COST) : 0xffff;
-        // the respec walk
-        if (get<uint32_t>(s + G::MODE) == 1) {
+        if (!in.inactive && get<uint32_t>(s + G::MODE) == 1) {
             put<uint16_t>(s + G::VCOUNT, 0);
             const uint32_t skip = r13 ? get<uint32_t>(r13) : 0;
             for (uint8_t i = 0; i < get<uint8_t>(s + G::RCOUNT); ++i) d_root_walk(s, get<uintptr_t>(s + G::ROOTS + 8 * i), skip, 0);
@@ -971,6 +971,15 @@ void drive(World& v, World& k, const char* tag) {
         both([&](Input& in) { in.mouse = learned[i]; });
         run(2);
         both([&](Input& in) { in.unlearn = true; });
+        run(1);
+    }
+    // frames whose UI takes no input: no walk, the respec marks are the last walk's
+    if (!learned.empty()) {
+        both([&](Input& in) { in.mouse = learned[learned.size() / 2]; });
+        run(3);
+        both([&](Input& in) { in.inactive = true; });
+        run(3);
+        both([&](Input& in) { in.inactive = false; });
         run(1);
     }
     both([&](Input& in) { in.lock = true; });

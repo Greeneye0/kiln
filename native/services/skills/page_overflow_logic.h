@@ -422,7 +422,8 @@ inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayou
     uintptr_t canvas_ptr = 0;
     if (!m.rd(at(state, L.canvas), &canvas_ptr)) return false;
     const uint64_t none = static_cast<uint64_t>(L.none_index);
-    std::fill(sc.visited.begin(), sc.visited.end(), uint8_t{0});
+    // sc.visited stays as the last respec walk left it: the page skips its walk (and its badge scan) on a frame its UI
+    // does not take input (0xcd3f97), and then draws the respec marks from the last walk's list
     // the page's projection loop clears reachable before Update, the game's Init before the badge check
     for (uint32_t i = 0; i < sc.node_count(); ++i) sc.entry_ptr(i)[L.entry_reachable] = 0;
 
