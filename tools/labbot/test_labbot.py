@@ -458,6 +458,16 @@ class LabBotTests(unittest.TestCase):
         self.assertIs(result_for(state, request), match)
         self.assertIsNone(result_for(dict(state, target=9), request))
 
+    def test_offer_replay_reads_the_content_v1_snapshot_message(self):
+        from verify_offer_text import receive
+        link = mock.Mock()
+        # ContentSync reserves message 3 for missing items and sends OfferTextSync.Snapshot on 4.
+        def take(channel, message, seconds):
+            self.assertEqual((channel, message), ("kiln:content", 4))
+            return nt.W().u64(1).u64(2).varu(1).u32(3).string("A").b
+        link.take.side_effect = take
+        self.assertEqual(receive(link, ["A"]), dict(epoch=1, revision=2, texts={3: "A"}))
+
     def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
         from verify_offer_text import check_definitions
         live = dict(epoch=1, revision=2, texts={3: "A", 4: "B"})

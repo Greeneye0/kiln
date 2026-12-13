@@ -11,7 +11,7 @@ from verify_ride_inputs import fixture_bot, near, report, result_for, wait_for
 
 CHANNEL = "kiln:content"
 MSG_PART = 0
-MSG_TEXT = 3
+MSG_TEXT = 4  # ContentSync.MsgOfferTexts (3 is the client missing-items report)
 PROPERTY = "kiln.content.offer_texts"
 
 
