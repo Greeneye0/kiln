@@ -142,6 +142,22 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     [Fact]
+    public async Task AKitWithoutCharacterSavesAnswersUnavailableAndMovesNothing()
+    {
+        // What a mod's own TestKit test sees (docs/kiln/modding/inventory.md): no saves.player_storage, no move hook.
+        var slot = Register();
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        _player.Inventory.Put(_ring);
+        var pack = Backpack();
+        Assert.True(_kit.Run(() => slot.Accepts(_ring)));
+        Assert.Equal(ItemsStatus.Unavailable, (await _kit.Run(() => slot.Equip(_player.Entity, pack))).Status);
+        _kit.Step(2);
+        Assert.Null(_kit.Run(() => slot.Equipped(_player.Entity)));
+        Assert.Equal(1, _player.Inventory.Count(_ring));
+    }
+
+    [Fact]
     public async Task UnpairedFallbackRefusesBothDirections()
     {
         var filled = Register();
