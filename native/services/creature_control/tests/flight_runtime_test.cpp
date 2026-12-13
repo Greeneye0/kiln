@@ -206,6 +206,7 @@ struct Harness {
     KilnResult current_entity_call_rc = KILN_OK;
     KilnEntity current_entity_result = 0;
     uint32_t current_entity_calls = 0;
+    bool current_entity_null = false;
     bool lifetime_busy = false;
 
     struct StoreTap {
@@ -451,7 +452,7 @@ struct Harness {
         if (g_h->current_entity_call_rc != KILN_OK) return g_h->current_entity_call_rc;
         auto* out_entity = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(frame->gpr[1]));
         *out_entity = g_h->current_entity_result;
-        frame->rax = frame->gpr[1];
+        frame->rax = g_h->current_entity_null ? 0 : frame->gpr[1];
         return KILN_OK;
     }
 
@@ -768,10 +769,17 @@ void test_registration_and_gamefunctions_current_entity_id() {
         CHECK(h.current_entity_calls == calls_before + 1);
         CHECK(faulted.velocity.x == 4 && faulted.velocity.y == 5 && faulted.velocity.z == 6 && faulted.rbx_upper == 0x12345678u);
 
-        // Resolved world.currentEntityId writes velocity and preserves upper 32 bits of RBX.
+        // A null game result invalidates even a populated out parameter.
         h.current_entity_call_rc = KILN_OK;
-        const auto neutral = h.invoke_store(false, 2000, {4, 5, 6}, 0xABCD1234u);
+        h.current_entity_null = true;
+        const auto missing = h.invoke_store(false, 2000, {4, 5, 6}, 0x12345678u);
         CHECK(h.current_entity_calls == calls_before + 2);
+        CHECK(missing.velocity.x == 4 && missing.velocity.y == 5 && missing.velocity.z == 6 && missing.rbx_upper == 0x12345678u);
+
+        // Resolved world.currentEntityId writes velocity and preserves upper 32 bits of RBX.
+        h.current_entity_null = false;
+        const auto neutral = h.invoke_store(false, 2000, {4, 5, 6}, 0xABCD1234u);
+        CHECK(h.current_entity_calls == calls_before + 3);
         CHECK(neutral.velocity.x == 0 && neutral.velocity.y == 0 && neutral.velocity.z == 0 && neutral.rbx_upper == 0xABCD1234u);
 
         // Active store still refused before neutral witness is recorded by next Pre.
