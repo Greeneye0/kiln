@@ -423,7 +423,8 @@ void on_cmap_after(gf::assets::kfcContentMap::AfterEvent& ev) {
     g_merged.store(nm, std::memory_order_release);
     LOGI("assets: content map rebuilt: %u game blobs + %zu Kiln entries (generation %llu)", v.nk, cs->entries.size(),
          static_cast<unsigned long long>(cs->gen));
-    ev.set_result(built);
+    // Match both cache hits. Allocation and logging can outlive the queue.
+    if (g_container_index.load() == index) ev.set_result(built);
 }
 
 // ---- content: the async IO queue and Kiln's container --------------------------------------------------------------

@@ -141,3 +141,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # source and definition checks, and on read-only exe copies (KILN_SERVER_EXE / KILN_CLIENT_EXE, read as files, never run)
 # the captured slot, ResourceInit's store and the lost capture.
 python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
+
+# Production map publication, with a reader closed during the last external call.
+sed -n '/^struct MapView {/,/^\/\/ ---- content: the async IO queue/p' "$here/../hooks.cpp" > "$out/disk_map.inc"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_disk_map.cpp" -o "$out/test_disk_map" -pthread
+"$out/test_disk_map"
