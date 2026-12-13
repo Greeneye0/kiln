@@ -116,14 +116,15 @@ internal static unsafe class CreatureSpeedTable
         FakeTables.Active(CreatureSpeedAbi.Service) is { } h ? KitFakes.State<CreatureSpeedFakeState>(h) : null;
 
     /// <summary>The parts a native service in this harness's process has: the authority with its server world's ledger
-    /// (not on a joined client) unless the test switched <c>combat.creature_speed</c> off; a game client's presentation.</summary>
+    /// (not on a joined client) unless the test switched <c>combat.creature_speed</c> off; a host's local presentation.</summary>
     internal static uint Parts(KilnHarness h)
     {
         uint parts = 0;
         var side = h.Options.Side;
         if (side != HarnessSide.JoinedClient && !FakeTables.Off(CreatureSpeedAbi.Capability))
             parts |= CreatureSpeedAbi.Authority | CreatureSpeedAbi.Ledger;
-        if (side != HarnessSide.DedicatedServer && !FakeTables.Off(CreatureSpeedAbi.ClientCapability)) parts |= CreatureSpeedAbi.Presentation;
+        if (side == HarnessSide.HostingClient && (parts & CreatureSpeedAbi.Authority) != 0 &&
+            !FakeTables.Off(CreatureSpeedAbi.ClientCapability)) parts |= CreatureSpeedAbi.Presentation;
         return parts;
     }
 
@@ -189,16 +190,7 @@ internal static unsafe class CreatureSpeedTable
     private static int SetRemote(CreatureSpeedAbi.Instance* rows, uint count)
     {
         if ((count > 0 && rows == null) || count > CreatureSpeedAbi.InstancesMax) return FakeTables.InvalidArgument;
-        if (FakeTables.Active(CreatureSpeedAbi.Service) is not { } h || (count > 0 && (Parts(h) & CreatureSpeedAbi.Presentation) == 0)) return FakeTables.Unavailable;
-        var s = KitFakes.State<CreatureSpeedFakeState>(h);
-        lock (s.Lock)
-        {
-            s.Remote.Clear();
-            for (var i = 0; i < count; i++)
-                if (rows[i].Entity != 0 && rows[i].Sequence != 0 && float.IsFinite(rows[i].Rate) && rows[i].Rate > 0 && rows[i].Rate != 1.0f)
-                    s.Remote.Add(rows[i]);
-        }
-        return FakeTables.Ok;
+        return count > 0 || State() is null ? FakeTables.Unavailable : FakeTables.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -215,11 +207,10 @@ internal static unsafe class CreatureSpeedTable
         {
             status->Rows = (uint)s.Rows.Count;
             status->Instances = (uint)s.InstancesLocked().Count;
-            status->Remote = (uint)s.Remote.Count;
         }
         if (h.Options.Side == HarnessSide.JoinedClient)
         {
-            var text = "a joined client: no server world runs here (the server scales creature attacks)"u8;
+            var text = "a joined client uses game timing because the replica tracker cannot verify the body at creation"u8;
             for (var i = 0; i < text.Length; i++) status->Detail[i] = text[i];
         }
         return FakeTables.Ok;

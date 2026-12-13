@@ -18,13 +18,12 @@ public sealed partial class KilnHarness
 /// <see cref="Respawn"/> gives its id to another body (a value set for the last one is gone), <see cref="Remove"/> ends it
 /// (ids Kiln cannot follow are ignored by <c>Set</c>). <see cref="Rate"/> is what Kiln gave the native service for the
 /// creature's body (each mod's value multiplied), <see cref="Pushes"/> how often. An <see cref="Attack"/> is one attack the
-/// creature plays: the authority lists it (and the kiln:speed relay sends it) while the body has a rate. The parts follow
-/// the harness's side: the authority with a server world (a dedicated server or a hosting client), a game client's
-/// presentation (a joined client has no server world: no authority part); the rows <c>combat.creature_speed</c> and
-/// <c>combat.creature_speed.client</c> can be switched off.</para>
+/// creature plays: the authority lists it while the body has a rate. The parts follow
+/// the harness's side. A host has both parts, a dedicated server has authority, and a joined client has neither.
+/// Both capability rows can be switched off.</para>
 /// <para><b>Not modelled.</b> The game's sequence clocks and animation graphs (nothing is timed), which of a creature's
-/// sequences are attacks (its arsenal), a game client's playback of the relayed instances (the kit has no kiln.client:
-/// a hosting or joined harness runs Kiln.CreatureAttackSpeed as a server's), the players' action speed.</para>
+/// sequences are attacks (its arsenal), the host's playback and players' action speed. The kit has no
+/// kiln.client service, so joined Set reports an unavailable capability.</para>
 /// </remarks>
 public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
 {

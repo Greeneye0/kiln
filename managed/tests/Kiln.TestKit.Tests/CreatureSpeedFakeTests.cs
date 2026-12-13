@@ -121,6 +121,7 @@ public sealed class CreatureSpeedFakeTests
             a.CreatureAttackSpeed.Place(new EntityId(5000));
             a.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
             a.Step();
+            Assert.True(a.Run(() => CreatureAttackSpeed.PresentationAvailable));
             Assert.Equal(["set"], Run(a, "tk-cs-a-set 5000 0.5"));
             Assert.Equal(0.5, a.CreatureAttackSpeed.Rate(new EntityId(5000)));
         }
@@ -130,6 +131,8 @@ public sealed class CreatureSpeedFakeTests
             joined.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
             joined.Step();
             Assert.False(joined.Run(() => CreatureAttackSpeed.Available));
+            Assert.False(joined.Run(() => CreatureAttackSpeed.PresentationAvailable));
+            Assert.Contains("replica", joined.Run(() => CreatureAttackSpeed.Reason));
             Assert.StartsWith("refused", Assert.Single(Run(joined, "tk-cs-a-set 5000 2")));
             Assert.Equal(1.0, Get(joined, 5000));
             Assert.Equal(0, joined.CreatureAttackSpeed.Pushes);
