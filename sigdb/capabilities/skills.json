@@ -415,7 +415,7 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-page.json:1-5",
         "native/services/skills/page_overflow.cpp:257-301",
-        "native/services/skills/page_overflow_logic.h:797-1064"
+        "native/services/skills/page_overflow_logic.h:797-1071"
       ],
       "confidence": "checked",
       "note": "kiln#274: the game's page keeps 256 nodes, 512 links, 32 roots and 8 neighbours per node inline; past any of them the hooks run the game's own per-node draw, hover, link, learn and respec code for every node of Kiln's copy (up to 4096) through a few stand-in entries, and pass straight through below the caps. Qualified (static) on clients 27054636, 27063612, 27093864 and 27234833: measured on 27093864, the same page code on the other three. Checked against an emulation of the page's code (test_page_overflow.cpp), not in a game here."

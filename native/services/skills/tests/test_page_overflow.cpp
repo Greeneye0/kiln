@@ -1372,6 +1372,7 @@ void test_changes() {
         World k(t, &l);
         World v(t, nullptr);
         for (World* w : {&k, &v}) w->in.view_half = 1e9f, w->in.respec = which == 1;
+        if (which == 1) k.in.mouse = k.order()[263];
         k.frame();
         v.frame();
         if (which == 0) k.mem.bad_read = k.bits;                         // the records' bitset
@@ -1379,6 +1380,13 @@ void test_changes() {
         if (which == 2) k.mem.bad_read = k.rec_of(k.order()[263]) + G::R_POS;  // a record's position in Update
         const Frame f1 = k.frame(), g1 = v.frame();
         CHECK(k.pager->faulted() && k.faults.size() == 1 && !k.pager->serving() && k.pager->served() == 0);
+        // The rest of this very frame must not see a sidecar index in the game's 256-slot page.
+        if (which == 1) {
+            for (auto offset : {G::HOVERED, G::SELECTED, G::ACTIVE, G::NEAREST}) {
+                const auto pick = get<uint64_t>(k.page + offset);
+                CHECK(pick == G::NONE || pick < 256);
+            }
+        }
         // a fault in Update hands the block to the game's Init in the same frame: the game's page, drawn where it is
         if (which != 1) CHECK(f1.nodes.size() == 256 && f1.nodes == g1.nodes && drawn_where_projected(k, f1));
         k.mem.bad_read = k.mem.bad_write = 0;

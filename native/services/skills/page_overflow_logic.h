@@ -959,7 +959,14 @@ public:
         const bool ok = draw_one_node_fanout(m_, state, *sc, L_, draw_.sess, [&](uintptr_t st, uint8_t* e, uint64_t i) {
             ops_.draw_node(st, reinterpret_cast<uintptr_t>(e), i);
         });
-        if (!ok) fail("drawing the page's nodes");
+        if (!ok) {
+            // The fanout temporarily exposes true indices to DrawNode. The game's epilogue and the rest of
+            // this frame only have inline entries. Clear each pick independently before returning to them.
+            const uint64_t none = static_cast<uint64_t>(L_.none_index);
+            for (auto offset : {L_.active, L_.hovered, L_.selected, L_.nearest})
+                (void)m_.wr(at(state, offset), none);
+            fail("drawing the page's nodes");
+        }
     }
 
     void on_draw_link(void* frame, uintptr_t state, const uint16_t* pair) {
