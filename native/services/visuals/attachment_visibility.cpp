@@ -8,8 +8,7 @@
 //    carries the child's and the creature's incarnations (kiln.internal.world.lifetime) and the server world session.
 //  - attachment_check: is that row still the same child, incarnation, parent, slot and session; its Hide now.
 // Nothing here hooks the game or calls a game function. Every member runs on the tick thread, where kiln.world's
-// component reads and kiln.spawn's entity list are made.
-#include <windows.h>
+// component reads and kiln.world's slot queries are made.
 
 #include <algorithm>
 #include <cstdio>
@@ -47,6 +46,7 @@ struct Layout {
     uint32_t combat_hash = ecs_hash("CombatFlags");
     uint32_t damage_hash = ecs_hash("DamageSusceptibility");
     uint64_t slot_off = 0;  // SlotAttachmentBase.attachmentSlot (a u8), at the same offset in both slot components
+    uint64_t target_off = 0;
     uint64_t hide_off = 0;  // Hide.isHidden (a bool)
     bool hide_ok = false;
     SlotCatalog slots;
@@ -66,7 +66,7 @@ const T* svc(const char* name, uint32_t version) {
 
 const KilnSpawnApi* spawn_api() {
     const auto* s = svc<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION);
-    return s && s->header.size >= offsetof(KilnSpawnApi, template_get) + sizeof(void*) && s->find && s->entity_info &&
+    return s && s->header.size >= offsetof(KilnSpawnApi, template_get) + sizeof(void*) && s->entity_info &&
                    s->template_get
                ? s
                : nullptr;
@@ -75,7 +75,7 @@ const KilnSpawnApi* spawn_api() {
 const KilnWorldApi* world_api() {
     const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
     return w && w->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) && w->component &&
-                   w->game_world_session
+                   w->game_world_session && w->find && w->in_program
                ? w
                : nullptr;
 }
@@ -117,6 +117,10 @@ bool ensure_layout() {
     if (!kiln::game_enum::field(t, "keen::ecs::SlotAttachmentBase", "attachmentSlot", &off, &sz) || sz != 1)
         missing = "keen::ecs::SlotAttachmentBase.attachmentSlot (1 byte)";
     l.slot_off = off;
+    if (!missing && (!kiln::game_enum::field(t, "keen::ecs::SlotAttachmentBase", "attachedToEntityId", &off, &sz) ||
+                     sz != sizeof(KilnEntity)))
+        missing = "keen::ecs::SlotAttachmentBase.attachedToEntityId";
+    l.target_off = off;
     if (!missing && (!derives(t, "keen::ecs::ServerSlotAttachment", "keen::ecs::SlotAttachmentBase") ||
                      !derives(t, "keen::ecs::SlotAttachment", "keen::ecs::SlotAttachmentBase")))
         missing = "ServerSlotAttachment and SlotAttachment on keen::ecs::SlotAttachmentBase";
@@ -168,11 +172,25 @@ bool has(const KilnWorldApi* w, KilnEntity e, uint32_t hash) {
     return w->component(e, hash, &size) != nullptr;
 }
 
-// The child's slot: 1 ServerSlotAttachment, 2 SlotAttachment, 0 neither (or unreadable).
-int slot_of(const KilnWorldApi* w, const Layout& l, KilnEntity e, uint8_t* slot) {
-    if (read_u8(w, e, l.server_slot_hash, l.slot_off, slot)) return 1;
-    if (read_u8(w, e, l.slot_hash, l.slot_off, slot)) return 2;
-    return 0;
+// A direct child may explicitly attach to someone else. Zero uses its record parent.
+int slot_of(const KilnWorldApi* w, const Layout& l, KilnEntity e, KilnEntity parent, uint8_t* slot) {
+    for (auto hash : {l.server_slot_hash, l.slot_hash}) {
+        uint32_t n = 0;
+        auto p = reinterpret_cast<uintptr_t>(w->component(e, hash, &n));
+        if (!p) continue;
+        KilnEntity target = 0;
+        if (l.slot_off >= n || l.target_off >= n || n - l.target_off < sizeof target ||
+            !kvis::seh::copy_in(p + l.slot_off, slot, 1) ||
+            !kvis::seh::copy_in(p + l.target_off, &target, sizeof target)) return -1;
+        if (target && target != parent) return 0;
+        return hash == l.server_slot_hash ? 1 : 2;
+    }
+    return -1;  // the slot disappeared between find and inspection
+}
+
+bool model_data_available() {
+    return g_api && g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side &&
+           g_api->side() == KILN_SIDE_CLIENT;
 }
 
 // HAS_HIDE and HIDDEN now; 0 without a readable Hide.
@@ -199,21 +217,25 @@ KilnResult stale(KilnVisualsAttachmentState* out, uint32_t reason) {
     return KILN_OK;
 }
 
-// Every loaded entity of the server world (kiln.spawn find with no filter and no radius), ascending and unique.
-KilnResult loaded(const KilnSpawnApi* s, std::vector<KilnEntity>* ids) {
-    ids->assign(8192, 0);
-    size_t n = 0;
-    const KilnVec3 zero{0, 0, 0};
-    KilnResult rc = s->find(nullptr, KilnStr{"", 0}, zero, 0, ids->data(), ids->size(), &n);
-    if (rc == KILN_ERR_BUFFER_TOO_SMALL || (rc == KILN_OK && n > ids->size())) {
-        ids->assign(n, 0);
-        rc = s->find(nullptr, KilnStr{"", 0}, zero, 0, ids->data(), ids->size(), &n);
+// Two component map walks. Only matching children need entity snapshots and model reads.
+bool slotted(const KilnWorldApi* w, const Layout& l, std::vector<KilnEntity>* ids) {
+    bool registered = false;
+    std::vector<KilnEntity> found(128);
+    for (auto hash : {l.server_slot_hash, l.slot_hash}) {
+        uint32_t n = 0;
+        auto rc = w->find(hash, found.data(), static_cast<uint32_t>(found.size()), &n);
+        if (rc == KILN_ERR_NOT_FOUND) continue;  // this slot type is absent in this world
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL && n > found.size()) {
+            found.resize(n);
+            rc = w->find(hash, found.data(), n, &n);
+        }
+        if (rc != KILN_OK || n > found.size()) return false;
+        registered = true;
+        ids->insert(ids->end(), found.begin(), found.begin() + n);
     }
-    if (rc != KILN_OK) return rc;
-    ids->resize(std::min(n, ids->size()));
     std::sort(ids->begin(), ids->end());
     ids->erase(std::unique(ids->begin(), ids->end()), ids->end());
-    return KILN_OK;
+    return registered;
 }
 
 }  // namespace
@@ -239,6 +261,8 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     const KilnWorldLifetimeInternalApi* life = lifetime_api();
     const KilnModelRefApi* mr = model_ref_api();
     if (!s || !w || !mr) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (w->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!model_data_available()) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     const uint64_t session = w->game_world_session(KILN_WORLD_SERVER);
     if (!session) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
     char why[160];
@@ -264,18 +288,20 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
 
     std::vector<KilnEntity> ids;
-    if (loaded(s, &ids) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (!slotted(w, l, &ids)) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
     uint32_t total = 0, skipped = 0;
     for (KilnEntity e : ids) {
-        if (e == creature) continue;
+        if (e <= kMaxPlayerEntity || e == creature) continue;
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
-        if (s->entity_info(e, &snap) != KILN_OK || snap.parent != creature) continue;
+        if (s->entity_info(e, &snap) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+        if (snap.parent != creature) continue;
         ChildFacts f;
         f.has_template = snap.has_template != 0;
         f.combat_helper = has(w, e, l.combat_hash) || has(w, e, l.damage_hash);
         uint8_t slot = 0;
-        f.slot_component = slot_of(w, l, e, &slot);
+        f.slot_component = slot_of(w, l, e, creature, &slot);
+        if (f.slot_component < 0) return refuse(result, KILN_VISUALS_ATTACH_LAYOUT);
         KilnModelDescriptor d{};
         d.size = sizeof d;
         if (f.has_template && f.slot_component && !f.combat_helper) {
@@ -285,7 +311,6 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
             std::memcpy(ref.template_guid, snap.template_guid.b, 16);
             const KilnResult rc = mr->resolve(&ref, &d);
             f.resolved = rc == KILN_OK;
-            f.template_unknown = rc == KILN_ERR_NOT_FOUND;
             f.model_flags = d.flags;
             f.model_reason = d.reason;
         }
@@ -342,6 +367,8 @@ KilnResult KILN_CALL attachment_check(const KilnVisualsAttachment* a, KilnVisual
     const KilnWorldApi* w = world_api();
     const KilnWorldLifetimeInternalApi* life = lifetime_api();
     if (!s || !w) return stale(out, KILN_VISUALS_ATTACH_SERVICES);
+    if (w->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!model_data_available()) return stale(out, KILN_VISUALS_ATTACH_MODEL);
     if (!life) return stale(out, KILN_VISUALS_ATTACH_INCARNATION);
     if (!ensure_layout()) return stale(out, KILN_VISUALS_ATTACH_LAYOUT);
     Layout l;
@@ -349,13 +376,15 @@ KilnResult KILN_CALL attachment_check(const KilnVisualsAttachment* a, KilnVisual
         std::lock_guard lock(g_mu);
         l = g_layout;
     }
-    if (w->game_world_session(KILN_WORLD_SERVER) != a->session || life->same(a->child, a->incarnation) != 1 ||
+    if (!a->session || w->game_world_session(KILN_WORLD_SERVER) != a->session || life->same(a->child, a->incarnation) != 1 ||
         life->same(a->parent, a->parent_incarnation) != 1)
         return stale(out, KILN_VISUALS_ATTACH_STALE);
     KilnEntitySnapshot snap{};
     snap.size = sizeof snap;
     uint8_t slot = 0;
-    if (s->entity_info(a->child, &snap) != KILN_OK || snap.parent != a->parent || !slot_of(w, l, a->child, &slot) ||
+    if (s->entity_info(a->child, &snap) != KILN_OK || snap.parent != a->parent ||
+        !snap.has_template || std::memcmp(snap.template_guid.b, a->template_guid, 16) != 0 ||
+        slot_of(w, l, a->child, a->parent, &slot) <= 0 ||
         slot != a->slot)
         return stale(out, KILN_VISUALS_ATTACH_STALE);
     out->same = 1;
@@ -371,7 +400,10 @@ void attachments_ready(const KilnCapsApi* caps) {
     };
     std::string why;
     uint32_t reason = KILN_CAP_REASON_NONE;
-    if (!spawn_api() || !world_api() || !model_ref_api() || !lifetime_api()) {
+    if (!model_data_available()) {
+        reason = KILN_CAP_REASON_SERVICE_MISSING;
+        why = "dedicated servers have no RenderModel data to verify rigid attachments";
+    } else if (!spawn_api() || !world_api() || !model_ref_api() || !lifetime_api()) {
         reason = KILN_CAP_REASON_SERVICE_MISSING;
         why = !spawn_api()     ? "kiln.spawn is not loaded (or older): no entity list"
               : !world_api()   ? "kiln.world is not loaded (or older): no component reads"
@@ -390,7 +422,7 @@ void attachments_ready(const KilnCapsApi* caps) {
         return;
     }
     report(list_name, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
-           "a server world's creature children with a slot and a rigid model, by incarnation (dedicated or hosted)");
+           "a server world's creature children with a slot and a rigid model, by incarnation (hosted)");
 }
 
 void attachments_unload() {

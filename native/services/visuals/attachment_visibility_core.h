@@ -27,7 +27,6 @@ struct ChildFacts {
     bool combat_helper = false;  // it carries CombatFlags or DamageSusceptibility (a hit zone or weak spot)
     int slot_component = 0;      // 0 none, 1 ServerSlotAttachment, 2 SlotAttachment
     bool resolved = false;       // kiln.internal.model_ref answered KILN_OK for its template
-    bool template_unknown = false;  // the resolver answered KILN_ERR_NOT_FOUND (no such template in kiln.gamedata)
     uint32_t model_flags = 0;    // KilnModelDescriptor.flags
     uint32_t model_reason = 0;   // KilnModelDescriptor.reason
 };
@@ -36,32 +35,22 @@ enum class Verdict { List, Skip, Fail };
 
 struct Classified {
     Verdict verdict = Verdict::Skip;
-    uint32_t flags = 0;   // KILN_VISUALS_ATTACH_RIGID or RIGID_UNKNOWN, SERVER_SLOT (List)
+    uint32_t flags = 0;   // KILN_VISUALS_ATTACH_RIGID, SERVER_SLOT (List)
     uint32_t reason = 0;  // KILN_VISUALS_ATTACH_* (Fail)
 };
 
-// A child is listed when it has a template whose ModelResource names a RenderModel, a slot component and no combat
-// components, and its model has no skeleton (or this process cannot read the model: RIGID_UNKNOWN). VFX links and
-// helpers (no ModelResource), skinned parts, hit zones and children without a slot are skipped; a resolver that cannot
-// answer now fails the whole list (an unsupported answer, never a shorter list).
+// An unreadable slot child cannot prove that the list is empty or that the model is rigid.
 inline Classified classify(const ChildFacts& f) {
-    Classified c;
-    if (!f.has_template || f.slot_component == 0 || f.combat_helper) return c;
-    if (!f.resolved) {
-        if (f.template_unknown) return c;  // no gamedata template: no model Kiln can name
-        c.verdict = Verdict::Fail;
-        c.reason = KILN_VISUALS_ATTACH_MODEL;
-        return c;
-    }
-    if (f.model_flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE)) return c;
-    if (!(f.model_flags & KILN_MODEL_HAS_MODEL)) return c;
-    const bool read = (f.model_flags & (KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY)) != 0;
-    if (read && (f.model_flags & KILN_MODEL_SKINNED)) return c;  // a skeleton: part of the body, not a held object
-    if (read && (f.model_flags & KILN_MODEL_EMPTY) && !(f.model_flags & KILN_MODEL_HAS_GEOMETRY)) return c;  // nothing drawn
-    c.verdict = Verdict::List;
-    c.flags = (read ? KILN_VISUALS_ATTACH_RIGID : KILN_VISUALS_ATTACH_RIGID_UNKNOWN) |
-              (f.slot_component == 1 ? static_cast<uint32_t>(KILN_VISUALS_ATTACH_SERVER_SLOT) : 0u);
-    return c;
+    if (f.slot_component == 0 || f.combat_helper) return {};
+    constexpr Classified unknown{Verdict::Fail, 0, KILN_VISUALS_ATTACH_MODEL};
+    if (!f.has_template || !f.resolved || f.model_reason != KILN_MODEL_REASON_NONE) return unknown;
+    if (f.model_flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE)) return {};
+    constexpr uint32_t required = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS;
+    if ((f.model_flags & required) != required) return unknown;
+    if (f.model_flags & (KILN_MODEL_SKINNED | KILN_MODEL_EMPTY)) return {};
+    if (!(f.model_flags & KILN_MODEL_HAS_GEOMETRY)) return unknown;
+    return {Verdict::List, KILN_VISUALS_ATTACH_RIGID |
+              (f.slot_component == 1 ? static_cast<uint32_t>(KILN_VISUALS_ATTACH_SERVER_SLOT) : 0u), 0};
 }
 
 // keen::AttachmentSlot (a u8 enum): value -> name, from kiln.types on the running build.

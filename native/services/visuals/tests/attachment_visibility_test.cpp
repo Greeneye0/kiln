@@ -72,12 +72,17 @@ int test_fixtures() {
         f.model_flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_NO_MODEL;
         CHECK(classify(f).verdict == Verdict::Skip);
     }
+    {
+        ChildFacts f = read_model(KILN_MODEL_HAS_GEOMETRY);
+        f.model_reason = KILN_MODEL_REASON_LAYOUT;
+        CHECK(classify(f).verdict == Verdict::Fail);
+        CHECK(classify(read_model(0)).verdict == Verdict::Fail);
+    }
     // A merged/skinned part (its model has a skeleton): part of the body, skipped.
     CHECK(classify(read_model(KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_SKINNED)).verdict == Verdict::Skip);
     // A model with no renderable LOD 0 mesh: nothing drawn, skipped.
     CHECK(classify(read_model(KILN_MODEL_EMPTY)).verdict == Verdict::Skip);
-    // The dedicated server: the template names a model, the model is not resident (NO_MODEL_DATA): listed, skeleton
-    // unknown (RIGID_UNKNOWN), never claimed rigid.
+    // The dedicated server: the template names a model, the model is not resident (NO_MODEL_DATA): unknown.
     {
         ChildFacts f;
         f.has_template = true;
@@ -86,25 +91,24 @@ int test_fixtures() {
         f.model_flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL;
         f.model_reason = KILN_MODEL_REASON_NO_MODEL_DATA;
         const auto c = classify(f);
-        CHECK(c.verdict == Verdict::List);
-        CHECK(c.flags == (KILN_VISUALS_ATTACH_RIGID_UNKNOWN | KILN_VISUALS_ATTACH_SERVER_SLOT));
+        CHECK(c.verdict == Verdict::Fail);
+        CHECK(c.reason == KILN_VISUALS_ATTACH_MODEL);
         CHECK(!(c.flags & KILN_VISUALS_ATTACH_RIGID));
     }
-    // No template, no slot component: not an attachment.
+    // A slot without a template has unknown geometry. An entity without a slot is unrelated.
     {
         ChildFacts f = read_model(KILN_MODEL_HAS_GEOMETRY);
         f.has_template = false;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
         f = read_model(KILN_MODEL_HAS_GEOMETRY, 0);
         CHECK(classify(f).verdict == Verdict::Skip);
     }
-    // A template kiln.gamedata does not know: skipped (no model Kiln can name).
+    // A missing template cannot prove absence.
     {
         ChildFacts f;
         f.has_template = true;
         f.slot_component = 1;
-        f.template_unknown = true;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
     }
     // A resolver that cannot answer now: the whole list fails with MODEL (unsupported, never a shorter list).
     {
@@ -115,11 +119,11 @@ int test_fixtures() {
         CHECK(c.verdict == Verdict::Fail);
         CHECK(c.reason == KILN_VISUALS_ATTACH_MODEL);
     }
-    // Resolved but neither a model nor a known absence: skipped, never listed on a guess.
+    // Resolved but neither a model nor a known absence: unknown.
     {
         ChildFacts f = read_model(0);
         f.model_flags = KILN_MODEL_HAS_TEMPLATE;
-        CHECK(classify(f).verdict == Verdict::Skip);
+        CHECK(classify(f).verdict == Verdict::Fail);
     }
     return 0;
 }

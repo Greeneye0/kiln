@@ -22,6 +22,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     {
         public string Version => inner.Version;
         public bool IsTickThread => true;
+        public bool OnServerWorldThread { get; set; } = true;
         public bool HasFeature(string name) => inner.HasFeature(name);
         public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
         public nint Service(string name, uint minVersion) => name == VisualsNative.Service ? table : inner.Service(name, minVersion);
@@ -112,7 +113,6 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         Assert.Equal(VisualsNative.AttachHasHide, Value(header, "KILN_VISUALS_ATTACH_HAS_HIDE"));
         Assert.Equal(VisualsNative.AttachHidden, Value(header, "KILN_VISUALS_ATTACH_HIDDEN"));
         Assert.Equal(VisualsNative.AttachRigid, Value(header, "KILN_VISUALS_ATTACH_RIGID"));
-        Assert.Equal(VisualsNative.AttachRigidUnknown, Value(header, "KILN_VISUALS_ATTACH_RIGID_UNKNOWN"));
         Assert.Equal(VisualsNative.AttachServerSlot, Value(header, "KILN_VISUALS_ATTACH_SERVER_SLOT"));
         Assert.Equal(VisualsNative.AttachNoWorld, Value(header, "KILN_VISUALS_ATTACH_NO_WORLD"));
         Assert.Equal(VisualsNative.AttachIncarnation, Value(header, "KILN_VISUALS_ATTACH_INCARNATION"));
@@ -201,6 +201,42 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         Assert.Equal(CreatureAttachments.ListCapability, off.Capability);
         Assert.Contains("older", off.Message);
         Assert.Equal(0u, _calls);
+    }
+
+    [Fact]
+    public void VisualAttachment_rejects_invalid_rows_and_an_old_version_with_padding()
+    {
+        _table->V2.V1.Header.Version = 1;
+        Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
+        Assert.Equal(0u, _calls);
+        _table->V2.V1.Header.Version = 2;
+        foreach (var row in new[] { Row(6001, 1, "HandR", "", 0), Row(6001, 0, "HandR", ""), Row(6001, 1, "", "") })
+        {
+            _rows = [row];
+            Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
+        }
+        _rows = [Row(6001, 1, "HandR", "")];
+        _rows[0].Session = 0;
+        Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
+        _reason = VisualsNative.AttachModel;
+        _rows = [];
+        Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
+    }
+
+    [Fact]
+    public void VisualAttachment_menu_host_menu_join_and_other_hosts_do_not_reuse_rows()
+    {
+        var backend = (VisualsBackend)Backend.Current;
+        foreach (var session in new ulong[] { 0, 10, 0, 0, 11, 12 })
+        {
+            backend.OnServerWorldThread = session != 0;
+            _rows = [Row(6001, 1, "HandR", "")];
+            _rows[0].Session = session;
+            Assert.Equal(session != 0, CreatureAttachments.TryList(Wolf, out var rows, out _));
+            if (session != 0) Assert.Equal(session, Assert.Single(rows).Model.Session);
+            else Assert.Empty(rows);
+        }
+        Assert.Equal(3u, _calls);
     }
 
     [Fact]

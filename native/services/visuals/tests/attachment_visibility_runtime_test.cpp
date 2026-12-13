@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// Production enumeration, backed by in-memory service tables and a reflected slot layout.
+#include <cassert>
+#include "../attachment_visibility.cpp"
+
+bool kvis::seh::copy_in(uintptr_t addr, void* dst, size_t n) {
+    std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
+    return true;
+}
+
+namespace {
+KilnWorldApi world{};
+KilnSpawnApi spawn{};
+KilnModelRefApi model{};
+KilnWorldLifetimeInternalApi life{};
+uint64_t session = 7;
+uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
+bool midstep = false, child = true, unreadable = false, truncated = false, fail_model = false;
+struct Slot { uint32_t target; uint8_t point; } slot{5000, 1};
+
+const void* service(KilnStr key, uint32_t) {
+    std::string_view name(key.ptr, key.len);
+    if (name == KILN_WORLD_SERVICE) return &world;
+    if (name == KILN_MODEL_REF_SERVICE) return &model;
+    if (name == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) return &life;
+    if (name == KILN_SPAWN_SERVICE) return &spawn;
+    return nullptr;
+}
+}  // namespace
+
+int main() {
+    KilnApi api{};
+    api.size = sizeof api;
+    api.service = &service;
+    api.on_tick_thread = [] { return true; };
+    api.side = [] { return side; };
+    world.header = {sizeof world, KILN_WORLD_VERSION};
+    world.game_world_session = [](uint32_t k) { return k == KILN_WORLD_SERVER ? session : uint64_t{0}; };
+    world.in_program = [] { return uint32_t(midstep); };
+    world.find = [](uint32_t, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
+        assert(cap > 0);
+        *count = child ? 1 : 0;
+        out[0] = 6000;  // both slot queries see it
+        return KILN_OK;
+    };
+    world.component = [](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
+        if (hash != kav::ecs_hash("ServerSlotAttachment")) return nullptr;
+        *n = truncated ? 2 : sizeof slot;
+        return &slot;
+    };
+    life.header = {sizeof life, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    life.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
+    life.current = [](KilnEntity, uint32_t* out) -> KilnResult { *out = serial; return KILN_OK; };
+    life.same = [](KilnEntity, uint32_t inc) -> int32_t { return inc == serial; };
+    model.header = {sizeof model, KILN_MODEL_REF_VERSION};
+    model.resolve = [](const KilnModelRef*, KilnModelDescriptor* d) -> KilnResult {
+        d->flags = KILN_MODEL_HAS_TEMPLATE | KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS | KILN_MODEL_HAS_GEOMETRY;
+        return fail_model ? KILN_ERR_NOT_FOUND : KILN_OK;
+    };
+    spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
+    spawn.entity_info = [](KilnEntity id, KilnEntitySnapshot* s) -> KilnResult {
+        if (id == 6000) {
+            ++visits;
+            if (unreadable) return KILN_ERR_UNAVAILABLE;
+            s->parent = 5000;
+        }
+        s->has_template = 1;
+        s->template_guid.b[0] = 2;
+        return KILN_OK;
+    };
+    spawn.template_get = [](const KilnGuid*, KilnTemplateInfo* ti) -> KilnResult {
+        ti->kind = KILN_TEMPLATE_CREATURE;
+        return KILN_OK;
+    };
+    kav::attachments_init(&api, 1);
+    kav::g_layout_state = 1;
+    kav::g_layout.slot_off = offsetof(Slot, point);
+    kav::g_layout.target_off = offsetof(Slot, target);
+    kav::g_layout.slots.add(1, "HandR");
+    KilnVisualsAttachmentList result{};
+    result.size = sizeof result;
+    KilnVisualsAttachment row{};
+    row.size = sizeof row;
+    auto list = [&] { return kav::creature_attachments(5000, &row, 1, &result); };
+    assert(list() == KILN_OK && result.ok && result.total == 1 && visits == 1);
+    KilnVisualsAttachmentState state{};
+    state.size = sizeof state;
+    auto same = [&] { return kav::attachment_check(&row, &state) == KILN_OK && state.same; };
+    assert(same());
+    ++serial;
+    assert(!same());
+    --serial;
+    ++session;
+    assert(!same());
+    session = 0;
+    assert(list() == KILN_OK && !result.ok);
+    session = 9;
+    slot.target = 8000;
+    assert(list() == KILN_OK && result.ok && !result.total);
+    slot.target = 0;
+    for (auto* fault : {&truncated, &unreadable, &fail_model}) {
+        *fault = true;
+        assert(list() == KILN_OK && !result.ok && result.reason);
+        *fault = false;
+    }
+    assert(list() == KILN_OK && result.ok && row.session == 9);
+    midstep = true;
+    assert(list() == KILN_ERR_WRONG_THREAD);
+    midstep = false;
+    child = false;
+    assert(list() == KILN_OK && result.ok && !result.total);
+    side = KILN_SIDE_SERVER;
+    assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_MODEL);
+    std::puts("attachment enumeration runtime: PASS");
+}

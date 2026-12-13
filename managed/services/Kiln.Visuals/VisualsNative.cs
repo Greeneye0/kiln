@@ -107,7 +107,6 @@ internal static unsafe class VisualsNative
     public const uint AttachHasHide = 1u << 0;
     public const uint AttachHidden = 1u << 1;
     public const uint AttachRigid = 1u << 2;
-    public const uint AttachRigidUnknown = 1u << 3;
     public const uint AttachServerSlot = 1u << 4;
 
     public const uint AttachOk = 0;
@@ -177,7 +176,7 @@ internal static unsafe class VisualsNative
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(TableAttach) ? (TableAttach*)t : null;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableAttach) ? (TableAttach*)t : null;
         }
     }
 

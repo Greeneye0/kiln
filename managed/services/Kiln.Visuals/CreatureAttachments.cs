@@ -57,8 +57,8 @@ public static class CreatureAttachments
     /// <summary>"Creature attachments". Never null.</summary>
     public static string DisplayName => "Creature attachments";
 
-    /// <summary>The creature's rigid visual attachments now, ascending by child (an empty list: it has none: its weapon,
-    /// if any, is part of its own model). Server (a dedicated server or the host), tick thread.</summary>
+    /// <summary>Independent rigid attachments in ascending child order, on the hosted server world's tick thread.
+    /// An empty result says nothing about baked-in meshes. Dedicated servers lack the required model data.</summary>
     /// <exception cref="ArgumentException">No creature: none, a stale reference, not loaded, or not a creature or NPC
     /// (players and props have no creature attachments).</exception>
     /// <exception cref="KilnUnavailableException">Kiln cannot list attachments here now (the reason says why: no server
@@ -89,8 +89,14 @@ public static class CreatureAttachments
     {
         Services.RequireTickThread(api);
         if (creature.IsNone) return new(null, new ArgumentException("EntityRef.None names no creature", nameof(creature)));
-        if (creature.HasSerial && !creature.IsAlive)
-            return new(null, new ArgumentException($"{creature} is gone: the reference names an earlier creature", nameof(creature)));
+        if (!ServerWorldLinks.Here)
+            return new(null, ServiceCaps.Unavailable(ListCapability, "no authoritative server world on this thread"));
+        try
+        {
+            if (creature.HasSerial && !creature.IsAlive)
+                return new(null, new ArgumentException($"{creature} is gone: the reference names an earlier creature", nameof(creature)));
+        }
+        catch (KilnUnavailableException e) { return new(null, e); }
         var t = VisualsNative.TAttach;
         if (t == null || t->CreatureAttachments == null)
             return new(null, VisualsCaps.Off(ListCapability, VisualsNative.T == null
@@ -116,6 +122,8 @@ public static class CreatureAttachments
                     ? new(null, new ArgumentException($"{creature}: {why}", nameof(creature)))
                     : new(null, ServiceCaps.Unavailable(ListCapability, why));
             }
+            if (list.Ok != 1 || list.Reason != 0 || list.Total > int.MaxValue / sizeof(VisualsNative.AttachmentData))
+                return new(null, ServiceCaps.Unavailable(ListCapability, "invalid attachment list"));
             if (list.Total > capacity)
             {
                 capacity = list.Total;  // more children than rows: ask again with room for all of them
@@ -125,7 +133,15 @@ public static class CreatureAttachments
             for (var i = 0; i < found.Length; i++)
             {
                 var row = rows[i];
-                found[i] = new CreatureAttachment(creature, row, Text(row.Point, 32), Text(row.TemplateName, 128));
+                var point = Text(row.Point, 32);
+                if (row.Size < sizeof(VisualsNative.AttachmentData) || row.Parent != creature.Id.Value ||
+                    row.Child == 0 || row.Child == row.Parent || row.Incarnation == 0 || row.ParentIncarnation == 0 ||
+                    row.Session == 0 || row.Slot > byte.MaxValue || string.IsNullOrWhiteSpace(point) ||
+                    (row.Flags & VisualsNative.AttachRigid) == 0 ||
+                    (i > 0 && (row.Child <= rows[i - 1].Child || row.Session != rows[0].Session ||
+                              row.ParentIncarnation != rows[0].ParentIncarnation)))
+                    return new(null, ServiceCaps.Unavailable(ListCapability, "incomplete or inconsistent rigid attachment"));
+                found[i] = new CreatureAttachment(creature, row, point, Text(row.TemplateName, 128));
             }
             return new(found, null);
         }

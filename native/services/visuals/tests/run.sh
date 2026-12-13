@@ -32,6 +32,9 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/attachment_visibility_test.cpp" -o "$out/attachment-visibility-asan"
 "$out/attachment-visibility-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/attachment_visibility_runtime_test.cpp" -o "$out/attachment-runtime"
+"$out/attachment-runtime"
 
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-asan"

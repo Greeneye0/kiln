@@ -103,8 +103,6 @@ enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_HAS_HIDE      = 1u << 0, /* the child has keen::ecs::Hide: its isHidden flag was read */
     KILN_VISUALS_ATTACH_HIDDEN        = 1u << 1, /* Hide.isHidden is set now */
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
-    KILN_VISUALS_ATTACH_RIGID_UNKNOWN = 1u << 3, /* this process has no RenderModel data (a dedicated server): the model
-                                                    is named, its skeleton was not read */
     KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4  /* the slot came from ServerSlotAttachment (else SlotAttachment) */
 };
 
@@ -147,7 +145,7 @@ typedef struct KilnVisualsAttachmentList {
     uint32_t ok;       /* 1: a valid list (total may be 0); 0: no list, see reason */
     uint32_t reason;   /* KILN_VISUALS_ATTACH_* when ok == 0 */
     uint32_t total;    /* rigid attachments found; only min(total, capacity) rows were written */
-    uint32_t skipped;  /* direct children left out: no model, a skeleton, no slot component, or a hit zone */
+    uint32_t skipped;  /* slotted children excluded by the attachment filters */
     uint32_t reserved; /* 0 */
 } KilnVisualsAttachmentList;
 
