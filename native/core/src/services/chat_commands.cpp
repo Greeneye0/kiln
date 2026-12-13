@@ -27,8 +27,9 @@ KilnResult KILN_CALL remove(KilnOwner owner, KilnStr name) {
 KilnResult KILN_CALL visit(KilnChatCommandVisitFn fn, void* user, uint64_t* revision) {
     if (!revision) return KILN_ERR_INVALID_ARGUMENT;
     try {
+        if (!fn) { *revision = registry.revision(); return KILN_OK; }
         auto entries = registry.snapshot(revision);
-        for (const auto& e : entries) if (fn) {
+        for (const auto& e : entries) {
             KilnChatCommandDeclaration d{sizeof d, e->flags, e->owner, str(e->owner_id), str(e->name), str(e->description), str(e->usage)};
             struct Call { KilnChatCommandVisitFn fn; const KilnChatCommandDeclaration* d; void* user; } c{fn, &d, user};
             unsigned long code = 0;

@@ -66,12 +66,16 @@ public:
         const auto n = std::erase_if(entries_, [&](auto& e) { if (e->owner != owner) return false; e->live = false; return true; });
         if (n) ++revision_;
     }
+    // Kiln.Chat polls once per server step, even when no declarations have changed.
+    uint64_t revision() {
+        std::lock_guard lock(mu_); return revision_;
+    }
     std::vector<std::shared_ptr<Entry>> snapshot(uint64_t* revision) {
         std::lock_guard lock(mu_); *revision = revision_; return entries_;
     }
     std::shared_ptr<Entry> find(KilnOwner owner, KilnStr name) {
-        uint64_t rev;
-        for (auto& e : snapshot(&rev))
+        std::lock_guard lock(mu_);
+        for (auto& e : entries_)
             if (e->live && e->owner == owner && same_name(e->name, std::string_view(name.ptr, name.len))) return e;
         return {};
     }
