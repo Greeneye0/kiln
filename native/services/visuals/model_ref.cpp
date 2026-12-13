@@ -144,8 +144,17 @@ KilnResult template_model(const KilnGamedataApi* gd, const uint8_t guid[16], Kil
     out->flags |= KILN_MODEL_HAS_TEMPLATE;
     KilnContentValue v{};
     const KilnResult rc = gd->get(KILN_GD_TEMPLATES, e.id, ks("ModelResource.model"), &v, nullptr);
-    if (rc == KILN_ERR_NOT_FOUND) {  // the entry exists: its template has no ModelResource
-        out->flags |= KILN_MODEL_NO_RESOURCE;
+    if (rc == KILN_ERR_NOT_FOUND) {
+        // leaf_at also returns NOT_FOUND for an unreadable component array or a missing field.
+        // Only the walker's explicit absent-component result proves there is no model resource.
+        char detail[96]{};
+        size_t len = 0;
+        if (gd->header.size >= offsetof(KilnGamedataApi, get_json) + sizeof gd->get_json && gd->get_json &&
+            gd->get_json(KILN_GD_TEMPLATES, e.id, ks("ModelResource"), detail, sizeof detail, &len) == KILN_ERR_NOT_FOUND &&
+            std::strcmp(detail, R"({"error":"no component ModelResource"})") == 0)
+            out->flags |= KILN_MODEL_NO_RESOURCE;
+        else
+            out->reason = KILN_MODEL_REASON_LAYOUT;
         return KILN_OK;
     }
     if (rc != KILN_OK) return rc;

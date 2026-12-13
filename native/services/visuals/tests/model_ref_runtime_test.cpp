@@ -99,5 +99,17 @@ int main() {
     assert(resolver->resolve(&ref, &d) == KILN_ERR_NOT_FOUND);
     ref.session = 0;
     assert(resolver->resolve(&ref, &d) == KILN_ERR_INVALID_ARGUMENT);
+    ref.kind = KILN_MODEL_REF_TEMPLATE;
+    ref.template_guid[0] = 2;
+    gd.get = [](uint32_t, uint32_t, KilnStr, KilnContentValue*, KilnContentValue*) -> KilnResult {
+        return KILN_ERR_NOT_FOUND;
+    };
+    assert(resolver->resolve(&ref, &d) == KILN_OK && d.reason == KILN_MODEL_REASON_LAYOUT &&
+           !(d.flags & KILN_MODEL_NO_RESOURCE));
+    gd.get_json = [](uint32_t, uint32_t, KilnStr, char* detail, size_t cap, size_t*) -> KilnResult {
+        std::snprintf(detail, cap, R"({"error":"no component ModelResource"})");
+        return KILN_ERR_NOT_FOUND;
+    };
+    assert(resolver->resolve(&ref, &d) == KILN_OK && (d.flags & KILN_MODEL_NO_RESOURCE));
     std::puts("model-ref runtime: PASS");
 }
