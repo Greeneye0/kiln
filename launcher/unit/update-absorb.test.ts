@@ -1,0 +1,189 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { UpdateStatus } from "../src/api/commands";
+import { useUpdateStore } from "../src/api/update";
+import {
+  ABSORB_RESUME_MAX_MS,
+  ABSORB_RESUME_MIN_MS,
+  computeFlightVector,
+  decideOfferAbsorb,
+  isMeasurableRect,
+  resumeHoldDelayMs,
+  revealUpdateOffer,
+  useUpdateAbsorbStore,
+} from "../src/shell/updateAbsorb";
+
+function makeStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
+  return {
+    phase: "available",
+    channel: "dev",
+    current: "0.2.0-dev.42",
+    auto: true,
+    page: "https://frostdev.io/kiln",
+    checked: null,
+    available: {
+      version: "0.2.0-dev.43",
+      notes: null,
+      date: null,
+      source: "frostdev.io",
+      page: "https://frostdev.io/kiln",
+      runtime: null,
+    },
+    progress: null,
+    ready: null,
+    justUpdated: null,
+    error: null,
+    failures: [],
+    skipped: null,
+    install: { kind: "appimage", inPlace: true, reason: null },
+    ...overrides,
+  };
+}
+
+describe("updateAbsorb pure geometry", () => {
+  test("isMeasurableRect accepts only positive finite rects", () => {
+    expect(isMeasurableRect({ left: 10, top: 20, width: 300, height: 100 })).toBe(true);
+    expect(isMeasurableRect(null)).toBe(false);
+    expect(isMeasurableRect(undefined)).toBe(false);
+    expect(isMeasurableRect({ left: 0, top: 0, width: 0, height: 26 })).toBe(false);
+    expect(isMeasurableRect({ left: 0, top: 0, width: 80, height: 0 })).toBe(false);
+    expect(isMeasurableRect({ left: 0, top: 0, width: -10, height: 26 })).toBe(false);
+    expect(isMeasurableRect({ left: Number.NaN, top: 0, width: 80, height: 26 })).toBe(false);
+    expect(isMeasurableRect({ left: 0, top: Number.POSITIVE_INFINITY, width: 80, height: 26 })).toBe(false);
+  });
+
+  test("computeFlightVector computes centre-to-centre delta, swirl direction and gentle arc", () => {
+    const from = { left: 700, top: 64, width: 300, height: 100 }; // centre (850, 114)
+    const to = { left: 1120, top: 78, width: 80, height: 26 }; // centre (1160, 91)
+    const v = computeFlightVector(from, to);
+    expect(v).not.toBeNull();
+    expect(v!.dx).toBe(310);
+    expect(v!.dy).toBe(-23);
+    expect(v!.spinDeg).toBeGreaterThan(100);
+    expect(v!.spinDeg).toBeLessThanOrEqual(165);
+    // Horizontal flight curves gently downward before sweeping into the button.
+    expect(v!.arcY).toBeGreaterThan(0);
+    expect(v!.distance).toBeGreaterThan(300);
+  });
+
+  test("computeFlightVector flips spin direction for leftward flights and clamps tiny hops", () => {
+    const leftward = computeFlightVector(
+      { left: 900, top: 80, width: 300, height: 100 },
+      { left: 400, top: 90, width: 80, height: 26 },
+    );
+    expect(leftward).not.toBeNull();
+    expect(leftward!.dx).toBeLessThan(0);
+    expect(leftward!.spinDeg).toBeLessThan(0);
+
+    const overlap = computeFlightVector(
+      { left: 100, top: 100, width: 100, height: 50 },
+      { left: 120, top: 112, width: 60, height: 26 },
+    );
+    expect(overlap).not.toBeNull();
+    expect(overlap!.dx).toBe(0);
+    expect(overlap!.dy).toBe(0);
+    expect(overlap!.arcX).toBe(0);
+    expect(overlap!.arcY).toBe(0);
+    expect(Math.abs(overlap!.spinDeg)).toBe(90);
+  });
+
+  test("computeFlightVector returns null when either rect cannot be measured", () => {
+    const valid = { left: 100, top: 80, width: 300, height: 100 };
+    expect(computeFlightVector(valid, { left: 0, top: 0, width: 0, height: 0 })).toBeNull();
+    expect(computeFlightVector({ left: 0, top: 0, width: 0, height: 100 }, valid)).toBeNull();
+    expect(computeFlightVector(null, valid)).toBeNull();
+  });
+
+  test("resumeHoldDelayMs clamps remaining hold time cleanly", () => {
+    expect(resumeHoldDelayMs(100)).toBe(ABSORB_RESUME_MIN_MS);
+    expect(resumeHoldDelayMs(620)).toBe(620);
+    expect(resumeHoldDelayMs(1800)).toBe(ABSORB_RESUME_MAX_MS);
+    expect(resumeHoldDelayMs(Number.NaN)).toBe(ABSORB_RESUME_MIN_MS);
+  });
+});
+
+describe("decideOfferAbsorb policy", () => {
+  const base = {
+    isOffer: true,
+    version: "0.2.0-dev.43",
+    open: true,
+    manualOpen: false,
+    stripVisible: true,
+    reducedMotion: false,
+    absorbedVersions: new Set<string>(),
+  };
+
+  test("schedules flight on first offer with visible strip and normal motion", () => {
+    expect(decideOfferAbsorb(base)).toBe("schedule-flight");
+  });
+
+  test("suppresses toast immediately under reduced motion when strip is visible", () => {
+    expect(decideOfferAbsorb({ ...base, reducedMotion: true })).toBe("suppress-reduced");
+  });
+
+  test("keeps toast closed once that offer version is already absorbed, but allows a newer version", () => {
+    const absorbed = new Set(["0.2.0-dev.43"]);
+    expect(decideOfferAbsorb({ ...base, absorbedVersions: absorbed })).toBe("already-absorbed");
+    expect(decideOfferAbsorb({ ...base, version: "0.2.0-dev.44", absorbedVersions: absorbed })).toBe("schedule-flight");
+  });
+
+  test("keeps today's toast when strip is hidden/absent, phase is not offer, or user opened manually", () => {
+    expect(decideOfferAbsorb({ ...base, stripVisible: false })).toBe("keep-toast");
+    expect(decideOfferAbsorb({ ...base, stripVisible: false, reducedMotion: true })).toBe("keep-toast");
+    expect(decideOfferAbsorb({ ...base, isOffer: false })).toBe("keep-toast");
+    expect(decideOfferAbsorb({ ...base, manualOpen: true })).toBe("keep-toast");
+    expect(decideOfferAbsorb({ ...base, open: false })).toBe("keep-toast");
+  });
+});
+
+describe("useUpdateAbsorbStore and revealUpdateOffer", () => {
+  beforeEach(() => {
+    useUpdateAbsorbStore.getState().reset();
+    useUpdateStore.setState({ status: null, open: false, openMode: "auto", shown: [] });
+  });
+
+  test("markAbsorbed and clearPulse manage absorbed state and sequence-guarded pulse", () => {
+    const store = useUpdateAbsorbStore.getState();
+    store.markAbsorbed("0.2.0-dev.43", { pulse: true });
+    let s = useUpdateAbsorbStore.getState();
+    expect(s.absorbedVersions.has("0.2.0-dev.43")).toBe(true);
+    expect(s.pulsingVersion).toBe("0.2.0-dev.43");
+    const firstSeq = s.pulseSeq;
+
+    // A second pulse bumps pulseSeq; an older clearPulse timer must not clobber the newer pulse.
+    store.triggerPulse("0.2.0-dev.43");
+    s = useUpdateAbsorbStore.getState();
+    expect(s.pulseSeq).toBe(firstSeq + 1);
+    store.clearPulse("0.2.0-dev.43", firstSeq);
+    expect(useUpdateAbsorbStore.getState().pulsingVersion).toBe("0.2.0-dev.43");
+
+    store.clearPulse("0.2.0-dev.43", s.pulseSeq);
+    expect(useUpdateAbsorbStore.getState().pulsingVersion).toBeNull();
+    expect(useUpdateAbsorbStore.getState().absorbedVersions.has("0.2.0-dev.43")).toBe(true);
+  });
+
+  test("revealUpdateOffer opens non-offers manually and opens offers in auto mode when no strip is registered", () => {
+    revealUpdateOffer(makeStatus({ phase: "ready", available: null, ready: { version: "0.2.0-dev.43", source: "frostdev.io", installed: true } }));
+    expect(useUpdateStore.getState().open).toBe(true);
+    expect(useUpdateStore.getState().openMode).toBe("manual");
+
+    useUpdateStore.setState({ open: false, openMode: "auto" });
+    revealUpdateOffer(makeStatus());
+    expect(useUpdateStore.getState().open).toBe(true);
+    expect(useUpdateStore.getState().openMode).toBe("auto");
+  });
+
+  test("useUpdateStore.setStatus preserves manual mode when an open offer starts downloading and fails back to available", () => {
+    const avail = makeStatus();
+    useUpdateStore.getState().setStatus(avail);
+    expect(useUpdateStore.getState().open).toBe(true);
+    expect(useUpdateStore.getState().openMode).toBe("auto");
+
+    useUpdateStore.getState().setStatus({ ...avail, phase: "downloading" });
+    expect(useUpdateStore.getState().open).toBe(true);
+    expect(useUpdateStore.getState().openMode).toBe("manual");
+
+    useUpdateStore.getState().setStatus({ ...avail, phase: "available" });
+    expect(useUpdateStore.getState().open).toBe(true);
+    expect(useUpdateStore.getState().openMode).toBe("manual");
+  });
+});

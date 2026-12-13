@@ -200,3 +200,150 @@ test("Deck: Check says when it checked, why a check failed, and toasts the answe
   await expect(row.locator(".deck-row-sub")).toHaveText(/^Kiln Launcher 0\.2\.0-dev\.42 · checked \d{1,2}:\d{2}/);
   await expect(page.locator(".deck-toasts", { hasText: "Kiln is up to date (0.2.0-dev.42)" })).toBeVisible();
 });
+
+test("offer with strip visible flies into the strip Update button, marks it, and never stays beside the strip", async ({ page }) => {
+  await open(page);
+  await mock(page, "offer", "0.2.0-dev.43", "Release notes for 0.2.0-dev.43.");
+
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  const strip = page.getByTestId("live-update-strip");
+  const stripBtn = page.getByTestId("live-update-action");
+  await expect(offer).toBeVisible();
+  await expect(strip).toBeVisible();
+  await expect(stripBtn).toBeVisible();
+  await expect(stripBtn).not.toHaveAttribute("data-update-absorbed", "true");
+
+  // Wait for the black-hole flight to begin after the brief hold.
+  const flying = page.locator('.k-upd-pop[data-update-flight="flying"]');
+  await expect(flying).toBeVisible({ timeout: 4000 });
+  const vars = await flying.evaluate((el) => {
+    const st = (el as HTMLElement).style;
+    return { dx: st.getPropertyValue("--bh-dx"), dy: st.getPropertyValue("--bh-dy"), spin: st.getPropertyValue("--bh-spin") };
+  });
+  expect(vars.dx).toMatch(/^-?\d+(\.\d+)?px$/);
+  expect(vars.dy).toMatch(/^-?\d+(\.\d+)?px$/);
+  expect(vars.spin).toMatch(/^-?\d+deg$/);
+
+  // Flight lands: the toast is gone and the strip button is marked.
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
+  await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
+  await expect(stripBtn).toHaveClass(/is-absorbed/);
+
+  // Re-opening from the tray for the same offer must not leave the toast up beside the strip; it pulses the strip button.
+  await page.evaluate(() => (window as unknown as { __kilnMock: { tray: { click: (k: string, t?: string) => void } } }).__kilnMock.tray.click("open", "update"));
+  await expect(stripBtn).toHaveAttribute("data-absorb-pulse", "true");
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0);
+});
+
+test("hovering or focusing the offer toast holds it until interaction leaves, then it flies into the strip button", async ({ page }) => {
+  await open(page);
+  await mock(page, "offer", "0.2.0-dev.43");
+
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  const stripBtn = page.getByTestId("live-update-action");
+  await expect(offer).toBeVisible();
+  await expect(stripBtn).toBeVisible();
+
+  // Hovering holds the toast past the 2 s hold duration so the user can still read or click it.
+  await offer.hover();
+  await page.waitForTimeout(2300);
+  await expect(offer).toBeVisible();
+  await expect(page.locator(".k-upd-pop[data-update-flight]")).toHaveCount(0);
+
+  // Focusing a button inside the toast also keeps it held after the pointer moves away.
+  await offer.getByRole("button", { name: "Update", exact: true }).focus();
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(1200);
+  await expect(offer).toBeVisible();
+  await expect(page.locator(".k-upd-pop[data-update-flight]")).toHaveCount(0);
+
+  // Blurring focus resumes and completes the flight into the strip button.
+  await offer.getByRole("button", { name: "Update", exact: true }).evaluate((el) => (el as HTMLElement).blur());
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
+  await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
+});
+
+test("reduced motion shows no flight and statically highlights the strip Update button", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+
+  await page.evaluate(() => {
+    const seen = { flight: false, pulse: false };
+    (window as unknown as { __bhSeen?: typeof seen }).__bhSeen = seen;
+    const obs = new MutationObserver(() => {
+      if (document.querySelector('[data-update-flight], .k-upd-flying, .k-upd-fading')) seen.flight = true;
+      if (document.querySelector('[data-absorb-pulse="true"], .is-absorb-pulse')) seen.pulse = true;
+    });
+    obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-update-flight", "data-absorb-pulse"] });
+  });
+
+  await mock(page, "offer", "0.2.0-dev.43");
+
+  const stripBtn = page.getByTestId("live-update-action");
+  await expect(stripBtn).toBeVisible();
+  await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
+  await expect(stripBtn).toHaveClass(/is-absorbed/);
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0);
+
+  await page.waitForTimeout(500);
+  const seen = await page.evaluate(() => (window as unknown as { __bhSeen: { flight: boolean; pulse: boolean } }).__bhSeen);
+  expect(seen.flight).toBe(false);
+  expect(seen.pulse).toBe(false);
+});
+
+test("with no strip visible (auto-check off or strip hidden), the offer toast stays open as before", async ({ page }) => {
+  await open(page, "/settings/online");
+  // Turning off automatic checks hides the live update strip unless a manual check is triggered.
+  const card = page.locator(".k-card", { has: page.getByRole("heading", { name: "Updates" }) });
+  const toggle = card.getByRole("switch", { name: /Check automatically/ });
+  await expect(toggle).toBeChecked();
+  await card.locator("label.k-toggle", { has: page.locator("#st-upd-auto") }).click();
+  await expect(toggle).not.toBeChecked();
+
+  await mock(page, "offer", "0.2.0-dev.43");
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  await expect(offer).toBeVisible();
+  await expect(page.getByTestId("live-update-strip")).toHaveCount(0);
+
+  // Stays open well past the hold + flight window.
+  await page.waitForTimeout(3000);
+  await expect(offer).toBeVisible();
+  await expect(offer.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+
+  // A CSS-hidden strip also keeps the offer toast open rather than flying into an invisible button.
+  await page.addStyleTag({ content: ".k-notice-dock { display: none !important; }" });
+  await card.locator("label.k-toggle", { has: page.locator("#st-upd-auto") }).click();
+  await mock(page, "offer", "0.2.0-dev.44");
+  const offer2 = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.44" });
+  await expect(offer2).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(offer2).toBeVisible();
+});
+
+test("unmeasurable strip button rect falls back to plain fade, and resize mid-flight still lands cleanly", async ({ page }) => {
+  // Part 1: unmeasurable target rect -> plain fade fallback.
+  await open(page);
+  await mock(page, "offer", "0.2.0-dev.43");
+  const stripBtn = page.getByTestId("live-update-action");
+  await expect(stripBtn).toBeVisible();
+  await stripBtn.evaluate((el) => {
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  });
+
+  await expect(page.locator('.k-upd-pop[data-update-flight="fading"]')).toBeVisible({ timeout: 4000 });
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 2000 });
+  await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
+
+  // Restore getBoundingClientRect before testing live resize mid-flight on a fresh offer.
+  await stripBtn.evaluate((el) => {
+    delete (el as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+  });
+
+  // Part 2: resize mid-flight on a fresh offer -> lands cleanly with no error.
+  await mock(page, "offer", "0.2.0-dev.44");
+  const flying = page.locator('.k-upd-pop[data-update-flight="flying"]');
+  await expect(flying).toBeVisible({ timeout: 4000 });
+  await page.setViewportSize({ width: 1060, height: 760 });
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
+  await expect(page.getByTestId("live-update-action")).toHaveAttribute("data-update-absorbed", "true");
+});

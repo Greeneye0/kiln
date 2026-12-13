@@ -17,7 +17,10 @@ import {
 import { useUpdate, useUpdateStore } from "../api/update";
 import { useT } from "../i18n";
 import { Button, Modal, toast, waitTask } from "../ui";
+import { ABSORB_PULSE_MS, useUpdateAbsorbStore } from "./updateAbsorb";
 import "./liveNotice.css";
+
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export function syncNoticeHeight(
   root: { style: { setProperty: (name: string, val: string) => void } } | null | undefined,
@@ -51,6 +54,7 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
   const t = useT();
   const dockRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLSpanElement>(null);
+  const updateActionRef = useRef<HTMLButtonElement>(null);
 
   const info = useAppInfo();
   const settings = useSettings();
@@ -150,6 +154,40 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
   }, [moreOpen]);
 
   const hasContent = updateStrip !== null || primaryAnn !== null;
+  const availableStripVersion =
+    updateStrip?.kind === "direct" && updateStrip.phase === "available" ? updateStrip.version : null;
+  const updateAbsorbed = useUpdateAbsorbStore((s) =>
+    availableStripVersion !== null && s.absorbedVersions.has(availableStripVersion),
+  );
+  const updatePulsing = useUpdateAbsorbStore((s) =>
+    availableStripVersion !== null && s.pulsingVersion === availableStripVersion,
+  );
+  const pulseSeq = useUpdateAbsorbStore((s) => s.pulseSeq);
+
+  useIsoLayoutEffect(() => {
+    if (!availableStripVersion || !updateActionRef.current) return;
+    const el = updateActionRef.current;
+    useUpdateAbsorbStore.getState().setStripTarget({ el, version: availableStripVersion });
+    return () => {
+      const cur = useUpdateAbsorbStore.getState().stripTarget;
+      if (cur?.el === el) useUpdateAbsorbStore.getState().setStripTarget(null);
+    };
+  }, [availableStripVersion]);
+
+  useEffect(() => {
+    if (!availableStripVersion || !updatePulsing) return;
+    // Restart the pulse animation cleanly if a repeat trigger arrives while a previous pulse is still active.
+    const btn = updateActionRef.current;
+    if (btn && pulseSeq > 1) {
+      btn.classList.remove("is-absorb-pulse");
+      void btn.offsetWidth;
+      btn.classList.add("is-absorb-pulse");
+    }
+    const id = setTimeout(() => {
+      useUpdateAbsorbStore.getState().clearPulse(availableStripVersion, pulseSeq);
+    }, ABSORB_PULSE_MS);
+    return () => clearTimeout(id);
+  }, [availableStripVersion, updatePulsing, pulseSeq]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -177,6 +215,7 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
   }, [rootRef, hasContent, updateStrip, primaryAnn, extraAnns.length]);
 
   const handleDirectInstall = async (strip: Extract<ResolvedUpdateStrip, { kind: "direct" }>) => {
+    useUpdateStore.getState().setOpen(false);
     if (!strip.inPlace) {
       openSafeExternal(strip.page);
       return;
@@ -218,6 +257,9 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
     <LiveNoticeDockView
       dockRef={dockRef}
       moreRef={moreRef}
+      updateActionRef={updateActionRef}
+      updateAbsorbed={updateAbsorbed}
+      updatePulsing={updatePulsing}
       updateStrip={updateStrip}
       primaryAnn={primaryAnn}
       extraAnns={extraAnns}
@@ -240,6 +282,9 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
 export interface LiveNoticeDockViewProps {
   dockRef?: RefObject<HTMLDivElement>;
   moreRef?: RefObject<HTMLSpanElement>;
+  updateActionRef?: RefObject<HTMLButtonElement>;
+  updateAbsorbed?: boolean;
+  updatePulsing?: boolean;
   updateStrip: ResolvedUpdateStrip | null;
   primaryAnn: FeedAnnouncement | null;
   extraAnns: FeedAnnouncement[];
@@ -260,6 +305,9 @@ export interface LiveNoticeDockViewProps {
 export function LiveNoticeDockView({
   dockRef,
   moreRef,
+  updateActionRef,
+  updateAbsorbed = false,
+  updatePulsing = false,
   updateStrip,
   primaryAnn,
   extraAnns,
@@ -311,6 +359,9 @@ export function LiveNoticeDockView({
         {updateStrip?.kind === "direct" && (
           <DirectUpdateStrip
             strip={updateStrip}
+            actionRef={updateActionRef}
+            absorbed={updateAbsorbed}
+            pulsing={updatePulsing}
             busy={busyAction}
             onInstall={() => onInstall(updateStrip)}
             onRestart={onRestart}
@@ -393,6 +444,9 @@ export function LiveNoticeDockView({
 
 function DirectUpdateStrip({
   strip,
+  actionRef,
+  absorbed,
+  pulsing,
   busy,
   onInstall,
   onRestart,
@@ -401,6 +455,9 @@ function DirectUpdateStrip({
   onNotes,
 }: {
   strip: Extract<ResolvedUpdateStrip, { kind: "direct" }>;
+  actionRef?: RefObject<HTMLButtonElement>;
+  absorbed?: boolean;
+  pulsing?: boolean;
   busy: "install" | "restart" | null;
   onInstall: () => void;
   onRestart: () => void;
@@ -475,8 +532,12 @@ function DirectUpdateStrip({
               </button>
             )}
             <button
+              ref={actionRef}
               type="button"
-              className="k-strip-btn primary"
+              className={`k-strip-btn primary${absorbed ? " is-absorbed" : ""}${pulsing ? " is-absorb-pulse" : ""}`}
+              data-testid="live-update-action"
+              data-update-absorbed={absorbed ? "true" : undefined}
+              data-absorb-pulse={pulsing ? "true" : undefined}
               disabled={busy === "install" || (!strip.inPlace && !strip.page)}
               onClick={onInstall}
             >
