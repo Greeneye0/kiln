@@ -608,7 +608,7 @@ public static unsafe partial class GameTree
     /// client's skill-tree screen.</summary>
     public static int ShadowLevel => SkillsNative.T is var t && t != null ? (int)t->ShadowOn() : 0;
 
-    /// <summary>Ids of the shadow nodes (index 256 and up) in the tree Kiln serves now.</summary>
+    /// <summary>Ids of nodes using shadow storage, including entries that may have indices below 256.</summary>
     public static IReadOnlySet<uint> ShadowNodes => GameShadow.Nodes;
 
     /// <summary>A player's shadow levels (server world: world 0; a joined client's local player: world 2).</summary>

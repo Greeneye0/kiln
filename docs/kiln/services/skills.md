@@ -278,6 +278,9 @@ What the issue asked that this release does not do, and what each would take:
   and keeps the full resource. Moving all 243 nodes with `gameTree.edits` is supported and uses no additional slots.
   The default `skills.shadow_ui` feature updates levels and unlocks on the screen. It cannot enlarge the page.
   Use a separate [Kiln talent tree](#b-kiln-talent-trees) for a larger section.
+- **Reading the counts.** Use `GameTreeStatus.Nodes` for the total. `GameTreeStatus.FreeNodes` counts unused native
+  unlock slots. For example, 243 game nodes and 13 shadow nodes fill the page while leaving 13 native slots free.
+  A fourteenth shadow node overflows the page even though those native slots are still available.
 - `PlayerSkillsUi` (the replicated component that every "is X unlocked" check and the screen read) keeps **256 mask
   bits by tree index** and **100 level bytes by levelIndex**. Svn 1287369 uses 243 nodes and levelIndex 0..90. That
   leaves **13 native slots, 9 of them for nodes with levels**.

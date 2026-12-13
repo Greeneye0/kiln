@@ -816,7 +816,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     // stays whole. Nothing is kept between runs: client and server have to agree without talking. A node gets a slot only once it hangs
     // on a game node or a native node: the game's own Reachable and connectivity check follow only native nodes' lists, so a node linked
     // only to shadow nodes could never be unlocked (and would fail the check at login). Going in link order leaves no slot unused.
-    // The rest are shadow nodes (index >= 256) when the shadow hooks are on, else they are refused. kiln#236: an entry node (a mod
+    // The rest are shadow nodes when the shadow hooks are on, else they are refused. kiln#236: an entry node (a mod
     // section's start) is always a shadow node, and so is what hangs only on it; a hidden game node anchors nothing.
     std::map<std::string, size_t> mod_size;
     std::vector<Def*> order;

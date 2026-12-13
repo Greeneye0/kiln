@@ -174,8 +174,8 @@ internal static unsafe class SkillsNative
 /// <param name="Links">Links in the resource Kiln serves now.</param>
 /// <param name="AddedNodes">Nodes Kiln added to the game's.</param>
 /// <param name="AddedLinks">Links Kiln added to the game's.</param>
-/// <param name="FreeNodes">Native node slots still free: the game's cap of 256 nodes minus
-/// <paramref name="Nodes"/>.</param>
+/// <param name="FreeNodes">Unused native unlock slots, excluding shadow nodes from the count of used slots.
+/// The SKILLS page can already be full when this is positive. Count all <paramref name="Nodes"/> for page space.</param>
 /// <param name="FreeLevelSlots">Level slots still free of the game's 100 (a node with levels needs one).</param>
 /// <param name="Defined">Definitions known, of all mods.</param>
 /// <param name="Refused">Definitions that are not in the tree: errors, and nodes over the game's caps while the shadow
@@ -186,8 +186,7 @@ internal static unsafe class SkillsNative
 /// <param name="Refunded">Node ids the login guard has removed at joins since the game started (see
 /// <see cref="GameNodesRefundedEvent"/>).</param>
 /// <param name="Reason">Why something is off; empty when everything works.</param>
-/// <param name="ShadowNodes">Nodes past the game's caps in the tree Kiln serves (shadow nodes); 0 when the shadow hooks
-/// are off.</param>
+/// <param name="ShadowNodes">Nodes using Kiln's shadow storage, including section entries even when native slots are free.</param>
 /// <param name="ShadowLevel">0 = the shadow hooks are off, 1 = on (server side), 2 = on, with the client's skill-tree
 /// screen hook as well. Same as <see cref="GameTree.ShadowLevel"/>.</param>
 public sealed record GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool GameFunctions, bool NodeTexts, int GameNodes,

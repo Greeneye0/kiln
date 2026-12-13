@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "canvas_logic.h"
 #include "save_repair.h"
 #include "tree.h"
 
@@ -357,7 +358,7 @@ int main() {
         (void)off;
     }
 
-    std::puts("== kiln#274: all 243 game nodes moved, section joined to an ordinary game node");
+    std::puts("== kiln#274: all 243 game nodes moved, with and without a link to an ordinary game node");
     {
         constexpr uint32_t base = 243;
         std::vector<uint8_t> game(16 + base * kNode);
@@ -395,6 +396,8 @@ int main() {
         }
         const Built full = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
         check(full.nodes == 264 && full.edited_nodes == base && full.shadow_nodes == 8, "the world keeps all 264 nodes, 8 shadow");
+        check(full.free_native_slots() == 0 && canvas::page_warning({}, full.nodes).find("At least 8 ") != std::string::npos,
+              "264 nodes and no native slots free: warn about eight missing page entries");
         check(full.graph.size() == 256 && section.front().shadow && list_of(full.bytes, 1, F::out).empty(),
               "a real root link leaves native allocation and the native root walk alone");
         check(list_of(full.bytes, section.front().node.id, F::in).size() == 1, "the entry has an incoming link on the page");
@@ -404,7 +407,19 @@ int main() {
         std::reverse(defs.begin(), defs.end());
         defs.resize(13);
         const Built fits = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
-        check(fits.nodes == 256 && fits.edited_nodes == base && fits.shadow_nodes == 1, "13 extra nodes fit, including a shadow entry");
+        check(fits.nodes == 256 && fits.edited_nodes == base && fits.shadow_nodes == 1 && fits.free_native_slots() == 1,
+              "13 extra nodes fit, including a shadow entry");
+        // The follow-up's smaller tree used no native slots. Keep only the links within the section.
+        section[1].node.from.pop_back();
+        const Built detached = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(detached.nodes == 256 && detached.shadow_nodes == 13 && detached.graph.size() == base &&
+              detached.free_native_slots() == 13 && canvas::page_warning({}, detached.nodes).empty(),
+              "13 shadow nodes fill the page with 13 native slots still free");
+        defs.push_back(&section[13]);
+        const Built overflow = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(overflow.nodes == 257 && overflow.shadow_nodes == 14 && overflow.graph.size() == base &&
+              overflow.free_native_slots() == 13 && !canvas::page_warning({}, overflow.nodes).empty(),
+              "one more shadow node triggers a warning with the same 13 native slots free");
     }
 
     std::puts("== save repair (the game's join-check rules)");
