@@ -422,6 +422,17 @@ class LabBotTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
             connect.assert_not_called()
 
+    def test_bot_rejects_invalid_riding_json_before_sending(self):
+        lab = mock.Mock()
+        bot = labbot.Bot(lab, 1, "driver")
+        for kwargs in ({"x": True}, {"y": "0"}, {"x": None}, {"sprint": 1}, {"glider": "false"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                bot.drive(**kwargs)
+        for target, offer in ((0, None), (True, 1), (2**32, None), (1, -1), (1, False), (1, 2**32)):
+            with self.subTest(target=target, offer=offer), self.assertRaises(ValueError):
+                bot.accept(target, offer=offer)
+        lab.call.assert_not_called()
+
     def test_riding_setup_releases_bots_on_partial_join(self):
         import verify_ride_inputs as ride
         for failure in ("first ready", "second join", "second wait", "second ready"):
