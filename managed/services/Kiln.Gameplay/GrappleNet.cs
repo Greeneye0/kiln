@@ -33,7 +33,8 @@ internal sealed class GrapplePlayerBinding(EntityId initial)
 /// <summary>Immutable registration lists with revocable connection bindings for worker reads.</summary>
 internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPlayer, int connected, GrappleReg[]? server,
     IReadOnlyDictionary<uint, GrappleHandshake.ClientDeclaration?>? sources = null, NetPeer? link = null, uint serverWorld = 0, uint clientWorld = 0,
-    GrappleReg[]? acknowledged = null, long serverUntil = 0, Func<long>? clock = null, GrapplePlayerBinding? local = null)
+    GrappleReg[]? acknowledged = null, long serverUntil = 0, Func<long>? clock = null, GrapplePlayerBinding? local = null,
+    NetPeer[]? connections = null)
 {
     public static readonly GrapplePeers Empty = new(new Dictionary<uint, GrappleReg[]>(), 0, null);
 
@@ -41,7 +42,10 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
     public IReadOnlyDictionary<uint, GrappleReg[]> ByPlayer { get; } = byPlayer;
 
     /// <summary>Authority: connected clients (with or without a declaration).</summary>
-    public int Connected { get; } = connected;
+    public int Connected => connections?.Count(ConnectedClient) ?? connected;
+
+    internal static bool ConnectedClient(NetPeer peer) =>
+        !peer.IsServer && peer.State is NetPeerState.Ready or NetPeerState.Vanilla;
 
     /// <summary>Joined client: the server's declaration, null before one arrived.</summary>
     public GrappleReg[]? Server => link is null || (local is { Ended: false } && Live(link) && Now < serverUntil) ? server : null;
@@ -70,7 +74,7 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
     // A host's client link and server connections share a process. Dropping a client acknowledgement
     // must not make the host refuse unrelated, still-matched players until the next service tick.
     internal GrapplePeers WithoutServer() => server is null ? this :
-        new GrapplePeers(ByPlayer, Connected, null, sources, serverWorld: serverWorld, clock: clock);
+        new GrapplePeers(ByPlayer, connected, null, sources, serverWorld: serverWorld, clock: clock, connections: connections);
 
     public static bool Matches(GrappleReg r, GrappleTargets.Subscription s) =>
         r.Key == s.Key && r.Revision == s.Revision && r.Requires == (int)s.Requires && (r.Supplied & (int)s.Requires) == (int)s.Requires;
@@ -213,20 +217,18 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         }
         var byPlayer = new Dictionary<uint, GrappleReg[]>();
         var sources = new Dictionary<uint, ClientDeclaration?>();
-        var connected = 0;
         foreach (var peer in peers)
         {
             var declared = _byPeer.TryGetValue(peer, out var d) && d.Current(Now);
-            if (peer.IsServer || peer.State is not (NetPeerState.Ready or NetPeerState.Vanilla)) continue;
-            connected++;
+            if (!GrapplePeers.ConnectedClient(peer)) continue;
             var player = peer.Player;
             if (!player.IsPlayer) continue;
             // During reassignment, two connections claiming the same player are ambiguous.
             if (!sources.TryAdd(player.Value, d)) byPlayer.Remove(player.Value);
             else if (declared && d!.Player == player.Value) byPlayer[player.Value] = d.Hello.Regs;
         }
-        return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld,
-            _request?.Regs, _serverUntil, clock, _local);
+        return new GrapplePeers(byPlayer, 0, _server?.Regs, sources, _link, _serverWorld, _clientWorld,
+            _request?.Regs, _serverUntil, clock, _local, peers.ToArray());
     }
 
     private static bool Valid(GrappleHello? hello)

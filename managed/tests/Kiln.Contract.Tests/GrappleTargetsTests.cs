@@ -381,6 +381,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
+    public void ReadinessDropsClosedConnectionsBeforeTheNextPublishedSnapshot()
+    {
+        var hs = new GrappleHandshake();
+        var peer = Peer(6, P1.Value);
+        var vanilla = Peer(7, P2.Value);
+        vanilla.State = NetPeerState.Vanilla;
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 7, 1, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([peer, vanilla]);
+        var a = Mod("a", 411);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.Contains("1 of 2", Readiness(a, "x").Reason);
+        peer.State = NetPeerState.Closed;
+        Assert.Contains("0 of 1", Readiness(a, "x").Reason);
+        vanilla.State = NetPeerState.Closed;
+        Assert.Equal(0, _world.Peers.Connected);
+    }
+
+    [Fact]
     public void RemoteRequiresThisClientsKnownPlayerAndALiveLink()
     {
         _world.Role = ClientState.Remote;
