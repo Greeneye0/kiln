@@ -186,30 +186,40 @@ internal static unsafe partial class CreatureAttackSpeedRelay
             if (snapshot is not null) Apply(snapshot, own: true);
         }
         if (changes is not null) Broadcast(changes);
-        if (snapshot is not null) Broadcast(snapshot);
+        // Backpressure can reject even the last, empty snapshot. Keep retrying on the
+        // normal snapshot cadence while this world still owns the failed send.
+        if (snapshot is not null && !Broadcast(snapshot))
+            lock (Lock)
+                if (_sentSession != -1 && snapshot.Session == WireSession()) _snapshotDue = true;
     }
 
     private static Row[] Snapshot(Dictionary<(uint, uint, long), float> list) =>
         list.OrderBy(kv => kv.Key.Item1).ThenBy(kv => kv.Key.Item2).ThenBy(kv => kv.Key.Item3).Take(MaxRows)
             .Select(kv => new Row(kv.Key.Item1, kv.Key.Item2, kv.Key.Item3, kv.Value)).ToArray();
 
-    private static void Broadcast(CreatureMsg m)
+    private static bool Broadcast(CreatureMsg m)
     {
         try
         {
             if (SendToAllHook is { } hook)
             {
                 Interlocked.Add(ref _sentCount, hook(m));
-                return;
+                return true;
             }
-            if (ActionSpeedRelay.Channel is not { } ch) return;
+            if (ActionSpeedRelay.Channel is not { } ch) return true;
+            var complete = true;
             foreach (var peer in Network.Peers)
-                if (peer.State == NetPeerState.Ready && peer.HasChannel(ActionSpeedRelay.ChannelName) &&
-                    ch.SendTo(peer, ForPeer(m, peer.Id))) Interlocked.Increment(ref _sentCount);
+            {
+                if (peer.State != NetPeerState.Ready || !peer.HasChannel(ActionSpeedRelay.ChannelName)) continue;
+                if (ch.SendTo(peer, ForPeer(m, peer.Id))) Interlocked.Increment(ref _sentCount);
+                else complete = false;
+            }
+            return complete;
         }
         catch (Exception e)
         {
             SpeedLog.Warn($"sending creature attack instances failed: {e.Message}");
+            return false;
         }
     }
 

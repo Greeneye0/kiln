@@ -820,6 +820,23 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_failed_idle_recovery_snapshot_is_retried()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        CreatureAttackSpeed.Clear(C(Wolf));
+        CreatureSpeedFake.Instances = [];
+        CreatureAttackSpeedRelay.Tick(2);
+        CreatureAttackSpeedRelay.SendToAllHook = _ => throw new InvalidOperationException("send refused");
+        CreatureAttackSpeedRelay.Tick(17);
+        CreatureAttackSpeedRelay.SendToAllHook = m => { _sent.Add(m); return 1; };
+        CreatureAttackSpeedRelay.Tick(67);
+        Assert.True(_sent[^1].Snapshot);
+        Assert.Empty(_sent[^1].Rows);
+    }
+
+    [Fact]
     public void Clear_revokes_an_active_swing_instead_of_keeping_it_for_a_lagging_viewer()
     {
         _hosting = true;
