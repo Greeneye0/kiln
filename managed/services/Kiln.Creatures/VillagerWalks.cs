@@ -299,7 +299,24 @@ internal sealed class VillagerWalks
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
     // Synchronous callbacks for a retired identity cannot command an entity reusing its ID.
-    internal bool RetiredCallback { get; private set; }
+    private VillagerWalk? _callback;
+    internal bool RetiredCallback => _callback is { } w && LostIdentity(w) != null;
+
+    // A manual order, path cancellation or an earlier inline continuation may have run since
+    // the lease detached. Never transfer an old callback's authority to a replacement body.
+    private VillagerWalkState? LostIdentity(VillagerWalk w)
+    {
+        if (w.Session != Session() || w.Session == _stoppingSession || !ServerThread() || !ServerLive())
+            return VillagerWalkState.Interrupted;
+        if (w.State == VillagerWalkState.Gone) return VillagerWalkState.Gone;
+        if (w.Incarnation == 0) return null; // an unreturned reservation has no callbacks
+        try
+        {
+            var e = w.Villager.Entity;
+            return IncarnationOf(e) == w.Incarnation && NpcOf(e) == w.NpcId ? null : VillagerWalkState.Gone;
+        }
+        catch (Exception ex) when (VillagerFights.Refusal(ex)) { return VillagerWalkState.Unavailable; }
+    }
     private int _stopHooked;
     private readonly System.Collections.Concurrent.ConcurrentQueue<Action<bool>> _retiringOrders = new();
     private int _retirementHooked;
@@ -346,13 +363,14 @@ internal sealed class VillagerWalks
         if (_changing.Contains(e)) return Done(walk, VillagerWalkState.Busy, null, "his order is changing");
         if (!Can(Villagers.WalkCapability))
             return Done(walk, VillagerWalkState.Unavailable, null, $"{Villagers.WalkCapability} is off: {Why(Villagers.WalkCapability)}");
+        uint reserved = 0;
         if (_walks.TryGetValue(e, out var old))
         {
             var changedWorld = old.Session != walk.Session;
-            var generation = changedWorld ? 0 : IncarnationOf(e);
-            if (!changedWorld && generation == 0)
+            reserved = IncarnationOf(e);
+            if (reserved == 0)
                 return Done(walk, VillagerWalkState.Unavailable, null, "the server cannot identify this villager's incarnation");
-            var replaced = old.Incarnation != 0 && generation != old.Incarnation;
+            var replaced = old.Incarnation != 0 && reserved != old.Incarnation;
             if (!changedWorld && !replaced && !Retired(old.Mod) && !ReferenceEquals(old.Mod, walk.Mod))
                 return Done(walk, VillagerWalkState.Busy, PositionOf(e), "another mod's walk leads him now");
             // Reserve before notifying the previous owner. Reentrant commands see an ordinary
@@ -369,6 +387,8 @@ internal sealed class VillagerWalks
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         if (PositionOf(e) is not { } at || NpcOf(e) != v.NpcId) return Done(walk, VillagerWalkState.Gone, null, "he is not in the world");
         walk.Incarnation = IncarnationOf(e);
+        if (reserved != 0 && walk.Incarnation != reserved)
+            return Done(walk, VillagerWalkState.Gone, null, "he was replaced during the previous walk's completion");
         if (walk.Incarnation == 0)
             return Done(walk, VillagerWalkState.Unavailable, at, "the server cannot identify this villager's incarnation");
         if (CheckDriver(walk, starting: true) is { } no) return Done(walk, no.State, at, no.Why);
@@ -764,14 +784,20 @@ internal sealed class VillagerWalks
         }
         void Finish()
         {
-            var outer = RetiredCallback;
-            RetiredCallback = outer || state == VillagerWalkState.Gone || w.Session != Session() || w.Session == _stoppingSession;
+            var outer = _callback;
+            if (!RetiredCallback) _callback = w;
             try
             {
                 DropPath(w);
+                if (LostIdentity(w) is { } lost && state != lost)
+                {
+                    state = lost;
+                    why = lost == VillagerWalkState.Interrupted ? "the server world changed" : "the original villager is no longer available";
+                    at = null;
+                }
                 w.Settle(state, at, why);
             }
-            finally { RetiredCallback = outer; }
+            finally { _callback = outer; }
         }
         if (defer) return new Completion(Finish);
         Finish();

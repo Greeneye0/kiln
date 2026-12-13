@@ -1477,4 +1477,41 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.Canceled, Result(other).State);
         Assert.Equal(2, s.Unholds);
     }
+
+    [Fact]
+    public void Replacement_cannot_adopt_an_incarnation_created_by_the_displaced_callback()
+    {
+        var s = new Script();
+        var old = s.W.Start(Ann, Far, 1);
+        old.Completion.ContinueWith(_ => s.W.IncarnationOf = _ => 2, TaskContinuationOptions.ExecuteSynchronously);
+        var next = s.W.Start(Ann, Post, 1);
+        Assert.Equal(VillagerWalkState.Gone, Result(next).State);
+        Assert.Null(Result(next).Position);
+        Assert.Single(s.Paths);
+        Assert.Equal(0, s.W.Count);
+        Assert.Equal(s.Holds, s.Unholds);
+    }
+
+    [Theory]
+    [InlineData("order")]
+    [InlineData("cancel")]
+    [InlineData("session")]
+    public void Deferred_completion_rechecks_identity_before_lending_authority_to_a_callback(string when)
+    {
+        var s = new Script();
+        var old = s.W.Start(Ann, Far, 1);
+        VillagerWalk? stale = null;
+        old.Completion.ContinueWith(_ => stale = s.W.Start(Ann, Far, 1), TaskContinuationOptions.ExecuteSynchronously);
+        using (s.W.ChangeOrder(Ann.Entity, "Stay"))
+        {
+            if (when == "cancel") s.W.CancelPath = _ => s.W.IncarnationOf = _ => 2;
+            else if (when == "session") s.Session++;
+            else s.W.IncarnationOf = _ => 2;
+        }
+        Assert.NotNull(stale);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(stale).State);
+        Assert.Equal(when == "session" ? VillagerWalkState.Interrupted : VillagerWalkState.Gone, Result(old).State);
+        Assert.Null(Result(old).Position);
+        Assert.Equal(0, s.W.Count);
+    }
 }
