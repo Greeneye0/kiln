@@ -9,6 +9,11 @@
   "verified": true,
   "note": "0.2.0-dev.32.30: static port from client 27093864 (ui/Confirm* and ui/EntityScreen* use new find[4] strategies with the same holes and rip/branch/call displacements only; set/Hit.health_copy shared from server.d/); no client lab",
   "qualified": {
+    "items.gear.perks": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. perk_slots_sigdb_test.py: three checked sites, item and cache offsets, loop bounds and registry calls match. Live behavior pending."
+    },
     "markers.map_pair": {
       "level": "static",
       "date": "2026-12-09",
@@ -16,6 +21,36 @@
       "with": [
         "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
+    },
+    "queries.collider_residency": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. Both VoxelGrid entries and all measured scene, tile, resource and world constants match. Does not qualify registration. Live behavior pending."
+    },
+    "queries.collider_volume": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. ColliderVolume signature and physics capture +416 match. Same box, contact buffer and skin bounds. No clearance guarantee. Live behavior pending."
+    },
+    "world.entity_incarnation": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. entity_lifetime_sigdb_test.py: retire 5 calls, emplace 2, claimer 3, no tail jumps, result +8, map +328, id +16 and kind +8. Live behavior pending."
+    },
+    "world.rider_fall_guard": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. FallCheck, FallStore, FallEntityId and CurrentEntityId resolve. Same 176/12/12 frame and fields. No player admission grant. Live behavior pending."
+    },
+    "world.rider_realm": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. Grid table/count/stride and collider physics match. Server program contracts and shared geometry must pass in Pre. Live behavior pending."
+    },
+    "world.rider_teleport": {
+      "level": "static",
+      "date": "2026-12-13",
+      "evidence": "27234833 hosted server world, static vs 27235125. GuardedTeleportUpdate and scoped remove-only branch resolve. Same applied, target and ground offsets. Runtime verifies types and server program. Live behavior pending."
     }
   },
   "declared": {
