@@ -110,7 +110,9 @@ travel is scaled by the rigs' hip heights (`scale` sets it). What each field doe
 
 An authored animation can declare `gaits` on its cooked graph. Put the bands in order from slowest to fastest. `enterAt`
 and `leaveBelow` are horizontal metres per second. Both increase across bands, and `leaveBelow` is positive and below its
-band's `enterAt`. Each state name is case-sensitive. The graph's `Idle` plays below the slowest band.
+band's `enterAt`. Each state name is case-sensitive. The graph's `Idle` plays below the slowest band. Each band
+needs its own cooked state: a gait whose state ID matches `Idle` or an earlier gait is a block error, and so are
+thresholds that lose their order when Kiln reads them at double precision.
 
 ```json
 "gaits": [
