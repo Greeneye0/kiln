@@ -1,12 +1,11 @@
-# Prop geometry, collider rays and creature attachments
+# Prop geometry and creature attachments
 
-Since 0.2.0-dev.33. Four building blocks that answer "where is this thing's model and what does it look like":
+Since 0.2.0-dev.33. Three building blocks that answer "where is this thing's model and what does it look like":
 
 - `GameModelRef` (Kiln.Api) names a game model: an item's model, a prop template's model, or a live model that a Kiln
   service hands out.
 - `Build.PropBounds` and `Build.PropsOverlapping` (Kiln.Build) return a prop's world box and find the props whose box meets
   a query box.
-- `Queries.RaycastColliders` (Kiln.Queries) is the collider ray. It is reported **unavailable on every game build** for now.
 - `CreatureAttachments.List` and `CreatureAttachment.Hide` (Kiln.Visuals) list a creature's rigid visual attachments, such
   as a held weapon or a lantern, and hide one without touching anything else.
 
@@ -27,13 +26,12 @@ the axes.
 | `GameModelRef.Item(item)`, `GameModelRef.Prop(propKey)`, `TryParse`, `Key`, `DisplayName` | any, any thread | none (a value) | a portable model reference you can store, send or put in JSON |
 | `Build.PropBounds(entity)` | server world (dedicated or host), tick thread | `kiln.build`; extents: `build.prop_model_bounds`, `build.prop_collider_bounds` | one prop's model and collider boxes, its part count and whether it draws anything; null for no such entity, a player, a creature or an NPC |
 | `Build.PropsOverlapping(min, max, extent = Either, filter = Placed)` | server world, tick thread | `kiln.build`; answer: `build.props_overlap` | every loaded top-level prop whose extent meets the closed box, ascending entity id, with `Complete` and `Reason` |
-| `Queries.RaycastColliders(from, to, realm = 0)` | `[ServerOnly]`, tick thread | `queries.collider_ray` (off on every build) | the nearest physics surface on the segment, or that the segment is clear |
 | `CreatureAttachments.List(creature)`, `TryList(creature, out list, out reason)` | `[ServerOnly]`, tick thread | `visuals.creature_attachments` | the creature's rigid visual attachments now, ascending child id |
 | `CreatureAttachment.Hide()` | `[ServerOnly]`, tick thread | `visuals.attachment_visibility` | a lease that keeps one attachment hidden until you dispose it |
 
 Every new type has a `DisplayName` that is never null or empty: `WorldAabb` ("1.2 x 3 x 0.5 m at (10, 4, -2)"),
 `PropGeometry` (the prop's name), `PropOverlap` ("3 props (maybe more)"), `PropExtents.DisplayName(extent)`,
-`ColliderHit`, `ColliderRayResult` ("hit …", "clear", "unknown (reason)"), `CreatureAttachment` ("Visuals_Sword_01 on
+`CreatureAttachment` ("Visuals_Sword_01 on
 HandR"), `CreatureAttachments.DisplayName` and `GameModelRefKinds.DisplayName(kind)`.
 
 ## Capability rows
@@ -45,7 +43,6 @@ HandR"), `CreatureAttachments.DisplayName` and `GameModelRefKinds.DisplayName(ki
 | `build.prop_model_bounds` | kiln.build, server | the server world's step on a **host** (a game that hosts has the client data resident) | on a dedicated server it is off as wrong-side: `PropGeometry.Model` is unknown with a reason, never empty |
 | `build.prop_collider_bounds` | kiln.build, server | never yet | **every build**: no qualified reading of prop physics shapes. `PropGeometry.Collider` stays null with `ColliderKnown` false |
 | `build.props_overlap` | kiln.build, server | `build.prop_model_bounds` and `queries.collider_residency` | the call still answers, with the matches it can prove and `Complete` false |
-| `queries.collider_ray` | kiln.queries, server | never yet | **every build**: no qualified narrow-phase collider cast with an owner mapping. `RaycastColliders` throws `KilnUnavailableException` naming the row |
 | `visuals.creature_attachments` | kiln.visuals, server world | kiln.spawn, kiln.world, kiln.types, `visuals.model_ref` and `world.entity_incarnation` (the 1321983 client and server builds have it) | `List` throws `KilnUnavailableException`; `TryList` returns false with the reason. Never an empty list in place of a refusal |
 | `visuals.attachment_visibility` | kiln.visuals, server world | `visuals.creature_attachments`, `world.tracked_writes`, the `Hide` layout, and kiln.visuals declared its tracked writes of `Hide` at start | `Hide()` throws `KilnUnavailableException` |
 
@@ -104,28 +101,6 @@ extent, a cell that is not loaded, or a busy terrain lock. Never read an incompl
 
 Both calls are read-only. They write nothing, hook nothing, call no game function and need no graphics device. There is
 no change event.
-
-## Collider rays
-
-`Queries.RaycastColliders(from, to, realm = 0)` is published with its final shape so mods can be written against it, but
-the row `queries.collider_ray` is **off on every game build**. Kiln has not yet qualified the game's narrow-phase collider
-cast and its mapping from a shape to its owning entity. Until it does, the call throws `KilnUnavailableException`. For a
-box test against props now, use `Build.PropsOverlapping` with `PropExtent.Model`. For walls, floors and the ground, use
-`Queries.RaycastVoxels`.
-
-What an answer will mean once the row is on:
-
-- `Ok` with a `Hit`: the nearest physics surface on the segment. `Hit.Position` is where the segment meets it.
-  `Hit.Distance` is the metres from `from` (0 when `from` is inside the shape). `Hit.Normal` is the unit surface normal,
-  turned to face `from`. `Hit.Entity` is the owning entity, or `EntityId.None` for static world geometry with no owner.
-  `Hit.IsProp` says whether that owner is a prop.
-- `Ok` without a `Hit`: the whole segment was proven clear of **resident** colliders.
-- Not `Ok`: nothing is known (`ColliderRayUnavailable`, `NotResident`, `RealmUnavailable`, `InsideProgram` …). **Never
-  read a refusal as clear**: an unqualified answer must not pass a placement or visibility check.
-
-The same rules as the voxel rays apply. The segment must be finite, have a length, and be at most `Queries.MaxRayLength`
-(256 m). Realm 0 is the overworld; no other realm is served. The call is refused off the tick thread and inside a world
-program's update, a wrap stage or a game system hook.
 
 ## Creature attachments
 

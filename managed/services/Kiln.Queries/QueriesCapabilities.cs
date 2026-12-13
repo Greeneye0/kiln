@@ -36,9 +36,6 @@ internal static unsafe class QueriesCaps
     /// name (and template reads), their layout found by name in kiln.types. Needs no kiln.queries table. Off on a game joined to
     /// a server.</summary>
     public const string Crops = "queries.crops";
-    /// <summary>kiln.queries' collider ray (<see cref="Queries.RaycastColliders"/>; since 0.2.0-dev.33). The native service reports
-    /// it (unavailable on every build until a narrow-phase cast is qualified); this side lowers it for an older table.</summary>
-    public const string ColliderRay = "queries.collider_ray";
 
     private const string World = "kiln.world";
     private const string WorldEntities = "world.entities", WorldFind = "world.find";
@@ -49,9 +46,7 @@ internal static unsafe class QueriesCaps
     private static void Report()
     {
         var here = QueriesNative.T != null && Capabilities.Is(Service);
-        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, "queries.playable_bounds", "queries.shroud", ColliderRay]);
-        else if (QueriesNative.Colliders == null)
-            ServiceCaps.LowerOff(ColliderRay, CapabilityReason.ServiceOlder, "kiln.queries is older than 0.2.0-dev.33: no collider ray");
+        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, "queries.playable_bounds", "queries.shroud"]);
         const string missing = "a required query dependency is unavailable";
         // Static's `needs` only explain an off row: whether each need is on is asked here
         ServiceCaps.Static(Ground, here && Capabilities.Is(VoxelRay), CapabilityReason.ServiceMissing, missing, Service, VoxelRay);
@@ -80,8 +75,7 @@ internal static unsafe class QueriesCaps
         (capability != OverlapOrigins || Capabilities.Is(WorldFind)) &&
         (capability != Reachability || Capabilities.Is(Path)) &&
         (capability != Water || QueriesNative.Watered != null) &&
-        (capability != WaterWrite || QueriesNative.WaterWritten != null) &&
-        (capability != ColliderRay || QueriesNative.Colliders != null);
+        (capability != WaterWrite || QueriesNative.WaterWritten != null);
 
     /// <summary>Throws <see cref="KilnUnavailableException"/> naming <paramref name="capability"/> unless it is available
     /// now. The composed rows are decided when they are reported, from the table and dependencies as they were then; a

@@ -8,8 +8,7 @@ Use `Build`, `Creatures`, `Visuals` and `World` in your mod's `KilnServices`.
 
 **Availability in dev.33.** Everything runs on the server world's tick: a dedicated server, or the world of a game that
 hosts. Prop model boxes need the game's model data, which a **host** has and a dedicated server does not. On a dedicated
-server `PropGeometry.Model` is unknown with a reason, and overlap answers are incomplete. Collider boxes and collider rays
-(`queries.collider_ray`) are off on every game build for now. Check `Capabilities.Is(...)` and show
+server `PropGeometry.Model` is unknown with a reason, and overlap answers are incomplete. Collider boxes are off on every game build for now. Check `Capabilities.Is(...)` and show
 `Capabilities.Why(...)` when a row is off.
 
 ## Units and axes
@@ -108,26 +107,6 @@ What to expect:
   to track deaths.
 - A `CreatureAttachment` is a snapshot of one child. If the creature swaps weapons, `Hide()` on the old one throws
   `InvalidOperationException`. List the creature again.
-
-## Collider rays
-
-`Queries.RaycastColliders(from, to)` has its final shape: the nearest physics surface on the segment, with the owning
-entity, the hit point, the surface normal facing `from`, and the distance from `from`. It is **off on every game build**
-until Kiln qualifies the game's collider cast, and calling it throws `KilnUnavailableException`. Check the row before you
-call it, and never treat a refusal as a clear line:
-
-```csharp
-if (Capabilities.Is("queries.collider_ray"))
-{
-    var ray = Queries.RaycastColliders(eye, target);
-    if (ray.Ok && ray.Hit is { } hit) Log.Info($"blocked by {hit.DisplayName}");
-    else if (ray.Ok) Log.Info("clear");
-    else Log.Info($"unknown: {ray.Reason}");   // not clear: nothing is known
-}
-```
-
-Until then, use `Build.PropsOverlapping` with `PropExtent.Model` for props, and `Queries.RaycastVoxels` for walls, floors
-and the ground.
 
 ## Model references
 

@@ -294,7 +294,6 @@ static int game_calls = 0, ray_reports = 0;
 static std::string ray_report_text;
 static std::map<std::string, uint32_t> reported_rows;
 static bool placement_exclusions_reported = false;
-static bool collider_ray_reported = false;  // 33.x
 static uint32_t placement_exclusions_state = 0;
 // kiln.internal.world.lifetime as kiln.queries sees it: published or not, covering or not, the enrolled ids
 static KilnWorldLifetimeInternalApi fake_lifetime{};
@@ -464,7 +463,6 @@ static void service_start(uint32_t minimum) {
     ray_report_text.clear();
     reported_rows.clear();
     placement_exclusions_reported = false;
-    collider_ray_reported = false;
     placement_exclusions_state = 0;
     g_lifetime = nullptr;
     fake_lifetime = {};
@@ -510,11 +508,6 @@ static void service_start(uint32_t minimum) {
         if (row == "queries.door_control" || row == "queries.door_persistence") {
             CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SERVICE_MISSING);
             return KILN_OK; // this fixture intentionally has no reflected door fields
-        }
-        if (row == "queries.collider_ray") {  // 33.x: off on every build until a narrow-phase cast is qualified
-            CHECK(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_SYMBOL_MISSING);
-            collider_ray_reported = true;
-            return KILN_OK;
         }
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
               row == "queries.water" || row == "queries.water_write");
@@ -1028,10 +1021,8 @@ static void test_placement_voxel_coverage_with_unknown_collider_residency() {
 }
 
 // 33.x (api-geometry): coverage probes every terrain cell on one step and never reports resident on a missing reading;
-// the collider ray validates, then refuses: it never answers "clear" without a qualified cast.
-static void test_coverage_and_collider_ray() {
+static void test_cell_coverage() {
     service_start(kRayMinLengthBits);
-    CHECK(collider_ray_reported);
     ++service_step;
     service_world.in_program = [] { return world_in_program; };
     KilnQueryCoverage c{};
@@ -1059,21 +1050,6 @@ static void test_coverage_and_collider_ray() {
     CHECK(t_coverage(0, &lo, &hi, &c) == KILN_ERR_WRONG_THREAD && why() == "InsideProgram");
     world_in_program = false;
 
-    KilnQueryRayRequest r{};
-    r.size = sizeof r;
-    r.from = {100, 50, 100};
-    r.to = {100, 50, 100};
-    KilnQueryColliderRayResult h{};
-    h.size = sizeof h;
-    CHECK(t_ray_colliders_by(7, &r, &h) == KILN_ERR_INVALID_ARGUMENT);  // zero length
-    r.to = {120, 50, 100};
-    CHECK(t_ray_colliders_by(7, &r, &h) == KILN_OK && !h.ok && !h.hit &&
-          std::string(h.reason.ptr, h.reason.len) == "ColliderRayUnavailable");
-    r.realm = 1;
-    CHECK(t_ray_colliders_by(7, &r, &h) == KILN_OK && !h.ok && std::string(h.reason.ptr, h.reason.len) == "RealmUnavailable");
-    r.realm = 0;
-    h.size = sizeof h - 8;
-    CHECK(t_ray_colliders_by(7, &r, &h) == KILN_ERR_INVALID_ARGUMENT);
     collider_resident = false;  // the fixture's default for the tests after this one
     lose_residency = false;
 }
@@ -1193,9 +1169,9 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 208 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
-          offsetof(KilnQueriesApi, coverage) == 192 && offsetof(KilnQueriesApi, ray_colliders_by) == 200);
-    CHECK(kTable.coverage == &t_coverage && kTable.ray_colliders_by == &t_ray_colliders_by);
+          sizeof(KilnQueriesApi) == 200 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
+          offsetof(KilnQueriesApi, coverage) == 192);
+    CHECK(kTable.coverage == &t_coverage);
     // appended in 0.2.47: extended paths followed by directional doors
     CHECK(kTable.header.size == sizeof(KilnQueriesApi) && kTable.header.version == KILN_QUERIES_VERSION);
     CHECK(kTable.path_submit_ex == &kq::t_path_submit_ex && kTable.path_poll_ex == &kq::t_path_poll_ex);
@@ -1889,7 +1865,7 @@ int main() {
     test_placement_origins();
     test_placement_origin_batch();
     test_placement_volume_budget();
-    test_coverage_and_collider_ray();
+    test_cell_coverage();
     test_placement_exclusions_lifetime();
     test_placement_voxel_coverage_with_unknown_collider_residency();
     test_path_classify();
