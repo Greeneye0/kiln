@@ -37,7 +37,12 @@ public sealed class HarnessGrapple
     public bool Linked
     {
         get { lock (State.Lock) return State.Linked; }
-        set { lock (State.Lock) State.Linked = value; }
+        set
+        {
+            lock (State.Lock) State.Linked = value;
+            if (GrappleTargets.WorldOverride is GrappleFake.World w && ReferenceEquals(w.Harness, _harness))
+                GrappleTargets.ReportRows();
+        }
     }
 
     /// <summary>What runs: <see cref="ClientState.Hosting"/> (default), <see cref="ClientState.DedicatedServer"/>,

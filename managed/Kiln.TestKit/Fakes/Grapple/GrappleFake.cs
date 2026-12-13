@@ -24,7 +24,11 @@ internal sealed class GrappleFake : IKitFake
 
     public void Register() { }
 
-    public void Start(KilnHarness harness) => GrappleTargets.WorldOverride = new World(harness, KitFakes.State<GrappleFakeState>(harness));
+    public void Start(KilnHarness harness)
+    {
+        GrappleTargets.WorldOverride = new World(harness, KitFakes.State<GrappleFakeState>(harness));
+        GrappleTargets.ReportRows();
+    }
 
     public void BeforeStep(KilnHarness harness, ulong step) { }
 
@@ -36,7 +40,7 @@ internal sealed class GrappleFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("GrappleTargets", CoverageKind.RecordingFake, ["kiln.gameplay.grapple"],
+        rows.Add(new CoverageRow("GrappleTargets", CoverageKind.RecordingFake, [Service, GrappleTargets.EligibilityCapability, GrappleTargets.FlyingEnemyCapability],
             "GrappleTargets' own code on a scripted world (KilnHarness.Grapple): Subscribe's checks, load order and the last explicit " +
             "answer, a fault or a missing fact keeping the game's answer, the handshake's rule per role (a host's own player, matched or " +
             "unmatched clients, a joined client's server), readiness and unload; Offer asks as the game's link would. Not modelled: the " +

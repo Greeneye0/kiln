@@ -97,6 +97,18 @@ public sealed class GrappleHarnessTests
     }
 
     [Fact]
+    public void GrappleCapabilitiesFollowTheScriptedLink()
+    {
+        using var kiln = new KilnHarness();
+        Assert.True(kiln.Run(() => Capabilities.Is(GrappleTargets.EligibilityCapability)));
+        kiln.Grapple.Linked = false;
+        Assert.False(kiln.Run(() => Capabilities.Is(GrappleTargets.EligibilityCapability)));
+        Assert.False(kiln.Run(() => Capabilities.Is(GrappleTargets.FlyingEnemyCapability)));
+        kiln.Grapple.Linked = true;
+        Assert.True(kiln.Run(() => Capabilities.Is(GrappleTargets.FlyingEnemyCapability)));
+    }
+
+    [Fact]
     public void ADisposedHarnessCannotOfferCandidatesToTheNextHarness()
     {
         var first = new KilnHarness();
