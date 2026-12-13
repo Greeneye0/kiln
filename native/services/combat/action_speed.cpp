@@ -1364,17 +1364,19 @@ void boot_sampler() {
 // (the client sites). The parts that are off say why in the creature status.
 void creatures_ready() {
     std::string why;
-    // the instance's identity and trigger come from the game's reflection only (no compiled-in offsets): without it the
-    // creature parts stay off
-    int64_t sid = -1, ttime = -1, ttype = -1;
+    // Require reflection to agree with the sequence tap on the qualified builds.
+    int64_t sid = -1, ttime = -1, ttype = -1, current = -1;
     bool fields = field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
                         field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.triggerTime", &ttime) &&
                         field_path("keen::actor::ActionSequence", "triggerContext.triggerType", &ttype) && sid >= 0 && ttime >= 0 &&
-                        ttype >= 0;
+                        ttype >= 0 && field_path("keen::actor::ActionSequence", "playbackContext.currentTime", &current) &&
+                        current == 0x180;
     if (fields) g_clayout.seq_id = sid, g_clayout.trigger_time = ttime, g_clayout.trigger_type = ttype;
     int64_t hit = -1, death = -1;
-    if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit)) g_clayout.hit_reaction = static_cast<int32_t>(hit);
-    if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death)) g_clayout.death = static_cast<int32_t>(death);
+    if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit) && hit >= 0 && hit <= 0xffff)
+        g_clayout.hit_reaction = static_cast<int32_t>(hit);
+    if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death) && death >= 0 && death <= 0xffff)
+        g_clayout.death = static_cast<int32_t>(death);
     for (const char* name : {"Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "SpecialAbility",
                              "ExternalTrigger", "ExternalAbortAndOverride"}) {
         int64_t value = -1;

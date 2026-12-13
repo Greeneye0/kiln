@@ -585,7 +585,10 @@ struct CLayout {
     int32_t hit_reaction = -1, death = -1;  // keen::actor::ActionSequenceTrigger HitReaction, Death (-1: the build lacks them)
     uint64_t attack_triggers = 0;  // reflected attack and external launch routes, no reaction or movement routes
     bool ok() const {
-        return attack_triggers && seq_id >= 0 && trigger_time >= 0 && trigger_type >= 0 && hit_reaction >= 0 && hit_reaction <= 0xffff &&
+        // Only the layouts qualified on both 1321983 builds. Named fields alone do not
+        // prove a new offset is readable at the existing sequence tap.
+        return attack_triggers && seq_id == 0 && trigger_time == 8 && trigger_type == 0x18 &&
+               hit_reaction >= 0 && hit_reaction <= 0xffff &&
                death >= 0 && death <= 0xffff && hit_reaction != death;
     }
     bool excluded(const uint8_t* seq) const {

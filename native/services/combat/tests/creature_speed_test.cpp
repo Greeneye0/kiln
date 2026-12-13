@@ -370,6 +370,12 @@ static void transitions() {
     w.CL.death = -1;
     CHECK(!w.CL.ok());
     w.CL.death = kDeath;
+    auto invalid = w.CL;
+    invalid.trigger_time = 3063;
+    CHECK(!invalid.ok());
+    invalid = w.CL;
+    invalid.seq_id = 8;
+    CHECK(!invalid.ok());
     // the table changed (another mod's value, a clear): the same instance takes the new rate at once
     w.rows({row(5000, 7, 4.0f, {1, 2})});
     CHECK(step(seq_of(1), 10, kExternalTrigger, 101) == 133'333'332);
