@@ -3,3 +3,5 @@ const Kiln.Ui.CharacterPreviewEntityCapability = "ui.character_preview.entity" -
 Kiln.UiCharacterPreview.DisplayName.get -> string!
 Kiln.UiCharacterPreview.Subject.get -> Kiln.EntityId
 static Kiln.Ui.CreateCharacterPreview(Kiln.EntityId subject, int width, int height) -> Kiln.UiCharacterPreview!
+const Kiln.Ui.World.LocalSilhouetteCapability = "ui.local_silhouette" -> string!
+static Kiln.Ui.World.LocalSilhouette(Kiln.Color tint) -> System.IDisposable!
