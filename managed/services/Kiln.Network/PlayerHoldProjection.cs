@@ -16,6 +16,8 @@ internal static unsafe class PlayerHoldProjection
     // kiln.net pads every game-transport frame with zeros to a 4-byte multiple (native/services/net/session_io.cpp).
     // Data frames have an 8-byte header, so a 57-byte Acknowledgement arrives as 60 bytes (3 trailing zero bytes).
     internal const int ChannelMaxMessageBytes = 60;
+    // A successful send queues a frame. Either end can still drop it before dispatch.
+    internal const int RetryMs = 500;
 
     internal static bool IsTransportPadding(int consumed, ReadOnlySpan<byte> rest)
     {
@@ -78,7 +80,7 @@ internal static unsafe class PlayerHoldProjection
             var session = r.UInt64();
             var sequence = r.UInt64();
             var installed = r.Byte();
-            if (s.Actions == 0 || session == 0 || sequence == 0 || installed > 1 ||
+            if ((s.Actions == 0 && installed == 0) || session == 0 || sequence == 0 || installed > 1 ||
                 !IsTransportPadding(AcknowledgementBytes, r.Rest()))
                 throw new NetFormatException("invalid player action hold acknowledgement");
             return new(s, session, sequence, installed == 1);
@@ -93,11 +95,25 @@ internal static unsafe class PlayerHoldProjection
         internal bool NeedsRefresh;
         private Snapshot? _confirmed;
         private ulong _clientSession;
+        private long _retryAt;
+
+        internal void Published(Snapshot snapshot, ulong newest, long now)
+        {
+            Sent = snapshot;
+            NewestHold = newest;
+            NeedsRefresh = false;
+            _retryAt = now + RetryMs;
+        }
+
+        // Repeat the exact revision so a slow acknowledgement still matches. A loss
+        // instead needs a new revision carrying the sequence we just observed.
+        internal bool RetryDue(long now) => !NeedsRefresh && _confirmed != Sent && now >= _retryAt;
 
         internal bool Accepts(Acknowledgement ack)
         {
             if (ack.Sequence <= LastSequence || ack.ClientSession < _clientSession) return false;
             if (ack.Installed) return ack.Snapshot == Sent;
+            if (ack.Snapshot.Actions == 0) return false;
             // A client may lose a valid installation before its positive reply reaches us. A late loss may
             // clear that incarnation, but can never confer readiness or address a different player.
             return ack.Snapshot == _confirmed || (ack.Snapshot.IsFor(Sent.Entity, Sent.World, Sent.Connection) &&
@@ -125,9 +141,58 @@ internal static unsafe class PlayerHoldProjection
     // Client main thread state. The native client also clears the applied projection at world stop.
     private static NetPeer? _server;
     private static ulong _clientLink;
-    private static ulong _latestRevision, _ackSequence, _appliedClientSession, _lossSequence;
-    private static Snapshot? _pending, _applied;
-    private static Acknowledgement? _outbound;
+    private static ClientProjection _client = new();
+
+    internal sealed class ClientProjection
+    {
+        private ulong _ackSequence, _lossSequence;
+        private Snapshot _latest;
+        private Acknowledgement? _outbound;
+        private long _retryLossAt;
+        internal Snapshot? Pending, Applied;
+        internal ulong Session;
+
+        internal void Receive(Snapshot snapshot)
+        {
+            if (snapshot.Revision < _latest.Revision || (snapshot.Revision == _latest.Revision && snapshot != _latest)) return;
+            _latest = snapshot;
+            // ClientReplace accepts exact duplicates idempotently. Reply again after a lost
+            // acknowledgement, but never reinstall a mask that predates a local loss.
+            if (snapshot.CanInstallAfter(_lossSequence)) Pending = snapshot;
+            else
+            {
+                Pending = null;
+                _outbound = new(snapshot, Session, _lossSequence, false);
+                _retryLossAt = 0;
+            }
+        }
+
+        internal void Installed(Snapshot snapshot, ulong session)
+        {
+            Applied = snapshot.Actions == 0 ? null : snapshot;
+            Pending = null;
+            Session = session;
+            _outbound = new(snapshot, session, ++_ackSequence, true);
+        }
+
+        internal void Lost(Snapshot current)
+        {
+            _lossSequence = ++_ackSequence;
+            _outbound = new(current, Session, _lossSequence, false);
+            _retryLossAt = 0;
+            Pending = Applied = null;
+        }
+
+        internal Acknowledgement? Due(long now) => _outbound is { Installed: false } && now < _retryLossAt ? null : _outbound;
+
+        internal void Queued(long now)
+        {
+            // A positive reply is solicited again by the server. A loss may be the
+            // only traffic on a confirmed hold until the server observes it.
+            if (_outbound is { Installed: true }) _outbound = null;
+            else _retryLossAt = now + RetryMs;
+        }
+    }
 
     internal static void Start()
     {
@@ -187,7 +252,9 @@ internal static unsafe class PlayerHoldProjection
         var t = _link;
         var channel = _channel;
         // Every server step: the idle case must not allocate (no LINQ over the dictionary).
-        if (t == null || channel is null || (t->ServerActive(_owner) == 0 && !AnyProjected())) return;
+        if (t == null || channel is null) return;
+        var now = Environment.TickCount64;
+        if (t->ServerActive(_owner) == 0 && !AnyProjected(now)) return;
         var peers = NetEngine.ServerPeers();
         foreach (var stale in SentByPeer.Keys.Where(p => !peers.Contains(p)).ToArray()) EndPeer(stale);
         foreach (var peer in peers)
@@ -201,16 +268,16 @@ internal static unsafe class PlayerHoldProjection
             SentByPeer.TryGetValue(peer, out var sent);
             if (peer.Player.IsNone || Players.Find(peer.Player) is not { InGame: true } player)
             {
-                if (sent is null || (sent.Sent.Actions == 0 && !sent.NeedsRefresh)) continue;
+                if (sent is null) continue;
+                if (sent.Sent.Actions == 0 && !sent.NeedsRefresh)
+                {
+                    Retry(peer, sent);
+                    continue;
+                }
                 var old = sent.Sent;
                 t->ServerPeerEnded(_owner, old.Entity, old.Connection);
                 var cleared = old with { Actions = 0, Revision = ++_serverRevision, SeenClientSequence = sent.LastSequence };
-                if (channel.SendTo(peer, cleared))
-                {
-                    sent.Sent = cleared;
-                    sent.NewestHold = 0;
-                    sent.NeedsRefresh = false;
-                }
+                if (channel.SendTo(peer, cleared)) sent.Published(cleared, 0, now);
                 continue;
             }
             var stamp = PlayerIdentity.StampOf(player);
@@ -225,23 +292,32 @@ internal static unsafe class PlayerHoldProjection
                 actions = 0;
             }
             if (!replaced && sent?.NeedsRefresh != true && actions == (sent?.Sent.Actions ?? 0) &&
-                newest <= (sent?.NewestHold ?? 0)) continue;
+                newest <= (sent?.NewestHold ?? 0))
+            {
+                if (sent != null) Retry(peer, sent);
+                continue;
+            }
             var snapshot = new Snapshot(player.Entity.Value, actions, ++_serverRevision, world, stamp, sent?.LastSequence ?? 0);
             if (!channel.SendTo(peer, snapshot)) continue;
             if (actions == 0) t->ServerConfirm(_owner, snapshot.Entity, stamp, peer.Id, world, 0, 0);
             var projection = sent ?? new PeerProjection();
-            projection.Sent = snapshot;
-            projection.NewestHold = newest;
-            projection.NeedsRefresh = false;
+            projection.Published(snapshot, newest, now);
             SentByPeer[peer] = projection;
+        }
+
+        void Retry(NetPeer peer, PeerProjection sent)
+        {
+            if (!sent.RetryDue(now)) return;
+            channel.SendTo(peer, sent.Sent);
+            sent.Published(sent.Sent, sent.NewestHold, now);
         }
     }
 
     // A peer that still has a hold to clear or a lost installation to refresh.
-    private static bool AnyProjected()
+    private static bool AnyProjected(long now)
     {
         foreach (var p in SentByPeer.Values)
-            if (p.Sent.Actions != 0 || p.NeedsRefresh) return true;
+            if (p.Sent.Actions != 0 || p.NeedsRefresh || p.RetryDue(now)) return true;
         return false;
     }
 
@@ -257,6 +333,13 @@ internal static unsafe class PlayerHoldProjection
         var s = ack.Snapshot;
         if (!SentByPeer.TryGetValue(peer, out var current) || !current.Accepts(ack) || Available(peer) == 0)
             return;
+        // A clear only retires this peer's delivery retry. Its character may already
+        // have left. It must never modify the native state of a replacement.
+        if (s.Actions == 0)
+        {
+            current.Confirmed(ack);
+            return;
+        }
         if (ack.Installed && (!ReferenceEquals(Network.PeerOf(new EntityId(s.Entity)), peer) ||
             (s.Actions & ~Available(peer)) != 0))
             return;
@@ -278,10 +361,8 @@ internal static unsafe class PlayerHoldProjection
             _server = ctx.Sender;
             ++_clientLink;
         }
-        if (snapshot.Revision <= _latestRevision) return;
-        _latestRevision = snapshot.Revision;
         ObserveLostInstallation();
-        if (snapshot.CanInstallAfter(_lossSequence)) _pending = snapshot;
+        _client.Receive(snapshot);
         PumpClient();
     }
 
@@ -295,40 +376,29 @@ internal static unsafe class PlayerHoldProjection
             return;
         }
         ObserveLostInstallation();
-        if (_pending is { } s)
+        if (_client.Pending is { } s)
         {
             const int Unavailable = 3; // the intended local player or its world is still loading
             ulong session;
             var rc = _link->ClientReplace(_owner, _clientLink, s.Revision, s.Entity, s.Actions, &session);
-            if (rc != Unavailable) _pending = null;
-            if (rc == 0)
-            {
-                _applied = s.Actions == 0 ? null : s;
-                _appliedClientSession = session;
-                if (s.Actions != 0) _outbound = new(s, session, ++_ackSequence, true);
-                else if (_outbound is { Installed: true }) _outbound = null;
-            }
+            if (rc == 0) _client.Installed(s, session);
+            else if (rc != Unavailable) _client.Pending = null;
         }
-        if (_outbound is { } reply && channel.SendToServer(reply)) _outbound = null;
+        var now = Environment.TickCount64;
+        if (_client.Due(now) is { } reply && channel.SendToServer(reply)) _client.Queued(now);
     }
 
     private static void ObserveLostInstallation()
     {
-        if (_applied is not { } current ||
-            _link->ClientInstalled(_owner, _clientLink, current.Revision, current.Entity, current.Actions, _appliedClientSession) != 0)
-            return;
-        // A replacement client world cannot inherit this snapshot. Wait for the server to see this loss and send again.
-        _lossSequence = ++_ackSequence;
-        _outbound = new(current, _appliedClientSession, _lossSequence, false);
-        _pending = _applied = null;
+        if (_client.Applied is { } current &&
+            _link->ClientInstalled(_owner, _clientLink, current.Revision, current.Entity, current.Actions, _client.Session) == 0)
+            _client.Lost(current);
     }
 
     private static void ClearClient()
     {
         if (_server != null) _link->ClientClear(_owner, _clientLink);
         _server = null;
-        _latestRevision = _ackSequence = _appliedClientSession = _lossSequence = 0;
-        _pending = _applied = null;
-        _outbound = null;
+        _client = new();
     }
 }
