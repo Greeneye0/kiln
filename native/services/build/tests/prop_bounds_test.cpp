@@ -208,7 +208,7 @@ static void test_absent_unknown_hidden() {
     // an empty LOD 0 (known no geometry) -> known invisible even if not hidden
     Part e = part_box(pose(0, 0, 0), 0, 0, 0, 1, 1, 1, false, Hidden::No);
     g = measure(&e, 1);
-    CHECK(g.visible.known && !g.visible.visible && g.model.any);
+    CHECK(g.visible.known && !g.visible.visible && g.model.known && !g.model.any);
     // geometry unknown -> visibility unknown
     e.geometry_known = false;
     g = measure(&e, 1);
@@ -217,11 +217,11 @@ static void test_absent_unknown_hidden() {
     Part u = part_box(pose(0, 0, 0), 0, 0, 0, 1, 1, 1);
     u.placed = false;
     g = measure(&u, 1);
-    CHECK(!g.model.known && g.model.reason == kReasonUnplaced);
+    CHECK(!g.model.known && g.model.reason == kReasonUnplaced && !g.visible.known);
     // a bad pose -> extent unknown (kReasonBadBox)
     Part b = part_box(pose(0, 0, 0, 0, 0, 0, 0), 0, 0, 0, 1, 1, 1);
     g = measure(&b, 1);
-    CHECK(!g.model.known && g.model.reason == kReasonBadBox);
+    CHECK(!g.model.known && g.model.reason == kReasonBadBox && !g.visible.known);
 }
 
 static void test_decide() {

@@ -162,14 +162,19 @@ inline Geometry measure(const Part* parts, size_t count) {
             if (!reason) reason = p.model_reason;
             break;
         case PartModel::Bounds: {
+            if (p.geometry_known && !p.geometry) break;
             Pose pose = p.pose;
             Box b{};
             if (!p.placed) {
                 model_known = false;
+                invisible_known = false;
                 if (!reason) reason = kReasonUnplaced;
+                break;
             } else if (!normalise(&pose) || !world_box(p.lmin, p.lmax, pose, &b)) {
                 model_known = false;
+                invisible_known = false;
                 if (!reason) reason = kReasonBadBox;
+                break;
             } else {
                 unite(&u, &any_box, b);
             }
