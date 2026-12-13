@@ -15,8 +15,8 @@
     "native/services/camera/camera.cpp:355-360": "write_row(\"camera.server_mode",
     "native/services/camera/camera.cpp:361-362": "if (!(remote & KILN_CAMERA_CAP_REMOTE",
     "native/services/camera/camera.cpp:367": "row(\"camera.resource_profile",
-    "native/services/camera/local.cpp:332-356": "const bool snapshot_row",
-    "native/services/camera/local.cpp:350": "selection = install_select",
-    "native/services/camera/local.cpp:353": "captured = install_capture"
+    "native/services/camera/local.cpp:358-382": "const bool snapshot_row",
+    "native/services/camera/local.cpp:377": "selection = install_select",
+    "native/services/camera/local.cpp:380": "captured = install_capture"
   }
 }

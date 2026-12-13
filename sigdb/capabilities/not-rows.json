@@ -17,6 +17,7 @@
     "game.from": "Kiln.Blocks: a block field path named in a BlockError",
     "game.offset": "Kiln.Blocks: a block field path named in a BlockError",
     "game.position": "Kiln.Blocks: a block field path named in a BlockError",
+    "kiln.animation-stop": "kiln.playeranim passes this sequence name to playback::register_sequence when serving the stop animation.",
     "kiln.blocks": "Kiln.Blocks: owner/log name of its rows set (ServiceCapRows), save bundle and creature-control owner; Kiln.Blocks reports no row of this name",
     "kiln.blocks.routines": "Kiln.Blocks: a native owner label (OwnerCreate) for routine registrations",
     "kiln.blocks.ui-world": "Kiln.Blocks: a native owner label (OwnerCreate) for the UI world snapshot",

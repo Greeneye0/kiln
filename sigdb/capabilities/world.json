@@ -106,7 +106,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:529",
+          "at": "native/services/world/world.cpp:537",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -118,7 +118,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:486-535"
+        "native/services/world/world.cpp:494-543"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -186,7 +186,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:495",
+        "native/services/world/world.cpp:503",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -425,8 +425,8 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:86",
-        "native/services/world/world.cpp:188",
+        "native/services/world/world.cpp:87",
+        "native/services/world/world.cpp:189",
         "native/services/world/teleport.cpp:266-273"
       ],
       "confidence": "checked",
@@ -552,8 +552,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:588",
-        "native/services/world/world.cpp:122",
-        "native/services/world/world.cpp:186",
+        "native/services/world/world.cpp:123",
+        "native/services/world/world.cpp:187",
         "native/services/queries/queries.cpp:314"
       ],
       "confidence": "checked",
@@ -657,8 +657,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:520",
-        "native/services/world/world.cpp:82",
-        "native/services/world/world.cpp:120-122"
+        "native/services/world/world.cpp:83",
+        "native/services/world/world.cpp:121-123"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -673,7 +673,7 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:543",
-        "native/services/world/world.cpp:84",
+        "native/services/world/world.cpp:85",
         "native/services/world/programs.cpp:909-920"
       ],
       "confidence": "checked",
@@ -689,8 +689,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:534",
-        "native/services/world/world.cpp:83",
-        "native/services/world/world.cpp:147-155"
+        "native/services/world/world.cpp:84",
+        "native/services/world/world.cpp:148-156"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -771,8 +771,8 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:183",
-        "native/services/world/world.cpp:136-143",
+        "native/services/world/world.cpp:184",
+        "native/services/world/world.cpp:137-144",
         "native/services/world/programs.cpp:783-872",
         "native/services/world/programs.cpp:953",
         "native/services/world/world_internal.h:46-63"
@@ -866,7 +866,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1295",
-        "native/services/world/world.cpp:114-119",
+        "native/services/world/world.cpp:115-120",
         "native/services/world/programs.cpp:1290-1326",
         "native/services/world/programs.cpp:1295"
       ],
@@ -893,6 +893,54 @@
       "evidence": ["native/core/src/services/rider_realm.h:9-19", "docs/re/rider-realm.md:28-42"],
       "confidence": "checked"
     },
+    "world.rider_teleport": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["world.teleport", "world.entity_incarnation", "world.programs", "kiln.players"],
+        "literals": ["native/services/world/wraps.h:14 program update pointer at 0x28"]
+      },
+      "hooks": [
+        {
+          "symbol": "world/GuardedTeleportUpdate",
+          "mode": "steer",
+          "at": "native/services/world/teleport.cpp:188-190"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Stages a sealed recovery move in the stock Teleport component. Enables the single matching row for one update after the destination and rider are revalidated, then seals it again.",
+          "via": ["world/QueuePush", "world/GuardedTeleportUpdate", "@world/GuardedTeleportRemoveOnly"],
+          "constants": ["world/teleport.applied", "world/teleport.target_entity", "world/teleport.find_ground"],
+          "layouts": [
+            "keen::ecs::Teleport@size", "keen::ecs::Teleport.targetEntityId", "keen::ecs::Teleport.delayEndTime",
+            "keen::ecs::Teleport.applied", "keen::ecs::Teleport.searchBestSpawnPosition",
+            "keen::ecs::CurrentTransform.transform", "keen::WorldTransform.position",
+            "keen::ecs::PlayerSpawnPoint@size", "keen::ecs::PlayerSpawnPoint.target", "keen::ecs::PlayerSpawnPoint.landingPads",
+            "keen::ecs::Offset.localOffset", "keen::ecs::Offset.worldOffset"
+          ],
+          "enums": ["keen::ecs::PlayerSpawnType.StartLocation", "keen::ecs::PlayerSpawnType.SavePoint", "keen::ecs::PlayerSpawnType.Base"],
+          "literals": [
+            "native/services/world/teleport.cpp:37 Teleport size 80",
+            "native/services/world/rider_teleport_permit.h:16-21 two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"
+          ],
+          "at": "native/services/world/teleport.cpp:143-149"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rider-teleport.json:21-24",
+        "native/services/world/teleport.cpp:116-122",
+        "native/services/world/teleport.cpp:152-167",
+        "native/services/world/teleport.cpp:196-209",
+        "native/services/world/teleport.cpp:315",
+        "native/services/world/teleport.cpp:338-353",
+        "native/services/world/teleport.cpp:414-427"
+      ],
+      "confidence": "checked",
+      "note": "The declaration is shared. Only a qualified dedicated server with the expected stock program, writable Teleport slot and matching layout can publish the private recovery service. Rider admission is checked separately."
+    },
     "world.read_other": {
       "kind": "sigdb-feature",
       "sides": [
@@ -911,7 +959,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1353-1362",
-        "native/services/world/world.cpp:116",
+        "native/services/world/world.cpp:117",
         "native/services/world/writes.cpp:108-122"
       ],
       "confidence": "checked",
@@ -956,7 +1004,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:131-134",
+        "native/services/world/world.cpp:132-135",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1051,8 +1099,8 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:125-129",
+        "native/services/world/world.cpp:86",
+        "native/services/world/world.cpp:126-130",
         "native/services/world/teleport.cpp:294-312",
         "native/services/world/teleport.cpp:644-660",
         "native/services/world/transform_layout.h:20-100"
@@ -1111,7 +1159,7 @@
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
         "native/services/world/programs.cpp:1384-1388",
-        "native/services/world/world.cpp:88-92"
+        "native/services/world/world.cpp:89-93"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."

@@ -650,6 +650,64 @@
       "confidence": "checked",
       "note": "Runtime row: world GUID and config path known, versioned sidecar loaded, serialized background I/O healthy. Position matching; no EMF slot import."
     },
+    "queries.collider_volume": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": ["kiln.queries"]
+      },
+      "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement"],
+      "evidence": [
+        "sigdb/symbols/server.d/placement-colliders.json:82-96",
+        "native/services/queries/placement_colliders.cpp:35-55",
+        "native/services/queries/placement_colliders.cpp:75-94",
+        "native/services/queries/queries.cpp:514-522"
+      ],
+      "confidence": "checked",
+      "note": "The dedicated server reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
+    },
+    "queries.collider_residency": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.queries"],
+        "constants": ["world.storage"]
+      },
+      "writes": [
+        {
+          "what": "Acquires and releases the terrain world read lock during the tile check.",
+          "constants": ["build/wrapper.world", "build/world.lock"],
+          "literals": ["native/services/queries/residency.cpp:140 reader count below 0xffff in a signed 32-bit lock"],
+          "at": "native/services/queries/residency.cpp:177-179"
+        },
+        {
+          "what": "Acquires and releases each referenced terrain resource record's read lock.",
+          "constants": [
+            "build/world.resources", "queries/residency.tile_handles",
+            "queries/residency.resource_blocks", "queries/residency.resource_block_count",
+            "queries/residency.resource_shift", "queries/residency.resource_mask",
+            "queries/residency.block_bytes", "queries/residency.block_records", "queries/residency.block_count",
+            "queries/residency.record_bytes", "queries/residency.record_lock"
+          ],
+          "literals": ["native/services/queries/residency.cpp:140 reader count below 0xffff in a signed 32-bit lock"],
+          "at": "native/services/queries/residency.cpp:167-173"
+        }
+      ],
+      "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement"],
+      "evidence": [
+        "sigdb/symbols/server.d/placement-colliders.json:131-161",
+        "native/services/queries/residency.cpp:57-95",
+        "native/services/queries/residency.cpp:135-153",
+        "native/services/queries/residency.cpp:214-229",
+        "native/services/queries/queries.cpp:514-522"
+      ],
+      "confidence": "checked",
+      "note": "On the dedicated server both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
+    },
     "queries.placement_exclusions": {
       "kind": "service-row",
       "sides": [
