@@ -381,6 +381,114 @@ fn finding<'a>(r: &'a Report, id: &str) -> &'a Finding {
     r.findings.iter().find(|f| f.id == id).unwrap_or_else(|| panic!("no {id} in {:#?}", r.findings))
 }
 
+fn sf_no_profile() -> serde_json::Value {
+    serde_json::json!({
+        "pid": 412, "mode": "off",
+        "gameProfile": {"exact": false, "target": "enshrouded.exe", "profilesRead": 36},
+        "mods": [{"id":"epic-boots","state":"skipped","reason":"no ShroudForge profile for this game build"},
+                 {"id":"other-pack","state":"skipped"}, {"id":"disabled-pack","state":"off"}]
+    })
+}
+
+#[test]
+fn sf_profile_missing_names_only_skipped_mods_and_reaches_the_summary_and_json() {
+    let f = Fx::healthy("sf-profile-missing");
+    f.w("kiln/state/shroudforge.json", sf_no_profile().to_string());
+    let r = build(&f.input());
+    let n = finding(&r, "sf-profile-missing");
+    assert_eq!(n.level, Level::Problem);
+    assert!(n.text.contains("epic-boots") && n.text.contains("other-pack") && !n.text.contains("disabled-pack"));
+    assert!(n.text.contains("0.2.0-dev.22") && n.text.contains("ShroudForge") && n.text.contains("profile"));
+    assert!(r.summary.contains(&format!("[problem] {}", n.text)));
+    let doc: serde_json::Value = serde_json::from_str(file(&r, "report.json").unwrap()).unwrap();
+    let rows: Vec<_> = doc["findings"].as_array().unwrap().iter().filter(|f| f["id"] == n.id).collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["level"], "problem");
+    assert_eq!(rows[0]["text"], n.text);
+}
+
+#[test]
+fn sf_profile_missing_distinguishes_the_last_boot_from_the_later_install_kr_exkr() {
+    let f = Fx::healthy("sf-profile-update");
+    let mut receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(f.game.join("kiln/.install.json")).unwrap()).unwrap();
+    receipt["runtime"]["version"] = "0.2.0-dev.32.38+20261212.447d32e".into();
+    receipt["updated"] = "2026-12-13T13:20:12Z".into();
+    f.w("kiln/.install.json", receipt.to_string());
+    f.w("kiln/logs/kiln.log", "[I 10:40:39.361] [kiln] Kiln 0.2.0-dev.32.22+20261205.4c26970 starting (pid 43136)\n");
+    let mut boot: serde_json::Value = serde_json::from_slice(&std::fs::read(f.game.join("kiln/state/boot.json")).unwrap()).unwrap();
+    boot["pid"] = 43136.into();
+    boot["kiln"] = "0.2.0-dev.32.22".into();
+    boot["started"] = "2026-12-12T15:40:39Z".into();
+    boot["written"] = "2026-12-12T15:40:41Z".into();
+    f.w("kiln/state/boot.json", boot.to_string());
+    let mut state = sf_no_profile();
+    state["pid"] = 43136.into();
+    state["updated"] = 1797090041.into();
+    f.w("kiln/state/shroudforge.json", state.to_string());
+    let r = build(&f.input());
+    let n = finding(&r, "sf-profile-missing");
+    assert_eq!(n.level, Level::Warning);
+    assert!(n.text.contains("epic-boots") && n.text.contains("0.2.0-dev.32.22") && n.text.contains("0.2.0-dev.32.38"), "{n:?}");
+    assert!(n.text.contains("Restart") && !n.text.contains("Check for a Kiln update"), "{n:?}");
+    assert!(r.summary.contains(&format!("[warning] {}", n.text)));
+    assert_eq!(r.facts.versions()["kiln"], "0.2.0-dev.32.38+20261212.447d32e");
+}
+
+#[test]
+fn sf_profile_missing_handles_reinstall_and_boot_without_build_metadata() {
+    let f = Fx::healthy("sf-profile-reinstall");
+    f.rm("kiln/logs/kiln.log");
+    let mut receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(f.game.join("kiln/.install.json")).unwrap()).unwrap();
+    receipt["runtime"]["version"] = "0.2.0-dev.22+first".into();
+    f.w("kiln/.install.json", receipt.to_string());
+    let mut state = sf_no_profile();
+    state["written"] = "2026-11-10T11:00:00Z".into();
+    state["mods"] = (1..=7).map(|i| serde_json::json!({"state":"skipped","id":format!("mod-{i}")})).collect();
+    f.w("kiln/state/shroudforge.json", state.to_string());
+    let report = build(&f.input());
+    let n = finding(&report, "sf-profile-missing");
+    assert_eq!(n.level, Level::Problem);
+    assert!(n.text.contains("mod-5 and 2 more") && !n.text.contains("mod-6"), "{n:?}");
+    receipt["updated"] = "2026-11-10T11:30:00Z".into();
+    f.w("kiln/.install.json", receipt.to_string());
+    let after = build(&f.input());
+    let n = finding(&after, "sf-profile-missing");
+    assert_eq!(n.level, Level::Warning);
+    assert!(n.text.contains("Restart the game or server and try again. If the mods still fail"), "{n:?}");
+}
+
+#[test]
+fn sf_profile_missing_requires_a_matching_start_and_skipped_mods() {
+    let f = Fx::healthy("sf-profile-negative");
+    for change in [
+        serde_json::json!({"pid": 413}), serde_json::json!({"pid": null}),
+        serde_json::json!({"mode":"hosted"}), serde_json::json!({"mode":"self-hosted"}),
+        serde_json::json!({"gameProfile":{"exact":true}}), serde_json::json!({"gameProfile":null}),
+        serde_json::json!({"gameProfile":{"exact":"false"}}), serde_json::json!({"mods":[]}),
+        serde_json::json!({"mods":[{"id":"inactive","state":"off"}]}),
+    ] {
+        let mut state = sf_no_profile();
+        state.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        f.w("kiln/state/shroudforge.json", state.to_string());
+        assert!(!ids(&build(&f.input())).contains(&"sf-profile-missing"), "{change}");
+    }
+    // A newer start can have a log but no boot.json yet.
+    f.w("kiln/state/shroudforge.json", sf_no_profile().to_string());
+    f.w("kiln/logs/kiln.log", "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.23 starting (pid 414)\n");
+    assert!(!ids(&build(&f.input())).contains(&"sf-profile-missing"));
+    // Wine can reuse the same pid. The state predates the new boot.
+    f.rm("kiln/logs/kiln.log");
+    let mut boot: serde_json::Value = serde_json::from_slice(&std::fs::read(f.game.join("kiln/state/boot.json")).unwrap()).unwrap();
+    boot["started"] = "2026-11-10T10:59:58Z".into();
+    f.w("kiln/state/boot.json", boot.to_string());
+    let mut state = sf_no_profile();
+    state["updated"] = 1.into();
+    f.w("kiln/state/shroudforge.json", state.to_string());
+    assert!(!ids(&build(&f.input())).contains(&"sf-profile-missing"));
+    f.w("kiln/state/shroudforge.json", sf_no_profile().to_string());
+    assert_eq!(finding(&build(&f.input()), "sf-profile-missing").level, Level::Problem);
+}
+
 fn file<'a>(r: &'a Report, name: &str) -> Option<&'a str> {
     r.files.iter().find(|(n, _)| n == name).map(|(_, b)| std::str::from_utf8(b).unwrap())
 }

@@ -135,6 +135,10 @@ Notes:
   27063612 hung at start. Kiln's fork no longer does that (one discovery per start; a result that cannot change is
   final for the session, [shroudforge-compat.md](shroudforge-compat.md)), but an installed upstream ShroudForge still
   does, so the check applies to both runtimes.
+- **After a Kiln update**, check which version ran. The [support report](launcher/support-report.md) lists the
+  version in the game folder and the version used at the last start. When that start skipped mods for lack of a
+  matching profile, the report flags `sf-profile-missing`. If you updated since then, restart the game or server
+  before trying the mod again. If the problem persists, collect a fresh report from the affected side.
 - Licences: Kiln is MIT. The bundled `shroudforge-runtime.dll` links kfc-parser and is GPL-3.0. Its licences, notice and
   source pointer are in `kiln/plugins/shroudforge/`, and every Kiln release includes its full source.
 
