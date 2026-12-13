@@ -244,6 +244,7 @@ void validation_and_retirement() {
     auto p = root(f.a, f.b);
     p.flags = 0;
     check(f.service.attach(12, p).reason == KILN_ATTACH_INVALID, "root requires explicit inheritance");
+    p = root(f.a, f.b);
     p.offset.orientation[3] = 0;
     check(f.service.attach(12, p).reason == KILN_ATTACH_INVALID, "refuse invalid quaternion");
     p = root(f.a, f.b);
