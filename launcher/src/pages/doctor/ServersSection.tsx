@@ -76,7 +76,10 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
   const state = t(`doctor.servers.state.${s.state}`, { count: s.count });
   const step = mine?.steps[0];
   const lastLine = step?.lines[step.lines.length - 1]?.text;
-  const kilnMissing = (step?.result as DoctorServerRepair | undefined)?.kilnFilesMissing;
+  const result = step?.result as DoctorServerRepair | undefined;
+  const kilnMissing = result?.kilnFilesMissing;
+  // A later scan can resolve Waiting or find a newer repair. Prefer its state to an old flow message.
+  const superseded = !!s.last && !!result && (s.last.id !== result.record.id || s.last.state !== result.record.state);
   return (
     <li data-server={s.serverId} data-server-state={s.state} data-running={s.running ? "" : undefined} className="k-stack" style={{ gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -106,13 +109,13 @@ function ServerRow({ s }: { s: DoctorServerCheck }) {
           {lastLine && <span className="k-muted">{lastLine}</span>}
         </div>
       )}
-      {mine && mine.state !== "running" && (
+      {mine && mine.state !== "running" && !superseded && (
         <p data-server-result={mine.state} className={mine.state === "done" ? "" : "k-tone-err"} style={{ margin: 0 }}>
           {mine.state === "done" ? [mine.doneText, mine.detail].filter(Boolean).join(" ") : mine.error?.message ?? t("doctor.servers.canceled")}
         </p>
       )}
       {kilnMissing && <div><Button onClick={() => navigate(`/servers/${encodeURIComponent(s.serverId)}`)}>{t("doctor.servers.openServer")}</Button></div>}
-      {s.last && !mine && (
+      {s.last && (!mine || superseded) && (
         <p className="k-muted" style={{ margin: 0 }} data-server-last={s.last.state}>
           {t("doctor.servers.last", { state: hasKey(`doctor.state.${s.last.state}`) ? t(`doctor.state.${s.last.state}`) : s.last.state, ago: fmtAgo(s.last.at) })}
         </p>

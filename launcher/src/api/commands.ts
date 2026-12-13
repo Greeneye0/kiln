@@ -2895,8 +2895,7 @@ export interface DoctorServerCheck {
   /** Kiln's own files next to the server program: copied to the launcher's data folder before SteamCMD runs (empty:
    *  nothing of Kiln's is where SteamCMD writes). */
   kept: string[];
-  /** The game data carries mods beside Steam's clean copy: SteamCMD may put Steam's back; the next start with mods
-   *  writes them again. */
+  /** Backups or changed data indicate possible mods. The next modded start must check the base again. */
   dataMods: boolean;
   token: string;
   /** The last repair ("waiting": SteamCMD ran, but Kiln could not compare the files afterwards). */
