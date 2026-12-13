@@ -87,6 +87,7 @@ void KILN_CALL on_pull_check(KilnRegisters* r, void*) {
     const uint8_t first = static_cast<uint8_t>(r->r9);
     uint8_t flying_enemy = 0;
     std::memcpy(&flying_enemy, reinterpret_cast<const void*>(r->rsp + 0x20), 1);
+    if (first > 1 || flying_enemy > first) return;  // the second flag is the conjunction of both facts
     const bool original =
         g_predicate(reinterpret_cast<void*>(r->rcx), reinterpret_cast<void*>(r->rdx), type, first, flying_enemy);
     KilnGrappleCandidate c{};
@@ -94,9 +95,9 @@ void KILN_CALL on_pull_check(KilnRegisters* r, void*) {
     c.player = player_of(r->rbp);
     c.target = static_cast<KilnEntity>(r->r13);
     c.anchor = static_cast<KilnEntity>(r->rdi);
-    if (!c.player || !c.target || !c.anchor) return;
+    if (!c.player || c.player > 1023 || !c.target || !c.anchor) return;
     c.original = original ? 1 : 0;
-    c.flying_enemy = flying_enemy ? 1 : 0;
+    c.flying_enemy = flying_enemy;
     uint32_t faults = 0;
     const uint32_t decision = g_registry.decide(c, call_decider, &faults);
     g_asked.fetch_add(1, std::memory_order_relaxed);

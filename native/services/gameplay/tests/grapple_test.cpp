@@ -151,6 +151,12 @@ void unknowns() {
         c.*field = 0;
         check(r.decide(c, call_plain) == KILN_GRAPPLE_ORIGINAL && calls.order.empty(), "unknown identity skips native deciders");
     }
+    auto c = candidate();
+    c.player = 1024;  // first non-player entity (EntityId.IsPlayer)
+    check(r.decide(c, call_plain) == KILN_GRAPPLE_ORIGINAL && calls.order.empty(), "a non-player cannot authorize a pull");
+    c = candidate();
+    c.flying_enemy = 2;
+    check(r.decide(c, call_plain) == KILN_GRAPPLE_ORIGINAL && calls.order.empty(), "an invalid flying flag keeps the game answer");
 }
 
 void faults() {

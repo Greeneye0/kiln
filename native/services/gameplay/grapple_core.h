@@ -123,7 +123,9 @@ public:
     template <class Call>
     uint32_t decide(const KilnGrappleCandidate& candidate, Call&& call, uint32_t* faults = nullptr) {
         if (faults) *faults = 0;
-        if (!candidate.player || !candidate.target || !candidate.anchor) return KILN_GRAPPLE_ORIGINAL;
+        // Match EntityId.IsPlayer and the managed ABI checks before asking even a raw native decider.
+        if (candidate.size < sizeof candidate || !candidate.player || candidate.player > 1023 || !candidate.target ||
+            !candidate.anchor || candidate.original > 1 || candidate.flying_enemy > 1) return KILN_GRAPPLE_ORIGINAL;
         inside_.fetch_add(1, std::memory_order_seq_cst);
         ++depth_;
         const List* list = live_.load(std::memory_order_seq_cst);
