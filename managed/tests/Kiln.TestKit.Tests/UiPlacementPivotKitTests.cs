@@ -54,6 +54,31 @@ public sealed class UiPlacementPivotKitTests
     }
 
     [Fact]
+    public void The_kit_follows_the_window_when_the_mod_returns_to_center_placement()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<HandsMod>(new ModManifest("kit-center"));
+        kiln.Step();
+        var kit = kiln.UiPlacement;
+        kit.Restart();
+        var o = Corner with { StartOpen = true, AutoResize = false, Width = 320, Height = 240 };
+        using (var w = kiln.As(mod, () => Ui.Window("Shelf", _ => { }, o)))
+        {
+            kit.PlayerPlaces(w, 0.4f, 0.4f, 320, 240);
+            kit.Frame(w);
+        }
+        kit.Restart();
+        kit.ViewportWidth = 2560;
+        kit.Scale = 1.5f;
+        using var next = kiln.As(mod, () => Ui.Window("Shelf", _ => { }, o with { RememberPivot = null }));
+        var predicted = kit.Remembered(next)!.Value;
+        var drawn = kit.Frame(next)!.Value;
+        Assert.Equal(0.4f, drawn.X, 4);
+        Assert.Equal(drawn.X, predicted.X, 4);
+        Assert.Equal(drawn.Y, predicted.Y, 4);
+    }
+
+    [Fact]
     public void A_retitled_window_with_a_note_keeps_its_remembered_placement()
     {
         using var kiln = new KilnHarness();
