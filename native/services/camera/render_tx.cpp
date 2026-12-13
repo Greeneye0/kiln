@@ -28,7 +28,10 @@ constexpr uint32_t kGraveyardMax = 64;
 uint64_t LocalBackend::caps() const {
     // a faulted write, or a faulted capture (nothing could confirm a write any more): no visual write in this world
     if (write_fault_.load(std::memory_order_acquire) || frames_->faulted()) return 0;
-    return serving_.load(std::memory_order_acquire) & kLocalBits;
+    uint64_t bits = serving_.load(std::memory_order_acquire) & kLocalBits;
+    const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
+    if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
+    return bits;
 }
 
 KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** text) {
@@ -391,7 +394,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             if (q.lens_source == KILN_CAMERA_LENS_KEYS) a.fov = radians(pp.fov_degrees);
         }
         if (const uint32_t follow = p.follow()) {
-            // the target's copy from the newest client Pre: one completed step behind, never older than 250 ms (the one
+            // the target's copy from the newest client Pre or render-path refresh, never older than 250 ms (the one
             // position that depends on a sample: a stale copy would freeze the view on a target that moves on)
             const Sample* t = samples.find(follow == q.player_entity ? 0 : follow);
             const bool usable = t && t->state == kSamplePresent && t->epoch == p.epoch && now >= t->ns && now - t->ns <= kSampleValidNs;
@@ -452,9 +455,6 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             mail_m_.unlock();
         }
     }
-    SampleSet fresh;
-    if (samples_->try_read(&fresh)) r_samples_ = fresh;
-
     const RenderLayout& l = r.layout();
     uint8_t raw[kPoseBytes] = {};
     bool fault = false;
@@ -476,17 +476,69 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         return;
     }
 
-    const int64_t now = clock_->now_ns();
     const auto usable = [&](const std::shared_ptr<Plan>& p) {
         return p && epoch && p->epoch == epoch && !p->stop.load(std::memory_order_acquire) && (!p->alive || p->alive->load(std::memory_order_acquire)) &&
                !p->refusal.load(std::memory_order_acquire) && !p->end_reason.load(std::memory_order_acquire) && !p->released.load(std::memory_order_acquire);
     };
+    const bool can_write = !write_fault_.load(std::memory_order_acquire) && !frames_->faulted();
+    uint64_t live_caps = 0;
+    bool refreshed = false;
+    // Refresh active/staged follow targets right before evaluating and taking `now` (so `now >= t->ns` holds on a
+    // monotonic clock). Zero locks, zero ECS calls, and zero SampleBoard writes when no follow profile is live.
+    if (can_write && epoch && (r_staged_ || r_active_)) {
+        live_caps = caps();
+        if (refresh_ && (live_caps & KILN_CAMERA_CAP_LOCAL_PROFILE)) {
+            uint32_t targets[kSampleSlots];
+            uint32_t n = 0;
+            bool want_player = false;
+            for (const std::shared_ptr<Plan>* pp : {&r_staged_, &r_active_}) {
+                if (!usable(*pp)) continue;
+                const Plan& p = **pp;
+                if (p.release_ns.load(std::memory_order_acquire)) continue;
+                const uint32_t follow = p.follow();
+                if (!follow) continue;
+                if (follow == p.request.req.player_entity) {
+                    want_player = true;
+                } else if (n < kSampleSlots - 1) {
+                    bool seen = false;
+                    for (uint32_t i = 0; i < n; ++i) seen = seen || targets[i] == follow;
+                    if (!seen) targets[n++] = follow;
+                }
+            }
+            if (want_player || n > 0) {
+                SampleSet fresh{};
+                if (refresh_(epoch, want_player, targets, n, &fresh, refresh_user_)) {
+                    r_samples_ = fresh;
+                    refreshed = true;
+                }
+                if (frames_->epoch() != epoch) {
+                    frames_->expect(selection, none);
+                    last_out_ = natural;
+                    last_overridden_ = false;
+                    return;
+                }
+                live_caps = caps();
+            }
+        }
+    }
+    if (!refreshed) {
+        SampleSet fresh;
+        if (samples_->try_read(&fresh)) r_samples_ = fresh;
+    }
+
+    const int64_t now = clock_->now_ns();
+    // If KILN_CAMERA_CAP_LOCAL_PROFILE went off (e.g. a render-path sampler fault before Pre), do not evaluate a
+    // follow profile against an older SampleBoard copy or stamp a spurious SafetyRejected; leave stock view until Pre
+    // ends the lease CapabilityLost. An End blend-out reads no sample and continues cleanly.
+    const auto cap_ready = [&](const Plan& p) {
+        return !p.follow() || p.release_ns.load(std::memory_order_acquire) != 0 || (live_caps & KILN_CAMERA_CAP_LOCAL_PROFILE) != 0;
+    };
     Output out;
     Plan* shown = nullptr;
-    if (!write_fault_.load(std::memory_order_acquire)) {
+    if (can_write) {
         uint32_t code = 0, end = 0;
         // the staged revision first: it replaces the live one from the frame it can be shown
-        if (usable(r_staged_)) {
+        if (usable(r_staged_) && cap_ready(*r_staged_)) {
             switch (evaluate(*r_staged_, run_staged_, natural, last_overridden_, r_samples_, now, &out, &code, &end)) {
             case Eval::Write: shown = r_staged_.get(); break;
             case Eval::Refused:
@@ -502,7 +554,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             case Eval::Nothing: break;
             }
         }
-        if (!shown && usable(r_active_)) {
+        if (!shown && usable(r_active_) && cap_ready(*r_active_)) {
             code = end = 0;
             switch (evaluate(*r_active_, run_active_, natural, last_overridden_, r_samples_, now, &out, &code, &end)) {
             case Eval::Write: shown = r_active_.get(); break;

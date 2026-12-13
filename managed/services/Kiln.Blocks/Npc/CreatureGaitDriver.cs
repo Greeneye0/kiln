@@ -74,8 +74,11 @@ public sealed class CreatureGaitDriver
             return;
         }
 
-        MeasuredSpeed = _motion.Measure(control.Body, control.TransitionSequence, tick.Step, tick.ClockDelta, info.Position);
-        if (MeasuredSpeed is not { } speed)
+        var yawDegrees = World.Available && World.Transform(entity) is { } xform ? xform.YawDegrees : info.YawDegrees;
+        var sample = _motion.MeasureMotion(control.Body, control.TransitionSequence, tick.Step, tick.ClockDelta,
+            info.Position, yawDegrees);
+        MeasuredSpeed = sample?.Speed;
+        if (sample is not { } motion)
         {
             ReleaseAnimation();
             _selection.Reset();
@@ -83,7 +86,7 @@ public sealed class CreatureGaitDriver
             return;
         }
 
-        var state = _selection.Observe(speed);
+        var state = _selection.ObserveMotion(motion.Speed, motion.YawDegreesPerSecond);
         if (_animation?.Status is AnimationPlaybackStatus.Unavailable or AnimationPlaybackStatus.Released)
             ReleaseAnimation();
         if (_animation is { } lease)

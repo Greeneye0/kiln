@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 using namespace kw::landing;
@@ -148,6 +149,10 @@ bool fake_solid_torso = false;
 bool fake_collider_hit = true;
 bool fake_ground_hit = false;
 double fake_ground_y = 902.6;
+double fake_ground_gx = 0.0;
+double fake_ground_gz = 0.0;
+double fake_ground_ref_x = 0.0;
+double fake_ground_ref_z = 0.0;
 bool fake_los_wall = false;
 const char* fake_los_fail_reason = nullptr;
 uint32_t fake_los_rays = 0;
@@ -182,15 +187,27 @@ KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* re
         out->reason = {"", 0};
         return KILN_OK;
     }
-    if (fake_ground_hit && fake_ground_y <= req->from.y && fake_ground_y >= req->to.y) {
-        out->ok = 1;
-        out->hit = 1;
-        out->position = {req->from.x, fake_ground_y, req->from.z};
-        out->reason = {"", 0};
-        return KILN_OK;
+    const double gy = fake_ground_y + fake_ground_gx * (req->from.x - fake_ground_ref_x) +
+                      fake_ground_gz * (req->from.z - fake_ground_ref_z);
+    if (fake_ground_hit) {
+        if (gy > req->from.y) {
+            out->ok = 1;
+            out->hit = 1;
+            out->position = req->from;
+            out->reason = {"", 0};
+            return KILN_OK;
+        }
+        if (gy >= req->to.y) {
+            out->ok = 1;
+            out->hit = 1;
+            out->position = {req->from.x, gy, req->from.z};
+            out->reason = {"", 0};
+            return KILN_OK;
+        }
     }
-    out->ok = 0;
-    out->reason = {"NoGround", 8};
+    out->ok = 1;
+    out->hit = 0;
+    out->reason = {"", 0};
     return KILN_OK;
 }
 KilnResult KILN_CALL fake_placement_origins_by(KilnOwner, const KilnQueryEntityRequest*, const KilnEntity*, uint32_t,
@@ -214,13 +231,26 @@ KilnResult KILN_CALL fake_placement_volume_by(KilnOwner, uint32_t, const KilnQue
         return KILN_OK;
     }
     if (checks & 1u) {
-        if (fake_solid_torso && fake_last_vol_high_y > 903.1) {
+        if (fake_solid_torso && fake_last_vol_high_y > fake_rider_pos.y + 0.6) {
             out->ok = 1;
             out->total = 1;
             out->reason = {"VoxelVolumeOccupied", 19};
             return KILN_OK;
         }
-        if (fake_last_vol_low_y < fake_uncertain_below_y) {
+        double uncertain_below = fake_uncertain_below_y;
+        if (fake_ground_hit && (fake_ground_gx != 0.0 || fake_ground_gz != 0.0)) {
+            const double x_lo = std::floor((box->center.x - box->half_extents.x) * 2.0) * 0.5;
+            const double x_hi = std::ceil((box->center.x + box->half_extents.x) * 2.0) * 0.5;
+            const double z_lo = std::floor((box->center.z - box->half_extents.z) * 2.0) * 0.5;
+            const double z_hi = std::ceil((box->center.z + box->half_extents.z) * 2.0) * 0.5;
+            double max_gy = -1e9;
+            for (double cx : {x_lo, x_hi})
+                for (double cz : {z_lo, z_hi})
+                    max_gy = std::max(max_gy, fake_ground_y + fake_ground_gx * (cx - fake_ground_ref_x) +
+                                                  fake_ground_gz * (cz - fake_ground_ref_z));
+            uncertain_below = std::max(uncertain_below, std::ceil(max_gy * 2.0) * 0.5);
+        }
+        if (fake_last_vol_low_y < uncertain_below) {
             out->ok = 0;
             out->written = 0;
             out->reason = {"VoxelVolumeUncertain", 20};
@@ -406,14 +436,34 @@ static void control3_landing_regressions() {
         assert(verify(rider, &target, &why, &p) == Verdict::Blocked && std::string_view(why) == "VoxelInBody");
         fake_solid_torso = false;
 
-        // Mid-cell ground keeps the same cell boundary; exact boundary and boundary-minus-slope skip the surface cell.
+        // Settled voxel box clears walkable sloped surface cells snapped outward by 0.5 m across the footprint
+        // while keeping the upper torso and head checked (at least kVoxelMinimum tall).
         RiderLandingProofRequest b{}, c{};
         assert(envelope({0, 902.25, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 902.25, &c));
-        assert(std::abs((c.center.y - c.half_extents.y) - (902.5 + kVoxelFloorGap)) < 1e-9);
+        assert(std::abs((c.center.y - c.half_extents.y) - (voxel_floor(902.25 + settled_surface_margin(b)))) < 1e-9);
+        assert((c.center.y + c.half_extents.y) - (c.center.y - c.half_extents.y) >= kVoxelMinimum);
         assert(envelope({0, 902.40, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 902.40, &c));
-        assert(std::abs((c.center.y - c.half_extents.y) - (903.0 + kVoxelFloorGap)) < 1e-9);
-        assert(envelope({0, 905.0, 0}, 0.55, 1.82, &b) && settled_voxel_box(b, 905.0, &c));
-        assert(std::abs((c.center.y - c.half_extents.y) - (905.5 + kVoxelFloorGap)) < 1e-9);
+        assert(c.center.y - c.half_extents.y > 903.0);
+        assert(envelope({0, 905.0, 0}, 1.00, 1.95, &b) && settled_voxel_box(b, 905.0, &c));
+        assert(c.center.y - c.half_extents.y > 906.0);
+        assert((c.center.y + c.half_extents.y) - (c.center.y - c.half_extents.y) >= kVoxelMinimum);
+
+        // Sweep across an entire 0.5 m elevation cycle for wide, standard, and short valid envelopes:
+        // settled_voxel_box() must never fail due to missing kVoxelFloorGap headroom, and must always keep
+        // at least kVoxelMinimum covering the upper torso/head (rejecting buried riders).
+        for (const auto& dim : std::array<std::array<double, 2>, 5>{{
+                 {0.55, 0.80}, {0.55, 1.00}, {0.55, 1.82}, {1.00, 1.95}, {1.50, 1.95},
+             }}) {
+            for (int step = 0; step <= 1000; ++step) {
+                const double y = 905.0 + 0.0005 * step;
+                assert(envelope({0, y, 0}, dim[0], dim[1], &b));
+                assert(settled_voxel_box(b, y, &c));
+                const double low = c.center.y - c.half_extents.y;
+                const double high = c.center.y + c.half_extents.y;
+                assert(high - low >= kVoxelMinimum - 1e-12);
+                assert(high > y + dim[1] && low < high);
+            }
+        }
     }
 
     // Regression 3 (27235125 M1 dismount + review F1/F2/F4): a large mount (SnowSabertooth_Tamed) has a conservative
@@ -511,7 +561,86 @@ static void control3_landing_regressions() {
         fake_ground_hit = false;
     }
 
-    std::puts("PASS landing regressions: self-head slab, 0.5 m surface boundary, mount rings, Euclidean reach, and Nearby voxel LOS");
+    // Regression 4 (dev33-session-a War Horse hillside dismount): 1_Player (width=1.00, height=1.95) on War Horse
+    // (SaddleOffset.y=1.56) over a normal ~19.2 deg Springlands hillside (dy/dx=+0.27, dy/dz=-0.22).
+    // Candidate 1 ({0,0}) rejects SelfOverlap; off-column ring candidates must pass check() (not NoSupport or
+    // VoxelVolumeUnverified), post-move verify() must clear snapped uphill surface voxel cells, and steep >= 45 deg
+    // slopes (both cardinal and diagonal) must still reject NoSupport.
+    {
+        fake_rider_width = 1.00f;
+        fake_rider_height = 1.95f;
+        setup_rider_components();
+
+        const double ref_x = 3628.155, ref_y = 828.887, ref_z = 1554.521;
+        fake_rider_pos = {ref_x, ref_y + 1.56, ref_z};
+        fake_collider_hit = false;
+        fake_ground_hit = true;
+        fake_ground_y = ref_y;
+        fake_ground_gx = 0.27;
+        fake_ground_gz = -0.22;
+        fake_ground_ref_x = ref_x;
+        fake_ground_ref_z = ref_z;
+        fake_uncertain_below_y = 0.0;
+        fake_solid_torso = false;
+        fake_los_wall = false;
+        fake_los_fail_reason = nullptr;
+
+        auto slope_candidate = [&](double dx, double dz) {
+            const double cx = ref_x + dx, cz = ref_z + dz;
+            const double gy = ref_y + fake_ground_gx * dx + fake_ground_gz * dz;
+            Candidate c{};
+            c.rider = rider;
+            c.route = kw::recover::Destination::Nearby;
+            c.feet[0] = m_fixed(cx);
+            c.feet[1] = m_fixed(gy + kGroundGap);
+            c.feet[2] = m_fixed(cz);
+            return c;
+        };
+
+        const char* why = "";
+        Candidate own_col = slope_candidate(0.0, 0.0);
+        assert(check(own_col, &why) == Verdict::Unresolved && std::string_view(why) == "SelfOverlap");
+
+        for (const auto& d : std::array<std::array<double, 2>, 4>{{{2.8, 0.0}, {-2.8, 0.0}, {0.0, 2.8}, {0.0, -2.8}}}) {
+            Candidate ring = slope_candidate(d[0], d[1]);
+            const auto v = check(ring, &why);
+            assert(v == Verdict::Clear);
+        }
+
+        // Standing/settling on that exact hillside (live position from enshrouded_server.log) clears verify().
+        fake_rider_pos = {3627.832, 828.625, 1555.224};
+        Probe p{};
+        assert(verify(rider, nullptr, &why, &p) == Verdict::Clear && p.volume_checked);
+        // Verify the settled voxel box truly covers upper torso/head (>= kVoxelMinimum tall inside the body top).
+        assert(fake_last_vol_high_y - fake_last_vol_low_y >= kVoxelMinimum - 1e-9);
+        assert(fake_last_vol_low_y < fake_rider_pos.y + fake_rider_height);
+        // Solid voxel at upper torso/head (buried rider / wall) still blocks verify().
+        fake_solid_torso = true;
+        assert(verify(rider, nullptr, &why, &p) == Verdict::Blocked && std::string_view(why) == "VoxelInBody");
+        fake_solid_torso = false;
+
+        // Steep unwalkable slopes (>= 45 deg, cardinal and diagonal) are still rejected with NoSupport.
+        fake_rider_pos = {ref_x, ref_y + 1.56, ref_z};
+        fake_ground_gx = 1.00;
+        fake_ground_gz = 0.0;
+        Candidate steep_cardinal = slope_candidate(0.0, 2.8);
+        assert(check(steep_cardinal, &why) == Verdict::Blocked && std::string_view(why) == "NoSupport");
+
+        fake_ground_gx = 0.72;
+        fake_ground_gz = 0.72;  // hypot = 1.018 (> 45 deg)
+        Candidate steep_diag = slope_candidate(2.8, -2.8);
+        assert(check(steep_diag, &why) == Verdict::Blocked && std::string_view(why) == "NoSupport");
+
+        // Reset fake state.
+        fake_ground_hit = false;
+        fake_ground_gx = 0.0;
+        fake_ground_gz = 0.0;
+        fake_rider_width = 0.55f;
+        fake_rider_height = 1.95f;
+        setup_rider_components();
+    }
+
+    std::puts("PASS landing regressions: self-head slab, 0.5 m surface boundary, mount rings, Euclidean reach, Nearby voxel LOS, and sloped hillside");
 }
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
@@ -530,13 +659,65 @@ int main() {
         return ++row != 5 && standing(p, bottom, y);
     }));
     assert(!support(feet, 0.4, [&](const KilnVec3&, double, double* y) { *y = feet.y; return true; }));
+    // A gentle walkable slope (~15.8 deg) passes support(); a steep cliff drop (> kMaxSupportSlope) is rejected.
+    row = 0;
+    assert(support(feet, 0.4, [&](const KilnVec3&, double, double* y) {
+        *y = feet.y - (++row == 4 ? 0.23 : 0.07);
+        return true;
+    }));
     row = 0;
     assert(!support(feet, 0.4, [&](const KilnVec3&, double, double* y) {
-        *y = feet.y - (++row == 4 ? 0.23 : 0.07);
+        *y = feet.y - (++row == 4 ? 0.55 : 0.07);
         return true;
     }));
     double top = 0;
     assert(support(feet, 0.4, standing, &top) && top == feet.y - 0.07);
+
+    // Non-planar steep hazards where opposite corners cancel in an averaged (gx, gz): steep ridges, pits/valleys,
+    // 0.5 m building steps/drops/pillars, saddles, and corner overhangs must all be rejected by support().
+    {
+        const double cy = feet.y - kGroundGap;
+        const auto from_corners = [&](double h0, double h1, double h2, double h3) {
+            return [cy, h0, h1, h2, h3, idx = 0u](const KilnVec3&, double, double* y) mutable {
+                const double ys[5]{cy, h0, h1, h2, h3};
+                *y = ys[idx++];
+                return true;
+            };
+        };
+        // 1_Player footprint radius = 0.55 m: 0.50 m building drop/step/pit/pillar is 0.909 (> kMaxSupportSlope).
+        assert(!support(feet, 0.55, from_corners(cy - 0.50, cy - 0.50, cy - 0.50, cy - 0.50)));  // steep ridge / pillar
+        assert(!support(feet, 0.55, from_corners(cy + 0.50, cy + 0.50, cy + 0.50, cy + 0.50)));  // steep pit / overhang
+        assert(!support(feet, 0.55, from_corners(cy, cy, cy - 0.50, cy - 0.50)));                // 2-corner cliff lip
+        assert(!support(feet, 0.55, from_corners(cy, cy, cy + 0.50, cy + 0.50)));                // 2-corner wall/overhang
+        assert(!support(feet, 0.55, from_corners(cy + 0.45, cy - 0.45, cy - 0.45, cy + 0.45)));  // steep saddle twist
+
+        // Natural walkable hill crease (flat on -X, 30 deg uphill on +X) passes and extrapolates the true uphill slope.
+        const double rise30 = 0.55 * 0.577;
+        double crease_top = 0.0;
+        assert(support(feet, 0.55, from_corners(cy, cy, cy + rise30, cy + rise30), &crease_top));
+        assert(crease_top >= cy + rise30 + kVoxelCell * 0.577 - 1e-6);
+
+        // Exact 35 deg diagonal slope passes at the kMaxSupportSlope boundary without 1-ULP corner-delta refusal.
+        const double diag = kMaxSupportSlope / std::sqrt(2.0);
+        const auto diag_plane = [&](const KilnVec3& from, double, double* y) {
+            *y = cy + diag * (from.x - feet.x) + diag * (from.z - feet.z);
+            return true;
+        };
+        double diag_top = 0.0;
+        assert(support(feet, 0.55, diag_plane, &diag_top));
+        assert(near(diag_top, cy + 0.55 * (2.0 * diag) + kVoxelCell * (2.0 * diag)));
+
+        // Zero, tiny positive, negative, and non-finite radii are handled safely without blowing up *top.
+        double zero_top = 0.0;
+        assert(support(feet, 0.0, standing, &zero_top) && near(zero_top, cy));
+        assert(!support(feet, 0.0, from_corners(cy, cy, cy, cy - 0.15)));
+        assert(!support(feet, -0.1, from_corners(cy, cy, cy - 0.10, cy - 0.10)));
+        assert(!support(feet, std::numeric_limits<double>::quiet_NaN(), standing));
+        double tiny_top = 0.0;
+        assert(support(feet, 0.01, from_corners(cy - 0.005, cy - 0.005, cy - 0.005, cy - 0.005), &tiny_top));
+        assert(tiny_top - cy <= kVoxelCell * std::hypot(kMaxSupportSlope, kMaxSupportSlope) + 1e-6);
+        assert(!support(feet, 0.01, from_corners(cy - 0.10, cy - 0.10, cy - 0.10, cy - 0.10)));
+    }
 
     // The voxel volume starts on the first whole 0.5 m cell above the surface: the surface cell itself is always
     // partly filled, which the volume query can only report as uncertain.

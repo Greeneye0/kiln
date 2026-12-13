@@ -62,7 +62,8 @@ struct Agent {
     bool have_blocker = false;
     int64_t blocker[3]{};
     const char* reason = "";
-    const char* waiting = "";  // the last Pending reason logged while settling
+    const char* waiting = "";       // the last Pending reason logged while settling
+    const char* here_waiting = "";  // the last reason logged while waiting to stand in place
 };
 
 std::array<Agent, 16> agents;
@@ -224,8 +225,16 @@ bool budget_wait(const char* why) {
 
 // One more verified step; restarts the count when the body moved since the previous one.
 uint32_t still(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
-    const bool moved = clears && (std::abs(here.x - last.x) > kStill || std::abs(here.y - last.y) > kStill ||
-                                  std::abs(here.z - last.z) > kStill);
+    const bool moved = clears && (!(std::abs(here.x - last.x) <= kStill) || !(std::abs(here.y - last.y) <= kStill) ||
+                                  !(std::abs(here.z - last.z) <= kStill));
+    last = here;
+    return moved ? 1 : clears + 1;
+}
+
+// In-place standing after stranding allows horizontal walking across safe walkable ground while still rejecting
+// vertical motion (falling or the stock resolver lifting a shallow penetration step by step).
+uint32_t still_vertical(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
+    const bool moved = clears && !(std::abs(here.y - last.y) <= kStill);
     last = here;
     return moved ? 1 : clears + 1;
 }
@@ -465,8 +474,15 @@ bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     const char* why = "";
     landing::Probe probe{};
     const auto v = landing::verify(*r, nullptr, &why, &probe);
-    if (v == Verdict::Clear) return (a->here_clears = still(a->here_clears, a->here_last, probe.here)) >= kClears;
+    if (v == Verdict::Clear) {
+        a->here_waiting = "";
+        return (a->here_clears = still_vertical(a->here_clears, a->here_last, probe.here)) >= kClears;
+    }
     if (!budget_wait(why)) a->here_clears = 0;
+    if (why && *why && std::strcmp(why, a->here_waiting) != 0) {
+        a->here_waiting = why;
+        KW_I("rider recovery: rider %u waiting to stand: %s", r->entity, why);
+    }
     return false;
 }
 

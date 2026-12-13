@@ -152,48 +152,278 @@ public static class RideSeats
         return true;
     }
 
-    private sealed class LiveRide(ModContext owner, RideSeat seat, AttachmentEntity rider, PlayerInputSession input)
-        : IRideBinding
+    internal sealed class RideSteering
     {
-        private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
-        private ControlLeaseId _lease;
-        private Vector2 _forward = Vector2.UnitY;
+        internal const float StandingTurnDegPerSec = 115f;
+        internal const float TrotTurnDegPerSec = 105f;
+        internal const float GallopTurnDegPerSec = 70f;
+        internal const float WalkSpeed = 3.2f;
+        internal const float TrotSpeed = 7.5f;
+        internal const float GallopSpeed = 12.0f;
+        private const float StandingAccelDegPerSec2 = 560f;
+        private const float StandingDecelDegPerSec2 = 720f;
+        private const float GallopAccelDegPerSec2 = 280f;
+        private const float GallopDecelDegPerSec2 = 360f;
+        private const float SpeedAccel = 18f;
+        private const float SpeedDecel = 24f;
+        private const float InputDeadzone = 0.05f;
+        private const float RangedForwardSteerThreshold = 0.25f;
+        private const float WalkTurnLateralLead = 0.35f;
+
+        private Vector2 _heading = Vector2.UnitY;
+        private float _angularVelocity;
+        private float _effectiveSpeed;
         private ulong _lastSample;
 
-        public RideCandidate Candidate { get; } = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner,
-            owner.Info.Id);
-        public bool OwnerAlive => owner.Alive;
+        internal Vector2 Heading => _heading;
+        internal float AngularVelocityDegreesPerSecond => _angularVelocity;
+        internal float EffectiveSpeed => _effectiveSpeed;
+
+        internal static bool TryHeadingFromRotation(Quaternion rotation, out Vector2 heading)
+        {
+            var lenSq = rotation.LengthSquared();
+            if (!float.IsFinite(lenSq) || lenSq <= 1e-6f)
+            {
+                heading = Vector2.UnitY;
+                return false;
+            }
+            var forward = Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(rotation));
+            var flat = new Vector2(forward.X, forward.Z);
+            var flatLenSq = flat.LengthSquared();
+            if (!float.IsFinite(flatLenSq) || flatLenSq <= 1e-6f)
+            {
+                heading = Vector2.UnitY;
+                return false;
+            }
+            heading = Vector2.Normalize(flat);
+            return true;
+        }
+
+        internal static Vector2 HeadingFromRotation(Quaternion rotation) =>
+            TryHeadingFromRotation(rotation, out var heading) ? heading : Vector2.UnitY;
+
+        internal static float MaxTurnRateDegPerSec(float speed)
+        {
+            if (!float.IsFinite(speed) || speed <= 0.5f) return StandingTurnDegPerSec;
+            if (speed < TrotSpeed)
+                return Lerp(StandingTurnDegPerSec, TrotTurnDegPerSec, (speed - 0.5f) / (TrotSpeed - 0.5f));
+            if (speed < GallopSpeed)
+                return Lerp(TrotTurnDegPerSec, GallopTurnDegPerSec, (speed - TrotSpeed) / (GallopSpeed - TrotSpeed));
+            return GallopTurnDegPerSec;
+        }
+
+        internal void ResetHeading(Vector2 heading)
+        {
+            var lenSq = heading.LengthSquared();
+            _heading = float.IsFinite(lenSq) && lenSq > 1e-6f ? Vector2.Normalize(heading) : Vector2.UnitY;
+            _angularVelocity = 0f;
+        }
+
+        internal GroundDriveCommand Step(PlayerInputSample sample, double seconds, bool strafeMode = false,
+            bool walkPace = false, float? measuredHorizontalSpeed = null, bool rangedAim = false)
+        {
+            var dt = double.IsFinite(seconds) ? (float)Math.Clamp(seconds, 0.0, 0.25) : 0f;
+            if (sample.Status != PlayerInputStatus.Fresh || (sample.Fields & PlayerInputFields.Move) == 0)
+            {
+                _angularVelocity = 0f;
+                _effectiveSpeed = Approach(_effectiveSpeed, 0f, SpeedDecel * dt);
+                return new GroundDriveCommand(Vector2.Zero, _heading, GroundGait.Walk, false);
+            }
+
+            var move = float.IsFinite(sample.Move.X) && float.IsFinite(sample.Move.Y) ? sample.Move : Vector2.Zero;
+            var rawLen = move.Length();
+            if (!float.IsFinite(rawLen))
+            {
+                move = Vector2.Zero;
+                rawLen = 0f;
+            }
+            else if (rawLen > 1f)
+            {
+                move /= rawLen;
+                rawLen = 1f;
+            }
+
+            // Map unit-circle stick input onto independent steer/throttle axes so keyboard diagonals (0.707, 0.707)
+            // deliver full throttle and full turn authority while preserving smooth analog stick proportionality.
+            var maxAxis = MathF.Max(MathF.Abs(move.X), MathF.Abs(move.Y));
+            float steer = 0f, throttle = 0f;
+            if (rawLen > InputDeadzone && maxAxis > 1e-4f)
+            {
+                var scale = rawLen / maxAxis;
+                steer = Math.Clamp(move.X * scale, -1f, 1f);
+                throttle = Math.Clamp(move.Y * scale, -1f, 1f);
+                if (MathF.Abs(steer) <= InputDeadzone) steer = 0f;
+                if (MathF.Abs(throttle) <= InputDeadzone) throttle = 0f;
+            }
+
+            var sprintHeld = (sample.Held & PlayerInputButtons.Sprint) != 0;
+            var jump = sample.SampleStep != _lastSample && (sample.Pressed & PlayerInputButtons.Jump) != 0;
+            _lastSample = sample.SampleStep;
+
+            // While aiming a bow or charging a staff, pressing forward (W+A/W+D) keeps trotting or galloping along a smooth arc
+            // instead of slamming brakes into a lateral walk. Pure A/D, reversing, walk-pace aiming, and block/target-lock strafe at Walk.
+            var strafing = !sprintHeld && MathF.Abs(steer) > 0f &&
+                (strafeMode || (rangedAim && (walkPace || throttle <= RangedForwardSteerThreshold)));
+            GroundGait gait;
+            float targetGaitSpeed;
+            if (strafing)
+            {
+                gait = GroundGait.Walk;
+                targetGaitSpeed = WalkSpeed * rawLen;
+            }
+            else if (MathF.Abs(throttle) <= InputDeadzone)
+            {
+                gait = GroundGait.Walk;
+                targetGaitSpeed = 0f;
+            }
+            else if (throttle < 0f)
+            {
+                gait = GroundGait.Walk;
+                targetGaitSpeed = WalkSpeed * MathF.Abs(throttle);
+            }
+            else if (sprintHeld)
+            {
+                gait = GroundGait.Sprint;
+                targetGaitSpeed = GallopSpeed * throttle;
+            }
+            else if (walkPace)
+            {
+                gait = GroundGait.Walk;
+                targetGaitSpeed = WalkSpeed * throttle;
+            }
+            else if (throttle >= 0.6f)
+            {
+                gait = GroundGait.Run;
+                targetGaitSpeed = TrotSpeed * throttle;
+            }
+            else
+            {
+                gait = GroundGait.Walk;
+                targetGaitSpeed = WalkSpeed * throttle;
+            }
+
+            var speedTarget = measuredHorizontalSpeed is { } measured && float.IsFinite(measured)
+                ? Math.Clamp(measured, 0f, 15f)
+                : targetGaitSpeed;
+            _effectiveSpeed = Approach(_effectiveSpeed, speedTarget,
+                (speedTarget >= _effectiveSpeed ? SpeedAccel : SpeedDecel) * dt);
+
+            var gallopT = Math.Clamp((_effectiveSpeed - WalkSpeed) / (GallopSpeed - WalkSpeed), 0f, 1f);
+            var accel = Lerp(StandingAccelDegPerSec2, GallopAccelDegPerSec2, gallopT);
+            var decel = Lerp(StandingDecelDegPerSec2, GallopDecelDegPerSec2, gallopT);
+            var targetOmega = strafing ? 0f : steer * MaxTurnRateDegPerSec(_effectiveSpeed);
+            var accelerating = MathF.Abs(targetOmega) > MathF.Abs(_angularVelocity) &&
+                (_angularVelocity == 0f || MathF.Sign(targetOmega) == MathF.Sign(_angularVelocity));
+            _angularVelocity = Approach(_angularVelocity, targetOmega, (accelerating ? accel : decel) * dt);
+
+            var deltaRad = _angularVelocity * (MathF.PI / 180f) * dt;
+            if (MathF.Abs(deltaRad) > 1e-7f)
+            {
+                var (sin, cos) = MathF.SinCos(deltaRad);
+                var rotated = new Vector2(
+                    _heading.X * cos + _heading.Y * sin,
+                    _heading.Y * cos - _heading.X * sin);
+                _heading = rotated.LengthSquared() > 1e-6f ? Vector2.Normalize(rotated) : Vector2.UnitY;
+            }
+
+            var right = new Vector2(_heading.Y, -_heading.X);
+            Vector2 moveWorld;
+            if (strafing)
+            {
+                moveWorld = right * move.X + _heading * move.Y;
+            }
+            else if (MathF.Abs(throttle) <= InputDeadzone)
+            {
+                moveWorld = Vector2.Zero;
+            }
+            else if (gait == GroundGait.Walk && throttle > 0f && MathF.Abs(steer) > 0f)
+            {
+                // Subtle lateral lead during slow walk turns engages walk.blend's strafe footwork without sliding at trot/gallop.
+                moveWorld = Vector2.Normalize(_heading * throttle + right * (steer * throttle * WalkTurnLateralLead)) * throttle;
+            }
+            else
+            {
+                moveWorld = _heading * throttle;
+            }
+
+            return new GroundDriveCommand(moveWorld, _heading, gait, jump);
+        }
+
+        private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
+        private static float Approach(float current, float target, float maxDelta)
+        {
+            if (maxDelta <= 0f) return current;
+            var diff = target - current;
+            return MathF.Abs(diff) <= maxDelta ? target : current + MathF.CopySign(maxDelta, diff);
+        }
+    }
+
+    private sealed class LiveRide : IRideBinding
+    {
+        private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
+        private readonly ModContext _owner;
+        private readonly RideSeat _seat;
+        private readonly AttachmentEntity _rider;
+        private readonly PlayerInputSession _input;
+        private readonly RideSteering _steering = new();
+        private ControlLeaseId _lease;
+        private bool _headingInitialized;
+        private WorldPosition? _lastPosition;
+
+        public LiveRide(ModContext owner, RideSeat seat, AttachmentEntity rider, PlayerInputSession input)
+        {
+            _owner = owner;
+            _seat = seat;
+            _rider = rider;
+            _input = input;
+            Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
+            CaptureBodyHeading();
+        }
+
+        public RideCandidate Candidate { get; }
+        public bool OwnerAlive => _owner.Alive;
         public ControlLeaseId ControlLease => _lease;
         public bool SameRider(IRideBinding other) => other is LiveRide ride && ride.Input == Input && ride.Seat == Seat;
-        private PlayerInputSession Input => input;
-        private RideSeat Seat => seat;
+        private PlayerInputSession Input => _input;
+        private RideSeat Seat => _seat;
+
+        private bool CaptureBodyHeading()
+        {
+            if (World.Available && World.Transform(_seat.Body.Id) is { } xform &&
+                RideSteering.TryHeadingFromRotation(xform.Rotation, out var heading))
+            {
+                _steering.ResetHeading(heading);
+                return true;
+            }
+            return false;
+        }
 
         public RideReason Validate(bool checkRange)
         {
-            if (!owner.Alive || owner.Unloading) return RideReason.OwnerUnloaded;
-            if (PlayerStates.InputSessionOf(rider.Id) != input ||
-                AsOwner(() => Attachments.Capture(EntityRef.Of(rider.Id))) is not { } liveRider || !liveRider.Equals(rider))
+            if (!_owner.Alive || _owner.Unloading) return RideReason.OwnerUnloaded;
+            if (PlayerStates.InputSessionOf(_rider.Id) != _input ||
+                AsOwner(() => Attachments.Capture(EntityRef.Of(_rider.Id))) is not { } liveRider || !liveRider.Equals(_rider))
                 return RideReason.Disconnected;
-            if (AsOwner(() => Attachments.Capture(EntityRef.Of(seat.Body.Id))) is not { } body || !body.Equals(seat.Body))
+            if (AsOwner(() => Attachments.Capture(EntityRef.Of(_seat.Body.Id))) is not { } body || !body.Equals(_seat.Body))
                 return RideReason.Stale;
             if (!Eligible()) return RideReason.Ineligible;
             if (!Attachments.RootAvailable || !Attachments.CanForceEnd || !Capabilities.Is("creature_control.ground") ||
-                (PlayerStates.InputFields & (PlayerInputFields.Move | PlayerInputFields.Look)) !=
-                (PlayerInputFields.Move | PlayerInputFields.Look))
+                (PlayerStates.InputFields & PlayerInputFields.Move) != PlayerInputFields.Move)
                 return RideReason.Unavailable;
             if (!checkRange) return RideReason.None;
-            if (World.Position(rider.Id) is not { } a || World.Position(body.Id) is not { } b ||
-                !(a.DistanceTo(b) <= seat.BoardingRange)) return RideReason.OutOfRange;
+            if (World.Position(_rider.Id) is not { } a || World.Position(body.Id) is not { } b ||
+                !(a.DistanceTo(b) <= _seat.BoardingRange)) return RideReason.OutOfRange;
             return RideReason.None;
         }
 
         private bool Eligible()
         {
-            if (Client.State == ClientState.Hosting && Client.LocalPlayer == rider.Id) return true;
-            if (Network.PeerOf(rider.Id) is { State: NetPeerState.Ready } peer && peer.Id == input.Peer &&
-                peer.Mods.Any(m => m.Id == owner.Info.Id && m.Version == owner.Info.Version)) return true;
+            if (Client.State == ClientState.Hosting && Client.LocalPlayer == _rider.Id) return true;
+            if (Network.PeerOf(_rider.Id) is { State: NetPeerState.Ready } peer && peer.Id == _input.Peer &&
+                peer.Mods.Any(m => m.Id == _owner.Info.Id && m.Version == _owner.Info.Version)) return true;
             // A synthetic player exists only in a dedicated lab. It has no game client or manifest.
-            return IsLabRider(input);
+            return IsLabRider(_input);
         }
 
 #pragma warning disable KILNX001
@@ -204,7 +434,7 @@ public static class RideSeats
 
         public IDisposable? Lease()
         {
-            var request = AsOwner(() => CreatureControl.Acquire(EntityRef.Of(seat.Body.Id), ControlRole.Ridden,
+            var request = AsOwner(() => CreatureControl.Acquire(EntityRef.Of(_seat.Body.Id), ControlRole.Ridden,
                 CreatureControl.NewRequestId()));
             if (!request.Ok) return null;
             _lease = request.Lease;
@@ -220,35 +450,49 @@ public static class RideSeats
 
         public IRideActionHold? HoldActions()
         {
-            if (Players.Find(rider.Id) is not { InGame: true } player ||
+            if (Players.Find(_rider.Id) is not { InGame: true } player ||
                 (player.GetActionHoldAvailability(RequiredActions).Available & RequiredActions) != RequiredActions) return null;
             return new ActionBinding(AsOwner(() => player.HoldActions(RequiredActions)));
         }
 
         public IRideAttachment? Attach(out RideReason reason)
         {
-            var start = AsOwner(() => Attachments.Attach(new(seat.Body, rider, seat.Target, seat.Offset, seat.InheritScale)));
+            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, _seat.Offset, _seat.InheritScale)));
             reason = start.Snapshot.Reason == AttachmentReason.GuardUnavailable ? RideReason.ProtectionUnavailable : RideReason.AttachmentRefused;
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }
 
-        public RideReason Drive()
+        public RideReason Drive(double seconds)
         {
             if (CreatureControl.Inspect(_lease) is not { CanDrive: true } authority) return RideReason.AuthorityLost;
-            var sample = PlayerStates.InputOf(input);
-            var command = default(GroundDriveCommand);
-            if (sample.Status == PlayerInputStatus.Fresh &&
-                (sample.Fields & (PlayerInputFields.Move | PlayerInputFields.Look)) == (PlayerInputFields.Move | PlayerInputFields.Look))
+            if (!_headingInitialized && CaptureBodyHeading())
+                _headingInitialized = true;
+
+            float? measuredSpeed = null;
+            if (World.Available && World.Position(_seat.Body.Id) is { } pos &&
+                double.IsFinite(pos.X) && double.IsFinite(pos.Z))
             {
-                var look = new Vector2(sample.Look.X, sample.Look.Z);
-                if (look.LengthSquared() > 1e-6f) _forward = Vector2.Normalize(look);
-                var right = new Vector2(_forward.Y, -_forward.X);
-                var gait = (sample.Held & PlayerInputButtons.Sprint) != 0 ? GroundGait.Sprint :
-                    sample.Move.LengthSquared() >= 0.36f ? GroundGait.Run : GroundGait.Walk;
-                var jump = sample.SampleStep != _lastSample && (sample.Pressed & PlayerInputButtons.Jump) != 0;
-                _lastSample = sample.SampleStep;
-                command = new GroundDriveCommand(right * sample.Move.X + _forward * sample.Move.Y, _forward, gait, jump);
+                if (_lastPosition is { } prev && double.IsFinite(seconds) && seconds is > 1e-4 and <= 0.25)
+                {
+                    var speed = double.Hypot(pos.X - prev.X, pos.Z - prev.Z) / seconds;
+                    if (double.IsFinite(speed) && speed <= 30.0) measuredSpeed = (float)speed;
+                }
+                _lastPosition = pos;
             }
+
+            var sample = PlayerStates.InputOf(_input);
+            var riderState = PlayerStates.Read(_rider.Id);
+            var rangedAim = riderState is not null &&
+                (riderState.Is(PlayerStateId.InputRangedCombatArm) || riderState.Is(PlayerStateId.RangedAim) ||
+                 riderState.Is(PlayerStateId.RangedAimAndCharge));
+            var strafeMode = !rangedAim && riderState is not null &&
+                (riderState.Is(PlayerStateId.InputBlock) || riderState.Is(PlayerStateId.Blocking) ||
+                 riderState.Is(PlayerStateId.InTargetLockCombatMode));
+            var walkPace = riderState is not null &&
+                (riderState.Is(PlayerStateId.WantsToWalk) || riderState.Is(PlayerStateId.InputWalk));
+            var command = _steering.Step(sample, seconds, strafeMode, walkPace, measuredSpeed, rangedAim);
+            if (!_headingInitialized && (_steering.AngularVelocityDegreesPerSecond != 0f || command.Move != Vector2.Zero))
+                _headingInitialized = true;
             var result = AsOwner(() => CreatureControl.DriveGround(authority, command));
             if (result == GroundDriveResult.JumpUnavailable && command.Jump)
                 result = AsOwner(() => CreatureControl.DriveGround(authority, command with { Jump = false }));
@@ -263,7 +507,7 @@ public static class RideSeats
         private T AsOwner<T>(Func<T> operation)
         {
             var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = owner;
+            ModContext.CurrentMod = _owner;
             try { return operation(); }
             finally { ModContext.CurrentMod = previous; }
         }

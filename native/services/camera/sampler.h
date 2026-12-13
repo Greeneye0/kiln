@@ -8,8 +8,9 @@
 // extrapolation, no lookup inside the simulation or the render path. If the renderer draws again before the next Pre,
 // it reuses the newest copies and their age grows.
 //
-// Threads. sample() runs on the client world's thread in its Pre; the render path reads the board and tries once (a
-// copy that is being written is skipped, the renderer keeps its previous one).
+// Threads. sample() runs on the client world's thread in its Pre (strictly single-writer for last_ and SampleBoard);
+// sample_into() fills a caller-owned SampleSet without touching last_ or SampleBoard (used by the render-path follow
+// refresh). The render path reads the board and tries once when falling back to Pre's copy.
 #ifndef KILN_CAMERA_SAMPLER_H
 #define KILN_CAMERA_SAMPLER_H
 
@@ -81,17 +82,30 @@ public:
     // The client world's Pre (its thread): copies the local player and up to kSampleSlots - 1 targets (0 or the local
     // player's id are skipped: slot 0 has it) and publishes the set. A fault turns the sampler off until the next world.
     void sample(uint32_t epoch, uint64_t step, uint32_t local_player, const uint32_t* targets, uint32_t n_targets);
-    void world_started() { faulted_.store(false, std::memory_order_release); }
-    bool faulted() const { return faulted_.load(std::memory_order_acquire); }
+    // Reads the same set directly into *out without touching last_ or SampleBoard (safe alongside client Pre's
+    // single-writer board updates when called from the render path).
+    void sample_into(uint32_t epoch, uint64_t step, uint32_t local_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out);
+    // Resets fault state for a new client world. Passing a non-zero epoch binds faults to that epoch so a late fault
+    // from a stopping world can never poison a newer world.
+    void world_started(uint32_t epoch = 0) { fault_state_.store(static_cast<uint64_t>(epoch) << 1, std::memory_order_release); }
+    bool faulted() const { return (fault_state_.load(std::memory_order_acquire) & 1u) != 0; }
+    bool faulted(uint32_t epoch) const {
+        const uint64_t s = fault_state_.load(std::memory_order_acquire);
+        if (!(s & 1u)) return false;
+        const uint32_t e = static_cast<uint32_t>(s >> 1);
+        return e == 0 || e == epoch;
+    }
     const SampleSet& last() const { return last_; }  // the client thread's own copy
 
 private:
+    bool note_fault(uint32_t epoch);
     void take(uint32_t entity, uint32_t epoch, uint64_t step, Sample* out);
 
     SampleSource* source_;
     SampleBoard* board_;
     const Clock* clock_;
-    std::atomic<bool> faulted_{false};
+    // High bits: active world epoch (0 when unspecified); bit 0: faulted flag for that world.
+    std::atomic<uint64_t> fault_state_{0};
     SampleSet last_{};
 };
 

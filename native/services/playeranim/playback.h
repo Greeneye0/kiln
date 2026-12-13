@@ -11,7 +11,8 @@ namespace kpa::playback {
 
 void bind(const KilnApi* api, KilnOwner owner, const KilnAssetsApi* assets, const KilnTypesApi* types);
 void load_layouts(const TypeDb& db);
-bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name);
+bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name,
+                       bool allow_actions = false);
 KilnResult KILN_CALL capture(KilnEntity entity, KilnPaTarget* target);
 KilnResult KILN_CALL locomotion(const KilnPaTarget* target, uint32_t* idle, uint32_t* moving,
                                const uint32_t* new_idle, const uint32_t* new_moving);

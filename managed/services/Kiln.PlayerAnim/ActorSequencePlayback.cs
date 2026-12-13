@@ -101,6 +101,22 @@ public static unsafe partial class ActorAnimations
                 }
 
                 var owned = active.Ticket;
+                if (winner is not null && ownsActive && !ownsPending)
+                {
+                    PlayerAnimNative.Ticket replaced;
+                    rc = table->SequenceChange(&target, winner.Sequence, &owned, &replaced);
+                    if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
+                        rc = table->SequenceChange(&target, winner.Sequence, &owned, &replaced);
+                    if (rc == 0)
+                    {
+                        Yield(active.Request, AnimationPlaybackStatus.Interrupted);
+                        layers.Sequence = new(winner, replaced, clock);
+                        return;
+                    }
+                    if (rc != 105 && !Retry(rc)) End(winner, AnimationPlaybackStatus.Unavailable);
+                    return;
+                }
+
                 PlayerAnimNative.Ticket ignored;
                 rc = table->SequenceChange(&target, 0, &owned, &ignored);
                 if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))
@@ -113,7 +129,10 @@ public static unsafe partial class ActorAnimations
 
             layers.Sequence = null;
             var elapsed = unchecked(clock - active.Clock);
-            var terminal = !active.Seen ? AnimationPlaybackStatus.Unavailable
+            var terminal = !active.Seen
+                ? (frame.Playing != 0 || frame.Pending.Id != 0
+                    ? AnimationPlaybackStatus.Interrupted
+                    : AnimationPlaybackStatus.Unavailable)
                 : elapsed + 1 >= active.Request.Duration ? AnimationPlaybackStatus.Completed
                 : AnimationPlaybackStatus.Interrupted;
             Yield(active.Request, terminal);

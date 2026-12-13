@@ -27,16 +27,32 @@ bool SampleBoard::try_read(SampleSet* out) const {
     return true;
 }
 
+bool Sampler::note_fault(uint32_t epoch) {
+    uint64_t cur = fault_state_.load(std::memory_order_acquire);
+    for (;;) {
+        const uint32_t e = static_cast<uint32_t>(cur >> 1);
+        if (e != 0 && e != epoch) return false;  // a newer world already started; never poison it
+        if (cur & 1u) return true;
+        if (fault_state_.compare_exchange_weak(cur, cur | 1u, std::memory_order_acq_rel, std::memory_order_acquire)) return true;
+    }
+}
+
 void Sampler::take(uint32_t entity, uint32_t epoch, uint64_t step, Sample* out) {
     *out = Sample{};
     out->entity = entity;
     out->step = step;
     out->epoch = epoch;
     out->ns = clock_->now_ns();
+    const uint64_t st = fault_state_.load(std::memory_order_acquire);
+    const uint32_t live = static_cast<uint32_t>(st >> 1);
+    if ((live != 0 && live != epoch) || (st & 1u)) {
+        out->state = kSampleNone;  // stale world or already faulted: do not read game memory
+        return;
+    }
     EnginePose p{};
-    switch (faulted() ? SampleSource::Read::Fault : source_->read(entity, &p)) {
+    switch (source_->read(entity, &p)) {
     case SampleSource::Read::Fault:
-        faulted_.store(true, std::memory_order_release);
+        note_fault(epoch);
         out->state = kSampleNone;  // nothing usable: a pose request ends SafetyRejected when its samples go stale
         return;
     case SampleSource::Read::Absent:
@@ -56,7 +72,7 @@ void Sampler::take(uint32_t entity, uint32_t epoch, uint64_t step, Sample* out) 
     out->rotation[0] = q.x, out->rotation[1] = q.y, out->rotation[2] = q.z, out->rotation[3] = q.w;
 }
 
-void Sampler::sample(uint32_t epoch, uint64_t step, uint32_t local_player, const uint32_t* targets, uint32_t n_targets) {
+void Sampler::sample_into(uint32_t epoch, uint64_t step, uint32_t local_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out) {
     SampleSet set{};
     if (epoch && local_player) take(local_player, epoch, step, &set.s[0]);
     uint32_t slot = 1;
@@ -67,6 +83,12 @@ void Sampler::sample(uint32_t epoch, uint64_t step, uint32_t local_player, const
         for (uint32_t j = 1; j < slot; ++j) seen = seen || set.s[j].entity == e;
         if (!seen) take(e, epoch, step, &set.s[slot++]);
     }
+    *out = set;
+}
+
+void Sampler::sample(uint32_t epoch, uint64_t step, uint32_t local_player, const uint32_t* targets, uint32_t n_targets) {
+    SampleSet set{};
+    sample_into(epoch, step, local_player, targets, n_targets, &set);
     last_ = set;
     board_->publish(set);
 }

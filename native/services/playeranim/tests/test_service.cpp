@@ -3,6 +3,9 @@
 #include "../playeranim.cpp"
 
 #include "../../../core/src/services/animation_sequences.h"
+#include "services/kiln_abilities.h"
+#include "services/kiln_players.h"
+#include "services/kiln_world.h"
 
 static_assert(std::string_view(kiln::animation::service).starts_with("kiln.internal."));
 static_assert(sizeof(KilnPaTarget) == 32 && offsetof(KilnPaTarget, player_session) == 24);
@@ -14,6 +17,8 @@ namespace {
 std::string root;
 int callbacks = 0;
 KilnAssetsApi assets{};
+KilnBootApiV1 boot_api{};
+std::map<std::string, uint64_t> boot_committed_mods;
 KilnApi api{};
 KilnResult path(int32_t kind, char* out, size_t cap, size_t* n) {
     const std::string s = root + (kind == KILN_PATH_MODS ? "/mods" : "/state");
@@ -22,8 +27,19 @@ KilnResult path(int32_t kind, char* out, size_t cap, size_t* n) {
     std::memcpy(out, s.c_str(), s.size() + 1);
     return KILN_OK;
 }
+KilnResult KILN_CALL boot_owner_state(KilnStr mod, KilnBootOwnerStateV1* out) {
+    if (!mod.ptr || !out || out->size < sizeof(KilnBootOwnerStateV1)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto it = boot_committed_mods.find(std::string(mod.ptr, mod.len));
+    if (it == boot_committed_mods.end()) return KILN_ERR_NOT_FOUND;
+    out->generation = it->second;
+    out->state = 2;  // BootModState.Committed
+    return KILN_OK;
+}
 const void* service(KilnStr name, uint32_t) {
-    return std::string_view(name.ptr, name.len) == "kiln.assets" ? &assets : nullptr;
+    const std::string_view n(name.ptr, name.len);
+    if (n == "kiln.assets") return &assets;
+    if (n == KILN_BOOT_SERVICE) return &boot_api;
+    return nullptr;
 }
 KilnResult ready(void(KILN_CALL* fn)(void*), void* user) {
     ++callbacks;
@@ -160,6 +176,430 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
     g_db.reset();
     return all;
 }
+
+// Playback tests: pose sequences emit EnableAbilityEvent + SetAnimationEvent, fail closed when ability reflection is
+// absent, and sequence_frame/sequence_change yield cleanly while RangedWeapon or InRangeCombat is active.
+bool playback_tests() {
+    bool all = true;
+    auto say = [&](bool ok, const char* what) {
+        std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
+        all = all && ok;
+    };
+
+    auto make_type = [](const char* name, uint32_t kind, uint32_t size, uint32_t align,
+                        const char* inner = nullptr) {
+        Type t;
+        t.name = name;
+        t.hash = fnv1a(name);
+        t.kind = kind;
+        t.size = size;
+        t.align = align;
+        if (inner) {
+            t.inner = inner;
+            t.has_inner = true;
+        }
+        return t;
+    };
+    auto add_field = [](Type& t, const char* name, const char* type, uint64_t off) {
+        Field f;
+        f.name = name;
+        f.type = type;
+        f.has_type = true;
+        f.offset = off;
+        t.fields.push_back(std::move(f));
+        t.has_fields = true;
+    };
+    auto build_db = [&](bool with_enable_event, bool with_primary_flag) {
+        TypeDb db;
+        db.add(make_type("keen::bool", K_BOOL, 1, 1));
+        db.add(make_type("keen::uint8", K_U8, 1, 1));
+        db.add(make_type("keen::uint32", K_U32, 4, 4));
+        db.add(make_type("keen::int64", K_S64, 8, 8));
+        db.add(make_type("keen::uint64", K_U64, 8, 8));
+        db.add(make_type("keen::Guid", K_GUID, 16, 4));
+        db.add(make_type("keen::BlobString", K_BLOB_STRING, 8, 4));
+        db.add(make_type("keen::BlobVariant", K_BLOB_VARIANT, 12, 4));
+        db.add(make_type("keen::BlobArray<keen::BlobVariant>", K_BLOB_ARRAY, 8, 4, "keen::BlobVariant"));
+        {
+            auto t = make_type("keen::Time", K_STRUCT, 8, 8);
+            add_field(t, "value", "keen::uint64", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::MajorDirection", K_ENUM, 1, 1, "keen::uint8");
+            t.values = {{"Invalid", 0}};
+            t.has_values = true;
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::AbilityFlag", K_ENUM, 1, 1, "keen::uint8");
+            t.has_values = true;
+            const std::vector<std::pair<const char*, uint64_t>> flags = {
+                {"CanTriggerPrimary", 0}, {"CanTriggerHeavy", 1}, {"CanTriggerSecondary", 2},
+                {"CanTriggerSpecialAbility", 3}, {"CanRangedCombatShoot", 4}, {"CanUseTool", 5},
+                {"CanEvade", 6}, {"CanBlock", 7}, {"CanUseLongerStunParry", 8}, {"CanJump", 9},
+                {"CanTriggerGlider", 10}, {"CanInteract", 11}, {"CanSprint", 12}, {"CanSneak", 13},
+                {"CanStandUp", 14}, {"CanSit", 15}, {"CanClimb", 16}, {"CanTriggerStunBreak", 17},
+                {"CanExternallyAbortSequence", 18}, {"CanAbortSequenceByDeath", 19}, {"CanShowHitReaction", 20},
+                {"CanChangeCombatTargetOrHardLockCandidate", 21}, {"CanChangeVisceralTarget", 22},
+                {"CanChangeInteractionTarget", 23}, {"CanChangeBuildingCursor", 24}, {"CanRecharge", 25},
+                {"CanMove", 26}, {"CanRotate", 27}, {"CanCancel", 28},
+            };
+            for (const auto& [nm, val] : flags) {
+                if (!with_primary_flag && std::string_view(nm) == "CanTriggerPrimary") continue;
+                t.values.push_back({nm, val});
+            }
+            db.add(std::move(t));
+        }
+        db.add(make_type("keen::Bitmask32<keen::actor::AbilityFlag>", K_BM32, 4, 4, "keen::actor::AbilityFlag"));
+        db.add(make_type("keen::actor::AbilityMask", K_TYPEDEF, 4, 4, "keen::Bitmask32<keen::actor::AbilityFlag>"));
+        {
+            auto t = make_type("keen::ActionSequenceEvent", K_STRUCT, 16, 8);
+            add_field(t, "time", "keen::Time", 0);
+            add_field(t, "duration", "keen::Time", 8);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::SetAnimationEvent", K_STRUCT, 40, 8, "keen::ActionSequenceEvent");
+            add_field(t, "animationName", "keen::Guid", 16);
+            add_field(t, "retriggerAnimation", "keen::bool", 32);
+            db.add(std::move(t));
+        }
+        if (with_enable_event) {
+            auto t = make_type("keen::actor::EnableAbilityEvent", K_STRUCT, 24, 8, "keen::ActionSequenceEvent");
+            add_field(t, "mask", "keen::actor::AbilityMask", 16);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::SubSequence", K_STRUCT, 48, 8);
+            add_field(t, "name", "keen::BlobString", 0);
+            add_field(t, "length", "keen::Time", 8);
+            add_field(t, "sourceSubSequenceId", "keen::Guid", 16);
+            add_field(t, "majorDirection", "keen::actor::MajorDirection", 32);
+            add_field(t, "events", "keen::BlobArray<keen::BlobVariant>", 40);
+            db.add(std::move(t));
+        }
+        db.add(make_type("keen::BlobArray<keen::actor::SubSequence>", K_BLOB_ARRAY, 8, 4, "keen::actor::SubSequence"));
+        {
+            auto t = make_type("keen::actor::ActorSequenceResource", K_STRUCT, 24, 8);
+            add_field(t, "resourceId", "keen::Guid", 0);
+            add_field(t, "subSequences", "keen::BlobArray<keen::actor::SubSequence>", 16);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::StateFlag", K_ENUM, 1, 1, "keen::uint8");
+            t.values = {{"Dead", 7}, {"InRangeCombat", 25}, {"InRangeCombatPreparing", 26}, {"InRangeCombatShooting", 27}};
+            t.has_values = true;
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::ActionSequenceFlags", K_ENUM, 1, 1, "keen::uint8");
+            t.values = {{"IsActive", 0}};
+            t.has_values = true;
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::ranged_weapon::State", K_ENUM, 1, 1, "keen::uint8");
+            t.values = {{"Holster", 0}, {"Aim", 1}, {"AimAndCharge", 2}, {"Fire", 3}, {"FireEaseOut", 4}};
+            t.has_values = true;
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::ranged_weapon::StateMachine", K_STRUCT, 8, 8);
+            add_field(t, "currentState", "keen::ranged_weapon::State", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::ecs::RangedWeapon", K_STRUCT, 16, 8);
+            add_field(t, "stateMachine", "keen::ranged_weapon::StateMachine", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::SequenceRuntimeId", K_STRUCT, 24, 8);
+            add_field(t, "sequenceId", "keen::uint32", 0);
+            add_field(t, "triggerTime", "keen::int64", 8);
+            add_field(t, "callIndex", "keen::uint8", 16);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::ActionSequenceTriggerContext", K_STRUCT, 24, 8);
+            add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::PlaybackContext", K_STRUCT, 8, 8);
+            add_field(t, "state", "keen::uint8", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::actor::CurrentAction", K_STRUCT, 8, 8);
+            add_field(t, "playbackContext", "keen::actor::PlaybackContext", 0);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::ecs::Actor", K_STRUCT, 48, 8);
+            add_field(t, "currentState", "keen::uint64", 0);
+            add_field(t, "currentAction", "keen::actor::CurrentAction", 8);
+            add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 16);
+            db.add(std::move(t));
+        }
+        {
+            auto t = make_type("keen::ecs::ActorInput", K_STRUCT, 24, 8);
+            add_field(t, "triggerContext", "keen::actor::ActionSequenceTriggerContext", 0);
+            db.add(std::move(t));
+        }
+        db.finish();
+        return db;
+    };
+
+    static struct FakePlayback {
+        std::map<uint32_t, Bytes> stored;
+        std::vector<KilnAssetKey> listed;
+        uint32_t last_played = 0, last_trigger = 0;
+        uint8_t next_call = 1;
+        uint8_t actor_buf[48]{};
+        uint8_t input_buf[24]{};
+        uint8_t ranged_buf[16]{};
+        bool has_ranged = true;
+        KilnApi api{};
+        KilnAssetsApi assets{};
+        KilnWorldApi world{};
+        KilnPlayersApi players{};
+        KilnAbilitiesApi abilities{};
+        kiln::animation::Bridge bridge{};
+    } fake;
+    fake = {};
+
+    fake.assets.header.size = sizeof fake.assets;
+    fake.assets.resource_list = [](uint32_t, KilnAssetKey* out, size_t cap, size_t* count) -> KilnResult {
+        *count = fake.listed.size();
+        if (out) {
+            const size_t n = std::min(cap, fake.listed.size());
+            if (n) std::memcpy(out, fake.listed.data(), n * sizeof(KilnAssetKey));
+        }
+        return KILN_OK;
+    };
+    fake.assets.resource_put = [](KilnOwner, const KilnAssetKey* k, const void* data, size_t len, uint32_t) -> KilnResult {
+        const uint32_t id = fnv1a(k->guid, 16);
+        fake.stored[id].assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
+        fake.listed.push_back(*k);
+        return KILN_OK;
+    };
+    fake.bridge.header.size = sizeof fake.bridge;
+    fake.bridge.stage = [](const uint8_t[16]) -> KilnResult { return KILN_OK; };
+    fake.bridge.ready = [](uint32_t, uintptr_t) -> bool { return true; };
+
+    fake.world.header.size = sizeof fake.world;
+    fake.world.in_program = []() -> uint32_t { return 0; };
+    fake.world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef* out) -> KilnResult {
+        *out = {};
+        out->session = 1;
+        out->generation = 1;
+        out->layout_stamp = 1;
+        return KILN_OK;
+    };
+    fake.world.game_program_find = [](uint32_t, KilnStr) -> int32_t { return 0; };
+    fake.world.game_program_contract = [](uint32_t, int32_t, uint32_t* c, char*, uint32_t, uint32_t*) -> KilnResult {
+        *c = 0xbf5abdf2;
+        return KILN_OK;
+    };
+    fake.world.component = [](KilnEntity, uint32_t type, uint32_t* size) -> const void* {
+        if (type == fnv1a("keen::ecs::Actor")) { *size = sizeof fake.actor_buf; return fake.actor_buf; }
+        if (type == fnv1a("keen::ecs::ActorInput")) { *size = sizeof fake.input_buf; return fake.input_buf; }
+        if (type == fnv1a("keen::ecs::RangedWeapon") && fake.has_ranged) {
+            *size = sizeof fake.ranged_buf;
+            return fake.ranged_buf;
+        }
+        *size = 0;
+        return nullptr;
+    };
+
+    fake.players.header.size = sizeof fake.players;
+    fake.players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
+        out->entity = e;
+        out->handle = 7;
+        out->joined_step = 1;
+        out->state = KILN_PLAYER_IN_GAME;
+        out->flags = KILN_PLAYER_FROM_RECORDS;
+        return KILN_OK;
+    };
+
+    fake.abilities.header.size = sizeof fake.abilities;
+    fake.abilities.sequence_play = [](KilnEntity, uint32_t seq, uint32_t trigger) -> KilnResult {
+        fake.last_played = seq;
+        fake.last_trigger = trigger;
+        const int64_t when = 500;
+        const uint8_t call = fake.next_call++;
+        std::memcpy(fake.input_buf + 0, &seq, 4);
+        std::memcpy(fake.input_buf + 8, &when, 8);
+        std::memcpy(fake.input_buf + 16, &call, 1);
+        return KILN_OK;
+    };
+
+    fake.api.on_tick_thread = []() -> bool { return true; };
+    fake.api.server_world = []() -> uintptr_t { return 1; };
+    fake.api.feature = [](KilnStr) -> bool { return true; };
+    fake.api.log = log;
+    fake.api.service = [](KilnStr name, uint32_t) -> const void* {
+        const std::string_view n(name.ptr, name.len);
+        if (n == KILN_WORLD_SERVICE) return &fake.world;
+        if (n == KILN_PLAYERS_SERVICE) return &fake.players;
+        if (n == KILN_ABILITIES_SERVICE) return &fake.abilities;
+        if (n == kiln::animation::service) return &fake.bridge;
+        return nullptr;
+    };
+
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    const TypeDb db = build_db(/*with_enable_event=*/true, /*with_primary_flag=*/true);
+    playback::load_layouts(db);
+
+    Guid stop_id, pose1_id, pose2_id, oneshot_id, anim_state;
+    Guid::parse("11111111-1111-1111-1111-111111111111", &stop_id);
+    Guid::parse("22222222-2222-2222-2222-222222222222", &pose1_id);
+    Guid::parse("33333333-3333-3333-3333-333333333333", &pose2_id);
+    Guid::parse("44444444-4444-4444-4444-444444444444", &oneshot_id);
+    Guid::parse("55555555-5555-5555-5555-555555555555", &anim_state);
+
+    const bool stop_ok = playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop");
+    const bool pose1_ok = playback::register_sequence(db, pose1_id, anim_state, 216'000, "test.saddle", /*allow_actions=*/true);
+    const bool pose2_ok = playback::register_sequence(db, pose2_id, anim_state, 216'000, "test.saddle_trot", /*allow_actions=*/true);
+    const bool oneshot_ok = playback::register_sequence(db, oneshot_id, anim_state, 60, "test.oneshot", /*allow_actions=*/false);
+    say(stop_ok && pose1_ok && pose2_ok && oneshot_ok, "playback: stop, pose (allow_actions), and one-shot sequences register");
+
+    // Decode pose1 bytes and verify EnableAbilityEvent + SetAnimationEvent
+    bool pose_events_ok = false;
+    if (pose1_ok) {
+        const auto& bytes = fake.stored.at(fnv_guid(pose1_id));
+        const Value decoded = Decoder(db).decode(db.get("keen::actor::ActorSequenceResource"), bytes);
+        const auto& subs = decoded.at("subSequences").items;
+        if (subs.size() == 1) {
+            const auto& evs = subs[0].at("events").items;
+            if (evs.size() == 2 && evs[0].k == VK::Variant && evs[0].s == "keen::actor::EnableAbilityEvent" &&
+                evs[1].k == VK::Variant && evs[1].s == "keen::actor::SetAnimationEvent") {
+                const uint64_t m = evs[0].items[0].at("mask").u;
+                const uint64_t expected_combat =
+                    (1ull << 0) | (1ull << 1) | (1ull << 2) | (1ull << 3) | (1ull << 4) | (1ull << 5) |
+                    (1ull << 7) | (1ull << 14) | (1ull << 18) | (1ull << 19) | (1ull << 20) | (1ull << 21) |
+                    (1ull << 22) | (1ull << 23) | (1ull << 24) | (1ull << 25) | (1ull << 28);
+                const uint64_t forbidden_locomotion =
+                    (1ull << 6) | (1ull << 8) | (1ull << 9) | (1ull << 10) | (1ull << 11) | (1ull << 12) |
+                    (1ull << 13) | (1ull << 15) | (1ull << 16) | (1ull << 17) | (1ull << 26) | (1ull << 27);
+                const bool mask_exact = (m == expected_combat) && ((m & forbidden_locomotion) == 0);
+                const bool zero_time = evs[0].items[0].at("time").at("value").u == 0 &&
+                                       evs[0].items[0].at("duration").at("value").u == 0;
+                const bool anim_ok = evs[1].items[0].at("animationName").g == anim_state &&
+                                     evs[1].items[0].at("retriggerAnimation").u == 1;
+                pose_events_ok = mask_exact && zero_time && anim_ok;
+            }
+        }
+    }
+    say(pose_events_ok, "playback: pose sequence encodes exact combat/abort EnableAbilityEvent (excluding dodge/locomotion/climb) + SetAnimationEvent");
+
+    // Decode one-shot bytes and verify ONLY SetAnimationEvent is emitted
+    bool oneshot_events_ok = false;
+    if (oneshot_ok) {
+        const auto& bytes = fake.stored.at(fnv_guid(oneshot_id));
+        const Value decoded = Decoder(db).decode(db.get("keen::actor::ActorSequenceResource"), bytes);
+        const auto& evs = decoded.at("subSequences").items[0].at("events").items;
+        oneshot_events_ok = evs.size() == 1 && evs[0].k == VK::Variant && evs[0].s == "keen::actor::SetAnimationEvent";
+    }
+    say(oneshot_events_ok, "playback: one-shot sequence (allow_actions=false) emits only SetAnimationEvent");
+
+    // Fail-closed checks when EnableAbilityEvent or required AbilityFlag is missing
+    {
+        Guid bad1, bad2;
+        Guid::parse("66666666-6666-6666-6666-666666666666", &bad1);
+        Guid::parse("77777777-7777-7777-7777-777777777777", &bad2);
+        const TypeDb no_ev = build_db(/*with_enable_event=*/false, /*with_primary_flag=*/true);
+        const TypeDb no_primary = build_db(/*with_enable_event=*/true, /*with_primary_flag=*/false);
+        const size_t before = fake.stored.size();
+        const bool r1 = playback::register_sequence(no_ev, bad1, anim_state, 60, "test.bad1", /*allow_actions=*/true);
+        const bool r2 = playback::register_sequence(no_primary, bad2, anim_state, 60, "test.bad2", /*allow_actions=*/true);
+        say(!r1 && !r2 && fake.stored.size() == before,
+            "playback: allow_actions fails closed if EnableAbilityEvent or CanTriggerPrimary is absent");
+    }
+
+    // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
+    KilnPaTarget target{};
+    const bool cap_ok = playback::capture(1, &target) == KILN_OK;
+    KilnPaFrame frame{};
+    KilnPaSequence idle{}, queued{};
+    const uint32_t p1 = fnv_guid(pose1_id), p2 = fnv_guid(pose2_id);
+
+    const bool idle_ok = cap_ok && playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 0 &&
+                         playback::sequence_change(&target, p1, &idle, &queued) == KILN_OK && queued.id == p1;
+    say(idle_ok, "playback: idle player reports playing=0 and starts saddle pose");
+
+    // Simulate pose1 active on Actor, input cleared
+    std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+    fake.actor_buf[8] = 1;  // playbackContext.state = IsActive
+    std::memcpy(fake.actor_buf + 16, &queued.id, 4);
+    std::memcpy(fake.actor_buf + 24, &queued.time, 8);
+    std::memcpy(fake.actor_buf + 32, &queued.call, 1);
+
+    KilnPaSequence swapped{};
+    const bool swap_ok = playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 1 &&
+                         frame.active.id == p1 &&
+                         playback::sequence_change(&target, p2, &queued, &swapped) == KILN_OK &&
+                         swapped.id == p2 && fake.last_trigger == KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE;
+    say(swap_ok, "playback: active pose swaps directly to next gait pose in one step");
+
+    // Simulate Aim aborting pose (IsActive=0, stale runtime id still in Actor) while InRangeCombat is set
+    std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+    fake.actor_buf[8] = 0;  // IsActive = 0
+    const uint64_t in_ranged = uint64_t{1} << 25;
+    std::memcpy(fake.actor_buf + 0, &in_ranged, 8);
+    KilnPaSequence ignored{};
+    const bool aim_ok = playback::sequence_frame(&target, &frame) == KILN_OK &&
+                        frame.playing == 1 && frame.active.id == 0 &&
+                        playback::sequence_change(&target, p1, &idle, &ignored) == KILN_ECS_ERR_CONFLICT &&
+                        playback::sequence_change(&target, 0, &queued, &ignored) == KILN_ECS_ERR_CONFLICT;
+    say(aim_ok, "playback: InRangeCombat reports playing=1 with empty active ticket and blocks pose re-trigger");
+
+    // Simulate FireEaseOut via RangedWeapon.stateMachine.currentState = 4 (even if StateFlag bits were cleared)
+    const uint64_t zero64 = 0;
+    std::memcpy(fake.actor_buf + 0, &zero64, 8);
+    fake.ranged_buf[0] = 4;  // FireEaseOut
+    const bool easeout_ok = playback::sequence_frame(&target, &frame) == KILN_OK &&
+                            frame.playing == 1 && frame.active.id == 0 &&
+                            playback::sequence_change(&target, p1, &idle, &ignored) == KILN_ECS_ERR_CONFLICT;
+    say(easeout_ok, "playback: RangedWeapon FireEaseOut reports playing=1 and prevents FireEaseOut deadlock");
+
+    // Simulate returning to Holster (0): pose resumes cleanly
+    fake.ranged_buf[0] = 0;  // Holster
+    KilnPaSequence resumed{};
+    const bool holster_ok = playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 0 &&
+                            playback::sequence_change(&target, p1, &idle, &resumed) == KILN_OK && resumed.id == p1;
+    say(holster_ok, "playback: returning to Holster clears playing=0 and allows pose resume");
+
+    // Simulate active pose coinciding with RangedWeapon Aim: direct swap must conflict, explicit stop still succeeds
+    std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+    fake.actor_buf[8] = 1;  // IsActive = 1
+    std::memcpy(fake.actor_buf + 16, &resumed.id, 4);
+    std::memcpy(fake.actor_buf + 24, &resumed.time, 8);
+    std::memcpy(fake.actor_buf + 32, &resumed.call, 1);
+    fake.ranged_buf[0] = 1;  // Aim
+    KilnPaSequence stopped{};
+    const bool swap_blocked_by_ranged =
+        playback::sequence_change(&target, p2, &resumed, &ignored) == KILN_ECS_ERR_CONFLICT &&
+        playback::sequence_change(&target, 0, &resumed, &stopped) == KILN_OK &&
+        stopped.id == fnv_guid(stop_id);
+    say(swap_blocked_by_ranged, "playback: direct swap conflicts while RangedWeapon is non-Holster, while stop still succeeds");
+
+    // Simulate actor without RangedWeapon component (creatures / non-ranged actors)
+    std::memset(fake.input_buf, 0, sizeof fake.input_buf);
+    std::memset(fake.actor_buf, 0, sizeof fake.actor_buf);
+    fake.ranged_buf[0] = 4;  // ignored because has_ranged=false
+    fake.has_ranged = false;
+    KilnPaSequence no_ranged_queued{};
+    const bool no_ranged_ok = playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 0 &&
+                              playback::sequence_change(&target, p1, &idle, &no_ranged_queued) == KILN_OK &&
+                              no_ranged_queued.id == p1;
+    fake.has_ranged = true;
+    say(no_ranged_ok, "playback: actors without RangedWeapon component report playing=0 and play cleanly");
+
+    return all;
+}
 }
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 4) return 2;
@@ -210,6 +650,67 @@ int main(int argc, char** argv) {
         std::string_view(found.reason.ptr, found.reason.len).find("no \"id\"") != std::string::npos;
     std::cout << (manifest ? "PASS" : "FAIL") << " unreadable manifest uses folder identity and preserves the refusal" << std::endl;
     const bool villager = argc == 4 ? villager_tests(argv[2], argv[3]) : true;
+    const bool playback_ok = playback_tests();
+    // Multiple OnBoot poses from one mod must fold into a single ModStates entry so Merger does not refuse them as duplicates.
+    g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
+    g_boot_poses.clear(); boot_committed_mods.clear();
+    boot_api.header.size = sizeof boot_api;
+    boot_api.owner_state = &boot_owner_state;
+    g_api = &api;
+    fs::create_directories(root + "/mods/wh");
+    std::ofstream(root + "/mods/wh/kiln.mod.json") << R"({"id":"kiln-warhorse","side":"both","clients":"mod"})";
+    g_folders.push_back(root + "/mods/wh");
+    boot_committed_mods["kiln-warhorse"] = 1;
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    g_boot_poses[{"kiln-warhorse", "saddle_trot"}] = {1, {{"clip", "clip_b"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    g_boot_poses[{"kiln-warhorse", "saddle_gallop"}] = {1, {{"clip", "clip_c"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    merge_boot_poses();
+    auto no_facts = [](const std::string&) -> std::optional<ClipFacts> { return std::nullopt; };
+    const MergeResult merged_3 = merge(GraphSource{}, TypeDb{}, g_mods, no_facts);
+    bool multi_pose = g_mods.size() == 1 && g_mods[0].mod == "kiln-warhorse" && g_mods[0].states.size() == 3 &&
+        merged_3.report.value("graph", "") == "off" && merged_3.states.size() == 3 &&
+        std::all_of(merged_3.states.begin(), merged_3.states.end(), [](const State& st) {
+            return st.reason && st.reason->find("given more than once") == std::string::npos;
+        });
+    // Coexistence with player-states.json: non-colliding OnBoot pose appends to the same ModStates, colliding name is shadowed.
+    g_mods.clear(); g_boot_poses.clear();
+    g_mods.push_back(load_bytes(R"({"format":1,"states":{"wave":{"clip":"clip_w","like":"Parry_FullBody"}}})",
+        "kiln-warhorse", std::string("both"), std::string("mod"), "player-states.json"));
+    g_boot_poses[{"kiln-warhorse", "wave"}] = {1, {{"clip", "clip_dup"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    merge_boot_poses();
+    multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 2 &&
+        g_mods[0].states[0].name == "wave" && g_mods[0].states[1].name == "saddle";
+    // Coexistence with a malformed player-states.json (<file> sentinel): file refusal stays, OnBoot poses are not refused as duplicates.
+    g_mods.clear(); g_boot_poses.clear();
+    g_mods.push_back(refused_file("{ broken json", "kiln-warhorse", "not strict JSON"));
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    g_boot_poses[{"kiln-warhorse", "saddle_trot"}] = {1, {{"clip", "clip_b"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    merge_boot_poses();
+    const MergeResult merged_sentinel = merge(GraphSource{}, TypeDb{}, g_mods, no_facts);
+    multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 3 &&
+        merged_sentinel.report.value("graph", "") == "off" && merged_sentinel.states.size() == 3 &&
+        merged_sentinel.states[0].name == "<file>" && merged_sentinel.states[0].reason &&
+        merged_sentinel.states[0].reason->find("not strict JSON") != std::string::npos &&
+        merged_sentinel.states[1].reason && merged_sentinel.states[1].reason->find("given more than once") == std::string::npos &&
+        merged_sentinel.states[2].reason && merged_sentinel.states[2].reason->find("given more than once") == std::string::npos;
+    // Duplicate player-states.json files remain separate so Merger still rejects them, while OnBoot poses fold into one source entry.
+    g_mods.clear(); g_boot_poses.clear();
+    g_mods.push_back(load_bytes(R"({"format":1,"states":{"a":{"clip":"c1","like":"Parry_FullBody"}}})",
+        "kiln-warhorse", std::string("both"), std::string("mod"), "a/player-states.json"));
+    g_mods.push_back(load_bytes(R"({"format":1,"states":{"b":{"clip":"c2","like":"Parry_FullBody"}}})",
+        "kiln-warhorse", std::string("both"), std::string("mod"), "b/player-states.json"));
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    g_boot_poses[{"kiln-warhorse", "saddle_trot"}] = {1, {{"clip", "clip_b"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}};
+    merge_boot_poses();
+    const MergeResult merged_dup = merge(GraphSource{}, TypeDb{}, g_mods, no_facts);
+    multi_pose = multi_pose && g_mods.size() == 3 && g_mods[2].states.size() == 2 &&
+        merged_dup.report.value("graph", "") == "untouched" && merged_dup.states.size() == 4 &&
+        std::all_of(merged_dup.states.begin(), merged_dup.states.end(), [](const State& st) {
+            return st.reason && st.reason->find("mod kiln-warhorse is given more than once (OnBoot player pose, a/player-states.json, b/player-states.json)") != std::string::npos;
+        });
+    std::cout << (multi_pose ? "PASS" : "FAIL") << " multiple OnBoot poses from one mod merge into one ModStates entry" << std::endl;
+    g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
     fs::remove_all(root);
-    return ok && ref && malformed && sentinel && manifest && villager ? 0 : 1;
+    return ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }

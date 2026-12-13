@@ -1180,6 +1180,238 @@ void test_outcome_ring_overrun() {
     CHECK(n == static_cast<int>(Frames::kOutcomes) && last == 40);
 }
 
+// Render-path sample refresh: follow targets moving after local_pre (post-SimStep on ticked == 1 frames and
+// Hermite-interpolated ticked == 0 intermediate render frames) are sampled freshly in on_select() with zero 1-frame
+// staleness and zero overhead when no follow profile is live.
+void test_render_refresh_follow_target() {
+    struct RefreshSpy {
+        Rig* rig = nullptr;
+        uint64_t calls = 0;
+        bool last_want_player = false;
+        std::vector<uint32_t> last_targets;
+        bool stop_world_during = false;
+        static bool fn(uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void* user) {
+            auto* s = static_cast<RefreshSpy*>(user);
+            ++s->calls;
+            s->last_want_player = want_player;
+            s->last_targets.assign(targets, targets + n_targets);
+            if (!out || !epoch || s->rig->sampler.faulted(epoch)) return false;
+            if (s->rig->frames.epoch() != epoch) return false;
+            const uint32_t player = want_player ? s->rig->world.local_player() : 0;
+            s->rig->sampler.sample_into(epoch, s->rig->step, player, targets, n_targets, out);
+            if (s->stop_world_during) {
+                s->stop_world_during = false;
+                s->rig->core.world_stopping(kClient, epoch);
+            }
+            if (s->rig->frames.epoch() != epoch) return false;
+            if (s->rig->sampler.faulted(epoch)) s->rig->backend.note_sample_fault(epoch);
+            return true;
+        }
+    };
+
+    Rig g(kAllLocal);
+    g.sampler.world_started(1);
+    RefreshSpy spy;
+    spy.rig = &g;
+    g.backend.set_refresh(&RefreshSpy::fn, &spy);
+    g.source.put(1, 0, 0, 0);
+    g.source.put(5, 10, 0, 0);  // horse
+
+    // Zero overhead when no follow camera is active or staged: stock frames, lens-only, path-only, shake-only.
+    g.pre();
+    g.frame(4);
+    g.frame(4);
+    CHECK(spy.calls == 0);
+    {
+        Result rl;
+        const KilnCameraLease ll = g.apply(30, g.lens(50), &rl);
+        g.pre();
+        g.frame(4);
+        g.pre();
+        CHECK(rl.seen && rl.r.ok && spy.calls == 0);
+        Result el;
+        CHECK(g.core.end(30, ll, &on_done, &el, kOnClient) == KILN_OK);
+        g.frame(4);
+        g.pre();
+        CHECK(el.seen && el.r.ok && spy.calls == 0);
+    }
+
+    // Active FREE_ORBIT follow camera on horse entity 5 (e.g. BodyFraming.Orbit while riding).
+    KilnCameraProfile pr = profile_of(5, 4, KILN_CAMERA_FREE_ORBIT);
+    pr.offset_world_y = 2;
+    KilnCameraRequest q = follow_request(g, pr);
+    q.blend_out_ms = 200;
+    Result r;
+    const KilnCameraLease lease = g.apply(30, q, &r);
+    g.pre();  // pre samples player (slot 0) and horse at x = 10.0 into SampleBoard
+
+    // Same tick (ticked == 1), post-SimStep movement before RenderFovSelected: horse moved to x = 10.25.
+    // Must be sampled freshly on the first frame (zero 1-frame staleness), must not sample local player,
+    // and must NOT clobber SampleBoard (single-writer for client Pre).
+    g.source.put(5, 10.25, 0, 0);
+    g.frame(4);
+    CHECK(spy.calls == 1 && !spy.last_want_player && spy.last_targets.size() == 1 && spy.last_targets[0] == 5);
+    CHECK(near(g.position(), {10.25, 2, -4}, 1e-6));
+    {
+        SampleSet board_copy{};
+        CHECK(g.board.try_read(&board_copy));
+        CHECK(board_copy.find(0) != nullptr && board_copy.find(0)->state == kSamplePresent);
+        CHECK(board_copy.find(5) != nullptr && near(board_copy.find(5)->position[0], 10.0, 1e-9));
+    }
+    g.pre();
+    CHECK(r.seen && r.r.ok);
+
+    // 4 consecutive intermediate ticked == 0 render frames at 240 FPS (4 ms each) with NO pre() between them:
+    // horse RenderTransform glides smoothly via HermiteInterpolation -> camera pivot tracks smoothly every frame.
+    const double steps[] = {10.50, 10.75, 11.00, 11.25};
+    for (int i = 0; i < 4; ++i) {
+        g.source.put(5, steps[i], 0, 0);
+        g.frame(4);
+        CHECK(spy.calls == static_cast<uint64_t>(2 + i));
+        CHECK(!spy.last_want_player && spy.last_targets.size() == 1 && spy.last_targets[0] == 5);
+        CHECK(near(g.position(), {steps[i], 2, -4}, 1e-6));
+    }
+
+    // Staged higher-priority follow camera on a different entity (local player = 0) while horse lease is active:
+    // if staged target is out of bounds / absent and falls back to active, BOTH targets are refreshed.
+    g.source.put(1, 0, 0, -999998);  // player out of world bound -> staged follow refused, falls back to active horse
+    KilnCameraRequest q_staged = follow_request(g, profile_of(0, 4, KILN_CAMERA_FIXED_WORLD));
+    q_staged.priority = 10;
+    Result rs;
+    g.apply(31, q_staged, &rs);
+    g.source.put(5, 11.50, 0, 0);
+    g.frame(4);
+    CHECK(spy.last_want_player && spy.last_targets.size() == 1 && spy.last_targets[0] == 5);
+    CHECK(near(g.position(), {11.50, 2, -4}, 1e-6));  // fell back cleanly to active horse with fresh sample
+    g.pre();
+    CHECK(rs.seen && !rs.r.ok && rs.r.reason_code == KILN_CAMERA_REASON_BOUNDS);
+
+    // During End blend-out (release_ns != 0), no sample is needed -> refresh is not called.
+    Result e;
+    CHECK(g.core.end(30, lease, &on_done, &e, kOnClient) == KILN_OK);
+    const uint64_t before_release = spy.calls;
+    g.frame(4);
+    g.frame(100);
+    g.frame(100);
+    CHECK(spy.calls == before_release && g.pose_is_stock());
+    g.pre();
+    CHECK(e.seen && e.r.ok);
+
+    // Entity despawn on an intermediate ticked == 0 render frame ends lease TargetLost and stops refresh calls.
+    g.source.put(5, 12.0, 0, 0);
+    Result rd;
+    const KilnCameraLease ld = g.apply(30, follow_request(g, pr), &rd);
+    g.pre();
+    g.frame(4);
+    CHECK(near(g.position(), {12.0, 2, -4}, 1e-6));
+    g.pre();
+    CHECK(rd.seen && rd.r.ok);
+    g.source.at.erase(5);  // horse despawns between ticks
+    const uint64_t before_despawn = spy.calls;
+    g.frame(4);
+    CHECK(spy.calls == before_despawn + 1 && g.pose_is_stock());
+    g.frame(4);  // already ended TargetLost: refresh is not invoked again before Pre
+    CHECK(spy.calls == before_despawn + 1 && g.pose_is_stock());
+    g.pre();
+    CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=3 code=10") != std::string::npos);
+    (void)ld;
+
+    // Owner retirement halts render-path refresh immediately before Pre.
+    g.source.put(5, 13.0, 0, 0);
+    Result rret;
+    g.apply(32, follow_request(g, pr), &rret);
+    g.pre();
+    g.frame(4);
+    g.pre();
+    CHECK(rret.seen && rret.r.ok);
+    g.core.owner_retiring(32);
+    const uint64_t before_retire = spy.calls;
+    g.frame(4);
+    CHECK(spy.calls == before_retire && g.pose_is_stock());
+    g.pre();
+    CHECK(g.core.live_leases() == 0);
+
+    // Staged follow lease faulting during refresh on Frame 1 must NOT draw on Frame 2 from SampleBoard's Pre sample.
+    g.source.put(5, 14.0, 0, 0);
+    Result rsf;
+    g.apply(30, follow_request(g, pr), &rsf);
+    g.pre();  // Pre publishes healthy horse sample to SampleBoard
+    g.source.fault = true;
+    const uint64_t before_staged_fault = spy.calls;
+    g.frame(4);  // Frame 1: refresh faults -> LOCAL_PROFILE off, stock view kept
+    CHECK(spy.calls == before_staged_fault + 1 && g.sampler.faulted(1) && g.pose_is_stock());
+    CHECK((g.backend.caps() & KILN_CAMERA_CAP_LOCAL_PROFILE) == 0);
+    g.frame(4);  // Frame 2 before Pre: SampleBoard still has Pre's copy, must still keep stock view
+    CHECK(spy.calls == before_staged_fault + 1 && g.pose_is_stock());
+    CHECK(g.pre());  // Pre rejects staged with ClientCapability
+    CHECK(rsf.seen && !rsf.r.ok && rsf.r.reason_code == KILN_CAMERA_REASON_CLIENT_CAPABILITY && g.core.live_leases() == 0);
+
+    // Cross-world fault isolation: a late epoch-1 fault arriving after world 2 starts must NOT poison world 2.
+    g.source.fault = false;
+    g.core.world_stopping(kClient, 1);
+    g.sampler.world_started(2);
+    g.backend.set_serving(kAllLocal);
+    g.core.world_started(kClient, 2);
+    g.frames.world_started(2, kWorld);
+    {
+        g.source.fault = true;
+        SampleSet stale{};
+        g.sampler.sample_into(1, 1, 1, nullptr, 0, &stale);  // stale epoch 1 read must not mark world 2 faulted
+        g.backend.note_sample_fault(1);                      // stale epoch 1 fault must not disable world 2 caps
+        CHECK(!g.sampler.faulted() && !g.sampler.faulted(2));
+        CHECK((g.backend.caps() & KILN_CAMERA_CAP_LOCAL_PROFILE) != 0);
+        g.source.fault = false;
+    }
+
+    // Local-player follow (follow_entity == 0): want_player == true, targets empty, smooth across ticked == 0 frames.
+    g.source.put(1, 20.0, 0, 0);
+    Result rp;
+    const KilnCameraLease lp = g.apply(30, follow_request(g, profile_of(0, 3, KILN_CAMERA_FREE_ORBIT)), &rp);
+    g.pre();
+    g.source.put(1, 20.5, 0, 0);
+    g.frame(4);
+    CHECK(spy.last_want_player && spy.last_targets.empty());
+    CHECK(near(g.position(), {20.5, 0, -3}, 1e-6));
+    g.pre();
+    CHECK(rp.seen && rp.r.ok);
+    g.source.put(1, 21.0, 0, 0);
+    g.frame(4);
+    CHECK(near(g.position(), {21.0, 0, -3}, 1e-6));
+
+    // Sampler fault during render-path refresh on active lease disables KILN_CAMERA_CAP_LOCAL_PROFILE and leaves stock view.
+    g.source.fault = true;
+    const uint64_t before_fault = spy.calls;
+    g.frame(4);
+    CHECK(spy.calls == before_fault + 1 && g.sampler.faulted(2) && g.pose_is_stock());
+    CHECK((g.backend.caps() & KILN_CAMERA_CAP_LOCAL_PROFILE) == 0);
+    g.frame(4);  // capability already off: refresh is not invoked again before Pre
+    CHECK(spy.calls == before_fault + 1 && g.pose_is_stock());
+    CHECK(g.pre());  // caps changed; active follow lease ended CapabilityLost
+    CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=7 code=25") != std::string::npos);
+    (void)lp;
+
+    // World stopping mid-refresh discards the sample and writes stock view; subsequent frames do not invoke refresh.
+    g.source.fault = false;
+    g.core.world_stopping(kClient, 2);
+    g.sampler.world_started(3);
+    g.backend.set_serving(kAllLocal);
+    g.core.world_started(kClient, 3);
+    g.frames.world_started(3, kWorld);
+    g.source.put(5, 30.0, 0, 0);
+    Result rw;
+    g.apply(30, follow_request(g, pr), &rw);
+    g.pre();
+    g.frame(4);
+    g.pre();
+    CHECK(rw.seen && rw.r.ok);
+    spy.stop_world_during = true;
+    const uint64_t before_mid_stop = spy.calls;
+    g.frame(4);
+    CHECK(spy.calls == before_mid_stop + 1 && g.pose_is_stock());
+    g.frame(4);  // epoch == 0: refresh is never called again
+    CHECK(spy.calls == before_mid_stop + 1 && g.pose_is_stock());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1193,7 +1425,8 @@ int main(int argc, char** argv) {
                  {"recheck_before_write", test_recheck_before_write},
                  {"capture_fault", test_capture_fault_turns_writes_off},
                  {"capability_lost", test_capability_lost},
-                 {"outcome_overrun", test_outcome_ring_overrun}};
+                 {"outcome_overrun", test_outcome_ring_overrun},
+                 {"render_refresh", test_render_refresh_follow_target}};
     if (argc > 1) {
         for (const auto& t : named)
             if (std::strcmp(argv[1], t.name) == 0) {

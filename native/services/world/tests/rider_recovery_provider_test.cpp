@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <unistd.h>
 #include <cstring>
 #include <deque>
@@ -123,6 +124,7 @@ const char* refusal = "";                 // last_refusal()
 bool refuse_next = false;                 // the next final revalidation refuses with `refusal`
 kw::landing::Verdict verify_answer = kw::landing::Verdict::Clear;
 const char* verify_why = "NotGrounded";   // why a Pending verification waits
+KilnVec3 verify_here{};                   // rider position reported by verify() probe
 std::deque<kw::landing::Verdict> grounds; // ground ray answers in order (then Clear)
 std::deque<kw::landing::Verdict> los_answers; // line_of_sight answers in order (then Clear)
 uint32_t ground_rays = 0;                 // ground rays cast
@@ -228,7 +230,10 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
 bool moving() { return flight.ticket != 0; }
 const char* last_refusal() { return refusal; }
 Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe* probe) {
-    if (probe) *probe = {};
+    if (probe) {
+        *probe = {};
+        probe->here = verify_here;
+    }
     *why = verify_answer == Verdict::Pending ? verify_why : "";
     return verify_answer;
 }
@@ -257,6 +262,7 @@ static void reset() {
     refuse_next = false;
     verify_answer = Verdict::Clear;
     verify_why = "NotGrounded";
+    verify_here = {};
     grounds.clear();
     los_answers.clear();
     ground_rays = 0;
@@ -596,6 +602,80 @@ int main() {
         const double ez = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
         assert(std::abs(ex - 100.0) < 1e-4 && std::abs(ez - 100.0) < 1e-4);
         std::puts("PASS PathBlocked does not seed Escape blocker behind a wall");
+    }
+
+    // After stranding, walking horizontally on level walkable ground counts as standing (standing_here),
+    // while vertical lift/fall (e.g., shallow penetration lift) still prevents premature LateStanding.
+    {
+        reset();
+        verify_answer = Verdict::Clear;
+        verify_here = {100.0, 50.0, 100.0};
+        bool standing = false;
+        for (int i = 0; i < 6 && !standing; ++i) {
+            verify_here.x += 0.10;  // walking horizontally at 6 m/s
+            standing = provider->standing_here(&rider);
+            advance();
+        }
+        assert(standing);
+
+        reset();
+        verify_answer = Verdict::Clear;
+        verify_here = {100.0, 50.0, 100.0};
+        standing = false;
+        for (int i = 0; i < 10 && !standing; ++i) {
+            verify_here.y += 0.02;  // stock resolver lifting out of a prop
+            standing = provider->standing_here(&rider);
+            advance();
+        }
+        assert(!standing);
+
+        // Walking downhill at > kStill/step (e.g. 15 deg hill at 5 m/s -> 2.2 cm/step) does not prematurely trigger
+        // LateStanding, and pausing for 5 ticks (~0.1 s) immediately resolves standing_here().
+        reset();
+        verify_answer = Verdict::Clear;
+        verify_here = {100.0, 50.0, 100.0};
+        standing = false;
+        for (int i = 0; i < 8; ++i) {
+            verify_here.x += 0.08;
+            verify_here.y -= 0.022;
+            standing = provider->standing_here(&rider);
+            assert(!standing);
+            advance();
+        }
+        for (int i = 0; i < 6 && !standing; ++i) {
+            standing = provider->standing_here(&rider);
+            advance();
+        }
+        assert(standing);
+
+        // A transient OriginBudget wait during horizontal walking preserves here_clears; NaN y resets clears.
+        reset();
+        verify_answer = Verdict::Clear;
+        verify_here = {100.0, 50.0, 100.0};
+        for (int i = 0; i < 3; ++i) {
+            verify_here.x += 0.10;
+            assert(!provider->standing_here(&rider));
+            advance();
+        }
+        verify_answer = Verdict::Pending;
+        verify_why = "OriginBudget";
+        assert(!provider->standing_here(&rider));
+        advance();
+        verify_answer = Verdict::Clear;
+        verify_here.x += 0.10;
+        assert(!provider->standing_here(&rider));  // 4th clear
+        advance();
+        verify_here.x += 0.10;
+        assert(provider->standing_here(&rider));   // 5th clear -> LateStanding
+
+        reset();
+        verify_answer = Verdict::Clear;
+        verify_here = {100.0, std::numeric_limits<double>::quiet_NaN(), 100.0};
+        for (int i = 0; i < 8; ++i) {
+            assert(!provider->standing_here(&rider));
+            advance();
+        }
+        std::puts("PASS standing_here accepts horizontal walking while still rejecting vertical resolver lift");
     }
 
     std::puts("PASS rider recovery provider: late slab answers recheck; forget abandons a move in flight");

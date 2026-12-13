@@ -633,7 +633,7 @@ bool serve_pose_sequence(const State& state) {
     Guid id, target;
     if (!Guid::parse(derive(state.mod, "state", "player-pose/" + state.name), &id) ||
         !Guid::parse(state.guid, &target)) return false;
-    return playback::register_sequence(*g_db, id, target, kPoseDuration, state.mod + "." + state.name);
+    return playback::register_sequence(*g_db, id, target, kPoseDuration, state.mod + "." + state.name, /*allow_actions=*/true);
 }
 
 void merge_locked() {
@@ -758,6 +758,9 @@ void merge_boot_poses() {
             }
         } catch (const DefinitionError&) { }
     }
+    std::map<std::string, size_t> file_counts;
+    for (const ModStates& input : g_mods) ++file_counts[input.mod];
+    std::map<std::string, size_t> boot_slots;
     for (const auto& [key, definition] : g_boot_poses) {
         const auto& [mod, name] = key;
         const auto manifest = manifests.find(mod);
@@ -773,7 +776,27 @@ void merge_boot_poses() {
         }
         const auto& [folder, fields] = manifest->second;
         const ojson doc = {{"format", 1}, {"states", {{name, definition.second}}}};
-        g_mods.push_back(load_bytes(doc.dump(), mod, fields.side, fields.clients, "OnBoot player pose"));
+        ModStates loaded;
+        try {
+            loaded = load_bytes(doc.dump(), mod, fields.side, fields.clients, "OnBoot player pose");
+        } catch (const DefinitionError& e) {
+            PA_W("playeranim: %s/%s: OnBoot pose rejected: %s", mod.c_str(), name.c_str(), e.what());
+            continue;
+        }
+        if (file_counts[mod] > 1) {
+            const auto [slot, inserted] = boot_slots.emplace(mod, g_mods.size());
+            if (inserted) g_mods.push_back(std::move(loaded));
+            else
+                for (State& st : loaded.states) g_mods[slot->second].states.push_back(std::move(st));
+        } else {
+            auto existing = std::find_if(g_mods.begin(), g_mods.end(),
+                [&](const ModStates& input) { return input.mod == mod; });
+            if (existing != g_mods.end()) {
+                for (State& st : loaded.states) existing->states.push_back(std::move(st));
+            } else {
+                g_mods.push_back(std::move(loaded));
+            }
+        }
         g_dir_of[mod] = folder;
         g_state.store(KILN_PA_WAITING);
     }

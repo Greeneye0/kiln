@@ -25,7 +25,8 @@
 //
 // Threads. Backend methods: the core's lock is held, the client world's thread (world_stopped: any thread, atomics
 // only). step(): the client Pre, outside the core's lock; it reports to the core after letting its own lock go.
-// on_select(): the render path; atomics, the mailbox's try-lock, the renderer borrow; no game call, no author code.
+// on_select(): the render path; atomics, the mailbox's try-lock, the renderer borrow, and an optional synchronous
+// follow-target sample refresh (no author code, no blocking lock).
 #ifndef KILN_CAMERA_RENDER_TX_H
 #define KILN_CAMERA_RENDER_TX_H
 
@@ -97,8 +98,16 @@ public:
     LocalBackend(Core* core, Frames* frames, SampleBoard* samples, const Clock* clock, LocalWorld* world)
         : core_(core), frames_(frames), samples_(samples), clock_(clock), world_(world) {}
 
-    // The capability bits the hooks and the sampler make possible (KILN_CAMERA_CAP_LOCAL_*). Setup, or the client Pre.
-    void set_serving(uint64_t bits) { serving_.store(bits, std::memory_order_release); }
+    // The capability bits the hooks and the sampler make possible (KILN_CAMERA_CAP_LOCAL_*). Setup, or a new world.
+    void set_serving(uint64_t bits) {
+        sample_fault_epoch_.store(0, std::memory_order_release);
+        serving_.store(bits, std::memory_order_release);
+    }
+    // The sampler faulted in `epoch`: turns KILN_CAMERA_CAP_LOCAL_PROFILE off for that world only (never poisons a
+    // newer world if a stop/start raced). Any thread.
+    void note_sample_fault(uint32_t epoch) {
+        if (epoch && frames_->epoch() == epoch) sample_fault_epoch_.store(epoch, std::memory_order_release);
+    }
     // A write or the capture faulted in this client world: no visual write until the next one. Any thread.
     bool faulted() const { return write_fault_.load(std::memory_order_acquire) || frames_->faulted(); }
 
@@ -118,6 +127,18 @@ public:
 
     // camera/RenderFovSelected, after Frames::select() gave `selection`. fov: xmm6's low float.
     void on_select(const Renderer& r, uint64_t selection, float* fov);
+
+    // Optional render-path sample refresh, called inside on_select() after adopting the mailbox and before evaluating
+    // plans and taking `now`, only when an active or staged follow profile needs a fresh sample in the live client
+    // world (`epoch` != 0). `want_player` is true when a live follow plan tracks the local player;
+    // `targets[0..n_targets)` holds distinct non-player follow entities. Returns true when `*out` was populated
+    // directly (leaving SampleBoard strictly single-writer for client Pre); false falls back to SampleBoard. Setup
+    // only (before hooks run).
+    using RefreshFn = bool (*)(uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void* user);
+    void set_refresh(RefreshFn fn, void* user) {
+        refresh_ = fn;
+        refresh_user_ = user;
+    }
 
     // ---- tests and the log ----
     struct Counters {
@@ -175,6 +196,7 @@ private:
     const Clock* clock_;
     LocalWorld* world_;
     std::atomic<uint64_t> serving_{0};
+    std::atomic<uint32_t> sample_fault_epoch_{0};  // world epoch where sampling faulted (LOCAL_PROFILE off for it)
     std::atomic<bool> write_fault_{false};  // a guarded write faulted: no visual write for the rest of this world
 
     // client side
@@ -201,6 +223,8 @@ private:
     bool last_overridden_ = false;  // last frame's view was ours
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};
+    RefreshFn refresh_ = nullptr;
+    void* refresh_user_ = nullptr;
     void (*before_commit_)(void*) = nullptr;
     void* before_commit_user_ = nullptr;
 };

@@ -26,7 +26,7 @@ internal interface IRideBinding
     RideAuthority Authority { get; }
     IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
-    RideReason Drive();
+    RideReason Drive(double seconds);
     bool OwnerAlive { get; }
 }
 
@@ -217,7 +217,7 @@ internal sealed class RideSeatCoordinator
             return;
         }
 
-        current = entry.Binding.Drive();
+        current = entry.Binding.Drive(seconds);
         if (current != RideReason.None) Close(entry, current);
         else if (entry.Status == RideStatus.Boarding) entry.Status = RideStatus.Active;
     }

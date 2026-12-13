@@ -10,6 +10,7 @@
 //   bad-reflection RenderTransform is not the checked type: no follow profile (the only part that reads a position)
 //   pose-row-off   the sigdb row camera.local_pose is off: that row only
 //   sampler-fault  GetComponent answers another size in a world: the follow profile off until the next world
+//   follow-refresh mid_select refreshes follow targets post-SimStep on ticked == 0 and ticked == 1 frames
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -173,17 +174,38 @@ KilnResult KILN_CALL type_field(const KilnType* type, uint32_t i, KilnTypeField*
     return KILN_OK;
 }
 
-// ---- GetComponent of the client world: the local player stands at (0, 1, 0) ----
+// ---- GetComponent of the client world: the local player (1) and a mount/horse (5) ----
 struct Slice {
     const void* data;
     uint64_t size;
 };
 uint8_t render_transform[176];
+uint8_t horse_transform[176];
+bool horse_present = true;
 uint64_t component_size = 176;
+uint64_t player_reads = 0, horse_reads = 0;
 const uintptr_t kWorld = 0x7ff612340000ull;
+void set_transform(uint8_t dst[176], double x, double y, double z) {
+    std::memset(dst, 0, 176);
+    int64_t pos[3] = {static_cast<int64_t>(std::llround(x * 4294967296.0)),
+                      static_cast<int64_t>(std::llround(y * 4294967296.0)),
+                      static_cast<int64_t>(std::llround(z * 4294967296.0))};
+    std::memcpy(dst, pos, sizeof pos);
+    const float rot[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1};
+    std::memcpy(dst + 24, rot, sizeof rot);
+    std::memcpy(dst + 40, scale, sizeof scale);
+}
 void fake_get_component(Slice* out, uintptr_t world, uint32_t hash, uint32_t entity) {
     CHECK(world == kWorld && hash == 0x3b8476dd);
-    *out = entity == 1 ? Slice{render_transform, component_size} : Slice{nullptr, 0};
+    if (entity == 1) {
+        ++player_reads;
+        *out = Slice{render_transform, component_size};
+    } else if (entity == 5) {
+        ++horse_reads;
+        *out = horse_present ? Slice{horse_transform, component_size} : Slice{nullptr, 0};
+    } else {
+        *out = Slice{nullptr, 0};
+    }
 }
 
 // ---- the core ----
@@ -344,11 +366,8 @@ int main(int argc, char** argv) {
     types_table.type_info = &type_info;
     types_table.type_field = &type_field;
     if (scenario == "bad-reflection") t_rt.size = 160;
-    int64_t pos[3] = {0, static_cast<int64_t>(4294967296.0), 0};
-    std::memcpy(render_transform, pos, sizeof pos);
-    const float rot[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1};
-    std::memcpy(render_transform + 24, rot, sizeof rot);
-    std::memcpy(render_transform + 40, scale, sizeof scale);
+    set_transform(render_transform, 0, 1, 0);
+    set_transform(horse_transform, 10, 0, 0);
 
     kiln::gate::GameFunctionsEnv env{};
     env.side = KILN_SIDE_CLIENT;
@@ -457,6 +476,119 @@ int main(int argc, char** argv) {
         pre();
         CHECK(local_bits() == (kWrites | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         available("camera.local_pose");
+        std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+        return 0;
+    }
+
+    if (scenario == "follow-refresh") {
+        // No follow camera active: mid_select must perform zero GetComponent calls.
+        pre();
+        const uint64_t p0 = player_reads, h0 = horse_reads;
+        frame();
+        frame();
+        CHECK(player_reads == p0 && horse_reads == h0);
+
+        // Apply a FREE_ORBIT follow camera on horse entity 5 (offset_world_y = 2, distance = 4).
+        KilnCameraRequest fq{};
+        fq.size = sizeof fq;
+        fq.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        fq.parts = KILN_CAMERA_PROFILE;
+        fq.lens_source = KILN_CAMERA_LENS_NONE;
+        fq.duration_ms = 10000;
+        fq.profile.size = sizeof fq.profile;
+        fq.profile.follow_entity = 5;
+        fq.profile.distance = 4.0f;
+        fq.profile.offset_world_y = 2.0f;
+        fq.profile.rotation_mode = KILN_CAMERA_FREE_ORBIT;
+        fq.profile.rotation[3] = 1.0f;
+        Done fd;
+        KilnCameraLease flease = 0;
+        CHECK(camera->apply(kAuthor, &fq, &flease, &on_done, &fd) == KILN_OK && flease);
+        pre();  // local_pre samples horse at x = 10.0
+
+        // Simulate SimStep moving horse to x = 10.25 BEFORE mid_select on the same tick (zero 1-frame staleness).
+        set_transform(horse_transform, 10.25, 0, 0);
+        const uint64_t p1 = player_reads, h1 = horse_reads;
+        frame();
+        CHECK(player_reads == p1 && horse_reads == h1 + 1);  // only the followed horse is read
+        v.size = sizeof v;
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 10.25) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
+        pre();
+        CHECK(fd.seen && fd.r.ok);
+
+        // Simulate 3 intermediate ticked == 0 render frames (no pre() calls): smooth pivots every frame.
+        const double xs[] = {10.50, 10.75, 11.00};
+        for (int i = 0; i < 3; ++i) {
+            set_transform(horse_transform, xs[i], 0, 0);
+            const uint64_t pb = player_reads, hb = horse_reads;
+            frame();
+            CHECK(player_reads == pb && horse_reads == hb + 1);
+            CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+            CHECK(std::fabs(v.pose.position[0] - xs[i]) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
+        }
+
+        // Dismount / clear_follow (camera->end): stops render-path GetComponent calls immediately.
+        Done fend;
+        CHECK(camera->end(kAuthor, flease, &on_done, &fend) == KILN_OK);
+        const uint64_t pe = player_reads, he = horse_reads;
+        frame();
+        CHECK(player_reads == pe && horse_reads == he);
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 0.0) < 1e-6 && std::fabs(v.pose.position[1] - 1.7) < 1e-6);
+        pre();
+        CHECK(fend.seen && fend.r.ok);
+
+        // Re-apply follow, then despawn horse on a ticked == 0 render frame: stock pose immediately and no further reads.
+        Done fd2;
+        KilnCameraLease flease2 = 0;
+        CHECK(camera->apply(kAuthor, &fq, &flease2, &on_done, &fd2) == KILN_OK && flease2);
+        pre();
+        frame();
+        pre();
+        CHECK(fd2.seen && fd2.r.ok);
+        horse_present = false;
+        const uint64_t hd = horse_reads;
+        frame();
+        CHECK(horse_reads == hd + 1);
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 0.0) < 1e-6 && std::fabs(v.pose.position[1] - 1.7) < 1e-6);
+        frame();  // already ended TargetLost: no further GetComponent call before Pre
+        CHECK(horse_reads == hd + 1);
+        pre();
+        horse_present = true;
+
+        // Re-apply follow and trigger a GetComponent fault on a ticked == 0 render frame: disables camera.local_profile
+        // and leaves stock pose on that frame and all later frames before Pre.
+        Done fd3;
+        KilnCameraLease flease3 = 0;
+        CHECK(camera->apply(kAuthor, &fq, &flease3, &on_done, &fd3) == KILN_OK && flease3);
+        pre();
+        frame();
+        pre();
+        CHECK(fd3.seen && fd3.r.ok);
+        component_size = 160;
+        set_transform(horse_transform, 12.0, 0, 0);
+        frame();
+        CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_PROFILE) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 0.0) < 1e-6 && std::fabs(v.pose.position[1] - 1.7) < 1e-6);  // stock pose
+        const uint64_t hf = horse_reads;
+        frame();  // faulted sampler is not called again
+        CHECK(horse_reads == hf);
+        pre();
+        unavailable("camera.local_profile", KILN_CAP_REASON_FAULTED, "next world");
+
+        // Next world restores healthy sampling; stopping the world halts render-path reads.
+        component_size = 176;
+        world_event(KILN_WORLD_STOPPING, 1);
+        world_event(KILN_WORLD_STARTED, 2);
+        pre();
+        available("camera.local_profile");
+        world_event(KILN_WORLD_STOPPING, 2);
+        const uint64_t ps = player_reads, hs = horse_reads;
+        frame();
+        CHECK(player_reads == ps && horse_reads == hs);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }

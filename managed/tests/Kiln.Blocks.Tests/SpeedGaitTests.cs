@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -74,6 +75,112 @@ public sealed class SpeedGaitTests
         Assert.Equal(4.0 / 3, sample.Measure(body, 1, 4, 10, new WorldPosition(.4, 0, 0))!.Value, 10);
         Assert.Null(sample.Measure(body, 2, 5, 1, new WorldPosition(100, 0, 0)));
         Assert.Equal(6, sample.Measure(body, 2, 6, 1, new WorldPosition(100.1, 0, 0))!.Value, 10);
+    }
+
+    [Fact]
+    public void Turn_in_place_states_select_turn_left_and_turn_right_with_hysteresis_and_yield_to_movement()
+    {
+        var statesWithTurns = new Dictionary<string, uint>(States)
+        {
+            ["turn_left"] = 21,
+            ["turn_right"] = 22,
+        };
+        var profile = SpeedGaits.Resolve(Context(), Bands, statesWithTurns)!;
+        Assert.Equal(21U, profile.TurnLeft);
+        Assert.Equal(22U, profile.TurnRight);
+
+        var selection = new SpeedGaitSelection(profile);
+        Assert.Equal(11U, selection.ObserveMotion(0, 0));
+        Assert.Equal(11U, selection.ObserveMotion(0, 17.9));
+        Assert.Equal(22U, selection.ObserveMotion(0, 18.0));  // enters turn_right
+        Assert.Equal(22U, selection.ObserveMotion(0, 10.0));  // hysteresis holds turn_right
+        Assert.Equal(11U, selection.ObserveMotion(0, 9.9));   // returns to Idle
+
+        Assert.Equal(21U, selection.ObserveMotion(0, -18.0)); // enters turn_left
+        Assert.Equal(21U, selection.ObserveMotion(0, -10.0)); // hysteresis holds turn_left
+        Assert.Equal(22U, selection.ObserveMotion(0, 20.0));  // immediate reversal to turn_right
+
+        // Moving into a linear gait overrides turn-in-place cleanly.
+        Assert.Equal(12U, selection.ObserveMotion(1.0, 115.0));
+        Assert.Equal(12U, selection.ObserveMotion(0.8, 115.0));
+        // Stopping while still turning resumes turn_right.
+        Assert.Equal(22U, selection.ObserveMotion(0.2, 115.0));
+
+        // Graphs without turn_left/turn_right fall back cleanly to Idle.
+        var plainProfile = SpeedGaits.Resolve(Context(), Bands, States)!;
+        Assert.Null(plainProfile.TurnLeft);
+        Assert.Null(plainProfile.TurnRight);
+        var plainSelection = new SpeedGaitSelection(plainProfile);
+        Assert.Equal(11U, plainSelection.ObserveMotion(0, 115.0));
+        Assert.Equal(11U, plainSelection.ObserveMotion(0, -115.0));
+    }
+
+    [Fact]
+    public void Yaw_sampling_handles_wraparound_and_six_tick_window()
+    {
+        var sample = new GroundSpeedSample();
+        var body = new ControlBodyKey(4, 9, new EntityId(27));
+        var pos = new WorldPosition(10, 0, 20);
+
+        // Positive wrap across 360 -> 0 (turning right at 120 deg/s = 2 deg per 60 Hz tick).
+        Assert.Null(sample.MeasureMotion(body, 1, 1, 1, pos, 358));
+        var right = sample.MeasureMotion(body, 1, 2, 1, pos, 0)!.Value;
+        Assert.Equal(0, right.Speed, 10);
+        Assert.Equal(120, right.YawDegreesPerSecond, 8);
+
+        // Batched ticks and straddling the 6-tick yaw window.
+        var cont = sample.MeasureMotion(body, 1, 3, 3, pos, 6)!.Value;
+        Assert.Equal(120, cont.YawDegreesPerSecond, 8);
+        var straddle = sample.MeasureMotion(body, 1, 4, 4, pos, 10)!.Value;
+        // Last 6 ticks: 2 ticks of the 3-tick interval (+4 deg) + 4 ticks (+4 deg) = +8 deg over 6 ticks = 80 deg/s.
+        Assert.Equal(80, straddle.YawDegreesPerSecond, 8);
+
+        // Negative wrap across 0 -> 360 (turning left at -180 deg/s = -3 deg per tick).
+        sample.Reset();
+        Assert.Null(sample.MeasureMotion(body, 1, 10, 1, pos, 2));
+        var left = sample.MeasureMotion(body, 1, 11, 1, pos, 359)!.Value;
+        Assert.Equal(-180, left.YawDegreesPerSecond, 8);
+    }
+
+    [Fact]
+    public void Entity_transform_yaw_sign_matches_turn_left_and_turn_right_across_north_wraparound()
+    {
+        var statesWithTurns = new Dictionary<string, uint>(States)
+        {
+            ["turn_left"] = 21,
+            ["turn_right"] = 22,
+        };
+        var profile = SpeedGaits.Resolve(Context(), Bands, statesWithTurns)!;
+        var body = new ControlBodyKey(4, 9, new EntityId(27));
+        var pos = new WorldPosition(10, 0, 20);
+
+        static double TransformYaw(float yawRad) =>
+            new EntityTransform(default, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawRad), Vector3.One).YawDegrees;
+
+        // Turning LEFT (A key: CCW from above, facing North +Z -> West -X) decreases EntityTransform.YawDegrees across 0 -> 360.
+        var sample = new GroundSpeedSample();
+        var selection = new SpeedGaitSelection(profile);
+        uint leftState = 0;
+        for (ulong step = 1; step <= 8; step++)
+        {
+            // -2 deg per 60 Hz tick = -120 deg/s, crossing 0 -> 358 -> 356 ...
+            var yawRad = (4f - 2f * step) * MathF.PI / 180f;
+            if (sample.MeasureMotion(body, 1, step, 1, pos, TransformYaw(yawRad)) is { } motion)
+                leftState = selection.ObserveMotion(motion.Speed, motion.YawDegreesPerSecond);
+        }
+        Assert.Equal(21U, leftState); // turn_left
+
+        // Turning RIGHT (D key: CW from above, facing West-of-North -> East-of-North) increases EntityTransform.YawDegrees across 360 -> 0.
+        sample.Reset();
+        selection.Reset();
+        uint rightState = 0;
+        for (ulong step = 10; step <= 18; step++)
+        {
+            var yawRad = (-4f + 2f * (step - 10)) * MathF.PI / 180f;
+            if (sample.MeasureMotion(body, 1, step, 1, pos, TransformYaw(yawRad)) is { } motion)
+                rightState = selection.ObserveMotion(motion.Speed, motion.YawDegreesPerSecond);
+        }
+        Assert.Equal(22U, rightState); // turn_right
     }
 }
 

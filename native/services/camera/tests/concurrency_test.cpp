@@ -20,6 +20,27 @@ struct RealClock : Clock {
     }
 };
 
+struct AtomicSource : SampleSource {
+    std::atomic<int64_t> horse_x{static_cast<int64_t>(3.0 * kFixedOne)};
+    Read read(uint32_t entity, EnginePose* out) override {
+        if (entity != 1 && entity != 5) return Read::Absent;
+        *out = EnginePose{};
+        if (entity == 5) {
+            out->position[0] = horse_x.load(std::memory_order_relaxed);
+            out->position[2] = static_cast<int64_t>(4.0 * kFixedOne);
+            const Quat q = yaw_q(0.5);
+            out->rotation[0] = static_cast<float>(q.x);
+            out->rotation[1] = static_cast<float>(q.y);
+            out->rotation[2] = static_cast<float>(q.z);
+            out->rotation[3] = static_cast<float>(q.w);
+        } else {
+            out->rotation[3] = 1.0f;
+        }
+        out->scale[0] = out->scale[1] = out->scale[2] = 1.0f;
+        return Read::Ok;
+    }
+};
+
 int concurrency_main() {
     RealClock clock;
     Env env;
@@ -27,7 +48,7 @@ int concurrency_main() {
     Core core{&env};
     Frames frames{&clock};
     SampleBoard board;
-    FakeSource source;
+    AtomicSource source;
     Sampler sampler{&source, &board, &clock};
     LocalPlayer world;
     LocalBackend backend{&core, &frames, &board, &clock, &world};
@@ -49,10 +70,38 @@ int concurrency_main() {
     stock.scale[0] = stock.scale[1] = stock.scale[2] = 1;
     const float lens[4] = {16.f / 9.f, 0.1f, 1000.f, kNaturalFov};
     std::memcpy(&mem.bytes[layout.proj_aspect], lens, sizeof lens);
-    source.put(1, 0, 0, 0);
-    source.put(5, 3, 0, 4, yaw_q(0.5));
+    sampler.world_started(1);
     core.world_started(kClient, 1);
     frames.world_started(1, kWorld);
+
+    std::atomic<uint64_t> last_step{1};
+    std::atomic<uint64_t> refreshes{0};
+    struct RefreshCtx {
+        Frames* frames;
+        Sampler* sampler;
+        LocalPlayer* world;
+        LocalBackend* backend;
+        std::atomic<uint64_t>* last_step;
+        std::atomic<uint64_t>* refreshes;
+    } rctx{&frames, &sampler, &world, &backend, &last_step, &refreshes};
+    backend.set_refresh(
+        [](uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void* user) -> bool {
+            auto* c = static_cast<RefreshCtx*>(user);
+            if (!out || !epoch) return false;
+            if (c->frames->epoch() != epoch) return false;
+            if (c->sampler->faulted(epoch)) {
+                c->backend->note_sample_fault(epoch);
+                *out = SampleSet{};
+                return true;
+            }
+            const uint32_t player = want_player ? c->world->local_player() : 0;
+            c->sampler->sample_into(epoch, c->last_step->load(std::memory_order_acquire), player, targets, n_targets, out);
+            if (c->frames->epoch() != epoch) return false;
+            if (c->sampler->faulted(epoch)) c->backend->note_sample_fault(epoch);
+            c->refreshes->fetch_add(1, std::memory_order_relaxed);
+            return true;
+        },
+        &rctx);
 
     std::atomic<bool> run{true};
     std::atomic<uint64_t> drawn{0}, reads{0};
@@ -100,15 +149,18 @@ int concurrency_main() {
             q.parts = KILN_CAMERA_SHAKE | KILN_CAMERA_LENS, q.lens_source = KILN_CAMERA_LENS_CONSTANT, q.fov_y_degrees = 70;
             q.shake = KilnCameraShake{0.3f, 5.0f, 0, static_cast<uint32_t>(i)};
             break;
-        case 3: q.parts = KILN_CAMERA_PROFILE, q.profile = profile_of(5, 3, KILN_CAMERA_FOLLOW_HEADING); break;
+        case 3: q.parts = KILN_CAMERA_PROFILE, q.profile = profile_of((i % 8 == 3) ? 5 : 0, 3, KILN_CAMERA_FOLLOW_HEADING); break;
         }
         q.priority = -1000 + (i % 2000);
         KilnCameraLease lease = 0;
         core.apply(100 + i, &q, &lease, &on_done, &results[i], kOnClient);
         for (int k = 0; k < 6; ++k) {
+            source.horse_x.store(static_cast<int64_t>((3.0 + 0.05 * (i * 6 + k)) * kFixedOne), std::memory_order_relaxed);
             uint32_t t[kSampleSlots];
             const uint32_t n = backend.targets(t, kSampleSlots - 1);
-            sampler.sample(frames.epoch(), ++step, 1, t, n);
+            last_step.store(++step, std::memory_order_release);
+            const uint32_t live = frames.epoch();
+            sampler.sample(live, step, 1, t, n);
             frames.set_sample_step(step);
             backend.step();
             core.pre(kClient);
@@ -118,14 +170,18 @@ int concurrency_main() {
         if (i % 97 == 0) core.owner_retiring(100 + i);
         if (i % 151 == 0) {  // a world change while the render thread draws
             core.world_stopping(kClient, epoch);
+            last_step.store(0, std::memory_order_release);
             ++epoch;
+            sampler.world_started(epoch);
+            backend.set_serving(kAllLocal);
             core.world_started(kClient, epoch);
             frames.world_started(epoch, kWorld);
         }
     }
     // let the last leases end, then stop the threads
     for (int k = 0; k < 400 && core.live_leases(); ++k) {
-        sampler.sample(frames.epoch(), ++step, 1, nullptr, 0);
+        last_step.store(++step, std::memory_order_release);
+        sampler.sample(frames.epoch(), step, 1, nullptr, 0);
         backend.step();
         core.pre(kClient);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -135,10 +191,11 @@ int concurrency_main() {
     reader.join();
     int ok = 0;
     for (int i = 0; i < kRounds; ++i) ok += results[i].seen && results[i].r.ok;
-    CHECK(drawn.load() > 1000 && reads.load() > 0);
+    CHECK(drawn.load() > 1000 && reads.load() > 0 && refreshes.load() > 0);
     CHECK(ok > kRounds / 10);         // requests were drawn and confirmed while everything else went on
     CHECK(core.live_leases() == 0);   // nothing is left holding the camera
-    std::printf("camera concurrency: PASS (%llu frames, %d applied of %d, %zu events, %u plans held)\n", static_cast<unsigned long long>(drawn.load()), ok, kRounds,
+    std::printf("camera concurrency: PASS (%llu frames, %llu refreshes, %d applied of %d, %zu events, %u plans held)\n",
+                static_cast<unsigned long long>(drawn.load()), static_cast<unsigned long long>(refreshes.load()), ok, kRounds,
                 env.lines.size(), backend.plans_held());
     return 0;
 }

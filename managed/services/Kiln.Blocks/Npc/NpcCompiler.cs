@@ -657,7 +657,8 @@ internal static class NpcCompiler
                 var at = $"ColliderResourceComponent.colliders[*].dataArray[CapsuleColliderData#{k}]";
                 t[$"{at}.shape.radius"] = c.Radius;
                 t[$"{at}.shape.length"] = c.Shape == "capsule" ? Math.Max(0, c.Height - 2 * c.Radius) : 0;
-                t[$"{at}.offset.y"] = c.Shape == "capsule" ? c.Height / 2 : c.Radius;
+                // Enshrouded's CapsuleColliderData.offset.y is the bottom sphere center (height spans offset.y - r .. offset.y + length + r).
+                t[$"{at}.offset.y"] = c.Radius;
                 t[$"{at}.offset.z"] = 0.0;
             }
         }
@@ -668,7 +669,9 @@ internal static class NpcCompiler
     }
 
     private static JsonNode Number(string v) =>
-        double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? JsonValue.Create(d) : v is "true" or "false" ? JsonValue.Create(v == "true") : JsonValue.Create(v);
+        long.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var l) ? JsonValue.Create(l)
+        : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? JsonValue.Create(d)
+        : v is "true" or "false" ? JsonValue.Create(v == "true") : JsonValue.Create(v);
 
     /// <summary>The AI's values by path, <c>Enemy01BehaviorState</c> paths without the component's name.</summary>
     private static SortedDictionary<string, string> AiValues(AIBlock ai)

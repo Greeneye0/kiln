@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.ContractTests;
@@ -102,9 +103,11 @@ public sealed class RideSeatTests
             reason = AttachmentFailure;
             return reason == RideReason.None ? Attachment = new(Trace) : null;
         }
-        public RideReason Drive()
+        public double LastDriveSeconds { get; private set; }
+        public RideReason Drive(double seconds)
         {
             Drives++;
+            LastDriveSeconds = seconds;
             return DriveFailure;
         }
     }
@@ -424,5 +427,389 @@ public sealed class RideSeatTests
         Step(seats);
         Assert.True(seats.Idle);
         Assert.Equal("hold", a.Trace[^1]);
+    }
+
+    private static PlayerInputSample Input(Vector2 move, Vector3? look = null, ulong step = 1,
+        PlayerInputButtons held = PlayerInputButtons.None, PlayerInputButtons pressed = PlayerInputButtons.None,
+        PlayerInputStatus status = PlayerInputStatus.Fresh,
+        PlayerInputFields fields = PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump | PlayerInputFields.Sprint) =>
+        new(status, PlayerInputSource.Replicated, fields, step, step, move, look ?? Vector3.UnitZ, held, pressed, PlayerInputButtons.None);
+
+    private static float HeadingYawDeg(Vector2 heading) => MathF.Atan2(heading.X, heading.Y) * 180f / MathF.PI;
+
+    [Fact]
+    public void HeadingFromRotationPreservesMountOrientationAcrossAllCardinals()
+    {
+        var north = RideSeats.RideSteering.HeadingFromRotation(Quaternion.Identity);
+        Assert.Equal(0f, north.X, 4);
+        Assert.Equal(1f, north.Y, 4);
+
+        var east = RideSeats.RideSteering.HeadingFromRotation(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f));
+        Assert.Equal(1f, east.X, 4);
+        Assert.Equal(0f, east.Y, 4);
+
+        var south = RideSeats.RideSteering.HeadingFromRotation(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI));
+        Assert.Equal(0f, south.X, 4);
+        Assert.Equal(-1f, south.Y, 4);
+
+        var west = RideSeats.RideSteering.HeadingFromRotation(Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f));
+        Assert.Equal(-1f, west.X, 4);
+        Assert.Equal(0f, west.Y, 4);
+
+        // Degenerate or non-finite rotations fall back cleanly to North (+Z).
+        Assert.Equal(Vector2.UnitY, RideSeats.RideSteering.HeadingFromRotation(default));
+        Assert.Equal(Vector2.UnitY, RideSeats.RideSteering.HeadingFromRotation(new Quaternion(float.NaN, 0, 0, 1)));
+    }
+
+    [Fact]
+    public void FreeLookCameraNeverTurnsOrSteersTheHorse()
+    {
+        var steering = new RideSeats.RideSteering();
+        var initial = Vector2.Normalize(new Vector2(0.6f, -0.8f));
+        steering.ResetHeading(initial);
+
+        // Sweeping camera across full 360 degrees while idle, trotting, galloping, and reversing never changes heading.
+        var looks = new[]
+        {
+            new Vector3(1, 0, 0), new Vector3(0, 0, -1), new Vector3(-1, 0, 0),
+            new Vector3(0.5f, 0.5f, 0.7f), new Vector3(-0.8f, -0.2f, -0.5f),
+        };
+        ulong step = 1;
+        foreach (var look in looks)
+        {
+            var idle = steering.Step(Input(Vector2.Zero, look, step++), 1.0 / 60.0);
+            Assert.Equal(Vector2.Zero, idle.Move);
+            Assert.Equal(initial.X, idle.Look.X, 5);
+            Assert.Equal(initial.Y, idle.Look.Y, 5);
+
+            var trot = steering.Step(Input(Vector2.UnitY, look, step++), 1.0 / 60.0);
+            Assert.Equal(GroundGait.Run, trot.Gait);
+            Assert.Equal(initial.X, trot.Look.X, 5);
+            Assert.Equal(initial.Y, trot.Look.Y, 5);
+            Assert.Equal(initial.X, trot.Move.X, 5);
+            Assert.Equal(initial.Y, trot.Move.Y, 5);
+
+            var gallop = steering.Step(Input(Vector2.UnitY, look, step++, held: PlayerInputButtons.Sprint), 1.0 / 60.0);
+            Assert.Equal(GroundGait.Sprint, gallop.Gait);
+            Assert.Equal(initial.X, gallop.Look.X, 5);
+            Assert.Equal(initial.Y, gallop.Look.Y, 5);
+        }
+    }
+
+    [Fact]
+    public void AdStandingTurnsSmoothlyInPlaceWithWeightedAccelerationAndDeceleration()
+    {
+        var steering = new RideSeats.RideSteering();
+        const double dt = 1.0 / 60.0;
+        ulong step = 1;
+
+        // First tick of D accelerates smoothly (weighted, not instant 115 deg/s snap) and moves zero horizontally.
+        var first = steering.Step(Input(Vector2.UnitX, Vector3.UnitZ, step++), dt);
+        Assert.Equal(Vector2.Zero, first.Move);
+        Assert.InRange(steering.AngularVelocityDegreesPerSecond, 5f, 20f);
+        Assert.True(first.Look.X > 0f, "Pressing D from North (+Z) turns clockwise toward East (+X).");
+
+        // Holding D ramps smoothly to StandingTurnDegPerSec (~115 deg/s) while keeping Move == Vector2.Zero.
+        GroundDriveCommand latest = first;
+        for (var i = 0; i < 30; i++)
+            latest = steering.Step(Input(Vector2.UnitX, -Vector3.UnitZ, step++), dt);
+        Assert.Equal(Vector2.Zero, latest.Move);
+        Assert.Equal(RideSeats.RideSteering.StandingTurnDegPerSec, steering.AngularVelocityDegreesPerSecond, 2);
+        var yawAfterRight = HeadingYawDeg(latest.Look);
+        Assert.True(yawAfterRight > 35f && yawAfterRight < 65f);
+
+        // Releasing D decelerates smoothly instead of stopping in one frame, then settles cleanly at zero.
+        var afterRelease1 = steering.Step(Input(Vector2.Zero, Vector3.UnitZ, step++), dt);
+        Assert.Equal(Vector2.Zero, afterRelease1.Move);
+        Assert.InRange(steering.AngularVelocityDegreesPerSecond, 80f, 114f);
+        for (var i = 0; i < 20; i++)
+            _ = steering.Step(Input(Vector2.Zero, Vector3.UnitZ, step++), dt);
+        Assert.Equal(0f, steering.AngularVelocityDegreesPerSecond, 4);
+
+        // Pressing A turns counter-clockwise (decreasing yaw toward West/-X).
+        steering.ResetHeading(Vector2.UnitY);
+        for (var i = 0; i < 30; i++)
+            latest = steering.Step(Input(-Vector2.UnitX, Vector3.UnitZ, step++), dt);
+        Assert.Equal(Vector2.Zero, latest.Move);
+        Assert.Equal(-RideSeats.RideSteering.StandingTurnDegPerSec, steering.AngularVelocityDegreesPerSecond, 2);
+        Assert.True(latest.Look.X < 0f, "Pressing A from North (+Z) turns counter-clockwise toward West (-X).");
+    }
+
+    [Fact]
+    public void SpeedScaledTurningWidensSmoothlyFromStandingToTrotToGallopArc()
+    {
+        Assert.Equal(115f, RideSeats.RideSteering.MaxTurnRateDegPerSec(0f), 3);
+        Assert.Equal(105f, RideSeats.RideSteering.MaxTurnRateDegPerSec(7.5f), 3);
+        Assert.Equal(70f, RideSeats.RideSteering.MaxTurnRateDegPerSec(12.0f), 3);
+        Assert.InRange(RideSeats.RideSteering.MaxTurnRateDegPerSec(9.75f), 85f, 90f);
+
+        const double dt = 1.0 / 60.0;
+        var diagRight = Vector2.Normalize(new Vector2(1f, 1f)); // Keyboard W+D on unit-clamped stick.
+        ulong step = 1;
+
+        // Trot + D settles at ~105 deg/s with full unit forward move along heading (no speed drop on diagonal input).
+        var trot = new RideSeats.RideSteering();
+        GroundDriveCommand trotCmd = default;
+        for (var i = 0; i < 60; i++)
+            trotCmd = trot.Step(Input(diagRight, Vector3.UnitZ, step++), dt, measuredHorizontalSpeed: 7.5f);
+        Assert.Equal(GroundGait.Run, trotCmd.Gait);
+        Assert.Equal(105f, trot.AngularVelocityDegreesPerSecond, 1);
+        Assert.Equal(1f, trotCmd.Move.Length(), 4);
+        Assert.Equal(1f, Vector2.Dot(trotCmd.Move, trotCmd.Look), 4);
+
+        // Gallop + D widens smoothly into a sweeping ~70 deg/s cavalry arc with full forward traction.
+        var gallop = new RideSeats.RideSteering();
+        GroundDriveCommand gallopCmd = default;
+        for (var i = 0; i < 90; i++)
+            gallopCmd = gallop.Step(Input(diagRight, Vector3.UnitZ, step++, held: PlayerInputButtons.Sprint), dt,
+                measuredHorizontalSpeed: 12.0f);
+        Assert.Equal(GroundGait.Sprint, gallopCmd.Gait);
+        Assert.Equal(70f, gallop.AngularVelocityDegreesPerSecond, 1);
+        Assert.Equal(1f, gallopCmd.Move.Length(), 4);
+        Assert.Equal(1f, Vector2.Dot(gallopCmd.Move, gallopCmd.Look), 4);
+        Assert.True(trot.AngularVelocityDegreesPerSecond > gallop.AngularVelocityDegreesPerSecond);
+    }
+
+    [Fact]
+    public void StrafeModeDrivesPureLateralWalkWithoutTurningAndGallopOverridesForMountedArchery()
+    {
+        var steering = new RideSeats.RideSteering();
+        steering.ResetHeading(Vector2.UnitY);
+        const double dt = 1.0 / 60.0;
+
+        // Aiming/blocking + D drives pure right (+X) lateral movement at Walk while keeping heading North (+Z).
+        var rightStrafe = steering.Step(Input(Vector2.UnitX, -Vector3.UnitX, step: 1), dt, strafeMode: true);
+        Assert.Equal(GroundGait.Walk, rightStrafe.Gait);
+        Assert.Equal(Vector2.UnitY, rightStrafe.Look);
+        Assert.Equal(1f, rightStrafe.Move.X, 4);
+        Assert.Equal(0f, rightStrafe.Move.Y, 4);
+
+        // Aiming/blocking + A drives pure left (-X) lateral movement at Walk while keeping heading North (+Z).
+        var leftStrafe = steering.Step(Input(-Vector2.UnitX, Vector3.UnitX, step: 2), dt, strafeMode: true);
+        Assert.Equal(GroundGait.Walk, leftStrafe.Gait);
+        Assert.Equal(Vector2.UnitY, leftStrafe.Look);
+        Assert.Equal(-1f, leftStrafe.Move.X, 4);
+        Assert.Equal(0f, leftStrafe.Move.Y, 4);
+
+        // Aiming + W + Shift + D stays in gallop arc steering instead of dropping into a sideways walk.
+        var diagRight = Vector2.Normalize(new Vector2(1f, 1f));
+        var gallopAim = steering.Step(Input(diagRight, Vector3.UnitZ, step: 3, held: PlayerInputButtons.Sprint), dt,
+            strafeMode: true, measuredHorizontalSpeed: 12.0f);
+        Assert.Equal(GroundGait.Sprint, gallopAim.Gait);
+        Assert.True(steering.AngularVelocityDegreesPerSecond > 0f);
+        Assert.Equal(1f, Vector2.Dot(Vector2.Normalize(gallopAim.Move), gallopAim.Look), 4);
+    }
+
+    [Fact]
+    public void ReverseWalkPaceJumpDeduplicationAndStaleInputBehaveCleanly()
+    {
+        var steering = new RideSeats.RideSteering();
+        steering.ResetHeading(Vector2.UnitX); // Facing East (+X)
+        const double dt = 1.0 / 60.0;
+
+        // S backs up along -heading (-X) at Walk gait.
+        var reverse = steering.Step(Input(-Vector2.UnitY, Vector3.UnitZ, step: 1), dt);
+        Assert.Equal(GroundGait.Walk, reverse.Gait);
+        Assert.Equal(-1f, reverse.Move.X, 4);
+        Assert.Equal(0f, reverse.Move.Y, 4);
+        Assert.Equal(Vector2.UnitX, reverse.Look);
+
+        // Walk pace + W uses Walk gait; with steering adds subtle lateral lead into walk.blend.
+        var walkStraight = steering.Step(Input(Vector2.UnitY, Vector3.UnitZ, step: 2), dt, walkPace: true);
+        Assert.Equal(GroundGait.Walk, walkStraight.Gait);
+        Assert.Equal(1f, walkStraight.Move.X, 4);
+        Assert.Equal(0f, walkStraight.Move.Y, 4);
+
+        var walkTurn = steering.Step(Input(Vector2.Normalize(new Vector2(1f, 1f)), Vector3.UnitZ, step: 3), dt, walkPace: true);
+        Assert.Equal(GroundGait.Walk, walkTurn.Gait);
+        var right = new Vector2(walkTurn.Look.Y, -walkTurn.Look.X);
+        Assert.True(Vector2.Dot(walkTurn.Move, walkTurn.Look) > 0.8f);
+        Assert.True(Vector2.Dot(walkTurn.Move, right) > 0.2f);
+
+        // Jump edge fires once per SampleStep.
+        var jump1 = steering.Step(Input(Vector2.UnitY, step: 4, pressed: PlayerInputButtons.Jump), dt);
+        var jump2 = steering.Step(Input(Vector2.UnitY, step: 4, pressed: PlayerInputButtons.Jump), dt);
+        Assert.True(jump1.Jump);
+        Assert.False(jump2.Jump);
+
+        // Stale input stops movement and angular velocity while holding heading steady.
+        var headingBeforeStale = steering.Heading;
+        var stale = steering.Step(Input(Vector2.UnitX, step: 5, status: PlayerInputStatus.Stale), dt);
+        Assert.Equal(Vector2.Zero, stale.Move);
+        Assert.Equal(headingBeforeStale, stale.Look);
+        Assert.Equal(0f, steering.AngularVelocityDegreesPerSecond);
+    }
+
+    [Fact]
+    public void RangedAimKeepsTrotAndGallopSteeringOnForwardInputAndStrafesOnPureLateral()
+    {
+        var steering = new RideSeats.RideSteering();
+        steering.ResetHeading(Vector2.UnitY); // North (+Z)
+        const double dt = 1.0 / 60.0;
+        var diagRight = Vector2.Normalize(new Vector2(1f, 1f));
+        var diagLeft = Vector2.Normalize(new Vector2(-1f, 1f));
+        var diagBackLeft = Vector2.Normalize(new Vector2(-1f, -1f));
+        ulong step = 1;
+
+        // Drawing a bow or charging a staff while trotting forward (W) keeps trot gait.
+        var aimTrotStraight = steering.Step(Input(Vector2.UnitY, step: step++), dt, rangedAim: true, measuredHorizontalSpeed: 7.5f);
+        Assert.Equal(GroundGait.Run, aimTrotStraight.Gait);
+        Assert.Equal(Vector2.UnitY, aimTrotStraight.Look);
+
+        // Steering while aiming at trot (W+D) keeps trotting and turns smoothly instead of slamming brakes to Walk.
+        GroundDriveCommand aimTrotRight = default;
+        for (var i = 0; i < 15; i++)
+            aimTrotRight = steering.Step(Input(diagRight, step: step++), dt, rangedAim: true, measuredHorizontalSpeed: 7.5f);
+        Assert.Equal(GroundGait.Run, aimTrotRight.Gait);
+        Assert.True(steering.AngularVelocityDegreesPerSecond > 40f);
+        Assert.Equal(1f, Vector2.Dot(Vector2.Normalize(aimTrotRight.Move), aimTrotRight.Look), 4);
+
+        // Aiming + W+A also keeps trotting and turns left (negative angular velocity).
+        steering.ResetHeading(Vector2.UnitY);
+        GroundDriveCommand aimTrotLeft = default;
+        for (var i = 0; i < 15; i++)
+            aimTrotLeft = steering.Step(Input(diagLeft, step: step++), dt, rangedAim: true, measuredHorizontalSpeed: 7.5f);
+        Assert.Equal(GroundGait.Run, aimTrotLeft.Gait);
+        Assert.True(steering.AngularVelocityDegreesPerSecond < -40f);
+        Assert.Equal(1f, Vector2.Dot(Vector2.Normalize(aimTrotLeft.Move), aimTrotLeft.Look), 4);
+
+        // Aiming + Shift + W+D gallops along a smooth arc.
+        steering.ResetHeading(Vector2.UnitY);
+        var aimGallop = steering.Step(Input(diagRight, step: step++, held: PlayerInputButtons.Sprint), dt,
+            rangedAim: true, measuredHorizontalSpeed: 12.0f);
+        Assert.Equal(GroundGait.Sprint, aimGallop.Gait);
+        Assert.True(steering.AngularVelocityDegreesPerSecond > 0f);
+
+        // Pure A/D while aiming strafes laterally at Walk with heading locked.
+        steering.ResetHeading(Vector2.UnitY);
+        var aimStrafeRight = steering.Step(Input(Vector2.UnitX, step: step++), dt, rangedAim: true);
+        Assert.Equal(GroundGait.Walk, aimStrafeRight.Gait);
+        Assert.Equal(Vector2.UnitY, aimStrafeRight.Look);
+        Assert.Equal(1f, aimStrafeRight.Move.X, 4);
+        Assert.Equal(0f, aimStrafeRight.Move.Y, 4);
+
+        var aimStrafeLeft = steering.Step(Input(-Vector2.UnitX, step: step++), dt, rangedAim: true);
+        Assert.Equal(GroundGait.Walk, aimStrafeLeft.Gait);
+        Assert.Equal(Vector2.UnitY, aimStrafeLeft.Look);
+        Assert.Equal(-1f, aimStrafeLeft.Move.X, 4);
+        Assert.Equal(0f, aimStrafeLeft.Move.Y, 4);
+
+        // Slight analog-stick upward slop while pushing right during ranged aim still strafes cleanly without spinning.
+        var sloppyStickRight = steering.Step(Input(new Vector2(0.98f, 0.15f), step: step++), dt, rangedAim: true);
+        Assert.Equal(GroundGait.Walk, sloppyStickRight.Gait);
+        Assert.Equal(Vector2.UnitY, sloppyStickRight.Look);
+        Assert.True(sloppyStickRight.Move.X > 0.9f);
+
+        // Aiming with walk pace or backing up + A/D also strafes at Walk without turning the horse off target.
+        var aimWalkDiag = steering.Step(Input(diagRight, step: step++), dt, walkPace: true, rangedAim: true);
+        Assert.Equal(GroundGait.Walk, aimWalkDiag.Gait);
+        Assert.Equal(Vector2.UnitY, aimWalkDiag.Look);
+        Assert.True(aimWalkDiag.Move.X > 0.6f && aimWalkDiag.Move.Y > 0.6f);
+
+        var aimBackLeft = steering.Step(Input(diagBackLeft, step: step++), dt, rangedAim: true);
+        Assert.Equal(GroundGait.Walk, aimBackLeft.Gait);
+        Assert.Equal(Vector2.UnitY, aimBackLeft.Look);
+        Assert.True(aimBackLeft.Move.X < -0.6f && aimBackLeft.Move.Y < -0.6f);
+    }
+
+    [Fact]
+    public void GroundLocalProjectionAndTurnHandednessAgreeAcrossAllCompassQuadrants()
+    {
+        // Mirrors native ground.h:84 (left-handed: +X right, +Z forward):
+        // local.x = world.x * look.z - world.z * look.x; local.z = world.x * look.x + world.z * look.z
+        static Vector2 ToLocal(Vector2 world, Vector2 look) =>
+            new(world.X * look.Y - world.Y * look.X, world.X * look.X + world.Y * look.Y);
+
+        var headings = new[]
+        {
+            Vector2.UnitY,                               // North (+Z)
+            Vector2.UnitX,                               // East  (+X)
+            -Vector2.UnitY,                              // South (-Z)
+            -Vector2.UnitX,                              // West  (-X)
+            Vector2.Normalize(new Vector2(1f, 1f)),      // NE
+        };
+
+        const double dt = 1.0 / 60.0;
+        ulong step = 1;
+        foreach (var h in headings)
+        {
+            var steering = new RideSeats.RideSteering();
+            steering.ResetHeading(h);
+
+            // Strafe D -> local (+1, 0) => moveDirection +90 (strafe_right).
+            var rightCmd = steering.Step(Input(Vector2.UnitX, step: step++), dt, strafeMode: true);
+            var rightLocal = ToLocal(rightCmd.Move, rightCmd.Look);
+            Assert.Equal(1f, rightLocal.X, 4);
+            Assert.Equal(0f, rightLocal.Y, 4);
+
+            // Strafe A -> local (-1, 0) => moveDirection -90 (strafe_left).
+            var leftCmd = steering.Step(Input(-Vector2.UnitX, step: step++), dt, strafeMode: true);
+            var leftLocal = ToLocal(leftCmd.Move, leftCmd.Look);
+            Assert.Equal(-1f, leftLocal.X, 4);
+            Assert.Equal(0f, leftLocal.Y, 4);
+
+            // Turning D rotates CW from above (positive cross-step toward right = (h.Y, -h.X)).
+            var rightAxis = new Vector2(h.Y, -h.X);
+            steering.ResetHeading(h);
+            var turnRight = steering.Step(Input(Vector2.UnitX, step: step++), dt);
+            Assert.True(Vector2.Dot(turnRight.Look, rightAxis) > 0f);
+
+            // Turning A rotates CCW from above (toward -right).
+            steering.ResetHeading(h);
+            var turnLeft = steering.Step(Input(-Vector2.UnitX, step: step++), dt);
+            Assert.True(Vector2.Dot(turnLeft.Look, rightAxis) < 0f);
+        }
+    }
+
+    [Fact]
+    public void EdgeCasesClampTimeStepsHandleReverseThresholdWalkSprintOverrideAndMissingLookField()
+    {
+        var steering = new RideSeats.RideSteering();
+        steering.ResetHeading(Vector2.UnitY);
+        const double dt = 1.0 / 60.0;
+        ulong step = 1;
+
+        // Zero, negative, NaN and infinite dt must produce finite output and zero heading drift.
+        foreach (var badDt in new[] { 0.0, -0.05, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            var cmd = steering.Step(Input(Vector2.UnitX, step: step++), badDt);
+            Assert.Equal(Vector2.UnitY, cmd.Look);
+            Assert.True(float.IsFinite(cmd.Move.X) && float.IsFinite(cmd.Move.Y));
+            Assert.Equal(0f, steering.AngularVelocityDegreesPerSecond);
+        }
+
+        // Huge frame hitch (5 s) is clamped to 0.25 s so heading never snaps wildly.
+        var hitch = steering.Step(Input(Vector2.UnitX, step: step++), 5.0);
+        var hitchYaw = HeadingYawDeg(hitch.Look);
+        Assert.InRange(hitchYaw, 1f, RideSeats.RideSteering.StandingTurnDegPerSec * 0.25f + 0.1f);
+
+        // Reverse just outside deadzone (-0.08) with Sprint held must stay Walk with non-negative EffectiveSpeed.
+        steering.ResetHeading(Vector2.UnitY);
+        var slightReverse = steering.Step(Input(new Vector2(0f, -0.08f), step: step++, held: PlayerInputButtons.Sprint), dt);
+        Assert.Equal(GroundGait.Walk, slightReverse.Gait);
+        Assert.True(slightReverse.Move.Y < 0f);
+        Assert.True(steering.EffectiveSpeed >= 0f);
+
+        // Shift overrides walkPace toggle to gallop.
+        var walkSprint = steering.Step(Input(Vector2.UnitY, step: step++, held: PlayerInputButtons.Sprint), dt, walkPace: true);
+        Assert.Equal(GroundGait.Sprint, walkSprint.Gait);
+
+        // Tank steering works without PlayerInputFields.Look and guards extreme overflow input vectors.
+        var moveOnly = steering.Step(Input(Vector2.UnitY, step: step++, fields: PlayerInputFields.Move), dt);
+        Assert.Equal(GroundGait.Run, moveOnly.Gait);
+        Assert.Equal(1f, moveOnly.Move.Length(), 4);
+
+        var overflow = steering.Step(Input(new Vector2(1e30f, 1e30f), step: step++), dt);
+        Assert.True(float.IsFinite(overflow.Move.X) && float.IsFinite(overflow.Move.Y));
+        Assert.Equal(Vector2.Zero, overflow.Move);
+
+        // TryHeadingFromRotation rejects degenerate quaternions and extracts pitched cardinal headings cleanly.
+        Assert.False(RideSeats.RideSteering.TryHeadingFromRotation(default, out _));
+        Assert.False(RideSeats.RideSteering.TryHeadingFromRotation(new Quaternion(float.NaN, 0, 0, 1), out _));
+        var pitchedWest = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f) *
+            Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.25f);
+        Assert.True(RideSeats.RideSteering.TryHeadingFromRotation(pitchedWest, out var westHeading));
+        Assert.Equal(-1f, westHeading.X, 4);
+        Assert.Equal(0f, westHeading.Y, 4);
     }
 }

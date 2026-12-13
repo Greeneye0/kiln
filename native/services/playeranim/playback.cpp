@@ -34,15 +34,21 @@ bool actor_lifetime_qualified;
 constexpr const char* kLocomotion = "keen::ecs::DynamicNetworkLocomotion";
 constexpr const char* kActor = "keen::ecs::Actor";
 constexpr const char* kInput = "keen::ecs::ActorInput";
+constexpr const char* kRangedWeapon = "keen::ecs::RangedWeapon";
 constexpr const char* kSequence = "keen::actor::ActorSequenceResource";
 constexpr const char* kEvent = "keen::actor::SetAnimationEvent";
+constexpr const char* kEnableAbility = "keen::actor::EnableAbilityEvent";
+constexpr const char* kAbilityFlag = "keen::actor::AbilityFlag";
 
 struct Layout {
     size_t size = 0, idle = 0, moving = 0;
     size_t actor_size = 0, input_size = 0, state = 0, playing = 0, active = 0, context = 0, context_size = 0;
     size_t id = 0, time = 0, call = 0;
+    size_t ranged_size = 0, ranged_state = 0;
     uint64_t dead_mask = 0;
+    uint64_t ranged_mask = 0;
     uint8_t active_mask = 0;
+    uint8_t ranged_holster = 0;
 } layout;
 
 KilnStr str(std::string_view s) { return {s.data(), s.size()}; }
@@ -108,6 +114,49 @@ uint64_t bit(const TypeDb& db, const char* type, const char* name) {
     return 0;
 }
 
+bool pose_ability_mask(const TypeDb& db, size_t mask_bytes, uint64_t* out) {
+    if (mask_bytes == 0 || mask_bytes > 8) return false;
+    const uint64_t limit = mask_bytes == 8 ? ~uint64_t{0} : (uint64_t{1} << (mask_bytes * 8)) - 1;
+    // Required combat and cancellation abilities: without these, bows/staves/wands/melee cannot trigger or abort a pose.
+    // Deliberately exclude locomotion, posture, dodge, glider, climb, and interact flags (CanEvade, CanJump,
+    // CanTriggerGlider, CanInteract, CanSprint, CanSneak, CanSit, CanClimb, CanMove, CanRotate): HasAbility checks
+    // playbackContext.abilityMask alone for most of them, RideSeats does not hold Dodge, and StartSequence sets
+    // AbortViaMovement by default (which makes CanMove abort poses on any move input).
+    constexpr const char* required[] = {
+        "CanTriggerPrimary",
+        "CanTriggerHeavy",
+        "CanTriggerSecondary",
+        "CanTriggerSpecialAbility",
+        "CanExternallyAbortSequence",
+    };
+    constexpr const char* additional[] = {
+        "CanRangedCombatShoot",
+        "CanUseTool",
+        "CanBlock",
+        "CanStandUp",
+        "CanAbortSequenceByDeath",
+        "CanShowHitReaction",
+        "CanChangeCombatTargetOrHardLockCandidate",
+        "CanChangeVisceralTarget",
+        "CanChangeInteractionTarget",
+        "CanChangeBuildingCursor",
+        "CanRecharge",
+        "CanCancel",
+    };
+    uint64_t mask = 0;
+    for (const char* name : required) {
+        const uint64_t b = bit(db, kAbilityFlag, name);
+        if (!b || (b & ~limit)) return false;
+        mask |= b;
+    }
+    for (const char* name : additional) {
+        const uint64_t b = bit(db, kAbilityFlag, name);
+        if (b && !(b & ~limit)) mask |= b;
+    }
+    *out = mask;
+    return true;
+}
+
 bool program(std::string_view name, uint32_t qualified, uint64_t session, uint64_t& accepted) {
     if (accepted == session) return true;
     const int32_t index = world->game_program_find(KILN_WORLD_SERVER, str(name));
@@ -156,6 +205,12 @@ KilnPaSequence ticket(const uint8_t* runtime) {
     return {load<uint32_t>(runtime, layout.id), load<uint8_t>(runtime, layout.call), load<int64_t>(runtime, layout.time)};
 }
 
+bool is_ranged_busy(KilnEntity entity, uint64_t state_flags) {
+    if ((state_flags & layout.ranged_mask) != 0) return true;
+    const auto* ranged = layout.ranged_size ? component(entity, kRangedWeapon, layout.ranged_size) : nullptr;
+    return ranged && load<uint8_t>(ranged, layout.ranged_state) != layout.ranged_holster;
+}
+
 bool registered(uint32_t id) {
     const auto live_world = api->server_world();
     return stop_id && sequences_bridge && live_world && sequences_bridge->ready(stop_id, live_world) &&
@@ -178,6 +233,7 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
 }
 
 void load_layouts(const TypeDb& db) {
+    layout = {};
     const auto* loco = db.get(kLocomotion);
     if (loco && offset(db, loco, "currentIdleAnimation", 4, &layout.idle) &&
         offset(db, loco, "currentWalkAnimation", 4, &layout.moving) && layout.idle != layout.moving)
@@ -188,6 +244,25 @@ void load_layouts(const TypeDb& db) {
     const auto* context = db.get("keen::actor::ActionSequenceTriggerContext");
     const auto* runtime = db.get("keen::actor::SequenceRuntimeId");
     layout.dead_mask = bit(db, "keen::actor::StateFlag", "Dead");
+    layout.ranged_mask = bit(db, "keen::actor::StateFlag", "InRangeCombat") |
+                         bit(db, "keen::actor::StateFlag", "InRangeCombatPreparing") |
+                         bit(db, "keen::actor::StateFlag", "InRangeCombatShooting");
+    const auto* ranged = db.get(kRangedWeapon);
+    const auto* ranged_enum = db.get("keen::ranged_weapon::State");
+    uint8_t holster = 0;
+    bool has_holster = false;
+    if (ranged_enum) {
+        for (const auto& value : ranged_enum->values)
+            if (value.name == "Holster" && value.value <= 255) {
+                holster = static_cast<uint8_t>(value.value);
+                has_holster = true;
+                break;
+            }
+    }
+    if (ranged && has_holster && offset(db, ranged, "stateMachine.currentState", 1, &layout.ranged_state)) {
+        layout.ranged_size = ranged->size;
+        layout.ranged_holster = holster;
+    }
     const auto active = bit(db, "keen::actor::ActionSequenceFlags", "IsActive");
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
     if (!offset(db, actor, "currentState", 8, &layout.state) ||
@@ -204,7 +279,8 @@ void load_layouts(const TypeDb& db) {
     layout.active_mask = static_cast<uint8_t>(active);
 }
 
-bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name) {
+bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name,
+                       bool allow_actions) {
     if (!assets || !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
         return false;
     if (!sequences_bridge)
@@ -221,6 +297,14 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
         !field(db, sub, "sourceSubSequenceId") || !field(db, sub, "majorDirection") ||
         !field(db, ev, "animationName") || !field(db, ev, "duration") || !field(db, ev, "retriggerAnimation"))
         return false;
+    uint64_t ability_mask = 0;
+    if (!state.zero() && allow_actions) {
+        const auto* enable = db.get(kEnableAbility);
+        const auto* mask_field = field(db, enable, "mask");
+        const auto* mask_type = mask_field ? db.resolve(mask_field->t) : nullptr;
+        if (!enable || !mask_type || !pose_ability_mask(db, mask_type->size, &ability_mask))
+            return false;
+    }
     const uint32_t hash = fnv_guid(id);
     if (hash == stop_id && stop_id && state.zero()) return true;  // L11 and player poses share a stop resource
     if (hash == 0 || hash == stop_id || sequences.contains(hash)) return false;
@@ -242,6 +326,16 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     // External triggers carry no major direction.
     action.set("majorDirection", Value::text("Invalid"));
     if (!state.zero()) {
+        std::vector<Value> events;
+        if (allow_actions) {
+            Value enable_variant;
+            enable_variant.k = VK::Variant;
+            enable_variant.s = kEnableAbility;
+            auto enable_event = Value::strukt();
+            enable_event.set("mask", Value::integer(ability_mask));
+            enable_variant.items.emplace_back(std::move(enable_event));
+            events.emplace_back(std::move(enable_variant));
+        }
         Value variant;
         variant.k = VK::Variant;
         variant.s = kEvent;
@@ -250,7 +344,8 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
         event.set("animationName", Value::guid(state));
         event.set("retriggerAnimation", Value::boolean(true));
         variant.items.emplace_back(std::move(event));
-        action.set("events", Value::list({std::move(variant)}));
+        events.emplace_back(std::move(variant));
+        action.set("events", Value::list(std::move(events)));
     }
     sequence.set("resourceId", Value::guid(id));
     sequence.set("subSequences", Value::list({std::move(action)}));
@@ -331,11 +426,14 @@ KilnResult KILN_CALL sequence_frame(const KilnPaTarget* target, KilnPaFrame* fra
     const auto* input = component(target->entity, kInput, layout.input_size);
     const auto* actor = component(target->entity, kActor, layout.actor_size);
     if (!input || !actor) return KILN_ERR_NOT_FOUND;
+    const uint64_t state_flags = load<uint64_t>(actor, layout.state);
+    const bool seq_active = (load<uint8_t>(actor, layout.playing) & layout.active_mask) != 0;
+    const bool ranged_busy = is_ranged_busy(target->entity, state_flags);
     *frame = {};
-    frame->active = ticket(actor + layout.active);
+    frame->active = seq_active ? ticket(actor + layout.active) : KilnPaSequence{};
     frame->pending = ticket(input + layout.context);
-    frame->dead = (load<uint64_t>(actor, layout.state) & layout.dead_mask) != 0;
-    frame->playing = (load<uint8_t>(actor, layout.playing) & layout.active_mask) != 0;
+    frame->dead = (state_flags & layout.dead_mask) != 0;
+    frame->playing = (seq_active || ranged_busy) ? 1u : 0u;
     return KILN_OK;
 }
 
@@ -347,7 +445,8 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
     KilnPaFrame frame{};
     if (auto rc = sequence_frame(target, &frame); rc != KILN_OK) return rc;
     auto* input = component(target->entity, kInput, layout.input_size);
-    if (!input) return KILN_ERR_NOT_FOUND;
+    const auto* actor = component(target->entity, kActor, layout.actor_size);
+    if (!input || !actor) return KILN_ERR_NOT_FOUND;
     *queued = {};
     if (!sequence && expected->id && same(frame.pending, *expected)) {
         // The game's clear-input step clears the same context, leaving the call counter alone.
@@ -356,6 +455,8 @@ KilnResult KILN_CALL sequence_change(const KilnPaTarget* target, uint32_t sequen
         frame.pending = {};
     }
     if (frame.pending.id || frame.dead) return KILN_ECS_ERR_CONFLICT;
+    if (sequence && is_ranged_busy(target->entity, load<uint64_t>(actor, layout.state)))
+        return KILN_ECS_ERR_CONFLICT;
     if (expected->id ? !same(frame.active, *expected) || !frame.playing : frame.playing)
         return KILN_ECS_ERR_CONFLICT;
     const uint32_t requested = sequence ? sequence : stop_id;

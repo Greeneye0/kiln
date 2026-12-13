@@ -11,6 +11,7 @@
 #include "game_functions/world.g.h"
 #include "wraps.h"
 #include "transform_layout.h"
+#include "client_attachment_slots.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "placement_origins_api.h"
@@ -426,12 +427,14 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_CLIENT, tick);
     programs_client_pre(tick);
+    client_attachment_slots::pre(tick);
 }
 void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     const bool stopping = event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING;
     if (stopping) rider_realm::stopping();
     game_programs_world_event(event);
     programs_world_event(event);
+    client_attachment_slots::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (stopping) {
@@ -453,6 +456,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_api = api;
     g_owner = owner;
     kiln::gate::functions::bind_from(api);
+    if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
+        info->on_unload = [](void*) { client_attachment_slots::shutdown(); };
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready))
         info->on_ready = [](void*) {
             if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
@@ -472,6 +477,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             rider_recovery_provider_ready();
             rider_recovery_ready();
             attachments_ready();
+            client_attachment_slots::ready();
             named_services_ready();
             ecs_check_init();
             ecs_write_check_init();

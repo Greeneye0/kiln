@@ -6,6 +6,7 @@
 // sampler.cpp and render_tx.cpp.
 #include "local.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstddef>
@@ -118,10 +119,12 @@ int guarded_component(uintptr_t world, uint32_t entity, void* out, uint32_t want
 
 struct GameSource : SampleSource {
     bool enabled = false;
-    // The client world's thread, in its Pre (no world job runs then): the world pointer is read here, never kept.
+    // Main thread, either in client Pre or synchronously in on_fov_selected after ClientWorld::Update / SimStep finishes all
+    // world jobs: the world pointer is read here, never kept.
     Read read(uint32_t entity, EnginePose* out) override {
+        if (!enabled || !g_frames.epoch()) return Read::Absent;
         const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
-        if (!enabled || !world) return Read::Absent;
+        if (!world) return Read::Absent;
         uint8_t raw[kPoseBytes] = {};
         const int rc = guarded_component(world, entity, raw, kPoseValueBytes);  // the current WorldTransform at +0
         if (rc < 0) return Read::Fault;
@@ -147,6 +150,7 @@ SampleBoard g_board;
 Sampler g_sampler(&g_source, &g_board, &g_clock);
 ClientWorld g_world;
 std::unique_ptr<LocalBackend> g_backend;
+std::atomic<uint64_t> g_last_step{0};
 bool g_sampling = false;    // GetComponent, kiln.client and RenderTransform's layout are there (a follow profile's target)
 uint64_t g_serving = 0;     // the local bits the hooks and the sampler allow in a healthy world
 
@@ -221,7 +225,27 @@ bool render_transform_layout(std::string* why) {
     return true;
 }
 
-// ---- the hooks (render path: no game call, no author code, no waiting) ----------------------------------------------------
+// ---- the hooks (main-thread render selection: no author code, no waiting) -------------------------------------------------
+
+// Called synchronously from on_fov_selected (camera/RenderFovSelected) on the main thread, after ClientWorld::Update /
+// SimStep has finished all world jobs and Hermite-interpolated RenderTransform for this render frame (including
+// ticked == 0 frames where KILN_TICK_PRE is skipped). Invoked only when an active or staged follow profile needs a
+// fresh sample in the live client world. Writes into the render path's own SampleSet so SampleBoard stays
+// single-writer (local_pre only).
+bool refresh_samples(uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void*) {
+    if (!out || !g_sampling || !epoch) return false;
+    if (g_frames.epoch() != epoch) return false;
+    if (g_sampler.faulted(epoch)) {
+        if (g_backend) g_backend->note_sample_fault(epoch);
+        *out = SampleSet{};
+        return true;
+    }
+    const uint32_t player = want_player ? g_world.local_player() : 0;
+    g_sampler.sample_into(epoch, g_last_step.load(std::memory_order_acquire), player, targets, n_targets, out);
+    if (g_frames.epoch() != epoch) return false;  // world stopped or switched mid-read: discard
+    if (g_sampler.faulted(epoch) && g_backend) g_backend->note_sample_fault(epoch);  // until the next world
+    return true;
+}
 
 // camera.renderFovSelected#fovSelected: renderer (r13), fov (xmm6 low float).
 void on_fov_selected(gf::camera::renderFovSelected::tap_fovSelected::ModifyEvent& ev) {
@@ -243,11 +267,13 @@ void on_frame_ready(const gf::camera::visualFrameReady::tap_frameReady::Event& e
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     if (e->event == KILN_WORLD_STARTED) {
-        g_sampler.world_started();
+        g_last_step.store(0, std::memory_order_release);
+        g_sampler.world_started(e->session);
         if (g_backend) g_backend->set_serving(g_serving);  // a new world starts healthy
         g_frames.world_started(e->session, static_cast<uint64_t>(e->world));  // the event's own world, as a number
     } else if (e->event == KILN_WORLD_STOPPING) {
         g_frames.world_stopping();
+        g_last_step.store(0, std::memory_order_release);
     }
 }
 
@@ -344,6 +370,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
         if (!x.on) why_off(x.bit, KILN_CAP_REASON_SYMBOL_MISSING, std::string("the sigdb row ") + x.row + " is off on this game build");
     // the backend exists before a hook can call it (it serves nothing until set_serving below)
     g_backend = std::make_unique<LocalBackend>(core, &g_frames, &g_board, &g_clock, &g_world);
+    if (g_sampling) g_backend->set_refresh(&refresh_samples, nullptr);
     bool selection = false, captured = false;
     if (laid_out && have_gf && lifecycle && (snapshot_row || fov_row || pose_row || profile_row || shake_row)) {
         // the selection: a selection id per frame, and the one place a visual request is written
@@ -371,11 +398,13 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
 bool local_pre(const KilnTickInfo* tick) {
     if (!g_backend) return false;
     const uint64_t step = tick ? tick->step : 0;
+    g_last_step.store(step, std::memory_order_release);
     if (g_sampling) {
+        const uint32_t epoch = g_frames.epoch();
         uint32_t targets[kSampleSlots];
         const uint32_t n = g_backend->targets(targets, kSampleSlots - 1);
-        g_sampler.sample(g_frames.epoch(), step, g_world.local_player(), targets, n);
-        if (g_sampler.faulted()) g_backend->set_serving(g_serving & ~kSampledBits);  // until the next world
+        g_sampler.sample(epoch, step, g_world.local_player(), targets, n);
+        if (epoch && g_sampler.faulted(epoch)) g_backend->note_sample_fault(epoch);  // until the next world
     }
     g_frames.set_sample_step(step);
     return g_backend->step();

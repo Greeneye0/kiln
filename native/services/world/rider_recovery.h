@@ -44,7 +44,8 @@ enum class Place : uint32_t { Refused, Pending, Accepted };
 // next life or session never inherits anything. LateStanding: placement was exhausted but the rider later verified
 // standing where it was; released, reported as a recovery failure. Stranded: placement is exhausted or the deadline
 // passed while the exact rider lives and is not standing; Kiln never moves it again, keeps only fall protection
-// (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions.
+// (ordinary damage applies) until LateStanding or Ended, and holds new mortal admissions while any rider remains
+// Stranded (or permanently if a provider/protection fault occurred).
 enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded };
 
 // Owns the protection token from successful attachment admission through a terminal outcome. A placement backend
@@ -78,7 +79,13 @@ class Recovery {
     std::array<Finished, 32> finished_{};
     uint32_t next_finished_ = 0;
     KilnHandle next_ = 0;
-    bool faulted_ = false;
+    bool faulted_ = false;  // latched system fault (provider_lost or lost fall protection while recovering)
+
+    bool has_stranded() const {
+        for (const auto& slot : slots_)
+            if (slot.token && slot.phase == Phase::Stranded) return true;
+        return false;
+    }
 
     Slot* find(KilnHandle token) {
         if (token) for (auto& slot : slots_) if (slot.token == token) return &slot;
@@ -101,10 +108,12 @@ class Recovery {
 
     // Placement is over for good: the provider drops its search and any same-destination resubmission and refuses a
     // move still in flight, so nothing displaces the rider after this and standing_here() judges it where it is.
+    // A placement exhaustion holds new mortal carry only while a rider remains Stranded; once every stranded rider
+    // resolves (LateStanding or Ended), admission resumes unless a system fault (provider or protection loss) latched.
     template <typename Game>
-    void strand(Slot& slot, Game& game) {
+    void strand(Slot& slot, Game& game, bool system_fault = false) {
         slot.phase = Phase::Stranded;
-        faulted_ = true;  // a forced exit could not be placed safely: hold new mortal carry
+        if (system_fault) faulted_ = true;
         game.abandon(slot.rider);
     }
 
@@ -124,7 +133,7 @@ public:
         return true;
     }
 
-    bool faulted() const { return faulted_; }
+    bool faulted() const { return faulted_ || has_stranded(); }
 
     // Lab drill only (never reachable on a player's server): clear the admission seal a deliberate stranded
     // fixture left, and only while no recovery is active.
@@ -172,7 +181,7 @@ public:
 
     template <typename Game>
     KilnHandle begin(const Key& rider, KilnHandle relation, Game& game) {
-        if (faulted_ || !rider.child || !rider.world || !rider.player_session || !relation || next_ == UINT64_MAX)
+        if (faulted() || !rider.child || !rider.world || !rider.player_session || !relation || next_ == UINT64_MAX)
             return 0;
         Slot* free = nullptr;
         for (auto& slot : slots_) {
@@ -257,8 +266,9 @@ public:
                 continue;
             }
             if (!game.protected_now(slot.protection)) {
-                // Nothing can be moved safely without the rider's fall protection.
-                if (slot.phase != Phase::Stranded) strand(slot, game);
+                // Nothing can be moved safely without the rider's fall protection: latch a system fault.
+                if (slot.phase != Phase::Stranded) strand(slot, game, true);
+                else faulted_ = true;
                 if (slot.detached && game.standing_here(slot.rider)) finish(slot, game, Outcome::LateStanding);
                 continue;
             }

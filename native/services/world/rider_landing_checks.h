@@ -36,6 +36,9 @@ static_assert([] {
 inline constexpr double kGroundGap = 0.07;
 inline constexpr double kGroundDepth = 0.25;
 inline constexpr double kSupportHeightSpread = 0.12;
+// Maximum terrain grade accepted by support() and cleared by settled_voxel_box() (~35 deg, comfortably below
+// Enshrouded's 45 deg walkable-to-Mountain threshold and keeping a 1.0 m capsule resting within 4 cm of feet.y).
+inline constexpr double kMaxSupportSlope = 0.70;
 
 inline bool envelope(const KilnVec3& feet, double width, double height, RiderLandingProofRequest* out) {
     if (!(width >= 0.15 && width <= 2.0 && height >= 0.7 && height <= 4.0)) return false;
@@ -71,13 +74,25 @@ inline bool voxel_box(const RiderLandingProofRequest& body, double surface, Ride
     return true;
 }
 
-// Native verification after a move has only the settled feet height (no 5-ray footprint scan). Walkable terrain across
-// the footprint may rise up to kSupportHeightSpread above the center feet, and a settled capsule can sit a few
-// millimetres below a 0.5 m voxel-cell boundary while the surface cell above it is still partly filled (uncertain).
-// Starting the settled voxel box above here_y + kSupportHeightSpread skips that surface cell while keeping the torso
-// and head voxel check intact alongside MovementCollider's lower-body contact checks.
+// Native verification after a move (and LateStanding) has only the settled feet height (no 5-ray footprint scan).
+// Across a body of half-width `radius`, the voxel query snaps X/Z outward to 0.5 m cells; on a walkable slope up to
+// kMaxSupportSlope, terrain inside the outer snapped cell can rise up to hypot(radius + kVoxelCell, radius + kVoxelCell)
+// * kMaxSupportSlope above here_y, leaving partly filled surface cells (VoxelVolumeUncertain). Starting the settled
+// voxel box above that rise clears walkable hillside surface cells while keeping the upper torso and head voxel
+// check intact alongside MovementCollider's lower-body contact checks.
+inline double settled_surface_margin(const RiderLandingProofRequest& body) {
+    const double reach_x = body.half_extents.x + kVoxelCell;
+    const double reach_z = body.half_extents.z + kVoxelCell;
+    const double slope_rise = std::hypot(reach_x, reach_z) * kMaxSupportSlope;
+    const double body_height = body.half_extents.y * 2.0;
+    // Reserve one snapped 0.5 m cell, the binary floor gap (plus rounding headroom), and kVoxelMinimum so
+    // settled_voxel_box() always retains at least kVoxelMinimum of upper-body voxel verification at every here_y.
+    const double max_margin = std::max(0.0, body_height - kVoxelCell - kVoxelMinimum - 2.0 * kVoxelFloorGap);
+    return std::min(std::max(kSupportHeightSpread, slope_rise), max_margin);
+}
+
 inline bool settled_voxel_box(const RiderLandingProofRequest& body, double here_y, RiderLandingProofRequest* out) {
-    return voxel_box(body, here_y + kSupportHeightSpread, out);
+    return voxel_box(body, here_y + settled_surface_margin(body), out);
 }
 
 inline bool overlaps(const RiderLandingProofRequest& a, const RiderLandingProofRequest& b) {
@@ -173,21 +188,61 @@ inline void own_origins(const KilnVec3& feet, double radius, RiderLandingProofRe
 
 template<class Ray>
 bool support(const KilnVec3& feet, double radius, Ray&& down, double* top = nullptr) {
-    // Surface support under the center and four corners. A body-sized volume is checked separately.
-    const std::array<std::array<double, 2>, 5> offsets{{
-        {0, 0}, {-radius, -radius}, {-radius, radius}, {radius, -radius}, {radius, radius},
+    // Surface support under the center and four corners, allowing walkable slopes up to kMaxSupportSlope (~35 deg)
+    // while rejecting buried feet, cliff drops, ridges, pits, saddles, and steep unwalkable slopes. A body-sized
+    // volume is checked separately.
+    if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z) ||
+        !std::isfinite(radius) || !(radius >= 0.0))
+        return false;
+    double center_y = 0;
+    if (!down(feet, feet.y - kGroundDepth, &center_y) ||
+        !(center_y < feet.y - 0.005 && center_y >= feet.y - kGroundDepth))
+        return false;
+    const double corner_dist = std::hypot(radius, radius);
+    const double max_corner_delta = std::max(kSupportHeightSpread, corner_dist * kMaxSupportSlope);
+    const double corner_top = std::max(feet.y, center_y + max_corner_delta + kGroundGap);
+    const double corner_bottom = std::min(feet.y - kGroundDepth, center_y - max_corner_delta - kGroundGap);
+    const std::array<std::array<double, 2>, 4> corners{{
+        {-radius, -radius}, {-radius, radius}, {radius, -radius}, {radius, radius},
     }};
-    double lowest = feet.y, highest = feet.y - kGroundDepth;
-    for (const auto& offset : offsets) {
-        const KilnVec3 from{feet.x + offset[0], feet.y, feet.z + offset[1]};
+    double hits[4]{};
+    double lowest = center_y, highest = center_y;
+    for (size_t i = 0; i < corners.size(); ++i) {
+        const KilnVec3 from{feet.x + corners[i][0], corner_top, feet.z + corners[i][1]};
         double hit_y = 0;
-        if (!down(from, from.y - kGroundDepth, &hit_y) ||
-            !(hit_y < from.y - 0.005 && hit_y >= from.y - kGroundDepth)) return false;
+        if (!down(from, corner_bottom, &hit_y) ||
+            !(hit_y < corner_top - 0.005 && hit_y >= corner_bottom) ||
+            !(std::abs(hit_y - center_y) <= max_corner_delta + 1e-9))
+            return false;
+        hits[i] = hit_y;
         lowest = std::min(lowest, hit_y);
         highest = std::max(highest, hit_y);
     }
-    if (top) *top = highest;
-    return highest - lowest <= kSupportHeightSpread;
+    double max_slope_l1 = 0.0;
+    if (radius > 0.0) {
+        // Check the exact gradient of each of the four quadrant triangles (center + each footprint edge: west, east,
+        // south, north). This matches the exact plane slope on planar hillsides, allows walkable hill creases, and
+        // rejects steep ridges, pits/valleys, saddles, 2-corner cliff edges, and corner overhangs where opposite
+        // sides cancel out in an averaged gradient.
+        const std::array<std::array<double, 2>, 4> quadrants{{
+            {(center_y - (hits[0] + hits[1]) * 0.5) / radius, (hits[1] - hits[0]) / (2.0 * radius)},
+            {((hits[2] + hits[3]) * 0.5 - center_y) / radius, (hits[3] - hits[2]) / (2.0 * radius)},
+            {(hits[2] - hits[0]) / (2.0 * radius), (center_y - (hits[0] + hits[2]) * 0.5) / radius},
+            {(hits[3] - hits[1]) / (2.0 * radius), ((hits[1] + hits[3]) * 0.5 - center_y) / radius},
+        }};
+        for (const auto& q : quadrants) {
+            if (!(std::hypot(q[0], q[1]) <= kMaxSupportSlope + 1e-9)) return false;
+            max_slope_l1 = std::max(max_slope_l1, std::abs(q[0]) + std::abs(q[1]));
+        }
+    } else if (!(highest - lowest <= kSupportHeightSpread + 1e-9)) {
+        return false;
+    }
+    if (top) {
+        // Extrapolate the steepest quadrant slope across one outer 0.5 m voxel cell so voxel_box() clears sloped
+        // surface cells snapped outward beyond the corner rays (zero extra on flat ground, bounded even for tiny r).
+        *top = highest + kVoxelCell * max_slope_l1;
+    }
+    return true;
 }
 
 }  // namespace kw::landing

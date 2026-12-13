@@ -183,6 +183,8 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!already_faulted && recovery.faulted())
         KW_E("rider recovery: a forced exit could not be placed safely in time; the rider keeps fall protection "
              "until it stands, dies or leaves, and new mortal carry is held");
+    else if (already_faulted && !recovery.faulted())
+        KW_I("rider recovery: stranded rider resolved; new mortal carry resumed");
 }
 
 void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
