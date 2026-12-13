@@ -1287,11 +1287,14 @@ void boot_sampler() {
 // (the client sites). The parts that are off say why in the creature status.
 void creatures_ready() {
     std::string why;
-    int64_t sid = 0, ttime = 8;
-    const bool fields = (!g_types || (field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
-                                      field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.triggerTime", &ttime))) &&
-                        sid >= 0 && ttime >= 0 && g_layout.seq_trigger >= 0;
-    g_clayout.seq_id = sid, g_clayout.trigger_time = ttime, g_clayout.trigger_type = g_layout.seq_trigger;
+    // the instance's identity and trigger come from the game's reflection only (no compiled-in offsets): without it the
+    // creature parts stay off
+    int64_t sid = -1, ttime = -1, ttype = -1;
+    const bool fields = field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid) &&
+                        field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.triggerTime", &ttime) &&
+                        field_path("keen::actor::ActionSequence", "triggerContext.triggerType", &ttype) && sid >= 0 && ttime >= 0 &&
+                        ttype >= 0;
+    if (fields) g_clayout.seq_id = sid, g_clayout.trigger_time = ttime, g_clayout.trigger_type = ttype;
     int64_t hit = -1, death = -1;
     if (enum_value("keen::actor::ActionSequenceTrigger", "HitReaction", &hit)) g_clayout.hit_reaction = static_cast<int32_t>(hit);
     if (enum_value("keen::actor::ActionSequenceTrigger", "Death", &death)) g_clayout.death = static_cast<int32_t>(death);
