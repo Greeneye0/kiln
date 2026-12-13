@@ -135,7 +135,7 @@ public sealed class VillagerWalk : IDisposable
     internal readonly ModContext? Mod;
     internal readonly long Session;
     internal uint NpcId, Incarnation;
-    internal bool Fighter, Held, Widened, Reached, Sent, Settled;
+    internal bool Fighter, Held, Widened, Sent, Settled;
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
     internal object? OrderGeneration;
@@ -568,7 +568,7 @@ internal sealed class VillagerWalks
             w.NextReturnMs = now + FighterRetryMs;
             return null;
         }
-        if (!HeldForWalk(e) || (!w.Reached && !Reach(w)))
+        if (!HeldForWalk(e) || (!w.Widened && !Reach(w)))
         {
             End(w, VillagerWalkState.Unavailable, "his home, worker or walking range could not be held", stop: false);
             return null;
@@ -595,7 +595,7 @@ internal sealed class VillagerWalks
     // The walk's own leash layer when the point lies beyond his leash (as HoldAt's: the game would take him home on the way).
     private bool Reach(VillagerWalk w)
     {
-        w.Reached = true;  // once per walk: a refusal is the build's
+        // A timed HoldAt may initially cover the walk, then remove its own range while we are moving.
         if (HomeOf(w.Villager) is not { } home) return false;
         var leash = LeashOf(w.Villager);
         var need = home.DistanceTo(w.Target) + w.ArriveRadius;

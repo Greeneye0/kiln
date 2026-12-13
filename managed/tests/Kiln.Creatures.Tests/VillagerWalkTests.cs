@@ -913,4 +913,19 @@ public sealed class VillagerWalkTests
         f.Pump();
         Assert.Equal(0, f.Count);
     }
+
+    [Fact]
+    public void An_expired_spot_range_is_replaced_only_if_the_walk_still_needs_it()
+    {
+        var s = new Script { PathRefused = true, Leash = 175 };
+        var w = s.W.Start(Ann, Far, 1);
+        s.Step();
+        Assert.Empty(s.Widens);
+        s.Leash = 51;
+        s.Step();
+        s.Step();
+        Assert.Single(s.Widens);
+        w.Cancel();
+        Assert.Equal(1, s.Narrows);
+    }
 }
