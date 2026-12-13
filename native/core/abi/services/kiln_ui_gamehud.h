@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * kiln.ui.gamehud v1, client only, since 0.2.0-dev.32.13. Kiln's entries in the game's own HUD pieces, for Kiln.Ui's
- * GameHints and GameCompass, and (since 0.2.0-dev.32.38, appended: the table grew from 24 to 40 bytes, callers check
+ * GameHints and GameCompass, and (since 0.2.0-dev.33, appended: the table grew from 24 to 40 bytes, callers check
  * header.size) moving, hiding and scaling the game's HUD parts. Internal to Kiln: not a mod API (mods use
  * Kiln.Ui.GameHints and Kiln.Ui.GameCompass).
  * After Greeneye's MIT mods (GreeneyeDS / Greeneye0: Quick Deposit, The Worst Map Mod, Find) and, for the parts, EMF's HUD editor
@@ -33,7 +33,9 @@
  * Fail safe: the hooks read one immutable copy of the edits (no lock, no allocation, no log line while the game draws), and
  * every read and write of the game's memory is guarded: a failed one turns the parts off (prepare then reports them off, one
  * kiln.log line), a transform stack that does not match turns scale off alone (moving and hiding go on). A pushed transform
- * is popped whatever happens to the edits. No part is touched while its edit is the default.
+ * is popped at the part's close whatever happens to the edits; a part whose close the hooks did not see by the end of the
+ * game's UI frame is dropped there, and scale turns off (its transform can no longer be popped as pushed). No part is
+ * touched while its edit is the default.
  *
  * Any thread for prepare, set_hints, parts and set_part_edits; the game's UI thread draws.
  */
