@@ -215,7 +215,6 @@ confirmed is listed in each release's notes under "Not yet tried in a real game"
 | `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not supported |
 | `anim.player_states` | native, static | kiln.playeranim, decided before the mods load and never pending | mods' states in the player's animation graph ([playeranim.md](playeranim.md)) |
 | `anim.villager_states` | native, static (since 0.2.0-dev.31.33) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
-| `anim.nonplayer_identity` | native, static | kiln.playeranim, checked at service startup | actor playback needs a qualified entity incarnation to acquire, update or restore a non-player target. On the current dedicated build the reported generation is the parent ID, so non-player sequence playback and authored gait overrides are held. Player poses use the player record's login incarnation. |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
 
@@ -988,3 +987,9 @@ mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.m
 |---|---|---|---|---|
 | `animals.read` | managed, from the first service tick (`AnimalsStartup`), with kiln.creatures' rows and at the first `Animals` call or `Animals.CanRead` | Kiln.Creatures (`AnimalCaps`) | lab with a bot player near (server 27235125, 0.2.0-dev.32.37 review: 38/38) | `Animals.List`, `Find`, `Targets`, `Target`, `BedsFor`, `Fits` (kiln#257): kiln.types is running and the game's reflection has the tamed animals' layout (`DynamicAnimal`, `AnimalSaved`, `NpcCommon`, `DynamicAnimalTarget`, `AnimalTarget`); off (`service-missing`, with the missing type or field), every member throws ([animals.md](animals.md)) |
 | `animals.write` | managed, as `animals.read` | Kiln.Creatures (`AnimalCaps`) | lab with a bot player near (server 27235125, 0.2.0-dev.32.37 review: 38/38) | `Animals.Reset`, `AssignBed`, `UnassignBed`, `SetHome`, `AutoRepair`: `animals.read`, `world.tracked_writes`, and kiln.creatures (0.2.0-dev.32.37 or later) declared its tracked writes of `DynamicAnimal`, `NpcCommon`, `DynamicAnimalTarget` and `AnimalSaved` at start; off (`service-missing`, with the write state or the reason of what it needs), the writes throw and nothing is written; the reads still work |
+
+## Rows added in 0.2.0-dev.33
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `anim.nonplayer_identity` | service row | `kiln.playeranim`, checked at service startup | automation and lab runs only; real-client playback unverified | Non-player sequence playback and authored gait overrides (`ActorAnimations`): requires `kiln.world`'s entity lifetime ledger (`world.entity_incarnation`, qualified on dedicated server builds 27054986 and 27235125) and `world.ecs_read`; held on clients and unqualified builds. Player poses use the player record's login incarnation instead ([playeranim.md](playeranim.md)). |
