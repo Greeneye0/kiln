@@ -161,9 +161,9 @@ internal static unsafe class NativeCommands
         Expire();
         var rev = Revision();
         if (rev == 0) return;
-        bool retry;
-        lock (Lock) retry = rev == _revision && Mirror.Values.Any(m => m.Registration is null) && Commands.Version != _seenVersion;
-        if (rev == _revision && !retry) return;
+        // Every server step comes here: nothing in the unchanged case allocates (HTR's machine is the floor).
+        lock (Lock)
+            if (rev == _revision && (Commands.Version == _seenVersion || !AnyRefusedLocked())) return;
         var (revision, commands) = Snapshot();
         if (revision == 0) return;
         Sync(commands);
@@ -172,6 +172,14 @@ internal static unsafe class NativeCommands
             _revision = revision;
             _seenVersion = Commands.Version;
         }
+    }
+
+    // A declared name another command had: tried again when the commands change. Under Lock.
+    private static bool AnyRefusedLocked()
+    {
+        foreach (var m in Mirror.Values)
+            if (m.Registration is null) return true;
+        return false;
     }
 
     /// <summary>Makes the managed registry match <paramref name="declared"/>: new commands are added, gone or changed ones
@@ -390,11 +398,14 @@ internal static unsafe class NativeCommands
 
     private static void Expire()
     {
-        List<Run> late;
-        var now = Now();
+        List<Run>? late = null;
         lock (Lock)
         {
-            late = [.. Runs.Values.Where(r => now >= r.Deadline)];
+            if (Runs.Count == 0) return;  // every step: no list when nothing runs
+            var now = Now();
+            foreach (var r in Runs.Values)
+                if (now >= r.Deadline) (late ??= []).Add(r);
+            if (late is null) return;
             foreach (var r in late) Runs.Remove(r.Id);
         }
         foreach (var r in late) TimeOut(r);
