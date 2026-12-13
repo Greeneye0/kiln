@@ -156,7 +156,9 @@ public sealed partial class LabBotTestMod
         var runSpeed = checked((byte)(GameTypes.Find("LocomotionSpeedSelector") is { } speedEnum &&
             speedEnum.EnumValues.FirstOrDefault(v => v.Name == "Run") is { Name: not null } runValue
             ? runValue.Value : throw new InvalidOperationException("no LocomotionSpeedSelector.Run enum value")));
-        var request = CreatureControl.Acquire(EntityRef.Of(target), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        var body = EntityRef.Of(target);
+        if (!body.HasSerial) return Error("the movement fixture has no spawn serial");
+        var request = CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId());
         if (!request.Ok) return Error(request.Reason ?? "no creature control");
         _ = Run();
         return new JsonObject { ["pending"] = true };
@@ -171,13 +173,14 @@ public sealed partial class LabBotTestMod
                 var startStep = _probeStep;
                 for (var i = 0; i < steps; ++i)
                 {
-                    if (CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
+                    if (!body.IsAlive || CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
                         !World.WriteRaw(target, "ActorInput", move, direction) ||
                         !World.WriteRaw(target, "ActorInput", speed, runSpeed))
                         throw new InvalidOperationException("creature drive lost authority or inputs");
                     await Context.Scheduler.NextTick();
                 }
-                var end = World.Position(target) ?? throw new InvalidOperationException("target disappeared");
+                if (!body.IsAlive) throw new InvalidOperationException("movement fixture disappeared");
+                var end = World.Position(body) ?? throw new InvalidOperationException("target disappeared");
                 res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
                     ["startStep"] = startStep, ["endStep"] = _probeStep };
             }
