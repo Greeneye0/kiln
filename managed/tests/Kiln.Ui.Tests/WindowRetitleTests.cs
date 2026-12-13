@@ -194,6 +194,35 @@ public sealed unsafe class WindowRetitleTests : IDisposable
         Assert.Equal("Perennial Crops", w.Title);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Removing_a_window_or_unloading_its_owner_retires_only_that_handle(bool unload)
+    {
+        var options = new UiWindowOptions { RememberPlacement = true, AcceptDock = true };
+        var first = Window("Chest", options);
+        var other = HostAccess.CreateContext(new ModInfo("second", "Second", "1.0.0", _root), 0, _root);
+        using var second = UiEngine.AddWindow(new UiWindow("Chest", _ => { }, options, other));
+        Assert.NotEqual(IdOf(Frame(first)), IdOf(Frame(second)));
+        first.TitleNote = "Saved";
+        var saved = first.RememberedPlacement;
+        Assert.NotNull(saved);
+        second.Placer.Drawn(new UiViewport(1920, 1080, 1), 600, 500, 400, 300, true);
+        Assert.NotEqual(saved, second.RememberedPlacement);
+
+        if (unload) UiEngine.Retire(_mod);
+        else first.Dispose();
+        first.TitleNote = "Late";
+        first.Retitle("Late");
+        Assert.Null(first.RememberedPlacement);
+        Assert.Equal("Saved", first.TitleNote);
+        Assert.Equal("Chest", first.Title);
+        Assert.Null(UiEngine.FindDockable("perennial", "Chest"));
+        Assert.Same(second, UiEngine.FindDockable("second", "Chest"));
+        second.Retitle("Coffre");
+        Assert.StartsWith("Coffre###", Frame(second));
+    }
+
     [Fact]
     public void A_frame_never_sees_a_mix_and_no_change_is_lost_while_threads_race()
     {

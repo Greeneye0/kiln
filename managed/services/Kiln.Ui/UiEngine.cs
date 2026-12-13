@@ -460,6 +460,7 @@ internal static unsafe partial class UiEngine
         HudPanels.Retire(mod);
         lock (Lock)
         {
+            foreach (var w in _windows.Where(w => ReferenceEquals(w.Owner, mod))) w.Disposed = true;
             _windows = _windows.Where(w => !ReferenceEquals(w.Owner, mod)).ToArray();
             _hud = _hud.Where(h => !ReferenceEquals(h.Owner, mod)).ToArray();
             HudPanels.SyncLines(_hud);

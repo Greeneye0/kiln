@@ -819,6 +819,7 @@ public sealed partial class UiWindow : IDisposable
         get => Volatile.Read(ref _title).Note;
         set
         {
+            if (Disposed) return;
             var note = string.IsNullOrWhiteSpace(value) ? null : value;
             TitleState now, next;
             do
@@ -866,7 +867,7 @@ public sealed partial class UiWindow : IDisposable
         public string Caption { get; }
     }
 
-    internal bool Disposed;
+    internal volatile bool Disposed;
     private volatile bool _open;
 
     /// <summary>Shown right now. Setting it opens or closes the window (any thread).</summary>
