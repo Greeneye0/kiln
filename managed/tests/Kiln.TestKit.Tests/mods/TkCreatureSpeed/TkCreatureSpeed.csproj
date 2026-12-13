@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A test mod of Kiln.TestKit.Tests that sets creature attack speeds through console commands, loaded twice under two
+       ids (CreatureSpeedFakeTests: two owners, unload). -->
+  <ItemGroup>
+    <ProjectReference Include="$(KilnManaged)services/Kiln.Combat/Kiln.Combat.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="$(KilnManaged)services/Kiln.Chat/Kiln.Chat.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>
