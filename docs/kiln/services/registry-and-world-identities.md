@@ -1,7 +1,6 @@
-# Registry entry texts, no-reader evidence and villager identities (dev.33 F, J1, K)
+# Registry entry texts and no-reader evidence (dev.33 F, J1)
 
-Design notes and evidence boundaries of three building blocks. Mod-author guide:
-[modding/registry-and-world-identities.md](../modding/registry-and-world-identities.md).
+See the [mod-author guide](../modding/registry-and-world-identities.md).
 
 ## F · one game entry's own texts
 
@@ -54,24 +53,3 @@ Listed: `items.fuel.burnTime` (server 26430253, client 26430625, server 27235125
 (26430253, 26430625). Rechecked statically for build 1321983 with `tools/registrygen/notread_scan.py`: the server's
 `burnTime` readers are one-to-one with 26430253 (listed); the client's are not (29 to 31 sites; not listed); the slide
 heuristic is not proof (not listed). A new game build is listed only after the scan or a trace shows it.
-
-## K · villager instances
-
-**Finding.** The game keeps one NPC entity per NpcId (`unique_npc_spawns`, both executables), and an NpcId is FNV-1a of
-the NPC template's GUID (`docs/re/npc-roster.md`). NPC templates and the roster are resources read once per process
-(`docs/kiln/services/npcs.md`, "Changes need a restart"). A copy spawned from its survivor's template shares the survivor's
-NpcId, and the game removes one of the two. An independent copy therefore needs a template of its own, which exists only
-if it was defined before the world loaded: a restart per new copy, a durable per-copy record, a per-copy definition made at
-the registry boundary before restore, and a lab qualification of identity, interaction, saves and joining clients. None of
-that is built or proven.
-
-**What ships.** `VillagerInstances` (`Kiln.Quests`): `Place`, `List`, `Remove`, `VillagerInstance` and
-`VillagerInstanceResult` with never-empty display names. kiln.quests reports `npcs.instances` unavailable (policy) with the
-reason above (`roster.cpp` `roster_ready`); every call throws `KilnUnavailableException` before anything is written. No
-Kiln count, quota or survivor list.
-
-**Remaining work to make it real.** A versioned world record per instance (owning mod, permanent id, source, home, range,
-lifecycle revision, removal tombstone); per-instance templates derived from the source before the world's restore; a live
-path for creation and removal that never aliases a stock roster key, bed or progression; `npcs.expanded_roster` and
-`quests/NpcRegistrySetUnlocks` isolation for roster-backed copies; and the lab cases: two copies and the original, homes
-and ranges, reload, interrupted create and remove, mod disable and re-enable, two worlds, a late joiner.

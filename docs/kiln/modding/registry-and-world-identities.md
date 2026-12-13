@@ -1,8 +1,7 @@
-# One game entry's own texts, fields no game code reads, villager instances
+# Localized item texts and unread registry fields
 
-Since 0.2.0-dev.33. Three building blocks: give one game item its own name and description without changing any other item,
-tell "this field does nothing on this game build" from "this field is missing", and the status of independent villager
-copies. Design and evidence: [services/registry-and-world-identities.md](../services/registry-and-world-identities.md).
+Since 0.2.0-dev.33 you can give one game item its own name and description and identify fields that a particular
+game build ignores. See the [service design and evidence](../services/registry-and-world-identities.md).
 
 ## One game entry's own name and description
 
@@ -41,15 +40,3 @@ A registry is `NotApplicable` only when every field of it on that side is.
 
 `reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before dev.33 show code 12 as
 "unavailable for another reason" with the row's text.
-
-## Villager instances
-
-`VillagerInstances.Place(source, home, roamingRange)`, `List()` and `Remove(id)` describe independent villagers copied from
-one survivor, each with its own permanent id, home, range and save record. The capability `npcs.instances` is **unavailable
-on every game build in this release**: the game keeps one villager per NPC template, and templates load once per process, so
-a live copy would share its survivor's id and the game would remove one of them. Every call throws
-`KilnUnavailableException` with that reason before anything is written. Argument errors (survivor 0, a home or yaw that is
-not finite, a range that is not finite and above 0, an empty id) are thrown first.
-
-Check `Capabilities.Is(VillagerInstances.Capability)` before you offer it to players. Until then, fixed copies made with
-`NpcBlock` clones and `Survivors.Summon` are what works.

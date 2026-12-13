@@ -554,14 +554,6 @@ void roster_ready() {
         row("npcs.client_roster_read", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, off);
     std::lock_guard lock(g_install_mu);
     report_expanded();
-    // 0.2.0-dev.33 K (VillagerInstances): independent villagers copied from one survivor. Off on every build: the game keeps one
-    // villager per NPC template (the survivor id is its template's, and the world's NPC check removes a second entity of an id),
-    // and NPC templates load once per process, so a live copy has no identity of its own. Per-copy templates made before a world
-    // loads would need a restart, a save record per copy and a lab qualification of identity, interaction and saves; none is built.
-    // Every call refuses before anything is written (VillagerInstances.cs).
-    row("npcs.instances", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
-        "not qualified: the game keeps one villager per NPC template and templates load once per process, so a live copy would "
-        "share its survivor's id and the game would remove one of them; Kiln refuses before anything is written");
 }
 
 uint32_t roster_max(uint32_t needed, std::string* why) {
