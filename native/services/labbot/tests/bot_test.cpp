@@ -812,6 +812,23 @@ void t_input() {
               movement.held[1] == (uint64_t{1} << 53) && movement.held[2] == (uint64_t{1} << 60) &&
               movement.held[3] == (uint64_t{1} << 29),
           "movement fields and enum values follow the build");
+    {
+        auto other = f;
+        InputLayout bad;
+        // The camera also contains fovY at +44 and fields we never write.
+        other.types["keen::ecs::ClientPlayerInputData"]["digitalInput"].off = 32 + 44;
+        CHECK(resolve_input(other, &bad, &why) && bad.valid() && !bad.drive_valid(),
+              "drive cannot alias the rest of the camera, legacy input remains available");
+        other = f;
+        other.types["keen::ecs::ClientCamera"]["distance"].off = 64;
+        CHECK(!resolve_input(other, &bad, &why), "a camera write cannot spill into the enclosing client input");
+        other = f;
+        other.types["keen::ecs::ClientCamera"]["orientation"].off = 23;
+        CHECK(!resolve_input(other, &bad, &why), "overlapping camera writes are refused");
+        other = f;
+        other.types["keen::ecs::PlayerInput"]["fromClientIsReadyForGameplay"].off = 48;
+        CHECK(!resolve_input(other, &bad, &why), "readiness cannot overwrite the camera");
+    }
     auto unsupported = f;
     unsupported.actions["Sneak"] = 64;
     InputLayout unsupported_layout;
