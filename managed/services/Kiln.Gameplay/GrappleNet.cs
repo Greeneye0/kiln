@@ -265,11 +265,12 @@ internal static class GrappleNet
     private static void OnHello(GrappleHello hello, NetContext ctx)
     {
         var peer = ctx.Sender;
-        var peers = Network.Peers;
-        var link = Network.Server;
         GrappleHello? reply = null;
         lock (Gate)
         {
+            // Snapshot prunes absent peers. A list captured before the lock could erase a newer hello.
+            var peers = Network.Peers;
+            var link = Network.Server;
             State.Worlds(Client.ServerWorldSession, Client.ClientWorldSession);
             if (peer.IsServer)
             {
@@ -292,13 +293,14 @@ internal static class GrappleNet
     {
         try
         {
-            var peers = Network.Peers;
-            var link = Network.Server;
-            var now = Environment.TickCount64;
+            NetPeer? link;
             GrappleHello? request = null;
             List<(NetPeer Peer, GrappleHello Reply)>? replies = null;
             lock (Gate)
             {
+                var peers = Network.Peers;
+                link = Network.Server;
+                var now = Environment.TickCount64;
                 State.Worlds(Client.ServerWorldSession, Client.ClientWorldSession);
                 if (link is null || !GrapplePeers.Live(link)) State.ForgetServer();
                 else if (_dirty || !State.HasRequest(link) || now >= _nextRequest)
