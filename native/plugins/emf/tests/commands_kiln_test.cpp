@@ -253,6 +253,11 @@ int main() {
     CHECK(g_seen.admin == 1 && g_seen.entity == 0 && g_seen.from_chat == 0);
 
     // the lists keep working on top of Kiln's rule: a command in `deny` is refused to a sender who is no admin
+    // Make quiet player-callable first. Its original admin-only flag would refuse the same request on its own.
+    EmfCommandDef quiet{sizeof quiet, EMF_COMMAND_PLAYERS, "quiet", "does nothing", &quiet_cb, nullptr};
+    CHECK(table.register_command_ex(&quiet));
+    auto player_quiet = registry.find(21, kstr("quiet"));
+    CHECK(player_quiet && player_quiet->flags == KILN_CHAT_COMMAND_PLAYERS);
     g_calls = 0;
     Answers dn, dok;
     run_command(21, "quiet", "", &dn, KILN_CHAT_COMMAND_SOURCE_PLAYER, 0);
@@ -272,6 +277,7 @@ int main() {
     CHECK(nomods.got.size() == 1 && nomods.got[0].first == KILN_CHAT_COMMAND_REPLY_REFUSED && nomods.got[0].second == "you may not run emf.mods");
     CHECK(help.got.size() >= 3 && help.got.back().first == KILN_CHAT_COMMAND_REPLY_DONE && help.got[0].second.find("page 1 of 1") != std::string::npos);
     CHECK(has_line(help, "Heal <player>: heals"));
+    CHECK(!has_line(help, "quiet does nothing"));
     for (auto& g : help.got) CHECK(g.second.rfind("[EMF]", 0) != 0);
 
     // Automation needs the terminal status, including for invalid arguments, with no duplicate error line.
