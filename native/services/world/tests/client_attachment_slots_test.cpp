@@ -653,6 +653,20 @@ void test_noop_and_malformed_inputs() {
         check(rc == RetargetStatus::Invalid && buf == untouched, bc.label);
     }
 
+    // Reject a bad late column before changing the origin or any earlier slot.
+    for (float value : {nan_f, std::numeric_limits<float>::max()}) {
+        auto malformed = untouched;
+        const auto offset = layout.local_slots_offset + 9 * layout.slot_stride + layout.col_offset[3];
+        std::memcpy(malformed.data() + offset, &value, sizeof(value));
+        const auto before = malformed;
+        auto scaled = valid_new;
+        scaled.scale[0] = 2;
+        check(retarget_animation_graph_slots(malformed.data(), layout.anim_slot_size, layout,
+                                             valid_old, scaled, true) == RetargetStatus::Invalid &&
+                  malformed == before,
+              "non-finite or overflowing attachment leaves all slots and origin intact");
+    }
+
     // 6. Zero scale on new_tf (valid old_tf) is mathematically well-defined: M_new = 0 -> zeroes active slots.
     WorldTransformData zero_new = valid_new;
     zero_new.scale[0] = zero_new.scale[1] = zero_new.scale[2] = 0.0f;
@@ -1172,6 +1186,24 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
     }
     types_api = aibuilds::serve(b598f);
 
+    // An exclusion type can be present by name while its metadata cannot be read.
+    {
+        auto broken = *types_api;
+        broken.type_info = [](const KilnType* type, KilnTypeInfo* out) -> KilnResult {
+            if (aibuilds::node(type)->name == "keen::ecs::DespawnLink") return KILN_ERR_UNAVAILABLE;
+            return aibuilds::info(type, out);
+        };
+        kw::g_env.reset();
+        kw::g_env.types = &broken;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 15;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        check(!kw::client_attachment_slots::pre(nullptr) && kw::g_env.active_wrap == 0,
+              "unreadable exclusion type metadata leaves the wrap off");
+        kw::client_attachment_slots::shutdown();
+    }
+
     // 15. Missing wrap handle from game_wrap_info disables cleanly on Pre.
     {
         kw::g_env.reset();
@@ -1266,6 +1298,7 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
         kw::client_attachment_slots::ready();
         check(kw::client_attachment_slots::pre(nullptr), "multi-frame owner/observer test installed wrap on tick 1");
 
+        auto animated = bones;
         auto stage_rider_frame = [&](KilnEntity id, const WorldTransformData& pre_tf,
                                      const WorldTransformData& post_tf) {
             auto& e = kw::g_env.entities[id];
@@ -1278,7 +1311,7 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
             e.has_client_entity_anim = false;
             e.has_despawn_link = false;
             e.anim_slots.resize(layout.anim_slot_size);
-            fill_slots_like_605(e.anim_slots.data(), layout, pre_tf, rider_mask, bones, 0x67);
+            fill_slots_like_605(e.anim_slots.data(), layout, pre_tf, rider_mask, animated, 0x67);
         };
 
         std::vector<uint8_t> exp_owner(layout.anim_slot_size);
@@ -1288,6 +1321,8 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
         for (int frame = 0; frame < 30; ++frame) {
             const double t = frame * (1.0 / 60.0);
             kw::g_env.slice_entities.clear();
+            animated[8].col[3][1] = bones[8].col[3][1] + static_cast<float>(0.2 * std::sin(12 * t));
+            animated[9].col[3][0] = bones[9].col[3][0] + static_cast<float>(0.3 * std::cos(9 * t));
 
             // Local owner (entity 201): mounted frames 0..24, stationary dismount frame 25, detached frames 26..29.
             WorldTransformData owner_pre{{to_fixed(10.0 + 6.0 * t), to_fixed(40.0 - 0.1 * (frame % 5)), to_fixed(-50.0 + 3.0 * std::sin(t))},
@@ -1299,7 +1334,7 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                 owner_post.position[1] = to_fixed(41.4 + 0.12 * std::sin(9.0 * t));
                 owner_post.position[2] = to_fixed(-50.0 + 3.0 * std::sin(t) + 0.25 * std::sin(2.0 * t));
                 quat_from_axis_angle(0.06 * std::sin(3.0 * t), 1.0, 0.04, 1.15 * t + 0.2, owner_post.orientation);
-                owner_post.scale[0] = 1.05f;
+                owner_post.scale[0] = frame < 12 ? 1.05f : 1.4f;
                 owner_post.scale[1] = 1.0f;
                 owner_post.scale[2] = 0.98f;
             }
@@ -1335,18 +1370,18 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
             run_slice(KILN_WORLD_CLIENT, static_cast<uint32_t>(kw::g_env.slice_entities.size()));
 
             if (frame <= 25) {
-                fill_slots_like_605(exp_owner.data(), layout, owner_post, rider_mask, bones, 0x67);
+                fill_slots_like_605(exp_owner.data(), layout, owner_post, rider_mask, animated, 0x67);
                 compare_slots_against_reference(kw::g_env.entities[201].anim_slots.data(), exp_owner.data(),
                                                 layout, rider_mask, 2e-5f, "owner current-frame alignment");
             } else {
                 check(kw::g_env.entities[201].anim_slots == detached_owner_before,
                       "dismounted owner leaves slice untouched");
             }
-            fill_slots_like_605(exp_observer.data(), layout, obs_post, rider_mask, bones, 0x67);
+            fill_slots_like_605(exp_observer.data(), layout, obs_post, rider_mask, animated, 0x67);
             compare_slots_against_reference(kw::g_env.entities[202].anim_slots.data(), exp_observer.data(),
                                             layout, rider_mask, 2e-5f, "observer current-frame alignment");
             if (frame >= 15) {
-                fill_slots_like_605(exp_late.data(), layout, late_post, rider_mask, bones, 0x67);
+                fill_slots_like_605(exp_late.data(), layout, late_post, rider_mask, animated, 0x67);
                 compare_slots_against_reference(kw::g_env.entities[203].anim_slots.data(), exp_late.data(),
                                                 layout, rider_mask, 2e-5f, "late-joining rider immediate alignment");
             }

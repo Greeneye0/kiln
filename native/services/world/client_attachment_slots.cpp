@@ -159,7 +159,11 @@ bool check_reflected_component(const KilnTypesApi* types, std::string_view quali
     }
     KilnTypeInfo info{};
     info.size = sizeof(info);
-    if (types->type_info(t, &info) == KILN_OK && info.hash && info.hash != expected_hash) {
+    if (types->type_info(t, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT || !info.type_size) {
+        if (why) *why = std::string(qualified_name) + " has no usable component metadata";
+        return false;
+    }
+    if (info.hash && info.hash != expected_hash) {
         if (why) {
             char buf[160];
             std::snprintf(buf, sizeof(buf), "%.*s hash mismatch: reflected 0x%08x != computed 0x%08x",

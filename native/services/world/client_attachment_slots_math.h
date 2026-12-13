@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include "ai_target_layout.h"
@@ -239,13 +240,14 @@ inline Mat3 mat3_mul(const Mat3& a, const Mat3& b) {
     return out;
 }
 
-inline void mat3_mul_vec3(const Mat3& m, const float in[3], float out[3]) {
-    const double x = static_cast<double>(in[0]);
-    const double y = static_cast<double>(in[1]);
-    const double z = static_cast<double>(in[2]);
-    out[0] = static_cast<float>(m.col[0][0] * x + m.col[1][0] * y + m.col[2][0] * z);
-    out[1] = static_cast<float>(m.col[0][1] * x + m.col[1][1] * y + m.col[2][1] * z);
-    out[2] = static_cast<float>(m.col[0][2] * x + m.col[1][2] * y + m.col[2][2] * z);
+inline bool mat3_mul_vec3(const Mat3& m, const float in[3], float out[3]) {
+    const double x = in[0], y = in[1], z = in[2];
+    for (unsigned row = 0; row < 3; ++row) {
+        const double value = m.col[0][row] * x + m.col[1][row] * y + m.col[2][row] * z;
+        if (!std::isfinite(value) || std::abs(value) > (std::numeric_limits<float>::max)()) return false;
+        out[row] = static_cast<float>(value);
+    }
+    return true;
 }
 
 inline RetargetDelta compute_retarget_delta(const WorldTransformData& old_tf, const WorldTransformData& new_tf) {
@@ -306,23 +308,29 @@ inline RetargetStatus apply_retarget_delta(uint8_t* slot_bytes, uint32_t slot_si
         if (!origin_matches_position(current_origin, expected_origin)) return RetargetStatus::OriginMismatch;
     }
 
-    for (unsigned i = 0; i < 3; ++i)
-        std::memcpy(slot_bytes + layout.origin_offset[i], &delta.new_position[i], sizeof(delta.new_position[i]));
-
     if (delta.linear_changed) {
+        // A finite scale delta can still overflow a float column. Stage the initialized
+        // slots before changing any of them or moving their shared origin.
+        float columns[kMaxSlots][4][3];
+        for (uint64_t remaining = active; remaining; remaining &= remaining - 1u) {
+            const unsigned idx = static_cast<unsigned>(std::countr_zero(remaining));
+            const auto* slot_at = slot_bytes + layout.local_slots_offset + static_cast<size_t>(idx) * layout.slot_stride;
+            for (unsigned col = 0; col < 4; ++col) {
+                float in_col[3];
+                std::memcpy(in_col, slot_at + layout.col_offset[col], sizeof(in_col));
+                if (!mat3_mul_vec3(delta.delta, in_col, columns[idx][col])) return RetargetStatus::Invalid;
+            }
+        }
         while (active) {
             const unsigned idx = static_cast<unsigned>(std::countr_zero(active));
             active &= active - 1u;
-            uint8_t* slot_at = slot_bytes + layout.local_slots_offset + static_cast<size_t>(idx) * layout.slot_stride;
-            for (unsigned col = 0; col < 4; ++col) {
-                float in_col[3]{};
-                float out_col[3]{};
-                std::memcpy(in_col, slot_at + layout.col_offset[col], sizeof(in_col));
-                mat3_mul_vec3(delta.delta, in_col, out_col);
-                std::memcpy(slot_at + layout.col_offset[col], out_col, sizeof(out_col));
-            }
+            auto* slot_at = slot_bytes + layout.local_slots_offset + static_cast<size_t>(idx) * layout.slot_stride;
+            for (unsigned col = 0; col < 4; ++col)
+                std::memcpy(slot_at + layout.col_offset[col], columns[idx][col], sizeof(columns[idx][col]));
         }
     }
+    for (unsigned i = 0; i < 3; ++i)
+        std::memcpy(slot_bytes + layout.origin_offset[i], &delta.new_position[i], sizeof(delta.new_position[i]));
 
     return RetargetStatus::Updated;
 }
