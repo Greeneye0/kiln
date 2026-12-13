@@ -27,9 +27,9 @@
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1111",
+        "native/services/visuals/visuals.cpp:1110",
         "native/core/abi/services/kiln_visuals.h:29",
-        "native/services/visuals/visuals.cpp:1092",
+        "native/services/visuals/visuals.cpp:1091",
         "managed/services/Kiln.Visuals/VisualsNative.cs:10"
       ],
       "confidence": "checked",
@@ -256,9 +256,9 @@
         "KilnModelRefApi.status"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_model_ref.h:44",
-        "native/services/visuals/model_ref.cpp:332",
-        "native/services/visuals/visuals.cpp:1115"
+        "native/core/abi/services/kiln_model_ref.h:126",
+        "native/services/visuals/model_ref.cpp:409",
+        "native/services/visuals/visuals.cpp:1114"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -278,16 +278,27 @@
           "kiln.types"
         ],
         "layouts": [
+          "keen::RenderModel@size",
+          "keen::RenderModelMesh@size",
+          "keen::RenderModelLod@size",
+          "keen::AxisAlignedBox@size",
+          "keen::Vector3@size",
+          "keen::float3.x",
+          "keen::float3.y",
+          "keen::float3.z",
           "keen::RenderModel.boundingBox",
           "keen::RenderModel.meshes",
           "keen::RenderModel.lods",
           "keen::RenderModel.materials",
           "keen::RenderModel.hierarchy",
           "keen::RenderModelMesh.indexCount",
+          "keen::RenderModelMesh.vertexCount",
+          "keen::RenderModelMesh.materialIndex",
           "keen::RenderModelLod.meshOffset",
           "keen::RenderModelLod.meshCount",
           "keen::AxisAlignedBox.min",
-          "keen::AxisAlignedBox.max"
+          "keen::AxisAlignedBox.max",
+          "keen::RenderModelMaterial@size"
         ]
       },
       "api": [
@@ -295,12 +306,16 @@
         "KilnModelRefApi.resolve"
       ],
       "evidence": [
-        "native/services/visuals/model_ref.cpp:144",
-        "native/services/visuals/model_ref.cpp:269",
-        "native/services/visuals/model_ref.cpp:180",
-        "native/services/visuals/model_ref.cpp:205",
-        "native/services/visuals/model_ref.cpp:344",
-        "native/services/visuals/visuals.cpp:814"
+        "native/services/visuals/model_ref.cpp:84",
+        "native/services/visuals/model_ref.cpp:164",
+        "native/services/visuals/model_ref.cpp:272",
+        "native/services/visuals/model_ref.cpp:342",
+        "native/services/visuals/model_ref.cpp:209",
+        "native/services/visuals/model_ref.cpp:255",
+        "native/services/visuals/model_ref.cpp:421",
+        "native/services/visuals/model_ref_core.h:68",
+        "native/services/visuals/model_ref_core.h:139",
+        "native/services/visuals/visuals.cpp:813"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -317,6 +332,8 @@
         "capabilities": [
           "kiln.spawn",
           "kiln.world",
+          "world.entities",
+          "world.find",
           "kiln.types",
           "visuals.model_ref",
           "world.entity_incarnation"
@@ -324,61 +341,28 @@
         "layouts": [
           "keen::ecs::SlotAttachmentBase.attachmentSlot",
           "keen::AttachmentSlot@size",
-          "keen::ecs::Hide.isHidden"
+          "keen::ecs::SlotAttachmentBase.attachedToEntityId"
         ]
       },
       "api": [
         "CreatureAttachments.List",
         "CreatureAttachments.TryList",
         "CreatureAttachment",
-        "KilnVisualsApi.creature_attachments",
-        "KilnVisualsApi.attachment_check"
+        "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
-        "native/services/visuals/attachment_visibility.cpp:231",
-        "native/services/visuals/attachment_visibility.cpp:278",
-        "native/services/visuals/attachment_visibility.cpp:281",
-        "native/services/visuals/attachment_visibility.cpp:113",
-        "native/services/visuals/attachment_visibility.cpp:338",
-        "native/services/visuals/attachment_visibility.cpp:408",
-        "native/services/visuals/attachment_visibility_core.h:47",
+        "native/services/visuals/creature_attachments.cpp:231",
+        "native/services/visuals/creature_attachments.cpp:72",
+        "native/services/visuals/creature_attachments.cpp:161",
+        "native/services/visuals/creature_attachments.cpp:209",
+        "native/services/visuals/creature_attachments.cpp:353",
+        "native/services/visuals/creature_attachments_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
       "confidence": "checked",
-      "note": "since 33.x (api-geometry). The server world's direct children of a creature or NPC (engine record parent via kiln.spawn) with ServerSlotAttachment or SlotAttachment, no CombatFlags/DamageSusceptibility, and a template ModelResource naming a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE; on a dedicated server the skeleton is not read: RIGID_UNKNOWN). Slot named through kiln.types keen::AttachmentSlot; child and creature incarnations from kiln.internal.world.lifetime. Read only; one full entity scan per call. A joined client has no server world (reason no-world)"
-    },
-    "visuals.attachment_visibility": {
-      "kind": "service-row",
-      "sides": [
-        "server",
-        "client"
-      ],
-      "producer": "kiln.visuals",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "visuals.creature_attachments",
-          "world.tracked_writes"
-        ],
-        "layouts": [
-          "keen::ecs::Hide.isHidden"
-        ]
-      },
-      "api": [
-        "CreatureAttachment.Hide"
-      ],
-      "evidence": [
-        "native/services/visuals/attachment_visibility.cpp:378",
-        "native/services/visuals/attachment_visibility.cpp:423",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:261",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:361",
-        "managed/services/Kiln.Visuals/CreatureAttachments.cs:480",
-        "docs/re/player-state.md:368"
-      ],
-      "confidence": "checked",
-      "note": "since 33.x (api-geometry). Hide.isHidden of one listed child by kiln.world tracked writes under kiln.visuals' declared name (write_declare Hide), owner-composed leases restoring the visibility in effect without them; leases end without writing when the child or creature incarnation, the slot or the session changes. Hide carries the replication bit (static); a remote client's presentation of the change and a late joiner's view are not observed live yet. The child is never despawned or changed otherwise"
+      "note": "Hosted server tick. Both slot types require a complete find_bounded walk through the 680-byte kiln.world v4 table. Check the parent, slot target, noncombat components, model geometry and absence of a skeleton before returning a child bound to its incarnation and session. Dedicated servers lack the necessary model data. Read only."
     }
   }
 }

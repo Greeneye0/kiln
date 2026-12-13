@@ -24,16 +24,21 @@ namespace kmr {
 struct ModelLayout {
     uint32_t model_size = 0;                 // sizeof(keen::RenderModel)
     uint32_t bounds = 0;                     // RenderModel.boundingBox (AxisAlignedBox: min float3, max float3)
-    uint32_t bounds_min = 0, bounds_max = 12;  // AxisAlignedBox.min / .max inside it
+    uint32_t bounds_size = 0, vector_size = 0;  // Vector3 may have a fourth lane of padding
+    uint32_t bounds_min = 0, bounds_max = 0;    // AxisAlignedBox.min / .max inside it
     uint32_t materials = 0, meshes = 0, lods = 0, hierarchy = 0;
+    uint32_t material_size = 0;
     uint32_t hierarchy_bytes = 16;           // ObjectReference: a 16-byte GUID
-    uint32_t mesh_size = 0, mesh_index_count = 0;  // RenderModelMesh and its indexCount (u32)
+    uint32_t mesh_size = 0, mesh_index_count = 0, mesh_vertex_count = 0, mesh_material = 0;  // RenderModelMesh
     uint32_t lod_size = 0, lod_mesh_offset = 0, lod_mesh_count = 0;  // RenderModelLod
     bool ok() const {
         auto in = [&](uint32_t off, uint32_t w, uint32_t size) { return size >= w && off <= size - w; };
-        return model_size > 0 && in(bounds, 24, model_size) && bounds_min + 12 <= 24 && bounds_max + 12 <= 24 &&
+        return (vector_size == 12 || vector_size == 16) && in(bounds, bounds_size, model_size) &&
+               in(bounds_min, vector_size, bounds_size) && in(bounds_max, vector_size, bounds_size) &&
+               bounds_min + vector_size <= bounds_max && material_size > 0 && hierarchy_bytes == 16 &&
                in(materials, 8, model_size) && in(meshes, 8, model_size) && in(lods, 8, model_size) &&
                in(hierarchy, hierarchy_bytes, model_size) && mesh_size >= 4 && in(mesh_index_count, 4, mesh_size) &&
+               in(mesh_vertex_count, 4, mesh_size) && in(mesh_material, 4, mesh_size) &&
                lod_size >= 8 && in(lod_mesh_offset, 4, lod_size) && in(lod_mesh_count, 4, lod_size);
     }
 };
@@ -53,7 +58,7 @@ inline bool blob_array(const uint8_t* data, size_t len, uint32_t field, uint32_t
     }
     const int64_t at = static_cast<int64_t>(field) + rel;
     if (at < 0 || static_cast<uint64_t>(at) > len) return false;
-    if (stride && n > (len - static_cast<uint64_t>(at)) / stride) return false;
+    if (!stride || n > (len - static_cast<uint64_t>(at)) / stride) return false;
     *first = static_cast<size_t>(at);
     return true;
 }
@@ -76,25 +81,37 @@ inline bool read_model(const uint8_t* data, size_t len, const ModelLayout& l, Ki
     size_t mesh_at = 0, lod_at = 0, mat_at = 0;
     uint32_t meshes = 0, lods = 0, mats = 0;
     if (!blob_array(data, len, l.meshes, l.mesh_size, &mesh_at, &meshes) ||
-        !blob_array(data, len, l.lods, l.lod_size, &lod_at, &lods) || !blob_array(data, len, l.materials, 0, &mat_at, &mats)) {
+        !blob_array(data, len, l.lods, l.lod_size, &lod_at, &lods) ||
+        !blob_array(data, len, l.materials, l.material_size, &mat_at, &mats) ||
+        (meshes && mesh_at < l.model_size) || (lods && lod_at < l.model_size) || (mats && mat_at < l.model_size)) {
         out->reason = KILN_MODEL_REASON_LAYOUT;
         return false;
     }
-    // LOD 0's meshes (a model without LOD records: every mesh). Geometry = a mesh with indices.
-    uint32_t first = 0, count = meshes;
-    if (lods > 0) {
-        std::memcpy(&first, data + lod_at + l.lod_mesh_offset, 4);
-        std::memcpy(&count, data + lod_at + l.lod_mesh_count, 4);
-        if (first > meshes || count > meshes - first) {
+    // The model loader refuses a resource without LOD records (docs/re/models.md, state 0x16).
+    if (!lods) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return false;
+    }
+    uint32_t first = 0, count = 0;
+    std::memcpy(&first, data + lod_at + l.lod_mesh_offset, 4);
+    std::memcpy(&count, data + lod_at + l.lod_mesh_count, 4);
+    if (first > meshes || count > meshes - first) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return false;
+    }
+    bool geometry = false;
+    for (uint32_t i = first; i < first + count; ++i) {
+        const auto* mesh = data + mesh_at + static_cast<size_t>(i) * l.mesh_size;
+        uint32_t indices = 0, vertices = 0, material = 0;
+        std::memcpy(&indices, mesh + l.mesh_index_count, 4);
+        if (!indices) continue;
+        std::memcpy(&vertices, mesh + l.mesh_vertex_count, 4);
+        std::memcpy(&material, mesh + l.mesh_material, 4);
+        if (!vertices || material >= mats) {
             out->reason = KILN_MODEL_REASON_LAYOUT;
             return false;
         }
-    }
-    bool geometry = false;
-    for (uint32_t i = first; i < first + count && !geometry; ++i) {
-        uint32_t indices = 0;
-        std::memcpy(&indices, data + mesh_at + static_cast<size_t>(i) * l.mesh_size + l.mesh_index_count, 4);
-        geometry = indices > 0;
+        geometry = true;
     }
     bool skinned = false;
     for (uint32_t i = 0; i < l.hierarchy_bytes; ++i) skinned = skinned || data[l.hierarchy + i] != 0;
@@ -114,6 +131,27 @@ inline bool read_model(const uint8_t* data, size_t len, const ModelLayout& l, Ki
 inline bool guid_zero(const uint8_t* g) {
     for (int i = 0; i < 16; ++i)
         if (g[i]) return false;
+    return true;
+}
+
+// Consumers of a TEMPLATE reference need a coherent reply for that exact template.
+// A missing, truncated or contradictory descriptor proves neither absence nor rigidity.
+inline bool template_evidence(const KilnModelDescriptor& d, const uint8_t guid[16]) {
+    if (d.size < sizeof d || d.reason || !d.generation || guid_zero(guid) ||
+        std::memcmp(guid, d.template_guid, sizeof d.template_guid) || !(d.flags & KILN_MODEL_HAS_TEMPLATE)) return false;
+    const auto absent = d.flags & (KILN_MODEL_NO_MODEL | KILN_MODEL_NO_RESOURCE);
+    if (absent)
+        return (absent == KILN_MODEL_NO_MODEL || absent == KILN_MODEL_NO_RESOURCE) &&
+               d.flags == (KILN_MODEL_HAS_TEMPLATE | absent) && d.source == KILN_MODEL_SOURCE_NONE &&
+               guid_zero(d.model_guid) && !d.mesh_count && !d.lod_count && !d.material_count;
+    constexpr uint32_t required = KILN_MODEL_HAS_MODEL | KILN_MODEL_HAS_BOUNDS;
+    const auto geometry = d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY);
+    if ((d.flags & required) != required || d.source != KILN_MODEL_SOURCE_RESOURCE || guid_zero(d.model_guid) ||
+        !d.lod_count || !(geometry == KILN_MODEL_EMPTY || (geometry == KILN_MODEL_HAS_GEOMETRY && d.mesh_count && d.material_count)))
+        return false;
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(d.local_min[i]) || !std::isfinite(d.local_max[i]) || d.local_min[i] > d.local_max[i])
+            return false;
     return true;
 }
 

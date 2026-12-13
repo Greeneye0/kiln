@@ -9,6 +9,9 @@ mkdir -p "$out"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" "$here/prop_bounds_test.cpp" -o "$out/prop-bounds"
 "$out/prop-bounds"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/prop_bounds_runtime_test.cpp" -o "$out/prop-bounds-runtime"
+"$out/prop-bounds-runtime"
 # the ABI records in C11 and C++ (static_asserts in kiln_build.h)
 printf '#include "services/kiln_build.h"\nint main(void){return 0;}\n' >"$out/abi.c"
 "${CC:-gcc}" -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$out/abi.c" -o "$out/abi-c"

@@ -406,41 +406,27 @@ typedef struct KilnBuildBlockResult {
     double milliseconds;     /* time inside the engine's writer */
 } KilnBuildBlockResult;
 
-/* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
- * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
- * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
- * Building cells contribute 1; terrain contributes fill/255. Drops spawn at the protected sphere's centre or box centre
- * only after exact verified success. Any requested unavailable mode refuses ALL before mutation. A pickup failure returns
- * UNAVAILABLE/DROP_FAILED with verified removal and actual delivered item counts; later breaks remain enabled.
- * No compensation: once the writer starts, errors may leave committed blocks. Never retry a DROP_FAILED edit.
- * Normal policy preflight refuses the complete box, not a best-effort subset. */
-/* ---- Prop extents (since 33.x, api-geometry; capabilities build.prop_model_bounds, build.prop_collider_bounds,
+/* ---- Prop extents (since 33.x, api-geometry; capabilities build.prop_model_bounds,
  * build.props_overlap). A prop is a top-level entity with all loaded entities whose parent chain reaches it (its parts).
  * Its model extent is the closed world box (metres, +Y up) enclosing every part's model box: the eight corners of
  * keen::RenderModel.boundingBox (kiln.internal.model_ref) moved by that part's own CurrentTransform (scale per axis, then
- * rotation, then position). The collider extent is the same for the parts' physics shapes; no build has a qualified
- * reading of it yet (KILN_BUILD_GEO_REASON_UNQUALIFIED). Unknown is never empty: a part whose model or placement is not
+ * rotation, then position). Unknown is never empty: a part whose model or placement is not
  * known leaves the extent unknown (flags without KILN_BUILD_GEO_MODEL, model_reason says why); a prop known to draw no
  * model has KILN_BUILD_GEO_MODEL_NONE instead. ---- */
 enum {
     KILN_BUILD_EXTENT_MODEL = 1u,     /* the parts' model boxes */
-    KILN_BUILD_EXTENT_COLLIDER = 2u,  /* the parts' collider shapes */
-    KILN_BUILD_EXTENT_EITHER = 3u,    /* a match by either; a miss only when both are known to miss */
 };
 
 /* KilnBuildPropGeometry.flags */
 enum {
     KILN_BUILD_GEO_MODEL = 1u << 0,          /* model_min/max: the complete model extent */
-    KILN_BUILD_GEO_COLLIDER = 1u << 1,       /* collider_min/max: the complete collider extent */
     KILN_BUILD_GEO_VISIBLE_KNOWN = 1u << 2,  /* KILN_BUILD_GEO_VISIBLE is known */
     KILN_BUILD_GEO_VISIBLE = 1u << 3,        /* some part draws known geometry and is known not hidden (Hide.isHidden) */
     KILN_BUILD_GEO_MATCH_MODEL = 1u << 4,    /* props_overlapping: the model extent meets the box */
-    KILN_BUILD_GEO_MATCH_COLLIDER = 1u << 5, /* props_overlapping: the collider extent meets the box */
     KILN_BUILD_GEO_MODEL_NONE = 1u << 6,     /* known: no part has a model (no extent, not unknown) */
-    KILN_BUILD_GEO_COLLIDER_NONE = 1u << 7,  /* known: no part has a collider */
 };
 
-/* KilnBuildPropGeometry.model_reason / collider_reason (0 when that extent is known) */
+/* KilnBuildPropGeometry.model_reason (0 when that extent is known) */
 enum {
     KILN_BUILD_GEO_REASON_NONE = 0,
     KILN_BUILD_GEO_REASON_NO_MODEL_DATA = 1, /* this process has no RenderModel resources (a dedicated server) */
@@ -450,18 +436,16 @@ enum {
     KILN_BUILD_GEO_REASON_UNPLACED = 5,      /* a part with a model has no readable CurrentTransform */
     KILN_BUILD_GEO_REASON_RESOLVER = 6,      /* kiln.internal.model_ref is not loaded (kiln.visuals) */
     KILN_BUILD_GEO_REASON_BAD_POSE = 7,      /* a part's transform or box is not finite */
-    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part's parent chain could not be followed (too deep or a cycle) */
+    KILN_BUILD_GEO_REASON_PARTS = 8,         /* a part changed incarnation or its parent chain could not be followed */
     KILN_BUILD_GEO_REASON_UNQUALIFIED = 9,   /* no qualified reading of this extent on this build */
 };
 
 typedef struct KilnBuildPropGeometry {
-    uint32_t size;               /* in: sizeof(KilnBuildPropGeometry) = 336 */
+    uint32_t size;               /* in: sizeof(KilnBuildPropGeometry) = 288 */
     uint32_t flags;              /* KILN_BUILD_GEO_* */
     KilnBuildPropInfo prop;      /* as prop_info; prop.size is set to sizeof(KilnBuildPropInfo) */
     double model_min[3], model_max[3];
-    double collider_min[3], collider_max[3];
     uint32_t model_reason;       /* KILN_BUILD_GEO_REASON_* */
-    uint32_t collider_reason;
     uint32_t parts;              /* the entity and its loaded descendants that were measured */
     uint32_t incarnation;        /* the entity's server-storage incarnation (world.entity_incarnation), 0 = unknown */
 } KilnBuildPropGeometry;
@@ -477,22 +461,30 @@ typedef struct KilnBuildOverlapQuery {
 /* KilnBuildOverlapResult.incomplete: why complete is 0 (any number of bits) */
 enum {
     KILN_BUILD_OVERLAP_MODEL_UNKNOWN = 1u << 0,    /* some candidate's model extent is unknown */
-    KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN = 1u << 1, /* some candidate's collider extent is unknown */
-    KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell near the box is not loaded now */
+    KILN_BUILD_OVERLAP_UNLOADED = 1u << 2,         /* a scene or terrain cell of the box is not loaded now */
     KILN_BUILD_OVERLAP_UNPROVED = 1u << 3,         /* residency could not be checked (queries.collider_residency off,
                                                       kiln.queries missing, out of the world grid or not between steps) */
+    KILN_BUILD_OVERLAP_FILTER = 1u << 5,           /* a candidate's save flags could not be checked */
     KILN_BUILD_OVERLAP_PARTS = 1u << 4,            /* an entity's parent chain could not be followed */
 };
 
 typedef struct KilnBuildOverlapResult {
     uint32_t size;       /* in: sizeof(KilnBuildOverlapResult) = 24 */
-    uint32_t complete;   /* 1: the matches are every prop of this filter whose requested extent meets the box */
+    uint32_t complete;   /* 1: all loaded candidates decided and the requested cells resident, never proof of clearance */
     uint32_t incomplete; /* KILN_BUILD_OVERLAP_* (0 when complete) */
     uint32_t scanned;    /* top-level candidates examined */
     uint32_t count;      /* matches; more than capacity = KILN_ERR_BUFFER_TOO_SMALL (ask again with count) */
     uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
 } KilnBuildOverlapResult;
 
+/* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
+ * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
+ * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
+ * Building cells contribute 1; terrain contributes fill/255. Drops spawn at the protected sphere's centre or box centre
+ * only after exact verified success. Any requested unavailable mode refuses ALL before mutation. A pickup failure returns
+ * UNAVAILABLE/DROP_FAILED with verified removal and actual delivered item counts; later breaks remain enabled.
+ * No compensation: once the writer starts, errors may leave committed blocks. Never retry a DROP_FAILED edit.
+ * Normal policy preflight refuses the complete box, not a best-effort subset. */
 typedef struct KilnBuildApi {
     KilnServiceHeader header; /* { sizeof(KilnBuildApi), KILN_BUILD_VERSION } */
 
@@ -584,7 +576,7 @@ typedef struct KilnBuildApi {
      * the Gate's records as the *_by members; 0 counts under kiln.build itself. ---- */
     KilnResult(KILN_CALL* write_blocks)(KilnOwner owner, const KilnBuildBlockWrite* write, KilnBuildBlockResult* result);
     /* ---- since 33.x at offset 240 (check header.size; api-geometry): prop extents ("Prop extents" above). Tick
-     * thread (the server world's step, a host's too). Each call walks the loaded entities once.
+     * thread (the server world's step, a host's too). The loaded-entity walk can repeat if the buffer fills.
      * prop_geometry: one entity and its loaded descendants. KILN_ERR_NOT_FOUND: no such entity;
      * KILN_ERR_INVALID_ARGUMENT: a short record, or a creature/NPC (not a prop); KILN_ERR_UNAVAILABLE: props are off
      * on this build or no server world runs. KILN_OK with the extents that are known (flags, reasons).
@@ -616,9 +608,9 @@ static_assert(offsetof(KilnBuildApi, write_blocks) == 232, "write_blocks (0.2.0-
 static_assert(offsetof(KilnBuildApi, prop_geometry) == 240 && offsetof(KilnBuildApi, props_overlapping) == 248 &&
                   sizeof(KilnBuildApi) == 256,
               "prop_geometry, props_overlapping (33.x) append at 240 (table 256 bytes, x64)");
-static_assert(sizeof(KilnBuildPropGeometry) == 336 && offsetof(KilnBuildPropGeometry, prop) == 8 &&
-                  offsetof(KilnBuildPropGeometry, model_min) == 224 && offsetof(KilnBuildPropGeometry, collider_min) == 272 &&
-                  offsetof(KilnBuildPropGeometry, model_reason) == 320 && offsetof(KilnBuildPropGeometry, incarnation) == 332,
+static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, prop) == 8 &&
+                  offsetof(KilnBuildPropGeometry, model_min) == 224 &&
+                  offsetof(KilnBuildPropGeometry, model_reason) == 272 && offsetof(KilnBuildPropGeometry, incarnation) == 280,
               "KilnBuildPropGeometry layout (x64)");
 static_assert(sizeof(KilnBuildOverlapQuery) == 64 && offsetof(KilnBuildOverlapQuery, min) == 16 &&
                   sizeof(KilnBuildOverlapResult) == 24,
@@ -644,7 +636,7 @@ _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnB
                    offsetof(KilnBuildApi, prop_geometry) == 240 && sizeof(KilnBuildApi) == 256,
                "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; "
                "prop_geometry, props_overlapping at 240 (table 256 bytes, x64)");
-_Static_assert(sizeof(KilnBuildPropGeometry) == 336 && offsetof(KilnBuildPropGeometry, model_min) == 224 &&
+_Static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, model_min) == 224 &&
                    sizeof(KilnBuildOverlapQuery) == 64 && sizeof(KilnBuildOverlapResult) == 24,
                "prop extent records (x64)");
 _Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite, origin_mod) == 72 &&

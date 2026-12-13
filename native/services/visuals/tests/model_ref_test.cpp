@@ -27,14 +27,19 @@ kmr::ModelLayout layout() {
     kmr::ModelLayout l;
     l.model_size = 352;
     l.bounds = 0x10;
+    l.bounds_size = 32;
+    l.vector_size = 16;
     l.bounds_min = 0;
-    l.bounds_max = 12;
+    l.bounds_max = 16;
     l.materials = 0x5c;
+    l.material_size = 20;
     l.meshes = 0x6c;
     l.lods = 0x74;
     l.hierarchy = 0x80;
     l.mesh_size = 56;
-    l.mesh_index_count = 24;  // after boundingSphere (16), materialIndex, vertexCount
+    l.mesh_material = 16;
+    l.mesh_vertex_count = 20;
+    l.mesh_index_count = 28;  // after boundingSphere, materialIndex, vertexCount and indexOffset
     l.lod_size = 12;
     l.lod_mesh_offset = 0;
     l.lod_mesh_count = 4;
@@ -61,7 +66,10 @@ Model make(const std::vector<uint32_t>& indices, const std::vector<std::pair<uin
     }
     m.put_i(l.meshes, static_cast<int32_t>(mesh_at - l.meshes));
     m.put_u(l.meshes + 4, static_cast<uint32_t>(indices.size()));
-    for (size_t i = 0; i < indices.size(); ++i) m.put_u(mesh_at + i * 56 + l.mesh_index_count, indices[i]);
+    for (size_t i = 0; i < indices.size(); ++i) {
+        m.put_u(mesh_at + i * 56 + 20, 3);
+        m.put_u(mesh_at + i * 56 + l.mesh_index_count, indices[i]);
+    }
     m.put_i(l.lods, lods.empty() ? 0 : static_cast<int32_t>(lod_at - l.lods));
     m.put_u(l.lods + 4, static_cast<uint32_t>(lods.size()));
     for (size_t i = 0; i < lods.size(); ++i) {
@@ -99,6 +107,14 @@ int main() {
         CHECK(d.local_min[1] == 0.0f && d.local_max[1] == 2.0f && d.local_min[2] == -0.25f);
         CHECK(d.mesh_count == 2 && d.lod_count == 2 && d.material_count == 2);
     }
+    // Every indexed LOD 0 mesh must have vertices and refer to an existing material.
+    for (size_t field : {16u, 20u}) {
+        Model m = make({3, 3}, {{0, 2}}, false, mn, mx);
+        m.put_u(352 + 56 + field, field == 16 ? 2 : 0);
+        KilnModelDescriptor d = fresh();
+        CHECK(!kmr::read_model(m.b.data(), m.b.size(), l, &d));
+        CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && !(d.flags & (KILN_MODEL_EMPTY | KILN_MODEL_HAS_GEOMETRY)));
+    }
     // Known empty: LOD 0's meshes have no indices (a later LOD has some: still empty at LOD 0).
     {
         Model m = make({0, 0, 9}, {{0, 2}, {2, 1}}, true, mn, mx);
@@ -108,17 +124,16 @@ int main() {
         CHECK(!(d.flags & KILN_MODEL_HAS_GEOMETRY));
         CHECK(d.flags & KILN_MODEL_SKINNED);
     }
-    // No LOD records: every mesh counts.
-    {
-        Model m = make({0, 3}, {}, false, mn, mx);
+    // The game loader refuses a missing LOD table even with meshes (docs/re/models.md, loader state 0x16).
+    for (const auto& indices : {std::vector<uint32_t>{0, 3}, std::vector<uint32_t>{}}) {
+        Model m = make(indices, {}, false, mn, mx);
         KilnModelDescriptor d = fresh();
-        CHECK(kmr::read_model(m.b.data(), m.b.size(), l, &d));
-        CHECK(d.flags & KILN_MODEL_HAS_GEOMETRY);
-        CHECK(d.mesh_count == 2);
+        CHECK(!kmr::read_model(m.b.data(), m.b.size(), l, &d));
+        CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && d.flags == 0);
     }
     // No meshes at all: known empty, still a box.
     {
-        Model m = make({}, {}, false, mn, mx);
+        Model m = make({}, {{0, 0}}, false, mn, mx);
         KilnModelDescriptor d = fresh();
         CHECK(kmr::read_model(m.b.data(), m.b.size(), l, &d));
         CHECK(d.flags & KILN_MODEL_EMPTY);
@@ -131,6 +146,11 @@ int main() {
         KilnModelDescriptor d = fresh();
         CHECK(!kmr::read_model(m.b.data(), 360, l, &d));
         CHECK(d.reason == KILN_MODEL_REASON_LAYOUT && !(d.flags & KILN_MODEL_HAS_BOUNDS));
+        // A truncated final material or a mesh array aliasing the header isn't usable geometry.
+        CHECK(!kmr::read_model(m.b.data(), m.b.size() - 1, l, &d));
+        Model alias = m;
+        alias.put_i(l.meshes, 0);
+        CHECK(!kmr::read_model(alias.b.data(), alias.b.size(), l, &d));
         // shorter than the struct
         d = fresh();
         CHECK(!kmr::read_model(m.b.data(), 100, l, &d));
@@ -165,7 +185,22 @@ int main() {
     // Layout validation: a field past the struct is no layout.
     {
         kmr::ModelLayout bad = layout();
+        bad.bounds_max = 12;  // two padded vectors cannot overlap
+        CHECK(!bad.ok());
+        bad.vector_size = 12;
+        bad.bounds_size = 24;
+        CHECK(bad.ok());
+        bad = layout();
+        bad.bounds_size = 28;
+        CHECK(!bad.ok());
+        bad = layout();
         bad.lods = 350;
+        CHECK(!bad.ok());
+        bad = layout();
+        bad.mesh_material = 54;
+        CHECK(!bad.ok());
+        bad = layout();
+        bad.mesh_vertex_count = 54;
         CHECK(!bad.ok());
         bad = layout();
         bad.mesh_index_count = 54;

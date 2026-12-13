@@ -22,10 +22,11 @@ public sealed class PropBoundsContractTests : ContractTest
     [Fact]
     public void PropBounds_ArgumentsAreCheckedBeforeTheService()
     {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(default, default, filter: (PropFilter)8));
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(double.NaN, 0, 0), new(1, 1, 1)));
         Assert.Throws<ArgumentException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, double.PositiveInfinity, 1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Build.PropsOverlapping(new(0, 0, 0), new(1, 1, 1), (PropExtent)2));
     }
 
     [Fact]
@@ -37,7 +38,7 @@ public sealed class PropBoundsContractTests : ContractTest
         AssertHas<TickThreadOnlyAttribute>(overlap);
         AssertRequires(bounds, "kiln.build");
         AssertRequires(overlap, "kiln.build");
-        Assert.Equal(PropExtent.Either, (PropExtent)overlap.GetParameters()[2].DefaultValue!);
+        Assert.Equal(PropExtent.Model, (PropExtent)overlap.GetParameters()[2].DefaultValue!);
         Assert.Equal(PropFilter.Placed, (PropFilter)overlap.GetParameters()[3].DefaultValue!);
     }
 
@@ -51,6 +52,8 @@ public sealed class PropBoundsContractTests : ContractTest
         Assert.True(a.Contains(new(1, 1, 1)));
         Assert.False(a.Contains(new(-0.0001, 0.5, 0.5)));
         Assert.Equal(new WorldPosition(0.5, 0.5, 0.5), a.Center);
+        var extreme = new WorldPosition(double.MaxValue, -double.MaxValue, 0);
+        Assert.Equal(extreme, new WorldAabb(extreme, extreme).Center);
     }
 
     [Fact]
@@ -59,9 +62,11 @@ public sealed class PropBoundsContractTests : ContractTest
         foreach (var e in Enum.GetValues<PropExtent>()) Assert.False(string.IsNullOrEmpty(PropExtents.DisplayName(e)));
         Assert.False(string.IsNullOrEmpty(PropExtents.DisplayName((PropExtent)99)));
         Assert.Equal("2 x 3 x 4 m at (1, 1.5, 2)", new WorldAabb(new(0, 0, 0), new(2, 3, 4)).DisplayName);
-        var g = new PropGeometry(Lantern(), null, null, null, "model: x");
+        var g = new PropGeometry(Lantern(), null, null, "model: x");
         Assert.False(string.IsNullOrEmpty(g.DisplayName));
         Assert.Equal(Lantern().DisplayName, g.DisplayName);
+        Assert.False(string.IsNullOrEmpty(new PropGeometry(null!, null, null, "").DisplayName));
+        Assert.False(string.IsNullOrEmpty(new PropOverlap(null!, false, "").DisplayName));
         Assert.Equal("0 props", new PropOverlap([], true, "").DisplayName);
         Assert.Equal("1 prop (maybe more)", new PropOverlap([g], false, "why").DisplayName);
         Assert.Equal("2 props", new PropOverlap([g, g], true, "").DisplayName);

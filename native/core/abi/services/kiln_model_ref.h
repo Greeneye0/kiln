@@ -7,7 +7,7 @@
  *
  * Words:
  *  - A *portable* reference names a model by a stable Kiln key, never by memory: an item (its ItemId, the FNV-1a-32 of
- *    the item GUID: the item's iconModel, the model the game draws for it held, dropped and as an icon), a template by
+ *    the item GUID, selecting its icon model), a template by
  *    its name (a prop key: "Prop_Lantern_01"), or a template by GUID (Kiln-internal; the managed surface has the key).
  *    It may be stored, serialized and sent between peers: each peer resolves it against its own copy of the same build.
  *  - A *live* reference is borrowed from one live visual entity: its id, its verified nonzero incarnation serial
@@ -25,8 +25,8 @@
  * docs/re/resources.md) answers the GUIDs and KILN_MODEL_REASON_NO_MODEL_DATA, never a guessed box. Nothing here needs
  * a graphics device, a renderer or a client world.
  *
- * Thread: resolve and status on the tick thread of the world kiln.content serves (kiln.gamedata's rule); generation on
- * any thread. KILN_ERR_WRONG_THREAD otherwise.
+ * Thread: resolve on the tick thread of the world kiln.content serves (kiln.gamedata's rule). LIVE requires
+ * the server tick. Status and generation can be read on any thread. KILN_ERR_WRONG_THREAD otherwise.
  * Results of resolve: KILN_OK (*out filled; check flags and reason for the parts that are known), KILN_ERR_INVALID_ARGUMENT
  * (null, short record, unknown kind, empty key, a live reference without serial), KILN_ERR_NOT_FOUND (no such item or
  * template), KILN_ERR_UNAVAILABLE (kiln.gamedata is not loaded or not ready: reason says which), KILN_ERR_WRONG_THREAD.
@@ -126,9 +126,9 @@ typedef struct KilnModelRefStatus {
 typedef struct KilnModelRefApi {
     KilnServiceHeader header; /* { sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION } */
     KilnResult(KILN_CALL* resolve)(const KilnModelRef* ref, KilnModelDescriptor* out);
-    /* The resolver generation: +1 whenever a cached descriptor may have changed (kiln.content applied packs again, a
-     * world started or ended, kiln.assets changed a served resource). A descriptor of an older generation is still a
-     * correct copy of what was true then; resolve again to see the current one. Any thread. */
+    /* Any thread. Changes with observed world sessions, content applications and changes to a previously
+     * resolved descriptor. Always resolve again before use. An in-place change to a served resource may be
+     * observed only by resolve(), and live references must always recheck their incarnation. */
     uint64_t(KILN_CALL* generation)(void);
     KilnResult(KILN_CALL* status)(KilnModelRefStatus* out);
 } KilnModelRefApi;

@@ -1,7 +1,5 @@
 #nullable enable
 Kiln.PropExtent
-Kiln.PropExtent.Collider = 2 -> Kiln.PropExtent
-Kiln.PropExtent.Either = 3 -> Kiln.PropExtent
 Kiln.PropExtent.Model = 1 -> Kiln.PropExtent
 Kiln.PropExtents
 static Kiln.PropExtents.DisplayName(Kiln.PropExtent extent) -> string!
@@ -25,11 +23,7 @@ static Kiln.WorldAabb.operator !=(Kiln.WorldAabb? left, Kiln.WorldAabb? right) -
 static Kiln.WorldAabb.operator ==(Kiln.WorldAabb? left, Kiln.WorldAabb? right) -> bool
 Kiln.PropGeometry
 Kiln.PropGeometry.<Clone>$() -> Kiln.PropGeometry!
-Kiln.PropGeometry.Collider.get -> Kiln.WorldAabb?
-Kiln.PropGeometry.Collider.init -> void
-Kiln.PropGeometry.ColliderKnown.get -> bool
-Kiln.PropGeometry.ColliderKnown.init -> void
-Kiln.PropGeometry.Deconstruct(out Kiln.PlacedProp! Prop, out Kiln.WorldAabb? Model, out Kiln.WorldAabb? Collider, out bool? HasVisibleModel, out string! Reason) -> void
+Kiln.PropGeometry.Deconstruct(out Kiln.PlacedProp! Prop, out Kiln.WorldAabb? Model, out bool? HasVisibleModel, out string! Reason) -> void
 Kiln.PropGeometry.DisplayName.get -> string!
 Kiln.PropGeometry.Equals(Kiln.PropGeometry? other) -> bool
 Kiln.PropGeometry.HasVisibleModel.get -> bool?
@@ -44,7 +38,7 @@ Kiln.PropGeometry.Parts.get -> int
 Kiln.PropGeometry.Parts.init -> void
 Kiln.PropGeometry.Prop.get -> Kiln.PlacedProp!
 Kiln.PropGeometry.Prop.init -> void
-Kiln.PropGeometry.PropGeometry(Kiln.PlacedProp! Prop, Kiln.WorldAabb? Model, Kiln.WorldAabb? Collider, bool? HasVisibleModel, string! Reason) -> void
+Kiln.PropGeometry.PropGeometry(Kiln.PlacedProp! Prop, Kiln.WorldAabb? Model, bool? HasVisibleModel, string! Reason) -> void
 Kiln.PropGeometry.Reason.get -> string!
 Kiln.PropGeometry.Reason.init -> void
 override Kiln.PropGeometry.Equals(object? obj) -> bool
@@ -74,4 +68,4 @@ override Kiln.PropOverlap.ToString() -> string!
 static Kiln.PropOverlap.operator !=(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
 static Kiln.PropOverlap.operator ==(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
 static Kiln.Build.PropBounds(Kiln.EntityId entity) -> Kiln.PropGeometry?
-static Kiln.Build.PropsOverlapping(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropExtent extent = Kiln.PropExtent.Either, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> Kiln.PropOverlap!
+static Kiln.Build.PropsOverlapping(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropExtent extent = Kiln.PropExtent.Model, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> Kiln.PropOverlap!

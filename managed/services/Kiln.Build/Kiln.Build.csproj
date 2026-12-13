@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- data-pack structures' rules, book and runner (StructureCore.cs) are tested offline -->
     <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
+    <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- loot chest policies (Kiln.Blocks' LootChests.SetPolicy/ClearPolicy) are recorded in Build's history (JournalStates.cs) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
   </ItemGroup>

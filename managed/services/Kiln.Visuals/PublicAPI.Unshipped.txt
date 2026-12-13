@@ -1,9 +1,7 @@
 #nullable enable
 const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!
-const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!
 Kiln.CreatureAttachment
 Kiln.CreatureAttachment.DisplayName.get -> string!
-Kiln.CreatureAttachment.Hide() -> System.IDisposable!
 Kiln.CreatureAttachment.Model.get -> Kiln.GameModelRef
 Kiln.CreatureAttachment.Parent.get -> Kiln.EntityRef
 Kiln.CreatureAttachment.Point.get -> string!

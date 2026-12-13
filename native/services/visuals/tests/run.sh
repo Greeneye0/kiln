@@ -24,10 +24,24 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/model_ref_test.cpp" -o "$out/model-ref-asan"
 "$out/model-ref-asan"
 
-# Creature attachments (attachment_visibility_core.h): fixtures, the typed slot catalog and the component hashes
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
-    -I"$abi" -I"$here/.." "$here/attachment_visibility_test.cpp" -o "$out/attachment-visibility-asan"
-"$out/attachment-visibility-asan"
+    -I"$abi" -I"$here/.." "$here/model_ref_runtime_test.cpp" -o "$out/model-ref-runtime"
+"$out/model-ref-runtime"
+
+# Discover the layout from the repository's reflection fixture, including Vector3 padding.
+"$cxx" -std=c++20 -O0 -Wall -Wextra -Werror -I"$abi" -I"$here/../../../third_party" \
+    "$here/model_ref_layout_test.cpp" -o "$out/model-ref-layout"
+for mode in padded packed swapped; do
+    "$out/model-ref-layout" "$here/../../../../tools/modelcook/tests/fixtures/types-rendermodel.json" "$mode"
+done
+
+# Creature attachments (creature_attachments_core.h): fixtures, the typed slot catalog and the component hashes
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/creature_attachments_test.cpp" -o "$out/creature-attachments-asan"
+"$out/creature-attachments-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/creature_attachments_runtime_test.cpp" -o "$out/attachment-runtime"
+"$out/attachment-runtime"
 
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-asan"
