@@ -438,6 +438,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         {
             var dir = Path.Combine(root, "manifests");
             var files = disk.List(() => WorldStore.ListManifestFiles(dir));
+            if (stagingWaiting()) return PruneResult.Staging;
             var all = files.Select(m => m.Name).ToList();
             var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);

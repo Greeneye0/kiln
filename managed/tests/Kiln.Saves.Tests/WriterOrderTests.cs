@@ -262,7 +262,10 @@ public class WriterOrderTests : IDisposable
             freeze.Reached();
             WorldStore.IoHook = op =>
             {
-                if (op is "list" or "read") Thread.Sleep(400);  // the rest of pruning is slow
+                // The first existence check starts the staging. Delay only the pruning under
+                // test, leaving that staging's own blob verification at normal speed.
+                if (op == "check") WorldStore.IoHook = _hook;
+                else if (op is "list" or "read") Thread.Sleep(400);
             };
             Set(0, 50);
             Dispatch(SavesNative.EvSaving, 300, 3);           // a staging comes while pruning runs
