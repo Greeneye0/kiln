@@ -39,7 +39,7 @@
     "native/core/abi/services/kiln_ui_gamehud.h:26": "#define KILN_UI_GAMEHUD_SERVICE",
     "native/core/abi/services/kiln_ui_hudline.h:29": "#define KILN_UI_HUDLINE_SERVICE",
     "native/core/abi/services/kiln_ui_hudpanels.h:51-65": "typedef struct KilnUiHudPanelsApi",
-    "native/core/abi/services/kiln_ui_input.h:86": "#define KILN_UI_INPUT_SERVICE",
+    "native/core/abi/services/kiln_ui_input.h:87": "#define KILN_UI_INPUT_SERVICE",
     "native/core/abi/services/kiln_ui_inventory.h:62": "#define KILN_UI_INVENTORY_SERVICE",
     "native/core/abi/services/kiln_ui_item_detail.h:17": "#define KILN_UI_ITEM_DETAIL_SERVICE",
     "native/core/abi/services/kiln_ui_playerbars.h:45": "#define KILN_UI_PLAYERBARS_SERVICE",

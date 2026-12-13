@@ -801,11 +801,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:86"
+          "at": "native/core/abi/services/kiln_ui_input.h:87"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:86"
+        "native/core/abi/services/kiln_ui_input.h:87"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
