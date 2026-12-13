@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:314",
+          "at": "native/services/world/attachments.cpp:325",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:371-377",
+        "native/services/world/attachments.cpp:382-388",
         "native/services/world/attachments.cpp:598-604",
-        "native/services/world/attachments.cpp:714-719"
+        "native/services/world/attachments.cpp:737-742"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:543-564",
+        "native/services/world/attachments.cpp:566-587",
         "native/services/world/attachment_lab_rider.h:21-45"
       ],
       "confidence": "checked",
@@ -112,7 +112,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:312"
+          "at": "native/services/world/attachments.cpp:323"
         }
       ]
     },
@@ -185,12 +185,12 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:259"
+          "at": "native/services/world/attachments.cpp:270"
         }
       ],
       "evidence": [
         "native/services/world/attachments.cpp:225-253",
-        "native/services/world/attachments.cpp:679-692",
+        "native/services/world/attachments.cpp:702-715",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
@@ -236,7 +236,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:259"
+          "at": "native/services/world/attachments.cpp:270"
         }
       ]
     }

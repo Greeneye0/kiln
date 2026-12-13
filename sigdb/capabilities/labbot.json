@@ -51,7 +51,7 @@
           "literals": [
             "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
           ],
-          "at": "native/services/labbot/labbot.cpp:129-206"
+          "at": "native/services/labbot/labbot.cpp:130-207"
         },
         {
           "what": "a bot's PlayerInput client parts (camera position/orientation/distance, ready flag) written through kiln.world",
@@ -61,7 +61,7 @@
             "keen::WorldPosition@size",
             "keen::Quaternion@size"
           ],
-          "at": "native/services/labbot/labbot.cpp:691"
+          "at": "native/services/labbot/labbot.cpp:690"
         }
       ],
       "api": [
@@ -69,9 +69,9 @@
         "LabBot"
       ],
       "evidence": [
-        "native/services/labbot/labbot.cpp:757",
-        "native/services/labbot/labbot.cpp:815-844",
-        "native/services/labbot/bot.cpp:322-354"
+        "native/services/labbot/labbot.cpp:756",
+        "native/services/labbot/labbot.cpp:814-843",
+        "native/services/labbot/bot.cpp:328-360"
       ],
       "confidence": "checked",
       "note": "lab servers only; PlayerInput's camera member type is found by name at run time (fromClient.camera.position/orientation/distance)"
@@ -133,7 +133,7 @@
             "labbot/recv.login_name_len",
             "labbot/recv.login_character_present"
           ],
-          "at": "native/services/labbot/labbot.cpp:236-284"
+          "at": "native/services/labbot/labbot.cpp:237-285"
         },
         {
           "what": "the character upload and save acks through Save2Receive, the final save request",
@@ -154,9 +154,9 @@
             "labbot/group.stride"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:261 upload buffer capacity at +0x10 of {data, size, capacity}"
+            "native/services/labbot/labbot.cpp:262 upload buffer capacity at +0x10 of {data, size, capacity}"
           ],
-          "at": "native/services/labbot/labbot.cpp:129-152"
+          "at": "native/services/labbot/labbot.cpp:130-153"
         },
         {
           "what": "SystemsReady and GameplayReady through the game's MachineLogin with a Kiln-built message",
@@ -166,7 +166,7 @@
           "literals": [
             "native/services/labbot/bot.h:55 kSystemsReady = 1, kGameplayReady = 2"
           ],
-          "at": "native/services/labbot/bot.cpp:513"
+          "at": "native/services/labbot/bot.cpp:520"
         }
       ],
       "api": [
@@ -175,8 +175,8 @@
       ],
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
-        "native/services/labbot/labbot.cpp:129-132",
-        "native/services/labbot/labbot.cpp:494-518",
+        "native/services/labbot/labbot.cpp:130-133",
+        "native/services/labbot/labbot.cpp:493-517",
         "native/services/labbot/labbot.cpp:857-927",
         "native/services/labbot/bot.cpp:90-105"
       ],
@@ -230,7 +230,7 @@
             "native/services/labbot/labbot.cpp:922 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
             "native/services/labbot/bot.cpp:185 machine entry's remote byte set to 1"
           ],
-          "at": "native/services/labbot/labbot.cpp:178-206"
+          "at": "native/services/labbot/labbot.cpp:179-207"
         }
       ],
       "api": [
@@ -240,7 +240,7 @@
       ],
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
-        "native/services/labbot/labbot.cpp:156-206",
+        "native/services/labbot/labbot.cpp:157-207",
         "native/services/labbot/labbot.cpp:857-927"
       ],
       "confidence": "checked",

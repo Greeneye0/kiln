@@ -439,7 +439,7 @@
       "writes": [
         {
           "what": "the five Hide* bits of keen::ecs::PlayerState.playerStateMask via kiln.world's tracked write under kiln.players' declared name (preserving all unrelated PlayerFlags bits and verifying live server session identity)",
-          "at": "native/services/players/gear_visibility.cpp:592"
+          "at": "native/services/players/gear_visibility.cpp:600"
         }
       ],
       "api": [
@@ -452,11 +452,11 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:382-387",
-        "native/services/players/gear_visibility.cpp:114-190",
-        "native/services/players/gear_visibility.cpp:358-381",
-        "native/services/players/gear_visibility.cpp:426-461",
-        "native/services/players/gear_visibility.cpp:482-483",
-        "native/services/players/gear_visibility.cpp:536",
+        "native/services/players/gear_visibility.cpp:119-195",
+        "native/services/players/gear_visibility.cpp:363-386",
+        "native/services/players/gear_visibility.cpp:431-466",
+        "native/services/players/gear_visibility.cpp:487-488",
+        "native/services/players/gear_visibility.cpp:544",
         "native/services/players/players.cpp:960",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:142-143",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:815-887",
@@ -1328,7 +1328,7 @@
       ],
       "evidence": [
         "native/services/players/tests/action_holds_sigdb_test.py:65-149",
-        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:312-441"
+        "mods/tests/action-holds-test/ActionHoldsTestMod.cs:326-455"
       ],
       "confidence": "checked"
     },
@@ -1371,7 +1371,7 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp:476"
+          "at": "native/services/players/action_holds.cpp:477"
         }
       ],
       "api": [

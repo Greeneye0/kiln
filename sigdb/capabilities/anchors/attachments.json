@@ -11,14 +11,14 @@
     "native/core/src/api.cpp:392-399": "constexpr std::string_view kCreatureVisualsHostService",
     "native/services/world/attachment_lab_rider.h:21-45": "inline bool lab_rider",
     "native/services/world/attachments.cpp:225-253": "Identity rig(Key key, VisualRig",
-    "native/services/world/attachments.cpp:259": "const auto rc = gf::",
-    "native/services/world/attachments.cpp:312": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
-    "native/services/world/attachments.cpp:314": "submitted = queue_add(context, op.child.entity, hash, &data",
-    "native/services/world/attachments.cpp:371-377": "bool qualified_root_program",
-    "native/services/world/attachments.cpp:543-564": {"text": "bool point_layout(const", "offset": 2},
+    "native/services/world/attachments.cpp:270": "const auto rc = gf::",
+    "native/services/world/attachments.cpp:323": "if (op.point) {\nconst SlotComponent data{make_point(op.after, op.after_slot), {}};",
+    "native/services/world/attachments.cpp:325": "submitted = queue_add(context, op.child.entity, hash, &data",
+    "native/services/world/attachments.cpp:382-388": "bool qualified_root_program",
+    "native/services/world/attachments.cpp:566-587": {"text": "bool point_layout(const", "offset": 2},
     "native/services/world/attachments.cpp:598-604": "if (!lifetime_qualified",
-    "native/services/world/attachments.cpp:679-692": "bool visual_layout(const",
-    "native/services/world/attachments.cpp:714-719": "if (const char* reason",
+    "native/services/world/attachments.cpp:702-715": "bool visual_layout(const",
+    "native/services/world/attachments.cpp:737-742": "if (const char* reason",
     "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1}
   }
 }

@@ -55,7 +55,7 @@
         "native/services/world/ai_target_layout.h:81-131",
         "native/services/world/gate_ai_target.h:235-247",
         "native/services/world/gate_ai_target.h:735-738",
-        "native/services/world/gate_frame.cpp:194"
+        "native/services/world/gate_frame.cpp:195"
       ],
       "confidence": "checked",
       "note": "Since 4c25571a (game update 27054986: AggroTarget 0x1b0 -> 0x1a8, DynamicAggro 0xb20 -> 0xaf0) the layout is read from kiln.types by name at kiln.world's on_ready; an unknown or broken layout refuses every operation from ready() with the reason (no more silent 'available while off'). The element types (AggroTarget, AggroTargetPathQuery, TargetInfo) are reached through the StaticArray fields, not by name. kiln.combat (shelter) and kiln.creatures (PreferTarget) write through it."
@@ -79,7 +79,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:953"
+          "at": "native/services/world/programs.cpp:954"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -106,7 +106,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:539",
+          "at": "native/services/world/world.cpp:538",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -118,7 +118,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:498-547"
+        "native/services/world/world.cpp:497-546"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -178,7 +178,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:863-872"
+          "at": "native/services/world/programs.cpp:864-873"
         }
       ],
       "api": [
@@ -186,7 +186,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:507",
+        "native/services/world/world.cpp:506",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -425,8 +425,8 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:189",
+        "native/services/world/world.cpp:86",
+        "native/services/world/world.cpp:188",
         "native/services/world/teleport.cpp:267-274"
       ],
       "confidence": "checked",
@@ -552,8 +552,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:588",
-        "native/services/world/world.cpp:123",
-        "native/services/world/world.cpp:187",
+        "native/services/world/world.cpp:122",
+        "native/services/world/world.cpp:186",
         "native/services/queries/queries.cpp:314"
       ],
       "confidence": "checked",
@@ -657,8 +657,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:520",
-        "native/services/world/world.cpp:83",
-        "native/services/world/world.cpp:121-123"
+        "native/services/world/world.cpp:82",
+        "native/services/world/world.cpp:120-122"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -673,8 +673,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:543",
-        "native/services/world/world.cpp:85",
-        "native/services/world/programs.cpp:909-920"
+        "native/services/world/world.cpp:84",
+        "native/services/world/programs.cpp:910-921"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -689,8 +689,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:534",
-        "native/services/world/world.cpp:84",
-        "native/services/world/world.cpp:148-156"
+        "native/services/world/world.cpp:83",
+        "native/services/world/world.cpp:147-155"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -743,7 +743,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:953"
+          "at": "native/services/world/programs.cpp:954"
         }
       ],
       "writes": [
@@ -761,9 +761,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:790 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:791 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:863-872"
+          "at": "native/services/world/programs.cpp:864-873"
         }
       ],
       "api": [
@@ -771,10 +771,10 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:184",
-        "native/services/world/world.cpp:137-144",
-        "native/services/world/programs.cpp:783-872",
-        "native/services/world/programs.cpp:953",
+        "native/services/world/world.cpp:183",
+        "native/services/world/world.cpp:136-143",
+        "native/services/world/programs.cpp:784-873",
+        "native/services/world/programs.cpp:954",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -809,17 +809,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:790 world+0 finalized byte"
+            "native/services/world/programs.cpp:791 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:819-829"
+          "at": "native/services/world/programs.cpp:820-830"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1663-1667",
-        "native/services/world/programs.cpp:819-829",
+        "native/services/world/programs.cpp:1668-1672",
+        "native/services/world/programs.cpp:820-830",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -852,11 +852,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1308 command kind 3 = add component",
-            "native/services/world/programs.cpp:1321 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1292 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1313 command kind 3 = add component",
+            "native/services/world/programs.cpp:1326 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1297 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1304-1326"
+          "at": "native/services/world/programs.cpp:1309-1331"
         }
       ],
       "api": [
@@ -865,10 +865,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1295",
-        "native/services/world/world.cpp:115-120",
-        "native/services/world/programs.cpp:1290-1326",
-        "native/services/world/programs.cpp:1295"
+        "native/services/world/programs.cpp:1300",
+        "native/services/world/world.cpp:114-119",
+        "native/services/world/programs.cpp:1295-1331",
+        "native/services/world/programs.cpp:1300"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -958,8 +958,8 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1353-1362",
-        "native/services/world/world.cpp:117",
+        "native/services/world/programs.cpp:1358-1367",
+        "native/services/world/world.cpp:116",
         "native/services/world/writes.cpp:108-122"
       ],
       "confidence": "checked",
@@ -1004,7 +1004,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:132-135",
+        "native/services/world/world.cpp:131-134",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1099,8 +1099,8 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:86",
-        "native/services/world/world.cpp:126-130",
+        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:125-129",
         "native/services/world/teleport.cpp:295-313",
         "native/services/world/teleport.cpp:658-674",
         "native/services/world/transform_layout.h:20-100"
@@ -1158,8 +1158,8 @@
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
-        "native/services/world/programs.cpp:1384-1388",
-        "native/services/world/world.cpp:89-93"
+        "native/services/world/programs.cpp:1389-1393",
+        "native/services/world/world.cpp:88-92"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
@@ -1229,7 +1229,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1345"
+          "at": "native/services/world/programs.cpp:1350"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1243,8 +1243,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1335-1342",
-        "native/services/world/programs.cpp:1329-1344",
+        "native/services/world/programs.cpp:1340-1347",
+        "native/services/world/programs.cpp:1334-1349",
         "native/services/world/wraps.cpp:1640-1649"
       ],
       "confidence": "checked",
@@ -1571,12 +1571,12 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:72"
+          "at": "native/services/world/lifetime.cpp:73"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:93"
+          "at": "native/services/world/lifetime.cpp:94"
         }
       ],
       "api": [
@@ -1589,9 +1589,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:112-131",
-        "native/services/world/lifetime.cpp:182-223",
-        "native/services/world/lifetime.cpp:230-237",
+        "native/services/world/lifetime.cpp:118-137",
+        "native/services/world/lifetime.cpp:192-233",
+        "native/services/world/lifetime.cpp:240-247",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
@@ -1620,8 +1620,8 @@
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:140-167",
-        "native/services/world/lifetime.cpp:225-228"
+        "native/services/world/lifetime.cpp:146-173",
+        "native/services/world/lifetime.cpp:235-238"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."

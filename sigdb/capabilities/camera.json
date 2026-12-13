@@ -43,12 +43,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:380"
+          "at": "native/services/camera/local.cpp:383"
         }
       ],
       "writes": [
@@ -58,11 +58,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:358-382",
+        "native/services/camera/local.cpp:361-385",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -84,12 +84,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:380"
+          "at": "native/services/camera/local.cpp:383"
         }
       ],
       "writes": [
@@ -99,11 +99,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:358-382",
+        "native/services/camera/local.cpp:361-385",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -125,12 +125,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:380"
+          "at": "native/services/camera/local.cpp:383"
         }
       ],
       "writes": [
@@ -140,11 +140,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:358-382",
+        "native/services/camera/local.cpp:361-385",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -166,12 +166,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:380"
+          "at": "native/services/camera/local.cpp:383"
         }
       ],
       "writes": [
@@ -181,11 +181,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:377"
+          "at": "native/services/camera/local.cpp:380"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:358-382",
+        "native/services/camera/local.cpp:361-385",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -231,11 +231,11 @@
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:380"
+          "at": "native/services/camera/local.cpp:383"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:358-382"
+        "native/services/camera/local.cpp:361-385"
       ],
       "confidence": "checked",
       "note": "the camera as it was drawn, captured at VisualFrameReady (a read of the frame)"
