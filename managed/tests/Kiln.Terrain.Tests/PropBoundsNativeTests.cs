@@ -74,6 +74,17 @@ public sealed unsafe class PropBoundsNativeTests
         g.ModelReason = 0;
         g.ModelMin[0] = double.NaN;
         Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), true).Model);
+        var invalid = PropGeometryNative.ToOverlap([row], new() { Complete = 1, Scanned = 1, Count = 1 });
+        Assert.False(invalid.Complete);
+        Assert.Empty(invalid.Matches);
+        var valid = new PropGeometry(Lantern(), new(default, new(1, 1, 1)), true, "") { MatchedBy = PropExtent.Model };
+        var reply = new PropGeometryNative.OverlapResult { Complete = 1, Scanned = 3, Count = 3 };
+        var partial = PropGeometryNative.ToOverlap([row, valid, valid], reply);
+        Assert.False(partial.Complete);
+        Assert.Same(valid, Assert.Single(partial.Matches));
+        Assert.Empty(PropGeometryNative.ToOverlap([valid], reply, new(new(2, 2, 2), new(3, 3, 3))).Matches);
+        g.Flags = PropGeometryNative.FModelNone | PropGeometryNative.FVisibleKnown | PropGeometryNative.FVisible;
+        Assert.Null(PropGeometryNative.ToGeometry(&g, Lantern(), false).HasVisibleModel);
         Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 1, Undecided = 1 }).Complete);
         Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 2 }).Complete);
         Assert.False(PropGeometryNative.ToOverlap([], new() { Complete = 1, Count = 1 }).Complete);

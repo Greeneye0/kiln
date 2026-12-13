@@ -132,7 +132,10 @@ public static partial class Build
         var rc = t->PropGeometry(entity.Value, &g);
         if (rc is BuildNative.NotFound or PropGeometryNative.InvalidArgument) return null;
         Check(rc, "prop_geometry");
-        return PropGeometryNative.ToGeometry(&g, ToProp(&g.Prop), matchable: false);
+        var prop = ToProp(&g.Prop);
+        if (prop.Entity != entity || entity.IsNone || entity.IsPlayer || prop.Kind is TemplateKind.Creature or TemplateKind.Npc)
+            throw new BuildException("invalid prop identity in bounds reply");
+        return PropGeometryNative.ToGeometry(&g, prop, matchable: false);
     }
 
     /// <summary>The props of <paramref name="filter"/> whose <paramref name="extent"/> meets the closed box between
@@ -156,11 +159,12 @@ public static partial class Build
             throw new ArgumentOutOfRangeException(nameof(extent), extent, "not a PropExtent");
         if ((filter & ~(PropFilter.All | PropFilter.Saved | PropFilter.Placed)) != 0)
             throw new ArgumentOutOfRangeException(nameof(filter), filter, "unrecognized prop filter bits");
+        var box = new WorldAabb(new(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z)),
+            new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z)));
         if (OfflineOverlap is { } offline)
         {
             Services.RequireTickThread("Build.PropsOverlapping");
-            return offline(new WorldAabb(new(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z)),
-                new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z))), filter);
+            return offline(box, filter);
         }
         var t = PropGeometryNative.Of(Require("Build.PropsOverlapping"));
         if (t == null) throw GeometryOlder(GeometryCaps.Overlap);
@@ -168,8 +172,8 @@ public static partial class Build
         var q = new PropGeometryNative.OverlapQuery
         {
             Size = (uint)sizeof(PropGeometryNative.OverlapQuery), Extent = (uint)extent, Filter = (uint)filter,
-            Min = new(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z)),
-            Max = new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z)),
+            Min = new(box.Min.X, box.Min.Y, box.Min.Z),
+            Max = new(box.Max.X, box.Max.Y, box.Max.Z),
         };
         var cap = 64;
         for (var attempt = 0; attempt < 2; attempt++)
@@ -193,7 +197,7 @@ public static partial class Build
             var list = new List<PropGeometry>((int)r.Count);
             fixed (PropGeometryNative.Geometry* b = buf)
                 for (var i = 0; i < (int)r.Count; i++) list.Add(PropGeometryNative.ToGeometry(b + i, ToProp(&b[i].Prop), matchable: true));
-            return PropGeometryNative.ToOverlap(list, r);
+            return PropGeometryNative.ToOverlap(list, r, box, filter);
         }
         throw new BuildException("prop overlap changed during the server step");
     }
@@ -280,23 +284,27 @@ internal static unsafe class PropGeometryNative
     {
         var hasModel = (g->Flags & FModel) != 0;
         var empty = (g->Flags & FModelNone) != 0;
-        var modelKnown = hasModel != empty && g->ModelReason == 0;
+        var visibleSet = (g->Flags & FVisible) != 0;
+        var visibleKnown = (g->Flags & FVisibleKnown) != 0;
+        var modelKnown = hasModel != empty && g->ModelReason == 0 && g->Parts <= int.MaxValue &&
+                         (!visibleSet || (visibleKnown && hasModel));
         for (var i = 0; hasModel && modelKnown && i < 3; i++)
             modelKnown = double.IsFinite(g->ModelMin[i]) && double.IsFinite(g->ModelMax[i]) && g->ModelMin[i] <= g->ModelMax[i];
         WorldAabb? model = modelKnown && hasModel
             ? new(new(g->ModelMin[0], g->ModelMin[1], g->ModelMin[2]), new(g->ModelMax[0], g->ModelMax[1], g->ModelMax[2]))
             : null;
-        bool? visible = modelKnown && (g->Flags & FVisibleKnown) != 0 ? hasModel && (g->Flags & FVisible) != 0 : null;
+        bool? visible = modelKnown && visibleKnown ? visibleSet : null;
         var reason = new StringBuilder();
         if (!modelKnown) reason.Append("model: ").Append(ReasonText(g->ModelReason == 0 ? 3 : g->ModelReason));
         PropExtent? matched = matchable && model is not null && (g->Flags & FMatchModel) != 0 ? PropExtent.Model : null;
         return new PropGeometry(prop, model, visible, reason.ToString())
         {
-            ModelKnown = modelKnown, MatchedBy = matched, Parts = (int)g->Parts,
+            ModelKnown = modelKnown, MatchedBy = matched, Parts = g->Parts <= int.MaxValue ? (int)g->Parts : 0,
         };
     }
 
-    public static PropOverlap ToOverlap(IReadOnlyList<PropGeometry> matches, OverlapResult r)
+    public static PropOverlap ToOverlap(IReadOnlyList<PropGeometry> matches, OverlapResult r,
+        WorldAabb? box = null, PropFilter filter = PropFilter.All)
     {
         var parts = new List<string>();
         if ((r.Incomplete & IModelUnknown) != 0) parts.Add("some props' model extents are unknown");
@@ -304,10 +312,29 @@ internal static unsafe class PropGeometryNative
         if ((r.Incomplete & IUnproved) != 0) parts.Add("cell residency could not be checked");
         if ((r.Incomplete & IParts) != 0) parts.Add("a prop's parts could not be followed");
         if ((r.Incomplete & IFilter) != 0) parts.Add("a prop's save flags are unknown");
+        // Partial answers may still be consumed. Every returned row must independently prove its match.
+        List<PropGeometry>? verified = null;
+        uint previous = 0;
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var m = matches[i];
+            var p = m.Prop;
+            if (m.ModelKnown && m.MatchedBy == PropExtent.Model && m.Model is { } model &&
+                (box == null || model.Intersects(box)) && p.Entity.Value > previous && !p.Entity.IsPlayer &&
+                p.Kind is not (TemplateKind.Creature or TemplateKind.Npc) &&
+                (p.Kind != TemplateKind.Pickup || filter.HasFlag(PropFilter.All)) &&
+                (!filter.HasFlag(PropFilter.Placed) || p.Flags.HasFlag(PropFlags.Placed)) &&
+                (!filter.HasFlag(PropFilter.Saved) || p.Flags.HasFlag(PropFlags.Saved)))
+            {
+                previous = p.Entity.Value;
+                verified?.Add(m);
+            }
+            else verified ??= matches.Take(i).ToList();
+        }
         var complete = r.Complete == 1 && r.Incomplete == 0 && r.Undecided == 0 && r.Count == matches.Count &&
-                       r.Count <= r.Scanned && matches.All(m => m is { ModelKnown: true, Model: not null, MatchedBy: PropExtent.Model });
+                       r.Count <= r.Scanned && verified == null;
         if (!complete && parts.Count == 0) parts.Add("not every candidate could be decided");
-        return new PropOverlap(matches, complete, complete ? "" : string.Join("; ", parts))
+        return new PropOverlap(verified ?? matches, complete, complete ? "" : string.Join("; ", parts))
         {
             Scanned = (int)r.Scanned, Undecided = (int)r.Undecided,
         };
