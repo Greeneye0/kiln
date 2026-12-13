@@ -35,12 +35,12 @@
  * The bot's client input (input, since dev.32 labbot-2): what a client sends with every input message and the game's own
  * programs read from PlayerInput: where its camera is and looks (an item use whose spawn starts at the "crosshair", such
  * as a thrown animal bait, starts there) and whether it is ready for gameplay (a use of an item, the game's control
- * programs and the readiness of its actor wait for it). A bot sends nothing until a script sets a part; kiln.labbot then
- * writes the parts set into the bot's PlayerInput after each GameServer receive while the bot is in game, where a
- * client's input lands (no input message ever arrives for a bot's slot). Engine facts: docs/re/labbot.md "Using an item".
+ * programs and the readiness of its actor wait for it). While the bot is in game, kiln.labbot writes the parts set by
+ * the script after each GameServer receive. The first accepted drive() switches all those writes to server Pre for
+ * the rest of that join, including after a neutral command. See docs/re/labbot.md "Using an item".
  *
- * Threads: join, leave and input on the tick thread (they queue; the bot moves inside the next GameServer receive step).
- * status, info and list from any thread (a snapshot of the last step). */
+ * Call join, leave, input and drive on the tick thread. Join and leave queue work for GameServer receive.
+ * status, info, list and drive_sample return snapshots on any thread. */
 #ifndef KILN_LABBOT_H
 #define KILN_LABBOT_H
 #include "../kiln_api.h"
@@ -174,8 +174,8 @@ typedef struct KilnLabBotApi {
     KilnResult(KILN_CALL* list)(KilnLabBotInfo* out, uint32_t cap, uint32_t* count);
 
     /* ---- since dev.32 labbot-2: check header.size ----
-     * Sets parts of the bot's client input (KILN_LABBOT_INPUT_*): kiln.labbot writes them into its PlayerInput after
-     * each GameServer receive from now on while it is in game (before: from when it is). Tick thread.
+     * Sets parts of the bot's client input (KILN_LABBOT_INPUT_*). While in game, the bot writes these after each
+     * GameServer receive until drive() takes over, then in server Pre alongside movement. Tick thread.
      * KILN_ERR_INVALID_ARGUMENT: no flags or unknown ones, or a camera whose orientation is no rotation (not finite, or
      * zero) or whose distance is negative or not finite; KILN_ERR_NOT_FOUND: no such live bot; KILN_ERR_UNAVAILABLE: not a
      * lab server, or PlayerInput's client parts did not resolve in the game's reflection (kiln.log says which). */

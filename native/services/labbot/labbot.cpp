@@ -423,7 +423,7 @@ int guarded_write_input(uint8_t* pi, uint32_t size, const labbot::ClientInput& i
     }
 }
 
-// After the GameServer's receive, where a client's input lands: the parts the bot's client says.
+// Write the bot's complete input after receive or, once drive is active, in server Pre.
 bool send_input(Slot& s) {
     if (!g_input_ok || !g_world || !s.bot.entity) return false;
     uint32_t size = 0;
