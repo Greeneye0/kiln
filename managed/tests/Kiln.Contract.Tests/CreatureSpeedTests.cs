@@ -30,8 +30,11 @@ internal static unsafe class CreatureSpeedFake
     public static CreatureSpeedNative.Instance[] Instances = [];
     public static readonly List<(uint Entity, uint Sequence, long Trigger, float Rate)[]> Remote = [];
 
+    public static uint LastLocalIncarnation;
+
     public static void Reset()
     {
+        LastLocalIncarnation = 0;
         Parts = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
         Detail = "";
         Bodies.Clear();
@@ -117,6 +120,7 @@ internal static unsafe class CreatureSpeedFake
         if ((Parts & CreatureSpeedNative.Presentation) == 0) return CreatureSpeedNative.ErrUnavailable;
         var list = new (uint, uint, long, float)[count];
         for (var i = 0; i < count; i++) list[i] = (rows[i].Entity, rows[i].Sequence, rows[i].TriggerTime, rows[i].Rate);
+        LastLocalIncarnation = count != 0 ? rows[0].LocalIncarnation : 0;
         Remote.Add(list);
         return 0;
     }
@@ -734,6 +738,7 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         Assert.Equal(98u, CreatureAttackSpeedRelay.ForPeer(view, 8).Rows.Single().CreateTick);
         CreatureAttackSpeedRelay.Receive(old);
         Assert.Single(LastRemote);
+        Assert.Equal(0u, CreatureSpeedFake.LastLocalIncarnation);
         Replica(Wolf, 0, kind: 2);
         Assert.Empty(LastRemote);
         Replica(Wolf, 43);
@@ -1110,6 +1115,7 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
         CreatureAttackSpeedRelay.Tick(1);
         Assert.Single(_sent);  // its joined clients get it
         Assert.Equal([(Wolf, Seq1, 1000L, 0.5f)], LastRemote);  // its own client world: in process
+        Assert.Equal(3u, CreatureSpeedFake.LastLocalIncarnation);
         var pushes = CreatureSpeedFake.Remote.Count;
         CreatureAttackSpeedRelay.Receive(_sent[^1]);  // the copy kiln.net would echo: ignored
         CreatureAttackSpeedRelay.Receive(CreatureAttackSpeedRelay.InitialFor()!);  // an echoed snapshot too

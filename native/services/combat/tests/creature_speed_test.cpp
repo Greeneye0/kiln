@@ -512,11 +512,20 @@ static void presentation() {
     SeqFrame late(5000, seq_of(1), 80);
     seq_clock_all(late.r, h.L, h.env(kPresentation, kProgSim, 901, 4), h.counters, hc, h.cc);
     CHECK(late.elapsed == 33'333'333);  // not in the list yet
-    const cs::Instance kept[] = {{5000, seq_of(1), 80, 2.0f}};
+    const cs::Instance kept[] = {{5000, seq_of(1), 80, 2.0f, 7}};
     h.remote.replace(kept, 1);
     SeqFrame late2(5000, seq_of(1), 80);
     seq_clock_all(late2.r, h.L, h.env(kPresentation, kProgSim, 902, 4), h.counters, hc, h.cc);
     CHECK(late2.elapsed == 66'666'666);
+    // The remote table still names the previous swing. A new body with its own live
+    // attack must not make this stale copy eligible, even at the same rate.
+    ledger_set(5000, 8);
+    h.rows({row(5000, 8, 2.0f, {1})});
+    SeqFrame replacement(5000, seq_of(1), 82);
+    seq_clock_all(replacement.r, h.L, h.env(kAuthority, kProgSim, 202), h.counters, hc, h.cc);
+    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 80) == 1.0f);
+    h.rows({});
+    CHECK(cs::viewer_rate(hc, 5000, seq_of(1), 80) == 1.0f);
 }
 
 // ---- graphs: bound at the creature's record; instance pointers reused across creatures and players ----

@@ -36,7 +36,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     private static bool _snapshotDue;
     private static long _sentSession = -1;
     // a client (or a host's own client world): the instances it may play, with the time an ended one ended
-    private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt, uint CreateTick)> Kept = new();
+    private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt, uint CreateTick, uint LocalIncarnation)> Kept = new();
     private static uint _session, _lastSeq;
     // A later snapshot from an earlier world on this connection must never move the viewer backwards.
     private static readonly HashSet<uint> Retired = new();
@@ -188,8 +188,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         // a host: its own client world plays the authority's instances, kept a while after they end (once, in process)
         if (IsOwnCopy())
         {
-            if (changes is not null) Apply(changes, own: true);
-            if (snapshot is not null) Apply(snapshot, own: true);
+            if (changes is not null) Apply(changes, own: true, applied);
+            if (snapshot is not null) Apply(snapshot, own: true, applied);
         }
         if (changes is not null) Broadcast(changes);
         // Backpressure can reject even the last, empty snapshot. Keep retrying on the
@@ -269,8 +269,9 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         Apply(m, own: false);
     }
 
-    private static void Apply(CreatureMsg m, bool own)
+    private static void Apply(CreatureMsg m, bool own, IReadOnlyDictionary<uint, (uint Incarnation, double Rate)>? local = null)
     {
+        uint Body(uint entity) => local is not null && local.TryGetValue(entity, out var body) ? body.Incarnation : 0;
         var now = Now();
         lock (Lock)
         {
@@ -296,7 +297,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     if (!Playable(r)) continue;
                     var k = (r.Entity, r.Sequence, r.Trigger);
                     present.Add(k);
-                    Kept[k] = (r.Rate, 0, r.CreateTick);
+                    Kept[k] = (r.Rate, 0, r.CreateTick, Body(r.Entity));
                 }
                 foreach (var k in Kept.Keys.ToArray())
                     if (!present.Contains(k)) Kept.Remove(k);  // a snapshot can also revoke an ended swing
@@ -326,11 +327,11 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                     if (r.Rate == 0.0f) Kept.Remove(k);
                     else if (r.Rate == 1.0f || !Playable(r))
                     {
-                        if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick);
+                        if (Kept.TryGetValue(k, out var v) && v.EndedAt == 0) Kept[k] = (v.Rate, now, v.CreateTick, v.LocalIncarnation);
                     }
                     else
                     {
-                        Kept[k] = (r.Rate, 0, r.CreateTick);
+                        Kept[k] = (r.Rate, 0, r.CreateTick, Body(r.Entity));
                     }
                 }
                 _lastSeq = m.Seq;
@@ -369,10 +370,11 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 foreach (var key in Kept.OrderByDescending(kv => kv.Value.EndedAt == 0).ThenByDescending(kv => kv.Value.EndedAt)
                              .Skip(MaxRows).Select(kv => kv.Key).ToArray())
                     Kept.Remove(key);
-            list = Kept.Where(kv => _ownView || (kv.Value.CreateTick != 0 && kv.Value.CreateTick == Generation(0, kv.Key.Entity)))
+            list = Kept.Where(kv => _ownView ? kv.Value.LocalIncarnation != 0 : (kv.Value.CreateTick != 0 && kv.Value.CreateTick == Generation(0, kv.Key.Entity)))
                 .OrderBy(kv => kv.Key.Entity).Select(kv => new CreatureSpeedNative.Instance
             {
                 Entity = kv.Key.Entity, Sequence = kv.Key.Sequence, TriggerTime = kv.Key.Trigger, Rate = kv.Value.Rate,
+                LocalIncarnation = kv.Value.LocalIncarnation,
             }).ToArray();
             // Serialize the copy and the write together. A disconnect must not clear native state
             // between a host tick taking its copy and publishing that stale copy.

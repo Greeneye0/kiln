@@ -41,7 +41,7 @@ internal static unsafe class CreatureSpeedNative
         public uint Sequence;
         public long TriggerTime;
         public float Rate;
-        public uint Reserved;
+        public uint LocalIncarnation;
     }
 
     /// <summary>KilnCreatureSpeedStatus.</summary>

@@ -1184,7 +1184,7 @@ KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance*
                   !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)))
         return KILN_ERR_UNAVAILABLE;
     std::vector<cs::Instance> list(count);
-    for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate};
+    for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate, rows[i].local_incarnation};
     std::lock_guard lock(g_cmu);  // host presentation and client disconnect can publish on different threads
     g_cremote.replace(list.data(), count);
     return KILN_OK;

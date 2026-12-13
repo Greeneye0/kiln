@@ -33,7 +33,7 @@ internal static unsafe class CreatureSpeedAbi
         public uint Entity, Sequence;
         public long TriggerTime;
         public float Rate;
-        public uint Reserved;
+        public uint LocalIncarnation;
     }
 
     [StructLayout(LayoutKind.Sequential)]

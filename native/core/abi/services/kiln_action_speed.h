@@ -226,7 +226,7 @@ typedef struct KilnCreatureInstance {
     uint32_t sequence;    /* ActionSequence sequenceRuntimeId.sequenceId (FNV-1a-32 of the sequence resource's GUID) */
     int64_t trigger_time; /* ActionSequence sequenceRuntimeId.triggerTime (keen::Time, ns) */
     float rate;
-    uint32_t reserved;    /* 0 */
+    uint32_t local_incarnation; /* host playback only, zero on joined clients and in creature_instances output. Never sent. */
 } KilnCreatureInstance;
 
 typedef struct KilnCreatureSpeedStatus {

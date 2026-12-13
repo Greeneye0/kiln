@@ -532,7 +532,8 @@ public:
         for (uint32_t i = 0; i < n; ++i) {
             key_[i].store(static_cast<uint64_t>(scratch_[i].entity) << 32 | scratch_[i].sequence, std::memory_order_release);
             trig_[i].store(scratch_[i].trigger, std::memory_order_release);
-            rate_[i].store(bits(saturate(scratch_[i].rate)), std::memory_order_release);
+            rate_[i].store((static_cast<uint64_t>(scratch_[i].incarnation) << 32) | bits(saturate(scratch_[i].rate)),
+                           std::memory_order_release);
         }
         n_.store(n, std::memory_order_release);
         seq_.store(s + 2, std::memory_order_release);
@@ -540,7 +541,7 @@ public:
     }
 
     // The rate of exactly this instance, 1 when the server named none. Any thread, bounded.
-    float rate(uint32_t entity, uint32_t sequence, int64_t trigger) const {
+    float rate(uint32_t entity, uint32_t sequence, int64_t trigger, uint32_t* incarnation = nullptr) const {
         if (!n_.load(std::memory_order_relaxed)) return 1.0f;
         const uint64_t k = static_cast<uint64_t>(entity) << 32 | sequence;
         for (int tries = 0; tries < kReadTries; ++tries) {
@@ -554,11 +555,12 @@ public:
                 if (id < k || (id == k && trig_[mid].load(std::memory_order_acquire) < trigger)) lo = mid + 1;
                 else hi = mid;
             }
-            float r = 1.0f;
+            uint64_t r = kOneBits;
             if (lo < n && key_[lo].load(std::memory_order_acquire) == k && trig_[lo].load(std::memory_order_acquire) == trigger)
-                r = from_bits(rate_[lo].load(std::memory_order_acquire));
+                r = rate_[lo].load(std::memory_order_acquire);
             if (seq_.load(std::memory_order_relaxed) != s1) continue;
-            return r;
+            if (incarnation) *incarnation = static_cast<uint32_t>(r >> 32);
+            return from_bits(static_cast<uint32_t>(r));
         }
         return 1.0f;
     }
@@ -571,7 +573,7 @@ private:
     std::atomic<uint32_t> seq_{0}, n_{0};
     std::atomic<uint64_t> key_[kMax] = {};
     std::atomic<int64_t> trig_[kMax] = {};
-    std::atomic<uint32_t> rate_[kMax] = {};
+    std::atomic<uint64_t> rate_[kMax] = {};  // local host incarnation (zero for joined playback) and rate
     Instance scratch_[kMax];
 };
 
@@ -755,12 +757,16 @@ inline bool current(const CEnv& env, const Instance& in) {
 }
 
 inline float viewer_rate(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger) {
-    if (env.table && env.table->any()) {
-        Instance in;
-        if (!env.authority || !env.authority->instance(entity, &in) || !current(env, in)) return 1.0f;
-        if (in.sequence == sequence && in.trigger == trigger) return in.rate;
-    }
-    return env.remote ? env.remote->rate(entity, sequence, trigger) : 1.0f;
+    const bool host = env.table && env.table->any();
+    Instance in;
+    if (host && env.authority && env.authority->instance(entity, &in) && in.sequence == sequence && in.trigger == trigger)
+        return current(env, in) ? in.rate : 1.0f;
+    // The host can still be watching a previous swing. Validate that swing's own
+    // body, attack and rate independently of any newer attack of the same id.
+    uint32_t body = 0;
+    const auto rate = env.remote ? env.remote->rate(entity, sequence, trigger, &body) : 1.0f;
+    if (!body) return host ? 1.0f : rate;
+    return host && current(env, Instance{entity, sequence, trigger, rate, body}) ? rate : 1.0f;
 }
 
 // The same in the client world (site 01 in a CLIENT run): only an instance the authority scaled, matched exactly by
