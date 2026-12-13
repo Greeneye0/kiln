@@ -1184,16 +1184,24 @@ public static unsafe class ContentSync
     }
 
     /// <summary>Client: defines the server's definitions as the sync owner (skipping GUIDs this game defines itself).</summary>
-    private static (int Defined, int Local, List<string> Errors) DefineFromServer(JsonObject server)
+    internal static (int Defined, int Local, List<string> Errors) DefineFromServer(JsonObject server)
     {
         var errors = new List<string>();
         var t = Content.T;
-        if (!ContentNative.Has(t, 4) || t->UndefineOwner == null) return (0, 0, errors);
-        t->UndefineOwner(_owner);  // the previous server state's definitions are set aside, the current ones adopted again
+        var canReset = ContentNative.Has(t, 4) && t->UndefineOwner != null;
+        if (canReset) t->UndefineOwner(_owner); // retire the prior state even for a prompt-only update
         if (server["@definitions"] is not JsonArray arr || arr.Count == 0) return (0, 0, errors);
+        // Offer text shares the join document but needs no item or recipe registry.
+        var definitions = arr.OfType<JsonObject>().Where(row => row["definition"] is JsonObject).ToArray();
+        if (definitions.Length == 0) return (0, 0, errors);
+        if (!canReset || !NewContent.Available || t->Definitions == null || !Capabilities.Is(ContentCaps.New))
+        {
+            errors.Add("This game cannot define new items or recipes (content.new is unavailable).");
+            return (0, 0, errors);
+        }
         var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
         int defined = 0, skipped = 0;
-        foreach (var n in arr.OfType<JsonObject>().OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
+        foreach (var n in definitions.OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
         {
             if (n["definition"] is not JsonObject body || !Guid.TryParse((string?)body["guid"], out var g)) continue;
             if (local.Contains(g))
