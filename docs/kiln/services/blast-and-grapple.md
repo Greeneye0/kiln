@@ -41,7 +41,9 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
   `Reason` says why. Explode never switches path or radius to honour the choice, and never refunds damage. An unset
   `Blockable` never asks, so default calls keep working where a row is off.
 - **Lifetime.** The choice lives in one impact instance. A pending blast or crater stops when its server world
-  ends. A blast that already started stays recorded as started even if its crater could no longer run.
+  ends. After a wait, a blast with an owner requires the same verified entity or player session. If the owner
+  left, the ID was reused or no stamp is available, the pending operation returns `TerrainRefusal.Failed`.
+  A blast that already started stays recorded as started even if its crater could no longer run.
 - **Display.** `ExplosionSpec.DisplayName` ("TNT blast, 2.5 m"); `TerrainRefusals.DisplayName(TerrainRefusal)`.
 
 ### How each path passes it

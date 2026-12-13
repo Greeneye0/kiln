@@ -13,6 +13,9 @@ public sealed class ExplosionTests
     internal sealed class FakeWorld : IExplosionWorld
     {
         public long Session { get; set; } = 1;
+        public ulong Serial = 10;
+        public ulong OwnerSerial(EntityId owner) => Serial;
+        public Task<bool?>? Loading;
         public ulong StepNow = 100;
         public string? Off;
         public readonly List<TaskCompletionSource> Ticks = [];
@@ -110,7 +113,7 @@ public sealed class ExplosionTests
         {
             Loads.Add((center, radius));
             Log.Add("load");
-            return Task.FromResult(Loaded);
+            return Loading ?? Task.FromResult(Loaded);
         }
 
         public string? Keep(WorldPosition center, double radius)
@@ -133,6 +136,62 @@ public sealed class ExplosionTests
             Log.Add("answer");
             return Task.FromResult(Answer);
         }
+    }
+
+    [Theory]
+    [InlineData(null, 0UL)]
+    [InlineData(false, 20UL)]
+    [InlineData(true, 20UL)]
+    public async Task AQueuedBlastCannotUseTheNextOccupantOfAPlayerSlot(bool? choice, ulong next)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; ++i)
+            await core.Explode("mod", At, new ExplosionSpec());
+        var queued = core.Explode("mod", At, new ExplosionSpec { ExactRadius = true, Blockable = choice, Owner = new EntityId(7) });
+        _w.Serial = next;
+        _w.Advance();
+        Assert.Equal(TerrainRefusal.Failed, (await queued).Refusal);
+        Assert.Empty(_w.Programs);
+        Assert.Equal(Explosions.ExplosionsPerTick, _w.Impacts.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACraterCannotBorrowANewPlayersPermissionsDuringAWait(bool loading)
+    {
+        var core = Core();
+        var loaded = new TaskCompletionSource<bool?>();
+        if (loading) _w.Loading = loaded.Task;
+        else _w.AnswersOn = false;
+        var spec = new ExplosionSpec { Blockable = true, Terrain = new TerrainBlast(1, TerrainStrength.Tnt), Owner = new EntityId(7) };
+        var pending = core.Explode("mod", At, spec);
+        Assert.Single(_w.Impacts);
+        _w.Serial++;
+        if (loading) loaded.SetResult(true);
+        else _w.Advance();
+        var result = await pending;
+        Assert.True(result.Exploded);
+        Assert.Equal(TerrainRefusal.Failed, result.Terrain!.Refusal);
+        Assert.Single(_w.Impacts);
+        Assert.Empty(_w.Kept);
+    }
+
+    [Theory]
+    [InlineData(10UL, true)]
+    [InlineData(11UL, false)]
+    [InlineData(0UL, false)]
+    public async Task AQueuedTerrainBlastChecksTheOwnerBeforeAskingZones(ulong next, bool same)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.TerrainBlastsPerTick; ++i)
+            await core.Damage("mod", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions());
+        _w.ZoneAsks.Clear();
+        var pending = core.Damage("mod", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions { Owner = new EntityId(7) });
+        _w.Serial = next;
+        _w.Advance();
+        Assert.Equal(same, (await pending).Ran);
+        Assert.Equal(same ? 1 : 0, _w.ZoneAsks.Count);
     }
 
     private static readonly WorldPosition At = new(100, 50, -20);

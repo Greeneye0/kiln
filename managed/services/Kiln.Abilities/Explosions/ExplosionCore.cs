@@ -39,6 +39,8 @@ internal interface IExplosionWorld
     ExplosionBudget? LocalBudget => null;
     /// <summary>Identity of this server world. Pending work cannot follow the mod into its next world.</summary>
     long Session => 0;
+    /// <summary>A spawn or player-session stamp for work that has to wait. Zero means unverified.</summary>
+    ulong OwnerSerial(EntityId owner);
     /// <summary>The server step.</summary>
     ulong Step { get; }
     /// <summary>Continues at the next step (the calling mod's scheduler, else Kiln's service tick).</summary>
@@ -384,6 +386,12 @@ internal sealed class ExplosionCore(IExplosionWorld world)
 
     private const string WorldEnded = "the server world ended while the blast was waiting";
 
+    private const string OwnerEnded = "the blast's original owner could not be verified after waiting";
+
+    // Only a wait needs a stamp. A reused numeric id must never inherit a queued hit or crater.
+    private ulong Capture(EntityId id, bool waiting) => id.IsNone || !waiting ? 0 : world.OwnerSerial(id);
+    private bool Changed(EntityId id, ulong stamp) => !id.IsNone && (stamp == 0 || world.OwnerSerial(id) != stamp);
+
     /// <summary>Waits for a turn of <paramref name="owner"/>'s lane: false when its queue is full.</summary>
     private async Task<bool> Admit(object owner, int kind, int limit, long session)
     {
@@ -416,10 +424,16 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         var session = world.Session;
         var admission = Admit(owner, KindExplosion, Explosions.ExplosionsPerTick, session);
         var waited = !admission.IsCompleted;
+        var stamp = Capture(s.Owner, waited);
         if (!await admission)
             return Fail(TerrainRefusal.Budget, $"{Explosions.QueueLimit} explosions of this mod are waiting already");
         if (session != world.Session) return Fail(TerrainRefusal.Failed, WorldEnded);
         if (world.Unavailable() is { } gone) return Fail(TerrainRefusal.Failed, gone);
+        if (waited && Changed(s.Owner, stamp))
+        {
+            Budget.Release(owner, KindExplosion, session, world.Step);
+            return Fail(TerrainRefusal.Failed, OwnerEnded);
+        }
         if (waited && s.Blockable is { } again && CheckChoice(again) is { } changed)
         {
             Budget.Release(owner, KindExplosion, session, world.Step);
@@ -479,27 +493,41 @@ internal sealed class ExplosionCore(IExplosionWorld world)
     {
         if (world.Unavailable() is { } off) return new(false, TerrainRefusal.Failed) { Reason = off };
         var session = world.Session;
-        if (!await Admit(owner, KindTerrain, Explosions.TerrainBlastsPerTick, session))
+        var admission = Admit(owner, KindTerrain, Explosions.TerrainBlastsPerTick, session);
+        var waited = !admission.IsCompleted;
+        var stamp = Capture(o.Owner, waited);
+        if (!await admission)
             return new(false, TerrainRefusal.Budget) { Reason = $"{Explosions.QueueLimit} terrain blasts of this mod are waiting already" };
         if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
         if (world.Unavailable() is { } gone) return new(false, TerrainRefusal.Failed) { Reason = gone };
+        if (waited && Changed(o.Owner, stamp))
+        {
+            Budget.Release(owner, KindTerrain, session, world.Step);
+            return new(false, TerrainRefusal.Failed) { Reason = OwnerEnded };
+        }
         var actor = o.Owner.IsPlayer ? o.Owner : Unowned;
         if (o.RespectKilnZones && world.ZonesHere && world.ZoneDenies(actor, center, radius) is var zone and not 0)
             return new(false, TerrainRefusal.KilnZone)
             {
                 ZoneId = zone, Reason = $"Kiln zone {zone} denies terraforming within {radius} m of {center}",
             };
-        if (await world.Load(center, radius, o.LoadTimeout) == false)
+        var loading = world.Load(center, radius, o.LoadTimeout);
+        var loadingWait = !loading.IsCompleted;
+        stamp = Capture(o.Owner, loadingWait);
+        if (await loading == false)
             return new(false, TerrainRefusal.NotLoaded) { Reason = $"the ground around {center} did not load within {o.LoadTimeout.TotalSeconds:0.#} s" };
         if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
+        if (loadingWait && Changed(o.Owner, stamp)) return new(false, TerrainRefusal.Failed) { Reason = OwnerEnded };
         if (world.EditRaw(o.Edit) is not { } edit)
             return new(false, TerrainRefusal.Failed) { Reason = $"this game build has no terraforming kind {o.Edit}" };
         if (world.Template(TerraformTemplate) is not { } template)
             return new(false, TerrainRefusal.Failed) { Reason = $"the game has no template {TerraformTemplate}" };
         if (!world.ArmAnswers())
         {
+            stamp = Capture(o.Owner, waiting: true);
             await world.NextTick();  // the answer of a blast started before native events are on would go unseen
             if (session != world.Session) return new(false, TerrainRefusal.Failed) { Reason = WorldEnded };
+            if (Changed(o.Owner, stamp)) return new(false, TerrainRefusal.Failed) { Reason = OwnerEnded };
             if (world.Unavailable() is { } gone2) return new(false, TerrainRefusal.Failed) { Reason = gone2 };
         }
         var (impact, err) = world.RunImpact(template, center, o.Owner, TerrainConfigs(radius, strength, edit));

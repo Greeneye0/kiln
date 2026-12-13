@@ -158,6 +158,12 @@ internal sealed class ExplosionWorld : IExplosionWorld
     }
 
     public long Session => ServerWorldLinks.Here ? Lifecycle.ServerSession : -1;
+    public ulong OwnerSerial(EntityId owner)
+    {
+        try { return EntityRef.Of(owner).Serial; }
+        catch (NotSupportedException) { return 0; }
+    }
+
     public ulong Step => ServiceTick.Step;
 
     public Task NextTick()
