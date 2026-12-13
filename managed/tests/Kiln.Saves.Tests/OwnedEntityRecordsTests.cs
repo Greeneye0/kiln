@@ -51,6 +51,29 @@ public sealed class OwnedEntityRecordsTests : IDisposable
     }
 
     [Fact]
+    public void Active_lookups_reuse_the_decoded_record_only_while_the_slot_and_session_match()
+    {
+        var horse = Create(Hero).Record;
+        var active = new OwnedRecordStore.ActiveRecord(new(Hero, horse.Id), horse.Definition);
+        OwnedEntityRecord? Read() => active.Current(InstanceHarness.Store, "sword-mod");
+        var first = Read();
+        Assert.NotNull(first);
+        Assert.Same(first, Read());
+        Assert.Null(active.Current(InstanceHarness.Store, "other-mod"));
+        _h.Save(1);
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        var reopened = Read();
+        Assert.NotNull(reopened);
+        Assert.NotSame(first, reopened);
+        Assert.Equal(InstanceHarness.Store.Session, reopened.Session);
+        var changed = AsMod(() => OwnedEntityRecords.Update(reopened, "Storm", 2, "{}", false));
+        Assert.NotNull(changed);
+        Assert.Equal(changed.Record, Read());
+        Delete(changed.Record);
+        Assert.Null(Read());
+    }
+
+    [Fact]
     public void Character_mod_and_world_scope_survive_the_same_save()
     {
         var horse = Create(Hero);

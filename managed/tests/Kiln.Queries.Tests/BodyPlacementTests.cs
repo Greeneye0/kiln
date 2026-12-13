@@ -40,10 +40,21 @@ public sealed class BodyPlacementTests
     {
         var feet = Math.BitDecrement(1024.0);
         var request = Spot with { Origin = Spot.Origin with { Y = feet }, Height = 2 };
-        var shape = Queries.BodyPlacementBox(request, volume: true);
+        var shape = Queries.BodyPlacementBox(request);
         Assert.Equal(1025, shape.Center.Y);
         Assert.True(shape.Center.Y - shape.HalfExtents.Y <= feet);
         Assert.True(shape.Center.Y + shape.HalfExtents.Y >= feet + request.Height);
+    }
+
+    [Fact]
+    public void Sampled_origin_scan_includes_an_entity_at_the_feet_when_the_centre_rounds_up()
+    {
+        using var kiln = Started();
+        var request = Spot with { Origin = Spot.Origin with { Y = 10.25 }, Height = 1.8 };
+        kiln.Entities.Create(request.Origin);
+        var result = kiln.Run(() => Queries.CheckBodyPlacement(request));
+        Assert.Equal(BodyPlacementStatus.Blocked, result.Status);
+        Assert.Equal("EntityOriginInBody", result.Reason);
     }
 
     [Fact]

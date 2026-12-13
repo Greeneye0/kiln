@@ -6,10 +6,13 @@ namespace Kiln;
 /// reload unloads that context and creates a fresh instance from the files on disk.
 /// </summary>
 /// <remarks>
-/// <see cref="OnLoad"/> and <see cref="OnUnload"/> run on the server's tick thread. Everything the mod registers
-/// through its <see cref="Context"/> (tick handlers, game-log handlers, scheduled work, IMC handlers, event
-/// subscriptions) is removed automatically on unload; a mod only has to release what it created itself (threads,
-/// files, sockets).
+/// On a dedicated server, <see cref="OnLoad"/> and <see cref="OnUnload"/> run on the server tick thread.
+/// A game client normally loads client and both-side mods on the main menu's UI thread, before a world exists.
+/// When hosting starts, enabled server-only mods load on the first server step. Client mods can stay loaded
+/// across world changes. Use server tick callbacks for work that needs a live server world.
+/// Kiln removes everything the mod registers through its <see cref="Context"/> on unload (tick handlers,
+/// game-log handlers, scheduled work, IMC handlers and event subscriptions). A mod only has to release what
+/// it created itself (threads, files, sockets).
 /// Mods load in dependency order (see <c>docs/kiln/modding/manifest.md</c>): when <see cref="OnLoad"/> runs, every
 /// required dependency has finished its own <c>OnLoad</c>. <see cref="ModsLoadedEvent"/> follows once all mods are in.
 /// </remarks>

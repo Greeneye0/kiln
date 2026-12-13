@@ -30,10 +30,19 @@ const game = (page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(([f, a]) => (window as unknown as { __kilnMock: Record<string, (...x: unknown[]) => unknown> }).__kilnMock[f as string](...(a as unknown[])), [fn, args] as const);
 const word = (page: Page, w: string) => page.getByRole("button", { name: `Launcher update: ${w}`, exact: true });
 
+// Hold the offer open while Playwright takes screenshots and waits for the action
+// to settle. The flight tests below cover the unattended two-second timeout.
+async function focusOfferAction(page: Page, name: string) {
+  const button = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" }).getByRole("button", { name, exact: true });
+  await button.focus();
+  return button;
+}
+
 test("an update: notice, Update, Restart, then its Kiln goes into the game by itself", async ({ page }) => {
   await open(page);
   await expect(page.locator(".k-upd")).toHaveCount(0);
   await mock(page, "offer", "0.2.0-dev.43", "Notes that the notice does not show.", "0.2.0-dev+20261106.f3e65ec");
+  const update = await focusOfferAction(page, "Update");
   const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
   await expect(offer).toBeVisible();
   await expect(offer.getByRole("button")).toHaveText(["", "Skip", "Update"]);
@@ -41,7 +50,7 @@ test("an update: notice, Update, Restart, then its Kiln goes into the game by it
   await expect(word(page, "Update")).toBeVisible();
   await shot(page, "update-available");
 
-  await offer.getByRole("button", { name: "Update", exact: true }).click();
+  await update.click();
   const updating = page.getByRole("dialog", { name: "Updating…" });
   await expect(updating.getByRole("progressbar")).toBeVisible();
   await expect(word(page, "Updating")).toBeVisible();
@@ -72,7 +81,8 @@ test("an update: notice, Update, Restart, then its Kiln goes into the game by it
 test("Skip hides the version until a newer one; Settings can undo", async ({ page }) => {
   await open(page);
   await mock(page, "offer", "0.2.0-dev.43");
-  await page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" }).getByRole("button", { name: "Skip" }).click();
+  const skip = await focusOfferAction(page, "Skip");
+  await skip.click();
   await expect(page.locator(".k-upd")).toHaveCount(0);
   await open(page, "/settings/online");
   const card = page.locator(".k-card", { has: page.getByRole("heading", { name: "Updates" }) });
@@ -89,10 +99,11 @@ test("a .deb install offers Download; dismiss keeps the header word", async ({ p
   await open(page);
   await mock(page, "set", { install: { kind: "deb", inPlace: false, reason: "Installed from a .deb package." } });
   await mock(page, "offer", "0.2.0-dev.43");
+  const dismiss = await focusOfferAction(page, "Dismiss");
   const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
   await expect(offer.getByRole("button")).toHaveText(["", "Skip", "Download"]);
   await shot(page, "update-deb");
-  await offer.getByRole("button", { name: "Dismiss" }).click();
+  await dismiss.click();
   await expect(offer).toHaveCount(0);
   await word(page, "Update").click();
   await expect(offer).toBeVisible();
@@ -105,7 +116,8 @@ test("a failed download is a short toast; while the game runs Update game waits,
     { source: "GitHub", step: "download", message: "not reachable" },
   ]);
   await mock(page, "offer", "0.2.0-dev.43");
-  await page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" }).getByRole("button", { name: "Update", exact: true }).click();
+  const update = await focusOfferAction(page, "Update");
+  await update.click();
   const toast = page.locator(".k-toast-err");
   await expect(toast).toHaveText(/Update failed/, { timeout: 8000 });
   await expect(toast).not.toContainText("signature");
@@ -282,6 +294,23 @@ test("hovering or focusing the offer toast holds it until interaction leaves, th
   await offer.getByRole("button", { name: "Update", exact: true }).evaluate((el) => (el as HTMLElement).blur());
   await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
   await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
+});
+
+test("a fresh check clears hover and focus from the previous offer card", async ({ page }) => {
+  await open(page);
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.43" } });
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  await offer.hover();
+  await offer.getByRole("button", { name: "Update", exact: true }).focus();
+
+  // Checking temporarily removes the card without closing the notice in the store.
+  await mock(page, "set", { phase: "checking" });
+  await expect(offer).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await mock(page, "set", { phase: "available" });
+  await expect(offer).toBeVisible();
+  await expect(page.getByTestId("live-update-action")).toHaveAttribute("data-update-absorbed", "true", { timeout: 5000 });
+  await expect(offer).toHaveCount(0);
 });
 
 test("reduced motion shows no flight and statically highlights the strip Update button", async ({ page }) => {

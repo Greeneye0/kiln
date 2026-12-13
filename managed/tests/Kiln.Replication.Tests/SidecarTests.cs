@@ -262,14 +262,20 @@ public sealed class SidecarTests : IDisposable
         Assert.Empty(client.Due(10));
     }
 
-    [Fact]
-    public void Lost_authority_clears_the_last_point_and_holds_without_proof()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_resync_does_not_cancel_a_refused_point_clear_after_losing_authority_or_removing_the_point(bool loseAuthority)
     {
         const uint child = 5000, peer = 0x10003;
-        var point = new AttachmentPointWire { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
         var ext = AttachmentPointSidecar.Register(_name);
         _dispose.Add(ext);
-        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) => { value = point; return true; }));
+        var active = true;
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
+            return active;
+        }));
         var host = new Host();
         host.WithFuel.Add(child);
         host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
@@ -279,14 +285,96 @@ public sealed class SidecarTests : IDisposable
         server.Step(1, 101);
         Assert.Single(host.Of(peer, SidecarWire.Update));
         host.Sent.Clear();
-        host.Incarnations.Clear();
+        if (loseAuthority) host.Incarnations.Clear();
+        else active = false;
         host.RefuseOnce = SidecarWire.Clear;
         server.Step(2, 102);
-        Assert.Empty(host.Of(peer, SidecarWire.Clear));
+        Assert.Empty(Clears(host, peer));
         Assert.True(server.OnResync(peer, [new(child, 100)], 3));
         server.Step(3, 103);
-        Assert.Single(host.Of(peer, SidecarWire.Clear));
+        Assert.Equal(new SidecarWire.Key(child, 100, ext.Id), Assert.Single(Clears(host, peer)));
         Assert.Empty(host.Of(peer, SidecarWire.Update));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Removing_the_last_provider_retracts_the_view_and_cancels_a_queued_update(bool ordered, bool settled)
+    {
+        const uint child = 5000, peer = 0x10003;
+        var ext = ordered ? AttachmentPointSidecar.Register(_name) : Replication.Extension<AttachmentPointWire>(_name, 1);
+        _dispose.Add(ext);
+        ulong revision = 1;
+        using var provider = ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Revision = revision, Qw = 1 };
+            return true;
+        });
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        var server = new SidecarServerCore(host, settled);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        Assert.Single(host.Of(peer, SidecarWire.Update));
+        Assert.True(ext.TryGet(new(child), out _));
+        host.Sent.Clear();
+        revision++;
+        server.Budget = 0;
+        server.Step(2, 102);
+        Assert.NotNull(server.PeerStates[peer].Queue[(child, ext.Id)].Value);
+
+        provider.Dispose();
+        server.ProvidersChanged();
+        if (!settled) Assert.True(server.OnResync(peer, [new(child, 100)], 3));
+        server.Budget = SidecarServerCore.DefaultBudget;
+        server.Step(3, 103);
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+        Assert.Equal(new SidecarWire.Key(child, 100, ext.Id), Assert.Single(Clears(host, peer)));
+        Assert.False(ext.TryGet(new(child), out _));
+    }
+
+    [Fact]
+    public void A_server_tracking_gap_retracts_the_point_for_the_last_proven_create()
+    {
+        const uint child = 5000, peer = 0x10003;
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
+            return true;
+        }));
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        host.Maps[peer] = [(child, 100)];
+        var server = new SidecarServerCore(host);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        var client = ClientOf(host, peer, tracking: true);
+        client.OnTrack(ReplNetNative.TrackCreated, child, 100);
+        client.OnUpdate(Updates(host, peer, client.SizeOf), 1, 101);
+        Assert.NotNull(client.Get(ext.Id, child));
+        host.Sent.Clear();
+
+        // The receive track is intact. Only the server lost events, and a second gap
+        // occurs while transport is still holding up the first clear.
+        host.RefuseOnce = SidecarWire.Clear;
+        for (uint tick = 102; tick <= 103; ++tick)
+        {
+            server.OnEvents([Ev(peer, ReplNetNative.TrackGap, 0, 0)]);
+            server.Step(tick, tick);
+        }
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+        var clears = Clears(host, peer);
+        Assert.Single(clears);
+        client.OnClear(clears, 103);
+        Assert.Null(client.Get(ext.Id, child));
+        Assert.Equal(0u, server.PeerStates[peer].Tracked[child]);
     }
 
     [Fact]

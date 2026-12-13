@@ -9,9 +9,9 @@
 // comes late; createTick 0 = created before the tracking began, or, after a GAP, a generation nobody trusts: a full ring
 // drops records whole, and the map is built from the ones kept, so an id that went and came back inside the dropped span
 // still shows its old generation, and the client (which saw the real create) would drop every value named with it as
-// stale. A GAP therefore sets that peer's ticks to 0 and sends every value of it again (a CLEAR for one it may hold that is
-// gone now; not for the hosted world's own client, which drops nothing as stale); the client applies a createTick 0 value
-// to the generation it has, and the next create event for an id names its generation again. DEFS go to a Kiln peer
+// stale. A remote peer's GAP replays ordinary values and clears at tick 0 for the client's current generation.
+// Ordered points instead retract the last proven create and wait for fresh proof. The hosted world's own client
+// reads the server view directly and needs no such replay. DEFS go to a Kiln peer
 // after its handshake and whenever an extension comes or goes (its values are then sent again under the new ids). Every 5 s
 // a safety net compares the cached component tests with World.Find. A vanilla peer, a lab fake no kiln.net peer stands for,
 // and a peer without kiln:repl never get a frame; a hosted world's own client (machine 0) gets none either: the providers'
@@ -179,6 +179,7 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var ext in Sidecars.Registered())
         {
             var key = (entity, ext.Id);
+            if (clear && ext.StrictOrder && createTick == 0) continue; // keep the gap's generation-specific clear
             p.Queue.Remove(key);
             if (!p.Sent.ContainsKey(key)) continue;
             if (clear) p.Queue[key] = new Queued(createTick, null, _order++);
@@ -211,9 +212,16 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         {
             if (!p.Tracked.TryGetValue(it.Entity, out var createTick)) continue;
             foreach (var ext in Sidecars.Registered())
-                if (!ext.StrictOrder || (createTick == it.CreateTick &&
-                    host.TrackedIncarnation(peer, it.Entity, createTick) is { World: not 0 }))
-                    p.Sent.Remove((it.Entity, ext.Id));
+            {
+                var key = (it.Entity, ext.Id);
+                if (ext.Providers.Count == 0) continue; // nothing to replay, removal needs Sent to retract it
+                if (!ext.StrictOrder) p.Sent.Remove(key);
+                // An ordered clear can still be waiting for transport. Force a comparison without
+                // forgetting that the client may still hold the previous value.
+                else if (createTick == it.CreateTick && p.Sent.ContainsKey(key) &&
+                         host.TrackedIncarnation(peer, it.Entity, createTick) is { World: not 0 })
+                    p.Sent[key] = Unconfirmed;
+            }
         }
         return true;
     }
@@ -223,10 +231,14 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
     {
         var exts = Sidecars.Registered();
         var version = Sidecars.Version;
-        if (_providersVersion != _seenVersion || version != _lastDefs)
+        var providersChanged = _providersVersion != _seenVersion || version != _lastDefs;
+        if (providersChanged)
         {
             _match.Clear();
             _seenVersion = _providersVersion;
+            foreach (var ext in exts)
+                if (ext.Providers.Count == 0 && _views.Remove(ext.Id))
+                    ext.Publish(new Dictionary<uint, byte[]>());
         }
         if (version != _lastDefs)
         {
@@ -240,8 +252,9 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var p in _peers.Values)
         {
             p.Facts = host.Resolve(p.Id, p.Flags);
+            var recheck = providersChanged || p.AfterGap;
             if (p.Reseed) Reseed(p);
-            UpdateHas(p, exts);
+            UpdateHas(p, exts, recheck);
             if (p.Frames && p.Has.Count > 0 && p.DefsVersion != version) SendDefs(p, version);  // none to a peer without any
             if (index is null)
             {
@@ -252,7 +265,10 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                     {
                         var key = (entity, ext.Id);
                         var incarnation = ext.Incarnation;
-                        var proved = incarnation is not null && ct != 0 ? host.TrackedIncarnation(p.Id, entity, ct) : null;
+                        // A strict client rejects generation zero. Reseed queued the clear under the
+                        // previous create. Leave it there until sent or a new create replaces it.
+                        if (incarnation is not null && ct == 0) continue;
+                        var proved = incarnation is not null && !p.AfterGap ? host.TrackedIncarnation(p.Id, entity, ct) : null;
                         byte[]? v = null;
                         if ((incarnation is null || proved is { World: not 0 }) && !Value(ext, entity, out v)) continue;  // the provider faulted: keep what the peer has
                         if (v is not null && incarnation is not null && incarnation(v) != proved) v = null;
@@ -358,6 +374,18 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                 foreach (var ext in Sidecars.Registered())
                 {
                     var key = (entity, ext.Id);
+                    if (ext.StrictOrder)
+                    {
+                        // A gap revokes the proof for an ordered value. Clear only the generation
+                        // we actually sent, even if the replacement map names a different one.
+                        if (p.Tracked.TryGetValue(entity, out var prior) && prior != 0)
+                        {
+                            if (p.Sent.ContainsKey(key))
+                                p.Queue[key] = new Queued(prior, null, p.Queue.TryGetValue(key, out var q) ? q.Order : _order++);
+                            else p.Queue.Remove(key);
+                        }
+                        continue;
+                    }
                     p.Queue.Remove(key);
                     if (p.Sent.ContainsKey(key)) p.Sent[key] = Unconfirmed;
                 }
@@ -389,11 +417,22 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var entity in lost) ForgetMatchIfUntracked(entity);  // after the new map is in (the old one still had it)
     }
 
-    private void UpdateHas(SidecarPeer p, ReplicatedExtension[] exts)
+    private void UpdateHas(SidecarPeer p, ReplicatedExtension[] exts, bool recheck)
     {
         foreach (var ext in exts)
         {
             var has = ext.IsRegistered && (p.Facts.Local || (p.Facts.Kiln && ext.AvailableFor(p.Facts.Peer!)));
+            if (recheck && has && ext.Providers.Count == 0)
+            {
+                // The comparison loops skip empty extensions. Cancel queued values and
+                // retract sent ones once on provider removal or a rebuilt tracking map.
+                foreach (var (key, queued) in p.Queue)
+                    if (key.Ext == ext.Id && queued.Value is not null) p.Queue.Remove(key);
+                foreach (var key in p.Sent.Keys)
+                    if (key.Ext == ext.Id && !p.Queue.ContainsKey(key) && p.Tracked.TryGetValue(key.Entity, out var ct) &&
+                        (!ext.StrictOrder || ct != 0))
+                        p.Queue[key] = new Queued(ct, null, _order++);
+            }
             if (has == p.Has.Contains(ext.Id)) continue;
             p.SettledGeneration++;
             if (has)

@@ -85,14 +85,14 @@ static KilnResult KILN_CALL status(KilnChatStatus* out) {
     out->receive_hooked = 1;
     return KILN_OK;
 }
-static void say(const std::string& text) {
+static void say(const std::string& text, bool consumed = false) {
     KilnChatMessage m{};
     m.size = sizeof m;
     m.sender.size = sizeof m.sender;
     m.sender.entity = 3;
     m.sender.account = 0xA1;
     m.text = kstr(text);
-    CHECK(!g_receive(&m, nullptr));  // a line that is no command is left in the chat as usual
+    CHECK(g_receive(&m, nullptr) == consumed);
 }
 static void step() { commands_after_step(reinterpret_cast<EmfWorld*>(uintptr_t{0x1000}), EMF_WORLD_SERVER); }
 static unsigned overflow_lines() {
@@ -147,6 +147,26 @@ int main() {
     for (int i = 0; i < 256; ++i) say("fits " + std::to_string(i));
     step();
     CHECK(heard.size() == 256 && overflow_lines() == 3);
+
+    // Without kiln.chat.commands, the subscription also queues the player command itself.
+    // Both carry an entity from this server world. A client-world stop leaves both intact.
+    int runs = 0;
+    EmfCommandDef ping{sizeof ping, EMF_COMMAND_PLAYERS, "ping", "",
+                       [](EmfWorld*, int, const char* const*, void* p) { ++*static_cast<int*>(p); }, &runs};
+    CHECK(table.register_command_ex(&ping));
+    heard.clear();
+    say("old world");
+    say("/ping", true);
+    commands_world_stopping(KILN_WORLD_SERVER);
+    step();
+    CHECK(heard.empty());
+    CHECK(runs == 0);
+    say("new world");
+    say("/ping", true);
+    commands_world_stopping(KILN_WORLD_CLIENT);
+    step();
+    CHECK(heard.size() == 1 && heard.front() == "new world");
+    CHECK(runs == 1);
 
     std::printf("commands_test (on_chat overflow log): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

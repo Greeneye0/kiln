@@ -4,7 +4,8 @@
 // dropped). Values are keyed (entity, createTick, extension): with kiln.repl.net's receive track (what this client stored
 // on its client channel: creates and destroy lists) an UPDATE for the generation the client has is kept, one for an older
 // generation is dropped, one for a generation the client has not created yet waits up to 5 s for its create and is then
-// asked for again (RESYNC, at most one a second, 256 entities each); createTick 0 applies to the generation the client has.
+// asked for again (RESYNC, at most one a second, 256 entities each). Ordinary extensions apply createTick 0 to the
+// current generation. Ordered points require a nonzero create tick and a frame in order, including for a CLEAR.
 // Without the receive track the newest generation the server names wins. A destroy, the entity leaving this client's view,
 // a CLEAR, a DEFS change, the client world's stop and a disconnect drop values. Reads go through a view per extension,
 // swapped in once per frame (TryGet from any thread); Changed is raised on the main thread. A hosted world's own client
