@@ -825,6 +825,23 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_poll_that_finishes_after_world_stop_cannot_republish_the_host_view()
+    {
+        _hosting = true;
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        Swap(typeof(CreatureAttackSpeedRelay), nameof(CreatureAttackSpeedRelay.Poll),
+            (Func<CreatureAttackSpeedRelay.Row[]>)(() =>
+            {
+                CreatureAttackSpeedState.WorldStopping();
+                return [R(Wolf, Seq1, 1000, 2)];
+            }));
+        CreatureAttackSpeedRelay.Tick(1);
+        Assert.Empty(LastRemote);
+        Assert.Empty(CreatureAttackSpeedRelay.Playing);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
     public void A_failed_idle_recovery_snapshot_is_retried()
     {
         CreatureAttackSpeed.Set(C(Wolf), 2);

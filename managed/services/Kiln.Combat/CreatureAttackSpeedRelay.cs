@@ -34,7 +34,7 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     private static readonly Dictionary<uint, (uint Incarnation, double Rate)> Ended = new();
     private static uint _seq;
     private static bool _snapshotDue;
-    private static long _sentSession = -1;
+    private static long _sentSession = -1, _serverEpoch;
     // a client (or a host's own client world): the instances it may play, with the time an ended one ended
     private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt, uint CreateTick, uint LocalIncarnation)> Kept = new();
     private static uint _session, _lastSeq;
@@ -135,18 +135,26 @@ internal static unsafe partial class CreatureAttackSpeedRelay
 
     private static void ServerTick(ulong step)
     {
+        // Never take the state gate inside the relay lock. A stop can race the
+        // native poll even before Lifecycle has advanced its session number.
+        var session = CreatureAttackSpeedState.Session();
+        long epoch;
+        lock (Lock)
+        {
+            if (_sentSession != -1 && _sentSession != session) ServerReset();
+            epoch = _serverEpoch;
+        }
         var applied = CreatureAttackSpeedState.Applied;
         var rated = applied.Count > 0;
         lock (Lock)
         {
-            if (_sentSession != -1 && _sentSession != CreatureAttackSpeedState.Session()) ServerReset();
             if (_sent.Count == 0 && Ended.Count == 0 && !rated && (!_snapshotDue || step % SnapshotEvery != 17)) return;
         }
         var now = rated ? Poll() : [];
         CreatureMsg? changes = null, snapshot = null;
         lock (Lock)
         {
-            var session = CreatureAttackSpeedState.Session();
+            if (epoch != _serverEpoch || session != CreatureAttackSpeedState.Session()) return;
             if (session != _sentSession)
             {
                 _sentSession = session;
@@ -184,12 +192,12 @@ internal static unsafe partial class CreatureAttackSpeedRelay
                 snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
                 _snapshotDue = revokeEnded;  // retain an idle recovery after an immediate revocation
             }
-        }
-        // a host: its own client world plays the authority's instances, kept a while after they end (once, in process)
-        if (IsOwnCopy())
-        {
-            if (changes is not null) Apply(changes, own: true, applied);
-            if (snapshot is not null) Apply(snapshot, own: true, applied);
+            // Publish the host view before allowing a concurrent reset to clear it.
+            if (IsOwnCopy())
+            {
+                if (changes is not null) Apply(changes, own: true, applied);
+                if (snapshot is not null) Apply(snapshot, own: true, applied);
+            }
         }
         if (changes is not null) Broadcast(changes);
         // Backpressure can reject even the last, empty snapshot. Keep retrying on the
@@ -250,14 +258,15 @@ internal static unsafe partial class CreatureAttackSpeedRelay
         lock (Lock)
         {
             _sent = new Dictionary<(uint, uint, long), float>();
+            ++_serverEpoch;
             _seq = 0;
             Ended.Clear();
             _replicaChanged = _snapshotDue = false;
             _sentSession = -1;
             SentEntities.Clear();
             // Send tracking belongs to the world's peer events. The first Set may follow this world's creates.
+            ClearRemote();  // Client.IsHosting may already be false while the server is stopping.
         }
-        ClearRemote();  // Client.IsHosting may already be false while the server is stopping.
     }
 
     // ---- client side (main thread) ----
