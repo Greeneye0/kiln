@@ -308,6 +308,7 @@ struct Harness {
             case 5: return ent.has_movement ? ret(ent.movement_bytes.data(), static_cast<uint32_t>(ent.movement_bytes.size())) : nullptr;
             case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
             case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
+            case 9: return g_h->fail_input_write ? nullptr : ret(ent.input_bytes.data(), static_cast<uint32_t>(ent.input_bytes.size()));
             default: return nullptr;
         }
     }
@@ -1443,7 +1444,7 @@ void test_ground_cleanup_and_resubmission() {
     body.actor_flags = kReadyBit | kGroundedBit;
     const auto lease = h.grant_lease(2060);
     auto& world = h.world_api;
-    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.component_hash = [](KilnStr name) -> uint32_t { return Harness::is_str(name, "ActorInput") ? 9 : 1; };
     world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) -> const void* {
         return Harness::world_component(e, 1, size);
     };
@@ -1457,6 +1458,9 @@ void test_ground_cleanup_and_resubmission() {
     command.transition_sequence = lease.transition_sequence;
     command.move_x = 1;
     uint32_t result = KILN_GROUND_UNAVAILABLE;
+    h.fail_input_write = true;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNSUPPORTED_BODY);
+    h.fail_input_write = false;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     h.tick();
     CHECK(body.read_input_world_move().x == 1);
