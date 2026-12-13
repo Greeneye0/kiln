@@ -107,6 +107,27 @@
       "confidence": "guess",
       "note": "Kiln's extra roster pages (quests.npc_pages)"
     },
+    "npcs.instances": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.npc"
+        ]
+      },
+      "evidence": [
+        "native/services/quests/roster.cpp:562",
+        "docs/re/npc-roster.md:53",
+        "docs/kiln/services/npcs.md:340-341"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.33 K (VillagerInstances): unavailable (policy) on every build; one NPC entity per template id and templates load once per process, so no live copy has an identity of its own; every call refuses before a write"
+    },
     "npcs.roster_budget": {
       "kind": "service-row",
       "sides": [
@@ -407,17 +428,17 @@
         {
           "symbol": "quests/NpcIsUnlocked",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:582"
+          "at": "native/services/quests/roster.cpp:590"
         },
         {
           "symbol": "quests/NpcRegistrySetUnlocks",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:586"
+          "at": "native/services/quests/roster.cpp:594"
         },
         {
           "symbol": "quests/NpcEvalUnlocks",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:589"
+          "at": "native/services/quests/roster.cpp:597"
         }
       ],
       "writes": [
@@ -429,12 +450,12 @@
             "quests/NpcIsUnlocked",
             "quests/NpcFind"
           ],
-          "at": "native/services/quests/roster.cpp:582-584"
+          "at": "native/services/quests/roster.cpp:590-592"
         }
       ],
       "evidence": [
         "native/services/quests/roster.cpp:488-498",
-        "native/services/quests/roster.cpp:582-584"
+        "native/services/quests/roster.cpp:590-592"
       ],
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
