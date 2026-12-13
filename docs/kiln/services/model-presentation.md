@@ -1,19 +1,21 @@
 # Model presentation (33.x)
 
-Three surfaces that put game models and characters on screen: model particles (kiln.vfx), a character preview of an entity
-(kiln.preview) and the local silhouette (Kiln.Ui). How to use them: [modding/model-presentation.md](../modding/model-presentation.md).
+Model particles (kiln.vfx) put game models on screen as VFX particles. Two related asks of the same plan, a character preview
+of another entity and a local silhouette, are not built: this page records what each needs. How to use model particles:
+[modding/model-presentation.md](../modding/model-presentation.md).
 The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-attachments.md](prop-geometry-and-attachments.md)).
 
 | Row | Producer | State in 33.x |
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
-| `ui.local_silhouette` | kiln.ui (native) | unavailable: policy in a client (held), wrong-side elsewhere |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
-A dedicated server builds the blocks without models, because it draws nothing. The preview and the silhouette are client
-presentation: a hosted world presents on the host's own client world and a joined client on its own replica. Neither reads
-the server world, so their rows answer wrong-side on a dedicated server. There is no dedicated-only hold.
+A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
+
+**Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
+model per play, a preview of another entity, the local silhouette) ship no member, no data-file key and no capability row,
+as the scene lane's held parts don't. Each arrives with its evidence.
 
 ## Model particles
 
@@ -126,17 +128,14 @@ equipment overrides has no evidence in the tree. Kiln never copies an inventory 
 together, from its qualification: a client-world source of the subject's `CharacterSetup`, dyes, hidden slots and resolved
 equipment, proved on a villager, an NPC and another player.
 
-## Local silhouette (`ui.local_silhouette`)
+## Local silhouette (not built)
 
-`Ui.World.LocalSilhouette(Color tint) -> IDisposable`, `[ClientOnly, AnyThread, RequiresCapability]`:
-
-- A tint with alpha 0 throws `ArgumentException`. While the row is off, which is always on this build, the call throws
-  `KilnUnavailableException` naming the row.
-- The leases (`LocalSilhouettes`) are ordered by the owning mod's load index (Kiln's own first, -1), then by creation. The
-  top lease of the current client world (`Client.ClientWorldSession`) is the one drawn, and disposing it shows the one below.
-  Disposal is idempotent. A mod's retirement ends its leases, a new client world ends every lease, and a retired mod can't
-  take one. No lease means no extra pass.
-- No write to the game's Hide, state flags, materials or dissolve, and no network message. `ui.self_invisible` is unchanged.
+A faint, tinted copy of the local player's animated pose that only this player sees while the body is hidden (the plan's
+`Ui.World.LocalSilhouette(Color tint) -> IDisposable` and `ui.local_silhouette`) has no API and no capability row in this
+release. `ui.self_invisible` is unchanged. The plan's design stays for when the evidence exists: leases composed in mod load
+order (newest on top within a mod), ended by disposal, mod retirement and a new client world; no lease, no extra pass; no
+write to the game's Hide, state flags, materials or dissolve, and no network message. A first implementation of those leases
+is in the history (`0031cd8bd`).
 
 Held because a pass needs four things that aren't proved: the hidden local body's evaluated pose and skin palette before the
 game's visibility discard, a material-independent mask drawn at that pose, a per-frame match of the local body, and scene

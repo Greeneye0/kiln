@@ -1,11 +1,10 @@
-# Model presentation: model particles, entity previews and the local silhouette
+# Model presentation: model particles
 
 Since 33.x, a VFX particle can be a real game model instead of a flat quad: a sword or a lantern can spin, drift and
-circle like any other particle. This page also covers two related calls that are in the API but **not available yet**: a
-character preview of another entity, and a faint silhouette that only the local player sees while their body is hidden.
-For the contract, capability rows and edge cases, see [services/model-presentation.md](../services/model-presentation.md).
+circle like any other particle. The end of this page lists what is not in this release yet. For the contract, capability
+rows and edge cases, see [services/model-presentation.md](../services/model-presentation.md).
 
-List `Blocks` and `Vfx` (and `Ui` for the preview and the silhouette) in your mod's `KilnServices`.
+List `Blocks` and `Vfx` in your mod's `KilnServices`.
 
 **What works in 33.x**
 
@@ -13,7 +12,6 @@ List `Blocks` and `Vfx` (and `Ui` for the preview and the silhouette) in your mo
 |---|---|---|
 | `ParticleBlock.Model`: a model per particle | `vfx.model_particles` | available in a game client |
 | `SpinAxis` and `Orbit` on a model particle | `vfx.model_particle_motion` | available in a game client |
-| `Ui.World.LocalSilhouette` | `ui.local_silhouette` | **off** (held): throws |
 
 ## A model particle
 
@@ -46,13 +44,11 @@ upright axis, and fade out over four seconds:
 
 ```csharp
 using Kiln;
-using System;
 using System.Numerics;
 
 public sealed class LanternRing : Mod
 {
     private VfxBlockHandle? ring;
-    private IDisposable? ghost;
 
     public override void OnLoad()
     {
@@ -80,19 +76,6 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
-    private void Ghost(CommandContext c)
-    {
-        if (!Capabilities.Is(Ui.World.LocalSilhouetteCapability))
-            throw new CommandException($"the silhouette is off: {Capabilities.Why(Ui.World.LocalSilhouetteCapability)}");
-        ghost?.Dispose();
-        ghost = Ui.World.LocalSilhouette(new Color(140, 200, 255, 70));
-    }
-
-    public override void OnUnload()
-    {
-        ghost?.Dispose();
-    }
 }
 ```
 
@@ -134,12 +117,8 @@ always draws the `model` its block names.
 needs Kiln to prove where the game keeps that character's appearance and equipment for the preview renderer. That is not
 done yet, so there is no API for it.
 
-## A silhouette of your own pose (not available yet)
+## Not in this release: a silhouette of your own pose
 
-`Ui.World.LocalSilhouette(tint)` will show you a faint, tinted copy of your own character's animated pose while your body is
-hidden, for example by an invisibility effect. Only you see it. Other players, the server and the game's Hide are not touched,
-and nothing is sent. Until `ui.local_silhouette` is available, the call throws `KilnUnavailableException`. Guard it as above.
-
-When it is available, each call is a lease. Leases from several mods compose in load order, and within a mod the newest is on
-top. The top lease draws, and disposing it shows the one below. Your mod's unload and a new hosted or joined world end your
-leases. Without a lease there is no extra pass.
+A faint, tinted copy of your own character's animated pose while your body is hidden, for example by an invisibility effect,
+that only you see. Kiln would need to prove where the game keeps the hidden body's pose and how to draw a mask of it without
+touching the game's materials or Hide. That is not done yet, so there is no API for it. `ui.self_invisible` works as before.

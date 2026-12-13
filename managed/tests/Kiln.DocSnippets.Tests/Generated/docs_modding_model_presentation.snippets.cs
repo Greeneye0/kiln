@@ -5,17 +5,14 @@
 namespace DocSnippets.docs_modding_model_presentation_1
 {
     using Kiln;
-    using System;
     using System.Numerics;
-#line 48 "docs/kiln/modding/model-presentation.md"
-
+#line 46 "docs/kiln/modding/model-presentation.md"
 
 
 
 public sealed class LanternRing : Mod
 {
     private VfxBlockHandle? ring;
-    private IDisposable? ghost;
 
     public override void OnLoad()
     {
@@ -43,19 +40,6 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
-    private void Ghost(CommandContext c)
-    {
-        if (!Capabilities.Is(Ui.World.LocalSilhouetteCapability))
-            throw new CommandException($"the silhouette is off: {Capabilities.Why(Ui.World.LocalSilhouetteCapability)}");
-        ghost?.Dispose();
-        ghost = Ui.World.LocalSilhouette(new Color(140, 200, 255, 70));
-    }
-
-    public override void OnUnload()
-    {
-        ghost?.Dispose();
-    }
 }
 #line default
 }
