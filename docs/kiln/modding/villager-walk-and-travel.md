@@ -42,12 +42,16 @@ confirms movement. Use `walk.State.DisplayName()` for a label and the result's `
 
 A second walk from your mod replaces the first. A walk from another mod gets `Busy`. Keep the handle to call
 `Cancel()` early. Disposing it after completion is harmless. Cancellation off the server thread takes effect on
-the next server step.
+the next server step. A queued destination can be withdrawn. Once the game starts moving the worker, stopping
+is best effort. If an event fires inside an order change, wait for the command to finish before requesting a walk.
+The in-progress change returns `Busy`. A completion handler can issue a new command for a live villager.
 
 The walk never teleports the villager. It leaves the saved home, bed and order options alone. Follow, Stay, HoldAt,
 Hold or Watch can resume if still current. A timed order can expire during a walk. A Hold or an alarmed Watch
 without a target also needs `villagers.walk.fighting`. The fighter's temporary home zone is released before
-completion, so a surviving Hold can take the fighter back to the post.
+completion, so a surviving Hold can take the fighter back to the post. The fighter must be idle, waiting at home
+or returning home with the order's post as the current home. Another task, home override or pending corrective
+move gives `Busy`. If the worker queue cannot withdraw pending moves, the walk capability is unavailable.
 
 ## Choose the preferred Flame Altar
 

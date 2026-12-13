@@ -35,7 +35,7 @@ The base ID identifies the preference independently of the loaded entity.
 `Players.SetRespawnAltar(player, altar)` returns a task with a `RespawnChoiceResult`.
 
 1. Require an in-game player with a known character and the ExtendBase right. Verify a loaded altar with a Base spawn
-   point and exactly one server progress entity.
+   point, a finite position for the protection check and exactly one server progress entity.
 2. Run the gameplay veto even when the altar is already preferred. The gameplay module must be connected and able
    to check protections at the altar. It checks the protected object and applicable zones by host kind. An injected
    `AltarActionEvent` with action `SetAsSpawn` follows. As with a menu action, a handler subscribed with
@@ -45,6 +45,7 @@ The base ID identifies the preference independently of the loaded entity.
 4. Submit one tracked write of the 16-byte base ID under the service's declared name. Kiln does not edit save files.
    The server service tick checks the same progress entity, live altar and preferred ID before returning success.
    Loss of confirmation, a changed world or a conflicting readback yields `Uncertain`. A refused write has a reason.
+   On success, `Current` identifies the checked altar. A later getter resolves the shared base ID to a loaded altar.
 
 The return value confirms the server field only. There is no rollback on mod unload. Replication and persistence
 through the game's tracking still need live observation.
@@ -95,20 +96,28 @@ thread throws `InvalidOperationException`. Other outcomes arrive through `Comple
 
 A villager has one walk. It belongs to the initiating mod, server session, entity incarnation, roster identity
 and current order generation. Another mod cannot take over a walk or pause a different owner's order. Reissuing
-an order, even the same record, invalidates the old walk. A completion handler can start another walk. Its command
-takes precedence over a replacement still being started.
+an order, even the same record, invalidates the old walk. During a replacement the incoming mod reserves the slot
+before the old completion runs. A newer command accepted from a synchronous completion wins. A different mod's
+walk gets `Busy`. Events inside an order change also get `Busy` until the command finishes. The displaced walk's
+completion runs after that command. A callback for a retired world or entity cannot command its replacement.
 
 Follow, Stay and HoldAt suspend their steering. Timers, target lifetime, health, downing and combat continue.
 A timed order can expire. The surviving order becomes eligible to steer again before completion. The walk never
-uses a teleport or edits the saved home, bed or order options.
+uses a teleport or edits the saved home, bed or order options. On unload, Kiln releases all the mod's walks before
+running their completion handlers. It also retires walks on the first idle client tick after losing a hosted
+world, even without a stop event. A new server session cannot use an old path answer.
 
 ### Movement drivers
 
-- A civilian or calm Watch needs an active worker and a hold with NoRoam and KeepHome. The walk sends the private
-  worker GoTo and can retry after 4 seconds. A private range layer extends reach only when needed, including when
-  a timed HoldAt expires. A worker may stop short of a small acceptance radius.
+- Both drivers require any existing Follow, Stay or HoldAt to belong to the caller, with a live target where
+  applicable and no corrective move in flight. WalkTo refuses an occupied worker or competing order with `Busy`.
+- A civilian or calm Watch needs an active worker and a hold with NoRoam and KeepHome. Kiln queues an owner-scoped
+  GoTo with the worker's entity identity and can retry after 4 seconds. A private range layer extends reach only
+  when needed, including when a timed HoldAt expires. A worker may stop short of a small acceptance radius.
 - A Hold or an alarmed Watch needs an active enemy brain, a skipped worker, no target or competing guard, and
-  the Move and ReturnHome features. The walk suspends returns to the original post for this order generation.
+  the Move and ReturnHome features. Only Idle, WaitAtHome and ReturnHome can take the request. The effective
+  home must match the order's post within 5 cm before the first request. An unrelated zone or another activity
+  gives `Busy`. The walk suspends returns to the original post for this order generation.
   A private home layer protects the post while the game uses the walk destination as its temporary home zone.
   A separate AI layer limits the requested stopping distance to the smaller of 1.5 m and 75% of the arrival radius.
 - The native return call only queues the latest request for that villager. The fighter can give up immediately
@@ -138,13 +147,15 @@ measure headway. An owner without a legacy SpawnTime marker still needs the serv
 
 A changed teleport counter or a jump over 12 m within 2.5 seconds interrupts before arrival. Ending a walk cancels
 its outstanding path in the original mod context, drops its own hold and range and releases its fighter layers.
-An unfinished worker command can be stopped at the current position. New orders and autonomous tasks take priority.
+Kiln withdraws any pending worker destination. If the game already received the command, a stop at the current
+position is best effort. A new task takes priority. A replacement GoTo or Teleport supplies its own destination.
+A missing worker queue or withdrawal entry disables the walk row. A queue refusal gives `Unavailable`.
 
 ### Capability rows
 
 | Row | Inputs |
 |---|---|
-| `villagers.walk` | `kiln.creatures`, `villagers.hold`, `queries.path`, `world.ecs_read`, `world.entity_incarnation` |
+| `villagers.walk` | `kiln.creatures`, `creatures.commands`, `villagers.hold`, `queries.path`, `world.ecs_read`, `world.entity_incarnation` |
 | `villagers.walk.fighting` | `villagers.walk`, `villagers.combat`, the native return-to-post entry |
 
 ### Evidence and limits

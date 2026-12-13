@@ -179,7 +179,9 @@ public sealed partial class Villager
     /// or Watch resumes when the walk ends. The walk never teleports him or changes his bed or saved home. Since dev.33.</summary>
     /// <remarks>Fighters require <see cref="Villagers.WalkFightingCapability"/>. During their walk the enemy brain can use
     /// the destination as its temporary home zone. The underlying order regains control before completion. A new command,
-    /// task, fight or server session can end the walk early. Escort, Attack and occupied workers report Busy.</remarks>
+    /// task, fight or server session can end the walk early. Escort, Attack, occupied workers and orders in transition
+    /// report Busy. A fighter must be idle, waiting at home or returning home, with the order's post as the current
+    /// home zone. A pending worker move can be withdrawn. Stopping after delivery is best effort.</remarks>
     /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
     /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
     /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (positive and finite, default 1).
@@ -215,7 +217,8 @@ public static partial class Villagers
         _ => "Unknown",
     };
 
-    /// <summary>Villager walks (<see cref="Villager.WalkTo"/>): kiln.routines' holds and the path query. Since dev.33.</summary>
+    /// <summary>Villager walks (<see cref="Villager.WalkTo"/>) require worker commands with withdrawal,
+    /// kiln.routines holds, path queries and server entity identity. Since dev.33.</summary>
     public const string WalkCapability = "villagers.walk";
 
     /// <summary>Walks of a fighter with a Hold or an alarmed Watch: <see cref="WalkCapability"/>, villager combat and
