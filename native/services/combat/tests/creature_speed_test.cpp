@@ -234,17 +234,19 @@ static void table() {
     t.replace(&big, 1);
     CHECK(t.find(5000, 256, &h) && h.attack);
     CHECK(t.find(5000, 257, &h) && !h.attack);
-    // distinct arsenals past the pool: the row stays, nothing of it is an attack
+    // A lower id must never displace another accepted creature, even at the full arsenal size.
     std::vector<cs::RowInput> pools;
-    for (uint32_t i = 0; i < 70; ++i) {
+    for (uint32_t i = 0; i < cs::kMaxRows; ++i) {
         cs::RowInput r;
         r.entity = 20000 + i, r.incarnation = 1, r.rate = 2.0f;
         for (uint32_t k = 0; k < 256; ++k) r.attacks.push_back(i * 1000 + k + 1);
         pools.push_back(r);
     }
-    CHECK(t.replace(pools.data(), 70) == 70 && t.dropped() == 70 - cs::kMaxPool / 256);
+    CHECK(t.replace(pools.data(), cs::kMaxRows) == cs::kMaxRows && t.dropped() == 0);
     CHECK(t.find(20000, 1, &h) && h.attack);
-    CHECK(t.find(20069, 69 * 1000 + 1, &h) && !h.attack && h.rate == 2.0f);
+    CHECK(t.find(20069, 69 * 1000 + 1, &h) && h.attack && h.rate == 2.0f);
+    CHECK(t.find(21023, 1023 * 1000 + 256, &h) && h.attack);
+    CHECK(t.find(21023, 1, &h) && !h.attack);
     // empty
     t.replace(nullptr, 0);
     CHECK(!t.any() && !t.find(20000, 1, &h));

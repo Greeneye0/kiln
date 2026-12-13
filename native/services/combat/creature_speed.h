@@ -49,7 +49,9 @@ inline float saturate(float r) { return std::clamp(r, kRateFloor, kRateCeil); }
 
 constexpr uint32_t kMaxRows = 1024;      // creatures with a rate at once (KILN_CREATURE_SPEED_ROWS_MAX)
 constexpr uint32_t kMaxAttacks = 256;    // attack sequences of one creature's arsenal (an arsenal index is a byte)
-constexpr uint32_t kMaxPool = 16384;     // distinct attack sequence ids over every row (rows of one arsenal share theirs)
+constexpr uint32_t kMaxPool = kMaxRows * kMaxAttacks;  // every accepted body can have a distinct full arsenal
+constexpr uint32_t kCountBits = 9, kCountMask = (1u << kCountBits) - 1;
+static_assert(kMaxAttacks <= kCountMask && kMaxPool <= (1u << (32 - kCountBits)));
 constexpr int kReadTries = 64;           // a hook's bound on retries against a writer: then the game's timing, counted
 
 inline uint32_t fnv1a(const uint8_t* p, size_t n) {
@@ -203,6 +205,7 @@ public:
         for (uint32_t i = 0; i < count; ++i) order[i] = i;
         std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return rows[a].entity < rows[b].entity; });
         dropped_ = 0;
+        scratch_pool_.clear();
         for (uint32_t k = 0; k < count; ++k) {
             const RowInput& in = rows[order[k]];
             if (n >= kMaxRows) {
@@ -216,12 +219,11 @@ public:
                 auto it = shared.find(ids);
                 if (it != shared.end()) {
                     off = it->second.first, cnt = it->second.second;
-                } else if (pool + ids.size() <= kMaxPool) {
-                    off = pool, cnt = static_cast<uint32_t>(ids.size());
-                    for (uint32_t id : ids) scratch_pool_[pool++] = id;
-                    shared.emplace(ids, std::make_pair(off, cnt));
                 } else {
-                    ++dropped_;  // no room for this arsenal's ids: the row stays, nothing of it is an attack
+                    off = pool, cnt = static_cast<uint32_t>(ids.size());
+                    scratch_pool_.insert(scratch_pool_.end(), ids.begin(), ids.end());
+                    pool += cnt;
+                    shared.emplace(ids, std::make_pair(off, cnt));
                 }
             }
             scratch_[n++] = Row{in.entity, in.incarnation, saturate(in.rate), off, cnt};
@@ -250,7 +252,7 @@ public:
                     const uint64_t v = vals_[mid].load(std::memory_order_acquire);
                     h.incarnation = static_cast<uint32_t>(id);
                     h.rate = from_bits(static_cast<uint32_t>(v >> 32));
-                    const uint32_t off = static_cast<uint32_t>(v >> 16) & 0xFFFFu, cnt = static_cast<uint32_t>(v) & 0xFFFFu;
+                    const uint32_t off = static_cast<uint32_t>(v) >> kCountBits, cnt = static_cast<uint32_t>(v) & kCountMask;
                     uint32_t a = 0, b = std::min(cnt, kMaxAttacks);
                     while (a < b && off + a < kMaxPool) {
                         const uint32_t m = a + (b - a) / 2;
@@ -287,7 +289,7 @@ public:
     void at(uint32_t i, uint32_t* entity, uint32_t* incarnation, float* rate, uint32_t* attacks) const {
         const uint64_t id = ids_[i].load(std::memory_order_relaxed), v = vals_[i].load(std::memory_order_relaxed);
         *entity = static_cast<uint32_t>(id >> 32), *incarnation = static_cast<uint32_t>(id);
-        *rate = from_bits(static_cast<uint32_t>(v >> 32)), *attacks = static_cast<uint32_t>(v) & 0xFFFFu;
+        *rate = from_bits(static_cast<uint32_t>(v >> 32)), *attacks = static_cast<uint32_t>(v) & kCountMask;
     }
 
 private:
@@ -303,7 +305,7 @@ private:
         for (uint32_t i = 0; i < n; ++i) {
             const Row& r = scratch_[i];
             ids_[i].store(static_cast<uint64_t>(r.entity) << 32 | r.incarnation, std::memory_order_release);
-            vals_[i].store(static_cast<uint64_t>(bits(r.rate)) << 32 | (static_cast<uint64_t>(r.off & 0xFFFFu) << 16) | (r.cnt & 0xFFFFu),
+            vals_[i].store(static_cast<uint64_t>(bits(r.rate)) << 32 | (r.off << kCountBits) | r.cnt,
                            std::memory_order_release);
         }
         n_.store(n, std::memory_order_release);
@@ -314,7 +316,7 @@ private:
     std::atomic<uint64_t> vals_[kMaxRows] = {};  // rate bits << 32 | pool offset << 16 | attack count
     std::atomic<uint32_t> pool_[kMaxPool] = {};
     Row scratch_[kMaxRows];
-    uint32_t scratch_pool_[kMaxPool];
+    std::vector<uint32_t> scratch_pool_;  // writer only, grows with the distinct attack lists
     uint32_t dropped_ = 0;
 };
 
