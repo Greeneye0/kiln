@@ -204,11 +204,14 @@ public static unsafe partial class PadInput
     /// });
     /// public void OnUnload() => touch?.Dispose();
     /// </code></example>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnTouchpad(Action<PadTouch> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         if (!UiNative.InputHasTouch) throw new KilnUnavailableException(TouchpadCapability, PadTouchPump.NoTouchTable);
-        return PadTouchPump.Add(handler);
+        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(System.Reflection.Assembly.GetCallingAssembly())
+            ?? ModContext.OwnerOf(handler);
+        return PadTouchPump.Add(handler, mod);
     }
 
     private static TouchpadStatus NoTouchpad(int controller, string reason) =>
@@ -253,9 +256,8 @@ internal static unsafe class PadTouchPump
         get { lock (Lock) return _subs.Length; }
     }
 
-    internal static IDisposable Add(Action<PadTouch> handler)
+    internal static IDisposable Add(Action<PadTouch> handler, ModContext? mod)
     {
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         EnsureTick();
         var sub = new Sub(handler, mod);

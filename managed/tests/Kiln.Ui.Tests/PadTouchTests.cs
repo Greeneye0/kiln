@@ -437,6 +437,25 @@ public sealed unsafe class PadTouchTests : IDisposable
     }
 
     [Fact]
+    public void A_background_subscriber_owns_its_framework_delegate()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("pad-reader", "Reader", "1.0", "."), 74, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-reader", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(TouchWorker).Assembly.Location);
+            ModContext.Remember(code, mod);
+            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.Subscribe))!;
+            Assert.Null(HostAccess.Current);
+            using var sub = (IDisposable)subscribe.Invoke(null, null)!;
+            Assert.Equal(1, PadTouchPump.Subscribers);
+            mod.Retire();
+            Assert.Equal(0, PadTouchPump.Subscribers);
+        }
+        finally { mod.Retire(); load.Unload(); }
+    }
+
+    [Fact]
     public void A_nested_tick_cannot_overtake_the_current_sample()
     {
         var got = new List<ulong>();
@@ -510,4 +529,9 @@ public sealed unsafe class PadTouchTests : IDisposable
         Assert.Equal("", new PadRumbleState(0, 0, 0, 0, 0, 0).Reason);
         Assert.Equal("", (new PadRumbleState(0, 0, 0, 0, 0, 0) { Reason = null! }).Reason);
     }
+}
+
+public static class TouchWorker
+{
+    public static IDisposable Subscribe() => PadInput.OnTouchpad(new List<PadTouch>().Add);
 }
