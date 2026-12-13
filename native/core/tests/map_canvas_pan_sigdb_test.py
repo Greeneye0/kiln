@@ -13,8 +13,8 @@ on client 27234833 only, with the measured values; both have their capability ro
 Per exe (the whole client sigdb is resolved: a minute or two):
   1. both features resolve; each of their patterns matches exactly once (in its scope); the qualification's values are
      this exe's;
-  2. canvases: the HUD close mid is PlayStateUi's `lea rcx, [rbp-0x40]; call ui/UiFrameEnd`, the root frame's close,
-     reached by the two jumps of the other paths and no branch into its 9 bytes; ClipPush / ClipPop are function starts
+  2. canvases: the HUD close mid precedes the shared root close. Both full-screen branches bypass the mid,
+     with no branch into its 7 bytes. ClipPush / ClipPop are function starts
      whose bodies are the clip stack (ClipPop: dec [ctx + ui/ctx.clip_depth], kind 4 + the draw list at + 0x6ce0, no
      underflow test); the shared names the patterns match as literal bytes equal map.view's / kiln-ui's values;
      MapCanvasDraw reads its view only at + zoom and + fit (also its sub-layer callee only at + zoom); [map/FitBase] is
@@ -46,7 +46,8 @@ spec = importlib.util.spec_from_file_location('mct', Path(__file__).with_name('m
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
 OLDER = (26430625, 27054636, 27063612, 27093864)
-CANVAS = {'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
+CANVAS = {'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
+          'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
           'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
           'map/canvas.world_size': 0x371fa0, 'map/canvas.material': 0x371fc0, 'ui/sys.data': 0x48,
@@ -165,14 +166,19 @@ def run(exe, h):
 
     # 2. canvases
     close, end, psu = rva['ui/PlayHudClose'], rva['ui/UiFrameEnd'], rva['ui/PlayStateUi']
-    check(img[close:close + 4] == b'\x48\x8d\x4d\xc0' and call_target(img, close + 4) == end,
-          f'{build}: the HUD close mid {close:#x} is `lea rcx, [rbp-0x40]; call ui/UiFrameEnd {end:#x}`')
+    root = close + 26
+    check(img[close:close + 7] == bytes.fromhex('48 8d 8d 28 02 00 00') and
+          img[root:root + 4] == bytes.fromhex('48 8d 4d c0') and call_target(img, root + 4) == end,
+          f'{build}: the HUD scope closes at {close:#x} before the shared root close at {root:#x}')
     check(h['root_of'](funcs, img, close)[0] == psu, f'{build}: it lies in ui/PlayStateUi {psu:#x}')
-    check(img[close - 7] == 0xEB and close - 7 + 2 + img[close - 6] == close and img[close - 14] == 0xEB and
-          close - 14 + 2 + img[close - 13] == close,
-          f'{build}: the other two paths (the full-screen states) jump to it: the root frame\'s one close')
-    tg = branch_targets(img, psu, close + 0x80)
-    check(not any(close < t < close + 9 for t in tg), f'{build}: no branch lands inside the mid\'s 9 bytes')
+    split = hits_of(image, canvas_doc['symbols']['@map/canvas.hud']['find'][0]['pattern'], psu, psu + 4096)[0] - 18
+    check(img[split:split + 5] == bytes.fromhex('83 e9 34 0f 84') and
+          img[split + 9:split + 14] == bytes.fromhex('83 f9 01 0f 84') and
+          branch_targets(img, split, split + 18) == {root - 5, root - 12} and
+          img[close + 12:close + 14] == bytes.fromhex('eb 0c') and img[root - 7:root - 5] == bytes.fromhex('eb 05'),
+          f'{build}: full-screen states 0x34/0x35 bypass the HUD mid and join at the shared root close')
+    tg = branch_targets(img, psu, root + 0x80)
+    check(not any(close < t < close + 7 for t in tg), f'{build}: no branch lands inside the seven-byte HUD mid')
     push, pop = rva['ui/ClipPush'], rva['ui/ClipPop']
     check(any(f[0] == push for f in funcs), f'{build}: ui/ClipPush {push:#x} is a function start (its unwind entry)')
     check(pop % 16 == 0 and img[pop - 1] == 0xCC and not any(f[0] < pop < f[1] for f in funcs),

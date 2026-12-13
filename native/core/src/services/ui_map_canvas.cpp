@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.map v5 map canvases (dev.33 lane atlas, Q6; abi/services/kiln_map.h "v5"): the game's world map drawn by the
 // game's own map renderer into a rectangle of the play HUD a mod names (a minimap, a region view). One mid on the play
-// state's root-frame close (ui/PlayHudClose, inside PlayStateUi after the HUD screen, the loot log and every HUD widget),
+// HUD path before its visibility scope closes (ui/PlayHudClose, inside PlayStateUi after the HUD screen, the loot log and every HUD widget),
 // so canvases draw over the HUD in the game's own UI pass. Per canvas, in a frame whose UI context records draws:
 //   UiScopeOpen(scope, Kiln's node name for the canvas)        the node is a child of the play state's root frame
 //   node rectangle := the projected world (saved first)        MapCanvasDraw lays the map out from it
@@ -36,7 +36,7 @@ constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x2
 struct CanvasSites {
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
-    int64_t zoom = 0, size = 0, fit = 0;
+    int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
 };
@@ -44,6 +44,7 @@ CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read 
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
 std::atomic<bool> g_canvas_hooked{false};  // the mid is in
 thread_local bool t_canvas_call = false;
+thread_local bool t_hud_seen = false, t_hud_drew = false;
 
 struct MapCanvas {
     KilnHandle handle = 0;
@@ -64,7 +65,7 @@ struct CanvasState {
     std::vector<MapCanvas> list;
     KilnHandle next = 1;
     uint64_t draws = 0;       // canvases drawn, all frames
-    bool drawn_last = false;  // the last frame drew at least one
+    uint64_t drawn_session = 0;  // zero if the last frame drew nothing
     std::string why;          // why the feature is off ("" while it is not)
 };
 std::mutex& canvas_mu() {
@@ -86,7 +87,7 @@ const char* canvas_why_text(uint32_t why) {
         case KILN_MAP_CANVAS_WHY_UNAVAILABLE: return "map canvases are not available on this client";
         case KILN_MAP_CANVAS_WHY_NO_FRAME: return "waiting for the game's UI frames (kiln.map's hooks go in at the next one)";
         case KILN_MAP_CANVAS_WHY_NOT_PLAYING: return "no world is being played (title screen, loading)";
-        case KILN_MAP_CANVAS_WHY_SCREEN: return "a HUD screen is open (the canvas asks for the play HUD only)";
+        case KILN_MAP_CANVAS_WHY_SCREEN: return "the play HUD is hidden or covered by another screen";
         case KILN_MAP_CANVAS_WHY_HIDDEN: return "hidden (KILN_MAP_CANVAS_HIDDEN)";
         case KILN_MAP_CANVAS_WHY_MAP_NOT_READY: return "the game's world map is not ready to draw";
         case KILN_MAP_CANVAS_WHY_FAULTED: return "a game call faulted while drawing a canvas: canvases are off until the game restarts";
@@ -112,18 +113,23 @@ bool canvas_call(uintptr_t fn, uintptr_t a, uintptr_t b = 0, uintptr_t c = 0) {
 struct CanvasFrame {
     uint64_t session = 0;
     bool playing = false;       // the UI state is the play state
-    int64_t hud = -1;           // its HUD screen
-    bool hud_known = false;     // and "InGame"'s value is known
+    bool menu = false;          // an ordinary HUD menu covered by ALL_SCREENS
     bool plain_hud = false;     // the HUD screen is InGame
     float canvas_w = 0, canvas_h = 0;
     bool map_ready = false;     // every pointer MapCanvasDraw follows unchecked is there
     float world_w = 0, world_d = 0, fit_base = 0;
 };
 
+uint64_t canvas_session() {
+    uint64_t session = 0;
+    bool live = false;
+    return env().map_world && env().map_world(&session, &live) && live ? session : 0;
+}
+
 CanvasFrame canvas_frame_now() {
     CanvasFrame f;
-    ClientNow now{};
-    if (env().client && env().client(&now)) f.session = now.session;
+    f.session = canvas_session();
+    if (!f.session) return f;
     const uintptr_t sys10 = map_frame_sys10();
     uintptr_t data = 0, state = 0, play = 0;
     uint8_t ui = 0, hud = 0;
@@ -131,15 +137,18 @@ CanvasFrame canvas_frame_now() {
         state && game_read(state + static_cast<uintptr_t>(g_cs.state_ui), &ui) && ui == KILN_UI_STATE_PLAY &&
         game_read(state + static_cast<uintptr_t>(g_cs.state_play), &play) && play &&
         game_read(play + static_cast<uintptr_t>(g_cs.play_hud), &hud)) {
-        f.playing = f.session != 0;
-        f.hud = hud;
+        f.playing = true;
+        uint32_t flags = 0;
+        if (!game_read(play + static_cast<uintptr_t>(g_cs.hud_flags), &flags) || (flags & g_cs.hide_hud)) return f;
         // keen::HudScreenType "InGame" (kiln.types, which may load after the first frames: asked until it is known)
         static std::atomic<int64_t> s_ingame{-1};
         int64_t ingame = s_ingame.load(std::memory_order_relaxed);
         if (ingame < 0 && env().hud_value) s_ingame.store(ingame = env().hud_value("InGame"), std::memory_order_relaxed);
-        f.hud_known = ingame >= 0;
-        f.plain_hud = f.hud_known && hud == ingame;
+        f.plain_hud = ingame >= 0 && hud == ingame;
+        // Only measured HUD menus. In particular never opt into hidden, photo or unknown full-screen states.
+        f.menu = hud >= KILN_UI_HUD_SYSTEM_MENU && hud <= KILN_UI_HUD_SKILL_TREE;
     }
+    if (!f.plain_hud && !f.menu) return f;
     if (sys10) {
         const uintptr_t sys = sys10 - static_cast<uintptr_t>(g_cs.frame_arg);
         float w = 0, h = 0;
@@ -155,7 +164,7 @@ CanvasFrame canvas_frame_now() {
     float ws[2] = {}, base = 0;
     f.map_ready = game_read(g_cs.frame_ctx, &g) && g && game_read(g + static_cast<uintptr_t>(g_cs.frame_draw), &draw_ctx) &&
                   draw_ctx && game_read(g + static_cast<uintptr_t>(g_cs.frame_play), &pp) && pp && game_read(pp, &q) && q &&
-                  game_read(q + static_cast<uintptr_t>(g_cs.play_data), &upd) && upd &&
+                  game_read(q + static_cast<uintptr_t>(g_cs.play_data), &upd) && upd == play &&
                   game_read(upd + static_cast<uintptr_t>(g_cs.material), &mat) && mat &&
                   env().read(ws, upd + static_cast<uintptr_t>(g_cs.world_size), sizeof ws) &&
                   game_read(g_cs.fit_base, &base) && std::isfinite(ws[0]) && std::isfinite(ws[1]) && ws[0] >= 100 &&
@@ -269,7 +278,8 @@ void on_canvas_close_impl() {
         d.state = KILN_MAP_CANVAS_WAITING;
         if (!f.playing) d.why = KILN_MAP_CANVAS_WHY_NOT_PLAYING;
         else if (d.flags & KILN_MAP_CANVAS_HIDDEN) d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_HIDDEN;
-        else if (!(d.flags & KILN_MAP_CANVAS_ALL_SCREENS) && !f.plain_hud) d.why = KILN_MAP_CANVAS_WHY_SCREEN;
+        else if (!f.plain_hud && !(f.menu && (d.flags & KILN_MAP_CANVAS_ALL_SCREENS)))
+            d.why = KILN_MAP_CANVAS_WHY_SCREEN;
         else if (!mapcanvas::on_screen(d.clip, f.canvas_w, f.canvas_h))
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_OFF_SCREEN;
         else if (!f.map_ready || !mapcanvas::project(d.world, d.clip, f.world_w, f.world_d, &d.p))
@@ -285,15 +295,19 @@ void on_canvas_close_impl() {
     {
         std::lock_guard lk(canvas_mu());
         CanvasState& s = canvases();
-        s.drawn_last = any;
+        s.drawn_session = 0;
         for (const CanvasDraw& d : items) {
             for (MapCanvas& c : s.list) {
                 if (c.handle != d.handle) continue;  // destroyed meanwhile: its result goes with it
-                // a frame without a draw pass keeps what the last draw pass said
-                if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS && c.draws) break;
+                if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS && t_hud_drew &&
+                    c.state == KILN_MAP_CANVAS_DRAWN && c.session == f.session) {
+                    s.drawn_session = f.session;
+                    break;
+                }
                 c.state = d.state, c.why = d.why;
-                c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
                 if (d.state == KILN_MAP_CANVAS_DRAWN) {
+                    s.drawn_session = f.session;
+                    c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
                     c.frame = frame, c.session = f.session, ++c.draws, ++s.draws;
                     c.visible = d.p.visible, c.upm = d.p.units_per_metre, c.world_w = f.world_w, c.world_d = f.world_d;
                 }
@@ -301,6 +315,7 @@ void on_canvas_close_impl() {
             }
         }
     }
+    t_hud_drew = t_hud_drew || any;
     if (!fault.empty()) {
         logf(KILN_LOG_ERROR, "kiln.map: drawing a map canvas failed (%s): map canvases are off until the game restarts",
              fault.c_str());
@@ -309,7 +324,9 @@ void on_canvas_close_impl() {
     }
 }
 void KILN_CALL on_canvas_close(KilnRegisters*, void*) {
-    if (g_canvas_plan.load(std::memory_order_acquire) == 1) on_canvas_close_impl();
+    if (g_canvas_plan.load(std::memory_order_acquire) != 1 || !map_frame_sys10() || map_in_canvas_call()) return;
+    t_hud_seen = true;
+    on_canvas_close_impl();
 }
 
 bool canvas_usable() { return env().client_side && env().client_side(); }
@@ -342,6 +359,19 @@ void canvas_fill(MapCanvas& c, const KilnMapCanvasDesc& d, std::string&& name) {
 
 }  // namespace
 
+void map_canvas_frame_end(bool aborted) {
+    const bool skipped = aborted || !t_hud_seen;
+    t_hud_seen = t_hud_drew = false;
+    if (!skipped || !g_canvas_hooked.load() || g_canvas_plan.load() != 1) return;
+    std::lock_guard lk(canvas_mu());
+    CanvasState& s = canvases();
+    s.drawn_session = 0;
+    for (MapCanvas& c : s.list) {
+        c.state = KILN_MAP_CANVAS_WAITING;
+        c.why = KILN_MAP_CANVAS_WHY_SCREEN;
+    }
+}
+
 bool map_in_canvas_call() { return t_canvas_call; }
 void map_set_canvas_call(bool on) { t_canvas_call = on; }
 
@@ -362,6 +392,7 @@ void map_canvas_plan() {
                             {"map/view.fit", &s.fit, 0x3fc},              {"map/canvas.frame_play", &s.frame_play, 0x10000},
                             {"map/canvas.frame_draw", &s.frame_draw, 0x10000}, {"map/canvas.play_data", &s.play_data, 0x10000},
                             {"map/canvas.world_size", &s.world_size, 0x1000000}, {"map/canvas.material", &s.material, 0x1000000},
+                            {"map/canvas.hud_flags", &s.hud_flags, 0x100000}, {"map/canvas.hide_hud", &s.hide_hud, 0x7fffffff},
                             {"ui/sys.data", &s.sys_data, 0x100000},       {"ui/state.ui_state", &s.state_ui, 0x100000},
                             {"ui/state.play", &s.state_play, 0x100000},   {"ui/play.hud_screen", &s.play_hud, 0x100000},
                             {"ui/sys.frame_arg", &s.frame_arg, 0x10000},  {"ui/sys.canvas_w", &s.canvas_w, 0x10000},
@@ -414,7 +445,7 @@ void map_canvas_reset_for_tests() {
     g_cs = CanvasSites{};
     g_canvas_plan = 0;
     g_canvas_hooked = false;
-    t_canvas_call = false;
+    t_canvas_call = t_hud_seen = t_hud_drew = false;
 }
 
 KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc* desc, KilnHandle* out) {
@@ -488,6 +519,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
         r.size = sizeof r;
         std::string off;
         const bool is_off = canvas_feature_off(&off);
+        const uint64_t live = is_off ? 0 : canvas_session();
         std::string reason;
         {
             std::lock_guard lk(canvas_mu());
@@ -495,7 +527,8 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
             if (canvas == 0) {
                 r.canvases = static_cast<uint32_t>(s.list.size());
                 r.draws = s.draws;
-                r.state = is_off ? KILN_MAP_CANVAS_OFF : s.drawn_last ? KILN_MAP_CANVAS_DRAWN : KILN_MAP_CANVAS_WAITING;
+                r.state = is_off ? KILN_MAP_CANVAS_OFF : live && live == s.drawn_session ? KILN_MAP_CANVAS_DRAWN
+                                                                                          : KILN_MAP_CANVAS_WAITING;
                 r.why = is_off ? KILN_MAP_CANVAS_WHY_UNAVAILABLE : KILN_MAP_CANVAS_WHY_NONE;
                 std::snprintf(r.display_name, sizeof r.display_name, "%s", "Map canvases");
                 reason = is_off ? off : (!g_canvas_hooked.load() ? canvas_why_text(KILN_MAP_CANVAS_WHY_NO_FRAME) : "");
@@ -515,6 +548,10 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                     r.state = KILN_MAP_CANVAS_OFF;
                     r.why = c->why == KILN_MAP_CANVAS_WHY_FAULTED ? c->why : uint32_t{KILN_MAP_CANVAS_WHY_UNAVAILABLE};
                     reason = off;
+                } else if (!live || (c->state == KILN_MAP_CANVAS_DRAWN && live != c->session)) {
+                    r.state = KILN_MAP_CANVAS_WAITING;
+                    r.why = live ? KILN_MAP_CANVAS_WHY_NO_FRAME : KILN_MAP_CANVAS_WHY_NOT_PLAYING;
+                    reason = canvas_why_text(r.why);
                 } else if (!g_canvas_hooked.load()) {
                     r.state = KILN_MAP_CANVAS_WAITING, r.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
                     reason = canvas_why_text(r.why);

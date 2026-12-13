@@ -1353,6 +1353,7 @@ __declspec(noinline)
 #endif
 void map_frame_finish(MapCollect* c, uintptr_t sys10) {
     map_native_frame_end();
+    map_canvas_frame_end(false);
     if (!c) return;
     const MapCollect snap = *c;
     if (snap.trace) trace_frame_end(snap);
@@ -1391,6 +1392,7 @@ void map_frame_abort() {
     if (!t_map_frames.leave(map_frame_sp())) return;
     t_map = nullptr;
     map_native_frame_end();
+    map_canvas_frame_end(true);
 }
 
 void hk_map_frame(void* sys10, void* p2) {

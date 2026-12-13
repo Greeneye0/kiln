@@ -31,7 +31,7 @@ minimap.Dispose();   // or let the mod unload
 - **Only the map.** The game's marker icons, the player's arrow, Kiln markers and map layers are not on a canvas: draw
   your own on top with Kiln.Ui at `view.ToUi(...)`.
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
-  is open; `Visible = false` keeps it without drawing.
+  is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
 - **Ready and Reason.** `minimap.Ready` is true when it was drawn in the last HUD frame; otherwise `minimap.Reason` says
   why in plain words (no world yet, another screen, hidden, the map not ready, canvases off here). The canvas waits and
   draws again on its own.

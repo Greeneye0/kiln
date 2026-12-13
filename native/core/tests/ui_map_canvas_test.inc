@@ -146,6 +146,8 @@ void measured() {
     fake::constants["map/canvas.play_data"] = kPlayData;
     fake::constants["map/canvas.world_size"] = kWorld;
     fake::constants["map/canvas.material"] = kMaterial;
+    fake::constants["map/canvas.hud_flags"] = 0xb0;
+    fake::constants["map/canvas.hide_hud"] = 0x1000;
     // pan limits (map-pan.json on 27234833)
     fake::symbols["ui/MapViewUpdateMerge"] = kMerge;
     fake::symbols["ui/MapMenuViewUpdateReturn"] = kMenuRet;
@@ -199,12 +201,12 @@ void inner(void*, void*) {
 void frame(FakeGame& g) {
     g_game = &g;
     fake::screen.frame = g_frame++;  // the last completed frame while this one runs
-    alignas(8) uint8_t state[16] = {}, play[8] = {};
+    alignas(8) uint8_t state[16] = {};
     const uintptr_t data = reinterpret_cast<uintptr_t>(state);
     FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(&data));  // sys10 + ui/sys.data
     state[0] = static_cast<uint8_t>(fake::screen.ui_state);
-    FakeGame::put(state, 8, reinterpret_cast<uintptr_t>(play));
-    play[0] = g_hud;
+    FakeGame::put(state, 8, reinterpret_cast<uintptr_t>(g_mc.upd));
+    g_mc.upd[0] = g_hud;
     for (auto& r : fake::raws)
         if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&inner);
     frame_hook()(g.sys10(), nullptr);
@@ -840,6 +842,53 @@ void pan_world_lifetime() {
     fake::have_client = true;
 }
 
+void skipped_hud() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Every", {0, 0, 100, 100}, 20, 20, 50, 50, KILN_MAP_CANVAS_ALL_SCREENS);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    frame(g);
+    for (uint8_t hud : {0, 0x33, 0x34, 0x35}) {
+        g_hud = hud;
+        calls.clear();
+        frame(g);
+        CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_SCREEN, "ALL_SCREENS excludes HUD state %u", hud);
+    }
+    g_hud = ctl::kInGame;
+    FakeGame::put(g_mc.upd, 0xb0, uint32_t{0x1000});
+    calls.clear();
+    frame(g);
+    CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_SCREEN, "a suppressed HUD stays blank even on InGame");
+    FakeGame::put(g_mc.upd, 0xb0, uint32_t{0});
+    frame(g);
+    g_passes.clear();  // PlayStateUi returns before the close mid, e.g. NoUi
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_WAITING && info(h).reason[0] && info().state == KILN_MAP_CANVAS_WAITING,
+          "no play HUD close this UI frame: previous draw no longer ready");
+    g_passes = {true};
+    frame(g);
+    fake::client.local_player = 0;
+    live_world = false;
+    CHECK(info(h).why == KILN_MAP_CANVAS_WHY_NOT_PLAYING, "leaving a client world invalidates readiness even before a UI frame");
+    calls.clear();
+    frame(g);
+    CHECK(calls.empty(), "a retained session counter alone cannot authorize a draw");
+    live_world = true;
+    fake::client = ClientNow{7, 4, 200};
+    CHECK(info(h).state == KILN_MAP_CANVAS_WAITING, "still waiting before the new world's first draw");
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN && info(h).session == 4, "same canvas draws in the new world");
+    g_passes = {true, false};
+    frame(g);
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "a later layout pass in the same frame keeps its drawing pass");
+    g_passes = {false};
+    frame(g);
+    CHECK(info(h).why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS, "an entire layout-only frame cannot claim a draw");
+    g_passes = {true};
+}
+
 void run() {
     install();
     arithmetic();
@@ -849,6 +898,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    skipped_hud();
     pan_world_lifetime();
     pan_rollback();
     shared_install_gate();

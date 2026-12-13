@@ -1,14 +1,23 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.map v5 canvases (dev.33 lane atlas, Q6): the game's own world-map drawing (ui/MapCanvasDraw, map.view's) called by Kiln into a rectangle a mod names on the play HUD. Kiln's mid sits on the play state's root-frame close in PlayStateUi (ui/PlayHudClose: after the HUD screen, the loot log and every HUD widget, before UiFrameEnd closes the frame), so a canvas is a child of that frame and draws over the HUD. Per canvas: UiScopeOpen with a Kiln node name, the node's laid-out rectangle (ui/node.rect) set to the projected world for the call and put back after, the game's UI scissor pushed (ui/ClipPush on the UI context, its depth ui/ctx.clip_depth checked to come back) and popped (ui/ClipPop), MapCanvasDraw with a Kiln view block (map/view.zoom: UI units per metre, map/view.size: the world, map/view.fit: map/FitBase / the shorter side, as the game's view init sets it), then UiFrameEnd. Before the call Kiln checks every pointer MapCanvasDraw follows without a test: [menu/UiFrameCtx] + map/canvas.frame_play and + map/canvas.frame_draw, the play data (+ map/canvas.play_data) and its map material block (+ map/canvas.material). Client 27234833 (598f0973) only; static analysis only, nothing of it run. Evidence: dev33/out/api-atlas/NOTES.md (Q6 RE); proofs: native/core/tests/map_canvas_sigdb_test.py.",
+  "comment": "kiln.map v5 canvases (dev.33 lane atlas, Q6): the game's own world-map drawing (ui/MapCanvasDraw, map.view's) called by Kiln into a rectangle a mod names on the play HUD. Kiln's mid sits on the close of the HUD visibility scope in PlayStateUi (ui/PlayHudClose: after the HUD screen, the loot log and every HUD widget, before UiFrameEnd closes the frame), so a canvas is a child of that frame and draws over the HUD. Per canvas: UiScopeOpen with a Kiln node name, the node's laid-out rectangle (ui/node.rect) set to the projected world for the call and put back after, the game's UI scissor pushed (ui/ClipPush on the UI context, its depth ui/ctx.clip_depth checked to come back) and popped (ui/ClipPop), MapCanvasDraw with a Kiln view block (map/view.zoom: UI units per metre, map/view.size: the world, map/view.fit: map/FitBase / the shorter side, as the game's view init sets it), then UiFrameEnd. Before the call Kiln checks every pointer MapCanvasDraw follows without a test: [menu/UiFrameCtx] + map/canvas.frame_play and + map/canvas.frame_draw, the play data (+ map/canvas.play_data) and its map material block (+ map/canvas.material). Client 27234833 (598f0973) only; static analysis only, nothing of it run. Evidence: dev33/out/api-atlas/NOTES.md (Q6 RE); proofs: native/core/tests/map_canvas_sigdb_test.py.",
   "symbols": {
+    "@map/canvas.hud": {
+      "comment": "PlayStateUi tests bit 0x1000 of play+0xb0 and sets the HUD visibility animation target to the inverse, before opening the scope closed at PlayHudClose.",
+      "find": [
+        {
+          "pattern": "41 8B B6 {map/canvas.hud_flags:d32} 4C 8D 0D ?? ?? ?? ?? 48 8B 4D C8 48 BA 69 0D 7F 10 DF 19 32 FC 41 B8 18 00 00 00 C7 44 24 20 01 00 00 00 81 E6 {map/canvas.hide_hud:d32} E8",
+          "scope": {"symbol": "ui/PlayStateUi", "size": 4096}
+        }
+      ]
+    },
     "ui/PlayHudClose": {
-      "comment": "PlayStateUi's last block (27234833 0xc71c53): `lea rcx, [rbp-0x40]; call UiFrameEnd` closing the play state's root frame. Three paths join here (the play HUD after its widgets, and two full-screen states 0x34/0x35); Kiln reads the HUD screen itself (ui/play.hud_screen) and draws only where the canvas asks for it. The 7 bytes lea + call head are relocated by the mid; no branch lands inside them.",
+      "comment": "PlayStateUi at 0xc71c39 on 27234833, just before the HUD visibility scope closes. Only the HUD path reaches this 7-byte lea. The two full-screen branches bypass it and rejoin at the root close 0xc71c53.",
       "find": [
         {
           "pattern": "48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? EB 05 E8 ?? ?? ?? ?? 48 8D 4D C0 E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8",
-          "offset": 26,
+          "offset": 0,
           "scope": {"symbol": "ui/PlayStateUi", "size": 4096}
         }
       ]
@@ -65,6 +74,8 @@
     }
   },
   "constants": {
+    "map/canvas.hud_flags": {"min_votes": 1},
+    "map/canvas.hide_hud": {"min_votes": 1},
     "ui/ctx.clip_depth": {"min_votes": 1},
     "map/canvas.frame_play": {"min_votes": 1},
     "map/canvas.frame_draw": {"min_votes": 1},
@@ -85,12 +96,15 @@
         "ui/ClipPop",
         "menu/UiFrameCtx",
         "map/FitBase",
+        "@map/canvas.hud",
         "@map/canvas.world",
         "@map/canvas.reads",
         "@map/canvas.material",
         "@map/view.fit_init"
       ],
       "constants": [
+        "map/canvas.hud_flags",
+        "map/canvas.hide_hud",
         "ui/scope.node",
         "ui/node.rect",
         "ui/ctx.kind",
@@ -121,6 +135,8 @@
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
             "constants": {
+              "map/canvas.hud_flags": 176,
+              "map/canvas.hide_hud": 4096,
               "ui/scope.node": 8,
               "ui/node.rect": 276,
               "ui/ctx.kind": 8,

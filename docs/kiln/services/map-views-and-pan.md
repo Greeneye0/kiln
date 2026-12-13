@@ -54,8 +54,8 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 | `KILN_MAP_CANVAS_SKIPPED` | hidden by its flags, or its rectangle lies outside the UI canvas |
 | `KILN_MAP_CANVAS_OFF` | will not draw: `reason` says why (feature off, a fault, a server) |
 
-`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). A frame that
-passes the canvas's draw point without a draw pass (the game's layout pass) keeps the last drawn result. Canvas 0 is the
+`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). A layout
+pass preserves a draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the
 service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
 
 Return codes: `INVALID_ARGUMENT` for owner 0, a missing desc or handle, a short desc, an empty name, unknown flags,
@@ -72,8 +72,9 @@ rotation or a circular mask from this call.
 
 ### Where and when it draws
 
-kiln.map links the close of the play state's root UI frame (sigdb `ui/PlayHudClose`), after the game's own HUD widgets,
-so a canvas draws over them. For each live, visible canvas, in that frame only, when the frame records draws and the play
+kiln.map links the end of the play HUD path (`ui/PlayHudClose`), after the HUD widgets and before their visibility
+scope closes. The two full-screen paths bypass this link. A hidden HUD suppresses even `ALL_SCREENS`, which opts
+into the ordinary inventory, map and menu screens. For each live, visible canvas, in that frame only, when the frame records draws and the play
 HUD is the screen (or the canvas asks for every screen):
 
 1. it opens a UI scope of Kiln's own (one stable node per canvas, never a game widget's);
@@ -170,8 +171,7 @@ Rows and citations: `sigdb/capabilities/map.json`.
 
 Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
-file (read, never run): the HUD close is the play state root frame's single close joined by its other two paths with no
-branch into the link's bytes; the clip push and pop are the game's clip stack on the same depth; the map draw reads its
+file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth; the map draw reads its
 view block only at the scale and the fit (its sub-layer callee only at the scale); the fit base is 2048; the view update
 keeps its view in one register for its whole body, its frame size gives the return address's place, the merge window has
 no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
