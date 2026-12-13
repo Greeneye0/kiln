@@ -16,7 +16,7 @@ KilnWorldLifetimeInternalApi life{};
 uint64_t session = 7;
 uintptr_t core_world = 100, storage_world = 100;
 uint32_t spawn_state = KILN_SPAWN_WORLD_RUNNING;
-bool layout_ok = true, replace_child = false, replace_parent = false;
+bool layout_ok = true, replace_child = false, replace_parent = false, parent_unreadable = false, missing_type = false;
 uint32_t child_epoch = 0, parent_epoch = 0;
 uint32_t side = KILN_SIDE_CLIENT, serial = 3, visits = 0;
 bool midstep = false, child = true, unreadable = false, truncated = false, fail_model = false;
@@ -74,6 +74,7 @@ int main() {
     };
     spawn.header = {sizeof spawn, KILN_SPAWN_VERSION};
     spawn.entity_info = [](KilnEntity id, KilnEntitySnapshot* s) -> KilnResult {
+        if (id == 5000 && parent_unreadable) return KILN_ERR_UNAVAILABLE;
         if (id == 5000 && replace_parent) ++parent_epoch;
         if (id == 6000) {
             ++visits;
@@ -85,6 +86,7 @@ int main() {
         return KILN_OK;
     };
     spawn.template_get = [](const KilnGuid*, KilnTemplateInfo* ti) -> KilnResult {
+        if (missing_type) return KILN_ERR_UNAVAILABLE;
         ti->kind = KILN_TEMPLATE_CREATURE;
         return KILN_OK;
     };
@@ -121,6 +123,11 @@ int main() {
         *replace = true;
         assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_INCARNATION);
         *replace = false;
+    }
+    for (auto* fault : {&parent_unreadable, &missing_type}) {
+        *fault = true;
+        assert(list() == KILN_OK && !result.ok && result.reason == KILN_VISUALS_ATTACH_SERVICES);
+        *fault = false;
     }
     midstep = true;
     assert(list() == KILN_ERR_WRONG_THREAD);

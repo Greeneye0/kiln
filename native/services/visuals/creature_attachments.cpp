@@ -269,11 +269,14 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     const auto parent_stamp = life->current(creature, &parent_inc);
     KilnEntitySnapshot me{};
     me.size = sizeof me;
-    if (s->entity_info(creature, &me) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_NOT_FOUND);
+    const auto info = s->entity_info(creature, &me);
+    if (info == KILN_ERR_NOT_FOUND) return refuse(result, KILN_VISUALS_ATTACH_NOT_FOUND);
+    if (info != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
     KilnTemplateInfo ti{};
     ti.size = sizeof ti;
-    if (!me.has_template || s->template_get(&me.template_guid, &ti) != KILN_OK ||
-        (ti.kind != KILN_TEMPLATE_CREATURE && ti.kind != KILN_TEMPLATE_NPC))
+    if (!me.has_template || s->template_get(&me.template_guid, &ti) != KILN_OK)
+        return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (ti.kind != KILN_TEMPLATE_CREATURE && ti.kind != KILN_TEMPLATE_NPC)
         return refuse(result, KILN_VISUALS_ATTACH_NOT_A_CREATURE);
     if (parent_stamp != KILN_OK || !parent_inc || life->same(creature, parent_inc) != 1)
         return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
