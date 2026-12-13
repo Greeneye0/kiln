@@ -98,6 +98,8 @@ internal static unsafe class MapCanvasNative
     /// <summary>Why kiln.map v5 is not usable here; "" when it is (a client with the table).</summary>
     public static string Missing(string what)
     {
+        if (MapRuntime.IsClientOverride == null && !Client.Available)
+            return "the client service is unavailable (offline or no kiln-core)";
         if (!IsClient()) return $"{what} are a game client's (this is a dedicated server)";
         if (T5 != null) return "";
         return MapNative.T == null && TableOverride == null
