@@ -39,9 +39,9 @@ private void RegisterCharm(ItemId charm)
     {
         if (e.Slot != _charm) return;
         if (e.Current is { } worn)
-            Log.Info($"Equipped {worn.DisplayName} for {e.Player}");
+            Log.Info($"{e.Player} is wearing {worn.DisplayName}");
         else
-            Log.Info($"Removed {e.Previous!.DisplayName} for {e.Player}");
+            Log.Info($"Charm slot empty or unavailable for {e.Player}");
     });
 }
 ```
@@ -53,8 +53,10 @@ private void RegisterCharm(ItemId charm)
   or `StorageFilter.Where` with a pure predicate compiled once over the server catalog. Omit it to allow any item.
   Use `_charm.Accepts(item)` to test the compiled rule.
 - On the server tick, read `_charm.Equipped(player)` for the actual `InventorySlot`. A null result means empty or
-  unavailable. Check `_charm.Status(player).Restored` for readiness. A restored item also raises the change event.
-  The event describes committed contents. Clear per-session effects on leave and unload.
+  unavailable. Check `_charm.Status(player).Restored` for readiness. `ExtraEquipmentChangedEvent` compares slot
+  reads on server ticks, including the first read of a restored item. A temporarily unreadable slot can also
+  give a null `Current`. Use the move result to confirm an unequip before awarding anything. Clear per-session
+  effects on leave and unload.
 - To change it in server code, pass an unmodified backpack slot from `Items.Read(player)` to
   `await _charm.Equip(player, slot)` or call `await _charm.Unequip(player)`. Inspect the returned `MoveResult`.
   One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
