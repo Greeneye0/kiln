@@ -254,7 +254,6 @@ internal sealed class VillagerFights
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
             return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
         if (Refused(order) is { } r) return r;
-        var walking = Villagers.Walks.IsWalking(v.Entity);
         using var walk = Villagers.Walks.ChangeOrder(v.Entity, "a new fight order");
         if (f != null && !Current(f, f.Mode))
             return No(VillagerCombatRefusal.Unavailable, "the ordered villager left the world");
@@ -270,7 +269,7 @@ internal sealed class VillagerFights
         {
             if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
             if (from == VillagerCombatMode.Downed) GetUp(f);
-            if (f.Mode == VillagerCombatMode.Fighting && (!ReferenceEquals(f.Order, order) || walking))
+            if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order))
                 _game.StopOrders(v.Entity);
             f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;
@@ -745,7 +744,6 @@ internal sealed class VillagerFights
     {
         var e = f.V.Entity;
         if (now < f.NextReturnMs) return;
-        if (Villagers.Walks.LeadsOrder(e, f.OrderGeneration)) return;  // since dev.33: a WalkTo leads him; AfterWalk starts the walk back
         if (!_game.Target(e).IsNone)
         {
             f.ReturnAway = -1;  // a fight moves him: the next walk starts afresh
@@ -789,12 +787,6 @@ internal sealed class VillagerFights
         var ready = f.Mode == VillagerCombatMode.Fighting && f.WorkerSkipped && f.BrainOn && f.WakeUntilMs == 0 &&
             (_game is not GameVillagerCombat || VillagerWalkDriver.FighterHere);
         return new VillagerWalks.Fight(f.Mode, f.Order, ready ? _game.Target(e) : EntityId.None, f.OrderGeneration, f.Mod, ready);
-    }
-
-    /// <summary>Since dev.33: a WalkTo of his ended: the walk back to his held post starts at the next look.</summary>
-    internal void AfterWalk(EntityId e)
-    {
-        if (_all.TryGetValue(e, out var f)) ForgetReturn(f);
     }
 
     private static void ForgetReturn(Entry f)

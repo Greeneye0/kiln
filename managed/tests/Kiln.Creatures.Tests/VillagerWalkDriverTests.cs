@@ -2,49 +2,22 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Xunit;
 
 namespace Kiln.CreaturesTests;
 
-// Exercise the real table-size check, layer arguments and release, even with an older ABI or a refused queue.
+// Exercise the native table-size gates and the boundary between worker and fighter steering.
 // The assembly disables parallel tests because native service tables are process globals.
 public sealed unsafe class VillagerWalkDriverTests
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Str { public byte* Ptr; public nuint Len; }
-
     private static readonly List<(ulong Owner, string Call)> Calls = [];
-    private static int _rc;
     private static bool _delivered;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Get(uint entity, uint field, uint index, CreaturesNative.Value* home)
-    {
-        home->Vec.X = 18;
-        return field == CreaturesNative.Home && entity == 41 ? CreaturesNative.Ok : 1;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Set(ulong owner, uint entity, uint field, uint index, CreaturesNative.Value* home)
-    {
-        Calls.Add((owner, $"home {home->Vec.X}"));
-        return field == CreaturesNative.Home && entity == 41 ? CreaturesNative.Ok : 1;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int AiSet(ulong owner, uint entity, Str component, Str path, Str value)
-    {
-        static string Read(Str s) => Encoding.UTF8.GetString(s.Ptr, (int)s.Len);
-        Calls.Add((owner, $"{Read(component)}.{Read(path)}={Read(value)}"));
-        return CreaturesNative.Ok;
-    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Send(ulong owner, uint entity, CreaturesNative.Vec3* post)
     {
         Calls.Add((owner, post == null ? "clear" : $"queue {post->X}"));
-        return _rc;
+        return CreaturesNative.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -64,45 +37,47 @@ public sealed unsafe class VillagerWalkDriverTests
     private static int Switch(uint entity, uint* enabled) => CreaturesNative.NotFound;
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(3)]
-    public void Only_an_available_queue_gets_layers_and_the_private_owner_always_releases_them(int rc)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Observing_the_existing_post_neither_queues_nor_clears_a_return(bool replaced)
     {
         var field = typeof(CreaturesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
         var original = field.GetValue(null);
         var table = new VillagerPostNative.Table();
         var t = (CreaturesNative.Table*)&table;
-        t->Get = &Get;
-        t->Set = &Set;
         t->ReleaseOwner = &Release;
-        *(nint*)&t->AiSet = (nint)(delegate* unmanaged[Cdecl]<ulong, uint, Str, Str, Str, int>)&AiSet;
         table.VillagerReturnToPost = &Send;
-        _rc = rc;
         Calls.Clear();
         try
         {
             field.SetValue(null, Pointer.Box(t, typeof(CreaturesNative.Table*)));
-            var w = new VillagerWalk(new VillagerWalks(), new Villager(new EntityId(41), 42),
-                new WorldPosition(40, 10, 0), 1, null, 1);
             *(uint*)t = (uint)sizeof(VillagerPostNative.Table) - 8;
-            Assert.False(VillagerWalkDriver.Queue(w));
-            Assert.Empty(Calls);
+            Assert.False(VillagerWalkDriver.FighterHere);
             *(uint*)t = (uint)sizeof(VillagerPostNative.Table);
-            // Full length alone does not make a fighter safe to inspect, drive and restore.
-            Assert.False(VillagerWalkDriver.Queue(w));
-            Assert.Empty(Calls);
+            Assert.False(VillagerWalkDriver.FighterHere);
             t->Inspect = &Inspect;
             t->TemplateGet = &Template;
             t->AiSwitchGet = &Switch;
-            w.Order = new VillagerFightOrder.Hold(new WorldPosition(8, 0, 0));
-            Assert.False(VillagerWalkDriver.Queue(w));
-            Assert.Empty(Calls); // another owner has changed the effective home
-            w.Order = new VillagerFightOrder.Hold(new WorldPosition(18, 0, 0));
-            Assert.Equal(rc == 0, VillagerWalkDriver.Queue(w));
-            VillagerWalkDriver.Release(w, sameOrder: false);
-            Assert.All(Calls, call => Assert.Equal(w.NativeOwner.Native, call.Owner));
-            Assert.Equal(["home 18", "Enemy01BehaviorState.homeZoneSetup.radius=0.75", "queue 40", "release"],
-                Calls.Select(c => c.Call));
+            Assert.True(VillagerWalkDriver.FighterHere);
+
+            var post = new WorldPosition(18, 0, 0);
+            var hold = new VillagerFightOrder.Hold(post);
+            var controller = new VillagerWalks
+            {
+                Clock = () => 1, Session = () => 1, OnTickThread = () => true, ServerThread = () => true,
+                ServerLive = () => true, Can = _ => true, CurrentMod = () => null,
+                PositionOf = _ => new WorldPosition(0, 0, 0), IncarnationOf = _ => 1, NpcOf = _ => 42,
+                TeleportsOf = _ => 0, FightOf = _ => new(VillagerCombatMode.Fighting, hold, EntityId.None),
+                CanSteer = _ => true, CanPause = (_, _) => true, RequestPath = (_, _, _) => null,
+            };
+            var v = new Villager(new EntityId(41), 42);
+            using var walk = controller.Start(v, post, 1);
+            controller.Pump();
+            Assert.Equal(VillagerWalkState.Walking, walk.State);
+            if (replaced) controller.IncarnationOf = _ => 2;
+            walk.Cancel();
+            Assert.Equal(replaced ? VillagerWalkState.Gone : VillagerWalkState.Canceled, walk.State);
+            Assert.Empty(Calls);
         }
         finally { field.SetValue(null, original); }
     }

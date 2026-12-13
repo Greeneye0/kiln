@@ -42,8 +42,6 @@ internal sealed class VillagerWalkFake : IKitFake
             NpcOf = e => state.Villagers.GetValueOrDefault(e)?.Villager.NpcId,
             StateOf = state.StateOf, TeleportsOf = _ => 0,
             CanSteer = w => state.Villagers.GetValueOrDefault(w.Villager.Entity) is { BrainOn: true, WorkerSkipped: true },
-            FighterWalk = w => { state.Calls.Add($"{w.Villager.Entity}: walk fighter {w.Target}"); return true; },
-            FighterRelease = (w, _) => state.Calls.Add($"{w.Villager.Entity}: release walk"),
             SendGoTo = (w, to) => state.Calls.Add($"{w.NpcId}: walk worker {to}"),
             StopWorker = (w, to) => state.Calls.Add($"{w.NpcId}: walk worker {to}"),
             CanPause = (_, _) => true, CivilianResume = _ => { },
@@ -67,6 +65,6 @@ internal sealed class VillagerWalkFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Villager walks", CoverageKind.RecordingFake,
         [Villagers.WalkCapability, Villagers.WalkFightingCapability],
-        "WalkTo over VillagerCombat's roster. A route is assumed and steering recorded. SetVillagerPosition drives " +
+        "WalkTo over VillagerCombat's roster. A route is assumed. Workers record moves and fighters keep their existing post. SetVillagerPosition drives " +
         "arrival. No terrain, engine movement, native range layers or competing worker orders are simulated."));
 }

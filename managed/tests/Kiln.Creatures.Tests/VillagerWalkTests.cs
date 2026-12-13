@@ -20,7 +20,7 @@ public sealed class VillagerWalkTests
         public VillagerWalks.Fight? Fight;
         public int? Teleports = 5;
         public double Leash = 51;
-        public readonly List<WorldPosition> GoTos = [], FighterWalks = [];
+        public readonly List<WorldPosition> GoTos = [];
         public int Holds, Unholds, Resumes, Narrows;
         public readonly List<double> Widens = [];
         public readonly List<ulong> Cancels = [];
@@ -58,9 +58,6 @@ public sealed class VillagerWalkTests
                 SendGoTo = (_, p) => GoTos.Add(p),
                 StopWorker = (_, p) => GoTos.Add(p),
                 CanSteer = _ => true,
-                FighterWalk = w => { FighterWalks.Add(w.Target); return true; },
-                FighterRelease = (_, _) => { },
-                FighterResume = _ => Resumes++,
                 Hold = _ => Holds++,
                 HeldForWalk = _ => true,
                 Unhold = _ => Unholds++,
@@ -399,15 +396,15 @@ public sealed class VillagerWalkTests
     }
 
     [Fact]
-    public void A_held_fighter_walks_on_the_games_walk_and_his_hold_resumes_after()
+    public void A_held_fighter_reaches_the_post_without_a_second_driver()
     {
-        var hold = new VillagerFightOrder.Hold(Post);
+        var hold = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None) };
         var w = s.W.Start(Ann, Far, 1);
         Assert.Equal(0, s.Holds);  // his fight's own hold: no walk reason
         s.Answer(QueryPathStatus.Found, reaches: true);
         s.Step();
-        Assert.Equal([Far], s.FighterWalks);
+        Assert.Equal(VillagerWalkState.Walking, w.State);
         Assert.Empty(s.GoTos);  // never both drivers
         s.At[Ann.Entity] = new WorldPosition(58.6, 0, 0);
         s.Step(5000);
@@ -415,28 +412,28 @@ public sealed class VillagerWalkTests
         s.At[Ann.Entity] = new WorldPosition(59, 0, 0);
         s.Step();
         Assert.True(Result(w).Ok);
-        Assert.Equal(1, s.Resumes);
+        Assert.Equal(0, s.W.Count);
         Assert.Equal(0, s.Unholds);
     }
 
     [Fact]
     public void A_fighter_is_interrupted_by_a_fight_and_superseded_by_a_new_order()
     {
-        var hold = new VillagerFightOrder.Hold(Post);
+        var hold = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None), PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
         s.Fight = new(VillagerCombatMode.Fighting, hold, new EntityId(99));
         s.Step();
         Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
-        Assert.Equal(1, s.Resumes);
+        Assert.Equal(0, s.W.Count);
 
         s.Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None);
         var x = s.W.Start(Ann, Far, 1);
-        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);  // equal, but a new order
+        s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Far), EntityId.None);  // equal, but a new order
         s.Step();
         Assert.Equal(VillagerWalkState.Superseded, Result(x).State);
-        Assert.Equal(1, s.Resumes);  // the new order drives him: no resume of the old one
+        Assert.Equal(0, s.W.Count);
 
         s.Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None);
         var y = s.W.Start(Ann, Far, 1);
@@ -448,9 +445,9 @@ public sealed class VillagerWalkTests
     [Fact]
     public void A_fighter_that_makes_no_headway_stalls()
     {
-        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None), PathRefused = true };
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Far), EntityId.None), PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
-        for (var i = 0; i < 6 && !w.Completion.IsCompleted; i++) s.Step(VillagerWalks.FighterRetryMs);
+        for (var i = 0; i < 6 && !w.Completion.IsCompleted; i++) s.Step(VillagerWalks.FighterSampleMs);
         Assert.Equal(VillagerWalkState.Stalled, Result(w).State);
     }
 
@@ -525,71 +522,75 @@ public sealed class VillagerWalkTests
         new(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
 
     [Fact]
-    public void Superseding_a_queued_fighter_walk_releases_it_even_when_the_replacement_cannot_start()
+    public void Superseding_a_post_observation_can_finish_immediately_when_in_range()
     {
-        var hold = new VillagerFightOrder.Hold(Home);
+        var hold = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None), PathRefused = true };
         var first = s.W.Start(Ann, Far, 1);
         s.Step();
-        Assert.Single(s.FighterWalks);
+        Assert.Equal(VillagerWalkState.Walking, first.State);
         var next = s.W.Start(Ann, Home, 1);
         Assert.Equal(VillagerWalkState.Superseded, Result(first).State);
         Assert.Equal(VillagerWalkState.Arrived, Result(next).State);
-        Assert.Equal(1, s.Resumes);
+        Assert.Equal(0, s.W.Count);
     }
 
     [Fact]
     public void Cancel_after_a_replacement_order_does_not_resume_or_clear_the_new_post()
     {
-        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Watch(Post), EntityId.None), PathRefused = true };
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Watch(Far), EntityId.None), PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
         s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Home), EntityId.None);
         w.Cancel();
-        Assert.Equal(0, s.Resumes);
+        Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
+        Assert.Empty(s.GoTos);
     }
 
     [Fact]
-    public void Only_the_temporary_active_destination_can_be_stopped()
+    public void A_detour_does_not_borrow_a_hold_or_an_alarmed_watch()
     {
-        Assert.True(VillagerWalkDriver.ShouldStop(EnemyState.ReturnHome, Far, Far, Post));
-        Assert.False(VillagerWalkDriver.ShouldStop(EnemyState.ReturnHome, Post, Far, Post));
-        Assert.False(VillagerWalkDriver.ShouldStop(EnemyState.ReturnHome, Post, Post, Post));
-        Assert.False(VillagerWalkDriver.ShouldStop(EnemyState.Combat, Far, Far, Post));
-        Assert.False(VillagerWalkDriver.ShouldStop(EnemyState.ReturnHome, Home, Far, Post));
+        var s = new Script();
+        foreach (var order in new VillagerFightOrder[] { new VillagerFightOrder.Hold(Post), new VillagerFightOrder.Watch(Post) })
+        {
+            s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None);
+            Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+            Assert.Empty(s.Paths);
+            Assert.Empty(s.GoTos);
+            Assert.Equal(0, s.Holds);
+        }
     }
 
     [Fact]
-    public void A_refused_fighter_request_releases_the_layer_before_completion()
+    public void A_fighter_losing_post_control_cannot_claim_arrival()
     {
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Watch(Post), EntityId.None), PathRefused = true };
-        s.W.FighterWalk = _ => false;
-        var released = 0;
-        s.W.FighterRelease = (walk, _) => { Assert.False(walk.Completion.IsCompleted); released++; };
-        var w = s.W.Start(Ann, Far, 1);
+        var w = s.W.Start(Ann, Post, 1);
         s.Step();
-        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
-        Assert.Equal(1, released);
-        Assert.Equal(1, s.Resumes);
+        s.W.CanSteer = _ => false;
+        s.At[Ann.Entity] = Post;
+        s.Step(5000);
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Empty(s.GoTos);
     }
 
     [Fact]
     public void Reissuing_the_same_record_has_its_own_generation()
     {
-        var order = new VillagerFightOrder.Hold(Post);
+        var order = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, new object()), PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
         s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, new object());
         s.Step();
         Assert.Equal(VillagerWalkState.Superseded, Result(w).State);
-        Assert.Equal(0, s.Resumes);
+        Assert.Equal(0, s.W.Count);
     }
 
     [Fact]
     public void A_fighter_cannot_arrive_outside_the_requested_3D_radius()
     {
-        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None), PathRefused = true };
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(new WorldPosition(0, 1.4, 0)), EntityId.None), PathRefused = true };
         var w = s.W.Start(Ann, new WorldPosition(0, 1.4, 0), 1);
         s.Step();
         Assert.False(w.Completion.IsCompleted);
@@ -601,7 +602,7 @@ public sealed class VillagerWalkTests
     [Fact]
     public void Enemy_walk_requires_a_live_worker_skip_owner_features_and_no_guard()
     {
-        var order = new VillagerFightOrder.Hold(Post);
+        var order = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, Ready: false) };
         Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
         s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, Owner: TestMod("foreign"));
@@ -612,7 +613,7 @@ public sealed class VillagerWalkTests
         s.Answer(QueryPathStatus.Found, true);
         s.Step();
         Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
-        Assert.Empty(s.FighterWalks);
+        Assert.Empty(s.GoTos);
         const EnemyFeatures both = EnemyFeatures.Move | EnemyFeatures.ReturnHome;
         Assert.True(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, both));
         Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Combat, EntityId.None, both));
@@ -961,19 +962,17 @@ public sealed class VillagerWalkTests
     }
 
     [Fact]
-    public void An_inspect_refusal_after_queueing_still_releases_only_the_fighter_walk()
+    public void An_inspect_refusal_ends_observation_without_touching_the_order()
     {
-        var hold = new VillagerFightOrder.Hold(Home);
+        var hold = new VillagerFightOrder.Hold(Far);
         var s = new Script { Fight = new(VillagerCombatMode.Fighting, hold, EntityId.None), PathRefused = true };
         var w = s.W.Start(Ann, Far, 1);
         s.Step();
-        var released = new List<(VillagerWalk Walk, bool Same)>();
-        s.W.FighterRelease = (walk, same) => released.Add((walk, same));
         s.W.FightOf = _ => throw new InvalidOperationException("cannot inspect");
         s.Step();
-        Assert.Equal([(w, false)], released);
+        Assert.Empty(s.GoTos);
         Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
-        Assert.Equal(0, s.Resumes);
+        Assert.Equal(0, s.W.Count);
     }
 
     [Theory]
@@ -1180,7 +1179,7 @@ public sealed class VillagerWalkTests
     public void Losing_the_driver_during_a_query_prevents_commands(bool fighter)
     {
         var s = new Script();
-        if (fighter) s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None);
+        if (fighter) s.Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Far), EntityId.None);
         var walk = s.W.Start(Ann, Far, 1);
         if (fighter) s.FightingOn = false;
         else s.WalkOn = false;
@@ -1188,7 +1187,7 @@ public sealed class VillagerWalkTests
         s.Step();
         Assert.Equal(VillagerWalkState.Unavailable, walk.State);
         Assert.Empty(s.GoTos);
-        Assert.Empty(s.FighterWalks);
+        Assert.Equal(0, s.W.Count);
     }
 
     [Fact]
@@ -1257,7 +1256,7 @@ public sealed class VillagerWalkTests
             try
             {
                 ModContext.CurrentMod = owner;
-                Assert.True(VillagerCombat.Fight(v, new VillagerFightOrder.Hold(Home)).Ok);
+                Assert.True(VillagerCombat.Fight(v, new VillagerFightOrder.Hold(Post)).Ok);
                 return v.WalkTo(Post);
             }
             finally { ModContext.CurrentMod = outer; }
@@ -1271,7 +1270,7 @@ public sealed class VillagerWalkTests
         kiln.Step();
         Assert.Equal(VillagerWalkState.Canceled, walk.State);
         Assert.Null(kiln.Run(() => VillagerCombat.Get(v)));
-        Assert.Single(kiln.VillagerCombat.Calls, call => call.Contains("release walk"));
+        Assert.False(kiln.VillagerCombat.WorkerSkipped(v));
     }
 
     [Fact]
@@ -1415,7 +1414,7 @@ public sealed class VillagerWalkTests
     [Fact]
     public void A_fighter_cannot_skip_a_worker_order_owned_by_someone_else()
     {
-        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Post), EntityId.None) };
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(Far), EntityId.None) };
         s.W.CanPause = (_, _) => false;
         Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
         Assert.Empty(s.Paths);

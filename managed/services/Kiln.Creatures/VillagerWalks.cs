@@ -3,28 +3,25 @@
 // bed and order options as they were.
 //
 // A walk is a lease on the villager's locomotion, one per villager, bound to the mod, the server session, the villager's
-// incarnation, roster id and order generation. While it runs the
-// drivers that would steer him elsewhere are suspended for him alone: Follow's and HoldAt's pumps (VillagerFollows,
-// VillagerHolds) and the walk back to a held post (VillagerFights.MaybeReturnToPost). Health, death, combat bookkeeping,
-// downing and timed expiry keep running.
+// incarnation, roster id and order generation. Follow, Stay and HoldAt steering wait. A fighter's own return to
+// its post continues. Health, death, combat bookkeeping, downing and timed expiry keep running.
 //
 // Drivers (one per walk, never both):
 //   civilian (no fight order, or a calm Watch): the owner-scoped npc_go_to queue, resent while he is not walking, under kiln.routines' hold with the
 //     walk's own reason (KeepHome, NoRoam) and, for a point beyond his leash, the walk's own leash layer on his private
 //     copy ("kiln.villagers:walk"), never a mod's bed or work range layers. A villager in a task of his own (asleep,
 //     seated, eating, talking, on his way to work) is Busy: suspending and resuming those is not proven.
-//   fighter (a Hold, or a Watch while alarmed, with no target): the game's own ReturnHome walk on the navigation grid,
-//     started toward the point by kiln.creatures' villager_return_to_post (the b-villager-hold lane's evidence). The
-//     walk tightens the path walker’s stopping distance to fit the requested radius. An Escort or an Attack
-//     steers him with the guard order or a held target every few seconds: Busy, not overridden.
+//   fighter (a Hold or an alarmed Watch without a target): observe the existing return to its post. The native
+//     return queue has no incarnation token and temporary home layers cannot be safely restored on a reused ID.
+//     Never replace the order's destination or take ownership of its return.
 // Arrival is the villager's own 3D distance to the point, also when he already stands there; never a ticket. Before
 // the drive one walk-profile query checks the grid. NoStartNode yields NoGrid. An ambiguous or malformed answer is
 // Unavailable. A route ending elsewhere or none is Unreachable. A query without a search result (queue full,
 // timed out, too long a search) leaves the judgement to the walk itself. A point farther than one query
 // (Queries.MaxPathDistance) is Unreachable at once: routes in legs are not built.
 //
-// A walk ends exactly once: its path query cancelled, its hold reason dropped, its leash layer removed, the fighter's
-// live order eligible to steer again before Completion. A newer WalkTo of the same mod supersedes it; another
+// A walk ends exactly once: its path query cancelled, its hold reason dropped, its leash layer removed before
+// Completion. A newer WalkTo of the same mod supersedes it; another
 // mod's is Busy. A public command on the villager (GoTo, Teleport, Stay, Follow, HoldAt, Release) supersedes it, as does
 // a new fight order; a fight, downing, an alarm, a calm Watch, a teleport that moves him (the engine's, his unstuck
 // step's, a mod's) interrupt it; despawn is Gone; another server world interrupts it.
@@ -35,9 +32,9 @@ namespace Kiln;
 /// <summary>Where a <see cref="Villager.WalkTo"/> is. Since dev.33.</summary>
 public enum VillagerWalkState
 {
-    /// <summary>Waiting for the path query before issuing a movement command.</summary>
+    /// <summary>Waiting for the path query. A fighter’s existing return continues.</summary>
     PathPending,
-    /// <summary>Steering toward the point. A queued command does not confirm movement.</summary>
+    /// <summary>Steering a worker or observing a fighter’s existing return. Movement is unconfirmed.</summary>
     Walking,
     /// <summary>He is at the point (within the arrive radius, measured in 3D). The only success.</summary>
     Arrived,
@@ -118,8 +115,8 @@ public sealed class VillagerWalk : IDisposable
     /// <summary>In words, never null or empty: "Walk of villager 1234: walking".</summary>
     public string DisplayName => $"Walk of villager {Villager.Entity.Value}: {State.DisplayName().ToLowerInvariant()}";
 
-    /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already. Kiln requests a stop where possible and his
-    /// surviving order resumes. From another thread cancellation is observed on the next server step.</summary>
+    /// <summary>Ends the walk (<see cref="VillagerWalkState.Canceled"/>) unless it ended already. Kiln requests a worker stop where
+    /// possible. A fighter's order keeps control. From another thread cancellation is observed on the next server step.</summary>
     [AnyThread]
     public void Cancel() => _owner.Cancel(this);
 
@@ -178,11 +175,11 @@ public sealed partial class Villager
 {
     /// <summary>Requests a walk to <paramref name="point"/> on the server step. A surviving Follow, Stay, HoldAt, Hold
     /// or Watch resumes when the walk ends. The walk never teleports him or changes his bed or saved home. Since dev.33.</summary>
-    /// <remarks>Fighters require <see cref="Villagers.WalkFightingCapability"/>. During their walk the enemy brain can use
-    /// the destination as its temporary home zone. The underlying order regains control before completion. A new command,
-    /// task, fight or server session can end the walk early. Escort, Attack, occupied workers and orders in transition
-    /// report Busy. A fighter must be idle, waiting at home or returning home, with the order's post as the current
-    /// home zone. A pending worker move can be withdrawn. Stopping after delivery is best effort.</remarks>
+    /// <remarks>Fighters require <see cref="Villagers.WalkFightingCapability"/>. For a Hold or alarmed Watch,
+    /// WalkTo can observe the order's return to its own post. A detour reports Busy unless already in range.
+    /// Cancellation ends observation and leaves the order in control. Escort, Attack, occupied workers and
+    /// orders in transition report Busy. A new command, task, fight or server session can end the walk early.
+    /// A pending worker move can be withdrawn. Stopping after delivery is best effort.</remarks>
     /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
     /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
     /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (positive and finite, default 1).
@@ -222,7 +219,7 @@ public static partial class Villagers
     /// kiln.routines holds, path queries and server entity identity. Since dev.33.</summary>
     public const string WalkCapability = "villagers.walk";
 
-    /// <summary>Walks of a fighter with a Hold or an alarmed Watch: <see cref="WalkCapability"/>, villager combat and
+    /// <summary>Observing a Hold or alarmed Watch returning to its own post requires <see cref="WalkCapability"/>, villager combat and
     /// kiln.creatures' walk to a post. Since dev.33.</summary>
     public const string WalkFightingCapability = "villagers.walk.fighting";
 
@@ -232,7 +229,7 @@ public static partial class Villagers
 /// <summary>The walks of the running world, one per villager (tick thread).</summary>
 internal sealed class VillagerWalks
 {
-    internal const long PumpMs = 250, ResendMs = 4000, StallMs = 4000, FighterRetryMs = 3000, PathWaitMs = 15_000;
+    internal const long PumpMs = 250, ResendMs = 4000, StallMs = 4000, FighterSampleMs = 3000, PathWaitMs = 15_000;
     internal const int StallLimit = 3;
     internal const double StoodMetres = 1, JumpMetres = 12, ProgressMetres = 1;
     internal const long JumpMs = 2500;
@@ -264,9 +261,6 @@ internal sealed class VillagerWalks
     internal Action<VillagerWalk, WorldPosition> SendGoTo = VillagerWalkDriver.QueueWorker;
     internal Action<VillagerWalk, WorldPosition> StopWorker = VillagerWalkDriver.QueueWorker;
     internal Func<VillagerWalk, bool> CanSteer = VillagerWalkDriver.CanSteer;
-    internal Func<VillagerWalk, bool> FighterWalk = VillagerWalkDriver.Queue;
-    internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
-    internal Action<EntityId> FighterResume = static e => VillagerCombat.Fights.AfterWalk(e);
     internal Action<Villager> Hold = static v => Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForWalk);
     internal Func<EntityId, bool> HeldForWalk = static e => Villagers.Holds.WalkReady(e);
     internal Action<EntityId> Unhold = static e => Villagers.Holds.EndWalk(e);
@@ -347,11 +341,8 @@ internal sealed class VillagerWalks
 
     internal int Count => _walks.Count;
 
-    /// <summary>A walk leases him now: his Follow, HoldAt and post walk wait.</summary>
+    /// <summary>A walk is active. Follow, Stay and HoldAt steering wait.</summary>
     internal bool IsWalking(EntityId e) => _walks.TryGetValue(e, out var w) && w.Session == Session();
-
-    internal bool LeadsOrder(EntityId e, object generation) =>
-        _walks.TryGetValue(e, out var w) && w.Session == Session() && w.Fighter && ReferenceEquals(w.OrderGeneration, generation);
 
     private static bool SameOrder(VillagerWalk w, Fight live) =>
         ReferenceEquals(w.Order, live.Order) && ReferenceEquals(w.OrderGeneration, live.Generation);
@@ -421,6 +412,9 @@ internal sealed class VillagerWalks
                 $"{at.DistanceTo(point):F0} m away: one path query covers {Queries.MaxPathDistance:F0} m (walks in legs are not built)");
 
         if (Arrived(walk, at)) return Done(walk, VillagerWalkState.Arrived, at, null);
+
+        if (walk.Fighter && point != VillagerWalkDriver.Post(walk))
+            return Done(walk, VillagerWalkState.Busy, at, "a fighter can only return to his existing post");
 
         HookWorldStop();
         HookRetired(walk.Mod);
@@ -520,7 +514,7 @@ internal sealed class VillagerWalks
             return new(VillagerWalkState.Interrupted, "the followed entity left the world", true);
         // A queued destination can be emitted on any step. Once sent, loss of authority
         // must withdraw it immediately, even between progress samples.
-        if (!w.Sent && now < w.NextMs) return null;
+        if (!w.Sent && !w.Fighter && now < w.NextMs) return null;
         if (!Can(Villagers.WalkCapability)) return new(VillagerWalkState.Unavailable, "the walk driver is no longer available", true);
         if (CheckDriver(w, starting: false) is { } end) return end;
         var teleports = TeleportsOf(e);
@@ -669,9 +663,7 @@ internal sealed class VillagerWalks
             w.Stalls = w.LastAway >= 0 && w.LastAway - away < ProgressMetres ? w.Stalls + 1 : 0;
             if (w.Stalls >= StallLimit) return new(VillagerWalkState.Stalled, $"no headway in {StallLimit} walks ({away:F1} m away)");
             w.LastAway = away;
-            if (!FighterWalk(w)) return new(VillagerWalkState.Unavailable, "the enemy brain refused the walk");
-            w.Sent = true;
-            w.NextReturnMs = now + FighterRetryMs;
+            w.NextReturnMs = now + FighterSampleMs;
             return null;
         }
         if (!Reach(w, at)) return new(VillagerWalkState.Unavailable, "his walking range could not be held", true);
@@ -762,7 +754,7 @@ internal sealed class VillagerWalks
         finally { ModContext.CurrentMod = outer; }
     }
 
-    // Ends a walk exactly once: query, hold, layer, the fighter's post walk, then the completion.
+    // Ends a walk exactly once. The return to a post always belongs to the combat order.
     private IDisposable? End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true, bool defer = false)
     {
         if (w.Settled) return null;
@@ -786,7 +778,6 @@ internal sealed class VillagerWalks
         }
 
         WorldPosition? at = null;
-        var sameOrder = false;
         Action? notifyGone = null;
         Attempt(() =>
         {
@@ -811,8 +802,6 @@ internal sealed class VillagerWalks
                 Villagers.Follows.Stop(e);
             if (state == VillagerWalkState.Gone) return;
             at = PositionOf(e);
-            sameOrder = w.Fighter && at != null &&
-                FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
         });
         // The worker queue holds at most one pending move per (owner, entity). Withdraw it
         // even for task takeover or a manual command that needs no stop. Never touch another world.
@@ -820,12 +809,7 @@ internal sealed class VillagerWalks
             Attempt(() => { if (VillagerWalkDriver.WithdrawWorker(w) && !w.WorkerDelivered) stop = false; });
         if (w.Widened) Attempt(() => ReleaseLeash(w));
         if (w.Held) Attempt(() => Unhold(e));
-        if (w.Fighter)
-        {
-            Attempt(() => FighterRelease(w, sameOrder));
-            if (sameOrder) Attempt(() => FighterResume(e));
-        }
-        else if (at is { } here)
+        if (!w.Fighter && at is { } here)
         {
             // A replacement may finish immediately or leave a paused spot in place.
             Attempt(() => CivilianResume(e));
@@ -992,6 +976,6 @@ internal sealed class VillagerWalks
     internal static string? FightingOff(Func<string, bool> on, Func<string, string> why, bool postWalk)
     {
         if (!on(VillagerCombat.Capability)) return $"needs {VillagerCombat.Capability}: {why(VillagerCombat.Capability)}";
-        return postWalk ? null : "kiln.creatures lacks villager_return_to_post, brain inspection or the private home layers";
+        return postWalk ? null : "kiln.creatures lacks villager_return_to_post or brain inspection";
     }
 }

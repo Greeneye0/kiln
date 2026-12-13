@@ -104,7 +104,7 @@ walk gets `Busy`. Events inside an order change also get `Busy` until the comman
 completion runs after that command. A callback for a retired world or entity cannot command its replacement.
 
 Follow, Stay and HoldAt suspend their steering. Timers, target lifetime, health, downing and combat continue.
-A timed order can expire. The surviving order becomes eligible to steer again before completion. The walk never
+A timed order can expire. If the villager or Follow target is replaced, the paused order ends. The surviving order becomes eligible to steer again before completion. The walk never
 uses a teleport or edits the saved home, bed or order options. On unload, Kiln releases all the mod's walks before
 running their completion handlers. It also retires walks on the first idle client tick after losing a hosted
 world, even without a stop event. A new server session cannot use an old path answer.
@@ -116,17 +116,13 @@ world, even without a stop event. A new server session cannot use an old path an
 - A civilian or calm Watch needs an active worker and a hold with NoRoam and KeepHome. Kiln queues an owner-scoped
   GoTo with the worker's entity identity and can retry after 4 seconds. A private range layer extends reach only
   when needed, including when a timed HoldAt expires. A worker may stop short of a small acceptance radius.
-- A Hold or an alarmed Watch needs an active enemy brain, a skipped worker, no target or competing guard, and
-  the Move and ReturnHome features. Only Idle, WaitAtHome and ReturnHome can take the request. The effective
-  home must match the order's post within 5 cm before the first request. An unrelated zone or another activity
-  gives `Busy`. The walk suspends returns to the original post for this order generation.
-  A private home layer protects the post while the game uses the walk destination as its temporary home zone.
-  A separate AI layer limits the requested stopping distance to the smaller of 1.5 m and 75% of the arrival radius.
-- The native return call only queues the latest request for that villager. The fighter can give up immediately
-  when stuck or unreachable. Kiln checks progress before retrying every 3 seconds. On exit it releases the private
-  owner, including pending work. A null destination can cancel any game return, so Kiln only clears an active return
-  toward the temporary point while the same order is current and the destination differs from its real post.
-  The next Hold or Watch check can then walk back as needed.
+- A Hold or alarmed Watch with no target keeps control of its own return. `WalkTo` observes that return only
+  for the exact post in the live order. A different point gives `Busy` unless the fighter is already within
+  the requested radius. A skipped worker, active enemy brain, Move and ReturnHome, no competing guard and an
+  effective home within 5 cm of the post are required. Idle, WaitAtHome and ReturnHome are eligible.
+- WalkTo never queues, clears or redirects a fighter return, and never changes the enemy home or stopping radius.
+  Progress is sampled every 3 seconds. The existing order can stop outside the requested radius, producing
+  `Stalled`. Canceling the observation leaves the return in progress. A route failure also ends observation only.
 
 ### Routes and outcomes
 
@@ -139,7 +135,7 @@ measure headway. An owner without a legacy SpawnTime marker still needs the serv
 
 | State | Meaning |
 |---|---|
-| `Busy` | Another owner, task, target, downing, Escort or Attack prevents starting. |
+| `Busy` | Another owner, task, target, downing, Escort, Attack or fighter detour prevents starting. |
 | `Stalled` | Three progress checks without 1 m of movement for the worker or 1 m closer for a fighter. |
 | `Canceled` | Cancel, Dispose or mod unload. Off-thread cancellation takes effect at the next server step. |
 | `Superseded` | A new walk, a manual command or an order change took over. |
@@ -148,9 +144,10 @@ measure headway. An owner without a legacy SpawnTime marker still needs the serv
 | `Unavailable` | A required service, hold, range, driver or reliable path check was unavailable. |
 
 A changed teleport counter or a jump over 12 m within 2.5 seconds interrupts before arrival. Ending a walk cancels
-its outstanding path in the original mod context, drops its own hold and range and releases its fighter layers.
+its outstanding path in the original mod context and drops its own worker hold and range.
 Kiln withdraws any pending worker destination. If the game already received the command, a stop at the current
-position is best effort. A new task takes priority. A replacement GoTo or Teleport supplies its own destination.
+position is best effort. It uses the same identity check and expires at the next creature step. A new task takes
+priority. A replacement GoTo or Teleport supplies its own destination.
 A missing worker queue or withdrawal entry disables the walk row. A queue refusal gives `Unavailable`.
 
 ### Capability rows
@@ -163,9 +160,9 @@ A missing worker queue or withdrawal entry disables the walk row. A queue refusa
 ### Evidence and limits
 
 The controller tests cover path outcomes, lifetime, order replacement, recovery after callbacks, owner cleanup,
-stall detection and arrival. The table fixture checks home and radius arguments, queue refusal and release.
+stall detection and arrival. The table fixture checks pending worker withdrawal and verifies that observing a post adds no fighter commands.
 TestKit runs the controller over its combat roster with scripted positions and assumed route availability.
 
 Live observation is still needed for terrain, grid coverage, short-radius stops, home and range restoration,
-post resumption after combat and appearance to a joined observer. Escort and Attack overrides, longer routes and
+return to a post after combat and appearance to a joined observer. Fighter detours, longer routes and
 pulling workers out of their current tasks remain outside the supported cases.

@@ -13,7 +13,7 @@ public sealed class VillagerWalkFakeTests
         using var kiln = new KilnHarness();
         kiln.Boot();
         var v = kiln.VillagerCombat.AddVillager(Home);
-        var hold = new VillagerFightOrder.Hold(Home);
+        var hold = new VillagerFightOrder.Hold(Target);
         Assert.True(kiln.Run(() => VillagerCombat.Fight(v, hold)).Ok);
         using var walk = kiln.Run(() => v.WalkTo(Target));
         Assert.True(kiln.Run(() => Capabilities.Is(Villagers.WalkCapability)),
@@ -22,13 +22,14 @@ public sealed class VillagerWalkFakeTests
         kiln.Step(10);
         Assert.Equal(VillagerWalkState.Walking, walk.State);
         Assert.False(walk.Completion.IsCompleted);
-        Assert.Contains(kiln.VillagerCombat.Calls, c => c.Contains("walk fighter"));
+        Assert.Contains(kiln.VillagerCombat.Calls, c => c.Contains("return to post"));
         kiln.SetVillagerPosition(v, Target);
         kiln.Step(10);
         Assert.True(walk.Completion.IsCompleted);
         Assert.True((await walk.Completion).Ok);
         Assert.Same(hold, kiln.Run(() => VillagerCombat.Get(v))!.Order);
-        using var back = kiln.Run(() => v.WalkTo(Home));
+        kiln.SetVillagerPosition(v, Home);
+        using var back = kiln.Run(() => v.WalkTo(Target));
         Assert.True(kiln.Run(() => VillagerCombat.Order(v, hold)).Ok);
         kiln.Step(10);
         Assert.Equal(VillagerWalkState.Superseded, back.State);
@@ -78,23 +79,23 @@ public sealed class VillagerWalkFakeTests
     [InlineData("same order")]
     [InlineData("stand")]
     [InlineData("down")]
-    public void A_queued_return_is_released_before_the_next_game_update(string change)
+    public void Post_observation_ends_before_the_next_game_update(string change)
     {
         using var kiln = new KilnHarness();
         kiln.Boot();
         var v = kiln.VillagerCombat.AddVillager(Home);
-        var hold = new VillagerFightOrder.Hold(Home);
+        var hold = new VillagerFightOrder.Hold(Target);
         Assert.True(kiln.Run(() => VillagerCombat.Fight(v, hold)).Ok);
         using var walk = kiln.Run(() => v.WalkTo(Target));
         kiln.Step(10);
-        Assert.Contains(kiln.VillagerCombat.Calls, c => c.Contains("walk fighter"));
+        Assert.Contains(kiln.VillagerCombat.Calls, c => c.Contains("return to post"));
         if (change == "down") kiln.VillagerCombat.Down(v);
         else if (change == "stand") Assert.True(kiln.Run(() => VillagerCombat.Stand(v)).Ok);
         else Assert.True(kiln.Run(() => VillagerCombat.Order(v, hold)).Ok);
         Assert.Equal(change == "down" ? VillagerWalkState.Interrupted : VillagerWalkState.Superseded, walk.State);
-        Assert.Single(kiln.VillagerCombat.Calls, c => c.Contains("release walk"));
         kiln.Step(10);
-        Assert.Single(kiln.VillagerCombat.Calls, c => c.Contains("release walk"));
+        Assert.True(walk.Completion.IsCompleted);
+        Assert.Equal(change == "stand", kiln.Run(() => VillagerCombat.Get(v)) == null);
     }
 
     [Fact]
@@ -151,7 +152,7 @@ public sealed class VillagerWalkFakeTests
         first.Completion.ContinueWith(_ =>
         {
             VillagerCombat.Stand(b);
-            VillagerCombat.Fight(b, new VillagerFightOrder.Hold(Home));
+            VillagerCombat.Fight(b, new VillagerFightOrder.Hold(Target));
             next = b.WalkTo(Target);
         }, TaskContinuationOptions.ExecuteSynchronously);
         kiln.VillagerCombat.AddHostile(Target);
@@ -160,5 +161,20 @@ public sealed class VillagerWalkFakeTests
         Assert.NotNull(next);
         Assert.Equal(VillagerWalkState.Walking, next.State);
         Assert.IsType<VillagerFightOrder.Hold>(kiln.Run(() => VillagerCombat.Get(b))!.Order);
+    }
+
+    [Fact]
+    public void A_fighter_cannot_lend_its_home_or_return_queue_to_an_unrelated_destination()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var v = kiln.VillagerCombat.AddVillager(Home);
+        var hold = new VillagerFightOrder.Hold(Home);
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(v, hold)).Ok);
+        using var walk = kiln.Run(() => v.WalkTo(Target));
+        kiln.Step(10);
+        Assert.Equal(VillagerWalkState.Busy, walk.State);
+        Assert.DoesNotContain(kiln.VillagerCombat.Calls, c => c.Contains("return to post"));
+        Assert.Same(hold, kiln.Run(() => VillagerCombat.Get(v))!.Order);
     }
 }

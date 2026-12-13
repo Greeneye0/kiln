@@ -6,7 +6,7 @@ game changes. A menu or client tick has no authority to start a walk or change t
 ## Walk a villager to a player
 
 Call this method from your server command or interaction handler. It uses the player's position at the time of the call.
-A moving player needs a Follow order instead.
+Use this example for a free worker or a calm Watch. A moving player needs a Follow order instead.
 
 ```csharp
 using System.Threading.Tasks;
@@ -46,12 +46,13 @@ the next server step. A queued destination can be withdrawn. Once the game start
 is best effort. If an event fires inside an order change, wait for the command to finish before requesting a walk.
 The in-progress change returns `Busy`. A completion handler can issue a new command for a live villager.
 
-The walk never teleports the villager. It leaves the saved home, bed and order options alone. Follow, Stay, HoldAt,
-Hold or Watch can resume if still current. A timed order can expire during a walk. A Hold or an alarmed Watch
-without a target also needs `villagers.walk.fighting`. The fighter's temporary home zone is released before
-completion, so a surviving Hold can take the fighter back to the post. The fighter must be idle, waiting at home
-or returning home with the order's post as the current home. Another task, home override or pending corrective
-move gives `Busy`. If the worker queue cannot withdraw pending moves, the walk capability is unavailable.
+The walk never teleports the villager. It leaves the saved home, bed and order options alone. A surviving
+Follow, Stay or HoldAt resumes. A timed order can expire during a walk. A Hold or an alarmed Watch without
+a target also needs `villagers.walk.fighting`. Pass the order's exact post to observe its return. The order
+keeps steering, even after cancellation. A tighter radius than the order uses can give `Stalled`. A detour
+gives `Busy` unless the fighter is already in range. The fighter must be idle, waiting at home or returning
+home with the order's post as the current home. Another task, home override or pending corrective move gives
+`Busy`. If the worker queue cannot withdraw pending moves, the walk capability is unavailable.
 
 ## Choose the preferred Flame Altar
 

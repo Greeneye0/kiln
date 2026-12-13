@@ -492,31 +492,13 @@
         "server"
       ],
       "producer": "Kiln.Creatures",
-      "class": 3,
+      "class": 1,
       "inputs": {
         "capabilities": [
           "villagers.walk",
           "villagers.combat"
         ]
       },
-      "writes": [
-        {
-          "what": "a villager under a Hold order, or an alarmed Watch with no target, walked to a point by the game's return-home walk",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:112"
-        },
-        {
-          "what": "a temporary home layer and arrival radius for the fighter, scoped to the walk owner",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:97-110"
-        },
-        {
-          "what": "clear only a matching temporary return and release the private layer owner",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:118-132"
-        },
-        {
-          "what": "release the walk owner and allow the same live order to steer at its next check",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:751-752"
-        }
-      ],
       "api": [
         "Villager.WalkTo"
       ],
@@ -526,7 +508,7 @@
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:66-84"
       ],
       "confidence": "guess",
-      "note": "needs kiln.creatures' villager_return_to_post; Escort and Attack orders answer Busy; not walked in a game"
+      "note": "Observes the combat order returning to its own post. Detours require a generation-safe native driver. Live movement remains unverified."
     }
   }
 }
