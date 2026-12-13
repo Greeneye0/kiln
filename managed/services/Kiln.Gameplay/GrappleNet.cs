@@ -15,8 +15,8 @@ internal sealed record GrappleHello(int Format, long Session, long Seq, GrappleR
 
 /// <summary>What the peers declared, as GrappleTargets reads it (immutable).</summary>
 internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPlayer, int connected, GrappleReg[]? server,
-    IReadOnlyDictionary<uint, NetPeer>? sources = null, NetPeer? link = null, uint serverWorld = 0, uint clientWorld = 0,
-    GrappleReg[]? acknowledged = null)
+    IReadOnlyDictionary<uint, (NetPeer Peer, long Until)>? sources = null, NetPeer? link = null, uint serverWorld = 0, uint clientWorld = 0,
+    GrappleReg[]? acknowledged = null, long serverUntil = 0, Func<long>? clock = null)
 {
     public static readonly GrapplePeers Empty = new(new Dictionary<uint, GrappleReg[]>(), 0, null);
 
@@ -27,14 +27,16 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
     public int Connected { get; } = connected;
 
     /// <summary>Joined client: the server's declaration, null before one arrived.</summary>
-    public GrappleReg[]? Server => link is null || Live(link) ? server : null;
+    public GrappleReg[]? Server => link is null || (Live(link) && Now < serverUntil) ? server : null;
+
+    private long Now => clock?.Invoke() ?? Environment.TickCount64;
 
     // A worker may run between the transport retiring a peer and the next publication. Only allow a
     // live connection still owning that player. Never look up a peer by its recycled machine handle.
     internal static bool Live(NetPeer peer) => peer.State == NetPeerState.Ready && peer.HasChannel(GrappleNet.ChannelName);
 
     private bool Current(uint player) => sources is null ||
-        (sources.TryGetValue(player, out var peer) && Live(peer) && peer.Player.Value == player);
+        (sources.TryGetValue(player, out var source) && source.Until > Now && Live(source.Peer) && source.Peer.Player.Value == player);
 
     internal GrapplePeers ForWorld(ClientState role, uint authority, uint prediction) =>
         (role == ClientState.Remote ? clientWorld == prediction : serverWorld == authority) ? this : Empty;
@@ -75,7 +77,8 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
     private readonly Dictionary<NetPeer, (GrappleHello Hello, long Until)> _byPeer = new();
     private NetPeer? _link;
     private GrappleHello? _request, _server;
-    private long _serverSession, _serverSeq;
+    private long _serverSession, _serverSeq, _requestUntil, _serverUntil;
+    public long RenewAt => _requestUntil - 2 * RenewMs;
     private uint _serverWorld, _clientWorld;
 
     public void Worlds(uint authority, uint prediction)
@@ -106,11 +109,12 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
             !request.Regs.SequenceEqual(_request.Regs)) _server = null;
         _link = link;
         _request = request;
+        _requestUntil = Now + 3 * RenewMs;
     }
 
     public bool HasRequest(NetPeer link) => ReferenceEquals(_link, link) && _request is not null;
 
-    public bool Acknowledged(NetPeer link) => HasRequest(link) && _server is { } reply && reply.AckSeq == _request!.Seq;
+    public bool Acknowledged(NetPeer link) => HasRequest(link) && Now < _serverUntil && _server is { } reply && reply.AckSeq == _request!.Seq;
 
     public bool FromClient(NetPeer peer, GrappleHello? hello)
     {
@@ -128,12 +132,13 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
     public bool FromServer(NetPeer link, GrappleHello? hello)
     {
         if (!link.IsServer || !ReferenceEquals(link, _link) || !GrapplePeers.Live(link) ||
-            hello is null || !Valid(hello) || _request is null ||
+            hello is null || !Valid(hello) || _request is null || Now >= _requestUntil ||
             hello.AckSession != _request.Session || hello.AckSeq != _request.Seq) return false;
         // Dropping a match on retry or local change must not erase the live connection's watermark.
         if (_serverSession != 0 && (_serverSession != hello.Session || hello.Seq <= _serverSeq)) return false;
         (_serverSession, _serverSeq) = (hello.Session, hello.Seq);
         _server = hello;
+        _serverUntil = _requestUntil;  // An unsolicited server update is not a client renewal.
         return true;
     }
 
@@ -142,7 +147,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         foreach (var gone in _byPeer.Keys.Where(p => !peers.Contains(p) || !GrapplePeers.Live(p)).ToArray())
             _byPeer.Remove(gone);
         var byPlayer = new Dictionary<uint, GrappleReg[]>();
-        var sources = new Dictionary<uint, NetPeer>();
+        var sources = new Dictionary<uint, (NetPeer, long)>();
         var connected = 0;
         foreach (var peer in peers)
         {
@@ -151,10 +156,12 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
             var player = peer.Player;
             if (!player.IsPlayer) continue;
             // During reassignment, two connections claiming the same player are ambiguous.
-            if (!sources.TryAdd(player.Value, peer)) byPlayer.Remove(player.Value);
-            else if (_byPeer.TryGetValue(peer, out var d) && d.Until > Now) byPlayer[player.Value] = d.Hello.Regs;
+            var declared = _byPeer.TryGetValue(peer, out var d);
+            if (!sources.TryAdd(player.Value, (peer, d.Until))) byPlayer.Remove(player.Value);
+            else if (declared && d.Until > Now) byPlayer[player.Value] = d.Hello.Regs;
         }
-        return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld, _request?.Regs);
+        return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld,
+            _request?.Regs, _serverUntil, clock);
     }
 
     private static bool Valid(GrappleHello? hello)
@@ -247,7 +254,7 @@ internal static class GrappleNet
             if (peer.IsServer)
             {
                 if (!ReferenceEquals(link, peer) || !State.FromServer(peer, hello)) return;
-                _nextRequest = Environment.TickCount64 + GrappleHandshake.RenewMs;
+                _nextRequest = State.RenewAt;
             }
             else
             {

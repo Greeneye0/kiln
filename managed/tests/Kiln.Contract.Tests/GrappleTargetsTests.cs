@@ -475,6 +475,37 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 11, request.Regs, 7, 3)));
     }
 
+    [Fact]
+    public void AnAlreadyPublishedMatchExpiresWithoutAnotherServiceTick()
+    {
+        long now = 1;
+        var hs = new GrappleHandshake(() => now);
+        var peer = Peer(5, P1.Value);
+        using var sub = Sub(Mod("a", 103), "x", _ => GrappleDecision.Accept);
+        Assert.True(hs.FromClient(peer, new GrappleHello(1, 2, 1, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([peer]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        now += GrappleHandshake.RenewMs * 3;
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+    }
+
+    [Fact]
+    public void ADelayedRenewalCannotExtendAnExpiredPrediction()
+    {
+        long now = 1;
+        var hs = new GrappleHandshake(() => now);
+        var link = Peer(NetNative.PeerServer);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        hs.Request(link, request);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, request.Regs, 7, 1)));
+        var published = hs.Snapshot([]);
+        Assert.NotNull(published.Server);
+        now += GrappleHandshake.RenewMs * 3;
+        Assert.Null(published.Server);
+        hs.Request(link, request with { Seq = 2 });
+        Assert.Null(hs.Snapshot([]).Server);
+    }
+
     // ---- the handshake ----
 
     [Fact]
