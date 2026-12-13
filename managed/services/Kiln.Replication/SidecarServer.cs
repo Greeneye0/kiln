@@ -214,6 +214,7 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
             foreach (var ext in Sidecars.Registered())
             {
                 var key = (it.Entity, ext.Id);
+                if (ext.Providers.Count == 0) continue; // nothing to replay, removal needs Sent to retract it
                 if (!ext.StrictOrder) p.Sent.Remove(key);
                 // An ordered clear can still be waiting for transport. Force a comparison without
                 // forgetting that the client may still hold the previous value.
@@ -230,10 +231,14 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
     {
         var exts = Sidecars.Registered();
         var version = Sidecars.Version;
-        if (_providersVersion != _seenVersion || version != _lastDefs)
+        var providersChanged = _providersVersion != _seenVersion || version != _lastDefs;
+        if (providersChanged)
         {
             _match.Clear();
             _seenVersion = _providersVersion;
+            foreach (var ext in exts)
+                if (ext.Providers.Count == 0 && _views.Remove(ext.Id))
+                    ext.Publish(new Dictionary<uint, byte[]>());
         }
         if (version != _lastDefs)
         {
@@ -247,8 +252,9 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var p in _peers.Values)
         {
             p.Facts = host.Resolve(p.Id, p.Flags);
+            var recheck = providersChanged || p.AfterGap;
             if (p.Reseed) Reseed(p);
-            UpdateHas(p, exts);
+            UpdateHas(p, exts, recheck);
             if (p.Frames && p.Has.Count > 0 && p.DefsVersion != version) SendDefs(p, version);  // none to a peer without any
             if (index is null)
             {
@@ -411,11 +417,22 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var entity in lost) ForgetMatchIfUntracked(entity);  // after the new map is in (the old one still had it)
     }
 
-    private void UpdateHas(SidecarPeer p, ReplicatedExtension[] exts)
+    private void UpdateHas(SidecarPeer p, ReplicatedExtension[] exts, bool recheck)
     {
         foreach (var ext in exts)
         {
             var has = ext.IsRegistered && (p.Facts.Local || (p.Facts.Kiln && ext.AvailableFor(p.Facts.Peer!)));
+            if (recheck && has && ext.Providers.Count == 0)
+            {
+                // The comparison loops skip empty extensions. Cancel queued values and
+                // retract sent ones once on provider removal or a rebuilt tracking map.
+                foreach (var (key, queued) in p.Queue)
+                    if (key.Ext == ext.Id && queued.Value is not null) p.Queue.Remove(key);
+                foreach (var key in p.Sent.Keys)
+                    if (key.Ext == ext.Id && !p.Queue.ContainsKey(key) && p.Tracked.TryGetValue(key.Entity, out var ct) &&
+                        (!ext.StrictOrder || ct != 0))
+                        p.Queue[key] = new Queued(ct, null, _order++);
+            }
             if (has == p.Has.Contains(ext.Id)) continue;
             p.SettledGeneration++;
             if (has)

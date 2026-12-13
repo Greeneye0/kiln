@@ -296,6 +296,46 @@ public sealed class SidecarTests : IDisposable
         Assert.Empty(host.Of(peer, SidecarWire.Update));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Removing_the_last_provider_retracts_the_view_and_cancels_a_queued_update(bool ordered, bool settled)
+    {
+        const uint child = 5000, peer = 0x10003;
+        var ext = ordered ? AttachmentPointSidecar.Register(_name) : Replication.Extension<AttachmentPointWire>(_name, 1);
+        _dispose.Add(ext);
+        ulong revision = 1;
+        using var provider = ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Revision = revision, Qw = 1 };
+            return true;
+        });
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        var server = new SidecarServerCore(host, settled);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        Assert.Single(host.Of(peer, SidecarWire.Update));
+        Assert.True(ext.TryGet(new(child), out _));
+        host.Sent.Clear();
+        revision++;
+        server.Budget = 0;
+        server.Step(2, 102);
+        Assert.NotNull(server.PeerStates[peer].Queue[(child, ext.Id)].Value);
+
+        provider.Dispose();
+        server.ProvidersChanged();
+        if (!settled) Assert.True(server.OnResync(peer, [new(child, 100)], 3));
+        server.Budget = SidecarServerCore.DefaultBudget;
+        server.Step(3, 103);
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+        Assert.Equal(new SidecarWire.Key(child, 100, ext.Id), Assert.Single(Clears(host, peer)));
+        Assert.False(ext.TryGet(new(child), out _));
+    }
+
     [Fact]
     public void A_server_tracking_gap_retracts_the_point_for_the_last_proven_create()
     {
