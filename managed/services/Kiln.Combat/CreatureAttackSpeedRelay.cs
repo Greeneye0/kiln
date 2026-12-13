@@ -359,7 +359,8 @@ internal static unsafe partial class CreatureAttackSpeedRelay
     {
         var now = Now();
         lock (Lock)
-            foreach (var (k, v) in Kept.ToList())
+            // Dictionary permits removal during enumeration on this runtime.
+            foreach (var (k, v) in Kept)
                 if (v.EndedAt != 0 && now - v.EndedAt > LingerMs)
                 {
                     Kept.Remove(k);

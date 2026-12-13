@@ -20,6 +20,7 @@ internal static unsafe class CreatureAttackSpeedState
     private static readonly object NoMod = new();  // values set outside any mod's code
     private static readonly Dictionary<object, Dictionary<uint, Value>> ByMod = new(ReferenceEqualityComparer.Instance);
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    private static readonly IReadOnlyDictionary<uint, (uint Incarnation, double Rate)> Empty = new Dictionary<uint, (uint, double)>();
     private static Dictionary<uint, (uint Incarnation, double Rate)> _applied = new();
     private static long _session = -1;  // Lifecycle.ServerSession the values were set in
     private static bool _warnedNative;
@@ -317,7 +318,7 @@ internal static unsafe class CreatureAttackSpeedState
     {
         get
         {
-            lock (Gate) return _session == Session() ? _applied : new Dictionary<uint, (uint, double)>();
+            lock (Gate) return _session == Session() ? _applied : Empty;
         }
     }
 
