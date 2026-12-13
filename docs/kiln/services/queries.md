@@ -222,22 +222,26 @@ query budget. Requests without exclusions continue to check origins normally.
 
 | Status | Meaning |
 |---|---|
-| `Blocked` | A sampled line hit an obstruction, a support sample found no voxel floor within 0.5 m, or a nonexcluded entity origin was inside the box. |
+| `Blocked` | A ray found a voxel obstruction or lacked support (`NoVoxelSupport`), an entity origin was inside the box, or the requested volume check found a solid voxel or intersecting collider. Entity checks skip valid exclusions. |
 | `Unresolved` | The query could not establish the requested coverage. `Reason` distinguishes unloaded cells, an unavailable probe, an unsupported realm, a scan limit and other refusals. |
 | `PendingBudget` | A shared budget or the caller's strict frame-read budget was spent. Retry the complete check on a later tick. |
 | `Candidate` | All requested checks passed at the sampled step. Read the candidate's `Coverage` to see what passed. |
 
-The default `RequiredCoverage` is `FullClearance`. On dedicated server build 27054986, five support rays and five headroom rays establish sampled clearance. The full voxel check reads every loaded half-metre cell touched by the body. A saturated read, unloaded page or world change can leave this coverage incomplete. The native shape query can detect an intersecting prop even when its origin lies outside the body.
+The default `RequiredCoverage` is `FullClearance`. `BodyPlacementCoverage.Sampled` checks entity origins as well as five support rays and five headroom rays. The centre and four corners each need a voxel floor within 0.5 m. A prop alone cannot supply voxel support. The full voxel check reads every loaded half-metre cell touched by the body. A saturated read, unloaded page or world change can leave this coverage incomplete. The native shape query can detect an intersecting prop even when its origin lies outside the body.
 
 An empty physics query requires independent evidence about the streamed terrain, scene cells and shape registration. `ColliderResidencyUnverified` means the required region could not be shown resident. `ColliderRegistrationUnverified` means the game has loaded the region but the build lacks qualification for the source of every intersecting shape. Either result withholds `EntityColliders` and the full candidate. A successful whole-voxel check still appears in `Coverage`. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
-ten rays from the shared ray budget and one origin scan when requested. Origin scans share a limit of one per step.
-On verified hosted (27234833) and dedicated (27054986 and 27235125) profiles, the typed origin scan reads the current entity map and its CurrentTransform
-columns in the same call, with up to 4,194,304 hash slots, 65,536 occupied entries and a three-millisecond deadline. It
-includes transform origins of entities without colliders. The older checked origin scan has a 4,096-entry limit.
-Exceeding a scan limit returns `OriginScanLimit`. A scan that reaches its deadline returns `BudgetExceeded`, never a
-clear result. Budget refusals retain completed groups for diagnosis and produce no candidate.
+ten rays from the shared ray budget. All callers share one origin scan and, independently, one volume check per step.
+The origin scan includes entities without colliders. Both paths allow up to 4,194,304 hash slots.
+
+- **With a body or any explicit exclusion**, Kiln counts up to 4,096 entities with transforms **before exclusions**.
+  The same limit applies when the batch scanner is unavailable.
+- **Without exclusions**, the batch scanner on hosted build 27234833 and dedicated builds 27054986 and 27235125
+  checks up to 65,536 occupied entries with a three-millisecond deadline.
+
+Exceeding a scan limit gives `Unresolved` with `OriginScanLimit`. Reaching the deadline gives `PendingBudget`
+with `BudgetExceeded`. Budget refusals retain completed groups for diagnosis and produce no candidate.
 A later step starts a fresh check.
 
 `Queries.RevalidateBodyPlacement(candidate, currentRequest)` repeats the entire check against the current body,
