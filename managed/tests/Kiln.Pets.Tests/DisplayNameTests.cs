@@ -177,7 +177,7 @@ public sealed class PetDisplayNameTests : IDisposable
     }
 
     [Fact]
-    public void A_creature_block_names_a_pet_by_its_Name_else_by_one_made_from_its_block_name()
+    public void Pets_use_the_registered_creature_label_and_source()
     {
         PetCreatures.RegisterBlock("mod-a:shadow-wolf", "mod-a:shadow-wolf", Guid.NewGuid(), "mod-a:shadow-wolf", 20, "Shadow Wolf", DisplayNameSource.Derived);
         Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:shade", Creature = "mod-a:shadow-wolf" }, "mod-a").Ok);
