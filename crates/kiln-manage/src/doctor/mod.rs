@@ -782,7 +782,10 @@ fn chain_token(bytes: &[u8], missing: &[String]) -> String {
 
 fn check_chain_missing(game: &Path) -> Option<DoctorFinding> {
     let bytes = chain_bytes(game).ok()??;
-    let missing = missing_chain_entries(game, &bytes);
+    chain_missing_finding(&bytes, missing_chain_entries(game, &bytes))
+}
+
+fn chain_missing_finding(bytes: &[u8], missing: Vec<String>) -> Option<DoctorFinding> {
     if missing.is_empty() {
         return None;
     }
@@ -794,7 +797,7 @@ fn check_chain_missing(game: &Path) -> Option<DoctorFinding> {
     let mut args = BTreeMap::new();
     args.insert("files".into(), missing.join(", "));
     args.insert("count".into(), missing.len().to_string());
-    let token = chain_token(&bytes, &missing);
+    let token = chain_token(bytes, &missing);
     Some(DoctorFinding {
         id: "chain-missing".into(),
         check: Check::ChainMissing,

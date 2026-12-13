@@ -245,7 +245,7 @@ fn quick_check_time_on_a_full_sized_game() {
         fx.write(&format!("kiln/mods/mod-{i}/mod.json"), b"{}");
     }
     fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
-    // the first run after the launcher starts, then later ones (the proxy's class is remembered while unchanged)
+    // the first run after the launcher starts, then later ones
     let first = fx.quick();
     let mut later: Vec<u64> = (0..5).map(|_| fx.quick().ms).collect();
     later.sort_unstable();
@@ -253,4 +253,20 @@ fn quick_check_time_on_a_full_sized_game() {
     assert!(ids(&first).contains(&"outside-loader-eml"), "{:?}", ids(&first));
     assert!(!first.timed_out);
     assert!(first.ms < 1000, "{} ms", first.ms);
+}
+
+#[test]
+fn quick_skips_oversize_proxies_and_transient_update_files() {
+    let fx = Fx::new("large");
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    std::fs::OpenOptions::new().write(true).open(fx.game.join("dbghelp.dll")).unwrap().set_len((8 << 20) + 1).unwrap();
+    assert!(proxy_class(&fx.game.join("dbghelp.dll")).is_none());
+    fx.write("kiln/chain.ini", b"[chain]\nmissing.dll\n");
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap();
+    std::fs::write(&acf, text.replace("\"4\"", "\"1024\"")).unwrap();
+    let q = fx.quick();
+    assert!(q.findings.is_empty());
+    assert!(log_line(&q).contains("updating"));
 }

@@ -1,9 +1,9 @@
-// Kiln Doctor's quick check before Play (src/shell/sfiWarnings.ts, 0.2.0-dev.33): asked in modes profile and once
+// Kiln Doctor's quick check before Play (src/shell/sfiWarnings.ts, 0.2.0-dev.33): asked for every start
 // before the prepare; what it finds is shown (Play anyway goes on, Fix and Cancel drop the start); it never stops a
 // start by itself: an error, a slow answer, only notes or no dialog host let the start go on.
 import { beforeEach, expect, test } from "bun:test";
 import type { DoctorFinding, DoctorQuick, LaunchRequest, LaunchResult } from "../src/api/commands";
-import { askDoctorQuick, DOCTOR_QUICK_WAIT_MS, isCanceledStart, launchWithPreflight, quickShown, useStartWarnings, type StartIo } from "../src/shell/sfiWarnings";
+import { askDoctorQuick, mountStartWarningHost, DOCTOR_QUICK_WAIT_MS, isCanceledStart, launchWithPreflight, quickShown, useStartWarnings, type StartIo } from "../src/shell/sfiWarnings";
 
 const finding = (id: string, level: DoctorFinding["level"] = "problem"): DoctorFinding => ({
   id, check: "outside-loader", level, title: id, text: "", args: {},
@@ -66,12 +66,36 @@ test("a quick check slower than the wait is not waited for", async () => {
   expect(b.calls).toEqual(["quick a", "play a profile"]);
 }, 10_000);
 
-test("starts without mods are not checked", async () => {
+test("starts without mods still check the game's data and ignore mod-only problems", async () => {
   for (const mode of ["vanilla", "no-mods"] as const) {
-    const b = io(async () => quick([finding("x")]));
-    await launchWithPreflight("a", { mode }, noSfi, b.io, noBuild, async () => false);
-    expect(b.calls).toEqual([`play a ${mode}`]);
+    const b = io(async () => quick([finding("loader"), { ...finding("data"), check: "game-data" }]));
+    const shown: string[] = [];
+    await launchWithPreflight("a", { mode }, noSfi, b.io, noBuild, async (q) => { shown.push(...q.findings.map(f => f.id)); return true; });
+    expect(shown).toEqual(["data"]);
+    expect(b.calls).toEqual(["quick a", `play a ${mode}`]);
   }
+});
+
+test("late or wrong-game evidence and synchronous failures never stop Play", async () => {
+  const q = quick([finding("x")]);
+  for (const check of [async () => ({ ...q, timedOut: true }), async () => ({ ...q, gameId: "b" }), () => { throw Error("offline"); }]) {
+    const b = io(check);
+    let asked = 0;
+    await launchWithPreflight("a", PROFILE, noSfi, { ...b.io, doctorQuick: check }, noBuild, async () => { asked++; return false; });
+    expect(asked).toBe(0);
+    expect(b.calls).toEqual(["play a profile"]);
+  }
+  const b = io(async () => q);
+  await launchWithPreflight("a", PROFILE, noSfi, b.io, noBuild, () => { throw Error("lost host"); });
+  expect(b.calls).toEqual(["quick a", "play a profile"]);
+});
+
+test("losing the last host releases a pending Doctor hint", async () => {
+  const unmount = mountStartWarningHost();
+  const decision = askDoctorQuick(quick([finding("x")]));
+  unmount();
+  expect(await decision).toBe(true);
+  expect(useStartWarnings.getState().asks).toEqual([]);
 });
 
 test("with no dialog host the quick check's findings never stop the start", async () => {

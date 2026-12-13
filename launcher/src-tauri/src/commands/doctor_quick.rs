@@ -12,7 +12,8 @@ pub fn quick_game(game_id: &str) -> Result<Quick, Error> {
         let d = dirs()?;
         let g = crate::state::game(game_id)?;
         // no Steam process read here: the quick check has no Steam System32 step
-        let input = doctor::ScanInput { dirs: &d, install: &g, roots: None, install_state: None, steam_prefers_system32: None };
+        let roots = crate::state::steam_roots();
+        let input = doctor::ScanInput { dirs: &d, install: &g, roots: Some(&roots), install_state: None, steam_prefers_system32: None };
         Ok(doctor::quick::check(&input, doctor::quick::BUDGET))
     };
     let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {

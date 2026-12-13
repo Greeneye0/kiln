@@ -57,6 +57,18 @@ test.describe("quick check before Play", () => {
     await expect(page).not.toHaveURL(/fix=/);
   });
 
+  test("Fix on an already open Doctor page cannot confirm a cached scan after a failed recheck", async ({ page }) => {
+    await go(page, "/?doctorQuick=1#/doctor");
+    await expect(page.getByTestId("doctor-findings")).toBeVisible();
+    await page.locator(".k-door").click();
+    await expect(quickDialog(page)).toBeVisible();
+    await mock(page, "planCommand", "doctor_scan", { error: { code: "io", message: "Recheck unavailable" } });
+    await quickDialog(page).getByTestId("doctor-quick-fix").click();
+    await expect(page.getByText("Recheck unavailable", { exact: false })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await checks(page)).toEqual([]);
+  });
+
   test("a slow or failing quick check never stops the start", async ({ page }) => {
     await go(page, "/?doctorQuick=1#/");
     await expect(page.locator(".k-door")).toBeEnabled({ timeout: 10_000 });

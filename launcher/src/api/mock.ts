@@ -1795,7 +1795,7 @@ const doctorServerFixed = new Set<string>();
 const doctorServerHistory: Record<string, DoctorRecord[]> = {};
 function doctorQuickOf(gameId: string): DoctorQuick {
   gameOf(gameId);
-  return { gameId, at: new Date().toISOString(), ms: 4, findings: DOCTOR_QUICK ? doctorFindings(gameId) : [], skipped: [], timedOut: false };
+  return { gameId, at: new Date().toISOString(), ms: 4, findings: DOCTOR_QUICK ? doctorFindings(gameId).map(f => ({ ...f, fix: f.fix && { ...f.fix, token: "" } })) : [], skipped: [], timedOut: false };
 }
 function doctorServerCheck(rec: MockServer): DoctorServerCheck {
   const id = rec.inst.id;

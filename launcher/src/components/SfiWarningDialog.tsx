@@ -89,7 +89,7 @@ function DoctorQuickDialog({ ask }: { ask: Extract<StartAsk, { kind: "doctor" }>
   const fixable = ask.quick.findings.find((f) => f.fix && f.fix.kind !== "advice");
   const fix = () => {
     ask.answer(false);
-    navigate(fixable ? `/doctor?fix=${encodeURIComponent(fixable.id)}` : "/doctor");
+    navigate(fixable ? `/doctor?fix=${encodeURIComponent(fixable.id)}&game=${encodeURIComponent(ask.quick.gameId)}` : "/doctor");
   };
   return (
     <Modal key={ask.id} open title={t("doctor.quick.title")} onClose={() => ask.answer(false)} width={600}

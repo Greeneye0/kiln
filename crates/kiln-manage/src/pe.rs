@@ -477,11 +477,18 @@ pub fn core_version(path: &Path) -> Option<String> {
 
 /// Classifies DLL bytes (no I/O): kind, abi/version for Kiln, the matching marker in `detail`.
 pub fn classify_bytes(b: &[u8]) -> ProxyClass {
+    let mut c = inspect_bytes(b);
+    c.sha256 = Some(crate::hash::sha256_hex(b));
+    c
+}
+
+/// Marker scan without a digest. Only suitable for diagnostics, never for approving file changes.
+pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
     let mut c = ProxyClass {
         kind: ProxyKind::NotDll,
         version: None,
         abi: None,
-        sha256: Some(crate::hash::sha256_hex(b)),
+        sha256: None,
         size: Some(b.len() as u64),
         detail: None,
         modified: None,

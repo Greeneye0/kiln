@@ -19,7 +19,7 @@
 //   and a cancel can only drop a start, never open one. A window cancels only tokens it holds.
 //
 // Kiln Doctor's quick check (0.2.0-dev.33, doctor_quick; docs/kiln/launcher/doctor.md "Before each Play") runs before
-// the prepare in modes profile and once: cheap reads only (file sizes against Steam's record, other loaders, chain.ini,
+// every prepare: cheap reads only (file sizes against Steam's record, other loaders, chain.ini,
 // Kiln's own files). What it finds shows with Fix (the Doctor page's own confirmed repair; the start is dropped) and
 // Play anyway. It never blocks a start by itself: an error, no answer within DOCTOR_QUICK_WAIT_MS or no dialog host
 // lets the start go on.
@@ -76,8 +76,8 @@ function askUnverifiedBuild(build: string): Promise<boolean> {
   return queueStartWarning({ kind: "unverified-build", build });
 }
 
-/** How long a start waits for Kiln Doctor's quick check (its own limit is 1.5 s): past it, the start goes on. */
-export const DOCTOR_QUICK_WAIT_MS = 2500;
+/** How long a start waits for Kiln Doctor's quick check (its own limit is 100 ms): past it, the start goes on. */
+export const DOCTOR_QUICK_WAIT_MS = 250;
 
 /** Kiln Doctor's quick check found something: true for Play anyway, false for Fix (the dialog opens the Doctor page)
  *  or Cancel. With no dialog host the start goes on: the quick check never stops a start nobody could look at. */
@@ -88,7 +88,7 @@ export function askDoctorQuick(quick: DoctorQuick): Promise<boolean> {
 
 /** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). */
 export function quickShown(q: DoctorQuick | null | undefined): DoctorFinding[] {
-  return (q?.findings ?? []).filter((f) => f.level !== "info");
+  return !q || q.timedOut ? [] : q.findings.filter((f) => f.level === "warning" || f.level === "problem");
 }
 
 /** `p`'s value, or null when it fails or takes longer than `ms`. */
@@ -99,19 +99,19 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-/** For a dialog host: counts it while mounted, and answers Cancel to every waiting dialog when the last one goes.
+/** For a dialog host: counts it while mounted, and cancels outstanding consent requests when the last one goes.
  *  The dialog to show now (null: none). */
 export function useStartWarningHost(): StartAsk | null {
   useEffect(mountStartWarningHost, []);
   return useStartWarnings((s) => s.asks[0] ?? null);
 }
 
-/** Counts one host; the function it returns takes it away again (the last one going cancels every waiting dialog). */
+/** Counts one host; the function it returns takes it away again (only a Doctor hint can continue without consent). */
 export function mountStartWarningHost(): () => void {
   useStartWarnings.setState((s) => ({ hosts: s.hosts + 1 }));
   return () => {
     useStartWarnings.setState((s) => ({ hosts: s.hosts - 1 }));
-    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(false));
+    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor"));
   };
 }
 
@@ -167,11 +167,17 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
       // A copy: the caller's request stays as it was, so the next Play asks again.
       req = { ...req, unverifiedBuild: build.sha256 };
     }
-    // Kiln Doctor's quick check: shown when it finds something, never in the way when it fails or is slow
-    const quick = io.doctorQuick ? await within(io.doctorQuick(gameId), DOCTOR_QUICK_WAIT_MS) : null;
-    const shown = quickShown(quick);
-    if (quick && shown.length && !(await askDoctor({ ...quick, findings: shown }).catch(() => true))) throw canceledStart();
   }
+  // Advisory only. Keep explicit Cancel/Fix separate from a failed check or a lost dialog host.
+  let proceed = true;
+  try {
+    const quick = io.doctorQuick ? await within(io.doctorQuick(gameId), DOCTOR_QUICK_WAIT_MS) : null;
+    if (quick && quick.gameId === gameId) {
+      const shown = quickShown(quick).filter(f => req.mode === "profile" || req.mode === "once" || f.check === "game-data");
+      if (shown.length) proceed = await askDoctor({ ...quick, findings: shown });
+    }
+  } catch { /* Play can proceed without Doctor. The normal launch consent checks still run below. */ }
+  if (!proceed) throw canceledStart();
   // launch_play is the prepare: it runs the start up to the check and opens nothing while warnings wait (answering
   // them as a preflight); without warnings it starts at once, so a start with nothing to say costs one refresh, not two
   let p: Preflight;

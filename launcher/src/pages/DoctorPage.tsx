@@ -8,7 +8,7 @@
 // "Restore the game's data" (checked only on the player's button), the servers on this PC (SteamCMD's check of their
 // files) and the Windows settings an administrator changes (pages/doctor/).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import * as api from "../api/commands";
 import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall } from "../api/commands";
@@ -29,7 +29,7 @@ export default function DoctorPage() {
   const { game, loading, error } = useGame();
   if (loading) return <Page><Skeleton lines={4} /></Page>;
   if (error) return <Page><EmptyState title={t("doctor.unreadable")} hint={errorText(error)} /></Page>;
-  if (!game) return <Page><PageHeader title={t("doctor.title")} sub={t("doctor.noGame")} /></Page>;
+  if (!game) return <Page><PageHeader title={t("doctor.title")} sub={t("doctor.noGame")} /><Suspense fallback={<Spinner />}><ServersSection /></Suspense></Page>;
   return <DoctorFor key={game.id} game={game} />;
 }
 
@@ -62,17 +62,23 @@ function DoctorFor({ game }: { game: GameInstall }) {
   // `?fix=<finding>`: the quick check before Play sent the player here for this fix; its confirm opens once
   const [params, setParams] = useSearchParams();
   const wanted = params.get("fix");
-  const sentTo = useRef<string | null>(null);
+  const requestedGame = params.get("game");
+  const { refetch } = scan;
   useEffect(() => {
-    if (!wanted || !data || sentTo.current === wanted) return;
-    sentTo.current = wanted;
-    setParams((p) => { p.delete("fix"); return p; }, { replace: true });
-    const f = data.findings.find((x) => x.id === wanted);
-    if (!f) { toast.info(t("doctor.quick.gone")); return; }
-    // only Kiln Doctor's own repairs have this confirm; the others lead on from their card (Runtime, Play)
-    if (f.fix?.kind === "doctor" && !f.fix.blocked) setAsking(f);
-    else document.querySelector(`[data-finding="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: "center" });
-  }, [wanted, data, setParams, t]);
+    if (!wanted) return;
+    let current = true;
+    // Only a successful scan for this request can supply a confirm. Cached data may predate Play.
+    void refetch().then(({ isSuccess, data: fresh }) => {
+      if (!current) return;
+      setParams((p) => { p.delete("fix"); p.delete("game"); return p; }, { replace: true });
+      if (!isSuccess || !fresh || fresh.gameId !== game.id || (requestedGame && requestedGame !== game.id)) return;
+      const f = fresh.findings.find((x) => x.id === wanted);
+      if (!f) { toast.info(t("doctor.quick.gone")); return; }
+      if (f.fix?.kind === "doctor" && f.fix.token && !f.fix.blocked) setAsking(f);
+      else document.querySelector(`[data-finding="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: "center" });
+    });
+    return () => { current = false; };
+  }, [wanted, requestedGame, game.id, refetch, setParams, t]);
 
   // Only Doctor-owned fixes reach this dialog.
   const run = async (f: DoctorFinding) => {
