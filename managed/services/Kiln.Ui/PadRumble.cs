@@ -230,7 +230,7 @@ public static unsafe class PadRumble
     {
         (PadBackend.DualSenseUsb, _) => "a wired DualSense (USB): Kiln sets its motors",
         (PadBackend.XInput, UiNative.PadSlotReady) => "an XInput controller (an Xbox controller, or one Steam Input presents as one)",
-        (_, UiNative.PadSlotOccupied) => "Steam Input has the DualSense here: its rumble goes through Steam's XInput controller",
+        (_, UiNative.PadSlotOccupied) => "Steam overlay and an XInput controller detected. Kiln leaves this DualSense to Steam",
         (_, UiNative.PadSlotUnsupported) => "a Sony controller Kiln does not drive (a DualSense or DualSense Edge on USB is)",
         (_, UiNative.PadSlotBluetooth) =>
             "a DualSense over Bluetooth: Kiln reaches a DualSense on USB only and never switches the controller's mode",

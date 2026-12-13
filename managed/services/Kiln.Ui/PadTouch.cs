@@ -376,7 +376,7 @@ internal static unsafe class PadTouchPump
         (PadBackend.DualSenseUsb, UiNative.PadSlotReady) =>
             "a wired DualSense (USB): its touchpad click and first finger's X come to mods (Y and a second finger are not read)",
         (PadBackend.XInput, _) => "an XInput controller: XInput has no touchpad (with Steam Input on, Steam keeps the DualSense's)",
-        (_, UiNative.PadSlotOccupied) => "Steam Input has the DualSense here: Steam keeps its touchpad",
+        (_, UiNative.PadSlotOccupied) => "Steam overlay and an XInput controller detected. Kiln leaves this DualSense to Steam",
         (_, UiNative.PadSlotUnsupported) => "a Sony controller Kiln does not read (a DualSense or DualSense Edge on USB is)",
         (_, UiNative.PadSlotBluetooth) =>
             "a DualSense over Bluetooth: Kiln reads a DualSense on USB only and never switches the controller's mode",

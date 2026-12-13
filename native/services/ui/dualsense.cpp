@@ -324,7 +324,7 @@ void report_rows() {
         for (int c = 0; c < ds::kSlots; ++c)
             if (ready & (1u << c)) text += " " + std::to_string(c);
     } else if (steam) {
-        text = "Steam Input presents the wired DualSense as an XInput controller: Kiln leaves it to Steam";
+        text = "Steam overlay and an XInput controller detected. Kiln leaves the wired DualSense to Steam";
     } else if (failed) {
         text = "a DualSense disconnected or could not be opened";
     } else if (bt) {
@@ -342,6 +342,7 @@ bool steam_overlay() { return GetModuleHandleW(L"GameOverlayRenderer64.dll") != 
 
 DWORD WINAPI scan_thread(void*) {
     while (!g_exit.load(std::memory_order_acquire)) {
+        input_probe_xinput();
         g_mgr->rescan(input_xinput_connected_mask(), steam_overlay(), GetTickCount64());
         if (g_exit.load(std::memory_order_acquire)) break;
         report_rows();
@@ -410,6 +411,17 @@ void dualsense_devices_changed() {
 
 bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result) {
     if (!dualsense_running()) return false;
+    if (controller >= ds::kSlots) return false;
+    if ((low > 0 || high > 0) && g_mgr->status(static_cast<int>(controller)) == ds::Slot::Ready) {
+        // A new XInput poll can precede slot reassignment. Let the scan zero the old port
+        // before sending this mix again to the new owner. A stop must always get through.
+        const auto mask = input_xinput_connected_mask();
+        if ((mask & (1u << controller)) || (mask && steam_overlay())) {
+            dualsense_devices_changed();
+            *result = ERROR_DEVICE_NOT_CONNECTED;
+            return true;
+        }
+    }
     return g_mgr->rumble(static_cast<int>(controller), low, high, result);
 }
 

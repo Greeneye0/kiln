@@ -1749,6 +1749,7 @@ std::atomic<bool> g_xinput_hooked{false};
 // (protected by g_pad_mu), and the library the game's polls go through (XInputSetState is called at its export)
 kiln::ui::PadSlots g_pad_moved;
 bool g_pad_connected[4] = {};
+uint32_t g_probed_pads = 0;  // under g_pad_mu, including when overlay drawing and the poll hook are off
 // the controller the player moved last, XInput's (a poll that changed to something other than idle) or a wired
 // DualSense's (dualsense.cpp, since 0.2.0-dev.33); -1 none yet
 std::atomic<int> g_moved_last{-1};
@@ -1814,6 +1815,7 @@ uint32_t input_rumble_active_pad() {
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
         a = g_pad_moved.active();
+        xinput = g_probed_pads;
         for (uint32_t c = 0; c < 4; ++c)
             if (g_pad_connected[c]) xinput |= 1u << c;
     }
@@ -1829,9 +1831,37 @@ uint32_t input_rumble_active_pad() {
     return a >= 0 ? static_cast<uint32_t>(a) : 0u;
 }
 
+// Scan thread only. The game may not yet have polled a connected controller, or never
+// poll through a hook. Query the loaded providers without synthesizing a game input poll.
+void input_probe_xinput() {
+    struct Caps {
+        BYTE type, subtype;
+        WORD flags;
+        PadState pad;
+        WORD left, right;
+    };
+    static_assert(sizeof(Caps) == 20);
+    using GetCaps = DWORD(WINAPI*)(DWORD, DWORD, Caps*);
+    uint32_t mask = 0;
+    for (auto dll : kXinputDllNames) {
+        HMODULE module = nullptr;
+        if (!GetModuleHandleExW(0, dll, &module)) continue;
+        auto get = reinterpret_cast<GetCaps>(reinterpret_cast<void*>(GetProcAddress(module, "XInputGetCapabilities")));
+        if (get) {
+            for (DWORD c = 0; c < 4; ++c) {
+                Caps caps{};
+                if (get(c, 0, &caps) == ERROR_SUCCESS) mask |= 1u << c;
+            }
+        }
+        FreeLibrary(module);
+    }
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    g_probed_pads = mask;
+}
+
 uint32_t input_xinput_connected_mask() {
     std::lock_guard<std::mutex> lk(g_pad_mu);
-    uint32_t m = 0;
+    uint32_t m = g_probed_pads;
     for (uint32_t c = 0; c < 4; ++c)
         if (g_pad_connected[c]) m |= 1u << c;
     return m;
