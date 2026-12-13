@@ -1,8 +1,8 @@
 # Respawn altars, travel and villager walks
 
-Since dev.33 a mod can read and change the world's preferred respawn altar: the Flame Altar the altar menu's
-"Set as preferred spawn altar" picks. Starting the game's own teleport cast and walking a villager to a point with a
-completion are not available yet (see the end of this page).
+Since dev.33 a mod can read and change the world's preferred respawn altar (the Flame Altar the altar menu's
+"Set as preferred spawn altar" picks), and walk a villager to a point and learn when he got there. Starting the game's
+own teleport cast is not available yet (see the end of this page).
 
 ## Make the reclaimed base the respawn altar
 
@@ -52,9 +52,49 @@ choice made in the altar menu does.
 - **Where:** a dedicated server, or a host's own world, on the tick thread. A joined client cannot change it.
 - **Capabilities:** `players.preferred_altar` (the read) and `players.respawn_choice` (the change).
 
+## Walk a villager to a player
+
+```csharp
+using Kiln;
+
+public sealed class CallOver : Mod
+{
+    // on the tick thread, e.g. from a command or an interaction handler
+    private async Task Call(Villager v, EntityId player)
+    {
+        if (!Capabilities.Is(Villagers.WalkCapability)) return;
+        if (!World.TryGetPosition(player, out var at)) return;
+        var walk = v.WalkTo(at, arriveRadius: 3);
+        var r = await walk.Completion;
+        if (!r.Ok) Log.Info($"{r}");   // "No route: ...", "Busy: he is busy with a task of his own (Sleep)", ...
+    }
+}
+```
+
+He walks there on the game's navigation grid, then his order goes on: a Follow, Stay or HoldAt picks up again, a Hold
+walks him back to his post, a villager with no order goes back to his routine. His home, bed and order options are not
+changed, and nothing is teleported.
+
+| Ends | When |
+|---|---|
+| `Arrived` | he stands within the radius (measured in 3D); the only `Ok` |
+| `NoGrid`, `Unreachable` | no navigation grid there (it exists near players), no route, or more than 200 m away |
+| `Stalled` | he made no headway for several tries |
+| `Busy` | another mod walks him, he is in a task of his own (asleep, seated, eating, ...), fighting, downed, or under an Escort or Attack order |
+| `Canceled` | `walk.Cancel()` or `Dispose()`, or your mod unloaded |
+| `Superseded` | a newer `WalkTo` of yours, a `GoTo`, `Teleport`, `Stay`, `Follow`, `HoldAt` or `Release` on him, or a new fight order |
+| `Interrupted` | a fight, an alarm, a teleport, or the world stopped |
+| `Gone` | he left the world |
+| `Unavailable` | `villagers.walk` is off (or `villagers.walk.fighting`, for a villager under a fight order) |
+
+- **One walk per villager.** A new `WalkTo` of your mod replaces yours; another mod's walk answers `Busy` until it ends.
+- **Fighters.** A villager under a Hold order, or a Watch while alarmed with no target, walks by the game's own walk
+  home: it stops about 1.5 m short, so his radius is 2 m at least. He walks back to his post afterwards.
+- **Where:** a dedicated server, or a host's own world, on the tick thread.
+- **Capabilities:** `villagers.walk`, and `villagers.walk.fighting` for fighters.
+
 ## Not available yet
 
 - **The game's teleport cast** for a player (the animation and timing of a real teleport): use `Teleport.To` with
   `Abilities.PlaySequence` or `Vfx.PlayOn` for the look.
-- **Walking a villager to a point with a completion**: planned; until then `Villager.GoTo` and `HoldAt` move a villager without a
-  completion.
+- **Longer villager walks**: one walk covers 200 m; walks of a villager under an Escort or Attack order answer `Busy`.

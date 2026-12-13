@@ -6,7 +6,7 @@ Three asks from the dev.33 API building blocks, owned by the `movement` lane:
 |---|---|---|
 | Q2: read and change the preferred respawn altar | `Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`, `RespawnAltar`, `RespawnChoiceResult` | shipped (static evidence; see "Not observed yet") |
 | Q1: start the game's own teleport cast for a player | none | held: no public surface |
-| R: a villager walk to a point with a completion (`WalkTo`, planned) | none yet | design only, waits for the villager-hold bug lane |
+| R: a villager walk to a point with a completion | `Villager.WalkTo`, `VillagerWalk`, `VillagerWalkResult`, `VillagerWalkState` | shipped (unit-tested; see "Not observed yet" under R) |
 
 ## Respawn altar (Q2)
 
@@ -93,8 +93,79 @@ A safe start needs the sequence table per type, proof of the `actor_teleport` tr
 and a completion observer. Only spawn-point targets fit the game's path. Until then `Teleport.To` with
 `Abilities.PlaySequence` / `Vfx.PlayOn` is the way to dress a teleport.
 
-## Villager walk (R): design
+## Villager walk (R)
 
-Waits for the `b-villager-hold` bug lane (Hold's idle return and leash). The design is in the lane report
-(`dev33/out/api-movement/REPORT.md`); the surface it proposes is a villager `WalkTo(point, options)` returning a walk lease with a
-`Completion` task and a result.
+Built on the `b-villager-hold` bug lane (merged into this branch): kiln.creatures' `villager_return_to_post` and the
+Hold walk back to a far post. Code: `managed/services/Kiln.Creatures/VillagerWalks.cs`.
+
+### Contract
+
+`Villager.WalkTo(WorldPosition point, double arriveRadius = 1) -> VillagerWalk`: server, tick thread,
+`[RequiresCapability("villagers.walk")]`. A point that is not finite or a radius that is not a positive finite number
+throws `ArgumentOutOfRangeException`; off the tick thread it throws `InvalidOperationException`. Everything else is an
+outcome on `VillagerWalk.Completion` (`VillagerWalkResult`: `State`, `Position`, `Reason`; `Ok` only for `Arrived`).
+
+The walk is a lease on the villager's locomotion: one per villager, bound to the calling mod, the server session, the
+villager's entity and roster id and, for a fighter, the fight order object live when it started. While it runs, Follow's
+and HoldAt's pumps and the Hold walk back to the post skip him; health, death, downing, combat bookkeeping and timed
+expiry run as before. When it ends, the order he had goes on: a Follow, Stay or HoldAt resumes, a Hold walks him back to
+its post, a villager with no order returns to his routine. His home, bed, work range and order options are never changed.
+
+Starting, in order: `villagers.walk` off is `Unavailable`; another mod's live walk is `Busy` (the same mod's is
+`Superseded` by the new one); not in the world or a different roster id is `Gone`; downed is `Busy`; a fighter needs
+`villagers.walk.fighting` (`Unavailable`), no target (`Busy`) and a Hold or Watch order (an Escort or Attack is `Busy`);
+a civilian in a task of his own (asleep, seated, eating, talking, on his way to work or bed, waiting for a player) is
+`Busy`; already within the radius is `Arrived` at once; more than `Queries.MaxPathDistance` (200 m) away is
+`Unreachable` (walks in legs are not built). Otherwise the walk is registered, a civilian gets the hold, and one path
+query goes out.
+
+### Drivers
+
+| Who | How | Arrived |
+|---|---|---|
+| civilian: no fight order, or a calm Watch | kiln.routines' hold with the walk's own reason (`ForWalk`: no roaming, home kept), the private GoTo dispatch HoldAt uses (not the public `GoTo`, which would end his Follow or HoldAt), resent every 4 s while he is not walking; for a point beyond his leash, the walk's own leash layer (`kiln.villagers:walk`), removed once at the end | within `arriveRadius` (3D) |
+| fighter: a Hold, or a Watch while alarmed, no target | the game's own ReturnHome walk toward the point through `villager_return_to_post`, every 3 s | within `max(arriveRadius, 2)`: the game stops that walk 1.5 m short |
+
+The path query (the walk profile) decides only what the grid says: `NoStartNode` and `NotLoadedOrUnknown` are `NoGrid`;
+`NoPath`, `NoTargetNode` and a route that ends short are `Unreachable`; `OwnerGone` is `Gone`. A query that cannot
+answer (refused, timed out after 15 s, search limits) leaves the judgement to the walk: three resends without 1 m of
+headway (civilian) or three fighter walks without 1 m nearer are `Stalled`.
+
+### Ends
+
+A walk ends exactly once: the path query is cancelled, the hold reason dropped, the leash layer removed, a fighter's post
+walk started again at once, then `Completion` completes. A walk that ends while he walks (cancel, stall) sends a GoTo to
+where he stands, unless a Follow, Stay or HoldAt of his steers him again.
+
+| End | When |
+|---|---|
+| `Canceled` | `VillagerWalk.Cancel` or `Dispose` (off the tick thread: at the next server step), or the mod unloads |
+| `Superseded` | a newer WalkTo of the same mod; a public `GoTo`, `Teleport`, `Stay`, `Follow`, `HoldAt` or `Release` on him; a new or ended fight order |
+| `Interrupted` | a fight (a target), downing, his Watch alarmed (civilian) or calmed (fighter), a teleport (the engine's counter, or more than 12 m within 2.5 s), the server world stopping or changing |
+| `Gone` | despawn, or the entity names another creature |
+
+### Capability rows
+
+| Row | Kind | Class | On when |
+|---|---|---|---|
+| `villagers.walk` | managed row | 3 | `kiln.creatures`, `villagers.hold` and `queries.path` |
+| `villagers.walk.fighting` | managed row | 3 | `villagers.walk`, `villagers.combat` and kiln.creatures' `villager_return_to_post` |
+
+### Not observed yet
+
+Never run in a game: a villager walking around terrain and buildings to a point near a player, no snap home on the way,
+the leash layer on a far point, the order he had resuming afterwards (Follow, HoldAt, a Hold's walk back), the fighter
+walk stopping at 1.5 m, and what a joined player sees of all of it.
+
+### Not built
+
+Walks of an Escort or Attack order (`Busy`), routes longer than one path query (`Unreachable`), walking a villager out of
+a task of his own (`Busy`), and an entity incarnation check (the roster id stands in for it).
+
+### Tests
+
+`managed/tests/Kiln.Creatures.Tests/VillagerWalkTests.cs`: the controller over scripted seams: path answers, arrival,
+already there, bad numbers, off, busy states, stalls, the leash layer, supersede and Busy between mods, a late path
+answer, public commands, despawn, id reuse, another world, teleports and jumps, mod unload, cancel off the tick thread,
+a new walk from the arrival continuation, fighter walks (Hold, Watch, interrupted, superseded, downed, stalled, resumed),
+Escort and Attack, and the capability reasons.
