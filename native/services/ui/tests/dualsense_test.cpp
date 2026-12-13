@@ -438,7 +438,7 @@ int main() {
         m.shutdown();
         kui::g_mgr = nullptr;
     }
-    // No new press across an interrupted reader on a continuously enumerated path.
+    // No new press across an interrupted reader, whether or not the scans kept seeing the device.
     enum class Interruption { Steam, AllSlotsTaken, ReadFailure };
     for (auto loss : {Interruption::Steam, Interruption::AllSlotsTaken, Interruption::ReadFailure}) {
         FakeTransport t;
@@ -462,13 +462,20 @@ int main() {
         auto n = m.read(0, out, std::size(out));
         CHECK(n && out[n - 1].click_down);
         m.rescan(2, true, kRetryMs + 9);
+        // A scan that misses the device (an incomplete listing looks the same) cannot prove a new press either.
         t.devices.clear();
         m.rescan(2, true, kRetryMs + 10);
         t.devices = {usb("borrowed")};
         m.rescan(0, false, kRetryMs + 11);
+        const uint64_t reopened = newest(m);
+        Sample tail[16];
         m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 12);
-        n = m.read(0, out, std::size(out));
-        CHECK(n && out[n - 1].click_down && out[n - 1].time_ms == kRetryMs + 12);
+        n = m.read(reopened, tail, std::size(tail));
+        CHECK(std::none_of(tail, tail + n, [](const Sample& s) { return s.click_down || s.clicked; }));
+        m.on_report(t.tokens["borrowed"], up.data(), up.size(), kRetryMs + 13);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 14);
+        n = m.read(reopened, tail, std::size(tail));
+        CHECK(n && tail[n - 1].click_down && tail[n - 1].time_ms == kRetryMs + 14);
         m.shutdown();
     }
     // A restarted reader can move slots before its first report. The release it waits for moves with it.
@@ -749,8 +756,9 @@ int main() {
         Manager m(&t);
         t.devices = {usb("held")};
         m.rescan(0, false, 1);
-        auto pressed = touch(true, false, 0);
+        auto pressed = touch(true, false, 0), idle = report();
         const auto token = t.tokens["held"];
+        m.on_report(token, idle.data(), idle.size(), 2);  // a reader's first report: a click must start up to count
         m.on_report(token, pressed.data(), pressed.size(), 2);
         m.world(3);
         m.rescan(1, false, 4);
@@ -910,17 +918,19 @@ int main() {
         CHECK(t.ports[ds1]->writes.size() == before_retry + 1 && is_zero_report(t.ports[ds1]->writes.back()));
         CHECK(m.rumble(0, 0.2f, 0.f, &res) && res == 0);  // running again
         // reports: the feed (by token) and the active controller
-        auto r = touch(true, true, 500);
+        auto r = touch(true, true, 500), idle = report();
+        m.on_report(t.tokens[ds1], idle.data(), idle.size(), 1001);  // the reader's first report: nothing held
+        const uint64_t base = newest(m);
         m.on_report(t.tokens[ds1], r.data(), r.size(), 1001);
         auto still = report();
         still[1] = 255;
         m.on_report(t.tokens[ds1], still.data(), still.size(), 1002);
         m.on_report(9999, r.data(), r.size(), 1003);  // an unknown token: nothing
         Sample out[16];
-        size_t n = m.read(0, out, 16);
+        size_t n = m.read(base, out, 16);
         CHECK(n == 2 && out[0].controller == 0 && out[0].click_down && out[0].active && out[1].click_up && !out[1].active);
         CHECK(moved == (std::vector<int>{0, 0}));  // the click, then the stick
-        CHECK(m.published(0) == 2 && m.reports(0) == 2);
+        CHECK(m.published(0) == 3 && m.reports(0) == 3);
         ++still[7];  // the report counter advances while the stick is held
         m.on_report(t.tokens[ds1], still.data(), still.size(), 1003);
         CHECK(moved.size() == 2);
@@ -980,11 +990,13 @@ int main() {
         CHECK(m.rumble(0, 1.f, 0.f, &res) && m.rumble(1, 0.f, 1.f, &res));
         CHECK(t.ports[a]->writes.size() == 1 && t.ports[a]->writes[0][4] == 255 && t.ports[a]->writes[0][3] == 0);
         CHECK(t.ports[b]->writes.size() == 1 && t.ports[b]->writes[0][3] == 255 && t.ports[b]->writes[0][4] == 0);
-        auto ra = touch(true, false, 0), rb = touch(false, true, 1919);
+        auto ra = touch(true, false, 0), rb = touch(false, true, 1919), idle = report();
+        m.on_report(t.tokens[a], idle.data(), idle.size(), 1000);  // a's reader starts with the click up
+        const uint64_t base = newest(m);
         m.on_report(t.tokens[b], rb.data(), rb.size(), 1001);
         m.on_report(t.tokens[a], ra.data(), ra.size(), 1002);
         Sample out[4];
-        const size_t n = m.read(0, out, 4);
+        const size_t n = m.read(base, out, 4);
         CHECK(n == 2 && out[0].controller == 1 && out[0].active && out[0].x == 1.f && out[1].controller == 0 && out[1].click_down);
         m.shutdown();
     }
@@ -996,7 +1008,9 @@ int main() {
         t.devices = {usb(p)};
         m.rescan(0, false, 1000);
         CHECK(m.status(0) == Slot::Ready && t.opened.size() == 1);
-        auto held = touch(true, false, 0);
+        auto held = touch(true, false, 0), idle = report();
+        m.on_report(t.tokens[p], idle.data(), idle.size(), 1001);
+        const uint64_t base = newest(m);
         m.on_report(t.tokens[p], held.data(), held.size(), 1001);
         uint32_t motor = 0;
         CHECK(m.rumble(0, 1.f, 0.f, &motor));
@@ -1004,7 +1018,7 @@ int main() {
         CHECK(is_zero_report(t.ports[p]->writes.back()));
         CHECK(m.status(0) == Slot::Disconnected && m.last_error() == 1167);
         Sample out[8];
-        const size_t n = m.read(0, out, 8);
+        const size_t n = m.read(base, out, 8);
         CHECK(n == 2 && out[1].click_up && (out[1].flags & kTouchReset));  // the held click is let go
         uint32_t res = 0;
         CHECK(!m.rumble(0, 1.f, 1.f, &res));  // nothing routed to a failed device

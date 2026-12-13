@@ -431,12 +431,11 @@ public:
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
-        std::set<std::string> previous_usb;
         {
             std::lock_guard lk(mu_);
             if (stopped_) return;  // enumeration can outlive the scan thread's exit wait
             std::vector<Present> present;
-            previous_usb.swap(enumerated_usb_);
+            enumerated_usb_.clear();
             for (const Device& d : devs) {
                 const Kind k = classify(d);
                 if (k == Kind::Ignore) continue;
@@ -507,12 +506,10 @@ public:
                 // The reader starts under mu_ and cannot deliver into an unregistered or partially started port.
                 err = p->start();
                 if (!err) {
-                    // Reopening a continuously enumerated device does not prove a new press.
-                    // This includes Steam, slot exhaustion and recovery after read failure.
-                    if (previous_usb.contains(d.path)) {
-                        feed_.hold_click(c);
-                        ports_.back().controls[8] = 0x02;  // held until a report says otherwise, also across a slot move
-                    }
+                    // A reader start never proves a new press, whatever the scans saw before (Steam, all slots taken,
+                    // a failed read, a missed or failed listing, a replug): a click already down comes up first.
+                    feed_.hold_click(c);
+                    ports_.back().controls[8] = 0x02;  // held until a report says otherwise, also across a slot move
                     failed_at_.erase(d.path);
                     if (std::find(changed.begin(), changed.end(), c) == changed.end()) changed.push_back(c);
                     continue;
