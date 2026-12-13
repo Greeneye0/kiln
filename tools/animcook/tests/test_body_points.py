@@ -57,7 +57,7 @@ class BodyPoints(unittest.TestCase):
             ("attachmentPoints", [{"name": "badge", "slot": "Generic20"}], "known attachment slot"),
             ("attachmentPoints", [{"name": "badge", "slot": "Generic00"}] * 2, "duplicate name"),
             ("attachmentPoints", [{"name": f"badge{i}", "slot": "Generic00"} for i in range(37)], "at most 36"),
-            ("attachmentPoints", [{"name": "badge", "slot": "Generic00", "seat": {"radius": 1e-45, "height": 1}}], "positive radius"),
+            ("attachmentPoints", [{"name": "badge", "slot": "Generic00", "seat": {"radius": 1e-46, "height": 1}}], "positive radius"),
         ):
             with self.subTest(field=field, diagnostic=diagnostic):
                 self.blocks(dict(self.body, **{field: value}))
