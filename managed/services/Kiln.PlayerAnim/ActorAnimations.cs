@@ -16,6 +16,7 @@ public sealed class AnimationLease
     internal AnimationLease() { }
 
     /// <summary>The status of this request. Read on the server tick.</summary>
+    [ServerOnly, TickThreadOnly]
     public AnimationPlaybackStatus Status { get; internal set; }
 }
 

@@ -21,6 +21,18 @@ public sealed class ServerSideMarkerTests
     }
 
     [Fact]
+    public void Server_handles_mark_operations_and_live_status_reads()
+    {
+        AssertServerTick((typeof(GroundMover), ["Retire"]), (typeof(CreatureVisualAttachment), ["Change", "Remove"]));
+        foreach (var type in new[] { typeof(CreatureVisualAttachment), typeof(AnimationLease) })
+        {
+            var status = type.GetProperty("Status")!;
+            Assert.True(Attribute.IsDefined(status, typeof(ServerOnlyAttribute)), $"{type.Name}.Status lacks [ServerOnly]");
+            Assert.True(Attribute.IsDefined(status, typeof(TickThreadOnlyAttribute)), $"{type.Name}.Status lacks [TickThreadOnly]");
+        }
+    }
+
+    [Fact]
     public void Owned_entity_records_bodies_and_player_input_reads_are_marked_server_only()
     {
         // sweep s6: the record service and the server's input reads carried only [TickThreadOnly]; the bodies already had both.
