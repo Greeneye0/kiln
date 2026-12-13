@@ -4920,6 +4920,7 @@
         "changedNow": "You have chosen {upscaler} since that game started: it applies when the game next sets FSR up, or from its next start.",
         "restartNow": "Restart the game to use {upscaler}. Until then the game's own FSR 3 runs.",
         "detail": "Details: {detail}",
+        "asideFiles": "Files next to the game that Kiln steps aside for: {files}.",
         "plan": {
           "amd": "With FSR 3 chosen in the game's graphics settings, Kiln runs AMD FSR 3.1 in its place. FSR 4 is available as an experimental choice.",
           "amdFsr3": "With FSR 3 chosen in the game's graphics settings, Kiln runs AMD FSR 3.1 in its place.",

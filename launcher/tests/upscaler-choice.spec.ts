@@ -250,6 +250,27 @@ test.describe("Steam Deck: Settings", () => {
     await expect(amd).toContainText("Not downloaded");
   });
 
+  // (0.2.0-dev.33) a Deck report said only "Kiln's upscaler is not in use behind the game's FSR 3 now.": the row names the
+  // reason and the files, as the desktop's step-aside lines do (kiln.ui's detail when the game wrote one)
+  test("the status row names the files Kiln steps aside for", async ({ page }) => {
+    await page.goto("/?deck=steamdeck#/deck/settings");
+    await expect(page.locator('[data-deck-screen="settings"]')).toBeVisible();
+    await mock(page, "setKilnJson", "graphics", { upscaler: "amd", amdUpscaler: "auto" });
+    await vmock(page, "install", "amd-fsr", "2.4.0");
+    await mock(page, "setGraphicsStepAside", [{ kind: "upscaler", file: "libxess_dx11.dll", frameCap: false, upscaler: true }]);
+    await again(page, "#/deck/help", "#/deck/settings");
+    const now = row(page, "set-upscaler-now");
+    await expect(now.getByTestId("deck-upscaler-now")).toHaveText("Kiln steps aside for another upscaler tool (AMD's or Intel's upscaler files next to the game, "
+      + "or a changed FSR 3 pass), so it does not change the game's FSR 3. Files next to the game that Kiln steps aside for: libxess_dx11.dll.");
+    // the last game's file with kiln.ui's detail: the reason, then the detail with the file, named once
+    const detail = "Kiln steps aside for another upscaler tool (FidelityFX or XeSS files next to the game) (libxess_dx11.dll)";
+    await mock(page, "setGraphicsState", state({ running: "off", reason: "aside", aside: ["upscaler"], hooked: false, fsrSeen: false, detail }));
+    await again(page, "#/deck/help", "#/deck/settings");
+    await expect(now).toContainText("Last game");
+    await expect(now.getByTestId("deck-upscaler-now")).toHaveText("Kiln's upscaler is not in use behind the game's FSR 3 now. Kiln steps aside for another upscaler "
+      + "tool (AMD's or Intel's upscaler files next to the game, or a changed FSR 3 pass), so it does not change the game's FSR 3. Details: " + detail);
+  });
+
   test("the status row says what the running game runs", async ({ page }) => {
     await page.goto("/?deck=steamdeck#/deck/settings");
     await expect(page.locator('[data-deck-screen="settings"]')).toBeVisible();

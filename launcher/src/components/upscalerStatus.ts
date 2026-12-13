@@ -56,6 +56,10 @@ export interface UpscalerView {
   lines: string[];
   /** kiln.ui's English detail of the reason, for a muted line (the file's only). */
   detail?: string;
+  /** (0.2.0-dev.33) Kiln steps aside for another tool's files and nothing else names them (the plan, or a file without
+   *  kiln.ui's detail): the files (GameStatus.graphicsStepAside), for the Deck's "Upscaler now" row; the desktop's
+   *  Graphics card names them in its own step-aside lines. */
+  asideFiles?: string[];
   /** The choice needs files that are not in the game (or not as Kiln pinned them): offer this component's download. */
   offer: VendorComponent | null;
   /** The running game must restart for the choice to run ("Restart the game to use AMD FSR..."): shown first, as a
@@ -81,6 +85,7 @@ export function upscalerView(choice: UpscalerChoice, amd: AmdUpscalerMode, state
   const filesThere = !!c && (c.state === "downloaded" || c.state === "updateAvailable");
   const offer = c && !filesThere && c.state !== "unavailable" ? c : null;
   const tools = aside.filter((a) => a.upscaler).map((a) => a.kind);
+  const files = aside.filter((a) => a.upscaler).map((a) => a.file);
   // the game's own file: while that game runs, or after it when its choice is the one set now and what it said still
   // holds (files downloaded since, or the other tool gone, make it the plan again)
   const s = state?.state.upscaler;
@@ -96,14 +101,19 @@ export function upscalerView(choice: UpscalerChoice, amd: AmdUpscalerMode, state
     // the choice changed while that game runs: when it applies
     if (state.current && (s.chosen !== choice || (choice === "amd" && s.amdUpscaler !== amd))) lines.push(t("settings.graphics.upscaler.changedNow", { upscaler: choiceName(choice) }));
     const restart = restartNeeded(choice, state) ? t("settings.graphics.upscaler.restartNow", { upscaler: choiceName(choice) }) : undefined;
-    return { heading: state.current ? "now" : "last", lines, detail: why && s.detail ? s.detail : undefined, offer, ...(restart ? { restart } : {}) };
+    const detail = why && s.detail ? s.detail : undefined;
+    const asideFiles = why === "aside" && !detail && files.length ? { asideFiles: files } : {};
+    return { heading: state.current ? "now" : "last", lines, detail, offer, ...asideFiles, ...(restart ? { restart } : {}) };
   }
   if (choice === "game") return { heading: null, lines: [], offer: null };
   const lines: string[] = [];
-  if (tools.length) lines.push(reasonText("aside", choice, tools));
+  if (tools.length) {
+    lines.push(reasonText("aside", choice, tools));
+    return { heading: "plan", lines, offer, ...(files.length ? { asideFiles: files } : {}) };
+  }
   // the files' status not known (vendor_status still hashing on the first open, or unreadable): say nothing about them,
   // rather than "not available in this build" for a moment
-  else if (!components) return { heading: null, lines: [], offer: null };
+  if (!components) return { heading: null, lines: [], offer: null };
   else if (!c || c.state === "unavailable") lines.push(reasonText("unavailable", choice));
   else if (c.state === "damaged") lines.push(reasonText("filesBad", choice));
   else if (!filesThere) lines.push(reasonText("filesMissing", choice));

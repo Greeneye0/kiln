@@ -66,7 +66,10 @@ function Rows({ game }: { game: GameInstall }) {
       )}
       {view.heading && (
         <Row id="set-upscaler-now" title={t("deck.settings.upscalerNow")} aria-label={t("deck.settings.upscalerNow")}
-          sub={<span className="deck-wrap" data-testid="deck-upscaler-now">{[...(view.restart ? [view.restart] : []), ...view.lines, ...(view.detail ? [t("settings.graphics.upscaler.detail", { detail: view.detail })] : [])].join(" ")}</span>}
+          sub={<span className="deck-wrap" data-testid="deck-upscaler-now">{[...(view.restart ? [view.restart] : []), ...view.lines,
+            // the files Kiln steps aside for: kiln.ui's detail names them, else the launcher's own list (the desktop's step-aside lines)
+            ...(view.asideFiles?.length ? [t("settings.graphics.upscaler.asideFiles", { files: view.asideFiles.join(", ") })] : []),
+            ...(view.detail ? [t("settings.graphics.upscaler.detail", { detail: view.detail })] : [])].join(" ")}</span>}
           end={<Word tone={view.restart ? "warn" : view.heading === "now" ? "ok" : "info"}>{t(`settings.graphics.upscaler.heading.${view.heading}`)}</Word>} />
       )}
       {(files.status.data?.components ?? []).map((c) => {
