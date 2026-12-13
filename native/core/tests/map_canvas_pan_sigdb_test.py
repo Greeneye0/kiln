@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Static proofs of kiln.map v5's map canvases (sigdb/symbols/client.d/map-canvas.json, Q6) and pan limits (map-pan.json,
+Q7) (dev.33 lane atlas) on explicit read-only client exes; nothing is run and no file is changed.
+
+    python3 -I native/core/tests/map_canvas_pan_sigdb_test.py [client.exe ...]
+
+Without arguments it takes KILN_CLIENT_EXE and the measured client under /mnt/Dongus/kiln-wave/sfi/out/binaries when it
+exists (a missing exe is skipped). Always (no exe needed): every sigdb name ui_map_canvas.cpp / ui_map_pan.cpp reads is
+gated by map.canvas / map.pan_bounds; neither file declares a name another file declares (shared names are matched as
+literal bytes, never captured, so a stray match cannot vote on map.view's values); both features are qualified (static)
+on client 27234833 only, with the measured values; both have their capability rows in sigdb/capabilities/map.json.
+Per exe (the whole client sigdb is resolved: a minute or two):
+  1. both features resolve; each of their patterns matches exactly once (in its scope); the qualification's values are
+     this exe's;
+  2. canvases: the HUD close mid is PlayStateUi's `lea rcx, [rbp-0x40]; call ui/UiFrameEnd`, the root frame's close,
+     reached by the two jumps of the other paths and no branch into its 9 bytes; ClipPush / ClipPop are function starts
+     whose bodies are the clip stack (ClipPop: dec [ctx + ui/ctx.clip_depth], kind 4 + the draw list at + 0x6ce0, no
+     underflow test); the shared names the patterns match as literal bytes equal map.view's / kiln-ui's values;
+     MapCanvasDraw reads its view only at + zoom and + fit (also its sub-layer callee only at + zoom); [map/FitBase] is
+     2048.0; the world size and the material block offsets are the ones MapCanvasDraw and the map menu use;
+  3. pan limits: MapViewUpdate keeps the view in rsi for its whole body (one `mov rsi, rcx`, one `pop rsi`); its frame
+     is 8 pushes + map/pan.frame so the return address is at rsp + map/pan.frame + 0x40 at the merge; the merge window
+     (21 bytes) has no branch target and nothing rip-relative; the menu's return pin follows its call of MapViewUpdate;
+     the half-frame constant the update uses next is 0.5.
+"""
+import copy
+import hashlib
+import importlib.util
+import os
+import re
+import struct
+import sys
+from pathlib import Path
+
+import capstone
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools/sigport'))
+from peimg import Image  # noqa: E402
+from sides import compose  # noqa: E402
+from sigdb_check import Resolver, parse  # noqa: E402
+
+spec = importlib.util.spec_from_file_location('mct', Path(__file__).with_name('map_control_sigdb_test.py'))
+BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
+KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
+OLDER = (26430625, 27054636, 27063612, 27093864)
+CANVAS = {'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
+          'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
+          'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
+          'map/canvas.world_size': 0x371fa0, 'map/canvas.material': 0x371fc0, 'ui/sys.data': 0x48,
+          'ui/state.ui_state': 0xc, 'ui/state.play': 0x38, 'ui/play.hud_screen': 0x1cd8, 'ui/sys.frame_arg': 0x10,
+          'ui/sys.canvas_w': 0x30, 'ui/sys.canvas_h': 0x34}
+PAN = {'map/pan.frame': 0x138, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.centre': 0x20,
+       'map/view.base': 0x30, 'map/view.frame': 0x1c0, 'map/view.pivot': 0x188}
+md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+checks = 0
+
+
+def check(ok, text):
+    global checks
+    checks += 1
+    if not ok:
+        raise AssertionError(text)
+    print('PASS ' + text, flush=True)
+
+
+def helpers():
+    """pdata, root_of, chunks and calls_to of map_control_sigdb_test.py (its module runs on import only with exes)"""
+    src = Path(spec.origin).read_text()
+    ns = {'struct': struct}
+    for name in ('pdata', 'root_of', 'chunks', 'calls_to'):
+        m = re.search(rf'^def {name}\(.*?(?=^def |^exes = )', src, re.S | re.M)
+        exec(m.group(0), ns)  # noqa: S102 - the repo's own test helpers
+    return ns
+
+
+parts = {name: doc for name, doc, _ in compose('client')}
+mine = {'map-canvas.json': ('map.canvas', CANVAS, 'native/core/src/services/ui_map_canvas.cpp'),
+        'map-pan.json': ('map.pan_bounds', PAN, 'native/core/src/services/ui_map_pan.cpp')}
+caps = __import__('json').loads((ROOT / 'sigdb/capabilities/map.json').read_text())['capabilities']
+for fname, (fname_feature, measured, src) in mine.items():
+    doc = parts[fname]
+    feat = doc['features'][fname_feature]
+    code = (ROOT / src).read_text()
+    used = set(re.findall(r'"((?:map|ui|menu)/[A-Za-z0-9_.]+)"', code))
+    gated = set(feat['symbols']) | set(feat['constants'])
+    check(used and used <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
+    declared = set(doc['symbols']) | set(doc.get('constants', {}))
+    others = {n: d for n, d in parts.items() if n != fname}
+    twice = sorted(n for n in declared for d in others.values() if n in d.get('symbols', {}) or n in d.get('constants', {}))
+    check(not twice, f'no name of {fname} is declared by another file ({twice})')
+    q = feat['qualification']
+    check(q['level'] == 'static' and q['side'] == 'client' and [b['steam_build'] for b in q['builds']] == [27234833] and
+          all(b['exe_sha256'] in KNOWN and b['constants'] == measured for b in q['builds']),
+          f'{fname_feature} is qualified (static) on client 27234833 only, with the measured values')
+    row = caps.get(fname_feature, {})
+    check(row.get('kind') == 'sigdb-feature' and row.get('sides') == ['client'] and row.get('api'),
+          f'{fname_feature} has its capability row (sigdb/capabilities/map.json)')
+canvas_doc, pan_doc = parts['map-canvas.json'], parts['map-pan.json']
+
+
+def hits_of(image, pattern, lo=None, hi=None):
+    rx, _, _ = parse(pattern)
+    lo = image.text_va if lo is None else lo
+    hi = image.text_va + len(image.text) if hi is None else hi
+    out, i = [], lo
+    while True:
+        m = rx.search(image.img, i, hi)
+        if not m:
+            return out
+        out.append(m.start())
+        i = m.start() + 1
+
+
+def call_target(img, at):
+    return at + 5 + struct.unpack_from('<i', img, at + 1)[0] if img[at] == 0xE8 else None
+
+
+def branch_targets(img, lo, hi):
+    """every rel8 / rel32 jump and call target (a linear sweep, over-approximate) in [lo, hi)"""
+    out = set()
+    for ins in md.disasm(bytes(img[lo:hi]), lo):
+        if (ins.mnemonic.startswith('j') or ins.mnemonic == 'call') and ins.op_str.startswith('0x'):
+            out.add(int(ins.op_str, 16))
+    return out
+
+
+def run(exe, h):
+    raw = Path(exe).read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    build = KNOWN.get(sha)
+    if not build:
+        print(f'map canvas/pan sigdb: {exe} ({sha[:8]}) is not a qualified client: map.canvas and map.pan_bounds stay '
+              'off there (not checked further)')
+        return
+    print(f'---- client {build} ({sha[:8]})')
+    image = Image(exe)
+    img = image.img
+    funcs = h['pdata'](raw, image)
+    doc = {'symbols': {}, 'constants': {}, 'features': {}}
+    for _, d, _ in compose('client'):
+        for k in ('symbols', 'constants', 'features'):
+            doc[k].update(copy.deepcopy(d.get(k, {})))
+    for f in doc['features'].values():
+        f.pop('qualification', None)
+    found, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
+    rva = {n: r['rva'] for n, r in found.items() if isinstance(r, dict) and r.get('ok') and isinstance(r.get('rva'), int)}
+    val = {n: c['value'] for n, c in consts.items() if c.get('ok') and 'value' in c}
+
+    # 1. resolution, each pattern once, the measured values
+    for fname, (feature, measured, _) in mine.items():
+        check(feats.get(feature), f'{build}: {feature} resolves')
+        for name, sym in parts[fname]['symbols'].items():
+            for st in sym['find']:
+                lo = hi = None
+                if 'scope' in st:
+                    lo = rva[st['scope']['symbol']]
+                    hi = lo + st['scope']['size'] + 64
+                n = len(hits_of(image, st['pattern'], lo, hi))
+                check(n == 1, f'{build}: {name}\'s pattern matches exactly once{" in its scope" if lo else ""} ({n})')
+        for n, v in measured.items():
+            check(val.get(n) == v, f'{build}: the measured {n} = {v:#x} is this exe\'s')
+
+    # 2. canvases
+    close, end, psu = rva['ui/PlayHudClose'], rva['ui/UiFrameEnd'], rva['ui/PlayStateUi']
+    check(img[close:close + 4] == b'\x48\x8d\x4d\xc0' and call_target(img, close + 4) == end,
+          f'{build}: the HUD close mid {close:#x} is `lea rcx, [rbp-0x40]; call ui/UiFrameEnd {end:#x}`')
+    check(h['root_of'](funcs, img, close)[0] == psu, f'{build}: it lies in ui/PlayStateUi {psu:#x}')
+    check(img[close - 7] == 0xEB and close - 7 + 2 + img[close - 6] == close and img[close - 14] == 0xEB and
+          close - 14 + 2 + img[close - 13] == close,
+          f'{build}: the other two paths (the full-screen states) jump to it: the root frame\'s one close')
+    tg = branch_targets(img, psu, close + 0x80)
+    check(not any(close < t < close + 9 for t in tg), f'{build}: no branch lands inside the mid\'s 9 bytes')
+    push, pop = rva['ui/ClipPush'], rva['ui/ClipPop']
+    check(any(f[0] == push for f in funcs), f'{build}: ui/ClipPush {push:#x} is a function start (its unwind entry)')
+    check(pop % 16 == 0 and img[pop - 1] == 0xCC and not any(f[0] < pop < f[1] for f in funcs),
+          f'{build}: ui/ClipPop {pop:#x} is a leaf function start (aligned, after padding, inside no other function)')
+    depth = val['ui/ctx.clip_depth']
+    check(img[pop:pop + 3] == b'\x48\xff\x89' and struct.unpack_from('<I', img, pop + 3)[0] == depth and
+          img[pop + 7:pop + 11] == bytes([0x83, 0x79, val['ui/ctx.kind'], val['ui/ctx.kind_draw']]) and
+          struct.unpack_from('<I', img, pop + 16)[0] == val['ui/ctx.draw_list'],
+          f'{build}: ClipPop decrements the clip depth (+{depth:#x}) with no test, then pops the draw list\'s scissor '
+          'in a kind-4 context (the kind and the draw list are kiln-ui\'s ui/ctx.* values)')
+    # ClipPush: rbx = the context's clip stack {data, count} at + clip_depth - 8; inc qword [rbx + 8] pushes
+    end_push = next(f[1] for f in funcs if f[0] == push)
+    body = bytes(img[push:end_push])
+    check(b'\x48\x8d\x9f' + struct.pack('<I', depth - 8) in body and b'\x48\xff\x43\x08' in body,
+          f'{build}: ClipPush pushes on the same stack (lea rbx, [rdi + {depth - 8:#x}]; inc qword [rbx + 8]: '
+          f'the depth at +{depth:#x})')
+    pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
+    check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
+    draw = rva['ui/MapCanvasDraw']
+    # MapCanvasDraw: rdi = the view from its prologue until it is reloaded with [menu/UiFrameCtx]; the reads in between
+    view_reads, live, reload = set(), False, None
+    for ins in md.disasm(bytes(img[draw:draw + 0x200]), draw):
+        if ins.mnemonic == 'mov' and ins.op_str == 'rdi, rdx':
+            live = True
+            continue
+        if live and re.match(r'(mov|lea|xor|pop|xchg|cmov\w*) (rdi|edi)\b', ins.mnemonic + ' ' + ins.op_str):
+            m = re.match(r'rdi, qword ptr \[rip \+ (0x[0-9a-f]+)\]', ins.op_str)
+            reload = ins.address + ins.size + int(m.group(1), 16) if m else -1
+            break
+        if live:
+            for m in re.finditer(r'\[rdi(?: \+ (0x[0-9a-f]+))?\]', ins.op_str):
+                view_reads.add(int(m.group(1) or '0', 16))
+            check('rdi' not in re.sub(r'\[[^]]*\]', '', ins.op_str) or ins.op_str == 'rdx, rdi',
+                  f'{build}: MapCanvasDraw {ins.address:#x} passes the view on only to its sub-layer callee')
+    check(reload == rva['menu/UiFrameCtx'], f'{build}: MapCanvasDraw reloads rdi with [menu/UiFrameCtx] after its view reads')
+    check(view_reads == {val['map/view.zoom'], val['map/view.fit']},
+          f'{build}: MapCanvasDraw reads its view only at +zoom and +fit ({sorted(hex(x) for x in view_reads)})')
+    callee = call_target(img, draw + 0xa1)
+    reads = set()
+    for ins in md.disasm(bytes(img[callee:callee + 0x400]), callee):
+        if re.match(r'(mov|lea|xor|pop|xchg|cmov\w*) (rbx|ebx)\b', ins.mnemonic + ' ' + ins.op_str) and \
+                ins.op_str != 'rbx, rdx':
+            break
+        for m in re.finditer(r'\[rbx \+ (0x[0-9a-f]+)\]', ins.op_str):
+            reads.add(int(m.group(1), 16))
+    check(img[draw + 0xa1] == 0xE8 and img[draw + 0x9b:draw + 0xa1] == b'\x48\x8b\xd7\x48\x8b\xcb' and
+          reads == {val['map/view.zoom']},
+          f'{build}: its sub-layer callee {callee:#x} (rcx scope, rdx view) reads the view only at +zoom')
+    fit = rva['map/FitBase']
+    check(struct.unpack_from('<f', img, fit)[0] == 2048.0, f'{build}: [map/FitBase] {fit:#x} is 2048.0')
+    check(rva['menu/UiFrameCtx'] == struct.unpack_from('<i', img, draw + 0x21)[0] + draw + 0x25,
+          f'{build}: MapCanvasDraw\'s frame context global is menu/UiFrameCtx')
+
+    # 3. pan limits
+    upd, merge, ret = rva['ui/MapViewUpdate'], rva['ui/MapViewUpdateMerge'], rva['ui/MapMenuViewUpdateReturn']
+    end_upd = next(f[1] for f in funcs if f[0] == upd)
+    sets, pops = [], []
+    for ins in md.disasm(bytes(img[upd:end_upd]), upd):
+        if re.match(r'(mov|lea|xchg|cmov\w*) rsi,', ins.mnemonic + ' ' + ins.op_str):
+            sets.append((ins.address, ins.op_str))
+        if ins.mnemonic == 'pop' and ins.op_str == 'rsi':
+            pops.append(ins.address)
+    check(sets == [(upd + 0x1e, 'rsi, rcx')] and len(pops) == 1 and pops[0] > merge,
+          f'{build}: MapViewUpdate keeps the view in rsi (set once from rcx, popped once after the merge)')
+    check(img[upd + 3:upd + 15] == bytes.fromhex('55535657415441554156 4157'.replace(' ', '')) and
+          struct.unpack_from('<I', img, upd + 22)[0] == val['map/pan.frame'],
+          f'{build}: 8 pushes then sub rsp, map/pan.frame: the return address is at rsp + {val["map/pan.frame"] + 0x40:#x}')
+    tg = branch_targets(img, upd, end_upd)
+    check(not any(merge < t < merge + 21 for t in tg), f'{build}: no branch lands inside the merge window (21 bytes)')
+    win = list(md.disasm(bytes(img[merge:merge + 21]), merge))
+    check(sum(i.size for i in win) == 21 and not any('rip' in i.op_str for i in win) and
+          [i.mnemonic for i in win] == ['movss', 'movss', 'movaps', 'mulss'],
+          f'{build}: the window is movss, movss, movaps, mulss (nothing rip-relative)')
+    check(call_target(img, ret - 5) == upd and img[ret - 8:ret - 5] == b'\x48\x8b\xce',
+          f'{build}: the menu\'s return pin {ret:#x} follows its `mov rcx, rsi; call MapViewUpdate`')
+    half = None
+    for ins in md.disasm(bytes(img[merge:merge + 0x50]), merge):
+        m = re.match(r'xmm7, dword ptr \[rip \+ (0x[0-9a-f]+)\]', ins.op_str)
+        if ins.mnemonic == 'movss' and m:
+            half = struct.unpack_from('<f', img, ins.address + ins.size + int(m.group(1), 16))[0]
+    check(half == 0.5, f'{build}: the visible rectangle after the merge is centred (half frame = {half})')
+
+
+exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +
+                        [str(BIN / f'client-{b}/enshrouded.exe') for b in (27234833,)]
+                        if p and Path(p).is_file()]
+if not exes:
+    print(f'map canvas/pan sigdb: {checks} passed; no client exe, the per-build checks skipped')
+    sys.exit(0)
+hs = helpers()
+seen = set()
+for exe in exes:
+    if exe in seen:
+        continue
+    seen.add(exe)
+    run(exe, hs)
+print(f'map canvas/pan sigdb: {checks} passed, 0 failed')

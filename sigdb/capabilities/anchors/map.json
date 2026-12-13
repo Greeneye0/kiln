@@ -5,6 +5,21 @@
   "anchors": {
     "managed/services/Kiln.Map/MapCapabilities.cs:15": "public const string Clicks",
     "managed/services/Kiln.Map/MapCapabilities.cs:16": "public const string Menu",
-    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions"
+    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions",
+    "native/core/src/services/ui_map_canvas.cpp:182-246": "CanvasDrew canvas_draw_one",
+    "native/core/src/services/ui_map_canvas.cpp:215": "if (!env().write || !",
+    "native/core/src/services/ui_map_canvas.cpp:249-310": "void on_canvas_close_impl",
+    "native/core/src/services/ui_map_canvas.cpp:349-390": "void map_canvas_plan",
+    "native/core/src/services/ui_map_canvas.cpp:395": "env().hook_mid ? env",
+    "native/core/src/services/ui_map_pan.cpp:96-135": "void on_pan_merge_impl",
+    "native/core/src/services/ui_map_pan.cpp:123-124": "wrote = env().write &&",
+    "native/core/src/services/ui_map_pan.cpp:145-175": "void map_pan_plan() {",
+    "native/core/src/services/ui_map_pan.cpp:181": "env().hook_mid ? env",
+    "native/core/tests/map_canvas_pan_sigdb_test.py:166": "# 2. canvases",
+    "native/core/tests/map_canvas_pan_sigdb_test.py:229": "# 3. pan limits",
+    "native/core/tests/ui_map_canvas_test.inc:357": "void draws() {",
+    "native/core/tests/ui_map_canvas_test.inc:601": "void pan() {",
+    "sigdb/symbols/client.d/map-canvas.json:77": "\"map.canvas\": {",
+    "sigdb/symbols/client.d/map-pan.json:51": "\"map.pan_bounds\": {"
   }
 }

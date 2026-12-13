@@ -6,6 +6,8 @@
 # the static proofs of kiln.map v2's control on the measured clients (map_control_sigdb_test.py) and of its read of the
 # game's marker under the cursor (map_hover_sigdb_test.py; both skipped without them); kiln.map v4's layers: the pure
 # parts (map_layers_test.cpp, also under TSan) and the static proofs of their sites (map_layers_sigdb_test.py).
+# kiln.map v5's canvases and pan limits: the host tests in ui_map_test.cpp and the static proofs of their sites
+# (map_canvas_pan_sigdb_test.py).
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,3 +37,4 @@ python3 -I "$here/map_control_sigdb_test.py"
 python3 -I "$here/map_hover_sigdb_test.py"
 python3 -I "$here/map_native_sigdb_test.py"
 python3 -I "$here/map_layers_sigdb_test.py"
+python3 -I "$here/map_canvas_pan_sigdb_test.py"
