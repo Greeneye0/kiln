@@ -612,6 +612,30 @@ public class WriterOrderTests : IDisposable
     }
 
     [Theory]
+    [InlineData("entity/test", """{"entities":[{"pos":[0,null,2],"keys":{}}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[1]},"records":[]}]}""")]
+    [InlineData("instances/test", """{"holders":[{"holder":{"kind":"world","template":"00000000-0000-0000-0000-000000000001","pos":[0,1,2]},"records":[{"slot":1,"rec":[0],"keys":{}}]}]}""")]
+    public void ATruncatedRecordCannotDisplaceAnOlderCompleteGeneration(string scope, string json)
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 42);
+        _h.Save(2);
+        var path = Confirmed(2, 1002);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var data = System.Text.Encoding.UTF8.GetBytes(json);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+        manifest["bundles"]![scope] = new System.Text.Json.Nodes.JsonObject { ["sha256"] = hash, ["size"] = data.Length };
+        Directory.CreateDirectory(Path.GetDirectoryName(Store.BlobPath(hash))!);
+        File.WriteAllBytes(Store.BlobPath(hash), data);
+        File.WriteAllText(path, manifest.ToJsonString());
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(1, Value(Store, 0));
+        Assert.Null(Store.UsableManifest(2, 1002));
+    }
+
+    [Theory]
     [InlineData("size")]
     [InlineData("scope")]
     [InlineData("duplicate key")]

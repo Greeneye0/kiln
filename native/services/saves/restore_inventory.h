@@ -88,6 +88,54 @@ inline uint32_t manifest_time(std::string_view name, uint32_t revision) {
     return time;
 }
 
+// A matching digest can still identify truncated JSON records from a partial
+// export. Check the fixed layouts used by the managed entity and item decoders.
+inline void position(const Json& pos) {
+    require(pos.is_array() && pos.size() == 3, "invalid position");
+    for (const auto& v : pos) require(v.is_number(), "invalid coordinate");
+}
+inline void item_fields(const Json& fields, size_t offset) {
+    require(fields.is_array() && fields.size() >= 12 + offset, "truncated item fields");
+    for (size_t i = 0; i < 12 + offset; ++i) {
+        const auto& v = fields.at(i);
+        if (i == offset || i == 7 + offset || i == 10 + offset) number(v);
+        else if (v.is_number_unsigned()) number(v, INT32_MAX);
+        else require(v.is_number_integer() && v.get<int64_t>() >= INT32_MIN && v.get<int64_t>() <= INT32_MAX,
+                     "invalid item field");
+    }
+}
+inline void records(const Json& list, bool entities) {
+    require(list.is_array(), "missing records");
+    for (const auto& row : list) {
+        if (entities) {
+            position(row.at("pos"));
+            require(row.at("keys").is_object(), "missing entity keys");
+            continue;
+        }
+        const auto& holder = row.at("holder");
+        if (holder.value("kind", "") != "character") {
+            position(holder.at("pos"));
+            require(holder.at("template").is_string(), "missing holder template");
+        }
+        const auto& items = row.at("records");
+        require(items.is_array(), "missing item records");
+        for (const auto& item : items) {
+            require(item.at("keys").is_object() && item.at("slot").is_number_integer(), "incomplete item");
+            item_fields(item.at("rec"), 0);
+            if (item.contains("alt"))
+                for (const auto& alt : item.at("alt"))
+                    require(alt.is_array() && alt.size() >= 2 && alt.at(0).is_number_unsigned() && alt.at(1).is_number_integer(),
+                            "incomplete item observation");
+        }
+        if (row.contains("witness"))
+            for (const auto& node : row.at("witness")) {
+                const auto& entries = node.is_array() ? node : node.at("items");
+                require(entries.is_array(), "missing witness items");
+                for (const auto& entry : entries) item_fields(entry, 1);
+            }
+    }
+}
+
 struct Backup {
     std::string name, slot, world, manifest;
     uint32_t revision = 0, time = 0;
@@ -168,8 +216,8 @@ Backup validate(const fs::path& backups, const Json& request, ReadHeader header)
             require(!blob.contains("scope") || blob.at("scope") == scope, "wrong blob scope");
             const bool entities = scope.starts_with("entity/");
             const bool instances = scope.starts_with("instances/") || scope.starts_with("character-instances/");
-            require(entities || instances ? blob.at(entities ? "entities" : "holders").is_array() : blob.at("keys").is_object(),
-                    "incomplete bundle");
+            if (entities || instances) records(blob.at(entities ? "entities" : "holders"), entities);
+            else require(blob.at("keys").is_object(), "incomplete bundle");
         }
         used.insert(rel);
     }

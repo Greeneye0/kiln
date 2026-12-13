@@ -1512,6 +1512,44 @@ internal sealed partial class InstanceStore
         }
     }
 
+    // Only the wire structure is examined here. Character ownership and matching
+    // depend on the live world and stay on the tick thread in Absorb.
+    internal static void ValidateHolders(JsonObject doc)
+    {
+        if (doc["holders"] is not JsonArray holders) throw new InvalidDataException("missing holders");
+        foreach (var holder in holders)
+        {
+            if (holder is not JsonObject o || o["holder"] is not JsonObject h || o["records"] is not JsonArray records)
+                throw new InvalidDataException("incomplete holder");
+            if (h["kind"]?.GetValue<string>() != "character" &&
+                (!Guid.TryParse(h["template"]?.GetValue<string>(), out _) || h["pos"] is not JsonArray { Count: 3 } pos ||
+                 pos.Any(p => !double.IsFinite(p?.GetValue<double>() ?? double.NaN))))
+                throw new InvalidDataException("invalid holder position or template");
+            if (o["witness"] is JsonObject witnesses)
+                foreach (var (_, node) in witnesses)
+                {
+                    var items = node as JsonArray ?? node?["items"] as JsonArray ?? throw new InvalidDataException("missing witness items");
+                    foreach (var item in items)
+                    {
+                        if (item is not JsonArray fields || fields.Count == 0 || fields[0]?.GetValue<int>() == null)
+                            throw new InvalidDataException("invalid witness");
+                        _ = ReadFields(fields, 1);
+                    }
+                }
+            foreach (var record in records)
+            {
+                if (record is not JsonObject r || r["slot"]?.GetValue<int>() == null ||
+                    r["rec"] is not JsonArray fields || r["keys"] is not JsonObject)
+                    throw new InvalidDataException("incomplete item record");
+                _ = ReadFields(fields, 0);
+                if (r["alt"] is JsonArray alternatives)
+                    foreach (var alt in alternatives)
+                        if (alt is not JsonArray { Count: >= 2 } a || a[0]?.GetValue<uint>() == null || a[1]?.GetValue<int>() == null)
+                            throw new InvalidDataException("incomplete item observation");
+            }
+        }
+    }
+
     private void AbsorbHolder(JsonObject o, string mod, CharacterKey character)
     {
         HolderKey key;
@@ -1585,8 +1623,9 @@ internal sealed partial class InstanceStore
 
     private static InstanceFields ReadFields(JsonArray a, int at)
     {
-        int I(int i) => a[at + i]!.GetValue<int>();
-        uint U(int i) => a[at + i]!.GetValue<uint>();
+        if (a.Count < at + 12) throw new FormatException("truncated item fields");
+        int I(int i) => a[at + i]?.GetValue<int>() ?? throw new FormatException("missing item field");
+        uint U(int i) => a[at + i]?.GetValue<uint>() ?? throw new FormatException("missing item field");
         return new InstanceFields(new ItemId(U(0)), I(1), I(2), I(3), I(4), I(5), I(6), new ItemId(U(7)), I(8), I(9), new ItemId(U(10)), I(11));
     }
 

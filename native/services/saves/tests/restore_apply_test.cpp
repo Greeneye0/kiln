@@ -85,6 +85,17 @@ void fixture() {
           {"bundles", {{"world/test", {{"sha256", sha}, {"size", body.size()}}}}}}.dump());
     index_backup();
 }
+void replace_bundle(const std::string& scope, const std::string& bytes) {
+    const auto sha = ksaves::restore::digest(bytes);
+    fs::remove(source / side / blob);
+    write(source / side / "blobs" / sha.substr(0, 2) / (sha + ".json"), bytes);
+    write(source / side / manifest, json{{"bundles", {{scope, {{"sha256", sha}, {"size", bytes.size()}}}}}}.dump());
+    index_backup();
+}
+json item_bundle() {
+    return json::parse(R"({"holders":[{"holder":{"kind":"world","template":"00000001-0000-0000-0000-000000000000","pos":[1,2,3]},
+        "records":[{"slot":0,"keys":{},"rec":[4294967295,1,2,3,4,5,6,7,8,-1,10,11]}]}]})");
+}
 bool old_pair() {
     return read(cur) == header(3) && read(live / shadow) == "old exact" && read(live / manifest) == "old pending" &&
            read(live / character) == "old character" && read(live / blob) == std::string(body.size(), 'x');
@@ -217,6 +228,12 @@ int main() {
     reject("reindexed corrupt blob", [] { write(source / side / blob, "{}"); index_backup(); });
     reject("changed index", [] { write(index_file, read(index_file) + " "); });
     reject("bad time", [] { auto bytes = header(2); bytes[32] = 9; write(source / save, bytes); index_backup(); });
+    reject("invalid entity", [] { replace_bundle("entity/test", R"({"entities":[{"pos":[0,null,2],"keys":{}}]})"); });
+    reject("invalid item", [] { auto doc = item_bundle(); doc["holders"][0]["records"][0]["rec"] = {0}; replace_bundle("instances/test", doc.dump()); });
+    fixture();
+    replace_bundle("instances/test", item_bundle().dump());
+    apply_staged_restore();
+    assert(read(cur) == header(2) && read(live / manifest) == read(source / side / manifest));
     reject("partial manifest", [] { write(source / side / manifest, "{}"); index_backup(); });
     reject("unindexed", [] { write(source / side / "extra", "unindexed"); });
     reject("indexed extra", [] { write(source / side / "extra", "indexed"); index_backup(); });

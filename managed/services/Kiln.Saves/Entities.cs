@@ -238,6 +238,37 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     }
 
     // ---- load ----
+    // Validate without attaching any records. A later bundle can still reject this generation.
+    internal static void ValidateRecords(JsonObject doc)
+    {
+        _ = doc["strict"]?.GetValue<bool>();
+        if (doc["entities"] is not JsonArray list) throw new InvalidDataException("missing entities");
+        foreach (var n in list)
+        {
+            if (n is not JsonObject o || o["pos"] is not JsonArray { Count: 3 } pos || o["keys"] is not JsonObject)
+                throw new InvalidDataException("incomplete entity");
+            _ = ReadRecord(o, pos);
+        }
+    }
+
+    private static Rec ReadRecord(JsonObject o, JsonArray p)
+    {
+        var x = p[0]?.GetValue<double>() ?? double.NaN;
+        var y = p[1]?.GetValue<double>() ?? double.NaN;
+        var z = p[2]?.GetValue<double>() ?? double.NaN;
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)) throw new InvalidDataException("invalid entity position");
+        return new Rec
+        {
+            Template = Guid.TryParse(o["template"]?.GetValue<string>(), out var g) ? g : null,
+            Name = o["name"]?.GetValue<string>(),
+            MatchPosition = new WorldPosition(x, y, z),
+            X = x, Y = y, Z = z,
+            Yaw = o["yaw"]?.GetValue<float>() ?? 0,
+            WaitingReason = o["waiting"]?.GetValue<string>(),
+            Missed = o["missed"]?.GetValue<int>() ?? 0,
+        };
+    }
+
     public void Absorb(string mod, JsonObject doc)
     {
         if (!strict && (ServiceEntityData.IsStrict(mod) || doc["strict"]?.GetValue<bool>() == true))
@@ -246,18 +277,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         foreach (var n in list)
         {
             if (n is not JsonObject o || o["pos"] is not JsonArray p || p.Count != 3) continue;
-            var rec = new Rec
-            {
-                Template = Guid.TryParse(o["template"]?.GetValue<string>(), out var g) ? g : null,
-                Name = o["name"]?.GetValue<string>(),
-                MatchPosition = new WorldPosition(p[0]!.GetValue<double>(), p[1]!.GetValue<double>(), p[2]!.GetValue<double>()),
-                X = p[0]!.GetValue<double>(),
-                Y = p[1]!.GetValue<double>(),
-                Z = p[2]!.GetValue<double>(),
-                Yaw = o["yaw"]?.GetValue<float>() ?? 0,
-                WaitingReason = o["waiting"]?.GetValue<string>(),
-                Missed = o["missed"]?.GetValue<int>() ?? 0,
-            };
+            var rec = ReadRecord(o, p);
             // Several mods may have attached data to the same entity: one record per (template, position).
             var same = _unresolved.FirstOrDefault(r => r.Template == rec.Template && Math.Abs(r.X - rec.X) < 0.01 &&
                                                        Math.Abs(r.Y - rec.Y) < 0.01 && Math.Abs(r.Z - rec.Z) < 0.01);

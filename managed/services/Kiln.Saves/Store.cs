@@ -427,11 +427,14 @@ internal sealed unsafe class WorldStore
         if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal)) return doc; // opaque core document
         if (doc.TryGetPropertyValue("scope", out var declared) && declared?.GetValue<string>() != scope)
             throw new InvalidDataException($"{scope}: bundle belongs to another scope");
-        var valid = scope.StartsWith("entity/", StringComparison.Ordinal) ? doc["entities"] is JsonArray :
-            scope.StartsWith(InstanceStore.WorldPrefix, StringComparison.Ordinal) ||
-            scope.StartsWith(InstanceStore.CharacterPrefix, StringComparison.Ordinal) ? doc["holders"] is JsonArray :
-            doc["keys"] is JsonObject;
-        return valid ? doc : throw new InvalidDataException($"{scope}: missing bundle contents");
+        if (scope.StartsWith("entity/", StringComparison.Ordinal))
+            EntityTable.ValidateRecords(doc);
+        else if (scope.StartsWith(InstanceStore.WorldPrefix, StringComparison.Ordinal) ||
+                 scope.StartsWith(InstanceStore.CharacterPrefix, StringComparison.Ordinal))
+            InstanceStore.ValidateHolders(doc);
+        else if (doc["keys"] is not JsonObject)
+            throw new InvalidDataException($"{scope}: missing bundle contents");
+        return doc;
     }
 
     internal static bool Unreadable(Exception e) =>
