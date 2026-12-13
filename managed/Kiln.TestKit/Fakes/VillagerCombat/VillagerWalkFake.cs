@@ -45,7 +45,7 @@ internal sealed class VillagerWalkFake : IKitFake
             FighterWalk = w => { state.Calls.Add($"{w.Villager.Entity}: walk fighter {w.Target}"); return true; },
             FighterRelease = (w, _) => state.Calls.Add($"{w.Villager.Entity}: release walk"),
             SendGoTo = (w, to) => state.Calls.Add($"{w.NpcId}: walk worker {to}"),
-            StopWorker = (npc, to) => state.Calls.Add($"{npc}: walk worker {to}"),
+            StopWorker = (w, to) => state.Calls.Add($"{w.NpcId}: walk worker {to}"),
             CanPause = (_, _) => true, CivilianResume = _ => { },
             Hold = _ => { }, HeldForWalk = _ => true, Unhold = _ => { },
             HomeOf = v => state.Villagers[v.Entity].At, LeashOf = _ => 51,

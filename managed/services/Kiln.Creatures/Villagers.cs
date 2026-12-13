@@ -259,6 +259,7 @@ public static unsafe partial class Villagers
             Size = (uint)sizeof(CreaturesNative.NpcCommand), Type = type, NpcId = npcId, X = at.X, Y = at.Y, Z = at.Z,
             Ry = MathF.Sin(half), Rw = MathF.Cos(half),
         };
+        Walks.WithdrawStop(npcId); // the owned queue emits after this legacy command
         Creatures.Check(t->SendNpcCommand(&c), $"npc 0x{npcId:x8}: command {type}");
     }
 

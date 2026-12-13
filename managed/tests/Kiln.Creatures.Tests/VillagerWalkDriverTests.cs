@@ -16,6 +16,7 @@ public sealed unsafe class VillagerWalkDriverTests
 
     private static readonly List<(ulong Owner, string Call)> Calls = [];
     private static int _rc;
+    private static bool _delivered;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Get(uint entity, uint field, uint index, CreaturesNative.Value* home)
@@ -117,7 +118,9 @@ public sealed unsafe class VillagerWalkDriverTests
     private static int Drop(ulong owner, uint entity)
     {
         Calls.Add((owner, $"drop {entity}"));
-        return CreaturesNative.Ok;
+        if (!_delivered) return CreaturesNative.Ok;
+        _delivered = false;
+        return CreaturesNative.NotFound;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -132,7 +135,10 @@ public sealed unsafe class VillagerWalkDriverTests
     [InlineData("command")]
     [InlineData("task")]
     [InlineData("retire")]
-    public void An_unemitted_worker_move_is_withdrawn_by_its_owner(string transition)
+    [InlineData("stop-command")]
+    [InlineData("stop-retry")]
+    [InlineData("stop-task")]
+    public void Worker_destinations_and_stops_are_withdrawn_by_their_owner(string transition)
     {
         var field = typeof(CreaturesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
         var original = field.GetValue(null);
@@ -147,6 +153,8 @@ public sealed unsafe class VillagerWalkDriverTests
         var mod = new ModContext(new ModInfo("a", "a", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 73 };
         Action? retire = null;
         var state = VillagerState.Idle;
+        _delivered = transition.StartsWith("stop-", StringComparison.Ordinal);
+        var previous = Villagers.Walks;
         long now = 0;
         var walks = new VillagerWalks
         {
@@ -162,6 +170,7 @@ public sealed unsafe class VillagerWalkDriverTests
         try
         {
             field.SetValue(null, Pointer.Box(t, typeof(CreaturesNative.Table*)));
+            Villagers.Walks = walks;
             var v = new Villager(new EntityId(41), 42);
             var walk = walks.Start(v, new WorldPosition(10, 0, 0), 1);
             walks.Pump();
@@ -171,15 +180,39 @@ public sealed unsafe class VillagerWalkDriverTests
                 case "command": walks.ChangeOrder(v.Entity, "GoTo", stop: false)?.Dispose(); break;
                 case "task": state = VillagerState.Sleep; now++; walks.Pump(); break;
                 case "retire": retire!(); break;
+                case "stop-command":
+                    walk.Cancel();
+                    v.GoTo(new WorldPosition(25, 0, 0));
+                    break;
+                case "stop-retry":
+                    now += VillagerWalks.ResendMs;
+                    walks.Pump();
+                    walk.Cancel();
+                    walks.Pump();
+                    break;
+                case "stop-task":
+                    walk.Cancel();
+                    state = VillagerState.Sleep;
+                    walks.Pump();
+                    break;
             }
             Assert.True(walk.Completion.IsCompleted);
-            Assert.Equal([(73UL, "queue 41 10"), (73UL, "drop 41")], Calls);
+            List<(ulong, string)> expected = [(73, "queue 41 10"), (73, "drop 41")];
+            if (transition == "stop-retry") expected.AddRange([(73, "queue 41 10"), (73, "drop 41")]);
+            if (transition.StartsWith("stop-", StringComparison.Ordinal))
+                expected.AddRange([(73, "queue 41 0"), (73, "drop 41")]);
+            if (transition == "stop-command") expected.Add((0, "legacy 42 25"));
+            Assert.Equal(expected, Calls);
             Assert.True(VillagerWalkDriver.WorkerHere);
             table.NpcGoToDrop = null;
             Assert.False(VillagerWalkDriver.WorkerHere);
             *(uint*)t = (uint)sizeof(CreaturesNative.Table);
             Assert.False(VillagerWalkDriver.WorkerHere);
         }
-        finally { field.SetValue(null, original); }
+        finally
+        {
+            Villagers.Walks = previous;
+            field.SetValue(null, original);
+        }
     }
 }

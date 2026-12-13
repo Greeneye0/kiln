@@ -136,7 +136,7 @@ public sealed class VillagerWalk : IDisposable
     internal readonly ModContext? Mod;
     internal readonly long Session;
     internal uint NpcId, Incarnation;
-    internal bool Fighter, Held, Widened, Sent;
+    internal bool Fighter, Held, Widened, Sent, WorkerDelivered;
     internal bool Settled => State is not (VillagerWalkState.PathPending or VillagerWalkState.Walking);
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
@@ -261,7 +261,7 @@ internal sealed class VillagerWalks
     internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
     internal Func<EntityId, Fight?> FightOf = static e => VillagerCombat.Fights.WalkView(e);
     internal Action<VillagerWalk, WorldPosition> SendGoTo = VillagerWalkDriver.QueueWorker;
-    internal Action<uint, WorldPosition> StopWorker = static (npc, at) => Villagers.Send(1, npc, at, 0);
+    internal Action<VillagerWalk, WorldPosition> StopWorker = VillagerWalkDriver.QueueWorker;
     internal Func<VillagerWalk, bool> CanSteer = VillagerWalkDriver.CanSteer;
     internal Func<VillagerWalk, bool> FighterWalk = VillagerWalkDriver.Queue;
     internal Action<VillagerWalk, bool> FighterRelease = VillagerWalkDriver.Release;
@@ -295,6 +295,29 @@ internal sealed class VillagerWalks
     // Only the walk in this slot can acquire steering. A terminal state never owns the slot.
     private readonly Dictionary<EntityId, VillagerWalk> _walks = [];
     private readonly HashSet<EntityId> _changing = [];
+    // A best-effort stop is itself a destination. Keep it withdrawable until the next
+    // creature step, or until a newer command for that NPC is sent, whichever comes first.
+    private readonly Dictionary<uint, VillagerWalk> _stops = [];
+
+    internal void WithdrawStop(uint npc)
+    {
+        if (!OnTickThread() || !ServerThread() || !_stops.Remove(npc, out var w) || w.Session != Session()) return;
+        VillagerWalkDriver.WithdrawWorker(w);
+    }
+
+    private void ExpireStops()
+    {
+        if (_stops.Count == 0) return;
+        foreach (var npc in _stops.Keys.ToArray())
+        {
+            try { WithdrawStop(npc); }
+            catch (Exception ex) when (VillagerFights.Refusal(ex))
+            {
+                Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: worker stop withdrawal: " + ex.Message);
+            }
+        }
+        _stops.Clear();
+    }
     private sealed class Retirement { public volatile bool Retired; }
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
@@ -462,6 +485,7 @@ internal sealed class VillagerWalks
     internal void Pump()
     {
         if (!OnTickThread() || !ServerThread()) return;
+        ExpireStops();
         DrainRetirements(true);
         if (_walks.Count == 0) return;
         var now = Clock();
@@ -649,6 +673,8 @@ internal sealed class VillagerWalks
         if (w.Stalls >= StallLimit) return new(VillagerWalkState.Stalled, $"no headway in {StallLimit} walks ({at.DistanceTo(w.Target):F1} m away)", true);
         // the first GoTo goes at once (a roam of his own is not the walk); later ones while he is not walking any more
         if (w.Sent && (now < w.ResendAtMs || state == VillagerState.Roam)) return null;
+        // A pending retry does not prove the previous request was still pending.
+        if (w.WorkerOwner != 0 && !VillagerWalkDriver.WithdrawWorker(w)) w.WorkerDelivered = true;
         SendGoTo(w, w.Target);
         w.Sent = true;
         w.TryFrom = at;
@@ -763,7 +789,7 @@ internal sealed class VillagerWalks
         // The worker queue holds at most one pending move per (owner, entity). Withdraw it
         // even for task takeover or a manual command that needs no stop. Never touch another world.
         if (w.WorkerOwner != 0 && w.Session == Session() && ServerThread())
-            Attempt(() => { if (VillagerWalkDriver.WithdrawWorker(w)) stop = false; });
+            Attempt(() => { if (VillagerWalkDriver.WithdrawWorker(w) && !w.WorkerDelivered) stop = false; });
         if (w.Widened) Attempt(() => ReleaseLeash(w));
         if (w.Held) Attempt(() => Unhold(e));
         if (w.Fighter)
@@ -778,7 +804,11 @@ internal sealed class VillagerWalks
             if (stop && w.Sent) Attempt(() =>
             {
                 if (BusyWith(StateOf(e)) != null || FightOf(e) is { Mode: VillagerCombatMode.Fighting or VillagerCombatMode.Downed }) return;
-                try { StopWorker(w.NpcId, here); }
+                try
+                {
+                    StopWorker(w, here);
+                    if (w.WorkerOwner != 0) _stops[w.NpcId] = w;
+                }
                 catch (Exception ex) when (VillagerFights.Refusal(ex)) { why = $"{why}. Stop refused: {ex.Message}"; }
             });
         }
@@ -876,7 +906,7 @@ internal sealed class VillagerWalks
             // serialized service tick in Idle, with no more server or creature steps.
             ServiceTick.Add("villager walk shutdown", (in TickInfo _) =>
             {
-                if (Lifecycle.Phase != ServerPhase.Idle || _walks.Count == 0) return;
+                if (Lifecycle.Phase != ServerPhase.Idle || (_walks.Count == 0 && _stops.Count == 0)) return;
                 Clear();
             });
             Events.On<ServerStoppingEvent>(_ => Clear());
@@ -889,6 +919,7 @@ internal sealed class VillagerWalks
     internal void Clear()
     {
         _stoppingSession = Session();
+        ExpireStops();
         EndBatch(_walks.Values, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
     }
 
