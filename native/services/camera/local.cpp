@@ -418,7 +418,8 @@ const char* local_why(uint64_t bit, uint32_t* reason) {
         *reason = KILN_CAP_REASON_FAULTED;
         return "a camera write or the frame capture faulted in this client world: off until the next world";
     }
-    if ((bit & kSampledBits) && (g_serving & bit) && g_sampler.faulted()) {
+    const uint32_t ep = g_frames.epoch();
+    if ((bit & kSampledBits) && (g_serving & bit) && ep && g_sampler.faulted(ep)) {
         *reason = KILN_CAP_REASON_FAULTED;
         return "reading the followed target's position faulted in this client world: off until the next world";
     }

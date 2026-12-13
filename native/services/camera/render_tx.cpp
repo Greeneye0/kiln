@@ -491,10 +491,13 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             uint32_t targets[kSampleSlots];
             uint32_t n = 0;
             bool want_player = false;
+            const int64_t check_now = clock_->now_ns();
             for (const std::shared_ptr<Plan>* pp : {&r_staged_, &r_active_}) {
                 if (!usable(*pp)) continue;
                 const Plan& p = **pp;
                 if (p.release_ns.load(std::memory_order_acquire)) continue;
+                const int64_t t0 = p.first_ns.load(std::memory_order_acquire);
+                if (t0 && check_now - t0 >= static_cast<int64_t>(p.request.req.duration_ms) * 1'000'000) continue;
                 const uint32_t follow = p.follow();
                 if (!follow) continue;
                 if (follow == p.request.req.player_entity) {

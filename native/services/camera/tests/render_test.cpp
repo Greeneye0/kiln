@@ -1412,6 +1412,126 @@ void test_render_refresh_follow_target() {
     CHECK(spy.calls == before_mid_stop + 1 && g.pose_is_stock());
 }
 
+// Transitions, turning on ticked == 0 frames, expiry refresh skip, late join, and teardown while blending out.
+void test_follow_transitions_late_join_and_teardown() {
+    struct RefreshSpy {
+        Rig* rig = nullptr;
+        uint64_t calls = 0;
+        static bool fn(uint32_t epoch, bool want_player, const uint32_t* targets, uint32_t n_targets, SampleSet* out, void* user) {
+            auto* s = static_cast<RefreshSpy*>(user);
+            ++s->calls;
+            if (!out || !epoch || s->rig->sampler.faulted(epoch) || s->rig->frames.epoch() != epoch) return false;
+            const uint32_t player = want_player ? s->rig->world.local_player() : 0;
+            s->rig->sampler.sample_into(epoch, s->rig->step, player, targets, n_targets, out);
+            return s->rig->frames.epoch() == epoch;
+        }
+    };
+
+    Rig g(kAllLocal);
+    g.sampler.world_started(1);
+    RefreshSpy spy{&g, 0};
+    g.backend.set_refresh(&RefreshSpy::fn, &spy);
+    g.source.put(1, 0, 0, 0);
+
+    // 1. Late join: follow applied before target replicates to client world -> rejected TargetUnavailable on Pre.
+    KilnCameraProfile pr = profile_of(5, 4, KILN_CAMERA_FOLLOW_HEADING);
+    pr.offset_world_y = 2;
+    Result r_absent;
+    g.apply(30, follow_request(g, pr), &r_absent);
+    g.pre();
+    CHECK(r_absent.seen && !r_absent.r.ok && r_absent.r.reason_code == KILN_CAMERA_REASON_TARGET_UNAVAILABLE);
+
+    // Target replicates during SimStep after Pre (before RenderFovSelected): follow applied after Pre renders on the
+    // very same frame via render-path refresh and commits on the next Pre.
+    Result r_late;
+    KilnCameraRequest q_mount = follow_request(g, pr, 1000);
+    q_mount.blend_in_ms = 100;
+    q_mount.blend_out_ms = 200;
+    const KilnCameraLease lease = g.apply(30, q_mount, &r_late);
+    g.source.put(5, 10, 0, 0, {0, 0, 0, 1});
+    g.frame(0);  // commit frame (blend_in weight = 0 -> blends seamlessly from stock)
+    CHECK(spy.calls == 1 && near(g.position(), {0, 1.7, 0}, 1e-6));
+    g.pre();
+    CHECK(r_late.seen && r_late.r.ok);
+
+    // Finish blend-in, then rotate horse +90 deg about +Y on a ticked == 0 frame: FOLLOW_HEADING tracks immediately.
+    const double h = std::sqrt(0.5);
+    const Quat yaw90{0, h, 0, h};
+    g.frame(100);  // blend-in complete at x=10, facing +Z -> camera at (10, 2, -4)
+    CHECK(near(g.position(), {10, 2, -4}, 1e-6));
+    g.source.put(5, 10, 0, 0, yaw90);
+    g.frame(4);  // ticked == 0: facing +X -> camera at (6, 2, 0), rotation = yaw90
+    CHECK(near(g.position(), {6, 2, 0}, 1e-6));
+    CHECK(near(std::fabs(g.pose().rotation[1] - static_cast<float>(h)), 0, 1e-5) &&
+          near(std::fabs(g.pose().rotation[3] - static_cast<float>(h)), 0, 1e-5));
+
+    // 2. Smooth renewal & mode transition: Update(PRESERVE_TIMELINE) switches distance 4 -> 6 with 100 ms blend_in,
+    // keeping heading while horse keeps turning; then Update(RESTART_TIMELINE) extends duration cleanly.
+    KilnCameraProfile pr_far = pr;
+    pr_far.distance = 6;
+    KilnCameraRequest q_far = follow_request(g, pr_far, 1000);
+    q_far.blend_in_ms = 100;
+    q_far.blend_out_ms = 200;
+    Result u_preserve;
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q_far, &on_done, &u_preserve, kOnClient) == KILN_OK);
+    g.frame(4);  // staged rev 2 first frame: blends from last_out_ (6, 2, 0)
+    CHECK(near(g.position(), {6, 2, 0}, 1e-6));
+    g.pre();
+    CHECK(u_preserve.seen && u_preserve.r.ok && u_preserve.r.revision == 2);
+    g.frame(50);  // halfway through 100 ms blend-in from (6, 2, 0) to (4, 2, 0) -> (5, 2, 0)
+    CHECK(near(g.position(), {5, 2, 0}, 1e-5));
+    g.frame(50);  // blend-in complete at (4, 2, 0)
+    CHECK(near(g.position(), {4, 2, 0}, 1e-6));
+
+    // Switch target horse 5 -> horse 6 with FREE_ORBIT via RESTART_TIMELINE renewal (preserving player orbit through turns).
+    g.source.put(6, 20, 0, 0, yaw90);
+    KilnCameraProfile pr_orbit = profile_of(6, 4, KILN_CAMERA_FREE_ORBIT);
+    pr_orbit.offset_world_y = 2;
+    pr_orbit.offset_local[2] = 1;  // 1 m forward in horse 6's local space -> +X when yaw90
+    KilnCameraRequest q_orbit = follow_request(g, pr_orbit, 600);
+    q_orbit.blend_in_ms = 0;
+    q_orbit.blend_out_ms = 200;
+    Result u_restart;
+    CHECK(g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &q_orbit, &on_done, &u_restart, kOnClient) == KILN_OK);
+    g.frame(4);
+    CHECK(near(g.position(), {21, 2, -4}, 1e-6));  // pivot (20+1, 2, 0) - 4*(0, 0, 1), stock orbit kept
+    g.pre();
+    CHECK(u_restart.seen && u_restart.r.ok && u_restart.r.revision == 3);
+
+    // 3. End with blend_out_ms > 0 while target despawns mid-blend-out: smooth return to stock, zero refresh calls, Released.
+    Result end_r;
+    CHECK(g.core.end(30, lease, &on_done, &end_r, kOnClient) == KILN_OK);
+    g.source.at.erase(6);  // target disappears before blend-out even starts
+    const uint64_t calls_before_end = spy.calls;
+    g.frame(1);  // release starts from (21, 2, -4)
+    CHECK(spy.calls == calls_before_end && near(g.position(), {21, 2, -4}, 1e-6));
+    g.frame(100);  // halfway from (21, 2, -4) to stock (0, 1.7, 0) -> (10.5, 1.85, -2)
+    CHECK(spy.calls == calls_before_end && near(g.position(), {10.5, 1.85, -2}, 1e-5));
+    g.frame(100);  // blend-out complete -> stock view
+    CHECK(spy.calls == calls_before_end && g.pose_is_stock());
+    g.pre();
+    CHECK(end_r.seen && end_r.r.ok && g.core.live_leases() == 0 &&
+          g.env.lines.back().rfind("ended lease=" + std::to_string(lease) + " rev=3 end=1", 0) == 0);
+
+    // 4. Expired follow lease on ticked == 0 frames before Pre must NOT invoke refresh_ and must draw stock view.
+    g.source.put(5, 30, 0, 0);
+    Result r_exp;
+    KilnCameraRequest q_short = follow_request(g, pr, 200);
+    g.apply(30, q_short, &r_exp);
+    g.pre();
+    g.frame(4);  // T0
+    CHECK(near(g.position(), {30, 2, -4}, 1e-6));
+    g.pre();
+    CHECK(r_exp.seen && r_exp.r.ok);
+    const uint64_t calls_before_expiry = spy.calls;
+    g.frame(200);  // now - T0 == 200 ms >= duration_ms: expired before Pre
+    CHECK(spy.calls == calls_before_expiry && g.pose_is_stock());
+    g.frame(16);  // still expired before Pre: still zero refresh calls
+    CHECK(spy.calls == calls_before_expiry && g.pose_is_stock());
+    g.pre();
+    CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=2") != std::string::npos);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1426,7 +1546,8 @@ int main(int argc, char** argv) {
                  {"capture_fault", test_capture_fault_turns_writes_off},
                  {"capability_lost", test_capability_lost},
                  {"outcome_overrun", test_outcome_ring_overrun},
-                 {"render_refresh", test_render_refresh_follow_target}};
+                 {"render_refresh", test_render_refresh_follow_target},
+                 {"follow_transitions", test_follow_transitions_late_join_and_teardown}};
     if (argc > 1) {
         for (const auto& t : named)
             if (std::strcmp(argv[1], t.name) == 0) {

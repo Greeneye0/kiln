@@ -11,6 +11,7 @@
 //   pose-row-off   the sigdb row camera.local_pose is off: that row only
 //   sampler-fault  GetComponent answers another size in a world: the follow profile off until the next world
 //   follow-refresh mid_select refreshes follow targets post-SimStep on ticked == 0 and ticked == 1 frames
+//   follow-transitions FOLLOW_HEADING turning, renewal update, late-join target arrival, blend-out teardown & world 2
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -185,13 +186,13 @@ bool horse_present = true;
 uint64_t component_size = 176;
 uint64_t player_reads = 0, horse_reads = 0;
 const uintptr_t kWorld = 0x7ff612340000ull;
-void set_transform(uint8_t dst[176], double x, double y, double z) {
+void set_transform(uint8_t dst[176], double x, double y, double z, float qx = 0, float qy = 0, float qz = 0, float qw = 1) {
     std::memset(dst, 0, 176);
     int64_t pos[3] = {static_cast<int64_t>(std::llround(x * 4294967296.0)),
                       static_cast<int64_t>(std::llround(y * 4294967296.0)),
                       static_cast<int64_t>(std::llround(z * 4294967296.0))};
     std::memcpy(dst, pos, sizeof pos);
-    const float rot[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1};
+    const float rot[4] = {qx, qy, qz, qw}, scale[3] = {1, 1, 1};
     std::memcpy(dst + 24, rot, sizeof rot);
     std::memcpy(dst + 40, scale, sizeof scale);
 }
@@ -589,6 +590,94 @@ int main(int argc, char** argv) {
         const uint64_t ps = player_reads, hs = horse_reads;
         frame();
         CHECK(player_reads == ps && horse_reads == hs);
+        std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+        return 0;
+    }
+
+    if (scenario == "follow-transitions") {
+        // 1. Late join: horse entity 5 has not replicated yet -> TargetUnavailable on Pre.
+        horse_present = false;
+        KilnCameraRequest fq{};
+        fq.size = sizeof fq;
+        fq.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        fq.parts = KILN_CAMERA_PROFILE;
+        fq.lens_source = KILN_CAMERA_LENS_NONE;
+        fq.duration_ms = 10000;
+        fq.blend_out_ms = 5000;
+        fq.profile.size = sizeof fq.profile;
+        fq.profile.follow_entity = 5;
+        fq.profile.distance = 4.0f;
+        fq.profile.offset_world_y = 2.0f;
+        fq.profile.rotation_mode = KILN_CAMERA_FOLLOW_HEADING;
+        fq.profile.rotation[3] = 1.0f;
+        Done d_absent;
+        KilnCameraLease l_absent = 0;
+        CHECK(camera->apply(kAuthor, &fq, &l_absent, &on_done, &d_absent) == KILN_OK && l_absent);
+        pre();
+        CHECK(d_absent.seen && !d_absent.r.ok && d_absent.r.reason_code == KILN_CAMERA_REASON_TARGET_UNAVAILABLE);
+
+        // 2. Late join target arrives during SimStep after Pre: apply + frame() renders immediately on that frame.
+        Done d_mount;
+        KilnCameraLease lease = 0;
+        CHECK(camera->apply(kAuthor, &fq, &lease, &on_done, &d_mount) == KILN_OK && lease);
+        horse_present = true;
+        set_transform(horse_transform, 10.0, 0.0, 0.0, 0, 0, 0, 1);
+        frame();
+        v.size = sizeof v;
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 10.0) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 &&
+              std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
+        pre();
+        CHECK(d_mount.seen && d_mount.r.ok);
+
+        // 3. Horse turns +90 deg about +Y on a ticked == 0 render frame: FOLLOW_HEADING rotates camera immediately.
+        const float h = std::sqrt(0.5f);
+        set_transform(horse_transform, 10.0, 0.0, 0.0, 0, h, 0, h);
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 6.0) < 1e-5 && std::fabs(v.pose.position[1] - 2.0) < 1e-5 &&
+              std::fabs(v.pose.position[2] - 0.0) < 1e-5);
+        CHECK(std::fabs(v.pose.rotation[1] - h) < 1e-5 && std::fabs(v.pose.rotation[3] - h) < 1e-5);
+
+        // 4. Renewal via update(RESTART_TIMELINE) changing distance 4 -> 6 tracks immediately on ticked == 0 frame.
+        KilnCameraRequest fq2 = fq;
+        fq2.profile.distance = 6.0f;
+        Done d_upd;
+        CHECK(camera->update(kAuthor, lease, KILN_CAMERA_RESTART_TIMELINE, &fq2, &on_done, &d_upd) == KILN_OK);
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 4.0) < 1e-5 && std::fabs(v.pose.position[1] - 2.0) < 1e-5 &&
+              std::fabs(v.pose.position[2] - 0.0) < 1e-5);
+        pre();
+        CHECK(d_upd.seen && d_upd.r.ok && d_upd.r.revision == 2);
+
+        // 5. End with blend_out_ms > 0 while horse despawns mid-blend-out: zero GetComponent calls, stays off stock pose.
+        Done d_end;
+        CHECK(camera->end(kAuthor, lease, &on_done, &d_end) == KILN_OK);
+        horse_present = false;
+        const uint64_t hr = horse_reads, pr = player_reads;
+        frame();
+        CHECK(horse_reads == hr && player_reads == pr);
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(v.pose.position[0] > 3.5);  // still near (4, 2, 0) at start of blend-out, not snapped to stock (0, 1.7, 0)
+
+        // 6. World teardown clears mid-blend-out camera cleanly, and World 2 starts healthy.
+        world_event(KILN_WORLD_STOPPING, 1);
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 0);
+        world_event(KILN_WORLD_STARTED, 2);
+        horse_present = true;
+        set_transform(horse_transform, 20.0, 0.0, 0.0, 0, 0, 0, 1);
+        pre();
+        available("camera.local_profile");
+        Done d_w2;
+        KilnCameraLease lease2 = 0;
+        CHECK(camera->apply(kAuthor, &fq, &lease2, &on_done, &d_w2) == KILN_OK && lease2);
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 20.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
+        pre();
+        CHECK(d_w2.seen && d_w2.r.ok);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
