@@ -455,23 +455,23 @@
       "writes": [
         {
           "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:368"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:406"
         },
         {
           "what": "the game's GoTo toward the point",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:589"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:645"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:606"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:663"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:293-375",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:554-606"
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:330-413",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:610-664"
       ],
       "confidence": "guess",
       "note": "composes villagers.hold, the GoTo command and queries.path; unit-tested over seams, not walked in a game"
@@ -492,28 +492,28 @@
       "writes": [
         {
           "what": "a villager under a Hold order, or an alarmed Watch with no target, walked to a point by the game's return-home walk",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:47"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:66"
         },
         {
           "what": "a temporary home layer and arrival radius for the fighter, scoped to the walk owner",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:35-45"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:54-64"
         },
         {
           "what": "clear only a matching temporary return and release the private layer owner",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:61-68"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:72-87"
         },
         {
           "what": "release the walk owner and allow the same live order to steer at its next check",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:675-676"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:750-751"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:745-756",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:554-572",
-        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:8-20"
+        "managed/services/Kiln.Creatures/VillagerFights.cs:763-775",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:610-626",
+        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:28-39"
       ],
       "confidence": "guess",
       "note": "needs kiln.creatures' villager_return_to_post; Escort and Attack orders answer Busy; not walked in a game"
