@@ -179,7 +179,8 @@ int main(int argc, char**) {
     assert(kw::lifetime::ledger().stats().storages == 1);
     assert(gf::world::entityRetire::invoke_for_test(prediction, &id, 0).ok());
     assert(kw::lifetime::ledger().epoch() == before && kw::t_same(id, first));
-    kw::lifetime_world_stopping();
+    stop(KILN_WORLD_SERVER, kw::g_world.load());
+    ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
     kw::g_world = 0;
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
     assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
