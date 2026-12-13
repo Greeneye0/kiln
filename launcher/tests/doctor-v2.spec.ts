@@ -46,7 +46,7 @@ test.describe("quick check before Play", () => {
     await page.locator(".k-door").click();
     await quickDialog(page).getByTestId("doctor-quick-fix").click();
     await expect(page).toHaveURL(/#\/doctor/);
-    const ask = page.getByRole("dialog", { name: "The game's data files aren't the ones Steam installed" });
+    const ask = page.getByRole("dialog", { name: "The game may need a clean copy of its data" });
     await expect(ask).toBeVisible();
     await expect(ask).toContainText("Steam checks the game's files and downloads the ones that differ.");
     await ask.getByRole("button", { name: "Cancel" }).click();

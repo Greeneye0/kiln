@@ -294,7 +294,8 @@ fn only_local_steamcmd_servers_are_eligible() {
     }
     assert!(!eligible(&ServerInstance { dir: None, ..base }));
     // SteamCMD's own folder is read for its depot manifests, before the Steam roots
-    let roots = steamcmd_roots(Path::new("/opt/steamcmd/steamcmd.sh"), &[SteamRoot { path: "/home/x/.steam".into(), flavor: crate::steam::SteamFlavor::Native }]);
-    assert_eq!(roots.iter().map(|r| r.path.clone()).collect::<Vec<_>>(), [PathBuf::from("/opt/steamcmd"), PathBuf::from("/home/x/.steam")]);
+    let (program, folder) = if cfg!(windows) { (r"C:\steamcmd\steamcmd.exe", r"C:\steamcmd") } else { ("/opt/steamcmd/steamcmd.sh", "/opt/steamcmd") };
+    let roots = steamcmd_roots(Path::new(program), &[SteamRoot { path: "/home/x/.steam".into(), flavor: crate::steam::SteamFlavor::Native }]);
+    assert_eq!(roots.iter().map(|r| r.path.clone()).collect::<Vec<_>>(), [PathBuf::from(folder), PathBuf::from("/home/x/.steam")]);
     assert_eq!(steamcmd_roots(Path::new("steamcmd"), &[]).len(), 0, "steamcmd on PATH: no folder of its own");
 }
