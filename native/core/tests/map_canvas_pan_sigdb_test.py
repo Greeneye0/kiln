@@ -46,7 +46,8 @@ spec = importlib.util.spec_from_file_location('mct', Path(__file__).with_name('m
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
 OLDER = (26430625, 27054636, 27063612, 27093864)
-CANVAS = {'map/canvas.scissor_depth': 0x58, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
+CANVAS = {'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
+          'map/canvas.scissor_depth': 0x58, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
           'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
@@ -206,6 +207,11 @@ def run(exe, h):
     pushes, pops = h['calls_to'](image, push), h['calls_to'](image, pop)
     check(pushes and pops, f'{build}: the game calls ClipPush ({len(pushes)} sites) and ClipPop ({len(pops)}) itself')
     draw = rva['ui/MapCanvasDraw']
+    window = hits_of(image, canvas_doc['symbols']['@map/canvas.window']['find'][0]['pattern'])[0]
+    check(call_target(img, draw + 0xb6) == window, f'{build}: MapCanvasDraw calls the measured window getter')
+    for part in ('material', 'fog'):
+        address = hits_of(image, canvas_doc['symbols']['@map/canvas.' + part]['find'][0]['pattern'])[0]
+        check(h['root_of'](funcs, img, address)[0] == draw, f'{build}: the {part} test belongs to MapCanvasDraw')
     # MapCanvasDraw: rdi = the view from its prologue until it is reloaded with [menu/UiFrameCtx]; the reads in between
     view_reads, live, reload = set(), False, None
     for ins in md.disasm(bytes(img[draw:draw + 0x200]), draw):

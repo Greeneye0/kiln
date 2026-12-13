@@ -12,6 +12,22 @@
         }
       ]
     },
+    "@map/canvas.window": {
+      "comment": "MapCanvasDraw calls this window getter before it clips to the window node. An empty stack would dereference null. Its last 24-byte entry points to the window.",
+      "find": [
+        {
+          "pattern": "48 83 B9 {map/canvas.window_count:d32} 00 48 8B D1 75 07 33 C0 48 8B 40 50 C3 48 8B 81 98 46 00 00 48 8D 0C 40 48 8B 82 {map/canvas.windows:d32} 48 8B 44 C8 E8 48 8B 40 {map/canvas.window_node:d8} C3"
+        }
+      ]
+    },
+    "@map/canvas.fog": {
+      "comment": "The fog material pointer gates the fog draw.",
+      "find": [
+        {
+          "pattern": "48 83 7F {map/canvas.fog:d8} 00 0F 84 ?? ?? ?? ?? B2 82 48 8D 8D 20 17 00 00 E8 ?? ?? ?? ?? 0F B7 57 10 48 8B CB E8"
+        }
+      ]
+    },
     "ui/PlayHudClose": {
       "comment": "PlayStateUi at 0xc71c39 on 27234833, just before the HUD visibility scope closes. Only the HUD path reaches this 7-byte lea. The two full-screen branches bypass it and rejoin at the root close 0xc71c53.",
       "find": [
@@ -60,7 +76,7 @@
       "comment": "MapCanvasDraw's map material block (27234833 0xd96e1b): the play data + map/canvas.material, followed without a test.",
       "find": [
         {
-          "pattern": "48 8B 7C 24 50 48 8B F0 48 8B BF {map/canvas.material:d32} 45 84 ED 0F 84"
+          "pattern": "48 8B 7C 24 50 48 8B F0 48 8B BF {map/canvas.material:d32} 45 84 ED 0F 84 ?? ?? ?? ?? 48 83 7F {map/canvas.terrain:d8} 00 0F 84 ?? ?? ?? ?? B2 80"
         }
       ]
     },
@@ -74,6 +90,11 @@
     }
   },
   "constants": {
+    "map/canvas.windows": {"min_votes": 1},
+    "map/canvas.window_count": {"min_votes": 1},
+    "map/canvas.window_node": {"min_votes": 1},
+    "map/canvas.terrain": {"min_votes": 1},
+    "map/canvas.fog": {"min_votes": 1},
     "map/canvas.scissor_depth": {"min_votes": 1},
     "map/canvas.hud_flags": {"min_votes": 1},
     "map/canvas.hide_hud": {"min_votes": 1},
@@ -98,6 +119,8 @@
         "menu/UiFrameCtx",
         "map/FitBase",
         "@map/canvas.hud",
+        "@map/canvas.window",
+        "@map/canvas.fog",
         "@map/canvas.world",
         "@map/canvas.reads",
         "@map/canvas.material",
@@ -107,6 +130,11 @@
         "map/canvas.hud_flags",
         "map/canvas.hide_hud",
         "map/canvas.scissor_depth",
+        "map/canvas.windows",
+        "map/canvas.window_count",
+        "map/canvas.window_node",
+        "map/canvas.terrain",
+        "map/canvas.fog",
         "ui/scope.node",
         "ui/node.rect",
         "ui/ctx.kind",
@@ -140,6 +168,11 @@
               "map/canvas.hud_flags": 176,
               "map/canvas.hide_hud": 4096,
               "map/canvas.scissor_depth": 88,
+              "map/canvas.windows": 18064,
+              "map/canvas.window_count": 18072,
+              "map/canvas.window_node": 80,
+              "map/canvas.terrain": 8,
+              "map/canvas.fog": 24,
               "ui/scope.node": 8,
               "ui/node.rect": 276,
               "ui/ctx.kind": 8,

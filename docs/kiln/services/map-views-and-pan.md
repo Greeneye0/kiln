@@ -87,7 +87,7 @@ HUD is the screen (or the canvas asks for every screen):
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 
-The game's map must be ready (its frame context, play data, world size and map material all present). Without a client
+The game's map must be ready (its frame context, play data, world size, active window, terrain and fog bindings all present). Without a client
 world, on another screen, with the map not ready or in a layout pass, the canvas waits; nothing is called. A fault in
 any of the game's calls turns map canvases off for the process (until the game restarts): the row `map.canvas` goes
 off, kiln.log says where, every canvas answers OFF with the reason. Kiln holds no game pointer between frames.

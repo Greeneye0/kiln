@@ -19,7 +19,7 @@ struct MapCtx {
     alignas(16) uint8_t g[0x100] = {};
     alignas(16) uint8_t q[0x80] = {};
     alignas(16) uint8_t upd[0x200] = {};
-    uintptr_t frame_ctx = 0, pp = 0, material = 0x5151;
+    uintptr_t frame_ctx = 0, pp = 0, material[4] = {0, 0x5151, 0, 0x5252};
     float fit_base = 2048.0f;
     void wire(bool ready = true) {
         frame_ctx = reinterpret_cast<uintptr_t>(g);
@@ -27,7 +27,7 @@ struct MapCtx {
         pp = reinterpret_cast<uintptr_t>(q);
         FakeGame::put(g, kFramePlay, reinterpret_cast<uintptr_t>(&pp));
         FakeGame::put(q, kPlayData, reinterpret_cast<uintptr_t>(upd));
-        FakeGame::put(upd, kMaterial, ready ? material : uintptr_t{0});
+        FakeGame::put(upd, kMaterial, ready ? reinterpret_cast<uintptr_t>(material) : uintptr_t{0});
         FakeGame::put(upd, kWorld, 10240.0f);
         FakeGame::put(upd, kWorld + 4, 10240.0f);
     }
@@ -38,10 +38,17 @@ MapCtx g_mc;
 struct UiCtx {
     std::vector<uint8_t> ctx = std::vector<uint8_t>(0x6d00);
     uint64_t list[12] = {};
+    uintptr_t windows[3] = {}, window[11] = {};
+    uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
     uint16_t index = 0;
     bool partial = false;
     void initialize() {
+        windows[0] = reinterpret_cast<uintptr_t>(window);
+        window[10] = reinterpret_cast<uintptr_t>(root);
+        std::memcpy(root + 0x114, parent, sizeof parent);
+        FakeGame::put(ctx.data(), 0x4690, reinterpret_cast<uintptr_t>(windows));
+        FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
         list[10] = reinterpret_cast<uintptr_t>(&index);
@@ -152,6 +159,11 @@ void measured() {
     fake::symbols["map/FitBase"] = reinterpret_cast<uintptr_t>(&g_mc.fit_base);
     fake::constants["ui/ctx.clip_depth"] = kDepth;
     fake::constants["map/canvas.scissor_depth"] = 0x58;
+    fake::constants["map/canvas.windows"] = 0x4690;
+    fake::constants["map/canvas.window_count"] = 0x4698;
+    fake::constants["map/canvas.window_node"] = 0x50;
+    fake::constants["map/canvas.terrain"] = 8;
+    fake::constants["map/canvas.fog"] = 24;
     fake::constants["map/view.fit"] = 0x58;
     fake::constants["map/canvas.frame_play"] = kFramePlay;
     fake::constants["map/canvas.frame_draw"] = kFrameDraw;
@@ -509,6 +521,19 @@ void readiness_and_passes() {
     frame(g);
     CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY, "a world too small to be a world: same");
     g_mc.wire(true);
+    for (int slot : {1, 3}) {
+        g_mc.material[slot] = 0;
+        frame(g);
+        CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+              "missing terrain or fog binding: no stale or partial draw");
+        g_mc.material[slot] = 1;
+    }
+    FakeGame::put(g_ui.ctx.data(), 0x4698, uint64_t{0});
+    frame(g);
+    CHECK(drawn.empty() && count("close") == 1 && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+          "empty window stack: close the scope without calling MapCanvasDraw");
+    g_ui.initialize();
+    calls.clear();
     // no world played
     fake::client.session = 0;
     frame(g);

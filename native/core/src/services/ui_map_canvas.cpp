@@ -9,8 +9,8 @@
 //   MapCanvasDraw(scope, Kiln's view block)                    zoom (UI units a metre), the world's size, its fit
 //   ClipPop(ctx); node rectangle := the saved one; UiFrameEnd(scope)
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
-// restarts (the clip is still popped and the scope closed when the fault came later). Before the draw Kiln checks every
-// pointer MapCanvasDraw follows without a test (map-canvas.json). kiln.map's own MapCanvasDraw links skip these calls
+// restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
+// map materials and active window (map-canvas.json). kiln.map's own MapCanvasDraw links skip these calls
 // (map_set_canvas_call): the M map's view, CENTER, the zoom steps and map layers see only the game's map.
 // Evidence: sigdb/symbols/client.d/map-canvas.json (client 27234833, static only); projection: ui_map_canvas_core.h.
 #include <atomic>
@@ -36,7 +36,7 @@ constexpr size_t kCanvasScope = 0x40;  // kiln-game-value: UiScopeOpen fills 0x2
 struct CanvasSites {
     uintptr_t close = 0, scope_open = 0, frame_end = 0, draw = 0, clip_push = 0, clip_pop = 0, frame_ctx = 0, fit_base = 0;
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
-    int64_t scissor_depth = 0;
+    int64_t scissor_depth = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
@@ -162,11 +162,13 @@ CanvasFrame canvas_frame_now() {
     // the latter's target tested, its + play_data the play data (followed later without a test), whose material block
     // is followed without a test. The world's size as the map menu reads it.
     uintptr_t g = 0, draw_ctx = 0, pp = 0, q = 0, upd = 0, mat = 0;
+    uintptr_t terrain = 0, fog = 0;
     float ws[2] = {}, base = 0;
     f.map_ready = game_read(g_cs.frame_ctx, &g) && g && game_read(g + static_cast<uintptr_t>(g_cs.frame_draw), &draw_ctx) &&
                   draw_ctx && game_read(g + static_cast<uintptr_t>(g_cs.frame_play), &pp) && pp && game_read(pp, &q) && q &&
                   game_read(q + static_cast<uintptr_t>(g_cs.play_data), &upd) && upd == play &&
                   game_read(upd + static_cast<uintptr_t>(g_cs.material), &mat) && mat &&
+                  game_read(mat + g_cs.terrain, &terrain) && terrain && game_read(mat + g_cs.fog, &fog) && fog &&
                   env().read(ws, upd + static_cast<uintptr_t>(g_cs.world_size), sizeof ws) &&
                   game_read(g_cs.fit_base, &base) && std::isfinite(ws[0]) && std::isfinite(ws[1]) && ws[0] >= 100 &&
                   ws[1] >= 100 && ws[0] <= 1e6f && ws[1] <= 1e6f && std::isfinite(base) && base > 0 && base < 1e7f;
@@ -187,6 +189,21 @@ struct CanvasDraw {
 };
 
 enum class CanvasDrew { drawn, not_draw_pass, not_ready, faulted };
+
+// The game's window getter dereferences the top entry even on its empty path. Require the live
+// culling node and a nonempty window rectangle before asking MapCanvasDraw to use them.
+bool canvas_window(uintptr_t ctx) {
+    uintptr_t windows = 0, window = 0, node = 0;
+    uint64_t n = 0;
+    float rect[4] = {};
+    constexpr size_t stride = 24;  // kiln-game-value: @map/canvas.window indexes (3 * count - 3) pointers
+    return game_read(ctx + g_cs.window_count, &n) && n && n < (1 << 20) &&
+           game_read(ctx + g_cs.windows, &windows) && windows &&
+           game_read(windows + (n - 1) * stride, &window) && window &&
+           game_read(window + g_cs.window_node, &node) && node && env().read(rect, node + g_cs.node_rect, sizeof rect) &&
+           std::isfinite(rect[0]) && std::isfinite(rect[1]) && std::isfinite(rect[2]) && std::isfinite(rect[3]) &&
+           rect[2] > 0 && rect[3] > 0;
+}
 
 // ClipPush(intersect) reads the previous rectangle. ClipPop removes both stacks and reads the previous
 // scissor index unconditionally. Never pop an outer clip after a partial push or a change of draw list.
@@ -243,7 +260,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, std::stri
     const uintptr_t rect_at = node + static_cast<uintptr_t>(g_cs.node_rect);
     CanvasClip stack{ctx, list};
     if (drawing) out = CanvasDrew::not_ready;
-    if (drawing && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
+    if (drawing && canvas_window(ctx) && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
         out = CanvasDrew::faulted;
         alignas(16) uint8_t view[kCanvasView] = {};
         const float size[2] = {f.world_w, f.world_d};
@@ -422,6 +439,9 @@ void map_canvas_plan() {
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
                             {"ui/ctx.draw_list", &s.draw_list, 0x100000}, {"ui/ctx.clip_depth", &s.clip_depth, 0x100000},
                             {"map/canvas.scissor_depth", &s.scissor_depth, 0x100000},
+                            {"map/canvas.windows", &s.windows, 0x100000}, {"map/canvas.window_count", &s.window_count, 0x100000},
+                            {"map/canvas.window_node", &s.window_node, 0x1000},
+                            {"map/canvas.terrain", &s.terrain, 0x1000}, {"map/canvas.fog", &s.fog, 0x1000},
                             {"map/view.zoom", &s.zoom, 0x3f8},            {"map/view.size", &s.size, 0x3f8},
                             {"map/view.fit", &s.fit, 0x3fc},              {"map/canvas.frame_play", &s.frame_play, 0x10000},
                             {"map/canvas.frame_draw", &s.frame_draw, 0x10000}, {"map/canvas.play_data", &s.play_data, 0x10000},
