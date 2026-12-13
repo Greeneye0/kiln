@@ -273,10 +273,10 @@ internal sealed class ExplosionWorld : IExplosionWorld
 }
 
 /// <summary>One exact-radius program. The default and explicit paths have independent registry entries.</summary>
-internal sealed class ExplosionProgram(Guid program, string resource)
+internal sealed class ExplosionProgram(Guid program, string resourceName)
 {
-    internal static readonly ExplosionProgram Default = new(ExplosionCore.Program, "explosion_area.bin");
-    internal static readonly ExplosionProgram Guarded = new(ExplosionCore.GuardProgram, "explosion_guard.bin");
+    internal static readonly ExplosionProgram Default = new(ExplosionCore.Program, "explosion_area");
+    internal static readonly ExplosionProgram Guarded = new(ExplosionCore.GuardProgram, "explosion_guard");
     private byte[]? _blob;
     private long _verifiedSession = long.MinValue;
 
@@ -303,8 +303,8 @@ internal sealed class ExplosionProgram(Guid program, string resource)
         get
         {
             if (_blob is { } b) return b;
-            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream($"Kiln.Explosions.{resource}")
-                          ?? throw new InvalidOperationException($"Kiln.Abilities has no {resource}");
+            using var s = typeof(ExplosionProgram).Assembly.GetManifestResourceStream($"Kiln.Explosions.{resourceName}.bin")
+                          ?? throw new InvalidOperationException($"Kiln.Abilities has no {resourceName}.bin");
             using var m = new MemoryStream();
             s.CopyTo(m);
             return _blob = m.ToArray();
