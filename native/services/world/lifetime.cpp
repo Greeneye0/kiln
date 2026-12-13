@@ -61,7 +61,7 @@ void observer_disabled(KilnHandle) {
 void before_retire(const retire::BeforeEvent& event) {
     uint32_t id = 0;
     const auto record = reinterpret_cast<uintptr_t>(event.record);
-    if (record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
+    if (event.storage && record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
         lifetime::ledger().retiring(reinterpret_cast<uintptr_t>(event.storage), id, record);
     else
         lifetime::ledger().invalidate("a retired entity record could not be read");
@@ -85,9 +85,10 @@ void before_emplace(const emplace::BeforeEvent& event) {
     }
     auto& entry = pending[depth - 1];
     entry = {reinterpret_cast<uintptr_t>(event.map) - g_map, 0, event.out};
-    if (!event.key || !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
+    if (reinterpret_cast<uintptr_t>(event.map) <= g_map || !event.key ||
+        !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
         entry.out = nullptr;
-        lifetime::ledger().invalidate("an entity map key could not be read");
+        lifetime::ledger().invalidate("an entity map or its key could not be identified");
         return;
     }
     lifetime::ledger().before_insert(entry.storage, entry.id);
