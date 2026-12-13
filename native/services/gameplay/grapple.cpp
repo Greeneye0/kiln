@@ -160,13 +160,13 @@ KilnResult KILN_CALL t_status(KilnGameplayGrappleStatus* out) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
-    out->state = g_state.load(std::memory_order_acquire);
     out->deciders = static_cast<uint32_t>(g_registry.size());
     out->asked = g_asked.load(std::memory_order_relaxed);
     out->accepted = g_accepted.load(std::memory_order_relaxed);
     out->rejected = g_rejected.load(std::memory_order_relaxed);
     out->faults = g_faults.load(std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(g_install_mu);
+    out->state = g_state.load(std::memory_order_acquire);
     std::snprintf(out->reason, sizeof out->reason, "%s", g_reason);
     return KILN_OK;
 }
