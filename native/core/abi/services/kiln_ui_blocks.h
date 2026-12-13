@@ -20,13 +20,6 @@
  *   input_flags         (appended, 0.2.0-dev.31.33) the KUI_INPUT_* flags this kiln-ui.dll understands. A reader that
  *                       wants KUI_INPUT_PASSWORD checks it here first: an older table without this slot, or without
  *                       the bit, would draw the text in clear.
- *   table_header_label  (appended, 0.2.0-dev.33) the label of header cell `column` (0-based) of the table being drawn,
- *                       right after kiln.ui's table_headers_row, for a column set up with ImGuiTableColumnFlags_NoHeaderLabel
- *                       (its name still names it in the header's context menu): placed in the cell by align (0 left,
- *                       0.5 centre, 1 right; clamped, not a number = 0), cut with an ellipsis at the cell's edge, the
- *                       part after "##" not drawn, and counted in the column's fit-to-contents width as ImGui's own
- *                       header label is. Draws only; no item, no ID. False, nothing drawn: outside a frame or a table,
- *                       outside the header row, a column out of range, or a column not shown (clipped or switched off).
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_BLOCKS_H
@@ -56,7 +49,13 @@ typedef struct KilnUiBlocksApi {
     bool(KILN_CALL* input_text_ex)(KilnStr label, char* buffer, size_t capacity, uint32_t flags, float width, float height);
     /* appended in 0.2.0-dev.31.33 (header.size >= 48) */
     uint32_t(KILN_CALL* input_flags)(void);
-    /* appended in 0.2.0-dev.33 (header.size >= 56) */
+    /* appended in 0.2.0-dev.33 (header.size >= 56): table_header_label, the label of header cell `column` (0-based) of
+     * the table being drawn, right after kiln.ui's table_headers_row, for a column set up with
+     * ImGuiTableColumnFlags_NoHeaderLabel (its name still names it in the header's context menu): placed in the cell by
+     * align (0 left, 0.5 centre, 1 right; clamped, not a number = 0), cut with an ellipsis at the cell's edge, the part
+     * after "##" not drawn, and counted in the column's fit-to-contents width as ImGui's own header label is. Draws
+     * only; no item, no ID. False, nothing drawn: outside a frame or a table, outside the header row, a column out of
+     * range, or a column not shown (clipped or switched off). */
     bool(KILN_CALL* table_header_label)(int32_t column, KilnStr label, float align);
 } KilnUiBlocksApi;
 
