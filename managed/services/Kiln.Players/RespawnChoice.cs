@@ -146,9 +146,10 @@ internal static class RespawnChoiceCore
         if (w.IncarnationOf(player) != actor || w.IncarnationOf(altar) != baseEntity ||
             w.IncarnationOf(before.Entity) != progress || w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
             return Refused("the player, altar or world preference changed during the altar action");
-        // The field can still read A while a change to B waits in the tracked writer. Queue A
-        // behind it as well, so the last accepted choice wins even within the same step.
-        if (before.BaseId == a.BaseId && replies?.PendingIn(session) != true)
+        // Only an immediate backend can skip the write. A retired reply does not establish
+        // native cancellation. Serialize every real choice (even A after B) through the writer,
+        // which reports Unchanged when the field still matches at execution.
+        if (replies == null && before.BaseId == a.BaseId)
             return new RespawnChoiceResult(true, new RespawnAltar(a.BaseId, altar, a.Position), null);
 
         try

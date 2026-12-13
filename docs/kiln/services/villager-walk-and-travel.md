@@ -42,8 +42,9 @@ The base ID identifies the preference independently of the loaded entity.
    `receiveCanceled` can change the cancellation decision.
 3. Refuse recursive changes during that event. Recheck the server session, player connection, character, rights,
    altar and prior preference. The player, altar and progress entity must retain their original generations.
-   An unchanged choice succeeds without writing when no earlier change is pending.
-4. Submit one tracked write of the 16-byte base ID under the service's declared name. Kiln does not edit save files.
+4. Submit the 16-byte base ID to the game's tracked writer, including a choice that still matches the field.
+   This preserves the order of requests when a previous writer's mod has unloaded. A matching value at execution
+   gives `Unchanged`. Kiln does not edit save files.
    The server step verifies the original progress and altar generations and the preferred ID before returning success.
    Loss of confirmation, a changed world or a conflicting readback yields `Uncertain`. A refused write has a reason.
    On success, `Current` identifies the checked altar. A later getter resolves the shared base ID to a loaded altar.

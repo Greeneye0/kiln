@@ -613,4 +613,34 @@ public sealed class RespawnChoiceTests
         replies.Pump(w.Session);
         Assert.True((await task).Uncertain);
     }
+
+    [Fact]
+    public async Task A_retired_reply_does_not_prove_the_native_choice_was_withdrawn()
+    {
+        var replies = new RespawnChoiceReplies();
+        var w = new World { Preferred = BaseA };
+        var abandoned = new TaskCompletionSource<RespawnChoiceWrite>();
+        w.WriteBy = (_, _) => abandoned.Task;
+        var mod = new ModContext(new ModInfo("chooser", "chooser", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
+        var outer = ModContext.CurrentMod;
+        Task<RespawnChoiceResult> first;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            first = RespawnChoiceCore.Set(w, Player, AltarB, replies);
+            mod.Retire();
+        }
+        finally { ModContext.CurrentMod = outer; }
+        abandoned.SetCanceled();
+        replies.Pump(w.Session);
+        Assert.True((await first).Uncertain);
+        var last = new TaskCompletionSource<RespawnChoiceWrite>();
+        w.WriteBy = (_, _) => last.Task;
+        var chooseA = RespawnChoiceCore.Set(w, Player, AltarA, replies);
+        Assert.Equal([(Progress, BaseB), (Progress, BaseA)], w.Writes);
+        Assert.False(chooseA.IsCompleted);
+        last.SetResult(new(true, false, null));
+        replies.Pump(w.Session);
+        Assert.True((await chooseA).Ok);
+    }
 }
