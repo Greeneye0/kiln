@@ -11,10 +11,12 @@ usually from the owning mod's verified offer callback.
 
 The four-argument `RideSeat` constructor selects the root. A named point can be made explicit with
 `Target = AttachmentTarget.Point((byte)point.Slot)` and `InheritScale = false`, using the cooked point
-that matches the live body and its metre conversion for the offset. Player boarding at an animated
-point returns `ProtectionUnavailable` before taking the seat or creature lease. Client prediction and
-point-specific rider protection and recovery need qualification. Use the attachment service directly
-for a cosmetic prop or creature on a qualified server point.
+that matches the live body and its metre conversion for the offset. A joined or hosted player receives
+`ProtectionUnavailable` before taking the seat or creature lease. A marked disposable server can
+exercise the point path with a matching synthetic connection, an initialized slot and the same
+protection and recovery checks used for root seats. Losing that connection, slot or protection ends
+the ride. Live rider prediction, rendering and recovery at an animated point remain unverified.
+Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
 
 An accepted board first returns `Boarding` with a session ID. Keep the ID and read `RideSeats.Inspect` on later
 steps. The seat and player are reserved while Kiln waits for the creature broker's winning lease. It checks the

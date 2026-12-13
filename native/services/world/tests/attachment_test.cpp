@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../attachment_core.h"
+#include "../attachment_lab_rider.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -21,6 +22,8 @@ struct FakeGame final : Game {
     uint64_t session = 10;
     bool on = true, owner = true;
     bool allow_exit = true, guard_valid = true;
+    Key qualified_rider{};
+    bool player_point_ready(Key key) override { return same(qualified_rider, key); }
     std::map<KilnEntity, uint64_t> slots;
     unsigned begun = 0, preparing = 0, completed = 0;
     uint32_t final_reason = 0;
@@ -557,10 +560,76 @@ void point_lifecycle() {
     FakeGame::current = &f.game;
     check(f.service.attach(12, request).reason == KILN_ATTACH_GUARD_UNAVAILABLE && !f.game.begun,
           "player point remains closed even if the root guard exists");
+    f.game.qualified_rider = player;
+    const auto ride = f.service.attach(12, request);
+    check(ride.state == KILN_ATTACH_PENDING && f.game.begun == 1, "an exact qualified rider needs a guard on the point");
+    auto work = f.step();
+    check(work.size() == 1 && work.front().point && work.front().player, "slot write carries player protection");
+    f.game.guard_valid = false;
+    check(!f.service.can_execute(work.front()), "lost point protection blocks worker writes");
+    f.game.guard_valid = true;
+    f.apply(work);
+    f.step();
+    check(f.service.observed_point(player.entity, observed) && observed.handle == ride.handle,
+          "only a confirmed and guarded rider can publish its slot");
+    check(f.service.update(12, ride.handle, {{0, 2, 0}, {0, 0, 0, 1}}).state == KILN_ATTACH_PENDING,
+          "the guard can authorize a live point offset change");
+    f.apply(f.step());
+    f.step();
+    check(f.service.observed_point(player.entity, observed) && observed.revision == 2 && observed.offset.position[1] == 2,
+          "a guarded offset publishes exactly once on confirmation");
+    f.game.qualified_rider.player_session++;
+    check(!f.service.observed_point(player.entity, observed), "loss of qualification ends observation immediately");
+    f.apply(f.step());
+    f.step();
+    check(f.service.query(12, ride.handle).reason == KILN_ATTACH_CAPABILITY_LOST &&
+          f.game.preparing == 1 && f.game.completed == 1, "point loss follows mandatory rider recovery exactly once");
+    check(f.game.entities[player.entity].second.point == Component::Absent, "the guarded point is removed");
     FakeGame::current = nullptr;
 }
 
+void lab_session_matching() {
+    static KilnLabBotInfo row{};
+    static KilnPlayerInputSession live{37, 91, 2, 65, 35, 0};
+    row.entity = live.entity;
+    row.phase = KILN_LABBOT_IN_GAME;
+    row.slot = live.entity - 1;
+    row.machine = live.peer;
+    row.player = live.connection;
+    Key key{live.entity, 1, live.world_session, kiln::entitystamp::player(live.connection, live.joined_step)};
+    KilnLabBotApi bots{};
+    bots.header.size = sizeof bots;
+    bots.status = [](KilnLabBotStatus* s) -> KilnResult { s->available = 1; return KILN_OK; };
+    bots.list = [](KilnLabBotInfo* out, uint32_t, uint32_t* count) -> KilnResult {
+        *out = row;
+        *count = 1;
+        return KILN_OK;
+    };
+    KilnPlayerStateApi input{};
+    input.header.size = sizeof input;
+    input.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult { *out = live; return KILN_OK; };
+    check(lab_rider(key, &bots, &input), "exact live lab session");
+    ++row.machine;
+    check(!lab_rider(key, &bots, &input), "reused connection with a different peer");
+    --row.machine;
+    ++row.player;
+    check(!lab_rider(key, &bots, &input), "reused slot with a different connection");
+    --row.player;
+    ++live.joined_step;
+    check(!lab_rider(key, &bots, &input), "same bot handle after rejoining");
+    --live.joined_step;
+    ++key.world;
+    check(!lab_rider(key, &bots, &input), "previous world");
+    --key.world;
+    row.phase = KILN_LABBOT_SPAWNING;
+    check(!lab_rider(key, &bots, &input), "bot still spawning");
+    row.phase = KILN_LABBOT_IN_GAME;
+    input.header.size = offsetof(KilnPlayerStateApi, input_session);
+    check(!lab_rider(key, &bots, &input), "old input table refuses");
+}
+
 int main() {
+    lab_session_matching();
     point_lifecycle();
     graph_and_changes();
     validation_and_retirement();

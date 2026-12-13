@@ -5,6 +5,8 @@
 // implements bounded forced recovery for riders that hold core protection: the candidate ladder's searches, one guarded
 // stock move at a time, and native verification after each move.
 #include "../../core/src/entity_stamp.h"
+#include "attachment_core.h"
+#include "attachment_lab_rider.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "rider_landing_checks.h"
@@ -142,11 +144,15 @@ bool finite_offset(const KilnAttachmentOffset& o) {
 }
 
 bool KILN_CALL seat(const KilnAttachmentRequest* r) {
-    return r && r->size >= sizeof *r && phase_ok() && lab_admission_open() &&
-           r->target == KILN_ATTACH_TARGET_ROOT && r->point == 0 &&
-           r->flags == KILN_ATTACH_INHERIT_SCALE &&
-           r->parent.entity && r->child.entity && r->parent.world && r->parent.world == r->child.world &&
-           finite_offset(r->offset);
+    if (!r || r->size < sizeof *r || !phase_ok() || !lab_admission_open() ||
+        !r->parent.entity || !r->child.entity || !r->parent.world || r->parent.world != r->child.world ||
+        !finite_offset(r->offset)) return false;
+    if (r->target == KILN_ATTACH_TARGET_ROOT)
+        return !r->point && r->flags == KILN_ATTACH_INHERIT_SCALE;
+    // Never infer point safety from a root seat or from a joined peer on a lab server.
+    return r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags &&
+           attachments::lab_rider(r->child, service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+                                  service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {

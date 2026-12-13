@@ -77,6 +77,8 @@ struct Game {
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
+    // Main thread only. A root carry guard alone never admits an animated rider.
+    virtual bool player_point_ready(Key) { return false; }
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
     virtual const KilnAttachmentSafetyApi* safety() = 0;
@@ -142,7 +144,7 @@ private:
         void* user;
     };
 
-    uint32_t validate(const Request& request, const Row* old, bool* player);
+    uint32_t validate(const Request& request, const Row* old, bool* player, bool guarded_worker = false);
     uint32_t check_parent(const Request& request);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);

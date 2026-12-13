@@ -9,6 +9,7 @@
 #include "../../core/src/owners_internal.h"
 #include "../engine/include/kiln_engine_native.h"
 #include "attachment_core.h"
+#include "attachment_lab_rider.h"
 #include "lifetime_ledger.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -16,6 +17,7 @@
 #include "wraps.h"
 
 namespace kw {
+bool rider_recovery_lab_admission();
 namespace attachments {
 namespace {
 
@@ -117,6 +119,12 @@ public:
         uint64_t initialized = 0;
         std::memcpy(&initialized, slots.data() + graph_initialized, sizeof initialized);
         return (initialized & (uint64_t{1} << index)) != 0;
+    }
+
+    bool player_point_ready(Key rider) override {
+        return rider_recovery_lab_admission() && lab_rider(rider,
+            table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+            table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
     }
 
     bool owner_alive(KilnOwner owner) override { return attachments::owner_alive(owner); }

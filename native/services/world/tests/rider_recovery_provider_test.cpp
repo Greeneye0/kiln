@@ -3,6 +3,7 @@
 // The fakes keep the landing contract (rider_landing.h): check() stamps the candidate with the current step, a guarded
 // move is accepted only on that step or the next one, one move is in flight at a time, and the result arrives on a
 // later step.
+#include "../attachment_lab_rider.h"
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
@@ -52,10 +53,31 @@ KilnResult KILN_CALL labbot_status(KilnLabBotStatus* out) {
     out->available = labbot_available;
     return KILN_OK;
 }
+KilnPlayerInputSession lab_session{11, 92, 1, 64, 42, 0};
+KilnPlayerStateApi lab_input() {
+    KilnPlayerStateApi t{};
+    t.header = {sizeof(KilnPlayerStateApi), KILN_PLAYERSTATE_VERSION};
+    t.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult {
+        *out = lab_session;
+        return KILN_OK;
+    };
+    return t;
+}
+const auto state_api = lab_input();
 KilnLabBotApi make_labbot() {
     KilnLabBotApi t{};
     t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
     t.status = &labbot_status;
+    t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* n) -> KilnResult {
+        assert(capacity && rows[0].size == sizeof(KilnLabBotInfo));
+        rows[0].phase = KILN_LABBOT_IN_GAME;
+        rows[0].entity = 1;
+        rows[0].slot = 0;
+        rows[0].player = 64;
+        rows[0].machine = 42;
+        *n = 1;
+        return KILN_OK;
+    };
     return t;
 }
 const KilnLabBotApi labbot = make_labbot();
@@ -76,6 +98,7 @@ std::filesystem::path data_dir;   // <kiln data>
 
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string_view id(name.ptr, name.len);
+    if (id == KILN_PLAYERSTATE_SERVICE) return &state_api;
     if (id == KILN_LABBOT_SERVICE) return labbot_present ? &labbot : nullptr;
     if (id == kRiderRecoveryTeleportService) return &teleport;
     return nullptr;
@@ -350,12 +373,26 @@ static void lab_admission_gating() {
     KilnAttachmentRequest short_request = request;
     short_request.size = 4;
     assert(!provider->seat(&short_request));
-    // Alternate / non-root or non-finite requests stay refused even when lab admission is open.
+    // A point requires the exact synthetic connection even on a marked lab server.
     KilnAttachmentRequest point_request = request;
     point_request.target = KILN_ATTACH_TARGET_POINT;
     point_request.flags = 0;
     point_request.point = 5;
     assert(!provider->seat(&point_request));
+    point_request.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step);
+    assert(provider->seat(&point_request));
+    ++lab_session.peer;
+    assert(!provider->seat(&point_request));
+    --lab_session.peer;
+    point_request.flags = KILN_ATTACH_INHERIT_SCALE;
+    assert(!provider->seat(&point_request));
+    point_request.flags = 0;
+    point_request.point = 36;
+    assert(!provider->seat(&point_request));
+    point_request.point = 5;
+    labbot_available = 0;
+    assert(!provider->seat(&point_request));
+    labbot_available = 1;
     KilnAttachmentRequest bad_scale = request;
     bad_scale.flags = 0;
     assert(!provider->seat(&bad_scale));

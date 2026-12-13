@@ -111,7 +111,7 @@ uint32_t Lifecycle::check_parent(const Request& request) {
     return KILN_ATTACH_NONE;
 }
 
-uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player) {
+uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, bool guarded_worker) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
     const bool point = animated(request);
@@ -130,7 +130,10 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
         return KILN_ATTACH_ENGINE_CONFLICT;
     *player = child.player;
     if (point) {
-        if (child.player) return KILN_ATTACH_GUARD_UNAVAILABLE;
+        // A worker may only use an already issued guard. The tick checks the roster
+        // before issuing it and again on confirmation, update and each active step.
+        if (child.player && !guarded_worker && !game_.player_point_ready(request.child))
+            return KILN_ATTACH_GUARD_UNAVAILABLE;
         if (child.moving_platform || !game_.point_ready(request.parent, request.point))
             return KILN_ATTACH_POINT_UNAVAILABLE;
     }
@@ -208,7 +211,9 @@ bool Lifecycle::observed_point(KilnEntity child_entity, KilnAttachmentPointObser
     if (state.state != KILN_ATTACH_ACTIVE || !link.confirmed || !animated(request) ||
         request.child.world != game_.world() || !game_.available() || !game_.owner_alive(state.owner)) return false;
     const Body child = game_.inspect(request.child);
-    if (problem(child, true) || child.player || child.moving_platform || !exclusive(child, true) ||
+    if (problem(child, true) || child.moving_platform || !exclusive(child, true) ||
+        child.player != (link.guard != 0) ||
+        (child.player && (!game_.player_point_ready(request.child) || !link.safety->valid(link.guard))) ||
         !matches(child, link.bytes, request) || problem(game_.inspect(request.parent), false) ||
         !game_.point_ready(request.parent, request.point)) return false;
     out = {sizeof(out), request.point, request.parent, request.child, request.offset, 0, state.handle, link.confirmed};
@@ -343,6 +348,8 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && child.player && !current.guard) reason = KILN_ATTACH_GUARD_UNAVAILABLE;
         if (!reason && current.guard && !current.safety->valid(current.guard)) reason = KILN_ATTACH_CAPABILITY_LOST;
+        if (!reason && point && current.guard && (!child.player || !game_.player_point_ready(child_key)))
+            reason = KILN_ATTACH_CAPABILITY_LOST;
 
         if (!reason && current.state.state != KILN_ATTACH_ENDING) {
             const Body parent = game_.inspect(current.state.relation.parent);
@@ -438,7 +445,7 @@ bool Lifecycle::can_execute(const Work& work) {
     const bool replacing = work.operation == Operation::Write;
     bool player = false;
     const Link& link = replacing ? row->pending : row->current;
-    if (link.state.handle != work.handle || validate(link.state.relation, replacing ? row : nullptr, &player) ||
+    if (link.state.handle != work.handle || validate(link.state.relation, replacing ? row : nullptr, &player, true) ||
         player != work.player) return false;
     return !player || (link.safety && link.guard && link.safety->valid(link.guard));
 }

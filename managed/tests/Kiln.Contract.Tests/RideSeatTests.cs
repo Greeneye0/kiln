@@ -17,6 +17,9 @@ public sealed class RideSeatTests
         var point = root with { Target = AttachmentTarget.Point(5), InheritScale = false };
         Assert.Equal(AttachmentTarget.Point(5), point.Target);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFrame(point));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, labRider: true));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }, labRider: true));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(36) }, labRider: true));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(255) }));
     }

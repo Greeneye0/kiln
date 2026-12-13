@@ -22,9 +22,14 @@ public static class RideSeats
             !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var frame = ValidateFrame(seat);
+        if (frame == RideReason.InvalidSeat)
+            return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
+        var session = PlayerStates.InputSessionOf(player);
+        if (frame == RideReason.ProtectionUnavailable && session is { } candidate)
+            frame = ValidateFrame(seat, IsLabRider(candidate));
         if (frame != RideReason.None)
             return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
-        if (PlayerStates.InputSessionOf(player) is not { } input ||
+        if (session is not { } input ||
             Attachments.Capture(EntityRef.Of(player)) is not { } rider || rider.World != seat.Body.World)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.Stale);
 
@@ -47,17 +52,24 @@ public static class RideSeats
         return result;
     }
 
-    internal static RideReason ValidateFrame(RideSeat seat)
+    internal static RideReason ValidateFrame(RideSeat seat, bool labRider = false)
     {
         if (seat.Target.Kind == AttachmentTarget.Root.Kind)
             return seat.InheritScale ? RideReason.None : RideReason.InvalidSeat;
         if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale)
             return RideReason.InvalidSeat;
 
-        // A supported server point on a creature alone does not establish
-        // a player rider's prediction, protection or recovery on that point.
-        return RideReason.ProtectionUnavailable;
+        // Only the exact synthetic session can exercise an animated seat. The native
+        // provider separately requires a marked lab, protection and a live slot.
+        return labRider ? RideReason.None : RideReason.ProtectionUnavailable;
     }
+
+#pragma warning disable KILNX001
+    private static bool IsLabRider(PlayerInputSession session) =>
+        Capabilities.Is(LabBots.Capability) && LabBots.Status().Available &&
+        LabBots.All().Any(b => b.InGame && b.Entity == session.Entity &&
+            b.Machine == session.Peer && b.Connection == session.Connection);
+#pragma warning restore KILNX001
 
     internal static bool ValidateOffset(AttachmentOffset offset)
     {
@@ -431,7 +443,11 @@ public static class RideSeats
                 return RideReason.Disconnected;
             if (AsOwner(() => Attachments.Capture(EntityRef.Of(_seat.Body.Id))) is not { } body || !body.Equals(_seat.Body))
                 return RideReason.Stale;
-            if (!Eligible()) return RideReason.Ineligible;
+            if (_seat.Target.Kind != AttachmentTarget.Root.Kind)
+            {
+                if (!Capabilities.Is("attachments.slot") || !IsLabRider(_input)) return RideReason.ProtectionUnavailable;
+            }
+            else if (!Eligible()) return RideReason.Ineligible;
             if (!Attachments.RootAvailable || !Attachments.CanForceEnd || !Capabilities.Is("creature_control.ground") ||
                 (PlayerStates.InputFields & PlayerInputFields.Move) != PlayerInputFields.Move)
                 return RideReason.Unavailable;
@@ -449,12 +465,6 @@ public static class RideSeats
             // A synthetic player exists only in a dedicated lab. It has no game client or manifest.
             return IsLabRider(_input);
         }
-
-#pragma warning disable KILNX001
-        private static bool IsLabRider(PlayerInputSession session) =>
-            LabBots.Status().Available && LabBots.All().Any(b => b.InGame && b.Entity == session.Entity &&
-                b.Machine == session.Peer && b.Connection == session.Connection);
-#pragma warning restore KILNX001
 
         public IDisposable? Lease()
         {
