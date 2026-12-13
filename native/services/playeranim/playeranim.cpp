@@ -1202,9 +1202,9 @@ void KILN_CALL on_ready(void*) {
         !g_assets->when_resources_ready || !g_assets->resource_read || !g_assets->resource_put) {
         g_assets = nullptr;
         go_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
-        publish();
         villager_off("kiln.assets or its resource callbacks are unavailable", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
+        publish();  // writes status.json for both graphs
         return;
     }
     g_watch_since = fs::file_time_type::clock::now();
@@ -1267,9 +1267,9 @@ void KILN_CALL on_ready(void*) {
         lock.lock();
         g_started = true;
         go_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
-        publish();
         villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
         villager_publish();
+        publish();  // writes status.json for both graphs
     }
 }
 

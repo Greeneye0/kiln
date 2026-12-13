@@ -998,8 +998,16 @@ int main(int argc, char** argv) {
     g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
     g_started = false;
     g_caps = nullptr;
+    auto both_off = [] {
+        auto status = ojson::parse(std::ifstream(root + "/state/playeranim/status.json"));
+        return status.at("state") == "off" && status.at("villager").at("state") == "off" &&
+               status.at("villager").at("reason") == status.at("reason");
+    };
+    g_vstate.store(KILN_PA_WAITING);
     assets.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     on_ready(nullptr);
+    const bool persisted = both_off();
+    std::cout << (persisted ? "PASS" : "FAIL") << " failed resource subscription writes both graph failures to status.json" << std::endl;
     const bool with_file = define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     g_mods.clear();
     g_started = false;
@@ -1007,6 +1015,12 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
+    g_started = false;
+    g_vstate.store(KILN_PA_WAITING);
+    assets.when_resources_ready = nullptr;
+    on_ready(nullptr);
+    const bool missing = both_off();
+    std::cout << (missing ? "PASS" : "FAIL") << " missing resource callbacks write both graph failures to status.json" << std::endl;
     // No player-states.json anywhere. A committed pose still needs an unload notice.
     g_started = false;
     g_folders.clear(); g_dir_of.clear(); g_watched.clear(); g_states.clear(); g_errors.clear();
@@ -1029,5 +1043,6 @@ int main(int argc, char** argv) {
     const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
     std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && mixed && revoked && origins && multi_pose ? 0 : 1;
+    return persisted && missing && no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest &&
+           villager && playback_ok && mixed && revoked && origins && multi_pose ? 0 : 1;
 }
