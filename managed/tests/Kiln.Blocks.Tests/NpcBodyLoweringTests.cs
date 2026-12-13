@@ -366,6 +366,20 @@ public sealed class NpcBodyLoweringTests : IDisposable
         fixture.LowerCreature(body, ai, out _, attack with { Length = 1 });
     }
 
+    [Fact]
+    public void An_attack_on_a_tolerated_empty_clip_keeps_the_length_fallback()
+    {
+        // An empty clip name is only a warning (the cook makes no clip of it), so clips.json has no duration for it to give.
+        using var fixture = new CookedBody();
+        fixture.Vector["animation"]!["states"]!["motion-jump-0"]!["clip"] = "";
+        fixture.Write();
+        var attack = new AttackBlock { Plays = "motion-jump-0", OnHit = [new EffectBlock { Heal = 1 }] };
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false }, out _, attack);
+        Assert.Contains(low.Tolerated, t => t.Field.Contains("motion-jump-0", StringComparison.Ordinal));
+        Assert.Equal(1.2, (double)low.Json["sequences"]![0]!["fields"]!["length"]!, 12);
+    }
+
     [Theory]
     [InlineData("graph", "guid", "animation")]
     [InlineData("graph", "skeleton", "animation")]
