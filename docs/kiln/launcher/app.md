@@ -720,8 +720,13 @@ dropped there in the webview (headless checks on Xvfb drive the real app with it
 ## Self-update
 The launcher updates itself from frostdev.io, with GitHub Releases as the backup, signed with Kiln's updater key: a
 word in the header and a notice under it when an update is found, Settings > Updates (automatic checks, channel,
-Check now). Sources, channels, versions, keys and the release steps: [releasing.md](releasing.md). Code:
-`src-tauri/src/selfupdate/`, `src/shell/UpdateNotice.tsx`, `src/components/UpdateSettings.tsx`.
+Check now). When an update offer arrives while the top live notice strip's Update button (`src/shell/LiveNoticeDock.tsx`)
+is visible, the offer notice shows briefly (2 s, paused while hovered or focused) and then animates into that Update
+button with a catch pulse so both do not stay up side by side; with `prefers-reduced-motion: reduce`, the offer notice
+is suppressed and the strip button receives a static highlight, while clicking the header word still opens the notice
+manually. Sources, channels, versions, keys and the release steps: [releasing.md](releasing.md). Code:
+`src-tauri/src/selfupdate/`, `src/shell/UpdateNotice.tsx`, `src/shell/updateAbsorb.ts`, `src/shell/LiveNoticeDock.tsx`,
+`src/components/UpdateSettings.tsx`.
 
 The Nexus Mods build has none of it ([releasing.md](releasing.md), "The two builds"): built without the cargo feature
 `self-update` (no updater plugin, no `selfupdate/`, no feeds) and with `src-tauri/tauri.nexus.conf.json` (no updater
