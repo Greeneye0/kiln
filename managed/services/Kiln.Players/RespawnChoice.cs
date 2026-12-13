@@ -108,6 +108,8 @@ internal static class RespawnChoiceCore
         RespawnChoiceReplies? replies = null)
     {
         if (!w.OnTickThread) return Refused("requires a live server world on its simulation thread");
+        var caller = ModContext.CurrentMod;
+        if (caller is { Alive: false } or { Unloading: true }) return Refused("the calling mod is unloading");
         if (_posting) return Refused("a preferred altar change is already delivering its altar action");
         if (player.IsNone) return Refused("no player given");
         if (altar.IsNone) return Refused("no altar given");
@@ -130,6 +132,8 @@ internal static class RespawnChoiceCore
         finally { _posting = false; }
         // The event invokes arbitrary mod code, even for an already preferred altar.
         if (!w.OnTickThread || w.Session != session) return Refused("the server world changed during the altar action");
+        if (caller is { Alive: false } or { Unloading: true } || !ReferenceEquals(caller, ModContext.CurrentMod))
+            return Refused("the calling mod changed or unloaded during the altar action");
         if (veto != null) return Refused(veto, Current(w));
         if (w.Player(player) != p || w.Altar(altar) != a || w.Progress() != before)
             return Refused("the player, altar or world preference changed during the altar action");
@@ -138,8 +142,6 @@ internal static class RespawnChoiceCore
         if (before.BaseId == a.BaseId && replies?.PendingIn(session) != true)
             return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
 
-        if (ModContext.CurrentMod is { Alive: false } or { Unloading: true })
-            return Refused("the calling mod unloaded during the altar action");
         try
         {
             var pending = w.Write(before.Entity, a.BaseId);

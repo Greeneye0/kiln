@@ -524,4 +524,26 @@ public sealed class RespawnChoiceTests
         Assert.True((await chooseB).Uncertain);
         Assert.True((await chooseA).Ok);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unloading_caller_cannot_start_an_action_or_get_success_from_the_callback(bool before)
+    {
+        var w = new World { Preferred = BaseA };
+        var mod = new ModContext(new ModInfo("chooser", "chooser", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
+        var outer = ModContext.CurrentMod;
+        Task<RespawnChoiceResult> result;
+        try
+        {
+            ModContext.CurrentMod = mod;
+            if (before) mod.Retire();
+            else w.VetoBy = (_, _, _) => { mod.Retire(); return null; };
+            result = Set(w, AltarA);
+        }
+        finally { ModContext.CurrentMod = outer; }
+        Assert.False((await result).Ok);
+        Assert.Equal(before ? 0 : 1, w.Vetoes.Count);
+        Assert.Empty(w.Writes);
+    }
 }
