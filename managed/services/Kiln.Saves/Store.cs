@@ -311,10 +311,7 @@ internal sealed unsafe class WorldStore
         {
             Io("list");
             var all = ListManifests(dir);
-            var order = new List<(ManifestName m, DataMatch match)>();
-            foreach (var m in all.Where(m => !m.Pending && m.Revision == revision && (unix == 0 || m.Unix == unix)).OrderByDescending(m => m.Unix))
-                order.Add((m, DataMatch.Exact));
-            foreach (var m in all.Where(m => m.Pending && m.Revision == revision)) order.Add((m, DataMatch.Staged));
+            var order = Candidates(all, revision, unix).ToList();
             foreach (var m in all.Where(m => !m.Pending && m.Revision < revision).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
                 order.Add((m, DataMatch.Older));
             var unusable = new List<string>();
@@ -808,7 +805,6 @@ internal sealed unsafe class WorldStore
     internal static string PendingPath(string root, uint rev) => Path.Combine(root, "manifests", $"{rev:D10}.pending.json");
     internal static string CommittedPath(string root, uint rev, uint unix) => Path.Combine(root, "manifests", $"{rev:D10}-{unix}.json");
     internal static string BlobPath(string root, string sha) => Path.Combine(root, "blobs", sha[..2], sha + ".json");
-    private string CommittedPath(uint rev, uint unix) => CommittedPath(Root!, rev, unix);
     internal string BlobPath(string sha) => BlobPath(Root!, sha);
 
     internal static void WriteAtomic(string path, byte[] data)
@@ -947,19 +943,28 @@ internal sealed unsafe class WorldStore
         }
     }
 
-    /// <summary>The manifest of generation <paramref name="rev"/> a backup carries: its confirmation of that world file time,
-    /// else another confirmation of the revision, else its pending manifest (the same generation, when its confirmation
-    /// could not be written; a restore loads it as staged). Only one that reads and names blobs that are all there.</summary>
+    // Backups must carry a generation the loader will actually use. A pending manifest can be a newer
+    // staging of the same revision after rollback. An undated confirmation has only the same evidence
+    // as a staging once the game file's time is known. Never substitute a different known timestamp.
+    private static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix)
+    {
+        foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && (unix == 0 || m.Unix == unix)).OrderByDescending(m => m.Unix))
+            yield return (m, DataMatch.Exact);
+        foreach (var m in all.Where(m => m.Pending && m.Revision == rev))
+            yield return (m, DataMatch.Staged);
+        if (unix != 0)
+            foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == 0))
+                yield return (m, DataMatch.Staged);
+    }
+
+    /// <summary>The first load candidate for the backup's revision that reads and names blobs that are all there.</summary>
     internal string? UsableManifest(uint rev, uint unix)
     {
         if (Root == null) return null;
-        var exact = CommittedPath(rev, unix);
-        var candidates = new List<string> { exact };
-        candidates.AddRange(ListManifests(Path.Combine(Root, "manifests")).Where(m => !m.Pending && m.Revision == rev && m.Path != exact)
-            .OrderByDescending(m => m.Unix).Select(m => m.Path));
-        candidates.Add(PendingPath(Root, rev));
-        foreach (var p in candidates)
+        var all = ListManifests(Path.Combine(Root, "manifests"));
+        foreach (var (candidate, _) in Candidates(all, rev, unix))
         {
+            var p = candidate.Path;
             try
             {
                 if (!File.Exists(p) || JsonNode.Parse(File.ReadAllBytes(p))?["bundles"] is not JsonObject list) continue;

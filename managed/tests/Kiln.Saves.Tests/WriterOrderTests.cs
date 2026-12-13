@@ -377,6 +377,53 @@ public class WriterOrderTests : IDisposable
         return dir;
     }
 
+    [Fact]
+    public void ABackupNeverBorrowsADatedConfirmationFromAnotherTimeline()
+    {
+        using var native = new FakeSavesTable();
+        FiveBundles(1);
+        _h.Save(1);
+        Assert.Null(Store.UsableManifest(1, 2001));
+        Set(0, 2);
+        _h.StageOnly(1);
+        Written();
+        Assert.Equal(Pending(1), Store.UsableManifest(1, 2001));
+        Assert.Equal(Confirmed(1, 1001), Store.UsableManifest(1, 1001));
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), unix: 2001, tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
+    public void AnUndatedConfirmationStillLoadsAfterTheBackupRegainsItsTimestamp()
+    {
+        using var native = new FakeSavesTable();
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.StageOnly(2);
+        Store.Commit(2, 0, SaveReason.Autosave); // the account folder is not yet known
+        Written();
+        var undated = Confirmed(2, 0);
+        Assert.True(File.Exists(undated));
+
+        // Rotate it out of the newest 30. Only the game's backup now names generation 2.
+        var saves = Temp("resolved");
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "backup", "world0.ksd.backup-9"), world, 2, 1002);
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.Equal(undated, Store.UsableManifest(2, 1002));
+        Assert.Equal(DataMatch.Staged, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
     [Theory]
     [InlineData("unknown")]
     [InlineData("missing")]
