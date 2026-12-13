@@ -85,7 +85,7 @@ template <class F> KilnResult settle(F&& read) {
 // One entity read from the task and compared with the tick's truth. Returns false on a mismatch or a refusal.
 bool read_entity(const char* what, const Seen& truth, std::string& why) {
     KilnObjectRef ref{};
-    KilnResult rc = settle([&] { return t_entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, truth.id, &ref); });
+    KilnResult rc = settle([&] { return t_entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, truth.id, &ref); });
     if (rc != KILN_OK) {
         why += std::string(what) + " open " + result_name(rc) + "; ";
         return false;
@@ -164,7 +164,7 @@ void KILN_CALL check_body(const KilnTaskRun*, void* user) {
             const KilnEcsSnapshotSpec quiet[1] = {{kCurrentTransformHash, KILN_ECS_READ_FRAME_QUIET}};
             uint8_t t[56] = {};
             uint32_t presence[1] = {9}, busy = 0;
-            KilnResult frc = t_entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, p.id, &ref);
+            KilnResult frc = t_entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, p.id, &ref);
             for (int i = 0; frc == KILN_OK && i < 200; ++i) {
                 const KilnResult r = t_ecs_snapshot_many(g_owner, &ref, quiet, 1, t, sizeof t, &req, presence);
                 if (r != KILN_ECS_ERR_BUSY && r != KILN_ECS_ERR_UNREADABLE) { frc = r; break; }
@@ -182,7 +182,7 @@ void KILN_CALL check_body(const KilnTaskRun*, void* user) {
         }
         // Several components at once.
         KilnObjectRef ref{};
-        if (t_entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, p.id, &ref) == KILN_OK) {
+        if (t_entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, p.id, &ref) == KILN_OK) {
             const KilnEcsSnapshotSpec specs[3] = {{kCurrentTransformHash, 0}, {g_inventory, 0}, {g_health, 0}};
             uint32_t presence[3] = {9, 9, 9};
             std::vector<uint8_t> bytes(65536);
