@@ -188,7 +188,8 @@ void load(const KilnApi* api, KilnOwner owner) {
             return;
         }
         const auto size = fs::file_size(file, ec);
-        if (ec || size > kMaxFileBytes) why = "larger than its limit";
+        if (ec) why = "it could not be read";
+        else if (size > kMaxFileBytes) why = "larger than its limit";
         std::string text;
         if (why.empty()) {
             std::ifstream f(file, std::ios::binary);
