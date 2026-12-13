@@ -275,35 +275,55 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
         const auto* sp = svc<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION);
         if (!life || life->header.version != KILN_WORLD_LIFETIME_INTERNAL_VERSION ||
             life->header.size < offsetof(KilnWorldLifetimeInternalApi, same) + sizeof life->same || !life->same ||
-            !sp || sp->header.size < offsetof(KilnSpawnApi, entity_info) + sizeof sp->entity_info || !sp->entity_info ||
+            !life->ready || !sp || sp->header.size < offsetof(KilnSpawnApi, world_state) + sizeof sp->world_state ||
+            !sp->entity_info || !sp->world_state ||
             !w || w->header.size < offsetof(KilnWorldApi, game_world_session) + sizeof w->game_world_session ||
-            !w->game_world_session) {
+            !w->game_world_session || !w->server_world || !w->in_program || !g_api->server_world) {
             out->reason = KILN_MODEL_REASON_NOT_READY;
             return KILN_ERR_UNAVAILABLE;
         }
-        if (!g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
-        if (w->game_world_session(KILN_WORLD_SERVER) != ref->session ||
-            life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
-            out->reason = KILN_MODEL_REASON_STALE;
-            return KILN_ERR_NOT_FOUND;
-        }
+        if (!g_api->on_tick_thread || !g_api->on_tick_thread() || w->in_program()) return KILN_ERR_WRONG_THREAD;
+        // A stop advances the session too. During rehosting the core and storage can see different worlds.
+        const auto world = g_api->server_world();
+        auto check_live = [&]() -> KilnResult {
+            if (w->game_world_session(KILN_WORLD_SERVER) != ref->session || !world || g_api->server_world() != world) {
+                out->reason = KILN_MODEL_REASON_STALE;
+                return KILN_ERR_NOT_FOUND;
+            }
+            if (w->server_world() != world || sp->world_state() != KILN_SPAWN_WORLD_RUNNING ||
+                life->ready(nullptr, 0) != KILN_OK) {
+                out->reason = KILN_MODEL_REASON_NOT_READY;
+                return KILN_ERR_UNAVAILABLE;
+            }
+            if (life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
+                out->reason = KILN_MODEL_REASON_STALE;
+                return KILN_ERR_NOT_FOUND;
+            }
+            return KILN_OK;
+        };
+        if (const auto rc = check_live(); rc != KILN_OK) return rc;
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
-        if (sp->entity_info(ref->entity, &snap) != KILN_OK || !snap.has_template) {
+        const auto info = sp->entity_info(ref->entity, &snap);
+        if (info == KILN_ERR_NOT_FOUND) {
             out->reason = KILN_MODEL_REASON_STALE;
-            return KILN_ERR_NOT_FOUND;
+            return info;
+        }
+        if (info != KILN_OK || !snap.has_template) {
+            out->reason = KILN_MODEL_REASON_NOT_READY;
+            return KILN_ERR_UNAVAILABLE;
         }
         KilnResult rc = template_model(gd, snap.template_guid.b, out);
         if (rc != KILN_OK) return rc;
         model_data(out);
         // The entity may have ended while it was read: answer only what is true of the incarnation asked for.
-        if (w->game_world_session(KILN_WORLD_SERVER) != ref->session ||
-            life->same(ref->entity, static_cast<uint32_t>(ref->serial)) != 1) {
+        if (const auto state = check_live(); state != KILN_OK) {
+            const auto reason = out->reason;
             std::memset(out, 0, sizeof *out);
             out->size = size;
             out->generation = gen;
-            out->reason = KILN_MODEL_REASON_STALE;
-            return KILN_ERR_NOT_FOUND;
+            out->reason = reason;
+            return state;
         }
         out->flags |= KILN_MODEL_LIVE;
         return KILN_OK;

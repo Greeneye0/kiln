@@ -48,6 +48,7 @@ int main() {
     content.header = {sizeof content, KILN_CONTENT_VERSION};
     content.status = [](KilnContentStatus* out) -> KilnResult { out->generation = content_generation; return KILN_OK; };
     life.header = {sizeof life, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    life.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
     life.same = [](uint32_t, uint32_t serial) -> int32_t { return incarnation == serial; };
     gd.header = {sizeof gd, KILN_GAMEDATA_VERSION};
     gd.find = [](uint32_t, KilnStr, KilnGdEntry* out) -> KilnResult { out->guid[0] = 2; return KILN_OK; };
@@ -82,11 +83,28 @@ int main() {
     auto before = resolver->generation();
     ++content_generation;
     assert(resolver->generation() != before);
+    // The client and server worlds can be alive together, or the server storage may lag rehosting.
+    api.server_world = [] { return uintptr_t{100}; };
+    world.server_world = [] { return uintptr_t{100}; };
+    spawn.world_state = [] { return uint32_t{KILN_SPAWN_WORLD_RUNNING}; };
+    world.in_program = [] { return 0u; };
     ref.kind = KILN_MODEL_REF_LIVE;
     ref.entity = 2222;
     ref.serial = incarnation;
     ref.session = session;
     assert(resolver->resolve(&ref, &d) == KILN_OK && (d.flags & KILN_MODEL_LIVE));
+    world.server_world = [] { return uintptr_t{200}; };
+    assert(resolver->resolve(&ref, &d) != KILN_OK && !d.flags);
+    world.server_world = api.server_world;
+    spawn.world_state = [] { return uint32_t{KILN_SPAWN_WORLD_LOADING}; };
+    assert(resolver->resolve(&ref, &d) != KILN_OK && !d.flags);
+    spawn.world_state = [] { return uint32_t{KILN_SPAWN_WORLD_RUNNING}; };
+    world.in_program = [] { return 1u; };
+    assert(resolver->resolve(&ref, &d) == KILN_ERR_WRONG_THREAD && !d.flags);
+    world.in_program = [] { return 0u; };
+    life.ready = [](char*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    assert(resolver->resolve(&ref, &d) == KILN_ERR_UNAVAILABLE && !d.flags);
+    life.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
     life.header.size = sizeof(KilnServiceHeader);
     assert(resolver->resolve(&ref, &d) == KILN_ERR_UNAVAILABLE);
     life.header.size = sizeof life;
