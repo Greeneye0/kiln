@@ -815,4 +815,26 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.Equal(60, Edit(GameHudPart.Vitals).Dx, 2);
     }
+
+    // ---- review (kiln#279): the UI frame's cost while the parts are wanted ----
+
+    [Fact]
+    public void A_steady_ui_frame_with_a_layout_and_a_hide_allocates_little()
+    {
+        Owner("mod");
+        Running();
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 300, 200));
+        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, 0, 0, 1.5f));
+        using var hide = Ui.GameHud.Hide(GameHudPart.Chat);
+        for (var i = 0; i < 20; i++)
+        {
+            Tick();
+            Plan();
+        }
+        Tick();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) Tick();
+        var perTick = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        Assert.True(perTick <= 1024, $"{perTick} bytes a UI frame");
+    }
 }

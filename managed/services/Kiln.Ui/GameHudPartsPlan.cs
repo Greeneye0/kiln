@@ -118,6 +118,12 @@ internal static class GameHudPartsPlan
     internal static bool SpaceUsable(float spaceW, float spaceH) =>
         float.IsFinite(spaceW) && float.IsFinite(spaceH) && spaceW > 1 && Math.Abs(spaceH - CanvasHeight) <= 1;
 
+    /// <summary>Whether <paramref name="o"/> are already the options <see cref="Options"/> would make (the tick then keeps them
+    /// instead of a new record every frame).</summary>
+    internal static bool SameOptions(HudPanelOptions o, GameHudPart part, UiRect game, bool scaleReady) =>
+        o.Width == game.Width && o.Height == game.Height && o.Resizable == scaleReady && o.Anchor == HudAnchor.TopLeft
+        && o.Units == HudPanelUnits.Canvas1080 && o.Title == Title(part);
+
     /// <summary>The options of a part's entry: the game's own rectangle in 1080-high canvas units, from the top left.</summary>
     internal static HudPanelOptions Options(GameHudPart part, UiRect game, bool scaleReady) => new()
     {
@@ -133,23 +139,34 @@ internal static class GameHudPartsPlan
     /// inner part is relative to the game's own place inside its outer part: with no layout of its own it follows the outer part.</summary>
     internal static Result?[] Plan(IReadOnlyList<Input> inputs, float spaceW, float spaceH)
     {
-        var results = new Result?[Enum.GetValues<GameHudPart>().Length];
-        foreach (var innerPass in new[] { false, true })
-            foreach (var input in inputs)
+        var results = new Result?[GameHudNative.PartCount];
+        Plan(inputs, spaceW, spaceH, results);
+        return results;
+    }
+
+    /// <summary><see cref="Plan(IReadOnlyList{Input}, float, float)"/> into <paramref name="results"/> (one per part, cleared
+    /// first), without allocating: the tick and the frame plan every frame while the parts are wanted.</summary>
+    internal static void Plan(IReadOnlyList<Input> inputs, float spaceW, float spaceH, Result?[] results)
+    {
+        Array.Clear(results);
+        for (var pass = 0; pass < 2; pass++)
+            for (var n = 0; n < inputs.Count; n++)
             {
+                var input = inputs[n];
                 var parent = ParentOf(input.Part);
-                if ((parent != null) != innerPass) continue;
+                if ((parent != null) != (pass == 1)) continue;
                 var under = Parent.None;
                 if (parent is { } outer && results[(int)outer] is { } o)
                 {
-                    var outerInput = inputs.First(i => i.Part == outer);
-                    var place = new UiRect(outerInput.Game.X + o.Dx, outerInput.Game.Y + o.Dy, outerInput.Game.Width, outerInput.Game.Height);
+                    var outerGame = default(UiRect);
+                    for (var k = 0; k < inputs.Count; k++)
+                        if (inputs[k].Part == outer) outerGame = inputs[k].Game;
+                    var place = new UiRect(outerGame.X + o.Dx, outerGame.Y + o.Dy, outerGame.Width, outerGame.Height);
                     var (ox, oy) = PivotPoint(place, spaceW, spaceH);
                     under = new Parent(ox, oy, o.Scale, o.Dx, o.Dy);
                 }
                 results[(int)input.Part] = PlanOne(input, under, spaceW, spaceH);
             }
-        return results;
     }
 
     // The layout of a game part is the difference from the game's own place: OffsetX and OffsetY move the part (UI units), then

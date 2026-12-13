@@ -166,6 +166,9 @@ public sealed class GameHudPartInfo
         IsHidden = hidden;
     }
 
+    internal bool Is(bool seen, bool drawn, UiRect gameRect, UiRect? screenRect, bool hidden) =>
+        Seen == seen && Drawn == drawn && GameRect == gameRect && ScreenRect == screenRect && IsHidden == hidden;
+
     /// <summary>Which part.</summary>
     public GameHudPart Part { get; }
     /// <summary>The part's word as the game page and the layout file know it: <c>"vitals"</c>, <c>"hotbar"</c>.</summary>
@@ -233,13 +236,15 @@ public static partial class Ui
         [AnyThread]
         public static IReadOnlyList<GameHudPartInfo> Parts => GameHudParts.Read();
 
-        /// <summary>One part, or false while <see cref="Parts"/> is empty.</summary>
+        /// <summary>One part, or false while <see cref="Parts"/> is empty. Any thread; it allocates nothing, so a draw callback
+        /// can call it every frame.</summary>
         /// <param name="part">Which part.</param>
         /// <param name="info">Its copy.</param>
         [AnyThread]
         public static bool TryGetPart(GameHudPart part, [NotNullWhen(true)] out GameHudPartInfo? info)
         {
-            info = GameHudParts.Read().FirstOrDefault(i => i.Part == part);
+            var parts = GameHudParts.Read();  // in part order, all of them or none: no search, nothing allocated
+            info = (uint)part < (uint)parts.Count ? parts[(int)part] : null;
             return info != null;
         }
 

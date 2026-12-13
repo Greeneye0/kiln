@@ -32,7 +32,11 @@ internal static unsafe class GameHudParts
 
     private static readonly object Gate = new();
     private static readonly List<HideHandle> Hides = [];
+    // The tick's buffers (the game's UI thread only): a UI frame while the parts are wanted allocates nothing in steady state.
     private static readonly GameHudNative.Part[] Scratch = new GameHudNative.Part[GameHudNative.PartCount];
+    private static readonly GameHudPartsPlan.Read[] Reads = new GameHudPartsPlan.Read[GameHudNative.PartCount];
+    private static readonly HudPanels.GameSnapshot[] Plans = new HudPanels.GameSnapshot[GameHudNative.PartCount];
+    private static readonly List<GameHudNative.PartEdit> Edits = new(GameHudNative.PartCount);
     private static GameHudPartInfo[] _info = [];
     private static GameHudNative.PartEdit[] _pushed = [];
     private static GameHudNative.PartEdit[] _refused = [];  // the last set kiln-core refused (tick thread)
@@ -175,9 +179,14 @@ internal static unsafe class GameHudParts
         }
     }
 
-    internal static bool IsHiddenByMod(GameHudPart part)
+    // The parts a live handle hides, one bit each: one look under the lock per UI frame.
+    private static uint HiddenByMods()
     {
-        lock (Gate) return Hides.Exists(h => h.Part == part && h.Live);
+        var mask = 0u;
+        lock (Gate)
+            foreach (var h in Hides)
+                if (h.Live) mask |= 1u << (int)h.Part;
+        return mask;
     }
 
     // ---- the tick ----
@@ -220,7 +229,8 @@ internal static unsafe class GameHudParts
         // after a transform it could not pop; it says so in the capability rows (at this read). From then on nothing here
         // claims more than the game draws: no entries to arrange and no copies once the parts are off, and plans at scale 1
         // once scale is off.
-        if (!ReadParts(p, out var reads, out var w, out var h) || !Capabilities.Is(Ui.GameHud.Capability))
+        var reads = Reads;
+        if (!ReadParts(p, reads, out var w, out var h) || !Capabilities.Is(Ui.GameHud.Capability))
         {
             Off();
             return;
@@ -229,17 +239,21 @@ internal static unsafe class GameHudParts
         var scaleOn = _scaleReady && Capabilities.Is(Ui.GameHud.ScaleCapability);
         HudPanels.SyncGameParts(reads, w, h, scaleOn);
         var arranging = HudPanels.Arranging;
-        var plans = HudPanels.PlanGameParts();
+        var plans = Plans;
+        HudPanels.PlanGameParts(plans);
         var ppu = HudPanels.GameUnitPixels();
-        var edits = new List<GameHudNative.PartEdit>(GameHudNative.PartCount);
-        var infos = new GameHudPartInfo[GameHudNative.PartCount];
+        var modHidden = arranging ? 0u : HiddenByMods();
+        var edits = Edits;
+        edits.Clear();
+        var last = Volatile.Read(ref _info);
+        GameHudPartInfo[]? infos = null;  // a new list only when a part's copy changed: the old one is still true
         for (var i = 0; i < GameHudNative.PartCount; i++)
         {
             var part = (GameHudPart)i;
             var plan = plans[i];
             var scale = scaleOn ? plan.Scale : 1;
             // an open arrangement shows what the player's layout or a mod hides, so an editor can select it
-            var hidden = !arranging && (plan.Hidden || IsHiddenByMod(part));
+            var hidden = !arranging && (plan.Hidden || (modHidden & (1u << i)) != 0);
             if (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f)
                 edits.Add(new GameHudNative.PartEdit
                 {
@@ -248,9 +262,17 @@ internal static unsafe class GameHudParts
                 });
             var r = plan.ScreenUnits;
             UiRect? onScreen = plan.HasEntry && ppu > 0 ? new UiRect(r.X * ppu, r.Y * ppu, r.Width * ppu, r.Height * ppu) : null;
-            infos[i] = new GameHudPartInfo(part, reads[i].Seen, reads[i].Drawn, reads[i].Rect, onScreen, hidden);
+            var read = reads[i];
+            var same = last.Length == GameHudNative.PartCount && last[i].Is(read.Seen, read.Drawn, read.Rect, onScreen, hidden);
+            if (same && infos == null) continue;
+            if (infos == null)
+            {
+                infos = new GameHudPartInfo[GameHudNative.PartCount];
+                Array.Copy(last, infos, i);  // the parts before this one were unchanged (none when there was no full list)
+            }
+            infos[i] = same ? last[i] : new GameHudPartInfo(part, read.Seen, read.Drawn, read.Rect, onScreen, hidden);
         }
-        Volatile.Write(ref _info, infos);
+        if (infos != null) Volatile.Write(ref _info, infos);
         if (!Same(edits, _pushed) && (_refused.Length == 0 || !Same(edits, _refused))) PushEdits(edits.ToArray());
     }
 
@@ -272,9 +294,8 @@ internal static unsafe class GameHudParts
         _saved = HudLayouts.Any(HudPanels.IsGameKey);
     }
 
-    private static bool ReadParts(GameHudNative.PartsTable* p, out GameHudPartsPlan.Read[] reads, out float w, out float h)
+    private static bool ReadParts(GameHudNative.PartsTable* p, GameHudPartsPlan.Read[] reads, out float w, out float h)
     {
-        reads = new GameHudPartsPlan.Read[GameHudNative.PartCount];
         w = 1920;
         h = 1080;
         uint count = 0;

@@ -11,6 +11,9 @@ internal static partial class HudPanels
     private const string GamePrefix = "game-";
     private static readonly HudPanelKey[] GameKeys = Enum.GetValues<GameHudPart>().Select(p => new HudPanelKey(GameMod, GamePrefix + GameHudPartsPlan.Name(p))).ToArray();
     private static float _gameW = 1920, _gameH = 1080;
+    // ComputeGameLocked's buffers (under Gate): the tick and the frame plan every frame while the parts are wanted
+    private static readonly List<GameHudPartsPlan.Input> GameInputs = new(GameHudNative.PartCount);
+    private static readonly GameHudPartsPlan.Result?[] GamePlans = new GameHudPartsPlan.Result?[GameHudNative.PartCount];
 
     /// <summary>One part's plan as the tick needs it: the edit and the rectangle on screen in UI units.</summary>
     internal readonly record struct GameSnapshot(bool HasEntry, bool Hidden, float Dx, float Dy, float Scale, UiRect ScreenUnits);
@@ -33,8 +36,9 @@ internal static partial class HudPanels
             _gameW = spaceW;
             _gameH = spaceH;
             var usable = GameHudPartsPlan.SpaceUsable(spaceW, spaceH);
-            foreach (var read in reads)
+            for (var i = 0; i < reads.Count; i++)
             {
+                var read = reads[i];
                 var key = GameKeys[(int)read.Part];
                 Entries.TryGetValue(key, out var p);
                 if (!(usable && read.Seen && GameHudPartsPlan.InSpace(read.Rect, spaceW, spaceH)))
@@ -42,21 +46,20 @@ internal static partial class HudPanels
                     if (p != null && _editor == null) RemoveLocked(p);
                     continue;
                 }
-                var options = GameHudPartsPlan.Options(read.Part, read.Rect, scaleReady);
                 var game = read.Rect;
                 if (p == null)
                 {
-                    p = new HudPanel(key, "Game", options) { Registered = true, GamePart = read.Part };
+                    p = new HudPanel(key, "Game", GameHudPartsPlan.Options(read.Part, game, scaleReady)) { Registered = true, GamePart = read.Part };
                     Entries.Add(key, p);
                 }
-                else if (p.Options != options)
+                else if (!GameHudPartsPlan.SameOptions(p.Options, read.Part, game, scaleReady))
                 {
-                    p.Options = options;
-                    if (Changes.TryGetValue(p, out var draft) && draft is { } d) Changes[p] = GameLayout(options, d);
+                    p.Options = GameHudPartsPlan.Options(read.Part, game, scaleReady);  // a new record only when it changed
+                    if (Changes.TryGetValue(p, out var draft) && draft is { } d) Changes[p] = GameLayout(p.Options, d);
                 }
                 p.GameRect = game;
                 // the saved layout is what the profile's file says (an applied arrangement wrote it there)
-                p.Saved = HudLayouts.Read(key) is { } saved ? GameLayout(options, saved) : null;
+                p.Saved = HudLayouts.Read(key) is { } saved ? GameLayout(p.Options, saved) : null;
             }
         }
     }
@@ -68,29 +71,32 @@ internal static partial class HudPanels
             foreach (var p in Entries.Values.Where(p => p.GamePart != null).ToArray()) RemoveLocked(p);
     }
 
-    // Plans every game entry with its effective layout. The tick and the frame both call it: the plan is a function of the
-    // entries, their layouts (a draft while an arrangement is open) and the measured space, so they agree.
-    private static GameSnapshot[] ComputeGameLocked()
+    // Plans every game entry with its effective layout into the entries' GameResult and, unless it is empty, snapshots (one per
+    // part). The tick and the frame both call it: the plan is a function of the entries, their layouts (a draft while an
+    // arrangement is open) and the measured space, so they agree. No allocation: it runs every frame while the parts are wanted.
+    private static void ComputeGameLocked(Span<GameSnapshot> snapshots)
     {
-        var snapshots = new GameSnapshot[Enum.GetValues<GameHudPart>().Length];
-        Array.Fill(snapshots, new GameSnapshot(false, false, 0, 0, 1, default));  // no entry: nothing planned, no scale 0
-        var inputs = new List<GameHudPartsPlan.Input>();
+        snapshots.Fill(new GameSnapshot(false, false, 0, 0, 1, default));  // no entry: nothing planned, no scale 0
+        var inputs = GameInputs;
+        inputs.Clear();
         foreach (var p in Entries.Values)
             if (p.GamePart is { } part && p.Live)
                 inputs.Add(new(part, p.GameRect, Layout(p), p.Options));
-        var plans = GameHudPartsPlan.Plan(inputs, _gameW, _gameH);
-        foreach (var input in inputs)
+        GameHudPartsPlan.Plan(inputs, _gameW, _gameH, GamePlans);
+        for (var i = 0; i < inputs.Count; i++)
         {
-            var plan = plans[(int)input.Part]!.Value;
+            var input = inputs[i];
+            var plan = GamePlans[(int)input.Part]!.Value;
             Entries[GameKeys[(int)input.Part]].GameResult = plan;
-            snapshots[(int)input.Part] = new(true, input.Layout.Hidden, plan.Dx, plan.Dy, plan.Scale, plan.Screen);
+            if (!snapshots.IsEmpty) snapshots[(int)input.Part] = new(true, input.Layout.Hidden, plan.Dx, plan.Dy, plan.Scale, plan.Screen);
         }
-        return snapshots;
+        inputs.Clear();  // no options kept alive past the plan
     }
 
-    internal static GameSnapshot[] PlanGameParts()
+    /// <summary>Plans the parts into <paramref name="snapshots"/>, one per part (the tick's own buffer).</summary>
+    internal static void PlanGameParts(Span<GameSnapshot> snapshots)
     {
-        lock (Gate) return ComputeGameLocked();
+        lock (Gate) ComputeGameLocked(snapshots);
     }
 
     /// <summary>Display pixels per UI unit of the last measured frame; 0 before one.</summary>
@@ -102,8 +108,10 @@ internal static partial class HudPanels
     // Called from Plan with the lock held: the rectangles of the entries in display pixels.
     private static void PlanGameGeometry(UiViewport viewport)
     {
-        if (!Entries.Values.Any(p => p.GamePart != null)) return;
-        ComputeGameLocked();
+        var any = false;
+        foreach (var p in Entries.Values) any |= p.GamePart != null;
+        if (!any) return;
+        ComputeGameLocked(Span<GameSnapshot>.Empty);
         var ppu = viewport.Valid ? viewport.Height / GameHudPartsPlan.CanvasHeight : 0;
         foreach (var p in Entries.Values)
         {
