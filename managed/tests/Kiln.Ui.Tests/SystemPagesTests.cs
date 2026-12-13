@@ -227,6 +227,18 @@ public sealed class KeysModelTests
         Assert.Equal(G, KeysModel.KeyOf(dash, F6));   // its own keyboard key
     }
 
+    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): the side panel says which
+    [Fact]
+    public void A_pad_combination_says_which_buttons_to_hold()
+    {
+        Assert.Equal("On a controller, hold RT, then press RB.", KeysModel.PadHowTo(KeyChord.Parse("Pad:RT+RB")));
+        Assert.Equal("On a controller, hold RB, then press RT.", KeysModel.PadHowTo(KeyChord.Parse("Pad:RB+RT")));
+        Assert.Equal("On a controller, hold LB + LT, then press D-pad up.", KeysModel.PadHowTo(KeyChord.Parse("Pad:LT+LB+Up")));
+        Assert.Null(KeysModel.PadHowTo(KeyChord.Parse("Pad:A")));   // one button: nothing to hold
+        Assert.Null(KeysModel.PadHowTo(KeyChord.Parse("Ctrl+K")));  // a key
+        Assert.Null(KeysModel.PadHowTo(KeyChord.None));
+    }
+
     [Fact]
     public void TheSidePanelsButtonsUnbindTheSelectedColumn()
     {

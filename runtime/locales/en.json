@@ -1101,6 +1101,7 @@
       "press_key": "Press a keyboard key to bind “{action}”.",
       "press_pad": "Press a controller button to bind “{action}”.",
       "one_key": "The chat log opens from one key: the new one replaces {key}.",
+      "pad_combo": "On a controller, hold {held}, then press {button}.",
       "line": "{owner} · Default: {default}",
       "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
       "emf_line": "{owner} · Default: {default}. One keyboard key, kept in the mod's settings.",

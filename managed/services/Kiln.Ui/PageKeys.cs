@@ -880,6 +880,11 @@ internal sealed class PageKeys : IKilnPage
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
         y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
             lineGap: 1.36f) + d.U(12);
+        // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
+        // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
+        if (listening is null && a is { Emf: null } && KeysModel.PadHowTo(a.Pad) is { } how)
+            y += d.Paragraph(x0, y, x1 - x0, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
+                 d.U(8);
         // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
         // the other column's when this one is bound: said before it happens
         var other = Capture.Device == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;

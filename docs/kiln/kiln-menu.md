@@ -157,6 +157,8 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   (**Unbind keyboard key**, **Unbind controller button**).
 - **With a controller**: press **Right** on a row's last cell to reach the side panel's buttons, **Up** and **Down** to
   move between them, and **Left** to go back to the row.
+- A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says
+  which button to hold for the action shown.
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.

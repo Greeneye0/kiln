@@ -1611,6 +1611,8 @@ b.OnRelease = …;  b.IsDown;  b.TakePresses();  b.Consume = false;  b.WhileCapt
   - The Kiln menu's own key is never a pad button (it is opened from the keyboard or a mouse button).
   - On the Keys page: click the key, then press a pad button, or hold LB, RB, LT or RT and press another for a
     combination; let go of LB, RB, LT or RT alone to bind that button.
+  - A combination is "hold, then press": `Pad:RT+RB` fires when RB is pressed with RT held (or both go down in the same
+    poll), not when RT is pressed with RB held (that is `Pad:RB+RT`). The Keys page's side panel says which to hold.
   - A Kiln older than 0.2.0-dev.30.5 does not know these names (`KeyChord.TryParse` says false; `Register` throws). Next to
     an older kiln-ui.dll (a hand-mixed install) pad bindings register but never fire.
 - **A key on each device** (0.2.0-dev.33.1; before, setting one erased the other): a binding keeps a keyboard key (or

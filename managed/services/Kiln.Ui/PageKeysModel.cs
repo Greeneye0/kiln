@@ -316,6 +316,19 @@ internal static partial class KeysModel
         return list;
     }
 
+    /// <summary>How a controller combination is pressed, for the side panel ("On a controller, hold RT, then press RB."): its
+    /// held buttons first, then its last one (Pad:RT+RB fires when RB is pressed with RT held, not RT with RB held); null for
+    /// one button or none.</summary>
+    public static string? PadHowTo(KeyChord pad)
+    {
+        if (!pad.IsPad || (pad.Mods & PadKeys.Mods) == KeyMods.None) return null;
+        var held = new List<string>(3);
+        foreach (var vk in (ReadOnlySpan<uint>)[PadKeys.LB, PadKeys.RB, PadKeys.LT, PadKeys.RT])
+            if ((pad.Mods & PadKeys.ModOf(vk)) != 0) held.Add(PadWords(new KeyChord(vk, KeyMods.None)));
+        return KilnText.T("keyspage.info.pad_combo", ("held", string.Join(" + ", held)),
+            ("button", PadWords(new KeyChord(pad.VirtualKey, KeyMods.None))));
+    }
+
     /// <summary>A controller's Right on <paramref name="cell"/> of <paramref name="a"/> goes to the side panel's buttons: the
     /// row's rightmost cell that takes the focus (the Controller column's, or the Keyboard column's when the action has no
     /// controller button to set: the menu's key, a window key, an EMF mod's key). ImGui's own navigation moves right only to

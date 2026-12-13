@@ -581,6 +581,35 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
+    // pressed with RT held, not the other way round, so the side panel says which one to hold.
+    [Fact]
+    public void The_side_panel_says_which_button_of_a_combination_to_hold()
+    {
+        var b = Register("order." + Guid.NewGuid().ToString("N"), "F9", "Order test", "Order Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:RT+RB"));
+        var plain = Register("order.plain." + Guid.NewGuid().ToString("N"), "F8", "Plain test", "Order Mod");
+        Assert.True(KeyBindings.Rebind(plain.Id, "Pad:A"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Order Mod");
+            string Panel(string cell)
+            {
+                _focusSelectableId = cell;
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+                var (_, texts) = DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+                return string.Join(" ", texts.Where(t => t.X >= 1280).Select(t => t.Text));
+            }
+            Assert.Contains("hold RT, then press RB", Panel("##kiln.keys." + b.Id + ".c"));
+            Assert.DoesNotContain("then press", Panel("##kiln.keys." + plain.Id + ".c"));  // one button: nothing to hold
+        }
+        finally
+        {
+            _focusSelectableId = null;
+        }
+    }
+
     [Fact]
     public void Without_a_controller_button_the_keyboard_cell_is_the_rows_last()
     {
