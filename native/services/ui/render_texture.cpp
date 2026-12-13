@@ -44,6 +44,7 @@
 #include "faces.h"
 #include "ui.h"
 #include "vk_external.h"
+#include "vk_work_gate.h"
 
 namespace {
 
@@ -1006,6 +1007,10 @@ void world_source(bool feature, bool ok, const char* why) {
 
 uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
     if (!cb || !src.view) return 0;
+    // the overlay's failure (vk.cpp fail) waits for this CPU recording to leave and stops the next one, as faces.cpp
+    // copy_depth: no descriptor update or command of Kiln's goes into the game's frame after the overlay failed
+    auto work = kui::vkwork::gate.enter();
+    if (!work) return 0;
     std::lock_guard lk(g_rt_mu);
     const uint64_t now = now_ms();
     // The copy is published at the overlay frame of the present after it: the game records, submits and presents a

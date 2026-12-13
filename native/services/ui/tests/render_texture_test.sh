@@ -22,7 +22,7 @@ def check(ok, what):
 def body(signature):
     i = src.index(signature)
     return src[i:src.index('\n}\n', i)]
-due, rec = body('bool due() {'), body('bool record(const Frame& f) {')
+due, rec, world = body('bool due() {'), body('bool record(const Frame& f) {'), body('uint32_t record_world(VkCommandBuffer cb')
 # a world copy is published only by a submitted overlay frame: a frame with nothing else to draw (no Kiln window, no
 # presented capture, no face or surface) is still submitted for it, and for a retired record's copy in flight
 check('bool world_submit_locked() {' in src, 'no world_submit_locked: nothing asks for a frame that publishes a world copy')
@@ -30,5 +30,8 @@ submit = body('bool world_submit_locked() {')
 check('g_core.world_unpublished()' in submit and 'copy_guard' in submit, 'world_submit_locked misses a publication or a copy in flight')
 check('world_submit_locked()' in due, 'no overlay frame is asked for a world copy waiting for its publication')
 check('return any || world_submit_locked();' in rec, 'an overlay frame that only publishes a world copy is not submitted')
+# the overlay's failure stops CPU recording on the game's executor thread (vk_work_gate.h, as faces.cpp copy_depth)
+check('vkwork::gate.enter()' in world and world.index('vkwork::gate.enter()') < world.index('std::lock_guard lk(g_rt_mu)'),
+      "the world copy records without the overlay's stop gate")
 print(f'render texture glue: {n} checks passed')
 PY
