@@ -108,6 +108,12 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
             if (e != null) e->Size = (uint)sizeof(StorageNative.Entry);
             if (_table->TakeFrozen(0, tag, &batch, c, (uint)captures.Length, e, (uint)entries.Length, r, (uint)records.Length) != StorageNative.Ok)
                 throw new InvalidDataException("frozen batch changed during copy");
+            if (!SavesRuntime.BindStorageBatch(StorageNative.CharacterOf(batch.WorldGuid), batch.SavesSeq, batch.Revision))
+            {
+                var released = _table->ReleaseFrozen(0, tag);
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: ignored unrelated batch {tag} (save {batch.SavesSeq}, revision {batch.Revision}, release {released})");
+                return;
+            }
             _frozen.Clear();
             for (var i = 0; i < captures.Length; i++)
             {
@@ -118,8 +124,6 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
                 _frozen[(character, batch.Revision)] = Decode(capture, e, r, records.Length);
             }
         }
-        var world = StorageNative.CharacterOf(batch.WorldGuid);
-        if (world != Guid.Empty) SavesRuntime.Store.AdoptWorld(world.ToString());
         SavesRuntime.Store.Stage(batch.Revision, SaveReason.Unknown, late: false, snapshot: true, capturesDone: true);
         // Taking the batch transfers retention to Saves. The queued job and the in-memory document retain the pair on a
         // disk failure. The existing native stage barrier holds the world write/publication until it finishes or times out.

@@ -270,6 +270,25 @@ internal static unsafe class SavesRuntime
     private static bool NeedsHostedLoad => !_loadedEventSeen && Store.WorldId == null &&
         SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.ClientHosted) != 0;
 
+    // The items service delivers its capture on a separate queue. Check its
+    // originating SAVING before it can displace the current frozen storage.
+    internal static bool BindStorageBatch(Guid world, ulong seq, uint revision)
+    {
+        if ((_hostLoadSeq != 0 && seq <= _hostLoadSeq) ||
+            (_savingSeq != 0 && (seq < _savingSeq || (seq == _savingSeq && revision != _savingRevision))))
+            return false;
+        var id = world == Guid.Empty ? null : world.ToString();
+        if (id != null && Store.WorldId is { } current && !string.Equals(current, id, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (NeedsHostedLoad)
+        {
+            if (id == null && revision != 1) return false;
+            OpenBeforeSave(id, revision);
+        }
+        else if (id != null) Store.AdoptWorld(id);
+        return true;
+    }
+
     private static void OpenBeforeSave(string? id, uint revision)
     {
         if (Store.ProvisionalWorld == Guid.Empty)
