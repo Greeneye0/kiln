@@ -577,8 +577,19 @@ void graphics_start(bool optiscaler, bool streamline) {
     for (const auto& w : warnings) logf(KILN_LOG_WARN, "graphics: kiln.json %s", w.c_str());
     gfx::AsideFiles files;
     try {
-        files = gfx::detect_aside_files(u8path(api_path(KILN_PATH_GAME)), optiscaler, streamline);
+        // the upscaler files' contents are read (a known size only: the game's libxess.dll, 78 MB) when the swap is wanted,
+        // the one thing they decide; once per game start
+        files = gfx::detect_aside_files(u8path(api_path(KILN_PATH_GAME)), optiscaler, streamline, s.wants_swap());
     } catch (...) {
+    }
+    if (s.wants_swap()) {
+        for (const auto& f : files.game_own)
+            logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is the game's own (a copy Kiln knows by its size and SHA-256): "
+                 "no reason to step aside", f.c_str());
+        if (!files.xess_alone.empty())
+            logf(KILN_LOG_INFO, "graphics: upscaler: %s next to the game is not a copy Kiln knows; no other upscaler tool's files are "
+                 "next to it, so Kiln takes it for the game's own XeSS (a game update) and does not step aside for it. If Kiln's "
+                 "upscaler misbehaves, a Kiln report with this line helps", files.xess_alone.c_str());
     }
     {
         std::lock_guard lk(g_mu);
