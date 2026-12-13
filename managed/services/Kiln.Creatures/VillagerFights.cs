@@ -101,6 +101,7 @@ internal sealed class VillagerFights
     // PostReturnDistance m across and PostReturnHeight m up or down: above the 1.5 m the game's walk stops at
     // (GameVillagerCombat.PostArriveRadius, from the end of the path on the grid), so a villager who arrived stays in Idle.
     internal const long PostReturnRetryMs = 3000, PostReturnMaxRetryMs = 24000;
+    // kiln-game-value: not a game value: Kiln chooses these position and progress tolerances to avoid repeated post orders.
     internal const double PostReturnDistance = 2.0, PostReturnHeight = 3.0, PostReturnProgress = 1.0;
     // Die_FullBody is 150 frames @ 60 fps (2.50 s) and Die_Idle_Fullbody blends in over 0.30 s; switching at 2.40 s
     // blends seamlessly into looping Death_Loop so late-streaming clients see him lying down instead of collapsing late.

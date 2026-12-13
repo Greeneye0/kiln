@@ -25,6 +25,7 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
     // only other reader is the IsTargetInHomeZoneConstraint (0x11ffff), which no arsenal of the game uses; the chase
     // leash is EnemySettings.maxTargetDistanceToHomeZone (0x13536c), a component villager bodies do not have. Before
     // 0.2.0-dev.33 the post's radius was the order's Leash, so a walk back stopped Leash m short of the post.
+    // kiln-game-value: not a game value: Kiln sets this arrival radius for its own posts, inside the return retry tolerance.
     internal const double PostArriveRadius = 1.5;
 
     private static bool _downingHooked;
