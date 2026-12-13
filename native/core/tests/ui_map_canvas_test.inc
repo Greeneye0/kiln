@@ -768,6 +768,28 @@ void shared_install_gate() {
     }
 }
 
+void pan_rollback() {
+    reset();
+    FakeGame g;
+    const KilnMapWorldBounds b{1000, 1000, 9000, 9000};
+    KilnHandle h = 0;
+    map_table()->pan_limit(9, &b, &h);
+    fake::tick();
+    pan_view(g, 500, 500);
+    const auto write = env().write;
+    static uintptr_t refuse;
+    refuse = reinterpret_cast<uintptr_t>(g.view + 0x30);
+    env().write = [](uintptr_t dst, const void* src, size_t n) {
+        if (dst == refuse) return false;
+        std::memcpy(reinterpret_cast<void*>(dst), src, n);
+        return true;
+    };
+    merge(g, kMenuRet);
+    env().write = write;
+    CHECK(at(g, 0x20) == 500 && at(g, 0x24) == 500 && at(g, 0x30) == 493 && at(g, 0x34) == 497 &&
+              pan_info().state == KILN_MAP_PAN_OFF, "a failed drag-base write rolls back the centre and disables the limit");
+}
+
 void run() {
     install();
     arithmetic();
@@ -777,6 +799,7 @@ void run() {
     readiness_and_passes();
     faults_and_owners();
     pan();
+    pan_rollback();
     shared_install_gate();
     owner_race();
     reserved_fields();

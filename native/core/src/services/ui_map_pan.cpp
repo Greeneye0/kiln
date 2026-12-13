@@ -115,13 +115,23 @@ void on_pan_merge_impl(uintptr_t rsp, uintptr_t view) {
                       env().read(base, view + static_cast<uintptr_t>(g_ps.base), sizeof base);
     float delta[2] = {};
     bool moved = false;
-    if (!read || !mappan::clamp(v, b, delta, &moved)) return;  // nothing pan_usable this frame: the game's own view stands
+    if (!read || !mappan::clamp(v, b, delta, &moved)) return;  // leave an uninitialized view alone
     bool wrote = true;
     if (moved) {
         const float centre[2] = {v.centre[0] + delta[0], v.centre[1] + delta[1]};
         const float nbase[2] = {base[0] + delta[0], base[1] + delta[1]};
-        wrote = env().write && env().write(view + static_cast<uintptr_t>(g_ps.centre), centre, sizeof centre) &&
-                env().write(view + static_cast<uintptr_t>(g_ps.base), nbase, sizeof nbase);
+        if (!std::isfinite(centre[0]) || !std::isfinite(centre[1]) || !std::isfinite(nbase[0]) ||
+            !std::isfinite(nbase[1])) return;
+        const uintptr_t at_centre = view + static_cast<uintptr_t>(g_ps.centre);
+        const uintptr_t at_base = view + static_cast<uintptr_t>(g_ps.base);
+        wrote = env().write && env().write(at_centre, centre, sizeof centre);
+        if (wrote && !env().write(at_base, nbase, sizeof nbase)) {
+            wrote = false;
+            if (!env().write(at_base, base, sizeof base))
+                logf(KILN_LOG_ERROR, "kiln.map: could not restore the drag base after a failed write");
+        }
+        if (!wrote && env().write && !env().write(at_centre, v.centre, sizeof v.centre))
+            logf(KILN_LOG_ERROR, "kiln.map: could not restore the centre after a failed write");
     }
     if (!wrote) {
         logf(KILN_LOG_ERROR, "kiln.map: writing the map's centre failed: pan limits are off for this session");
