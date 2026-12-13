@@ -2324,7 +2324,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:526",
+        "native/services/ui/render_texture.cpp:533",
         "managed/services/Kiln.Ui/UiCapabilities.cs:238"
       ],
       "confidence": "checked",
@@ -2926,7 +2926,7 @@
       "evidence": [
         "sigdb/symbols/client.d/scene-capture.json:32",
         "native/services/ui/faces_depth.cpp:433",
-        "native/services/ui/render_texture.cpp:992",
+        "native/services/ui/render_texture.cpp:1000",
         "native/services/ui/tests/scene_capture_sigdb_test.py:104"
       ],
       "confidence": "checked",
@@ -2954,7 +2954,7 @@
       ],
       "evidence": [
         "native/services/ui/scene_surface.cpp:100",
-        "native/services/ui/tests/scene_test.sh:23"
+        "native/services/ui/tests/scene_test.sh:24"
       ],
       "confidence": "checked",
       "note": "scene surfaces (0.2.0-dev.33): a render texture's picture on a flat four-cornered surface in the world, drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook), under world faces and Kiln's windows; nothing of the game's memory, functions or hooks. Tested against the scene depth only through render.surface_depth. A surface's placement and pass never change: re-register with replaces. Unavailable on a server or with the overlay off"
