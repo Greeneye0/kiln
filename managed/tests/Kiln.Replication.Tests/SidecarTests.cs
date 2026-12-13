@@ -278,7 +278,7 @@ public sealed class SidecarTests : IDisposable
         server.Step(1, 105);
         Deliver(first, a);
         Assert.Equal((8u, 1ul, 1.5f), (Read(a).ChildGeneration, Read(a).Revision, Read(a).Y));
-        Assert.Empty(host.Sent.Where(s => s.Peer == mismatch));
+        Assert.DoesNotContain(host.Sent, s => s.Peer == mismatch);
         host.Sent.Clear();
 
         point.Revision = 2;

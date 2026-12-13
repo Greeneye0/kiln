@@ -779,7 +779,21 @@ public sealed class PlayerGearVisibilityTests : IDisposable
     }
 
     [Fact]
-    public unsafe void Native_table_read_and_write_round_trip_through_unmanaged_callback()
+    public async Task Native_table_read_and_write_round_trip_through_unmanaged_callback()
+    {
+        var captured = await WriteThroughFakeTable();
+        Assert.Equal(1, s_nativeWriteCalls);
+        Assert.Equal(77UL, s_lastOwner);
+        Assert.Equal(PlayerGearVisibilityStatus.Written, captured.Status);
+        Assert.Equal(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, captured.AfterHidden);
+        Assert.True(captured.Kept);
+        Assert.True(captured.ReplicationTracked);
+        Assert.False(captured.SaveTracked);
+        // Unrelated bits 0..19 and 25..31 preserved intact.
+        Assert.Equal(0xFE0FFFFFu, s_nativeRawMask & ~(0x1Fu << 20));
+    }
+
+    private unsafe Task<PlayerGearVisibilityResult> WriteThroughFakeTable()
     {
         var table = (PlayerGearVisibilityRuntime.NativeGearTable*)NativeMemory.AllocZeroed((nuint)sizeof(PlayerGearVisibilityRuntime.NativeGearTable));
         try
@@ -817,19 +831,11 @@ public sealed class PlayerGearVisibilityTests : IDisposable
                 mod.Retire();
             }
             Assert.True(task.IsCompletedSuccessfully);
-            var captured = task.GetAwaiter().GetResult();
-            Assert.Equal(1, s_nativeWriteCalls);
-            Assert.Equal(77UL, s_lastOwner);
-            Assert.Equal(PlayerGearVisibilityStatus.Written, captured.Status);
-            Assert.Equal(PlayerGearSlots.Helmet | PlayerGearSlots.Gloves, captured.AfterHidden);
-            Assert.True(captured.Kept);
-            Assert.True(captured.ReplicationTracked);
-            Assert.False(captured.SaveTracked);
-            // Unrelated bits 0..19 and 25..31 preserved intact.
-            Assert.Equal(0xFE0FFFFFu, s_nativeRawMask & ~(0x1Fu << 20));
+            return task;
         }
         finally
         {
+            _tick.Tables.Remove("kiln.playerstate");
             NativeMemory.Free(table);
         }
     }

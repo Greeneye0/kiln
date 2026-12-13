@@ -404,7 +404,7 @@ public sealed class SaveIoTests : IDisposable
     // the revision the confirmed generation holds, only after its confirmation is on disk, and a failed confirmation
     // acknowledges nothing until a later save confirms it.
     [Fact]
-    public void Owned_record_receipts_follow_the_saves_last_staging_and_its_written_through_confirmation()
+    public async Task Owned_record_receipts_follow_the_saves_last_staging_and_its_written_through_confirmation()
     {
         using var native = new FakeSavesTable();
         var storage = Store.Storage.Native;
@@ -444,13 +444,13 @@ public sealed class SaveIoTests : IDisposable
                 });
             WorldStore.IoHook = _hook;
             Assert.True(horse.Receipt.IsCompleted);
-            Assert.Null(horse.Receipt.Result);           // replaced before any staging of it was confirmed
+            Assert.Null(await horse.Receipt);           // replaced before any staging of it was confirmed
             Assert.False(renamed!.Receipt.IsCompleted);  // its confirmation failed: nothing acknowledged
             Assert.Equal(1, ops["rename"]);
 
             SaveWith(3, 300);
             Assert.True(renamed.Receipt.IsCompleted);
-            var receipt = renamed.Receipt.Result!;
+            var receipt = (await renamed.Receipt)!;
             Assert.Equal((world.ToString(), 2ul, 3u, 1003u, false),
                 (receipt.WorldId, receipt.RecordRevision, receipt.WorldRevision, receipt.WorldUnix, receipt.Deleted));
             Assert.True(File.Exists(WorldStore.CommittedPath(_h.Root, 3, 1003)));
