@@ -277,7 +277,7 @@ internal sealed class VillagerFollows
         if (owner == null || !_owners.Add(owner)) return;
         _game.WhenRetired(owner, () =>
         {
-            if (owner is ModContext { Alive: false }) Villagers.Walks.RetireOrder(Cleanup);
+            if (owner is ModContext { Alive: false } mod) Villagers.Walks.RetireOrder(mod, Cleanup);
             else Cleanup(true);
         });
 

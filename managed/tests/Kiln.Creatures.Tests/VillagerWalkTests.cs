@@ -1455,4 +1455,26 @@ public sealed class VillagerWalkTests
         Assert.Empty(s.GoTos);
         Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void All_of_a_mods_walks_are_released_before_its_first_unload_completion(bool onServer)
+    {
+        var s = new Script { Mod = TestMod("issuer") };
+        var ben = new Villager(new EntityId(42), 42);
+        s.At[ben.Entity] = Home;
+        s.Npc[ben.Entity] = ben.NpcId;
+        var first = s.W.Start(Ann, Far, 1);
+        var other = s.W.Start(ben, Post, 1);
+        int? left = null;
+        first.Completion.ContinueWith(_ => left = s.W.Count, TaskContinuationOptions.ExecuteSynchronously);
+        s.Tick = onServer;
+        s.Retired.Single()();
+        s.Tick = true;
+        s.Step();
+        Assert.Equal(0, left);
+        Assert.Equal(VillagerWalkState.Canceled, Result(other).State);
+        Assert.Equal(2, s.Unholds);
+    }
 }

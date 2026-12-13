@@ -309,6 +309,7 @@ internal sealed class VillagerFights
     internal VillagerCombatResult Stand(EntityId e, ModContext? mod)
     {
         if (Villagers.Walks.RetiredCallback) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
+        if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
         if (!_all.TryGetValue(e, out var f)) return Ok();  // no order: nothing to do
         if (!ReferenceEquals(f.Mod, mod))
@@ -509,7 +510,7 @@ internal sealed class VillagerFights
         _game.WhenRetired(mod, () =>
         {
             if (mod.Alive) Cleanup(true);  // a driver ending its reservation before the mod retires
-            else Villagers.Walks.RetireOrder(Cleanup);
+            else Villagers.Walks.RetireOrder(mod, Cleanup);
         });
 
         void Cleanup(bool server)

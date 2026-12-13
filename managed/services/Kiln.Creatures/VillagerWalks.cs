@@ -447,6 +447,7 @@ internal sealed class VillagerWalks
             if (w.Settled) continue;
             try
             {
+                if (w.Mod is { } mod && Retired(mod)) { RetireWalks(mod); continue; }
                 if (Step(w, now) is { } end) End(w, end.State, end.Why, end.Stop);
             }
             catch (Exception ex) when (VillagerFights.Refusal(ex))
@@ -464,7 +465,7 @@ internal sealed class VillagerWalks
         var e = w.Villager.Entity;
         if (w.Session != Session() || !ServerLive())
             return new(VillagerWalkState.Interrupted, "the server world changed");
-        if (w.CancelRequested || Retired(w.Mod)) return new(VillagerWalkState.Canceled, "cancelled", true);
+        if (w.CancelRequested) return new(VillagerWalkState.Canceled, "cancelled", true);
         if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
             return new(VillagerWalkState.Gone, "he left the world");
         if (now < w.NextMs) return null;
@@ -791,21 +792,27 @@ internal sealed class VillagerWalks
         {
             retirement.Retired = true;
             if (!OnTickThread() || !ServerThread()) return;  // the pump observes retirement on the server
-            foreach (var w in _walks.Values.Where(w => ReferenceEquals(w.Mod, mod)).ToList())
-                End(w, VillagerWalkState.Canceled, "the mod unloaded");
+            RetireWalks(mod);
         });
     }
 
     // A walk reads the live order dictionaries. Their owners can retire off-thread too.
     // The service tick still runs after a host loses the server, even without another creature step.
-    internal void RetireOrder(Action<bool> cleanup)
+    internal void RetireOrder(ModContext mod, Action<bool> cleanup)
     {
-        if (OnTickThread())
+        // Retirement hooks run in registration order. A fight or follow may have
+        // registered first. Revoke its walks before that order can publish changes.
+        void Retire(bool server)
         {
-            cleanup(ServerThread());
+            if (server) RetireWalks(mod);
+            cleanup(server);
+        }
+        if (OnTickThread() && (ServerThread() || Lifecycle.Phase == ServerPhase.Idle))
+        {
+            Retire(ServerThread());
             return;
         }
-        _retiringOrders.Enqueue(cleanup);
+        _retiringOrders.Enqueue(Retire);
         if (Interlocked.Exchange(ref _retirementHooked, 1) == 0)
             ServiceTick.Add("villager order retirement", (in TickInfo _) =>
             {
@@ -850,11 +857,18 @@ internal sealed class VillagerWalks
     internal void Clear()
     {
         _stoppingSession = Session();
-        // Detach the whole world first. An inline callback can otherwise cancel a sibling
-        // still sitting in the snapshot, or see its old order as available.
+        EndBatch(_walks.Values, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
+    }
+
+    private void RetireWalks(ModContext mod) =>
+        EndBatch(_walks.Values.Where(w => ReferenceEquals(w.Mod, mod)), VillagerWalkState.Canceled, "the mod unloaded", stop: true);
+
+    // Detach the entire retiring set before an inline continuation can observe a sibling.
+    private void EndBatch(IEnumerable<VillagerWalk> batch, VillagerWalkState state, string reason, bool stop)
+    {
         var finishes = new List<IDisposable>();
-        foreach (var w in _walks.Values.ToList())
-            if (End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false, defer: true) is { } finish)
+        foreach (var w in batch.ToList())
+            if (End(w, state, reason, stop, defer: true) is { } finish)
                 finishes.Add(finish);
         foreach (var finish in finishes) finish.Dispose();
     }

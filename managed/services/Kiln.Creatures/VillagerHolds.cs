@@ -394,7 +394,7 @@ internal sealed class VillagerHolds
         _held[v.Entity].Spot = spot;
         if (mod != null && _hooked.Add(mod)) mod.Retiring += () =>
         {
-            if (HooksWorldStop) Villagers.Walks.RetireOrder(server => Retire(mod, server));
+            if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
             else Retire(mod, true);
         };
         Reach(spot);
