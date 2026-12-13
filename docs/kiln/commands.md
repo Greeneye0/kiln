@@ -61,6 +61,11 @@ Commands.Register(Commands.Literal("give").Describe("gives items")
     CommandPermission.Everyone);
 ```
 
+Native plugins declare commands through the `kiln.chat.commands` service (since 0.2.0-dev.32.39): Kiln.Chat adds them as
+commands of the native owner (`emf:<mod>` for kiln-emf's), with the node `<owner>.command.<name>`, so they are listed,
+described, completed by name and run from chat, the console folder and `kilnctl cmd` like any other, and their runs
+may answer in a later step. Details: [services/chat.md](services/chat.md#native-commands-kilnchatcommands-since-020-dev3239).
+
 ## Argument types (`Arg.*`)
 | Factory | Text | Value |
 |---|---|---|

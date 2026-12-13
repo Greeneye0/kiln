@@ -135,6 +135,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/commands_test.cpp" "$here/../src/commands.cpp" -o "$out/commands_test"
 "$out/commands_test"
+# EMF commands through kiln.chat.commands: the production commands.cpp over the core's real registry and a fake Kiln.Chat.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players"     -I"$here/../../../core/src/services" "$here/commands_kiln_test.cpp" "$here/../src/commands.cpp" -o "$out/commands_kiln_test"
+"$out/commands_kiln_test"
 # v36 checked building pickup/refunds through native build/items/content and rarity-aware pickups.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -ffunction-sections -fdata-sections \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \

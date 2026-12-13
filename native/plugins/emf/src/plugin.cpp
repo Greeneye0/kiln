@@ -151,6 +151,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
         components_world_stopping();
     }
     if (e->kind == KILN_WORLD_CLIENT) events_world_stopping(EMF_WORLD_CLIENT);  // the client world's relays (0.2.0-dev.29)
+    commands_world_stopping(static_cast<uint8_t>(e->kind));  // Kiln.Chat's queued runs end refused
     windows_world_stopping(static_cast<uint8_t>(e->kind));
     map_world_stopping(static_cast<uint8_t>(e->kind));
     markers_world_stopping(static_cast<uint8_t>(e->kind));  // v33: that world's markers of every mod (0.2.0-dev.31.13)
@@ -253,6 +254,7 @@ void KILN_CALL on_unload(void*) {
     events_shutdown();
     program_hooks_shutdown();
     components_world_stopping();
+    commands_world_stopping(KILN_WORLD_SERVER);
     map_shutdown();
     windows_shutdown();
     write_status();

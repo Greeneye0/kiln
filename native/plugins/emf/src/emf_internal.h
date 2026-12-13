@@ -56,6 +56,7 @@
 #include "services/kiln_build.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_chat.h"
+#include "services/kiln_chat_commands.h"
 #include "services/kiln_client.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_content.h"
@@ -352,7 +353,8 @@ class SlowParts;                     // slow_parts.h
 void game_server_pre(SlowParts* parts);  // marks saves, world settings, teleport timers in `parts`
 void commands_server_pre();          // no disk: tells the disk thread that the server world steps (commands_poll_files)
 void events_on_ready();    // registers the kiln.world programs that on_event / register_program asked for
-void commands_on_ready();  // subscribes to kiln.chat
+void commands_on_ready();  // subscribes to kiln.chat and declares the built-ins through kiln.chat.commands
+void commands_world_stopping(uint8_t kind);  // the server world's queued runs from Kiln.Chat end refused
 void game_on_ready();
 void hud_on_ready();
 // v22-v26 parts
@@ -472,6 +474,12 @@ struct CommandRun {
     EmfCommandSender sender{};
     uint32_t replies = 0;   // chat lines sent back so far (at most 10 reach the chat)
     bool to_chat = false;   // reply into the sender's chat
+    // A run Kiln.Chat started through kiln.chat.commands: its lines and its end go back through this (no 10-line cap, no
+    // "[EMF]" prefix). `refusal` / `failure` end it as refused / failed instead of done (set where the run would reply
+    // "you may not run it" or "faulted").
+    KilnChatCommandReplyFn kiln_reply = nullptr;
+    void* kiln_user = nullptr;
+    std::string refusal, failure;
 };
 void command_reply_text(const std::shared_ptr<CommandRun>& run, std::string_view text);
 bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& run);
