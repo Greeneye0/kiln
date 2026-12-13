@@ -1073,4 +1073,20 @@ public sealed class VillagerWalkTests
         Assert.Empty(s.GoTos);
         Assert.Equal(1, s.Unholds);
     }
+
+    [Fact]
+    public void An_inspection_refusal_cannot_strand_a_new_lease()
+    {
+        var s = new Script();
+        s.W.TeleportsOf = _ => throw new InvalidOperationException("counter unavailable");
+        var w = s.W.Start(Ann, Far, 1);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(w).State);
+        Assert.Equal(0, s.W.Count);
+        Assert.Empty(s.Paths);
+        Assert.Equal(s.Holds, s.Unholds);
+        s.W.TeleportsOf = _ => 0;
+        s.W.PositionOf = _ => throw new NotSupportedException("world unavailable");
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Post, 1)).State);
+        Assert.Equal(0, s.W.Count);
+    }
 }

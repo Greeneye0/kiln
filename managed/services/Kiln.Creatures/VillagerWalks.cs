@@ -312,8 +312,22 @@ internal sealed class VillagerWalks
         if (!double.IsFinite(arriveRadius) || arriveRadius <= 0)
             throw new ArgumentOutOfRangeException(nameof(arriveRadius), arriveRadius, "Villager.WalkTo: the radius is not a positive finite number");
         if (!OnTickThread()) throw new InvalidOperationException("Villager.WalkTo: call it on the tick thread");
-        var e = v.Entity;
         var walk = new VillagerWalk(this, v, point, arriveRadius, CurrentMod(), Session()) { NpcId = v.NpcId };
+        try { return Admit(walk); }
+        catch (Exception ex) when (VillagerFights.Refusal(ex))
+        {
+            if (_walks.TryGetValue(v.Entity, out var active) && ReferenceEquals(active, walk))
+                End(walk, VillagerWalkState.Unavailable, ex.Message, stop: false);
+            else if (!walk.Settled) Done(walk, VillagerWalkState.Unavailable, null, ex.Message);
+            return walk;
+        }
+    }
+
+    private VillagerWalk Admit(VillagerWalk walk)
+    {
+        var v = walk.Villager;
+        var e = v.Entity;
+        var point = walk.Target;
         if (!ServerThread() || !ServerLive() || walk.Session == _stoppingSession)
             return Done(walk, VillagerWalkState.Unavailable, null, "a live server step is required");
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
@@ -374,24 +388,17 @@ internal sealed class VillagerWalks
         walk.Teleports = TeleportsOf(e);
         walk.LastAt = at;
         walk.LastAtMs = now;
-        try
+        if (!walk.Fighter)
         {
-            if (!walk.Fighter)
+            walk.Held = true;
+            Hold(v);
+            if (!HeldForWalk(e))
             {
-                walk.Held = true;
-                Hold(v);
-                if (!HeldForWalk(e))
-                {
-                    End(walk, VillagerWalkState.Unavailable, "his home and worker could not be held", stop: false);
-                    return walk;
-                }
+                End(walk, VillagerWalkState.Unavailable, "his home and worker could not be held", stop: false);
+                return walk;
             }
-            AskPath(walk, at, now);
         }
-        catch (Exception ex) when (VillagerFights.Refusal(ex))
-        {
-            End(walk, VillagerWalkState.Unavailable, ex.Message, stop: false);
-        }
+        AskPath(walk, at, now);
         return walk;
     }
 
