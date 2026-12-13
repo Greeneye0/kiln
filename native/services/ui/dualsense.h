@@ -147,7 +147,10 @@ public:
     // One look at the devices (`present`: the non-Ignore ones, any order), XInput's connected slots (bit c) and whether
     // Steam Input may present a DualSense as one of them.
     void update(std::vector<Present> present, uint32_t xinput, bool steam) {
-        std::sort(present.begin(), present.end(), [](const Present& a, const Present& b) { return a.path < b.path; });
+        std::sort(present.begin(), present.end(), [](const Present& a, const Present& b) {
+            if ((a.kind == Kind::Usb) != (b.kind == Kind::Usb)) return a.kind == Kind::Usb;
+            return a.path < b.path;
+        });
         const auto find = [&](const std::string& p) -> const Present* {
             for (const Present& d : present)
                 if (d.path == p) return &d;
@@ -161,8 +164,8 @@ public:
             if (!d) {
                 s = S{};
                 s.st = Slot::Disconnected;  // until another controller takes this slot
-            } else if (xinput & (1u << c)) {
-                s = S{};  // moves (below)
+            } else if ((xinput & (1u << c)) || d->kind != Kind::Usb || s.kind != Kind::Usb) {
+                s = S{};  // diagnostics take only the slots that remain after every usable device
             } else {
                 s.kind = d->kind;
             }

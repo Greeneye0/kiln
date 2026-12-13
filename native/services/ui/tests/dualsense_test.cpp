@@ -246,7 +246,9 @@ int main() {
         CHECK(s.status(0) == Slot::Ready && s.status(2) == Slot::Ready && !s.steam(0));
         Slots t;
         t.update({{"x", Kind::Bluetooth}, {"y", Kind::Unsupported}, {"z", Kind::Usb}}, 0, false);
-        CHECK(t.status(0) == Slot::Bluetooth && t.status(1) == Slot::Unsupported && t.status(2) == Slot::Ready);
+        CHECK(t.status(0) == Slot::Ready && t.status(1) == Slot::Bluetooth && t.status(2) == Slot::Unsupported);
+        t.update({{"x", Kind::Bluetooth}, {"y", Kind::Unsupported}, {"z", Kind::Usb}}, 0b0111, false);
+        CHECK(t.status(3) == Slot::Ready && t.slot_of("z") == 3 && t.unplaced() == 2);
         Slots full;
         full.update({{"1", Kind::Usb}, {"2", Kind::Usb}, {"3", Kind::Usb}, {"4", Kind::Usb}, {"5", Kind::Usb}}, 0, false);
         CHECK(full.unplaced() == 1 && full.slot_of("5") == -1 && full.status(3) == Slot::Ready);
@@ -454,21 +456,21 @@ int main() {
         // only the wired DualSense is opened; the Bluetooth one, the DualShock 4 and the Xbox controller never are
         CHECK(t.opened.size() == 1 && t.opened[0] == "\\\\?\\hid#vid_054c&pid_0ce6#b");
         const std::string ds1 = "\\\\?\\hid#vid_054c&pid_0ce6#b";
-        CHECK(m.status(0) == Slot::Unsupported && m.status(1) == Slot::Ready && m.status(2) == Slot::Bluetooth);
-        // ("\\?\hid#vid_054c&pid_09cc#c" < "...0ce6#b" < "\\?\hid#{0000..." in path order: DS4 0, DualSense 1, Bluetooth 2)
+        CHECK(m.status(0) == Slot::Ready && m.status(1) == Slot::Unsupported && m.status(2) == Slot::Bluetooth);
+        // The USB device gets the first slot, followed by diagnostics.
         CHECK(changed == (std::vector<int>{0, 1, 2}));
         uint32_t res = 99;
-        CHECK(m.rumble(1, 0.5f, 1.f, &res) && res == 0);
+        CHECK(m.rumble(0, 0.5f, 1.f, &res) && res == 0);
         const auto want = usb_rumble(128, 255);
         CHECK(t.ports[ds1]->writes.size() == 1 && t.ports[ds1]->writes[0] == std::vector<uint8_t>(want.begin(), want.end()));
-        CHECK(!m.rumble(0, 1.f, 1.f, &res) && !m.rumble(2, 1.f, 1.f, &res) && !m.rumble(3, 1.f, 1.f, &res));  // not routed: XInput's
+        CHECK(!m.rumble(1, 1.f, 1.f, &res) && !m.rumble(2, 1.f, 1.f, &res) && !m.rumble(3, 1.f, 1.f, &res));  // not routed: XInput's
         t.ports[ds1]->write_result = 31;  // a failed write is its answer
-        CHECK(m.rumble(1, 0.f, 0.f, &res) && res == 31);
+        CHECK(m.rumble(0, 0.f, 0.f, &res) && res == 31);
         t.ports[ds1]->write_result = 0;
         const auto before_retry = t.ports[ds1]->writes.size();
         m.rescan(0, false, 1001);
         CHECK(t.ports[ds1]->writes.size() == before_retry + 1 && is_zero_report(t.ports[ds1]->writes.back()));
-        CHECK(m.rumble(1, 0.2f, 0.f, &res) && res == 0);  // running again
+        CHECK(m.rumble(0, 0.2f, 0.f, &res) && res == 0);  // running again
         // reports: the feed (by token) and the active controller
         auto r = touch(true, true, 500);
         m.on_report(t.tokens[ds1], r.data(), r.size(), 1001);
@@ -478,9 +480,9 @@ int main() {
         m.on_report(9999, r.data(), r.size(), 1003);  // an unknown token: nothing
         Sample out[16];
         size_t n = m.read(0, out, 16);
-        CHECK(n == 2 && out[0].controller == 1 && out[0].click_down && out[0].active && out[1].click_up && !out[1].active);
-        CHECK(moved == (std::vector<int>{1, 1}));  // the click, then the stick
-        CHECK(m.published(1) == 2 && m.reports(1) == 2);
+        CHECK(n == 2 && out[0].controller == 0 && out[0].click_down && out[0].active && out[1].click_up && !out[1].active);
+        CHECK(moved == (std::vector<int>{0, 0}));  // the click, then the stick
+        CHECK(m.published(0) == 2 && m.reports(0) == 2);
         const uint64_t seen = out[n - 1].seq;
         // focus lost: no samples until back, and a press made meanwhile is not a press when back
         m.focus(false, 1004);
@@ -501,25 +503,25 @@ int main() {
         m.world(1010);
         n = m.read(out[0].seq, out, 16);
         CHECK(n == 1 && (out[0].flags & kTouchReset) && out[0].click_up && !out[0].active);
-        // XInput arrives at slot 1: the DualSense moves to slot 3 (0 DS4, 2 Bluetooth), its running motors stopped first
+        // XInput arrives at slot 0: the DualSense moves to slot 1, its running motors stopped first
         changed.clear();
         const size_t w0 = t.ports[ds1]->writes.size();
-        m.rescan(0b0010, false, 2000);
-        CHECK(m.status(1) == Slot::Occupied && m.status(3) == Slot::Ready && t.opened.size() == 1);  // the same port
+        m.rescan(0b0001, false, 2000);
+        CHECK(m.status(0) == Slot::Occupied && m.status(1) == Slot::Ready && t.opened.size() == 1);  // the same port
         CHECK(t.ports[ds1]->writes.size() == w0 + 1 && is_zero_report(t.ports[ds1]->writes.back()));
-        CHECK(changed == (std::vector<int>{1, 3}));
-        CHECK(!m.rumble(1, 1.f, 1.f, &res) && m.rumble(3, 1.f, 0.f, &res) && res == 0);
-        // a DualSense Edge with no free slot (0..3: DS4, XInput, Bluetooth, the DualSense): waits, not opened
+        CHECK(changed == (std::vector<int>{0, 1, 2, 3}));
+        CHECK(!m.rumble(0, 1.f, 1.f, &res) && m.rumble(1, 1.f, 0.f, &res) && res == 0);
+        // A DualSense Edge takes a diagnostic slot.
         const std::string ds2 = "\\\\?\\hid#vid_054c&pid_0df2#e";
         t.devices.push_back(usb(ds2, kDualSenseEdge));
-        m.rescan(0b0010, false, 2100);
-        CHECK(t.opened.size() == 1 && m.open_ports() == 1 && m.status(3) == Slot::Ready);
-        // the DualSense unplugged: its running motors stopped before its port is; the Edge takes the slot it freed
+        m.rescan(0b0001, false, 2100);
+        CHECK(t.opened.size() == 2 && m.open_ports() == 2 && m.status(2) == Slot::Ready);
+        // the DualSense unplugged: its running motors stopped before its port is; the Edge keeps its slot
         const size_t w1 = t.ports[ds1]->writes.size();
         t.devices.erase(t.devices.begin());  // ds1
-        m.rescan(0b0010, false, 2200);
+        m.rescan(0b0001, false, 2200);
         CHECK(t.ports[ds1]->stopped && t.ports[ds1]->writes.size() == w1 + 1 && is_zero_report(t.ports[ds1]->writes.back()));
-        CHECK(t.opened.size() == 2 && t.opened[1] == ds2 && m.status(3) == Slot::Ready);
+        CHECK(t.opened.size() == 2 && t.opened[1] == ds2 && m.status(2) == Slot::Ready);
         m.shutdown();
     }
     {

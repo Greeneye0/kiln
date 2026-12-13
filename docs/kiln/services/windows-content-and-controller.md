@@ -122,6 +122,7 @@ Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 
 - **XInput first.** A slot with an XInput controller is XInput's.
 - **Placement.** Each wired DualSense takes the lowest slot no XInput controller has, in device-path order, and keeps it.
+  Bluetooth and unsupported controllers only appear in slots left over after placement.
 - **Moves.** If an XInput controller arrives at its slot, the DualSense moves to another free slot. Its motors are set to
   0 on the move, and the slot's effects follow the new owner.
 - **Steam Input.** With Steam's overlay loaded and an XInput controller connected, Steam Input is presenting the
