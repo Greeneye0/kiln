@@ -354,7 +354,7 @@ function SelfUpdateTray() {
   const expanded = open && flight.kind === "none";
   return (
     <div ref={trayRef} className="k-upd">
-      <button type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (open ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
+      <button type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (expanded ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
         aria-label={t("shell.updateNotice.trayAria", { word: word.text })}>
         <span className="k-sc">{word.text}</span>
       </button>
