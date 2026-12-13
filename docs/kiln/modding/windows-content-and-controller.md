@@ -1,0 +1,81 @@
+# Wired DualSense rumble and touchpad; mod content on Windows 11
+
+Since Kiln 0.2.0-dev.33 a **DualSense or DualSense Edge plugged in by USB** rumbles with `PadRumble` and its touchpad
+reaches client mods. Before, only XInput controllers rumbled: an Xbox controller, or a DualSense with Steam Input on.
+Kiln drives the wired DualSense itself and never touches one on Bluetooth. Reference and rules:
+[../services/windows-content-and-controller.md](../services/windows-content-and-controller.md).
+
+> **Not checked with a real controller yet.** Host tests with fake controller reports and C# tests cover it. Tell us what
+> you see.
+
+## Touchpad and rumble, with cleanup
+
+```csharp
+using Kiln;
+
+public sealed class TouchpadPing : Mod
+{
+    private IDisposable? _touch;
+
+    public override void OnLoad()
+    {
+        var pad = PadInput.Touchpad(0);
+        Log.Info(pad.Available ? "touchpad ready" : $"no touchpad yet: {pad.Reason}");
+
+        _touch = PadInput.OnTouchpad(t =>
+        {
+            if (t.ClickDown)
+                PadRumble.Play(t.Controller, 0.2f, 0.6f, TimeSpan.FromMilliseconds(120));
+            if (t.Fingers is [{ Active: true } finger, ..])
+                Log.Info($"controller {t.Controller}: finger at {finger.X:P0} from the left");
+        });
+    }
+
+    public override void OnUnload() => _touch?.Dispose();
+}
+```
+
+- **The handler.** It runs on the game's UI thread, once per change and in order. A press and a release between two
+  frames are two calls (`ClickDown`, then `ClickUp`).
+- **What a sample carries.** `t.Fingers` holds the first contact. Its `X` runs from 0 (left edge) to 1 (right edge). Its
+  `Y` is `null`: Kiln does not read the pad's Y yet, and never makes one up.
+- **Kiln's releases.** When the game window loses the front, the world changes or the controller is unplugged, Kiln sends
+  a release with `t.Reset` set. A click the player keeps holding through it counts again only once it is released.
+- **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.
+- **No backend.** `PadInput.Touchpad(c)` never throws for one: `Available` is false and `Reason` says why (none
+  connected, Bluetooth, Steam Input has it, an Xbox controller).
+- **Older Kiln.** On a Kiln before 0.2.0-dev.33, `OnTouchpad` throws `KilnUnavailableException` for `ui.pad_touch`.
+
+## Which controller rumbles
+
+`PadRumble.Play(PadRumble.ActiveController, ...)` rumbles the controller the player used last, XInput or wired DualSense.
+`PadRumble.State(c)` says where a slot's rumble goes and why:
+
+```csharp
+var s = PadRumble.State(1);
+Log.Info($"{s.Backend.DisplayName()}: {s.Reason}");   // "wired DualSense: a wired DualSense (USB): Kiln sets its motors"
+```
+
+Effects stop when they end, on `PadRumble.Stop` or `StopAll`, when your mod unloads, while the game window is in the back,
+and when the controller is unplugged.
+
+## Testing with the TestKit
+
+```csharp
+using var kiln = new KilnHarness();
+kiln.Step();
+kiln.Input.PlugDualSense(0);
+var got = new List<PadTouch>();
+using var sub = kiln.Run(() => PadInput.OnTouchpad(got.Add));
+kiln.Input.Touch(0, clicked: false, x: 0.25f);   // a finger down
+kiln.Input.Touch(0, clicked: true, x: 0.25f);    // pressed: got[^1].ClickDown
+kiln.Input.FocusLost();                          // Kiln's release: got[^1].Reset
+```
+
+## Mod content on Windows 11
+
+Nothing changes for mods. `Assets.AddBlob`, `Assets.OverrideBlob` and assets.json work as before. With
+`"assets": {"ioRing": "disk"}` in kiln.json (opt-in for now), Kiln writes each blob to its own file, reads it back, and
+only then lets the game's Windows 11 I/O ring read it. A blob that could not be written is refused with
+`KilnUnavailableException` and is never served half-written. `Capabilities.Is("assets.disk_container")` says whether this
+start uses the file.
