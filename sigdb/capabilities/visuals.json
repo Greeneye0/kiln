@@ -256,8 +256,8 @@
         "KilnModelRefApi.status"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_model_ref.h:44",
-        "native/services/visuals/model_ref.cpp:332",
+        "native/core/abi/services/kiln_model_ref.h:126",
+        "native/services/visuals/model_ref.cpp:355",
         "native/services/visuals/visuals.cpp:1115"
       ],
       "confidence": "checked",
@@ -287,7 +287,8 @@
           "keen::RenderModelLod.meshOffset",
           "keen::RenderModelLod.meshCount",
           "keen::AxisAlignedBox.min",
-          "keen::AxisAlignedBox.max"
+          "keen::AxisAlignedBox.max",
+          "keen::RenderModelMaterial@size"
         ]
       },
       "api": [
@@ -295,11 +296,12 @@
         "KilnModelRefApi.resolve"
       ],
       "evidence": [
-        "native/services/visuals/model_ref.cpp:144",
-        "native/services/visuals/model_ref.cpp:269",
-        "native/services/visuals/model_ref.cpp:180",
-        "native/services/visuals/model_ref.cpp:205",
-        "native/services/visuals/model_ref.cpp:344",
+        "native/services/visuals/model_ref.cpp:130",
+        "native/services/visuals/model_ref.cpp:288",
+        "native/services/visuals/model_ref.cpp:175",
+        "native/services/visuals/model_ref.cpp:221",
+        "native/services/visuals/model_ref.cpp:367",
+        "native/services/visuals/model_ref_core.h:65",
         "native/services/visuals/visuals.cpp:814"
       ],
       "confidence": "checked",
@@ -317,6 +319,7 @@
         "capabilities": [
           "kiln.spawn",
           "kiln.world",
+          "world.find",
           "kiln.types",
           "visuals.model_ref",
           "world.entity_incarnation"
@@ -324,7 +327,8 @@
         "layouts": [
           "keen::ecs::SlotAttachmentBase.attachmentSlot",
           "keen::AttachmentSlot@size",
-          "keen::ecs::Hide.isHidden"
+          "keen::ecs::Hide.isHidden",
+          "keen::ecs::SlotAttachmentBase.attachedToEntityId"
         ]
       },
       "api": [
@@ -335,19 +339,18 @@
         "KilnVisualsApi.attachment_check"
       ],
       "evidence": [
-        "native/services/visuals/attachment_visibility.cpp:231",
-        "native/services/visuals/attachment_visibility.cpp:278",
-        "native/services/visuals/attachment_visibility.cpp:281",
-        "native/services/visuals/attachment_visibility.cpp:113",
-        "native/services/visuals/attachment_visibility.cpp:338",
-        "native/services/visuals/attachment_visibility.cpp:408",
-        "native/services/visuals/attachment_visibility_core.h:47",
+        "native/services/visuals/attachment_visibility.cpp:248",
+        "native/services/visuals/attachment_visibility.cpp:176",
+        "native/services/visuals/attachment_visibility.cpp:221",
+        "native/services/visuals/attachment_visibility.cpp:358",
+        "native/services/visuals/attachment_visibility.cpp:395",
+        "native/services/visuals/attachment_visibility_core.h:43",
         "native/services/visuals/visuals.cpp:788",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
       "confidence": "checked",
-      "note": "since 33.x (api-geometry). The server world's direct children of a creature or NPC (engine record parent via kiln.spawn) with ServerSlotAttachment or SlotAttachment, no CombatFlags/DamageSusceptibility, and a template ModelResource naming a RenderModel without a skeleton (kiln.internal.model_ref TEMPLATE; on a dedicated server the skeleton is not read: RIGID_UNKNOWN). Slot named through kiln.types keen::AttachmentSlot; child and creature incarnations from kiln.internal.world.lifetime. Read only; one full entity scan per call. A joined client has no server world (reason no-world)"
+      "note": "Hosted server tick. Two world.find walks select slotted entities. Check the parent, slot target, noncombat components, model geometry and absence of a skeleton before returning a child bound to its incarnation and session. Dedicated servers lack the necessary model data. Read only."
     }
   }
 }

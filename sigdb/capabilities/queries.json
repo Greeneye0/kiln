@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:693-719",
+        "native/services/queries/queries.cpp:670-696",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -209,7 +209,7 @@
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:55",
         "native/services/queries/queries.cpp:305-329",
-        "native/services/queries/queries.cpp:668-671"
+        "native/services/queries/queries.cpp:648-651"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -703,7 +703,8 @@
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",
-        "native/services/queries/queries.cpp:515-523"
+        "native/services/queries/queries.cpp:515-523",
+        "native/services/queries/queries.cpp:544"
       ],
       "confidence": "checked",
       "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
@@ -730,7 +731,7 @@
         "native/services/queries/queries.cpp:368-385",
         "native/services/queries/queries.cpp:403",
         "native/services/queries/queries.cpp:487",
-        "native/services/queries/queries.cpp:624-637",
+        "native/services/queries/queries.cpp:604-617",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",
