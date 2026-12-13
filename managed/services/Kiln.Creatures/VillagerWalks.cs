@@ -336,10 +336,18 @@ internal sealed class VillagerWalks
         _replacing.Remove(e);
         if (_walks.TryGetValue(e, out var old))
         {
-            if (old.Session == walk.Session && !ReferenceEquals(old.Mod, walk.Mod))
+            var changedWorld = old.Session != walk.Session;
+            var generation = changedWorld ? 0 : IncarnationOf(e);
+            if (!changedWorld && generation == 0)
+                return Done(walk, VillagerWalkState.Unavailable, null, "the server cannot identify this villager's incarnation");
+            var replaced = generation != old.Incarnation;
+            if (!changedWorld && !replaced && !Retired(old.Mod) && !ReferenceEquals(old.Mod, walk.Mod))
                 return Done(walk, VillagerWalkState.Busy, PositionOf(e), "another mod's walk leads him now");
             _replacing[e] = walk;
-            End(old, VillagerWalkState.Superseded, "a newer WalkTo");
+            if (changedWorld) End(old, VillagerWalkState.Interrupted, "the server world changed", stop: false);
+            else if (replaced) End(old, VillagerWalkState.Gone, "he left the world", stop: false);
+            else if (Retired(old.Mod)) End(old, VillagerWalkState.Canceled, "the mod unloaded");
+            else End(old, VillagerWalkState.Superseded, "a newer WalkTo");
             if (!_replacing.Remove(e, out var pending) || !ReferenceEquals(pending, walk))
                 return Done(walk, VillagerWalkState.Superseded, null, "a command during the previous walk's completion");
         }

@@ -1194,4 +1194,21 @@ public sealed class VillagerWalkTests
     {
         Assert.Equal("needs world.ecs_read: off", VillagerWalks.WalkOff(n => n != WorldConcurrent.Capability, _ => "off"));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_reused_entity_can_start_before_the_old_walk_is_pumped(bool changedWorld)
+    {
+        var s = new Script { Mod = TestMod("first") };
+        var first = s.W.Start(Ann, Far, 1);
+        if (changedWorld) s.Session++;
+        else s.W.IncarnationOf = _ => 2;
+        s.Mod = TestMod("next");
+        var next = s.W.Start(Ann, Post, 1);
+        Assert.Equal(VillagerWalkState.PathPending, next.State);
+        Assert.Equal(changedWorld ? VillagerWalkState.Interrupted : VillagerWalkState.Gone, Result(first).State);
+        Assert.Null(Result(first).Position);
+        next.Cancel();
+    }
 }
