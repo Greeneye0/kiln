@@ -526,7 +526,7 @@ static void graphs() {
         r.rcx = reinterpret_cast<uintptr_t>(i);
         r.r8 = pass;
         std::memcpy(r.xmm3.bytes, &dt, 4);
-        graph_eval_all(r, w.env(kScopeNone, kProgNone, 0, 0, now), w.counters, w.cenv());
+        graph_eval_all(r, w.env(kScopeNone, kProgNone, 0, 0, now), w.counters, w.cenv(), w.cc);
         float out;
         std::memcpy(&out, r.xmm3.bytes, 4);
         return out;
@@ -538,7 +538,7 @@ static void graphs() {
         seq_clock_all(f.r, w.L, w.env(kAuthority, kProgSim, 50), w.counters, w.cenv(), w.cc);
     }
     bind(kAuthority, 5000, inst, 50, 1000);
-    CHECK(eval(inst, 0.02f, 1005) == 0.04f && w.counters.graph == 1);
+    CHECK(eval(inst, 0.02f, 1005) == 0.04f && w.counters.graph == 0 && w.cc.graph == 1);
     CHECK(eval(inst, 0.02f, 1005, 1) == 0.02f);  // a later pass
     CHECK(eval(inst, 0.3f, 1005) == 0.3f);       // a stall
     CHECK(eval(other, 0.02f, 1005) == 0.02f);
@@ -558,7 +558,7 @@ static void graphs() {
     CHECK(w.rates.set(d, nullptr, 0, &any));
     w.records.put(kAuthority, 3, 2.5f, 60);
     bind(kAuthority, 3, other, 60, 3000);
-    CHECK(eval(other, 0.02f, 3001) == 0.02f * 2.5f);
+    CHECK(eval(other, 0.02f, 3001) == 0.02f * 2.5f && w.counters.graph == 1);
     bind(kAuthority, 6000, other, 60, 3002);
     CHECK(eval(other, 0.02f, 3003) == 0.02f);
     // presentation: the client world's own records
@@ -657,14 +657,14 @@ static void replay() {
                 graph.rax = graph.rcx = 0x8000 + scope * 0x100;
                 graph_bind_all(graph, w.L, w.env(scope, kProgGraph, at - 1), w.cenv());
                 const float seconds = static_cast<float>(dt * 1e-9);
-                const auto count = w.counters.graph.load();
+                const auto count = w.cc.graph.load();
                 std::memcpy(graph.xmm3.bytes, &seconds, 4);
                 for (unsigned pass = 0; pass < 2; ++pass) {
                     graph.r8 = pass;
-                    graph_eval_all(graph, w.env(kScopeNone, kProgNone), w.counters, w.cenv());
+                    graph_eval_all(graph, w.env(kScopeNone, kProgNone), w.counters, w.cenv(), w.cc);
                     float got;
                     std::memcpy(&got, graph.xmm3.bytes, 4);
-                    CHECK(got == seconds * rate && w.counters.graph == count + (rate != 1.0f));
+                    CHECK(got == seconds * rate && w.counters.graph == 0 && w.cc.graph == count + (rate != 1.0f));
                 }
             }
             oracle += want;

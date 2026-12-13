@@ -297,7 +297,7 @@ void hk_eval(gf::combat::graphEval::tap_entry::ModifyEvent& ev) {
     r.rcx = reinterpret_cast<uintptr_t>(ev.instance);
     r.r8 = ev.pass;
     std::memcpy(r.xmm3.bytes, &ev.deltaSeconds, sizeof(float));
-    cs::graph_eval_all(r, env_now(), g_counters, cenv_now());
+    cs::graph_eval_all(r, env_now(), g_counters, cenv_now(), g_ccounters);
     std::memcpy(&ev.deltaSeconds, r.xmm3.bytes, sizeof(float));
 }
 void hk_bow(const gf::combat::rangedWeaponUpdate::tap_bowTiming::Event& ev) {

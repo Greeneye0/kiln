@@ -764,18 +764,19 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
 }
 
 // Site 09.
-inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const CEnv& ce) {
+inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const CEnv& ce, CCounters& cc) {
     if (!ce.active()) return graph_eval(r, env, c);
     if ((r.r8 & 0xFF) != 0) return;
     float rate = env.rates->scaling() ? env.bindings->get(r.rcx, env.now_ms) : 1.0f;
-    if (rate == 1.0f) rate = ce.bindings->get(r.rcx, env.now_ms);
+    const bool player = rate != 1.0f;
+    if (!player) rate = ce.bindings->get(r.rcx, env.now_ms);
     if (rate == 1.0f) return;
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);
     const float t = scale_delta(s, rate);
     if (bits(t) == bits(s)) return;
     std::memcpy(r.xmm3.bytes, &t, 4);
-    c.graph.fetch_add(1, std::memory_order_relaxed);
+    (player ? c.graph : cc.graph).fetch_add(1, std::memory_order_relaxed);
 }
 
 }  // namespace kc::speed::creature
