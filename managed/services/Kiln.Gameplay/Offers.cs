@@ -123,14 +123,7 @@ public static class Offers
     internal static IOfferWorld World { get => _world ??= new NativeOfferWorld(); set => _world = value; }
 
     /// <summary>True when the server can change offer components, intercept interactions, and read positions.</summary>
-    public static bool Available
-    {
-        get
-        {
-            Gameplay.Used();
-            return Lifecycle.Phase != ServerPhase.Idle && World.Available;
-        }
-    }
+    public static bool Available => Lifecycle.Phase != ServerPhase.Idle && World.Available;
 
     /// <summary>
     /// Puts an offer on <paramref name="entity"/>: players near it see a prompt; <paramref name="handler"/> runs (tick
@@ -151,7 +144,6 @@ public static class Offers
     public static bool TryAdd(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason,
         OfferOptions? options = null)
     {
-        Gameplay.Used();
         Services.RequireTickThread("Offers.Add");
         ArgumentNullException.ThrowIfNull(handler);
         var spec = SpecOf(text, verb, options);
@@ -340,7 +332,6 @@ public static class Offers
             _tickGeneration = ServiceTick.Generation;
             _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
         }
-        Gameplay.Enable();
         return reason;
     }
 
@@ -598,6 +589,9 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     {
         get
         {
+            // Interception can be present even when the gameplay subscription was
+            // refused. Never install a prompt without its request and acceptance events.
+            if (!Gameplay.Enable()) return false;
             var t = GameplayNative.T;
             if (W == null || W->Position == null || ChangeFn == null || t == null) return false;
             GameplayNative.Status status = default;
