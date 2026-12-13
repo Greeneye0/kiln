@@ -230,20 +230,10 @@ static void test_decide() {
     Extent miss{true, true, {{20, 20, 20}, {21, 21, 21}}, 0};
     Extent none{true, false, {}, 0};
     Extent unknown{};
-    Decision d = decide(kEither, hit, unknown, q0, q1);
-    CHECK(d.match_model && !d.match_collider && !d.undecided);  // a known match despite the unknown collider
-    d = decide(kEither, miss, unknown, q0, q1);
-    CHECK(!d.match_model && d.undecided);  // cannot rule out the collider
-    d = decide(kModel, miss, unknown, q0, q1);
-    CHECK(!d.match_model && !d.undecided);  // a proven model miss
-    d = decide(kModel, none, unknown, q0, q1);
-    CHECK(!d.match_model && !d.undecided);  // known no model: a proven miss
-    d = decide(kCollider, hit, unknown, q0, q1);
-    CHECK(!d.match_model && d.undecided);  // model ignored when only the collider was asked
-    d = decide(kCollider, unknown, hit, q0, q1);
-    CHECK(d.match_collider && !d.undecided);
-    d = decide(kModel, unknown, hit, q0, q1);
-    CHECK(d.undecided && !d.match_collider);
+    CHECK(decide(hit, q0, q1).match_model);
+    CHECK(!decide(miss, q0, q1).match_model && !decide(miss, q0, q1).undecided);
+    CHECK(!decide(none, q0, q1).match_model && !decide(none, q0, q1).undecided);
+    CHECK(decide(unknown, q0, q1).undecided && !decide(unknown, q0, q1).match_model);
 }
 
 static void test_giant_anchor_outside() {
@@ -252,12 +242,12 @@ static void test_giant_anchor_outside() {
     const Geometry g = measure(&giant, 1);
     const double q0[3] = {50, 0, 50}, q1[3] = {60, 5, 60};
     CHECK(g.model.known && g.model.any);
-    const Decision d = decide(kModel, g.model, Extent{}, q0, q1);
+    const Decision d = decide(g.model, q0, q1);
     CHECK(d.match_model);
     // and a small prop whose origin is inside a box its model does not reach (impossible) vs a near miss
     Part small = part_box(pose(70, 0, 70), -1, 0, -1, 1, 1, 1);
     const Geometry s = measure(&small, 1);
-    CHECK(!decide(kModel, s.model, Extent{}, q0, q1).match_model);
+    CHECK(!decide(s.model, q0, q1).match_model);
 }
 
 static void test_dedup() {

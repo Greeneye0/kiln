@@ -1292,29 +1292,6 @@
       "confidence": "checked",
       "note": "since 33.x (api-geometry). Each part's keen::RenderModel.boundingBox (kiln.internal.model_ref, TEMPLATE) moved by its own CurrentTransform (kiln.world transform: all eight corners, per-axis scale, rotation, position) and united; Hide.isHidden read through kiln.types. Read only. A dedicated server has no RenderModel data: unavailable (wrong-side) there, unknown never guessed; a hosted world's server step has it"
     },
-    "build.prop_collider_bounds": {
-      "kind": "service-row",
-      "sides": [
-        "server"
-      ],
-      "producer": "kiln.build",
-      "class": 1,
-      "inputs": {
-        "capabilities": [
-          "kiln.build"
-        ]
-      },
-      "api": [
-        "PropGeometry.Collider",
-        "PropExtent.Collider"
-      ],
-      "evidence": [
-        "native/services/build/props.cpp:715",
-        "docs/re/collider-registration.md:1-14"
-      ],
-      "confidence": "checked",
-      "note": "since 33.x (api-geometry). Reported unavailable on every build: no qualified reading of prop physics shapes or their local transforms yet. PropGeometry.Collider stays null and Collider/Either overlap answers stay incomplete"
-    },
     "build.props_overlap": {
       "kind": "service-row",
       "sides": [

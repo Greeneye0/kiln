@@ -8,7 +8,7 @@ Use `Build`, `Creatures`, `Visuals` and `World` in your mod's `KilnServices`.
 
 **Availability in dev.33.** Everything runs on the server world's tick: a dedicated server, or the world of a game that
 hosts. Prop model boxes need the game's model data, which a **host** has and a dedicated server does not. On a dedicated
-server `PropGeometry.Model` is unknown with a reason, and overlap answers are incomplete. Collider boxes are off on every game build for now. Check `Capabilities.Is(...)` and show
+server `PropGeometry.Model` is unknown with a reason, and overlap answers are incomplete. Check `Capabilities.Is(...)` and show
 `Capabilities.Why(...)` when a row is off.
 
 ## Units and axes
@@ -94,9 +94,6 @@ What to expect:
 - `found.Matches` lists every prop known to match, even when `found.Complete` is false. `Complete` is true only when every
   nearby prop's model was known and every streaming cell within 256 m of the box was loaded on that step. Never read an
   incomplete answer as "nothing else is there".
-- `PropExtent.Either`, the default, also accepts collider boxes. Collider boxes are unknown on every build today, so an
-  `Either` answer is incomplete whenever some prop's model misses the box. Pass `PropExtent.Model` when you need a
-  complete answer.
 - For one prop you already have, use `Build.PropBounds(entity)`. `Model` null with `ModelKnown` true means the prop draws
   no model. `Model` null with `ModelKnown` false means it is unknown, and `Reason` says why. `HasVisibleModel` says
   whether the prop draws anything at all (null: not known).

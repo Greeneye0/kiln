@@ -24,8 +24,8 @@ the axes.
 | Member | Side, thread | Capability | Answers |
 |---|---|---|---|
 | `GameModelRef.Item(item)`, `GameModelRef.Prop(propKey)`, `TryParse`, `Key`, `DisplayName` | any, any thread | none (a value) | a portable model reference you can store, send or put in JSON |
-| `Build.PropBounds(entity)` | server world (dedicated or host), tick thread | `kiln.build`; extents: `build.prop_model_bounds`, `build.prop_collider_bounds` | one prop's model and collider boxes, its part count and whether it draws anything; null for no such entity, a player, a creature or an NPC |
-| `Build.PropsOverlapping(min, max, extent = Either, filter = Placed)` | server world, tick thread | `kiln.build`; answer: `build.props_overlap` | every loaded top-level prop whose extent meets the closed box, ascending entity id, with `Complete` and `Reason` |
+| `Build.PropBounds(entity)` | server world (dedicated or host), tick thread | `kiln.build`; extents: `build.prop_model_bounds` | one prop's model box, its part count and whether it draws anything; null for no such entity, a player, a creature or an NPC |
+| `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | server world, tick thread | `kiln.build`; answer: `build.props_overlap` | every loaded top-level prop whose extent meets the closed box, ascending entity id, with `Complete` and `Reason` |
 | `CreatureAttachments.List(creature)`, `TryList(creature, out list, out reason)` | `[ServerOnly]`, tick thread | `visuals.creature_attachments` | the creature's rigid visual attachments now, ascending child id |
 | `CreatureAttachment.Hide()` | `[ServerOnly]`, tick thread | `visuals.attachment_visibility` | a lease that keeps one attachment hidden until you dispose it |
 
@@ -41,7 +41,6 @@ HandR"), `CreatureAttachments.DisplayName` and `GameModelRefKinds.DisplayName(ki
 | `visuals.model_ref` | kiln.visuals, client and server | kiln.gamedata, kiln.assets and kiln.types are up. Identity (template and model GUIDs) comes from game data; the box and mesh counts come from the game's own resident cooked `RenderModel` | a dedicated server has no `RenderModel` data, so it answers identity only (reason `NO_MODEL_DATA`) and never a guessed box |
 | `kiln.internal.model_ref` | kiln.visuals, client and server | as `visuals.model_ref`. A Kiln-internal table for Kiln's own services, not for mods | as above |
 | `build.prop_model_bounds` | kiln.build, server | the server world's step on a **host** (a game that hosts has the client data resident) | on a dedicated server it is off as wrong-side: `PropGeometry.Model` is unknown with a reason, never empty |
-| `build.prop_collider_bounds` | kiln.build, server | never yet | **every build**: no qualified reading of prop physics shapes. `PropGeometry.Collider` stays null with `ColliderKnown` false |
 | `build.props_overlap` | kiln.build, server | `build.prop_model_bounds` and `queries.collider_residency` | the call still answers, with the matches it can prove and `Complete` false |
 | `visuals.creature_attachments` | kiln.visuals, server world | kiln.spawn, kiln.world, kiln.types, `visuals.model_ref` and `world.entity_incarnation` (the 1321983 client and server builds have it) | `List` throws `KilnUnavailableException`; `TryList` returns false with the reason. Never an empty list in place of a refusal |
 | `visuals.attachment_visibility` | kiln.visuals, server world | `visuals.creature_attachments`, `world.tracked_writes`, the `Hide` layout, and kiln.visuals declared its tracked writes of `Hide` at start | `Hide()` throws `KilnUnavailableException` |
@@ -69,7 +68,6 @@ dedicated server it is off. There is no dedicated-only behaviour.
 | null | true | known to draw no model (no model, or only an empty one) |
 | null | false | unknown. `Reason` says why: a dedicated server, a model that is not resident yet, a layout Kiln could not read |
 
-`Collider` and `ColliderKnown` work the same way. Today `ColliderKnown` is always false.
 
 `HasVisibleModel` is true when some part draws known geometry and is not hidden (the game's `Hide` flag). It is false
 when the prop is known to draw nothing (no model, an empty model, or hidden). It is null when that is not known. It does
@@ -86,12 +84,7 @@ never by its origin**. A large prop whose origin is outside the box still matche
 `Queries.EntitiesInBox`, which compares origins. The corners may be given in any order. A point box (min == max) is
 allowed. A NaN or infinite coordinate throws `ArgumentException`.
 
-- `Model`: match when the model box meets the query box. A miss needs the model known.
-- `Collider`: match when the collider box meets the query box. It is never known today, so a `Collider` query lists
-  nothing and is never `Complete`.
-- `Either` (the default): a known overlap of either extent is a match. A **miss needs both extents known**, so while
-  collider extents are unknown, any prop whose model misses is counted in `Undecided` and the answer is not `Complete`.
-  Ask with `PropExtent.Model` when you need a complete answer today.
+The default `PropExtent.Model` compares the model box with the query box. A miss requires a known model extent.
 
 `Matches` lists every prop known to match, even when the answer is incomplete. `MatchedBy` says which extent matched.
 `Complete` is true only when every candidate's requested extent was known **and** kiln.queries proved that every

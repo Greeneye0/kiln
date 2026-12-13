@@ -6,7 +6,7 @@
 // docs/re/mounts.md, the Root fallback copies the parent's whole CurrentTransform). Point p of the local box goes to
 // position + R(q) * (scale ∘ p): nonuniform scale in the model's frame, then the rotation, then the translation. All
 // eight corners are moved and enclosed, so a rotated box gives its true enclosing world box, never a moved local one.
-// Each source (model, collider) is united separately. Unknown is never empty: a part whose model or placement is not
+// Unknown is never empty: a part whose model or placement is not
 // known makes the whole prop's model extent unknown (null), and an overlap query that met it is incomplete.
 #pragma once
 #include <algorithm>
@@ -191,30 +191,13 @@ inline Geometry measure(const Part* parts, size_t count) {
 
 // ---- overlap bookkeeping ----------------------------------------------------------------------------------------------
 
-// Which extents decide a match.
-enum Extents : uint32_t { kModel = 1, kCollider = 2, kEither = 3 };
-
 struct Decision {
-    bool match_model = false, match_collider = false;
-    bool undecided = false;  // neither a match nor a proven miss for the requested extents
+    bool match_model = false;
+    bool undecided = false;
 };
 
-// A candidate's decision against the closed query box. Either: a known overlap of one extent is a match even when the
-// other is unknown; a miss needs every requested extent known and missing.
-inline Decision decide(uint32_t extents, const Extent& model, const Extent& collider, const double qmin[3],
-                       const double qmax[3]) {
-    Decision d{};
-    bool unknown = false;
-    if (extents & kModel) {
-        if (!model.known) unknown = true;
-        else if (model.any && overlaps(model.box, qmin, qmax)) d.match_model = true;
-    }
-    if (extents & kCollider) {
-        if (!collider.known) unknown = true;
-        else if (collider.any && overlaps(collider.box, qmin, qmax)) d.match_collider = true;
-    }
-    d.undecided = unknown && !d.match_model && !d.match_collider;
-    return d;
+inline Decision decide(const Extent& model, const double qmin[3], const double qmax[3]) {
+    return {model.known && model.any && overlaps(model.box, qmin, qmax), !model.known};
 }
 
 // Distinct props by (entity, incarnation): an entity id the engine reused for a new incarnation is a different prop;

@@ -591,8 +591,6 @@ kpb::Extent measure_into(const Scan& scan, const KilnModelRefApi* mr, KilnEntity
         out->model_reason = whole ? core_reason(g.model.reason) : KILN_BUILD_GEO_REASON_PARTS;
     }
     if (g.visible.known) out->flags |= KILN_BUILD_GEO_VISIBLE_KNOWN | (g.visible.visible ? KILN_BUILD_GEO_VISIBLE : 0u);
-    // No build has a qualified reading of the parts' physics shapes (docs/re/collider-registration.md): unknown.
-    out->collider_reason = KILN_BUILD_GEO_REASON_UNQUALIFIED;
     if (const auto* l = lifetime_api()) {
         uint32_t inc = 0;
         if (l->current(root, &inc) == KILN_OK) out->incarnation = inc;
@@ -656,7 +654,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
 KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t capacity,
                              KilnBuildOverlapResult* result) {
     if (!q || !result || q->size < sizeof *q || result->size < sizeof *result || q->reserved ||
-        q->extent < KILN_BUILD_EXTENT_MODEL || q->extent > KILN_BUILD_EXTENT_EITHER || (capacity && !out))
+        q->extent != KILN_BUILD_EXTENT_MODEL || (capacity && !out))
         return KILN_ERR_INVALID_ARGUMENT;
     for (size_t i = 0; i < capacity; ++i)
         if (out[i].size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
@@ -688,17 +686,15 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         ++result->scanned;
         const kpb::Extent model = measure_into(scan, mr, e, &g);
         if (!seen.insert(e, g.incarnation)) continue;
-        const kpb::Extent collider{};  // unknown: no qualified collider reading (KILN_BUILD_GEO_REASON_UNQUALIFIED)
-        const kpb::Decision d = kpb::decide(q->extent, model, collider, qmin, qmax);
+        const kpb::Decision d = kpb::decide(model, qmin, qmax);
         if (d.undecided) {
             ++result->undecided;
-            if ((q->extent & KILN_BUILD_EXTENT_MODEL) && !model.known) incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
-            if (q->extent & KILN_BUILD_EXTENT_COLLIDER) incomplete |= KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN;
+            incomplete |= KILN_BUILD_OVERLAP_MODEL_UNKNOWN;
             if (g.model_reason == KILN_BUILD_GEO_REASON_PARTS) incomplete |= KILN_BUILD_OVERLAP_PARTS;
             continue;
         }
-        if (!d.match_model && !d.match_collider) continue;
-        g.flags |= (d.match_model ? KILN_BUILD_GEO_MATCH_MODEL : 0u) | (d.match_collider ? KILN_BUILD_GEO_MATCH_COLLIDER : 0u);
+        if (!d.match_model) continue;
+        g.flags |= KILN_BUILD_GEO_MATCH_MODEL;
         if (hits < capacity) {
             g.size = out[hits].size;
             out[hits] = g;
@@ -720,9 +716,6 @@ void props_geometry_caps() {
     auto row = [&](const char* name, uint32_t state, uint32_t reason, const char* text) {
         caps->report(g_owner, kstr(name), state, reason, kstr(text));
     };
-    // Collider extents: no qualified reading of prop physics shapes on any build (unknown, never guessed).
-    row("build.prop_collider_bounds", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
-        "no qualified reading of prop collider shapes on this build: PropGeometry.Collider stays null");
     KilnBuildInfo bi{};
     bi.size = sizeof bi;
     const bool dedicated = g_api->build_info && g_api->build_info(&bi) == KILN_OK && bi.side == KILN_SIDE_SERVER;
