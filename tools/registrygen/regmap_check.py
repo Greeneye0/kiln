@@ -426,11 +426,38 @@ def provenance_problems(name, side, rec, local):
     return out
 
 
+ADVISORY_KEYS = {"measuredExeSha256", "warnAt"}
+
+
+def template_advisory(rec, side, exe_sha256):
+    """A client record's measured world-load warning threshold (regmap/README.md, kiln#272) when it was measured on this
+    exe, else None. A re-proof of the same exe keeps it; another exe is unmeasured."""
+    if not isinstance(rec, dict):
+        return None
+    a = rec.get("templateAdvisory")
+    if (side == "client" and rec.get("side") == side and str(rec.get("exeSha256", "")).lower() == exe_sha256.lower() and
+            isinstance(a, dict) and set(a) == ADVISORY_KEYS and a["measuredExeSha256"] == rec["exeSha256"] and
+            type(a["warnAt"]) is int and 0 < a["warnAt"] < 2 ** 64):
+        return dict(a)
+    return None
+
+
+def advisory_problems(name, side, rec):
+    """The optional templateAdvisory (kiln#272): a client record's own measurement, else kiln.content ignores it."""
+    if "templateAdvisory" not in rec:
+        return []
+    if template_advisory(rec, side, str(rec.get("exeSha256", ""))) is None:
+        return [f"{name}: templateAdvisory is a client record's {{\"measuredExeSha256\": <this record's exeSha256>, "
+                "\"warnAt\": <positive count>}} (kiln.content ignores any other form)"]
+    return []
+
+
 def record_problems(root):
     """The committed build records that kiln.content would not enable (review3 S3): a verified record whose regmapDigest is
     missing or is not this tree's regmap/common's. Such a record turns every registry edit off on its build, so an edit of
     regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships. A row's provenance
-    (client-only step 3) is client-offline, for a client-local row of a client record only."""
+    (client-only step 3) is client-offline, for a client-local row of a client record only. A templateAdvisory is the
+    record's own exe's measurement."""
     out = []
     digest = common_digest(root)
     cache = {}
@@ -451,6 +478,7 @@ def record_problems(root):
                 out.append(f"{name}: an instance's copy (markedLocally) was committed; commit kilnctl regproof's --out copy "
                            "(verified-regmap-*.json), or kiln.content tells every player to re-prove their own server")
             out += provenance_problems(name, side, rec, local)
+            out += advisory_problems(name, side, rec)
             if rec.get("verified") is not True:
                 continue
             want = {"server": ("lab", "carry"), "client": ("mirror", "lab", "carry")}[side]
@@ -1203,9 +1231,10 @@ def compute_aliases(root, entries, previous, previous_table, game_build):
     return regmap_ids.aliases_json(per), table
 
 
-def record(root, db, side, game_build, steam_build, entries=None, previous=None, previous_table=None):
+def record(root, db, side, game_build, steam_build, entries=None, previous=None, previous_table=None, current=None):
     """(record, id table): the record of this build from the proof; its aliases from the entries when given, else the
-    previous record's carried as they are."""
+    previous record's carried as they are. A client exe's measured templateAdvisory is kept from its earlier record
+    (`current`, or `previous` when kilnctl regproof re-proves the same exe)."""
     db.side = side
     res = check(root, db)
     proof = ("regmap_check.py --exe: every mapped row resolved and type-checked against this exe's own reflection"
@@ -1229,6 +1258,9 @@ def record(root, db, side, game_build, steam_build, entries=None, previous=None,
             "aliases": aliases}
     if meaning:
         rec["meaning"] = meaning
+    advisory = template_advisory(current, side, db.exe_sha256) or template_advisory(previous, side, db.exe_sha256)
+    if advisory:
+        rec["templateAdvisory"] = advisory
     return rec, table
 
 
@@ -1282,10 +1314,14 @@ def main(argv=None):
             if entries is None:
                 print("regmap_check: no --entries: the previous record's aliases are carried as they are", file=sys.stderr)
             prev_table = load_id_table(Path(a.ids_in)) if a.ids_in else None
-            rec, table = record(root, db, a.side, a.game_build, a.steam_build, entries, prev, prev_table)
+            out = root / "regmap" / a.side / f"{db.exe_sha256}.json"
+            try:
+                current = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
+            except (OSError, ValueError):
+                current = None
+            rec, table = record(root, db, a.side, a.game_build, a.steam_build, entries, prev, prev_table, current)
             if a.ids_out and table is not None:
                 Path(a.ids_out).write_text(json.dumps(table), encoding="utf-8")
-            out = root / "regmap" / a.side / f"{db.exe_sha256}.json"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
             print(f"regmap_check: wrote {out.relative_to(root)} (verified: {str(rec['verified']).lower()})")
