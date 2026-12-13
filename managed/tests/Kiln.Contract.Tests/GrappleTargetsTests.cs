@@ -537,6 +537,31 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Null(ModContext.CurrentMod);
     }
 
+    [Fact]
+    public void InvalidatingClientPredictionKeepsTheHostsOtherMatches()
+    {
+        _world.Role = ClientState.Hosting;
+        _world.LocalPlayer = P1;
+        using var x = Sub(Mod("a", 301), "x", _ => GrappleDecision.Accept);
+        var hs = new GrappleHandshake();
+        hs.Worlds(7, 8);
+        var peer = Peer(6, P2.Value);
+        var link = Peer(NetNative.PeerServer);
+        var hello = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        Assert.True(hs.FromClient(peer, hello));
+        hs.Request(link, hello);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, hello.Regs, 7, 1)));
+        GrappleTargets.Publish(hs.Snapshot([peer]));
+        Assert.NotNull(GrappleTargets.Published.Server);
+
+        GrappleNet.Invalidate();
+        _world.Peers = GrappleTargets.Published.ForWorld(ClientState.Hosting, 7, 8);
+        Assert.Null(_world.Peers.Server);
+        Assert.Equal(GrappleDecision.Accept, Ask(P2, Wolf));
+        peer.State = NetPeerState.Closed;
+        Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+    }
+
     // ---- the handshake ----
 
     [Fact]

@@ -41,6 +41,11 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
     internal GrapplePeers ForWorld(ClientState role, uint authority, uint prediction) =>
         (role == ClientState.Remote ? clientWorld == prediction : serverWorld == authority) ? this : Empty;
 
+    // A host's client link and server connections share a process. Dropping a client acknowledgement
+    // must not make the host refuse unrelated, still-matched players until the next service tick.
+    internal GrapplePeers WithoutServer() => server is null ? this :
+        new GrapplePeers(ByPlayer, Connected, null, sources, serverWorld: serverWorld, clock: clock);
+
     public static bool Matches(GrappleReg r, GrappleTargets.Subscription s) =>
         r.Key == s.Key && r.Revision == s.Revision && r.Requires == (int)s.Requires && (r.Supplied & (int)s.Requires) == (int)s.Requires;
 
@@ -236,7 +241,7 @@ internal static class GrappleNet
 
     private static GrappleHello Current() => Declaration(Session, ++_seq);
 
-    private static void Invalidate() => Invalidate(disconnected: false);
+    internal static void Invalidate() => Invalidate(disconnected: false);
 
     private static void Invalidate(bool disconnected)
     {
@@ -246,7 +251,7 @@ internal static class GrappleNet
             else State.InvalidateRequest();
             _dirty = true;
             _nextRequest = 0;
-            GrappleTargets.Publish(GrapplePeers.Empty);
+            GrappleTargets.Publish(GrappleTargets.Published.WithoutServer());
         }
     }
 
