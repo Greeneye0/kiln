@@ -186,6 +186,9 @@ Rows and citations: `sigdb/capabilities/map.json`.
 
 ## Evidence and qualification
 
+Both features require client world lifecycle tracking. If Kiln cannot observe world destruction, it cannot
+distinguish a reused world address or tell whether a host still has a client world. Both APIs report unavailable.
+
 Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
 file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth; the map draw reads its

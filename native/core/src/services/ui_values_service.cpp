@@ -937,7 +937,9 @@ void wire() {
     e.map_world = [](uint64_t* session, bool* live) {
         KilnSessionInfo s{};
         s.size = sizeof s;
-        if (tick::session(&s) != KILN_OK) return false;
+        // Without WorldDestroy the core can only guess liveness from a timeout. In particular
+        // HOST can mean only the server is live, and a reused client address could keep its session.
+        if (tick::session(&s) != KILN_OK || !s.lifecycle) return false;
         *session = s.sessions[KILN_WORLD_CLIENT];
         *live = *session && s.worlds[KILN_WORLD_CLIENT] &&
                 (s.state == KILN_SESSION_HOST || s.state == KILN_SESSION_REMOTE);

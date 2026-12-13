@@ -391,6 +391,12 @@ bool canvas_feature_off(std::string* why) {
                              : "the map view or its UI tick is unavailable";
         return true;
     }
+    uint64_t session = 0;
+    bool live = false;
+    if (!env().map_world || !env().map_world(&session, &live)) {
+        *why = "the client world session is unavailable";
+        return true;
+    }
     if (g_canvas_plan.load(std::memory_order_acquire) < 0) {
         std::lock_guard lk(canvas_mu());
         *why = canvases().why;

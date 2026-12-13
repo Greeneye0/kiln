@@ -77,7 +77,8 @@
       "class": 4,
       "inputs": {
         "capabilities": [
-          "map.view"
+          "map.view",
+          "world.lifecycle"
         ],
         "symbols": [
           "ui/PlayStateUi",
@@ -187,7 +188,8 @@
       "class": 4,
       "inputs": {
         "capabilities": [
-          "map.view"
+          "map.view",
+          "world.lifecycle"
         ],
         "symbols": [
           "ui/MapViewUpdate",

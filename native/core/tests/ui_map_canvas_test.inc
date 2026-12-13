@@ -879,6 +879,9 @@ void pan_world_lifetime() {
     fake::client.session++;
     CHECK(!pan_info().limits, "a limit set before the player appeared still belongs to that world");
     fake::have_client = false;
+    auto d = desc("No session", west, 0, 0, 200, 200);
+    CHECK(t->canvas_create(9, &d, &b) == KILN_ERR_UNAVAILABLE && info().state == KILN_MAP_CANVAS_OFF &&
+              std::strstr(info().reason, "session"), "a missing lifecycle cannot grant a retained canvas");
     CHECK(t->pan_limit(9, &east, &b) == KILN_ERR_UNAVAILABLE && pan_info().state == KILN_MAP_PAN_OFF,
           "an unknown world is not the startup menu");
     fake::have_client = true;
