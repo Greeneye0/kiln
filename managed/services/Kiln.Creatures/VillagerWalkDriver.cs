@@ -5,6 +5,20 @@ namespace Kiln;
 /// to start. The hold's own home layer is underneath ours and becomes effective again on release.</summary>
 internal static unsafe class VillagerWalkDriver
 {
+    internal static bool CanSteer(EntityId e)
+    {
+        if (!Villagers.Holds.SkipsWorker(e) || Guarding.Orders.ContainsKey(e)) return false;
+        var c = new CreatureRef(e, GameVillagerCombat.Owner);
+        return c.Inspect() is { HasAi: true, Dead: false } i && i.Target.IsNone && c.AiEnabled &&
+            AllowsReturn(i.State, i.Guard, (i.TemplateFeatures | i.EnabledFeatures) & ~i.DisabledFeatures);
+    }
+
+    internal static bool AllowsReturn(EnemyState state, EntityId guard, EnemyFeatures features)
+    {
+        const EnemyFeatures required = EnemyFeatures.Move | EnemyFeatures.ReturnHome;
+        return state != EnemyState.Combat && guard.IsNone && (features & required) == required;
+    }
+
     internal static bool Queue(VillagerWalk walk)
     {
         var e = walk.Villager.Entity;

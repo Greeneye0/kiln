@@ -745,7 +745,8 @@ internal sealed class VillagerFights
     internal VillagerWalks.Fight? WalkView(EntityId e)
     {
         Sync();
-        return _all.TryGetValue(e, out var f) ? new VillagerWalks.Fight(f.Mode, f.Order, _game.Target(e), f.OrderGeneration) : null;
+        return _all.TryGetValue(e, out var f) ? new VillagerWalks.Fight(f.Mode, f.Order, _game.Target(e), f.OrderGeneration,
+            f.Mod, f.WorkerSkipped && f.BrainOn && f.WakeUntilMs == 0) : null;
     }
 
     /// <summary>Since dev.33: a WalkTo of his ended: the walk back to his held post starts at the next look.</summary>

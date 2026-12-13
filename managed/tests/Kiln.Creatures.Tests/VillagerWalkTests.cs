@@ -53,6 +53,7 @@ public sealed class VillagerWalkTests
                 TeleportsOf = _ => Teleports,
                 FightOf = _ => Fight,
                 SendGoTo = (_, p) => GoTos.Add(p),
+                CanSteer = _ => true,
                 FighterWalk = w => { FighterWalks.Add(w.Target); return true; },
                 FighterRelease = (_, _) => { },
                 FighterResume = _ => Resumes++,
@@ -582,5 +583,28 @@ public sealed class VillagerWalkTests
         s.At[Ann.Entity] = new WorldPosition(0, 0.5, 0);
         s.Step();
         Assert.True(Result(w).Ok);
+    }
+
+    [Fact]
+    public void Enemy_walk_requires_a_live_worker_skip_owner_features_and_no_guard()
+    {
+        var order = new VillagerFightOrder.Hold(Post);
+        var s = new Script { Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, Ready: false) };
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None, Owner: TestMod("foreign"));
+        Assert.Equal(VillagerWalkState.Busy, Result(s.W.Start(Ann, Far, 1)).State);
+        s.Fight = new(VillagerCombatMode.Fighting, order, EntityId.None);
+        var w = s.W.Start(Ann, Far, 1);
+        s.W.CanSteer = _ => false;
+        s.Answer(QueryPathStatus.Found, true);
+        s.Step();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(w).State);
+        Assert.Empty(s.FighterWalks);
+        const EnemyFeatures both = EnemyFeatures.Move | EnemyFeatures.ReturnHome;
+        Assert.True(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, both));
+        Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Combat, EntityId.None, both));
+        Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, new EntityId(5), both));
+        Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, EnemyFeatures.Move));
+        Assert.False(VillagerWalkDriver.AllowsReturn(EnemyState.Idle, EntityId.None, EnemyFeatures.ReturnHome));
     }
 }
