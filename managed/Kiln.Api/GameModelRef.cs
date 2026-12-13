@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // GameModelRef (since 33.x, api-geometry): the one typed name of a game model shared by Kiln.Build (prop extents),
 // Kiln.Visuals (creature attachments), Kiln.Vfx (model particles) and Kiln.Ui (previews, model surfaces). Native mirror:
-// native/core/abi/services/kiln_model_ref.h (kiln.model_ref). Docs: docs/kiln/services/prop-geometry-and-attachments.md.
+// native/core/abi/services/kiln_model_ref.h (kiln.internal.model_ref). Docs: docs/kiln/services/prop-geometry-and-attachments.md.
 using System.Text;
 
 namespace Kiln;
@@ -11,8 +11,7 @@ public enum GameModelRefKind
 {
     /// <summary>No model (<c>default(GameModelRef)</c>).</summary>
     None = 0,
-    /// <summary>An item's model: what the game draws for the item held, dropped and as its icon (the item's
-    /// <c>iconModel</c>). Portable.</summary>
+    /// <summary>The item's icon model. Held and dropped models can differ. Portable.</summary>
     Item = 1,
     /// <summary>A template's model, by the template's name (a "prop key" such as <c>Prop_Lantern_01</c>). Portable.</summary>
     Prop = 2,
@@ -110,8 +109,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
         _ => GameModelRefKinds.DisplayName(Kind),
     };
 
-    /// <summary>The model of <paramref name="item"/>: what the game draws for it held, dropped and as its icon (the
-    /// item's <c>iconModel</c>).</summary>
+    /// <summary>The icon model of <paramref name="item"/>. The game may use a different model for held or dropped items.</summary>
     /// <param name="item">A real item id.</param>
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="Kiln.ItemId.None"/>.</exception>
     public static GameModelRef Item(ItemId item)
@@ -124,7 +122,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
     /// <c>Prop_Lantern_01</c>. The name is checked when a service resolves the reference, not here.</summary>
     /// <param name="propKey">The template name: 1 to <see cref="MaxPropKeyBytes"/> UTF-8 bytes, no control characters
     /// and no surrounding spaces.</param>
-    /// <exception cref="ArgumentException">The key is null, empty, too long, padded or holds a control character.</exception>
+    /// <exception cref="ArgumentException">The key is null, empty, too long, padded, malformed Unicode or holds a control character.</exception>
     public static GameModelRef Prop(string propKey)
     {
         if (!ValidPropKey(propKey, out var why)) throw new ArgumentException(why, nameof(propKey));
@@ -149,7 +147,7 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
                 ? s.Length is > 2 and <= 10 && uint.TryParse(s[2..], System.Globalization.NumberStyles.AllowHexSpecifier,
                     System.Globalization.CultureInfo.InvariantCulture, out id)
                 : uint.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out id);
-            if (!ok || id == 0) return false;
+            if (!ok || id == 0 || s.Contains('\0')) return false;
             value = new(GameModelRefKind.Item, id, null, default, 0, 0);
             return true;
         }
@@ -187,7 +185,8 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
     /// <summary>A live visual reference for one verified incarnation (Kiln services only).</summary>
     internal static GameModelRef Live(EntityRef instance, ulong session, bool clientWorld, string? displayName)
     {
-        if (instance.IsNone || !instance.HasSerial) throw new ArgumentException("a live model needs a verified incarnation", nameof(instance));
+        if (session == 0) throw new ArgumentException("a live model needs a world session", nameof(session));
+        if (instance.IsNone || instance.Serial is 0 or > uint.MaxValue) throw new ArgumentException("a live model needs a verified incarnation", nameof(instance));
         return new(GameModelRefKind.LiveVisual, 0, displayName, instance, session, clientWorld ? (byte)2 : (byte)0);
     }
 
@@ -211,8 +210,13 @@ public readonly struct GameModelRef : IEquatable<GameModelRef>
         why = "";
         if (string.IsNullOrEmpty(key)) return Fail(out why, "a prop key (template name) is required");
         if (key.Trim().Length != key.Length) return Fail(out why, "a prop key has no surrounding spaces");
-        foreach (var c in key)
-            if (char.IsControl(c)) return Fail(out why, "a prop key has no control characters");
+        for (var i = 0; i < key.Length; i++)
+        {
+            if (char.IsControl(key[i])) return Fail(out why, "a prop key has no control characters");
+            if (!char.IsSurrogate(key[i])) continue;
+            if (!char.IsSurrogatePair(key, i)) return Fail(out why, "a prop key must be valid Unicode");
+            i++;
+        }
         if (Encoding.UTF8.GetByteCount(key) > MaxPropKeyBytes) return Fail(out why, $"a prop key has at most {MaxPropKeyBytes} UTF-8 bytes");
         return true;
     }
