@@ -403,16 +403,6 @@ bool lab_bot(const KilnPlayer& player) {
     return false;
 }
 
-bool server_key(KilnEntity entity, uint64_t requested_stamp, PlayerKey& key, KilnPlayer& player) {
-    KilnSessionInfo session{};
-    session.size = sizeof session;
-    if (g_api->session(&session) != KILN_OK || !session.worlds[KILN_WORLD_SERVER] || !current_player(entity, player) ||
-        stamp(player) != requested_stamp)
-        return false;
-    key = {session.sessions[KILN_WORLD_SERVER], entity, requested_stamp};
-    return key.world != 0;
-}
-
 bool player_machine(const KilnPlayer& player, uint32_t& machine) {
     KilnPlayerSlotRaw slot{};
     slot.size = sizeof slot;
@@ -423,10 +413,20 @@ bool player_machine(const KilnPlayer& player, uint32_t& machine) {
     return true;
 }
 
-uint32_t projected_peer_mask(const KilnPlayer& player) {
+// The roster is a Pre snapshot. Check the live slot even for a host or bot that has no remote projection.
+bool server_key(KilnEntity entity, uint64_t requested_stamp, PlayerKey& key, KilnPlayer& player, uint32_t& machine) {
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (g_api->session(&session) != KILN_OK || !session.worlds[KILN_WORLD_SERVER] || !current_player(entity, player) ||
+        stamp(player) != requested_stamp || !player_machine(player, machine))
+        return false;
+    key = {session.sessions[KILN_WORLD_SERVER], entity, requested_stamp};
+    return key.world != 0;
+}
+
+uint32_t projected_peer_mask(KilnEntity entity, uint32_t machine) {
     const auto peer_mask = g_peer_mask.load(std::memory_order_acquire);
-    uint32_t machine = 0;
-    return peer_mask && player_machine(player, machine) ? peer_mask(player.entity, machine) : 0;
+    return peer_mask ? peer_mask(entity, machine) : 0;
 }
 
 bool in_server_tick() {
@@ -440,14 +440,15 @@ KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint
     if (!g_installed) { reason = g_setup_reason; return KILN_OK; }
 
     KilnPlayer player{};
-    if (!server_key(entity, requested_stamp, key, player)) return KILN_ERR_NOT_FOUND;
+    uint32_t machine = 0;
+    if (!server_key(entity, requested_stamp, key, player, machine)) return KILN_ERR_NOT_FOUND;
 
     KilnClientState client{};
     client.size = sizeof client;
     const bool local_host = g_client && g_client->state(&client) == KILN_OK &&
         client.session == KILN_SESSION_HOST && client.local_player == entity;
     remote = !local_host && !lab_bot(player);
-    const auto peer = remote ? projected_peer_mask(player) : g_installed;
+    const auto peer = remote ? projected_peer_mask(entity, machine) : g_installed;
     available = g_installed & peer & actions;
     if ((actions & Build) && !(g_installed & Build)) reason = "building hold requires qualified placement, removal, and undo gates";
     else if ((actions & Dodge) && !(g_installed & Dodge)) reason = "dodge hold has no qualified pre-cost gate";
@@ -513,9 +514,9 @@ KilnResult KILN_CALL is_installed(KilnOwner owner, KilnHandle handle, uint32_t* 
     }
     PlayerKey key{};
     KilnPlayer player{};
-    if (!server_key(hold.player.entity, hold.player.connection, key, player) || key != hold.player) return KILN_OK;
     uint32_t machine = 0;
-    if (hold.remote && (!player_machine(player, machine) || (projected_peer_mask(player) & hold.actions) != hold.actions))
+    if (!server_key(hold.player.entity, hold.player.connection, key, player, machine) || key != hold.player) return KILN_OK;
+    if (hold.remote && (projected_peer_mask(player.entity, machine) & hold.actions) != hold.actions)
         return KILN_OK;
     std::lock_guard lock(g_mutex);
     *out = g_holds.find(owner, handle) && (!hold.remote || g_confirmed[key.entity - 1].covers(hold, machine));
@@ -554,7 +555,7 @@ uint32_t KILN_CALL server_state(KilnOwner owner, KilnEntity entity, uint64_t sta
     PlayerKey key{};
     KilnPlayer player{};
     uint32_t current_machine = 0;
-    if (!server_key(entity, stamp, key, player) || !player_machine(player, current_machine) || current_machine != machine)
+    if (!server_key(entity, stamp, key, player, current_machine) || current_machine != machine)
         return 0;
     std::lock_guard lock(g_mutex);
     const auto snapshot = g_holds.snapshot(key);
@@ -571,8 +572,7 @@ KilnResult KILN_CALL server_confirm(KilnOwner owner, KilnEntity entity, uint64_t
     PlayerKey key{};
     KilnPlayer player{};
     uint32_t current_machine = 0;
-    if (!server_key(entity, stamp, key, player) || key.world != world || !player_machine(player, current_machine) ||
-        current_machine != machine)
+    if (!server_key(entity, stamp, key, player, current_machine) || key.world != world || current_machine != machine)
         return KILN_ERR_NOT_FOUND;
     std::lock_guard lock(g_mutex);
     g_confirmed[entity - 1] = {key, newest, machine, actions};
@@ -692,7 +692,7 @@ void install() {
     g_owners = service<KilnOwnersInternalApi>(KILN_OWNERS_INTERNAL_SERVICE, 1, offsetof(KilnOwnersInternalApi, owner_id));
     const auto* hooks = hooks_v2(g_api);
     KilnHandle handle = 0;
-    if (!g_players || !g_players->get || !g_players->subscribe || !g_world || !g_world->in_program ||
+    if (!g_players || !g_players->get || !g_players->raw_slot || !g_players->subscribe || !g_world || !g_world->in_program ||
         !g_owners || !g_owners->grants ||
         !hooks || hooks->header.size < offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) ||
         !hooks->subscribe_owner_retiring || hooks->subscribe_owner_retiring(g_owner, &on_owner_retiring, nullptr, &handle) != KILN_OK ||
