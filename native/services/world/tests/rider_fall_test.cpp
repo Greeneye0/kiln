@@ -173,6 +173,7 @@ FakePlayerSlot fake_slots[32]{};
 uint32_t fake_target_bonus_reads = 0;
 
 bool fake_roster_error = false;
+bool fake_layout_change = false;
 bool KILN_CALL fake_combat_is_ready() { return fake_combat_ready; }
 bool KILN_CALL fake_combat_arm() {
     ++fake_combat_arm_calls;
@@ -312,6 +313,7 @@ KilnResult KILN_CALL t_entity_open(KilnOwner, uint64_t, uint32_t kind, uint64_t 
     if (kind != KILN_WORLD_SERVER || world != fake_world_session || !entity || entity >= 32 ||
         !fake_slots[entity].in_game)
         return KILN_ERR_NOT_FOUND;
+    if (fake_layout_change) return KILN_ECS_ERR_STALE;
     out->entity = entity;
     out->generation = fake_slots[entity].generation;
     out->session = world;
@@ -398,6 +400,16 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, 100));
     assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h) != KILN_OK && !h);
     kw::g_world.store(0x40000);
+
+    // An archetype change between the two ECS reads denies the step, but is
+    // not evidence that the rider left. A later stable read can arm the hold again.
+    fake_layout_change = true;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->armed() && !svc_fall->valid(h16));
+    fake_layout_change = false;
+    assert(!svc_fall->suppress(16, 0x40000, &fake_slots[16].fall.percentage, tick.step));
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->valid(h16));
 
     // Second rider boards concurrently; Pre resets DynamicFallDamage + Velocity only, never EnemyTargetSelectionBonus.
     assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h17) == KILN_OK && h17 && svc_fall->valid(h17));

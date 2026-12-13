@@ -149,8 +149,7 @@ public:
         }
         KilnObjectRef ref{};
         const auto opened = open_entity(key.entity, key.world, &ref);
-        if (opened == KILN_ERR_NOT_FOUND || opened == KILN_ECS_ERR_STALE ||
-            (opened == KILN_OK && ref.generation != key.generation)) {
+        if (entity_replaced(opened, ref, key.generation)) {
             body.identity = Identity::Gone;
             return body;
         }
@@ -265,7 +264,8 @@ struct VisualHost {
         if (key.world != game.world() || key.entity <= kiln::entitystamp::kMaxPlayerId) return Identity::Gone;
         KilnObjectRef ref{};
         const auto rc = open_entity(key.entity, key.world, &ref);
-        if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE) return Identity::Gone;
+        // A stale open may just be an archetype change. Retry without losing the child.
+        if (rc == KILN_ERR_NOT_FOUND) return Identity::Gone;
         if (rc != KILN_OK || !ref.generation) return Identity::Unknown;
         if (key.generation && key.generation != ref.generation) return Identity::Gone;
         if (!key.generation) {

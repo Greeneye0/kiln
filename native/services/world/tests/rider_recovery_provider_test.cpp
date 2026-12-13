@@ -189,7 +189,8 @@ bool seh_copy(void* out, const void* source, size_t size) {
     std::memcpy(out, source, size);
     return true;
 }
-KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult open_result = KILN_ERR_UNAVAILABLE;
+KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef*) { return open_result; }
 const void* component(KilnEntity, uint32_t, uint32_t*) { return nullptr; }
 int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
@@ -346,6 +347,12 @@ static void lab_admission_gating() {
     labbot_present = false, labbot_available = 0, guard_installed = false;
     start_world_service(false);
     assert(!kw::rider_recovery_lab_admission() && !provider->seat(&request) && pres(3) == 0);
+    // An open invalidated by a layout change does not prove replacement.
+    kw::open_result = KILN_ECS_ERR_STALE;
+    assert(provider->live(&rider) == kw::recover::Live::Unknown);
+    kw::open_result = KILN_ERR_NOT_FOUND;
+    assert(provider->live(&rider) == kw::recover::Live::Replaced);
+    kw::open_result = KILN_ERR_UNAVAILABLE;
     // The marker alone does not open it without a lab.
     start_world_service(true);
     assert(kw::rider_recovery_lab_admission());

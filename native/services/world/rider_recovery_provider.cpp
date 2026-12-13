@@ -154,7 +154,7 @@ Live KILN_CALL live(const KilnAttachmentKey* r) {
     if (game_world_session(kServer) != r->world) return Live::WorldEnded;
     KilnObjectRef ref{};
     const auto rc = core_entity_open(r->world, r->entity, &ref);
-    if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE || (rc == KILN_OK && ref.generation != r->generation))
+    if (entity_replaced(rc, ref, r->generation))
         return Live::Replaced;
     if (rc != KILN_OK) return Live::Unknown;
     const auto session = rider_identity::player(g_api, r->entity, r->player_session);

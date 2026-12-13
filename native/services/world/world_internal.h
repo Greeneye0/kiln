@@ -293,6 +293,11 @@ KilnResult KILN_CALL t_entity_open(KilnOwner owner, uint64_t reload_epoch, uint3
 KilnResult KILN_CALL t_entity_validate(KilnOwner owner, const KilnObjectRef* ref, KilnObjectInfo* out);
 KilnResult core_entity_open(uint64_t world, KilnEntity entity, KilnObjectRef* out);
 bool core_entity_live(const KilnObjectRef& ref);
+// entity_open can return STALE solely because the archetype changed between its
+// two reads. Only absence or a confirmed generation change ends the old identity.
+inline bool entity_replaced(KilnResult opened, const KilnObjectRef& ref, uint32_t expected) {
+    return opened == KILN_ERR_NOT_FOUND || (opened == KILN_OK && ref.generation != expected);
+}
 KilnResult KILN_CALL t_ecs_context_snapshot(KilnEcsContextInfo* out);
 KilnResult KILN_CALL t_ecs_query(KilnOwner owner, const KilnEcsQueryRequest* request, KilnObjectRef* out,
                                  uint32_t capacity, uint32_t* required, uint32_t* state);
