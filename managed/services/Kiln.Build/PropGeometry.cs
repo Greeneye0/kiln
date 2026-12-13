@@ -96,6 +96,10 @@ public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Compl
 
 public static partial class Build
 {
+    // Like Terrain.BackendFactory, installed only by an offline harness and cleared when it ends.
+    internal static Func<EntityId, PropGeometry?>? OfflineBounds { get; set; }
+    internal static Func<WorldAabb, PropFilter, PropOverlap>? OfflineOverlap { get; set; }
+
     /// <summary>The capability rows of prop extents (kiln.build reports them; Kiln.Build lowers them for an older table).</summary>
     internal static class GeometryCaps
     {
@@ -115,6 +119,11 @@ public static partial class Build
     [RequiresCapability("kiln.build")]
     public static unsafe PropGeometry? PropBounds(EntityId entity)
     {
+        if (OfflineBounds is { } offline)
+        {
+            Services.RequireTickThread("Build.PropBounds");
+            return offline(entity);
+        }
         var t = PropGeometryNative.Of(Require("Build.PropBounds"));
         if (t == null) throw GeometryOlder(GeometryCaps.ModelBounds);
         if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
@@ -146,6 +155,12 @@ public static partial class Build
             throw new ArgumentOutOfRangeException(nameof(extent), extent, "not a PropExtent");
         if ((filter & ~(PropFilter.All | PropFilter.Saved | PropFilter.Placed)) != 0)
             throw new ArgumentOutOfRangeException(nameof(filter), filter, "unrecognized prop filter bits");
+        if (OfflineOverlap is { } offline)
+        {
+            Services.RequireTickThread("Build.PropsOverlapping");
+            return offline(new WorldAabb(new(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z)),
+                new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z))), filter);
+        }
         var t = PropGeometryNative.Of(Require("Build.PropsOverlapping"));
         if (t == null) throw GeometryOlder(GeometryCaps.Overlap);
         if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);

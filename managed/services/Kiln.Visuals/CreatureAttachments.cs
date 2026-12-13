@@ -83,6 +83,8 @@ public static class CreatureAttachments
         return result.Error is null;
     }
 
+    internal static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? OfflineList { get; set; }
+
     private readonly record struct Answer(IReadOnlyList<CreatureAttachment>? List, Exception? Error);
 
     private static unsafe Answer Read(EntityRef creature, string api)
@@ -93,6 +95,7 @@ public static class CreatureAttachments
             return new(null, ServiceCaps.Unavailable(ListCapability, "no authoritative server world on this thread"));
         try
         {
+            if (OfflineList is { } offline) return new(offline(creature), null);
             if (creature.HasSerial && !creature.IsAlive)
                 return new(null, new ArgumentException($"{creature} is gone: the reference names an earlier creature", nameof(creature)));
         }

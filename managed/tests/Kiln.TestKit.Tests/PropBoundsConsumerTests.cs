@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+using System.Numerics;
+using Xunit;
+
+namespace Kiln.TestKit.Tests;
+
+public sealed class PropBoundsConsumerTests
+{
+    private static PropGeometry Prop(uint id, PropFlags flags, bool known = true)
+    {
+        var placed = new PlacedProp(new(id), Guid.Empty, "Landmark", new(900, 0, 0), Quaternion.Identity,
+            Vector3.One, 0, TemplateKind.Prop, flags);
+        return known ? new(placed, new(new(10, 0, 0), new(920, 2, 2)), true, "") : new(placed, null, null, "unknown");
+    }
+
+    [Fact]
+    public void PropBounds_UsesExtentsAndKeepsPartialMatchesInOrder()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        kiln.SetPropBounds([Prop(4005, PropFlags.Placed), Prop(4000, PropFlags.Saved), Prop(4004, PropFlags.Placed),
+            Prop(4003, PropFlags.Placed, false)]);
+        var hits = kiln.Run(() => Build.PropsOverlapping(new(10, 1, 1), default));
+        Assert.Equal(new uint[] { 4004, 4005 }, hits.Matches.Select(p => p.Prop.Entity.Value));
+        Assert.False(hits.Complete);
+        Assert.Equal(1, hits.Undecided);
+        Assert.True(kiln.Run(() => Build.PropBounds(new(4004)))!.HasVisibleModel);
+        hits = kiln.Run(() => Build.PropsOverlapping(default, new(10, 1, 1), filter: PropFilter.Saved));
+        Assert.True(hits.Complete);
+        Assert.Equal(4000u, Assert.Single(hits.Matches).Prop.Entity.Value);
+        kiln.SetPropBounds([], resident: false);
+        Assert.False(kiln.Run(() => Build.PropsOverlapping(default, default)).Complete);
+        kiln.SetPropBounds([]);
+        Assert.True(kiln.Run(() => Build.PropsOverlapping(default, default)).Complete);
+        kiln.Capabilities.Override("build.prop_model_bounds", false);
+        Assert.False(kiln.Run(() => Build.PropsOverlapping(default, default)).Complete);
+    }
+
+    [Fact]
+    public void VisualAttachment_SessionReplacementAndHarnessDisposalDiscardEarlierChildren()
+    {
+        var creature = new EntityRef(new(5000), 7);
+        var child = new EntityRef(new(6000), 3);
+        using (var kiln = new KilnHarness())
+        {
+            kiln.Boot();
+            kiln.Step();
+            kiln.SetCreatureAttachments(creature, 7, (child, "HandR", "Lantern"));
+            var first = Assert.Single(kiln.Run(() => CreatureAttachments.List(creature)));
+            kiln.SetCreatureAttachments(creature, 8, (child, "HandR", "Lantern"));
+            var second = Assert.Single(kiln.Run(() => CreatureAttachments.List(creature)));
+            Assert.NotEqual(first.Model, second.Model);
+            Assert.False(second.Model.IsPortable);
+            kiln.SetCreatureAttachments(creature, 8);
+            Assert.Empty(kiln.Run(() => CreatureAttachments.List(creature)));
+            kiln.Capabilities.Override(CreatureAttachments.ListCapability, false);
+            Assert.False(kiln.Run(() => CreatureAttachments.TryList(creature, out _, out _)));
+        }
+        using var fresh = new KilnHarness();
+        fresh.Boot();
+        fresh.Step();
+        Assert.False(fresh.Run(() => CreatureAttachments.TryList(new(creature.Id, 0), out _, out _)));
+    }
+}
