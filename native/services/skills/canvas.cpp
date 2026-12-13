@@ -48,6 +48,7 @@ constexpr const char* kFeature = "skills.canvas";
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+bool g_hooked = false;
 std::atomic<bool> g_on{false}, g_fault{false};
 std::atomic<uint64_t> g_read_ms{0}, g_draw_ms{0}, g_draws{0}, g_copies{0};
 std::atomic<uint32_t> g_glides_done{0}, g_glides_dropped{0};
@@ -473,8 +474,7 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
         lower(KILN_CAP_REASON_FAULTED, why);
     } else {
         (void)sub.detach();
-        g_on = true;
-        set_text(g_detail, sizeof g_detail, "");
+        g_hooked = true;  // ready() enables reads and glides after it has the client world subscription
     }
     return api->register_service(owner, str(KILN_SKILLS_CANVAS_SERVICE), &kTable);
 }
@@ -489,10 +489,12 @@ void warn_if_overfull(uint32_t nodes) {
 }
 
 void ready() {
-    if (!g_on.load()) return;
+    if (!g_hooked || g_on.load() || g_fault.load()) return;
     KilnHandle h = 0;
-    if (g_api->subscribe_world(g_owner, &on_world, nullptr, &h) != KILN_OK)
-        logf(KILN_LOG_WARN, "skills: no world events for the skill-tree page: a copy may outlive its world until the page draws");
+    if (!g_api->subscribe_world || g_api->subscribe_world(g_owner, &on_world, nullptr, &h) != KILN_OK)
+        return turn_off(KILN_CAP_REASON_FAULTED, "the skill-tree canvas could not subscribe to client world changes");
+    set_text(g_detail, sizeof g_detail, "");
+    g_on = true;
     logf(KILN_LOG_INFO, "skills: the game's skill-tree page is read while a mod asks, and its view glides on request (skills.canvas)");
 }
 
