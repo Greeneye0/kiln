@@ -433,7 +433,8 @@ extern std::atomic<HANDLE> g_port;  // below: the IOCP Kiln's container joined (
 extern std::atomic<bool> g_disk_on;      // below: this start's disk container (hk_CreateFileW lets the game share it)
 extern std::wstring g_disk_path;
 extern std::atomic<HANDLE> g_disk_open;  // the game's open of it
-std::atomic<bool> g_disk_admitting{false};  // only a read handle opened while creating this queue can qualify it
+// The verified game open is synchronous inside AsyncIoCreate. A parallel diagnostic open is unrelated.
+thread_local bool g_disk_admitting = false;
 struct IoCfg {
     IoPath* paths;
     uint64_t count;
@@ -501,12 +502,17 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     if (disk) {
         g_container_index = 0xFFFF;
         g_disk_open.store(nullptr);
-        g_disk_admitting.store(true);
     } else {
         g_container_index = static_cast<uint16_t>(old_count);
     }
-    const KilnResult orig_rc = ev.call_original();
-    if (disk) g_disk_admitting.store(false);
+    const KilnResult orig_rc = [&] {
+        struct Admission {
+            bool previous = g_disk_admitting;
+            ~Admission() { g_disk_admitting = previous; }
+        } scope;
+        g_disk_admitting = disk;
+        return ev.call_original();
+    }();
     restore_cfg.restore();
     void* q = orig_rc == KILN_OK ? ev.result() : nullptr;
     if (!q) {
@@ -625,7 +631,7 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
         HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
         HANDLE expected = nullptr;
         if (d && d != INVALID_HANDLE_VALUE && disp == OPEN_EXISTING && (flags & FILE_FLAG_OVERLAPPED) &&
-            (access & GENERIC_READ) && g_disk_admitting.load() && g_disk_open.compare_exchange_strong(expected, d)) {
+            access == GENERIC_READ && g_disk_admitting && g_disk_open.compare_exchange_strong(expected, d)) {
             if (g_disk_opens.fetch_add(1, std::memory_order_relaxed) == 0)
                 LOGI("assets: the game opened Kiln's content file (handle %p, flags 0x%lx)", d, flags);
         }

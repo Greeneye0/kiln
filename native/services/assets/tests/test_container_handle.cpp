@@ -17,6 +17,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 using HANDLE = void*;
@@ -102,7 +103,7 @@ struct ContentSnap {
 };
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint16_t> g_container_index{0xFFFF};
-std::atomic<bool> g_disk_admitting{false};  // owned by on_io_create_override outside container_handle.inc
+thread_local bool g_disk_admitting = false;  // owned by on_io_create_override outside container_handle.inc
 bool queue_open = true;
 void disk_report_queue(bool opened) { queue_open = opened; }
 std::wstring g_container_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content.dat";
@@ -246,6 +247,13 @@ int main() {
     check(!ka::g_disk_open.load(), "disk.open: an unrelated overlapped read before queue creation is ignored");
     ka::hk_CloseHandle(early);
     ka::g_disk_admitting = true;
+    next_handles = {H(0x4081)};
+    std::thread unrelated([] {
+        ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+    });
+    unrelated.join();
+    check(!ka::g_disk_open.load(), "disk.open: another thread cannot supply the queue's handle");
+    ka::hk_CloseHandle(H(0x4081));
     next_handles = {H(0x4090)};
     HANDLE probe = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, 3, 0x2000080, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an initial probe is not the queue's read handle");
