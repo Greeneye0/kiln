@@ -19,8 +19,20 @@ def peer(port, name):
     return Lab(port, name=name, channels=[(CHANNEL, "1")], props={PROPERTY: "1"})
 
 
+class _ContentReader(nt.R):
+    def varu(self):
+        # NetReader.VarUInt accepts at most ten bytes for counts and blob lengths.
+        value = 0
+        for shift in range(0, 64, 7):
+            b = self.u8()
+            value |= (b & 0x7f) << shift
+            if b < 0x80:
+                return value
+        raise ValueError("varint too long")
+
+
 def snapshot(body):
-    r = nt.R(body)
+    r = _ContentReader(body)
     # Mirror OfferTextSync.Snapshot.Decode. A dict comprehension would hide duplicate IDs.
     try:
         epoch, revision, count = r.u64(), r.u64(), r.varu()
@@ -63,7 +75,7 @@ def definitions(link, expected, seconds=28):
         body = link.take(CHANNEL, MSG_PART, seconds=1)
         if body is None:
             continue
-        r = nt.R(body)
+        r = _ContentReader(body)
         format_id, state = r.u16(), r.u32()
         r.u64()  # generation
         r.u32()  # decompressed length

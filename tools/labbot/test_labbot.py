@@ -501,6 +501,15 @@ class LabBotTests(unittest.TestCase):
             with self.subTest(frame=frame), self.assertRaises(AssertionError):
                 snapshot(frame)
 
+    def test_offer_replay_rejects_counts_and_lengths_beyond_the_wire_limit(self):
+        from verify_offer_text import snapshot
+        header = bytes(nt.W().u64(1).u64(2).b)
+        tag = bytes(nt.W().u32(1454514655).b)
+        overlong_one = b"\x81" + b"\x80" * 9 + b"\0"
+        for frame in (header + overlong_one + tag + b"\1A", header + b"\1" + tag + overlong_one + b"A"):
+            with self.subTest(frame=frame), self.assertRaises(AssertionError):
+                snapshot(frame)
+
     def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
         from verify_offer_text import check_definitions
         live = dict(epoch=1, revision=2, texts={3: "A", 4: "B"})
