@@ -3518,14 +3518,24 @@ one edit set for kiln-core, and calls it only when the set changed.
   stops, the edit set is cleared.
 - Kiln never sets the game's own debug outline, and offers no way to.
 
-### Not verified
+### Seen in a game, and not verified
 
-Not seen in a real game yet: a read of `Ui.GameHud.Parts`, the entries and an arrangement of the parts, `Hide` handles, and
-the managed pivot and nested rules against what the game draws. kiln-core itself moved, hid and scaled parts in a game test
-(see [the service page](services/game-hud.md)). The managed planning assumes the game's clip area for the scale pivot is
-the whole measured HUD space, that a part inside another is positioned in the outer part's frame, and that the HUD space
-is a 1080-high canvas (otherwise there are no entries). `Loot` and `Multitool` are probably never seen on the current build,
-and `Crosshair` has no screen-space rectangle.
+Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod):
+
+- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 13 parts, and `Hud.Panels`
+  has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
+- In an arrangement, `MoveTo` put the vitals at 400, 300 pixels and the buffs (inside them) at 900, 500, and `Resize`
+  scaled the hotbar to 1.4. A picture showed each where its reported rectangle says. A compass hidden in the draft stayed
+  on screen until `Apply`, then went away.
+- `Apply` wrote `_hud-layout.json`. After a restart of the game the same layout was back without a command.
+- A `Hide` handle hid the quest tracker, and its release showed it again.
+- `ResetAll` and `Apply` put every part back and left the layout file without entries.
+
+Not verified: a scaled inner part inside a scaled outer part, a part near a third boundary where the pivot changes, a
+profile switch, a managed reload, another resolution or an ultrawide display, and a controller. The managed planning
+assumes the game's clip area for the scale pivot is the whole measured HUD space, that a part inside another is positioned
+in the outer part's frame, and that the HUD space is a 1080-high canvas (otherwise there are no entries). `Loot` and
+`Multitool` are probably never seen on the current build, and `Crosshair` has no screen-space rectangle.
 
 ## Floating damage numbers
 
