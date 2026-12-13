@@ -474,6 +474,48 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(42, Value(Store, 0));
     }
 
+    [Theory]
+    [InlineData("absent")]
+    [InlineData("partial")]
+    [InlineData("bad hash")]
+    [InlineData("corrupt blob")]
+    public void PruningPreservesTheOnlyLoadableFallbackOfAGameBackup(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FiveBundles(13);
+        _h.Save(1);
+        Set(0, 20);
+        _h.Save(2);
+        var first = Confirmed(1, 1001);
+        var second = Confirmed(2, 1002);
+        var only = Assert.Single(Store.BlobsOf(first).Except(Store.BlobsOf(second)));
+        File.SetLastWriteTimeUtc(only, DateTime.UtcNow.AddDays(-1));
+        switch (damage)
+        {
+            case "absent": File.Delete(second); break;
+            case "partial": File.WriteAllText(second, "{}"); break;
+            case "bad hash": File.WriteAllText(second, "{\"bundles\":{\"world/mod-0\":{\"sha256\":\"bad\"}}}"); break;
+            case "corrupt blob":
+                var blob = Assert.Single(Store.BlobsOf(second).Except(Store.BlobsOf(first)));
+                File.WriteAllBytes(blob, new byte[new FileInfo(blob).Length]);
+                break;
+        }
+        FakeSavesTable.WriteWorldHeader(Path.Combine(Path.GetDirectoryName(file)!, "backup", "world0.ksd.backup-3"), world, 2, 1002);
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(13, Value(Store, 0));
+        for (uint gen = 3; gen <= 41; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(first), "pruning lost the only readable generation for the backup");
+        Assert.True(File.Exists(only));
+        Assert.Equal(DataMatch.Older, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(13, Value(Store, 0));
+    }
+
     [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {

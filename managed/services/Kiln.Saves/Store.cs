@@ -311,9 +311,7 @@ internal sealed unsafe class WorldStore
         {
             Io("list");
             var all = ListManifests(dir);
-            var order = Candidates(all, revision, unix).ToList();
-            foreach (var m in all.Where(m => !m.Pending && m.Revision < revision).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
-                order.Add((m, DataMatch.Older));
+            var order = Candidates(all, revision, unix, older: true);
             var unusable = new List<string>();
             foreach (var (m, match) in order)
             {
@@ -974,7 +972,7 @@ internal sealed unsafe class WorldStore
     // Backups must carry a generation the loader will actually use. A pending manifest can be a newer
     // staging of the same revision after rollback. An undated confirmation has only the same evidence
     // as a staging once the game file's time is known. Never substitute a different known timestamp.
-    private static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix)
+    internal static IEnumerable<(ManifestName m, DataMatch match)> Candidates(List<ManifestName> all, uint rev, uint unix, bool older = false)
     {
         if (unix != 0)
             foreach (var m in all.Where(m => !m.Pending && m.Revision == rev && m.Unix == unix))
@@ -990,6 +988,9 @@ internal sealed unsafe class WorldStore
             var dated = all.Where(m => !m.Pending && m.Revision == rev && m.Unix != 0).Take(2).ToArray();
             if (dated.Length == 1) yield return (dated[0], DataMatch.Staged);
         }
+        if (older)
+            foreach (var m in all.Where(m => !m.Pending && m.Revision < rev).OrderByDescending(m => m.Revision).ThenByDescending(m => m.Unix))
+                yield return (m, DataMatch.Older);
     }
 
     /// <summary>The first candidate for the backup's revision that will actually load, including blob checks.</summary>

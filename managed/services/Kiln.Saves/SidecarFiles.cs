@@ -405,7 +405,10 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var all = files.Select(m => m.Name).ToList();
             var stamps = files.ToDictionary(m => m.Name.Path, m => (m.Size, m.Written), StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var m in all.Where(m => !m.Pending).OrderByDescending(m => m.Revision).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
+            var confirmed = all.Where(m => !m.Pending).OrderByDescending(m => m.Revision).ToList();
+            foreach (var m in confirmed.Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
+            // After rollback, higher revisions on a previous branch must not crowd the active window out.
+            foreach (var m in confirmed.Where(m => m.Revision <= job.Rev).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
             if (_forced is { } fb) keep.Add(WorldStore.CommittedPath(root, fb.Revision, fb.Unix));  // what the unforced generations after it fall back to
             // An unresolved folder can also leave a confirmation with no file time, or only a pending manifest.
             // Once the path returns, keep those candidates for revisions still in the backup rotation.
@@ -415,37 +418,56 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             // The writer prioritizes stagings over confirmations. After rollback a higher revision
             // on disk can belong to the old timeline, even while this world's next write is pending.
             foreach (var m in all.Where(m => m.Pending && m.Revision > job.Rev)) keep.Add(m.Path);
+            // Plan the entire sweep before the first delete. A world saved without Kiln may have no
+            // matching manifest at all. Protect what Load would use, including an older fallback. If a
+            // kept manifest is unreadable we cannot know which blobs are free, so defer the sweep.
+            var check = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (rev, time) in wanted)
+            {
+                if (!confirmed.Any(m => m.Revision < rev && !keep.Contains(m.Path))) continue;
+                foreach (var (candidate, _) in WorldStore.Candidates(all, rev, time, older: true))
+                {
+                    keep.Add(candidate.Path);
+                    check.Add(candidate.Path);
+                    break; // if this candidate is damaged the validation below stops all deletion
+                }
+            }
+            if (!stamps.ContainsKey(WorldStore.CommittedPath(root, job.Rev, unix))) return PruneResult.Unverified;
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            var verified = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in all.Where(m => keep.Contains(m.Path)))
+            {
+                if (stagingWaiting()) return PruneResult.Staging;
+                var p = m.Path;
+                var stamp = stamps[p];
+                try
+                {
+                    if (!_blobLists.TryGetValue(p, out var known) || known.Size != stamp.Size || known.Written != stamp.Written)
+                    {
+                        var man = WorldStore.ReadManifest(disk.ReadAll(p), m, job.WorldId);
+                        var names = man["bundles"]!.AsObject().Select(kv => WorldStore.BlobHash(kv.Key, kv.Value)).ToArray();
+                        _blobLists[p] = known = (stamp.Size, stamp.Written, names);
+                    }
+                    referenced.UnionWith(known.Blobs);
+                    if (!check.Contains(p)) continue;
+                    foreach (var sha in known.Blobs)
+                    {
+                        if (stagingWaiting()) return PruneResult.Staging;
+                        if (verified.Add(sha)) WorldStore.ReadBlob(sha, disk.ReadAll(WorldStore.BlobPath(root, sha)));
+                    }
+                }
+                catch (Exception e) when (WorldStore.Unreadable(e))
+                {
+                    _blobLists.Remove(p);
+                    return PruneResult.Unverified;
+                }
+            }
             int dropped = 0, blobsDropped = 0;
             foreach (var m in all.Where(m => !keep.Contains(m.Path)))
             {
                 if (stagingWaiting()) return PruneResult.Staging;
                 disk.Delete(m.Path);
                 dropped++;
-            }
-            var referenced = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var p in keep)
-            {
-                if (stagingWaiting()) return PruneResult.Staging;
-                var stamped = stamps.TryGetValue(p, out var stamp);
-                if (stamped && _blobLists.TryGetValue(p, out var known) && known.Size == stamp.Size && known.Written == stamp.Written)
-                {
-                    referenced.UnionWith(known.Blobs);
-                    continue;
-                }
-                try
-                {
-                    var named = new List<string>();
-                    if (JsonNode.Parse(disk.ReadAll(p))?["bundles"] is JsonObject list)
-                        foreach (var (_, e) in list)
-                            if (e?["sha256"]?.GetValue<string>() is { } sha) named.Add(sha);
-                    referenced.UnionWith(named);
-                    if (stamped) _blobLists[p] = (stamp.Size, stamp.Written, named.ToArray());
-                }
-                catch (Exception e) when (e is IOException or JsonException)
-                {
-                    _blobLists.Remove(p);
-                    return PruneResult.Done;  // unsure what is referenced: keep every blob
-                }
             }
             var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
             var blobs = disk.List(() => Directory.EnumerateFiles(Path.Combine(root, "blobs"), "*", SearchOption.AllDirectories)
