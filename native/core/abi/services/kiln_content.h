@@ -440,7 +440,8 @@ typedef struct KilnContentApi {
     /* ---- appended to v4, since dev.33 (check header.size) ---- */
 
     /* dev.33: replace the active custom-offer text snapshot in the client process (thread-safe). JSON array of
-     * {"id": uint32, "text": string}. An empty array clears the active texts. The existing game/content tags take
+     * {"id": uint32, "text": string}. Pass {NULL, 0} to check readiness without changing the active texts.
+     * KILN_OK requires both offer lookups. An empty JSON array clears the active texts. Existing game/content tags take
      * precedence. The table keeps at most 128 active tags and 4096 stable text views over the process lifetime. */
     KilnResult(KILN_CALL* replace_offer_texts)(KilnStr snapshot);
 } KilnContentApi;

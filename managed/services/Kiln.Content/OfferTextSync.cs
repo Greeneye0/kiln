@@ -271,14 +271,15 @@ internal static unsafe class OfferTextSync
         get
         {
             var table = Content.T;
-            return table != null && table->Header.Size >= (uint)sizeof(ContentNative.Table) && table->ReplaceOfferTexts != null;
+            // The table slot also exists when one of the two optional client lookups failed to start.
+            return ContentNative.HasOfferTexts(table) && table->ReplaceOfferTexts(default) == ContentNative.Ok;
         }
     }
 
     private static bool Install(Snapshot? snapshot)
     {
-        if (!NativeAvailable) return false;
         var table = Content.T;
+        if (!ContentNative.HasOfferTexts(table)) return false;
         using var payload = new ContentNative.Utf8(snapshot?.Entries().ToJsonString() ?? "[]");
         return table->ReplaceOfferTexts(payload.Str) == ContentNative.Ok;
     }

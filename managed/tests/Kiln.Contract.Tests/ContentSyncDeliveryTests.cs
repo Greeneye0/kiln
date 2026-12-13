@@ -152,6 +152,39 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeLabel(ulong owner, NativeStr label) => 0;
 
+    private static int _offerProbes, _offerReadiness;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeOfferTexts(NativeStr snapshot)
+    {
+        if (snapshot.Ptr != null || snapshot.Len != 0) return ContentNative.InvalidArgument;
+        ++_offerProbes;
+        return _offerReadiness;
+    }
+
+    [Fact]
+    public void Offer_text_negotiation_requires_both_client_lookups_and_never_clears_the_snapshot()
+    {
+        var table = Content.T;
+        _offerProbes = 0;
+        _offerReadiness = ContentNative.Unavailable;
+        Assert.False(OfferTextSync.NativeAvailable);
+        table->ReplaceOfferTexts = &FakeOfferTexts;
+        table->Header.Version = 3;
+        Assert.False(OfferTextSync.NativeAvailable);
+        table->Header.Version = 4;
+        table->Header.Size = (uint)Marshal.OffsetOf<ContentNative.Table>(nameof(ContentNative.Table.ReplaceOfferTexts));
+        Assert.False(OfferTextSync.NativeAvailable);
+        Assert.Equal(0, _offerProbes);
+        table->Header.Size = (uint)sizeof(ContentNative.Table);
+        Assert.False(OfferTextSync.NativeAvailable);
+        _offerReadiness = ContentNative.InvalidArgument;
+        Assert.False(OfferTextSync.NativeAvailable);
+        _offerReadiness = ContentNative.Ok;
+        Assert.True(OfferTextSync.NativeAvailable);
+        Assert.Equal(3, _offerProbes);
+    }
+
     public ContentSyncDeliveryTests()
     {
         _registryExport = null; _registryGeneration = 1; _applies = 0; _balanceReady = true; _balanceRevision = 0; AppliedDocuments.Clear();

@@ -5015,6 +5015,7 @@ KilnResult missing_index_set(const char* text, size_t len) {
 
 KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot) {
     if (!g_text_on || !nc_subs().loca_lookup_after.ok() || !nc_subs().loca_record_after.ok()) return KILN_ERR_UNAVAILABLE;
+    if (!snapshot.ptr && !snapshot.len) return KILN_OK; // handshake probe, leave the active snapshot alone
     try { return replace_offer_texts(snapshot); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }

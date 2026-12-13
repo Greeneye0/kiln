@@ -39,7 +39,8 @@ All calls run on the tick thread, on a server.
 | `Offers.Available` | False if offer component changes, interaction events or world positions are unavailable. |
 
 - `text` sets the words shown for that offer. The server sends those words to compatible Kiln clients with content
-  sync enabled. The offer belongs to the entity, so everyone sees the same words. Its ID is `Offers.CustomVerbId(text)`
+  sync enabled. A joining client advertises support only when both prompt lookups are available.
+  The entity has one shared label. Its ID is `Offers.CustomVerbId(text)`
   (the same ID EMF uses). Use `text: null` and a word from `OfferVerbs` for an authored game prompt.
 - Custom text must be 1–63 UTF-8 bytes. Up to 128 distinct prompt texts can be active in a world, with a limit of
   4,096 distinct texts retained per process. Remove an offer before adding another text for the same entity.

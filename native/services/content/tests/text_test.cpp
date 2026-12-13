@@ -572,6 +572,8 @@ void check_offer_hook_failure() {
     check(text(fake::kManaCost, &out) == KILN_OK && out == "Mana Cost", "normal game lookup still works");
     check(!fake::loca_after_fn && !fake::record_after_fn && kc::nc_offer_texts_api({"[]", 2}) == KILN_ERR_UNAVAILABLE,
           "a partial offer hook pair cannot accept snapshots");
+    check(kc::nc_offer_texts_api({nullptr, 0}) == KILN_ERR_UNAVAILABLE,
+          "a partial offer hook pair cannot advertise offer text support");
 }
 
 void case_offer_world_stop() {
@@ -584,6 +586,10 @@ void case_offer_world_stop() {
     kc::reset_ws(KILN_WORLD_CLIENT, fake::kClientWorld, 1);
     check(kc::nc_offer_texts_api({rows.data(), rows.size()}) == KILN_OK, "installed prompt in a joined world");
     const auto* held = kc::offer_text_for(tag);
+    check(kc::nc_offer_texts_api({nullptr, 0}) == KILN_OK && held && kc::offer_text_for(tag) == held,
+          "probing offer readiness preserves the installed prompt");
+    check(kc::nc_offer_texts_api({nullptr, 1}) == KILN_ERR_INVALID_ARGUMENT &&
+          kc::nc_offer_texts_api({"", 0}) == KILN_ERR_INVALID_ARGUMENT, "only a null, empty slice is a probe");
     KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_PREDICTION, 1, 0x8000};
     kc::on_world(&stop, nullptr);
     check(fake::ui_draws(tag) == label, "prediction teardown preserves the client prompt");

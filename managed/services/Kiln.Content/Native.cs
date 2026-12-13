@@ -159,6 +159,10 @@ internal static unsafe class ContentNative
     internal static bool HasText(Table* t) =>
         t != null && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.GetTextInfo)) + (uint)sizeof(nint) && t->Text != null && t->GetTextInfo != null;
 
+    /// <summary>The v4 table includes the offer-text slot. The client lookups can still be unavailable.</summary>
+    internal static bool HasOfferTexts(Table* t) =>
+        Has(t, 4) && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.ReplaceOfferTexts)) + (uint)sizeof(nint) && t->ReplaceOfferTexts != null;
+
     /// <summary>The table has the OwnText slot (appended to v4 in 0.2.0-dev.32.37).</summary>
     internal static bool HasOwnText(Table* t) =>
         t != null && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.OwnText)) + (uint)sizeof(nint) && t->OwnText != null;
