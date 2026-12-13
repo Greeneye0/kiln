@@ -32,6 +32,7 @@
 // on the slice's thread, reading the list through one atomic load. Lists a slice may still hold are freed two
 // publications later (a slice of the step before a Pre has returned by the next Pre's end).
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -53,13 +54,31 @@ constexpr uint64_t kScanStepsFailed = 25, kScanStepsActive = 250;  // waiting or
 constexpr int32_t kPriority = 1000000;  // first among the Befores: the switch is set before any other stage reads it
 constexpr char kNoView[] = "no slot view";  // kiln.world's ACTIVE-stage detail when the program has none (since 0.2.0-dev.32.3)
 
+// keen::enemy01::State and keen::ecs::PathWalkerState values (server 41bef0566 / client 598f0973)
+constexpr uint8_t kStateIdle = 2;
+constexpr uint8_t kStateCombat = 6;
+constexpr uint8_t kStateReturnHome = 7;
+constexpr uint8_t kStateWaitAtHome = 9;
+constexpr uint8_t kWalkerStateUnknown = 15;
+constexpr float kSamePostSq = 0.05f * 0.05f;
+
 const KilnWorldApi* W = nullptr;
 const KilnCapsApi* g_caps = nullptr;
 uint32_t h_npc = 0;  // DynamicActiveNpcState
 
+struct ReturnItem {
+    KilnEntity entity = 0;
+    float post[3] = {};
+    uint64_t gen = 0;
+    bool operator==(const ReturnItem& o) const {
+        return entity == o.entity && gen == o.gen && post[0] == o.post[0] && post[1] == o.post[1] && post[2] == o.post[2];
+    }
+};
 struct List {
-    std::vector<KilnEntity> on;      // sorted: brain on
-    std::vector<KilnEntity> bodies;  // sorted: the villagers with a body the scan found
+    std::vector<KilnEntity> on;           // sorted: brain on
+    std::vector<KilnEntity> bodies;       // sorted: the villagers with a body the scan found
+    std::vector<ReturnItem> returns;      // sorted by entity: pending ReturnHome triggers (entities in `on` only)
+    std::unique_ptr<std::atomic<uint8_t>[]> return_done;  // parallel to returns; slice sets 1 once handled
 };
 std::atomic<const List*> g_live{nullptr};
 const List* g_retired[2] = {nullptr, nullptr};
@@ -68,8 +87,15 @@ struct Want {
     std::vector<KilnOwner> owners;
     uint64_t since = 0;  // the step of the latest "on": it counts once a later Pre ran (g_step > since)
 };
-std::unordered_map<KilnEntity, Want> g_on;  // tick
-std::vector<KilnEntity> g_bodies;           // tick, sorted
+struct ReturnReq {
+    KilnOwner owner = 0;
+    float post[3] = {};
+    uint64_t gen = 0;
+};
+std::unordered_map<KilnEntity, Want> g_on;           // tick
+std::unordered_map<KilnEntity, ReturnReq> g_returns; // tick
+uint64_t g_return_gen = 0;                           // tick
+std::vector<KilnEntity> g_bodies;                    // tick, sorted
 bool g_dirty = true;
 
 uint32_t g_state = KILN_VILLAGER_BRAINS_OFF;
@@ -80,9 +106,16 @@ KilnHandle g_wrap = 0;
 int32_t g_list = -1, g_slot = -1;               // DynamicEnemy01BehaviorState in enemy01's descriptor
 int32_t g_walker_list = -1, g_walker_slot = -1; // DynamicPathWalker in enemy01's descriptor (optional)
 bool g_walker_tried = false;
+int64_t g_off_walker_state = -1;                // DynamicPathWalker.state (1 byte)
 int64_t g_off_walking = -1;                     // DynamicPathWalker.isWalkingActive (1 byte)
 int64_t g_off_target = -1;                      // DynamicPathWalker.targetPosition (float3, 12 bytes)
 int64_t g_off_look = -1;                        // DynamicPathWalker.lookAtTarget (float3, 12 bytes)
+bool g_return_tried = false;
+int64_t g_off_state = -1;                       // DynamicEnemy01BehaviorState.state (1 byte)
+int64_t g_off_home = -1;                        // DynamicEnemy01BehaviorState.homeZonePosition (float3, 12 bytes)
+int64_t g_off_target_valid = -1;                // DynamicEnemy01BehaviorState.movementTargetIsValid (1 byte)
+int64_t g_off_move_target = -1;                 // DynamicEnemy01BehaviorState.movementTarget (float3, 12 bytes)
+int64_t g_off_return_start = -1;                // DynamicEnemy01BehaviorState.returnHomeStartTime (keen::Time, 8 bytes)
 std::string g_detail = "no villager combat bodies in this start";
 std::mutex g_detail_mu;  // status() reads the detail on any thread
 
@@ -151,9 +184,107 @@ void resolve_walker_layout() {
     std::string err;
     if (!type_info("keen::ecs::DynamicPathWalker", &t, &err)) return;
     uint32_t off = 0, sz = 0;
+    if (field_layout(t, "state", &off, &sz) && sz == 1) g_off_walker_state = static_cast<int64_t>(off);
     if (field_layout(t, "isWalkingActive", &off, &sz) && sz == 1) g_off_walking = static_cast<int64_t>(off);
     if (field_layout(t, "targetPosition", &off, &sz) && sz == 12) g_off_target = static_cast<int64_t>(off);
     if (field_layout(t, "lookAtTarget", &off, &sz) && sz == 12) g_off_look = static_cast<int64_t>(off);
+}
+
+void resolve_return_layout() {
+    resolve_walker_layout();
+    if (g_return_tried) return;
+    g_return_tried = true;
+    TypeInfo t;
+    std::string err;
+    if (!type_info("keen::ecs::DynamicEnemy01BehaviorState", &t, &err)) return;
+    uint32_t off = 0, sz = 0;
+    if (field_layout(t, "state", &off, &sz) && sz == 1) g_off_state = static_cast<int64_t>(off);
+    if (field_layout(t, "homeZonePosition", &off, &sz) && sz == 12) g_off_home = static_cast<int64_t>(off);
+    if (field_layout(t, "movementTargetIsValid", &off, &sz) && sz == 1) g_off_target_valid = static_cast<int64_t>(off);
+    if (field_layout(t, "movementTarget", &off, &sz) && sz == 12) g_off_move_target = static_cast<int64_t>(off);
+    if (field_layout(t, "returnHomeStartTime", &off, &sz) && sz == 8) g_off_return_start = static_cast<int64_t>(off);
+}
+
+bool return_layout_ok() {
+    return g_off_state >= 0 && g_off_home >= 0 && g_off_target_valid >= 0 && g_off_move_target >= 0 &&
+           g_off_return_start >= 0 && g_off_walker_state >= 0;
+}
+
+bool same_post(const float a[3], const float b[3]) {
+    const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz <= kSamePostSq;
+}
+
+bool fits(int64_t off, uint32_t len, uint32_t cap) {
+    return off >= 0 && (!cap || static_cast<uint64_t>(off) + len <= cap);
+}
+
+// Pre-write fallback (tick, no slice running) when the enemy01 stage is not yet active. Returns true once handled
+// (entered ReturnHome, updated target, already walking to this post, or in Combat). Returns false while deferred
+// (e.g., Invalid/Start on the brain's first step so Start initializes the brain cleanly before ReturnHome runs).
+bool apply_return_pre(KilnEntity e, const float post[3]) {
+    resolve_return_layout();
+    if (!return_layout_ok()) return false;
+    uint32_t dn = 0;
+    auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &dn));
+    if (!d || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
+        !fits(g_off_move_target, 12, dn) || !fits(g_off_return_start, 8, dn))
+        return false;
+    uint8_t st = 0;
+    if (!seh_read(d + g_off_state, &st, 1)) return false;
+    if (st == kStateCombat) return true;
+    if (st == kStateReturnHome) {
+        uint8_t valid = 0;
+        float cur_target[3] = {}, cur_home[3] = {};
+        if (seh_read(d + g_off_target_valid, &valid, 1) && valid &&
+            seh_read(d + g_off_move_target, cur_target, 12) && seh_read(d + g_off_home, cur_home, 12) &&
+            same_post(cur_target, post) && same_post(cur_home, post))
+            return true;
+    } else if (st != kStateIdle && st != kStateWaitAtHome) {
+        return false;
+    }
+    const uint8_t ret = kStateReturnHome, one = 1;
+    const uint64_t zero_time = 0;
+    if (!seh_write(d + g_off_home, post, 12) || !seh_write(d + g_off_move_target, post, 12) ||
+        !seh_write(d + g_off_target_valid, &one, 1) || !seh_write(d + g_off_return_start, &zero_time, 8) ||
+        !seh_write(d + g_off_state, &ret, 1))
+        return false;
+    uint32_t wn = 0;
+    auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
+    if (pw && fits(g_off_walker_state, 1, wn)) {
+        uint8_t wst = 0;
+        const uint8_t unk = kWalkerStateUnknown;
+        if (seh_read(pw + g_off_walker_state, &wst, 1) && wst != unk) seh_write(pw + g_off_walker_state, &unk, 1);
+    }
+    return true;
+}
+
+// Tick, no slice running: an order that no longer holds the post ends his walk there. enemy01 goes on in ReturnHome
+// toward movementTarget whatever his home zone or guard target becomes (ReturnHome's update reads only movementTarget,
+// and HandleCondition has no way out of it but Combat, a finished walk or a death), so a Hold changed to an Escort, or a
+// Stand and a later order, would first finish the old walk. As ReturnHome's own exit (server 0x13b83e / client
+// 0x37e20e) leaves it: movementTargetIsValid 0 and a zero DynamicPathWalker.targetPosition (path_walking's zero-target
+// branch then stops the walker); and Idle, whose exit does nothing and whose enter only draws its idle timers. Only a
+// walk to his home zone (movementTarget == homeZonePosition): it is read before the order's home goes.
+void end_return_walk(KilnEntity e) {
+    resolve_return_layout();
+    if (!return_layout_ok()) return;
+    uint32_t dn = 0;
+    auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &dn));
+    if (!d || !fits(g_off_state, 1, dn) || !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) ||
+        !fits(g_off_move_target, 12, dn))
+        return;
+    uint8_t st = 0;
+    float target[3] = {}, home[3] = {};
+    if (!seh_read(d + g_off_state, &st, 1) || st != kStateReturnHome) return;
+    if (!seh_read(d + g_off_move_target, target, 12) || !seh_read(d + g_off_home, home, 12) || !same_post(target, home))
+        return;
+    const uint8_t idle = kStateIdle, zero = 0;
+    if (!seh_write(d + g_off_target_valid, &zero, 1) || !seh_write(d + g_off_state, &idle, 1)) return;
+    uint32_t wn = 0;
+    auto* pw = static_cast<uint8_t*>(component(e, H::PathWalker, &wn));
+    static constexpr uint8_t kZero[12] = {};
+    if (pw && g_off_target >= 0 && fits(g_off_target, 12, wn)) seh_write(pw + g_off_target, kZero, 12);
 }
 
 // When enemy01 switches from on to off (downed, standing down, AI switch off), enemy01 skips its update and never
@@ -211,16 +342,36 @@ bool write_switch(KilnEntity e, bool on) {
     return true;
 }
 
-// Tick, no slice running: the stage's list from g_on and g_bodies (swapped only when it changed).
+// Tick, no slice running: drop return requests that a previous step's slice already applied or dismissed.
+void prune_done_returns() {
+    const List* cur = g_live.load(std::memory_order_acquire);
+    if (!cur || !cur->return_done) return;
+    for (size_t i = 0; i < cur->returns.size(); ++i) {
+        if (cur->return_done[i].load(std::memory_order_acquire) == 0) continue;
+        auto it = g_returns.find(cur->returns[i].entity);
+        if (it != g_returns.end() && it->second.gen == cur->returns[i].gen) g_returns.erase(it);
+    }
+}
+
+// Tick, no slice running: the stage's list from g_on, g_bodies and g_returns (swapped only when it changed).
 void publish() {
+    prune_done_returns();
     auto next = std::make_unique<List>();
     for (const auto& [e, w] : g_on)
         if (wanted(w) && !rules_ai_off(e)) next->on.push_back(e);
     std::sort(next->on.begin(), next->on.end());
     next->bodies = g_bodies;
+    for (const auto& [e, r] : g_returns)
+        if (has(next->on, e)) next->returns.push_back(ReturnItem{e, {r.post[0], r.post[1], r.post[2]}, r.gen});
+    std::sort(next->returns.begin(), next->returns.end(),
+              [](const ReturnItem& a, const ReturnItem& b) { return a.entity < b.entity; });
     const List* cur = g_live.load(std::memory_order_acquire);
     s_on.store(static_cast<uint32_t>(next->on.size()), std::memory_order_relaxed);
-    if (cur && cur->on == next->on && cur->bodies == next->bodies) return;
+    if (cur && cur->on == next->on && cur->bodies == next->bodies && cur->returns == next->returns) return;
+    if (!next->returns.empty()) {
+        next->return_done = std::make_unique<std::atomic<uint8_t>[]>(next->returns.size());
+        for (size_t i = 0; i < next->returns.size(); ++i) next->return_done[i].store(0, std::memory_order_relaxed);
+    }
     const List* old = g_live.exchange(next.release(), std::memory_order_acq_rel);
     delete g_retired[1];
     g_retired[1] = g_retired[0];
@@ -229,6 +380,7 @@ void publish() {
 
 void forget_all() {
     g_on.clear();
+    g_returns.clear();
     g_bodies.clear();
     g_scanned = false;
     g_last_scan = 0;
@@ -243,10 +395,25 @@ struct SliceCtx {
     const List* list;
     bool villagers;  // the slice's archetype has DynamicActiveNpcState
     int64_t off;
+    int64_t off_walker_state;
     int64_t off_walking;
     int64_t off_target;
     int64_t off_look;
+    int64_t off_state;
+    int64_t off_home;
+    int64_t off_target_valid;
+    int64_t off_move_target;
+    int64_t off_return_start;
+    bool return_ok;
 };
+
+int find_return(const List* list, KilnEntity e) {
+    if (!list || list->returns.empty()) return -1;
+    auto it = std::lower_bound(list->returns.begin(), list->returns.end(), e,
+                               [](const ReturnItem& item, KilnEntity id) { return item.entity < id; });
+    if (it == list->returns.end() || it->entity != e) return -1;
+    return static_cast<int>(it - list->returns.begin());
+}
 
 uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     auto& c = *static_cast<SliceCtx*>(user);
@@ -260,23 +427,74 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
         return 1;
     }
     const bool flipped = d[c.off] != want;
+    bool marked_dyn = false;
     if (flipped) {
         W->game_slice_mark(c.slice, iter, g_list, g_slot);
+        marked_dyn = true;
         d[c.off] = want;
         s_stage_writes.fetch_add(1, std::memory_order_relaxed);
     }
-    if (g_walker_list < 0) return 0;
     if (want == 1) {
-        if (c.off_walking < 0) return 0;
+        uint8_t* pw = nullptr;
         uint32_t wn = 0;
         uint8_t ww = 0;
-        auto* pw = static_cast<uint8_t*>(W->game_slice_slot(c.slice, iter, g_walker_list, g_walker_slot, &wn, &ww));
-        if (pw && ww && (!wn || static_cast<uint64_t>(c.off_walking) < wn) && pw[c.off_walking] == 0) {
-            W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
-            pw[c.off_walking] = 1;
+        bool marked_walker = false;
+        if (g_walker_list >= 0) {
+            pw = static_cast<uint8_t*>(W->game_slice_slot(c.slice, iter, g_walker_list, g_walker_slot, &wn, &ww));
+            if (pw && ww && c.off_walking >= 0 && (!wn || static_cast<uint64_t>(c.off_walking) < wn) && pw[c.off_walking] == 0) {
+                W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
+                marked_walker = true;
+                pw[c.off_walking] = 1;
+            }
+        }
+        const int ridx = find_return(c.list, e);
+        if (ridx >= 0 && c.return_ok && c.list->return_done &&
+            c.list->return_done[ridx].load(std::memory_order_acquire) == 0 &&
+            fits(c.off_state, 1, n) && fits(c.off_home, 12, n) && fits(c.off_target_valid, 1, n) &&
+            fits(c.off_move_target, 12, n) && fits(c.off_return_start, 8, n)) {
+            const float* post = c.list->returns[ridx].post;
+            const uint8_t st = d[c.off_state];
+            bool write_return = false;
+            bool consumed = false;
+            if (st == kStateCombat) {
+                consumed = true;  // never pull a villager out of Combat; TargetLost returns him to homeZonePosition
+            } else if (st == kStateReturnHome) {
+                float cur_target[3] = {}, cur_home[3] = {};
+                std::memcpy(cur_target, d + c.off_move_target, 12);
+                std::memcpy(cur_home, d + c.off_home, 12);
+                if (d[c.off_target_valid] != 0 && same_post(cur_target, post) && same_post(cur_home, post)) {
+                    consumed = true;  // already walking to this post: do not disturb DynamicPathWalker
+                } else {
+                    write_return = true;
+                    consumed = true;
+                }
+            } else if (st == kStateIdle || st == kStateWaitAtHome) {
+                write_return = true;
+                consumed = true;
+            }
+            if (write_return) {
+                if (!marked_dyn) {
+                    W->game_slice_mark(c.slice, iter, g_list, g_slot);
+                    marked_dyn = true;
+                }
+                std::memcpy(d + c.off_home, post, 12);
+                std::memcpy(d + c.off_move_target, post, 12);
+                d[c.off_target_valid] = 1;
+                std::memset(d + c.off_return_start, 0, 8);
+                d[c.off_state] = kStateReturnHome;
+                if (pw && ww && fits(c.off_walker_state, 1, wn) && pw[c.off_walker_state] != kWalkerStateUnknown) {
+                    if (!marked_walker) {
+                        W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
+                        marked_walker = true;
+                    }
+                    pw[c.off_walker_state] = kWalkerStateUnknown;
+                }
+            }
+            if (consumed) c.list->return_done[ridx].store(1, std::memory_order_release);
         }
         return 0;
     }
+    if (g_walker_list < 0) return 0;
     if (!flipped || (c.off_target < 0 && c.off_look < 0)) return 0;
     uint32_t wn = 0;
     uint8_t ww = 0;
@@ -297,7 +515,9 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
 void KILN_CALL stage(KilnGameSlice* slice, void*) {
     if (!slice || slice->world_kind != KILN_WORLD_SERVER || !slice->count) return;
     s_slices.fetch_add(1, std::memory_order_relaxed);
-    SliceCtx c{slice, g_live.load(std::memory_order_acquire), false, rules_ai_switch_offset(), g_off_walking, g_off_target, g_off_look};
+    SliceCtx c{slice, g_live.load(std::memory_order_acquire), false, rules_ai_switch_offset(), g_off_walker_state,
+               g_off_walking, g_off_target, g_off_look, g_off_state, g_off_home, g_off_target_valid, g_off_move_target,
+               g_off_return_start, return_layout_ok()};
     if (c.off < 0) return;
     uintptr_t layout = 0;
     if (W->game_slice_archetype(slice, &layout) == KILN_OK) {
@@ -354,7 +574,7 @@ void ask_for_stage() {
         set_state(KILN_VILLAGER_BRAINS_FAILED, "enemy01 does not write DynamicEnemy01BehaviorState on this build: Pre writes only");
         return;
     }
-    resolve_walker_layout();
+    resolve_return_layout();
     const KilnResult rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_BEFORE, kPriority, &stage, nullptr, &g_wrap);
     if (rc != KILN_OK || !g_wrap) {
         g_wrap = 0;
@@ -426,10 +646,18 @@ void scan() {
     if (found != g_bodies) g_dirty = true;
     g_bodies = std::move(found);
     s_villagers.store(static_cast<uint32_t>(g_bodies.size()), std::memory_order_relaxed);
-    // owners of brains whose villager is gone
+    // owners of brains and return requests whose villager is gone
     for (auto it = g_on.begin(); it != g_on.end();) {
         if (!entity_exists(it->first)) {
             it = g_on.erase(it);
+            g_dirty = true;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = g_returns.begin(); it != g_returns.end();) {
+        if (!entity_exists(it->first)) {
+            it = g_returns.erase(it);
             g_dirty = true;
         } else {
             ++it;
@@ -483,10 +711,15 @@ void brains_pre() {
     const uint64_t every = active ? kScanStepsActive : g_state == KILN_VILLAGER_BRAINS_FAILED ? kScanStepsFailed : 1;
     if (!g_scanned || g_step - g_last_scan >= every) scan();
     // the stage writes the switch before every enemy01 update; until it runs, Pre does (no slice runs now)
-    if (!active)
+    if (!active) {
         for (KilnEntity e : g_bodies)
             if (write_switch(e, brain_on(e))) s_pre_writes.fetch_add(1, std::memory_order_relaxed);
-    publish();  // swapped only when it changed (an owner, a body, an AI switch layer)
+        for (auto it = g_returns.begin(); it != g_returns.end();) {
+            if (brain_on(it->first) && apply_return_pre(it->first, it->second.post)) it = g_returns.erase(it);
+            else ++it;
+        }
+    }
+    publish();  // swapped only when it changed (an owner, a body, an AI switch layer, a pending return)
     g_dirty = false;
 }
 
@@ -502,6 +735,14 @@ void brains_release_owner(KilnOwner owner) {
         if (o.empty()) {
             if (before) write_switch(it->first, false);
             it = g_on.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = g_returns.begin(); it != g_returns.end();) {
+        if (it->second.owner == owner) {
+            it = g_returns.erase(it);
+            any = true;
         } else {
             ++it;
         }
@@ -535,12 +776,40 @@ KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t 
         if (!wanted(w)) w.since = g_step;
         w.owners.push_back(owner);
     }
-    if (w.owners.empty()) g_on.erase(e);
+    if (w.owners.empty()) {
+        g_on.erase(e);
+        g_returns.erase(e);
+    }
     if (!has(g_bodies, e)) {
         g_bodies.insert(std::lower_bound(g_bodies.begin(), g_bodies.end(), e), e);
         s_villagers.store(static_cast<uint32_t>(g_bodies.size()), std::memory_order_relaxed);
     }
     write_switch(e, brain_on(e));  // an off now (the stage writes the same); an on is the next Pre's
+    publish();
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!world()) return KILN_ERR_UNAVAILABLE;
+    if (!owner || !e) return KILN_ERR_INVALID_ARGUMENT;
+    if (!post) {
+        auto it = g_returns.find(e);
+        if (it != g_returns.end() && it->second.owner == owner) {
+            g_returns.erase(it);
+            publish();
+        }
+        if (g_armed == 1 && is_body(e)) end_return_walk(e);
+        return KILN_OK;
+    }
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (!std::isfinite(post->x) || !std::isfinite(post->y) || !std::isfinite(post->z)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
+    if (g_armed < 0) brains_pre();
+    if (g_armed != 1 || !is_body(e)) return KILN_ERR_UNAVAILABLE;
+    resolve_return_layout();
+    if (!return_layout_ok()) return KILN_ERR_UNAVAILABLE;
+    g_returns[e] = ReturnReq{owner, {static_cast<float>(post->x), static_cast<float>(post->y), static_cast<float>(post->z)}, ++g_return_gen};
     publish();
     return KILN_OK;
 }

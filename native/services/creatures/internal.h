@@ -333,6 +333,7 @@ void brains_world_event(const KilnWorldEvent* ev);
 bool brains_switch_for(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
+KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
 
 // ---------------------------------------------------------------------------------------------- anim_state.cpp ----
 // Per-owner animation state holds applied in an After stage on locomotion_animation (ServerAnimationGraphInput).

@@ -624,7 +624,9 @@ state id, the last owner's on top; `state_id` 0 drops the owner's hold; `KILN_AN
 retrigger count once; released with the owner, the entity or the server world), `anim_state_get(entity, &state_id)` (tick;
 0 when nothing holds him) and `anim_state_status(&status)` (any thread; `KilnAnimStateStatus`, 200 bytes). An After stage
 on the game's `locomotion_animation` in the server world writes the held id right before the step replicates it, so clients
-see it; VillagerCombat holds its downed poses with it. Game-state functions return
+see it; VillagerCombat holds its downed poses with it. Since 0.2.0-dev.33, appended after `anim_state_status` (check
+`header.size`): `villager_return_to_post(owner, entity, post)` (tick; starts the enemy brain's walk home to a villager's
+post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Game-state functions return
 `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and

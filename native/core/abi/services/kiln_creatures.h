@@ -571,12 +571,26 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* anim_state_get)(KilnEntity entity, uint32_t* out_state_id);
     /* Any thread. Stage state and counters. */
     KilnResult(KILN_CALL* anim_state_status)(KilnAnimStateStatus* out);
+    /* Tick thread (since 0.2.0-dev.33). Starts the enemy brain's walk home to `post` for a villager whose brain is on
+     * (villager_brain): the game's enemy01 enters ReturnHome only from Combat or Investigate, so a fighter with no target
+     * never walks to a far home zone by himself. On the brain's next update (enemy01's Before stage, or Pre while the stage
+     * is not active) from Idle or WaitAtHome, or from ReturnHome toward another point, it does what ReturnHome's enter does
+     * that the walk reads: homeZonePosition = movementTarget = *post, movementTargetIsValid = 1, returnHomeStartTime = 0
+     * (no start delay); then state = ReturnHome, and a DynamicPathWalker.state left by an earlier walk is set to Unknown
+     * (MoveRequest waits for path_walking's grid query instead of reading a stale TargetReached). The game's ReturnHome
+     * then walks him with its path walker (the navigation grid) and goes to Idle at the end of the path. Combat is never
+     * interrupted (the request is used up: the game's own ReturnHome follows the fight), nor a walk under way to the same
+     * point; Invalid, Start and other states keep it pending. post == NULL drops `owner`'s pending request and ends a
+     * ReturnHome to his home zone at once (Idle, as ReturnHome's exit leaves it); OK when there is none or the entity is
+     * gone. Pending requests go with `owner`, his brain going off, despawn or world stop. Check header.size first. */
+    KilnResult(KILN_CALL* villager_return_to_post)(KilnOwner owner, KilnEntity entity, const KilnVec3* post);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
 static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerBrainsNative.Status)");
 static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Status)");
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 #endif
 
 #ifdef __cplusplus
