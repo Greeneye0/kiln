@@ -757,6 +757,62 @@ public sealed class RideSeatFlightTests
     }
 
     [Fact]
+    public void StaleInputAfterLandingAbortedProbesVelocityReadinessAndTimesOutIfUnready()
+    {
+        var api = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.LandingAborted, 2, Vector3.Zero, 8f),
+            NextDriveResult = FlightResult.NotReady,
+        };
+        var (seats, binding, id) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), api);
+        binding.CurrentInput = new PlayerInputSample(PlayerInputStatus.Stale, PlayerInputSource.Synthetic,
+            PlayerInputFields.None, 2, 10, Vector2.Zero, Vector3.Zero, PlayerInputButtons.None,
+            PlayerInputButtons.None, PlayerInputButtons.None);
+
+        // Even with stale player input, latched LandingAborted must not hide unready velocity stores forever.
+        for (var i = 0; i < 3; i++)
+        {
+            Step(seats, 0.6);
+            Assert.Equal(RideStatus.Active, seats.Inspect(id, 5).Status);
+        }
+        Step(seats, 0.3);
+        Assert.Equal(RideStatus.Exiting, seats.Inspect(id, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats.Inspect(id, 5).Reason);
+        Assert.Equal(["lease", "force"], binding.Trace);
+
+        // When velocity stores recover, one neutral probe clears latched LandingAborted and resets the timer.
+        var recoverApi = new FakeFlightApi
+        {
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.LandingAborted, 2, Vector3.Zero, 8f),
+            NextDriveResult = FlightResult.NotReady,
+        };
+        var (seats2, binding2, id2) = ActivateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, ValidMomentum), recoverApi);
+        binding2.CurrentInput = binding.CurrentInput;
+        Step(seats2, 1.5);
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        recoverApi.NextDriveResult = FlightResult.Accepted;
+        recoverApi.OnDrive = (move, look) =>
+        {
+            Assert.Equal(Vector3.Zero, move);
+            Assert.Equal(Vector3.Zero, look);
+            recoverApi.NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 3, Vector3.Zero, 8f);
+        };
+        Step(seats2, 0.2);
+        var probesAfterClear = recoverApi.DriveCalls;
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        // Once LandingAborted is cleared to Accepted, stale input does not spam DriveFlight.
+        Step(seats2, 0.2);
+        Assert.Equal(probesAfterClear, recoverApi.DriveCalls);
+        // And if stores go unready again later while input is stale, the full 2 s budget applies cleanly.
+        recoverApi.NextInspectState = new(FlightPhase.Airborne, FlightResult.NotReady, 3, Vector3.Zero, 8f);
+        Step(seats2, 1.5);
+        Assert.Equal(RideStatus.Active, seats2.Inspect(id2, 5).Status);
+        Step(seats2, 0.6);
+        Assert.Equal(RideStatus.Exiting, seats2.Inspect(id2, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats2.Inspect(id2, 5).Reason);
+    }
+
+    [Fact]
     public void InspectAndLandingOfflineOrNotStartedStatesReportUnavailableAndForceRecovery()
     {
         // 1. Native flight_inspect returns (LostAuthority, Unavailable) when !available() -> must report Unavailable.

@@ -523,7 +523,7 @@ internal static unsafe class PlayerGearVisibilityRuntime
         Events.On<ServerStoppingEvent>(static e =>
         {
             if (e.Reason == "world-stopping") OnWorldChanged();
-        });
+        }, EventPriority.Monitor);
         ServiceTick.Add("kiln.players gear visibility keeper", static (in TickInfo t) =>
         {
             if (t.Step == 1 || t.Step % ReplayCheckEverySteps == 0) ReplayPendingJoins();

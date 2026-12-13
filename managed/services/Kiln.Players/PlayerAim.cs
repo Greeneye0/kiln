@@ -83,7 +83,7 @@ public sealed record PlayerAim(WorldPosition Origin, Vector3 Direction, Quaterni
                 ? (CapabilityState.Unavailable, svc.Reason, $"kiln.playerstate is unavailable: {svc.ReasonText}")
                 : (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.playerstate is not loaded");
         }
-        if (!PlayerStates.Native.Has(t, &t->Aim))
+        if (!PlayerStates.Native.Has(t, &t->Aim) || t->Aim == null)
             return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, $"kiln.playerstate v{t->Header.Version} has no aim() (update Kiln)");
         PlayerStates.Native.Status s = default;
         s.Size = (uint)sizeof(PlayerStates.Native.Status);

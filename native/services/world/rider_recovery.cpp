@@ -75,7 +75,7 @@ struct Frame {
         const auto state = live(key);
         if (state != Live::Same) return state;
         bool replaced = false;
-        if (attachments::lab_rider(of(key), table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        if (attachments::lab_rider(of(key), attachments::lab_bots(g_api),
                                    attachments::lab_player_state(g_api),
                                    &bot, false, &replaced)) return Live::Same;
         return replaced ? Live::Replaced : Live::Unknown;
@@ -231,10 +231,10 @@ constexpr KilnAttachmentSafetyApi safety{
 KilnHandle drill_relation = 0;
 
 bool lab_available() {
-    const auto* bots = table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION);
+    const auto* bots = attachments::lab_bots(g_api);
     KilnLabBotStatus status{};
     status.size = sizeof status;
-    return bots && bots->status && bots->status(&status) == KILN_OK && status.available;
+    return bots && bots->header.size >= offsetof(KilnLabBotApi, status) + sizeof(bots->status) && bots->status && bots->status(&status) == KILN_OK && status.available;
 }
 
 // Lab drill only. While the entity lifetime hold keeps kiln.attachments closed, the rider realm proof checks the
@@ -279,7 +279,7 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     KilnTickInfo tick{};
     auto game = frame();
     if (!now(tick) || !providers_present(game, tick.clock) ||
-        !attachments::lab_rider(*rider, table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        !attachments::lab_rider(*rider, attachments::lab_bots(g_api),
                                 attachments::lab_player_state(g_api)))
         return KILN_ERR_UNAVAILABLE;
     // A relation handle no attachment can produce: the drill's high bit.

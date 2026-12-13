@@ -123,7 +123,7 @@ public:
 
     bool rider_ready(Key key, LabRider& rider, bool worker) override {
         return rider_recovery_lab_admission() && lab_rider(key,
-            table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+            lab_bots(g_api),
             worker ? nullptr : lab_player_state(g_api), &rider, worker);
     }
 

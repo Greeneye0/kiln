@@ -59,4 +59,13 @@ inline bool lab_rider(const KilnAttachmentKey& key, const KilnLabBotApi* bots, c
     if (replaced) *replaced = true;
     return false;
 }
+
+// The v1 labbot table also grows at the end. Rider checks need only the prefix through list (48 B) or status (16 B).
+inline const KilnLabBotApi* lab_bots(const KilnApi* api) {
+    if (!api || !api->service) return nullptr;
+    constexpr KilnStr name{KILN_LABBOT_SERVICE, sizeof(KILN_LABBOT_SERVICE) - 1};
+    const auto* bots = static_cast<const KilnLabBotApi*>(api->service(name, KILN_LABBOT_VERSION));
+    return bots && bots->header.size >= sizeof(bots->header) &&
+           bots->header.version == KILN_LABBOT_VERSION ? bots : nullptr;
+}
 }  // namespace kw::attachments

@@ -120,10 +120,10 @@ bool lab_marker = false;     // read once, when kiln.world starts
 bool guard_primed = false;   // this server world's stock teleport guard is installed
 
 bool lab_available() {
-    const auto* bots = service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION);
+    const auto* bots = attachments::lab_bots(g_api);
     KilnLabBotStatus status{};
     status.size = sizeof status;
-    return bots && bots->status && bots->status(&status) == KILN_OK && status.available;
+    return bots && bots->header.size >= offsetof(KilnLabBotApi, status) + sizeof(bots->status) && bots->status && bots->status(&status) == KILN_OK && status.available;
 }
 
 bool marker_present() {
@@ -145,7 +145,7 @@ bool KILN_CALL seat(const KilnAttachmentRequest* r) {
     const bool root = r->target == KILN_ATTACH_TARGET_ROOT && !r->point && r->flags == KILN_ATTACH_INHERIT_SCALE;
     const bool point = r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags;
     return (root || point) && attachments::lab_rider(r->child,
-        service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        attachments::lab_bots(g_api),
         attachments::lab_player_state(g_api));
 }
 

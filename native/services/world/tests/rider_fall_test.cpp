@@ -218,7 +218,7 @@ bool KILN_CALL fake_on_tick_fn() { return fake_on_tick; }
 uint32_t bot_id = 17;
 const KilnLabBotApi bots = [] {
     KilnLabBotApi t{};
-    t.header = {sizeof t, KILN_LABBOT_VERSION};
+    t.header = {offsetof(KilnLabBotApi, drive), KILN_LABBOT_VERSION};
     t.status = [](KilnLabBotStatus* out) -> KilnResult { out->available = 1; return KILN_OK; };
     t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* count) -> KilnResult {
         assert(capacity);

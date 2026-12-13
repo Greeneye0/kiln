@@ -551,7 +551,7 @@ internal static unsafe class PlayerStateWatch
 
     private static bool TypedLease(PlayerStates.Native.Table* t, int n, ClientActionDecisions.ITyped typed)
     {
-        if (_cur[0].World != 0 || !PlayerStates.Native.Has(t, &t->ClientActionInterest) || PlayerStates.Status is not { ClientActionCancel: true })
+        if (_cur[0].World != 0 || !PlayerStates.Native.Has(t, &t->ClientActionInterest) || t->ClientActionInterest == null || PlayerStates.Status is not { ClientActionCancel: true })
             return false;
         var all = PlayerStates.ClientActions;
         if (_leaseActionsOf != all.Count)
@@ -588,7 +588,7 @@ internal static unsafe class PlayerStateWatch
         if (!_leased) return;
         _leased = false;
         var t = PlayerStates.T;
-        if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest)) t->ClientActionInterest(_leaseOwner, null, 0, null, 0);  // what it held runs
+        if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest) && t->ClientActionInterest != null) t->ClientActionInterest(_leaseOwner, null, 0, null, 0);  // what it held runs
     }
 
     // The named filters' own lease (since 0.2.0-dev.32.17, ClientActionFilters): only the actions they name, for every
@@ -601,7 +601,7 @@ internal static unsafe class PlayerStateWatch
 
     private static bool NamedLease(PlayerStates.Native.Table* t, int n, IReadOnlyList<string> names)
     {
-        if (_cur[0].World != 0 || !PlayerStates.Native.Has(t, &t->ClientActionInterest) || PlayerStates.Status is not { ClientActionCancel: true })
+        if (_cur[0].World != 0 || !PlayerStates.Native.Has(t, &t->ClientActionInterest) || t->ClientActionInterest == null || PlayerStates.Status is not { ClientActionCancel: true })
             return false;
         var all = PlayerStates.ClientActions;
         var key = string.Join(",", names);
@@ -631,7 +631,7 @@ internal static unsafe class PlayerStateWatch
         if (!_namedLeased) return;
         _namedLeased = false;
         var t = PlayerStates.T;
-        if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest)) t->ClientActionInterest(_namedOwner, null, 0, null, 0);  // what it held runs
+        if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest) && t->ClientActionInterest != null) t->ClientActionInterest(_namedOwner, null, 0, null, 0);  // what it held runs
     }
 
     /// <summary>Kiln.Players' side of <see cref="ClientActionDecisions"/>, registered at its start.</summary>
@@ -659,7 +659,7 @@ internal static unsafe class PlayerStateWatch
         {
             var t = PlayerStates.T;
             if (t == null) return "kiln.playerstate is not here";
-            if (!PlayerStates.Native.Has(t, &t->ClientActionInterest))
+            if (!PlayerStates.Native.Has(t, &t->ClientActionInterest) || t->ClientActionInterest == null)
                 return "this kiln-players.dll is older than 0.2.0-dev.29: it cannot hold equipment inputs alone (client_action_interest)";
             if (PlayerStates.Status is not { ClientActionCancel: true })
                 return "client actions cannot be held on this build (the hold point did not resolve)";

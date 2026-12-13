@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Kiln;
 
@@ -100,6 +101,17 @@ public readonly record struct PlayerInputSample(
 
 public static unsafe partial class PlayerStates
 {
+    // Original kiln.playerstate v1 prefix through ClientActionCancel (136 B on 64-bit).
+    // Later slots (ClientActionHold..ReadInput, gear visibility) are size-checked individually via Native.Has.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BaseTable
+    {
+        public ServiceHeader Header;
+        public nint GetStatus, GetSourceInfo, EnumEntry, Scan, GetEquipment, EquipmentSlotName, GetBuffs, SlotItem,
+            GetItemInfo, SequenceName, CancelAction, LabUseItem, LocalPlayer, ClientActionInfo, ClientActionBytes,
+            ClientActionCancel;
+    }
+
     /// <summary>The fields the server input reader can obtain on this build. Check each sample's Fields for its usable values.</summary>
     [AnyThread]
     public static PlayerInputFields InputFields

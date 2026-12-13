@@ -815,7 +815,7 @@ public sealed class PlayerAttributeSheet
     {
         if (_gameLayout is { } known) return known;
         var t = PlayerStates.T;
-        if (t == null || !PlayerStates.Native.Has(t, &t->AttributesBytes)) return null;
+        if (t == null || !PlayerStates.Native.Has(t, &t->AttributesBytes) || t->AttributesField == null || t->AttributesBytes == null) return null;
         var map = new Dictionary<string, Slot>(StringComparer.Ordinal);
         for (uint i = 0; i < 1024; i++)
         {

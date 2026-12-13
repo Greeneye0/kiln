@@ -83,7 +83,7 @@ KilnLabBotApi make_labbot() {
     };
     return t;
 }
-const KilnLabBotApi labbot = make_labbot();
+auto labbot = make_labbot();
 uint32_t guard_asked = 0;         // stock teleport guard readiness requests (the first one installs its wrap)
 bool guard_installed = false;     // the wrap is active (a step after the first request on a real server)
 bool KILN_CALL guard_ready() {
@@ -385,6 +385,17 @@ static void lab_admission_gating() {
     state_api.input_session = nullptr;
     assert(!provider->seat(&request));
     state_api = lab_input();
+    // v1 labbot before drive/drive_sample (56 B), then the exact prefix through list (48 B).
+    labbot.header.size = offsetof(KilnLabBotApi, drive);
+    assert(provider->seat(&request));
+    labbot.header.size = offsetof(KilnLabBotApi, list) + sizeof(labbot.list);
+    assert(provider->seat(&request));
+    --labbot.header.size;
+    assert(!provider->seat(&request));
+    labbot = make_labbot();
+    ++labbot.header.version;
+    assert(!provider->seat(&request));
+    labbot = make_labbot();
     ++lab_session.peer;
     assert(!provider->seat(&request));
     --lab_session.peer;

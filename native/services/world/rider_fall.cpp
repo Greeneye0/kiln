@@ -209,7 +209,7 @@ bool KILN_CALL suppress(KilnEntity entity, uintptr_t world, const float* record,
     const auto& key = hold.key;
     if (identity(key) != Identity::same || (hold.bot.id &&
         !attachments::lab_rider({entity, key.generation, key.world, key.session},
-            service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION), nullptr, &hold.bot, true))) return false;
+            attachments::lab_bots(g_api), nullptr, &hold.bot, true))) return false;
     std::lock_guard lock(book_mutex);
     return book.at(entity).handle == hold.handle && book.at(entity).bot == hold.bot &&
            book.matches(entity, key.world, key.session, record, current_step) &&
@@ -222,7 +222,7 @@ const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
 
 static bool same_lab_rider(Key key, rider_identity::LabRider bot) {
     return attachments::lab_rider({key.entity, key.generation, key.world, key.session},
-        service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        attachments::lab_bots(g_api),
         attachments::lab_player_state(g_api), &bot);
 }
 

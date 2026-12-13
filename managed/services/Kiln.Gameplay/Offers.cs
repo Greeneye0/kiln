@@ -112,6 +112,8 @@ public static class Offers
     private static readonly Dictionary<uint, Entry> Entries = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static IDisposable? _tick;
+    private static int _tickGeneration = -1;
+    private static long _worldSession;
     private static int _steps;
     private static bool _textsDirty;
     private static IOfferWorld? _world;
@@ -188,8 +190,9 @@ public static class Offers
     public static OfferStatus Status(EntityId entity)
     {
         Gameplay.Used();
+        SyncWorld();
         var owner = ModContext.CurrentMod;
-        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost)
+        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !SameEntity(e))
             return OfferStatus.None;
         if (e.Removing) return OfferStatus.Removing;
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
@@ -199,7 +202,8 @@ public static class Offers
     public static IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)> List()
     {
         Gameplay.Used();
-        return Entries.Values.Where(e => !e.Removing && !e.Lost)
+        SyncWorld();
+        return Entries.Values.Where(e => !e.Removing && !e.Lost && SameEntity(e))
             .Select(e => (new EntityId(e.Entity), ModInvoke.Name(e.Owner), e.Spec.Verb, e.Accepts)).ToList();
     }
 
@@ -240,6 +244,22 @@ public static class Offers
         return b;
     }
 
+    private static void SyncWorld()
+    {
+        var session = Lifecycle.ServerSession;
+        if (_worldSession == session) return;
+        _worldSession = session;
+        if (Entries.Count == 0) return;
+        var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
+        Entries.Clear();
+        _steps = 0;
+        if (hadCustom)
+        {
+            _textsDirty = false;
+            OfferTextSync.Publish([]);
+        }
+    }
+
     private static bool SameEntity(Entry e) => e.WorldSession == Lifecycle.ServerSession &&
         (!e.Reference.HasSerial || World.Reference(e.Entity) == e.Reference);
 
@@ -248,24 +268,33 @@ public static class Offers
 
     private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
     {
+        SyncWorld();
         if (owner is { Alive: false }) return "the mod is unloading";
         var w = World;
         if (!w.Available) return "offers need gameplay component changes, interaction events, and world positions";
         if (entity == 0) return "no entity";
         if (Entries.TryGetValue(entity, out var e))
         {
-            if (e.Removing) return "an earlier offer is still being taken off it: try again in a moment";
-            if (!ReferenceEquals(e.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(e.Owner)})";
-            if (!e.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
-            e.Handler = handler;  // the same offer: a new handler
-            return "";
+            if (!SameEntity(e) || !w.Exists(entity))
+            {
+                Entries.Remove(entity);
+                _textsDirty |= e.Spec.Text != null;
+            }
+            else
+            {
+                if (e.Removing) return "an earlier offer is still being taken off it: try again in a moment";
+                if (!ReferenceEquals(e.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(e.Owner)})";
+                if (!e.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
+                e.Handler = handler;  // the same offer: a new handler
+                return "";
+            }
         }
         if (!w.Exists(entity)) return "the entity does not exist";
         if (w.IsPlayer(entity)) return "never a player";
         if (w.Has(entity, InteractionOfferRuntime)) return "it has its own offer from the game (a chest, a bench, a bed...)";
         if (spec.Text is { } text)
         {
-            var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost).Select(e => e.Spec.Verb).ToHashSet();
+            var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost && SameEntity(e)).Select(e => e.Spec.Verb).ToHashSet();
             if (!active.Contains(spec.Verb) && active.Count >= OfferTextSync.MaxActive)
                 return "the world's active custom offer-text limit has been reached";
             if (OfferTextSync.Register(spec.Verb, text) is { } refusal) return refusal;
@@ -285,7 +314,11 @@ public static class Offers
             entry.Pending.Add(new Change(CheckPlayerInRange, true));
         Entries[entity] = entry;
         Watch(owner);
-        _tick ??= ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
+        if (_tick is null || _tickGeneration != ServiceTick.Generation)
+        {
+            _tickGeneration = ServiceTick.Generation;
+            _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
+        }
         Gameplay.Enable();
         return "";
     }
@@ -297,7 +330,15 @@ public static class Offers
 
     private static bool RemoveAs(uint entity, ModContext? owner)
     {
-        if (!Entries.TryGetValue(entity, out var e) || !ReferenceEquals(e.Owner, owner) || e.Removing || e.Lost) return false;
+        SyncWorld();
+        if (!Entries.TryGetValue(entity, out var e)) return false;
+        if (!SameEntity(e))
+        {
+            Entries.Remove(entity);
+            _textsDirty |= e.Spec.Text != null;
+            return false;
+        }
+        if (!ReferenceEquals(e.Owner, owner) || e.Removing || e.Lost) return false;
         e.Removing = true;
         _textsDirty |= e.Spec.Text != null;
         if (e.Pending.Count == 0)
@@ -332,6 +373,7 @@ public static class Offers
     /// <summary>Once per step (Kiln's service tick): checks queued changes, drops offers whose entity or offer is gone.</summary>
     internal static void Step()
     {
+        SyncWorld();
         if (Entries.Count == 0)
         {
             _steps = 0;
@@ -414,8 +456,11 @@ public static class Offers
     internal static bool Wanted => Entries.Count > 0;
 
     // The game checks the current offer id, but its active flag can be set by a different nearby player.
-    internal static Entry? CurrentOffer(uint host) =>
-        Entries.TryGetValue(host, out var entry) && StillOurs(entry) ? entry : null;
+    internal static Entry? CurrentOffer(uint host)
+    {
+        SyncWorld();
+        return Entries.TryGetValue(host, out var entry) && StillOurs(entry) ? entry : null;
+    }
 
     internal static bool RejectRequest(uint guest, Entry? entry)
     {
@@ -429,6 +474,7 @@ public static class Offers
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>
     internal static void OnAccepted(uint guest, uint host)
     {
+        SyncWorld();
         if (guest == 0 || !Entries.TryGetValue(host, out var e) || e.Pending.Count > 0 || e.Removing || e.Lost) return;
         if (!StillOurs(e) || e.Owner is { Alive: false }) return;  // the id is another entity's now
         e.Accepts++;
@@ -443,6 +489,8 @@ public static class Offers
         Watched.Clear();
         _tick?.Dispose();
         _tick = null;
+        _tickGeneration = -1;
+        _worldSession = Lifecycle.ServerSession;
         _steps = 0;
         _world = null;
         _textsDirty = false;

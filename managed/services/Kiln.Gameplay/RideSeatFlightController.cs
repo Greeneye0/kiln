@@ -230,8 +230,27 @@ internal sealed class RideSeatFlightController
         var step = _steering.Step(sample);
         if (!step.HasCommand)
         {
-            if (state.Result == FlightResult.Accepted) _unreadyTime = 0;
-            return RideReason.None;
+            if (state.Result == FlightResult.Accepted)
+            {
+                _unreadyTime = 0;
+                return RideReason.None;
+            }
+            if (state.Result != FlightResult.LandingAborted)
+                return RideReason.None;
+            // Native fill() overwrites NotReady with latched LandingAborted until DriveFlight accepts a command.
+            // Probe readiness with neutral zero input (identical to stale hover/momentum) so unready stores still time out.
+            var probe = _api.DriveFlight(authority, Vector3.Zero, Vector3.Zero);
+            if (probe == FlightResult.Accepted)
+            {
+                _unreadyTime = 0;
+                return RideReason.None;
+            }
+            return probe switch
+            {
+                FlightResult.NoAuthority => RideReason.AuthorityLost,
+                FlightResult.NotReady => AdvanceUnready(seconds),
+                _ => RideReason.Unavailable,
+            };
         }
 
         var drove = _api.DriveFlight(authority, step.Move, step.Look);

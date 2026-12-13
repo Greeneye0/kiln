@@ -77,7 +77,7 @@ const KilnPlayerStateApi svc_input = [] {
 }();
 KilnLabBotApi make_labbot_api() {
     KilnLabBotApi t{};
-    t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
+    t.header = {offsetof(KilnLabBotApi, input), KILN_LABBOT_VERSION};
     t.status = &fake_labbot_status;
     t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* count) -> KilnResult {
         assert(capacity);

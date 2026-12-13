@@ -441,9 +441,9 @@ public static unsafe partial class PlayerStates
             _looked = true;
             if (sizeof(Native.Snapshot) != 544 || sizeof(Native.ClientAction) != 64 || sizeof(Native.ItemInfo) != 288 || sizeof(Native.Equipment) != 408 ||
                 sizeof(Native.Buff) != 40 || sizeof(Native.Status) != 200 || sizeof(Native.SourceInfo) != 216 || sizeof(Native.HeldAction) != 184 ||
-                sizeof(Native.AimData) != 64 || sizeof(Native.AttrField) != 80)
+                sizeof(Native.AimData) != 64 || sizeof(Native.AttrField) != 80 || sizeof(Native.InputSessionData) != 32 || sizeof(Native.InputSampleData) != 64)
                 return null;  // layout drift between this assembly and the header: refuse rather than misread
-            _table = Services.Get<Native.Table>("kiln.playerstate", 1);
+            _table = (Native.Table*)Services.Get<BaseTable>("kiln.playerstate", 1);
             return _table;
         }
     }
@@ -474,7 +474,7 @@ public static unsafe partial class PlayerStates
             return new PlayerStateServiceStatus(s.Reflection != 0, s.Cancel != 0, s.Names != 0, s.Items != 0, (int)s.Sources,
                 s.Scans, s.EntitiesRead, Marshal.PtrToStringUTF8((nint)s.Detail) ?? "")
             {
-                ClientActionCancel = s.ClientHold != 0 && Native.Has(t, &t->ClientActionDecide),
+                ClientActionCancel = s.ClientHold != 0 && Native.Has(t, &t->ClientActionDecide) && t->ClientActionHold != null && t->ClientActionHeld != null && t->ClientActionDecide != null,
             };
         }
     }
@@ -624,7 +624,7 @@ public static unsafe partial class PlayerStates
             var t = T;
             if (t == null) return [];
             var list = new List<PlayerClientActionInfo>();
-            var hold = Native.Has(t, &t->ClientActionDecide);  // an older kiln-players.dll marked actions cancelable it could not stop
+            var hold = Native.Has(t, &t->ClientActionDecide) && t->ClientActionHold != null && t->ClientActionHeld != null && t->ClientActionDecide != null;  // an older kiln-players.dll marked actions cancelable it could not stop
             for (uint i = 0; i < Native.ClientActions; i++)
             {
                 Native.ClientAction a = default;
