@@ -455,7 +455,7 @@ Not yet observed in a running client.
   `AltarCursorMain`'s `allowedVoxels` check (`0x800`, `TerrainMaterialUnsuited`). The session carries an optional
   explicit material in the same seqlock snapshot as the position and normal: an explicit byte always wins (including 0
   for none). Without an explicit byte, Kiln first checks the current frame's valid hit for an exact 32.32 position
-  match (preserving the game's byte without reading voxels). For a moved target (or miss), Kiln reads a tiny box (at
+  match (preserving the game's byte without reading voxels). Since 0.2.0-dev.33.1, for a moved target (or miss), Kiln reads a tiny box (at
   most 4x4x4 cells on the stack, zero heap allocations) from the live client world's `ecs::VoxelGrid` interface
   (`build.read`, verified on all reviewed clients; `GameClient` populates `ecs::VoxelGrid + build/grid.interface` via
   `build/SetVoxelInterface` with the same `build/VoxelGridRead` and `build/VoxelGridReady` slots as `GameServer`, both
