@@ -820,8 +820,7 @@ void apply_staged_restore() {
                 if (!e.is_regular_file()) continue;
                 const auto rel = std::filesystem::relative(e.path(), wsrc, ec);
                 const auto dst = g_data_root / u8p(world) / rel;
-                const bool have = std::filesystem::exists(dst, ec);
-                if (ksaves::restore_keeps(rel, have, have ? std::filesystem::file_size(dst, ec) : 0, e.file_size())) continue;
+                if (*rel.begin() == "blobs" && ksaves::restore_keeps(rel, dst, ksaves::file_sha256(e.path()))) continue;
                 if (!copy_atomic(e.path(), dst, err)) return finish(false);
                 done.push_back("worlds/" + world + "/" + u8s(rel.generic_wstring()));
             }
