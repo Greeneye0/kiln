@@ -10,10 +10,12 @@ interface UpdateStore {
   status: UpdateStatus | null;
   /** The notice under the header is open. */
   open: boolean;
+  /** How the open notice was opened: "auto" (new status / tray / check) or "manual" (header button / user interaction). */
+  openMode: "auto" | "manual";
   /** Versions (and "updated:<to>") whose notice opened on its own this session: it opens once, then the word stays. */
   shown: string[];
   setStatus: (s: UpdateStatus) => void;
-  setOpen: (open: boolean) => void;
+  setOpen: (open: boolean, mode?: "auto" | "manual") => void;
 }
 
 /** The notice opens by itself for something new: an update found, an update ready (it says when the launcher restarts
@@ -28,13 +30,21 @@ function autoKey(s: UpdateStatus): string | null {
 export const useUpdateStore = create<UpdateStore>((set, get) => ({
   status: null,
   open: false,
+  openMode: "auto",
   shown: [],
   setStatus: (s) => {
+    const cur = get();
     const key = autoKey(s);
-    if (key && !get().shown.includes(key)) set({ status: s, open: true, shown: [...get().shown, key] });
-    else set({ status: s });
+    if (key && !cur.shown.includes(key)) {
+      set({ status: s, open: true, openMode: "auto", shown: [...cur.shown, key] });
+    } else if (cur.open && s.phase === "downloading") {
+      // User started the update from the open notice: keep it manual if a failed download returns to "available".
+      set({ status: s, openMode: "manual" });
+    } else {
+      set({ status: s });
+    }
   },
-  setOpen: (open) => set({ open }),
+  setOpen: (open, mode = "manual") => set({ open, openMode: open ? mode : "auto" }),
 }));
 
 /** Mount once: the first status, then every `kiln://update`. */

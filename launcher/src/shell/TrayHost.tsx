@@ -12,7 +12,7 @@ import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import { useAppInfo, useDistribution, useGame, useGameStatus, useLaunchState, useSettings } from "../api/hooks";
 import { currentBuildVersion, filterAnnouncements, useStatusFeedSnapshot, useStatusFeedStore } from "../api/statusFeed";
-import { useUpdate, useUpdateStore } from "../api/update";
+import { useUpdate } from "../api/update";
 import { checkToast } from "../components/UpdateSettings";
 import { t as tr, useT } from "../i18n";
 import { toast } from "../ui";
@@ -22,6 +22,7 @@ import type { PlayControl } from "./play";
 import { noticeFailures, startKey, useDismissedStart } from "./startFailures";
 import { useMcpAsks } from "./mcpConfirm";
 import { NotifyMemory, announcementEvents, buildEvent, kilnUpdateEvent, mcpAskEvent, modUpdateItems, modUpdatesEvent, routeOf, startEvent, toNote } from "./trayNotify";
+import { revealUpdateOffer } from "./updateAbsorb";
 
 /** Play from the tray: only where the Play button would start the game (Kiln installed, nothing under way). */
 export const trayCanPlay = (ctl: Pick<PlayControl, "canPlay" | "installed">) => ctl.canPlay && ctl.installed;
@@ -32,7 +33,7 @@ async function checkEverything(qc: ReturnType<typeof useQueryClient>, direct: bo
   if (direct) {
     try {
       const s = await api.updateCheck();
-      if (s.phase === "available") useUpdateStore.getState().setOpen(true);
+      if (s.phase === "available") revealUpdateOffer(s);
       else checkToast(s);
     } catch (e) {
       toast.error(e, tr("updateSettings.failed"));
@@ -85,7 +86,7 @@ export function TrayHost({ ctl }: { ctl: PlayControl }) {
         if (!e.target) return;
         const route = routeOf(e.target);
         if (route) nav(route);
-        if (e.target === "update") useUpdateStore.getState().setOpen(true);
+        if (e.target === "update") revealUpdateOffer();
       } else if (e.kind === "play") {
         nav("/");
         const c = now.current.ctl;

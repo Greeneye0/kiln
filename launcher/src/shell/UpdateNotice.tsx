@@ -19,7 +19,7 @@
 // and no update feed (api/distribution.ts).
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import * as api from "../api/commands";
 import type { UpdateStatus } from "../api/commands";
 import { useDistribution, useGame, useGameStatus, useRuntimeChanges } from "../api/hooks";
@@ -32,6 +32,22 @@ import { useStartWarnings } from "./sfiWarnings";
 import { applyKey, applyWait, autoTried, loadDecided, restartHold, runtimeToApply, saveDecided, sessionStore, type ApplyWait, type RestartDecision } from "./updateApply";
 import { useUnsavedKind } from "./unsaved";
 import { usePageHidden } from "./pageHidden";
+import {
+  ABSORB_FADE_MS,
+  ABSORB_FLIGHT_MS,
+  ABSORB_HOLD_MS,
+  ABSORB_LAND_AT,
+  REDUCED_MOTION_QUERY,
+  computeFlightVector,
+  decideOfferAbsorb,
+  isMeasurableRect,
+  isReducedMotion,
+  isStripTargetShowing,
+  resumeHoldDelayMs,
+  useUpdateAbsorbStore,
+  type FlightVector,
+  type RectLike,
+} from "./updateAbsorb";
 import { usePendingEdits } from "../editor/kiln/pending";
 import { t, useT } from "../i18n";
 import "./update.css";
@@ -56,12 +72,55 @@ export function UpdateTray() {
   return useDistribution() === "direct" ? <SelfUpdateTray /> : null;
 }
 
+function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      if (typeof window === "undefined") return () => {};
+      const q = window.matchMedia?.(REDUCED_MOTION_QUERY);
+      q?.addEventListener?.("change", changed);
+      return () => q?.removeEventListener?.("change", changed);
+    },
+    isReducedMotion,
+    () => false,
+  );
+}
+
+type FlightState =
+  | { kind: "none" }
+  | { kind: "flying"; version: string; vector: FlightVector; baseOffset: { x: number; y: number } }
+  | { kind: "fading"; version: string };
+
+interface OfferFrameProps {
+  cardRef: RefObject<HTMLDivElement>;
+  flight: FlightState;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onFocusCapture: () => void;
+  onBlurCapture: (e: FocusEvent<HTMLDivElement>) => void;
+  onInteract: () => void;
+}
+
 function SelfUpdateTray() {
   const t = useT();
   useUpdateFeed();
   const s = useUpdate();
   const open = useUpdateStore((x) => x.open);
+  const openMode = useUpdateStore((x) => x.openMode);
   const setOpen = useUpdateStore((x) => x.setOpen);
+  const away = usePageHidden();
+  const reduced = useReducedMotion();
+  const stripTarget = useUpdateAbsorbStore((x) => x.stripTarget);
+  const absorbedVersions = useUpdateAbsorbStore((x) => x.absorbedVersions);
+  const trayRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [flight, setFlight] = useState<FlightState>({ kind: "none" });
+  const [pausedByUser, setPausedByUser] = useState(false);
+  const pausedByUserRef = useRef(false);
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const holdVersionRef = useRef<string | null>(null);
+  const holdRemainingRef = useRef<number>(ABSORB_HOLD_MS);
+  const holdStartedAtRef = useRef<number | null>(null);
   // both run whether the notice is open or not: closing it (Later) does not stop them
   const plan = useRestartAfterUpdate(s);
   const apply = useApplyAfterUpdate(s);
@@ -71,6 +130,7 @@ function SelfUpdateTray() {
   stop.current = plan.stop;
   const close = useCallback(() => {
     if (useUpdateStore.getState().status?.phase === "ready") stop.current();
+    setFlight({ kind: "none" });
     setOpen(false);
   }, [setOpen]);
   useEffect(() => {
@@ -79,15 +139,224 @@ function SelfUpdateTray() {
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [open, close]);
+
+  const isOffer = !!s && !s.justUpdated && s.phase === "available" && !!s.available;
+  const offerVersion = isOffer ? s.available!.version : null;
+  const stripVisible = !!offerVersion && stripTarget?.version === offerVersion && isStripTargetShowing(stripTarget.el);
+  const decision = decideOfferAbsorb({
+    isOffer,
+    version: offerVersion,
+    open,
+    manualOpen: openMode === "manual",
+    stripVisible,
+    reducedMotion: reduced,
+    absorbedVersions,
+  });
+
+  useLayoutEffect(() => {
+    if (!isOffer || !open || holdVersionRef.current !== offerVersion) {
+      holdVersionRef.current = isOffer && open ? offerVersion : null;
+      holdRemainingRef.current = ABSORB_HOLD_MS;
+      holdStartedAtRef.current = null;
+      if (!open) {
+        hoveredRef.current = false;
+        focusedRef.current = false;
+        pausedByUserRef.current = false;
+        setPausedByUser(false);
+      }
+    }
+
+    if (decision === "suppress-reduced" && offerVersion) {
+      if (flight.kind !== "none") setFlight({ kind: "none" });
+      useUpdateAbsorbStore.getState().clearPulse(offerVersion);
+      useUpdateAbsorbStore.getState().markAbsorbed(offerVersion, { pulse: false });
+      setOpen(false);
+      return;
+    }
+
+    if (decision === "already-absorbed") {
+      if (flight.kind !== "none") setFlight({ kind: "none" });
+      if (open) setOpen(false);
+      return;
+    }
+
+    if (decision === "keep-toast") {
+      if (flight.kind !== "none") setFlight({ kind: "none" });
+      return;
+    }
+
+    if (!offerVersion) return;
+
+    // Flight or fallback fade already running for this offer version: let Effect 2 finish it.
+    if (flight.kind !== "none") {
+      if (flight.version !== offerVersion) setFlight({ kind: "none" });
+      return;
+    }
+
+    if (away || pausedByUser) return;
+
+    const delay = holdRemainingRef.current;
+    const startedAt = Date.now();
+    holdStartedAtRef.current = startedAt;
+    const timer = setTimeout(() => {
+      holdStartedAtRef.current = null;
+      holdRemainingRef.current = 0;
+      if (isReducedMotion()) {
+        useUpdateAbsorbStore.getState().markAbsorbed(offerVersion, { pulse: false });
+        setOpen(false);
+        return;
+      }
+      const curTarget = useUpdateAbsorbStore.getState().stripTarget;
+      if (!curTarget || curTarget.version !== offerVersion || !isStripTargetShowing(curTarget.el)) {
+        return;
+      }
+      const cardEl = cardRef.current;
+      const trayEl = trayRef.current;
+      const fromRect = cardEl?.getBoundingClientRect();
+      const toRect = curTarget.el.getBoundingClientRect();
+      const vector = computeFlightVector(fromRect, toRect);
+      if (!vector || !fromRect) {
+        setFlight({ kind: "fading", version: offerVersion });
+        return;
+      }
+      const parentRect = trayEl?.getBoundingClientRect();
+      const baseOffset = parentRect
+        ? {
+            x: fromRect.left + fromRect.width / 2 - parentRect.left,
+            y: fromRect.top + fromRect.height / 2 - parentRect.top,
+          }
+        : { x: 0, y: 0 };
+      setFlight({ kind: "flying", version: offerVersion, vector, baseOffset });
+    }, delay);
+
+    return () => {
+      clearTimeout(timer);
+      if (holdStartedAtRef.current !== null) {
+        const elapsed = Date.now() - holdStartedAtRef.current;
+        holdRemainingRef.current = Math.max(0, holdRemainingRef.current - elapsed);
+        holdStartedAtRef.current = null;
+      }
+    };
+  }, [decision, isOffer, offerVersion, open, away, pausedByUser, flight, setOpen]);
+
+  useEffect(() => {
+    if (flight.kind === "none") return;
+    if (flight.kind === "fading") {
+      const { version } = flight;
+      const timer = setTimeout(() => {
+        useUpdateAbsorbStore.getState().markAbsorbed(version, { pulse: !isReducedMotion() });
+        setOpen(false);
+        setFlight({ kind: "none" });
+      }, ABSORB_FADE_MS);
+      return () => clearTimeout(timer);
+    }
+
+    const { version, baseOffset } = flight;
+    let finished = false;
+    let pulsed = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      useUpdateAbsorbStore.getState().markAbsorbed(version, { pulse: !pulsed && !isReducedMotion() });
+      setOpen(false);
+      setFlight({ kind: "none" });
+    };
+
+    const pulseTimer = setTimeout(() => {
+      if (finished) return;
+      pulsed = true;
+      if (!isReducedMotion()) {
+        useUpdateAbsorbStore.getState().triggerPulse(version);
+      }
+    }, Math.round(ABSORB_FLIGHT_MS * ABSORB_LAND_AT));
+
+    const finishTimer = setTimeout(finish, ABSORB_FLIGHT_MS);
+
+    const retarget = () => {
+      const cardEl = cardRef.current;
+      const trayEl = trayRef.current;
+      const target = useUpdateAbsorbStore.getState().stripTarget;
+      if (!cardEl || !trayEl || !target || target.version !== version) return;
+      const parentRect = trayEl.getBoundingClientRect();
+      const toRect = target.el.getBoundingClientRect();
+      if (!isMeasurableRect(parentRect) || !isMeasurableRect(toRect)) return;
+      const fromCenter: RectLike = {
+        left: parentRect.left + baseOffset.x - 1,
+        top: parentRect.top + baseOffset.y - 1,
+        width: 2,
+        height: 2,
+      };
+      const next = computeFlightVector(fromCenter, toRect);
+      if (!next) return;
+      cardEl.style.setProperty("--bh-dx", `${next.dx}px`);
+      cardEl.style.setProperty("--bh-dy", `${next.dy}px`);
+      cardEl.style.setProperty("--bh-arc-x", `${next.arcX}px`);
+      cardEl.style.setProperty("--bh-arc-y", `${next.arcY}px`);
+      cardEl.style.setProperty("--bh-spin", `${next.spinDeg}deg`);
+    };
+
+    window.addEventListener("resize", retarget);
+    const targetEl = useUpdateAbsorbStore.getState().stripTarget?.el;
+    const dockEl = targetEl?.closest<HTMLElement>(".k-notice-dock") ?? targetEl ?? null;
+    const ro = typeof ResizeObserver !== "undefined" && dockEl ? new ResizeObserver(retarget) : null;
+    if (dockEl) ro?.observe(dockEl);
+
+    return () => {
+      clearTimeout(pulseTimer);
+      clearTimeout(finishTimer);
+      window.removeEventListener("resize", retarget);
+      ro?.disconnect();
+    };
+  }, [flight, setOpen]);
+
+  const updateUserPause = useCallback(() => {
+    const engaged = hoveredRef.current || focusedRef.current;
+    const wasPaused = pausedByUserRef.current;
+    if (engaged === wasPaused) return;
+    pausedByUserRef.current = engaged;
+    if (wasPaused && !engaged) {
+      holdRemainingRef.current = resumeHoldDelayMs(holdRemainingRef.current);
+    }
+    setPausedByUser(engaged);
+  }, []);
+
+  const offerFrame: OfferFrameProps = {
+    cardRef,
+    flight,
+    onMouseEnter: () => {
+      if (flight.kind !== "none") return;
+      hoveredRef.current = true;
+      updateUserPause();
+    },
+    onMouseLeave: () => {
+      hoveredRef.current = false;
+      updateUserPause();
+    },
+    onFocusCapture: () => {
+      if (flight.kind !== "none") return;
+      focusedRef.current = true;
+      updateUserPause();
+    },
+    onBlurCapture: (e) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      focusedRef.current = false;
+      updateUserPause();
+    },
+    onInteract: () => {
+      setOpen(true, "manual");
+    },
+  };
+
   const word = s && wordFor(s);
   if (!s || !word) return null;
+  const expanded = open && flight.kind === "none";
   return (
-    <div className="k-upd">
-      <button type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (open ? close() : setOpen(true))} aria-expanded={open} aria-haspopup="dialog"
+    <div ref={trayRef} className="k-upd">
+      <button type="button" className={`k-upd-btn k-tone-${word.tone}`} onClick={() => (open ? close() : setOpen(true, "manual"))} aria-expanded={expanded} aria-haspopup="dialog"
         aria-label={t("shell.updateNotice.trayAria", { word: word.text })}>
         <span className="k-sc">{word.text}</span>
       </button>
-      {open && <UpdateCard s={s} plan={plan} apply={apply} onClose={close} />}
+      {open && <UpdateCard s={s} plan={plan} apply={apply} onClose={close} offerFrame={offerFrame} />}
     </div>
   );
 }
@@ -221,10 +490,53 @@ function useApplyAfterUpdate(s: UpdateStatus | null): ApplyPlan {
 
 // ---------------------------------------------------------------- the notice
 
-function Card({ title, onDismiss, children }: { title: string; onDismiss: () => void; children?: ReactNode }) {
+function Card({
+  title,
+  onDismiss,
+  frame,
+  children,
+}: {
+  title: string;
+  onDismiss: () => void;
+  frame?: OfferFrameProps;
+  children?: ReactNode;
+}) {
   const t = useT();
+  const flight = frame?.flight;
+  const animating = flight?.kind === "flying" || flight?.kind === "fading";
+  const cls =
+    flight?.kind === "flying"
+      ? "k-upd-pop k-upd-flying"
+      : flight?.kind === "fading"
+        ? "k-upd-pop k-upd-fading"
+        : "k-upd-pop";
+  const style: CSSProperties | undefined =
+    flight?.kind === "flying"
+      ? ({
+          "--bh-dx": `${flight.vector.dx}px`,
+          "--bh-dy": `${flight.vector.dy}px`,
+          "--bh-arc-x": `${flight.vector.arcX}px`,
+          "--bh-arc-y": `${flight.vector.arcY}px`,
+          "--bh-spin": `${flight.vector.spinDeg}deg`,
+          "--bh-ms": `${ABSORB_FLIGHT_MS}ms`,
+        } as CSSProperties)
+      : flight?.kind === "fading"
+        ? ({ "--bh-fade-ms": `${ABSORB_FADE_MS}ms` } as CSSProperties)
+        : undefined;
   return (
-    <div className="k-upd-pop" role="dialog" aria-label={title}>
+    <div
+      ref={frame?.cardRef}
+      className={cls}
+      style={style}
+      role={animating ? undefined : "dialog"}
+      aria-label={animating ? undefined : title}
+      aria-hidden={animating || undefined}
+      data-update-flight={animating ? flight.kind : undefined}
+      onMouseEnter={frame?.onMouseEnter}
+      onMouseLeave={frame?.onMouseLeave}
+      onFocusCapture={frame?.onFocusCapture}
+      onBlurCapture={frame?.onBlurCapture}
+    >
       <div className="k-upd-head">
         <span className="k-upd-title">{title}</span>
         <IconButton label={t("common.dismiss")} size="s" icon={<X />} onClick={onDismiss} />
@@ -234,7 +546,7 @@ function Card({ title, onDismiss, children }: { title: string; onDismiss: () => 
   );
 }
 
-function UpdateCard({ s, plan, apply, onClose }: { s: UpdateStatus; plan: RestartPlan; apply: ApplyPlan; onClose: () => void }) {
+function UpdateCard({ s, plan, apply, onClose, offerFrame }: { s: UpdateStatus; plan: RestartPlan; apply: ApplyPlan; onClose: () => void; offerFrame?: OfferFrameProps }) {
   const t = useT();
   if (s.justUpdated) return <JustUpdated s={s} apply={apply} onClose={onClose} />;
   if (s.phase === "ready") return <ReadyCard plan={plan} onClose={onClose} />;
@@ -246,15 +558,16 @@ function UpdateCard({ s, plan, apply, onClose }: { s: UpdateStatus; plan: Restar
       </Card>
     );
   }
-  return <Offer s={s} onClose={onClose} />;
+  return <Offer s={s} onClose={onClose} frame={offerFrame} />;
 }
 
-function Offer({ s, onClose }: { s: UpdateStatus; onClose: () => void }) {
+function Offer({ s, onClose, frame }: { s: UpdateStatus; onClose: () => void; frame?: OfferFrameProps }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const a = s.available;
   if (!a) return <Card title={t("shell.updateNotice.upToDate")} onDismiss={onClose} />;
   const update = async () => {
+    frame?.onInteract();
     setBusy(true);
     try {
       await waitTask(await api.updateInstall());
@@ -266,12 +579,12 @@ function Offer({ s, onClose }: { s: UpdateStatus; onClose: () => void }) {
   };
   const skip = () => api.updateSkip(a.version).then(onClose, () => failed(t("shell.updateNotice.skipFailed")));
   return (
-    <Card title={t("shell.updateNotice.offerTitle", { build: buildLabel(a.version) })} onDismiss={onClose}>
+    <Card title={t("shell.updateNotice.offerTitle", { build: buildLabel(a.version) })} onDismiss={onClose} frame={frame}>
       <div className="k-upd-actions">
         <Button variant="ghost" onClick={skip}>{t("shell.updateNotice.skip")}</Button>
         {s.install.inPlace
           ? <Button variant="primary" loading={busy} onClick={update}>{t("common.update")}</Button>
-          : <Button variant="primary" onClick={() => api.appOpenUrl(a.page || s.page).catch(() => failed(t("shell.channelSwitch.openPageFailed")))}>{t("shell.updateNotice.download")}</Button>}
+          : <Button variant="primary" onClick={() => { frame?.onInteract(); void api.appOpenUrl(a.page || s.page).catch(() => failed(t("shell.channelSwitch.openPageFailed"))); }}>{t("shell.updateNotice.download")}</Button>}
       </div>
     </Card>
   );

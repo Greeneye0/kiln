@@ -310,4 +310,54 @@ describe("LiveNoticeDock rendering", () => {
     expect(readyHtml).toContain("Update &amp; Restart");
     expect(readyHtml).toContain("Later");
   });
+
+  test("Direct available strip marks its Update button when absorbed and pulsing", () => {
+    const availStrip = resolveUpdateStrip({
+      distribution: "direct",
+      update: makeUpdate({
+        phase: "available",
+        available: {
+          version: "0.2.0-dev.32.45",
+          notes: null,
+          date: null,
+          source: "frostdev.io",
+          page: "https://frostdev.io/kiln",
+          runtime: null,
+        },
+      }),
+      updateCheckEnabled: true,
+      manualChecked: false,
+      statusFeed: null,
+      currentVersion: "0.2.0-dev.32.32",
+      effectiveChannel: "dev",
+      dismissedDirectKey: null,
+      dismissedNexusVersion: null,
+    });
+    const html = renderToStaticMarkup(
+      <LiveNoticeDockView
+        updateStrip={availStrip}
+        updateAbsorbed={true}
+        updatePulsing={true}
+        primaryAnn={null}
+        extraAnns={[]}
+        moreOpen={false}
+        notesModal={null}
+        busyAction={null}
+        onInstall={noop}
+        onRestart={noop}
+        onLater={noop}
+        onAck={noop}
+        onOpenNotes={noop}
+        onDismissNexus={noop}
+        onToggleMore={noop}
+        onCloseMore={noop}
+        onDismissAnnouncement={noop}
+      />,
+    );
+    expect(html).toContain('data-testid="live-update-action"');
+    expect(html).toContain('data-update-absorbed="true"');
+    expect(html).toContain('data-absorb-pulse="true"');
+    expect(html).toContain("is-absorbed");
+    expect(html).toContain("is-absorb-pulse");
+  });
 });

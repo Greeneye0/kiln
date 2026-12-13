@@ -15,8 +15,9 @@ import { toKilnError, type UpdateStatus } from "../api/commands";
 import { buildLabel } from "../api/channel";
 import { DIRECT_DOWNLOAD_PAGE, NEXUS_PAGE } from "../api/distribution";
 import { useDistribution } from "../api/hooks";
-import { useUpdate, useUpdateStore } from "../api/update";
+import { useUpdate } from "../api/update";
 import { formatLocale, t, useT } from "../i18n";
+import { revealUpdateOffer } from "../shell/updateAbsorb";
 import { toast } from "../ui";
 
 /** Where updates stand, in a few words. */
@@ -95,7 +96,7 @@ export function useCheckNow() {
     setError(null);
     try {
       const s = await api.updateCheck();
-      if (s.phase === "available") useUpdateStore.getState().setOpen(true);
+      if (s.phase === "available") revealUpdateOffer(s);
       else checkToast(s);
     } catch (e) {
       const k = toKilnError(e);
