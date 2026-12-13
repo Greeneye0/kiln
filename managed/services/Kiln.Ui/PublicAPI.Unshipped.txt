@@ -9,7 +9,6 @@ static Kiln.Render.WorldCaptureAvailable.get -> bool
 static Kiln.RenderTextureReasons.DisplayName(this Kiln.RenderTextureReason reason) -> string!
 const Kiln.Render.SurfaceDepthCapability = "render.surface_depth" -> string!
 const Kiln.Render.SurfacePassCapability = "render.surface_pass" -> string!
-const Kiln.Render.SurfaceShaderCapability = "render.surface_shader" -> string!
 Kiln.SceneSurface
 Kiln.SceneSurface.Center.get -> Kiln.WorldPosition
 Kiln.SceneSurface.Center.init -> void
@@ -101,18 +100,11 @@ Kiln.SurfacePass.Hidden.get -> bool
 Kiln.SurfacePass.Hidden.init -> void
 Kiln.SurfacePass.Priority.get -> int
 Kiln.SurfacePass.Priority.init -> void
-Kiln.SurfacePass.Shader.get -> Kiln.SurfaceShaderRef?
-Kiln.SurfacePass.Shader.init -> void
 Kiln.SurfacePass.SurfacePass(Kiln.Color Tint, Kiln.WorldFaceDepth Depth, System.Numerics.Vector4 UvTransform, string! DisplayName) -> void
 Kiln.SurfacePass.Tint.get -> Kiln.Color
 Kiln.SurfacePass.Tint.init -> void
 Kiln.SurfacePass.UvTransform.get -> System.Numerics.Vector4
 Kiln.SurfacePass.UvTransform.init -> void
-Kiln.SurfaceShaderRef
-Kiln.SurfaceShaderRef.DisplayName.get -> string!
-Kiln.SurfaceShaderRef.Equals(Kiln.SurfaceShaderRef other) -> bool
-Kiln.SurfaceShaderRef.Key.get -> string!
-Kiln.SurfaceShaderRef.SurfaceShaderRef() -> void
 override Kiln.SceneSurface.Equals(object? obj) -> bool
 override Kiln.SceneSurface.GetHashCode() -> int
 ~override Kiln.SceneSurfaceStats.Equals(object obj) -> bool
@@ -122,14 +114,10 @@ override Kiln.SceneSurface.ToString() -> string!
 override Kiln.SurfacePass.Equals(object? obj) -> bool
 override Kiln.SurfacePass.GetHashCode() -> int
 override Kiln.SurfacePass.ToString() -> string!
-override Kiln.SurfaceShaderRef.Equals(object? obj) -> bool
-override Kiln.SurfaceShaderRef.GetHashCode() -> int
-override Kiln.SurfaceShaderRef.ToString() -> string!
 static Kiln.Render.DrawSurface(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> Kiln.SurfaceDraw!
 static Kiln.Render.OverrideSurface(System.Func<Kiln.SceneSurface!, Kiln.SurfacePass!, Kiln.SurfacePass!>! edit) -> System.IDisposable!
 static Kiln.Render.SurfaceDepthAvailable.get -> bool
 static Kiln.Render.SurfacesAvailable.get -> bool
-static Kiln.Render.SurfaceShadersAvailable.get -> bool
 static Kiln.Render.SurfaceStats.get -> Kiln.SceneSurfaceStats?
 static Kiln.SceneSurface.operator !=(Kiln.SceneSurface? left, Kiln.SceneSurface? right) -> bool
 static Kiln.SceneSurface.operator ==(Kiln.SceneSurface? left, Kiln.SceneSurface? right) -> bool
@@ -141,6 +129,3 @@ static Kiln.SurfaceDrawStates.DisplayName(this Kiln.SurfaceDrawState state) -> s
 static Kiln.SurfacePass.Default.get -> Kiln.SurfacePass!
 static Kiln.SurfacePass.operator !=(Kiln.SurfacePass? left, Kiln.SurfacePass? right) -> bool
 static Kiln.SurfacePass.operator ==(Kiln.SurfacePass? left, Kiln.SurfacePass? right) -> bool
-static Kiln.SurfaceShaderRef.FromAsset(string! key) -> Kiln.SurfaceShaderRef
-static Kiln.SurfaceShaderRef.operator !=(Kiln.SurfaceShaderRef a, Kiln.SurfaceShaderRef b) -> bool
-static Kiln.SurfaceShaderRef.operator ==(Kiln.SurfaceShaderRef a, Kiln.SurfaceShaderRef b) -> bool

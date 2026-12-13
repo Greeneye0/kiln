@@ -80,8 +80,7 @@ public sealed class BillboardMod : Mod
 - **Moving it.** `Update` with the new placement: the new record takes the old one's place in the same frame.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
-- **No shaders yet.** `SurfacePass.Shader` must stay null in this build: a pass with a shader throws
-  `KilnUnavailableException` (`render.surface_shader` is held). `Render.SurfaceShadersAvailable` is false.
-- **Not here yet.** A second camera rendering another place into a texture, and a texture on one creature's or prop's
-  material, are held in this build (see the service page's Held table). Use a world capture of what the player sees.
+- **Not here yet.** A surface program of your own (surfaces always draw with Kiln's stock pass), a second camera
+  rendering another place into a texture, and a texture on one creature's or prop's material are held in this build (see
+  the service page's Held table). Use a world capture of what the player sees.
 - **No feedback.** A world capture is taken before any surface is drawn, so a billboard never shows itself.

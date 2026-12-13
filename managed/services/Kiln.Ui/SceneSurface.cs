@@ -272,7 +272,6 @@ public sealed unsafe class SurfaceDraw : IDisposable
     /// step (overrides apply to the new pass). Returns None when taken, else why not (the draw is not live). Since 0.2.0-dev.33.</summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of its range.</exception>
-    /// <exception cref="KilnUnavailableException">The pass has a <see cref="SurfacePass.Shader"/> (render.surface_shader is held).</exception>
     /// <exception cref="ObjectDisposedException">The draw, or the surface's render texture, was disposed.</exception>
     /// <exception cref="InvalidOperationException">Called from inside a surface override's edit.</exception>
     public SurfaceDrawReason Update(SceneSurface surface, SurfacePass pass)
@@ -427,8 +426,8 @@ internal static class SceneSurfaces
         }
     }
 
-    /// <summary><paramref name="pass"/> after each edit in order; an edit that throws, returns null, returns a value out of
-    /// range or sets a shader is skipped (logged once).</summary>
+    /// <summary><paramref name="pass"/> after each edit in order; an edit that throws, returns null or returns a value out of
+    /// range is skipped (logged once).</summary>
     internal static SurfacePass Apply(SceneSurface surface, SurfacePass pass, Edit[] edits)
     {
         foreach (var e in edits)
@@ -465,11 +464,6 @@ internal static class SceneSurfaces
             catch (ArgumentException ex)
             {
                 e.Fault(surface, "returned a pass out of range", ex);
-                continue;
-            }
-            if (next.Shader is not null)
-            {
-                e.Fault(surface, "set a shader (render.surface_shader is held in this build)");
                 continue;
             }
             pass = next;
@@ -592,10 +586,6 @@ public static partial class Render
     /// <see cref="SurfaceDraw.LastFrame"/> says NoDepth then. Since 0.2.0-dev.33.</summary>
     public const string SurfaceDepthCapability = "render.surface_depth";
 
-    /// <summary>Authored surface programs (<see cref="SurfacePass.Shader"/>). Held in 0.2.0-dev.33: no row reports it, and a
-    /// pass with a shader is refused. Since 0.2.0-dev.33.</summary>
-    public const string SurfaceShaderCapability = "render.surface_shader";
-
     /// <summary><see cref="SurfacePassCapability"/> is available now. Since 0.2.0-dev.33.</summary>
     [AnyThread]
     public static bool SurfacesAvailable => Capabilities.Is(SurfacePassCapability);
@@ -604,19 +594,12 @@ public static partial class Render
     [AnyThread]
     public static bool SurfaceDepthAvailable => Capabilities.Is(SurfaceDepthCapability);
 
-    /// <summary>Always false in 0.2.0-dev.33: authored surface programs are held (<see cref="SurfaceShaderCapability"/>). Since 0.2.0-dev.33.</summary>
-    [AnyThread]
-    public static bool SurfaceShadersAvailable => false;
-
     internal static void CheckSurface(SceneSurface surface, SurfacePass pass)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(pass);
         surface.Validate(nameof(surface));
         pass.Validate(nameof(pass));
-        if (pass.Shader is not null)
-            throw new KilnUnavailableException(SurfaceShaderCapability,
-                "held in this build: Kiln does not bind authored surface programs yet (keep Shader null for the stock pass)");
         ObjectDisposedException.ThrowIf(surface.Texture.Disposed, surface.Texture);
     }
 
@@ -627,7 +610,6 @@ public static partial class Render
     /// <param name="pass">How it draws (<see cref="SurfacePass.Default"/>: the whole picture, tested against the scene depth).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of its range.</exception>
-    /// <exception cref="KilnUnavailableException">The pass has a <see cref="SurfacePass.Shader"/> (render.surface_shader is held).</exception>
     /// <exception cref="ObjectDisposedException">The surface's render texture was disposed.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading, or the call comes from a surface override's edit.</exception>
     [AnyThread]
@@ -651,8 +633,7 @@ public static partial class Render
     /// <paramref name="edit"/> gets the surface and the pass so far and returns the pass to use. Overrides apply in the order
     /// they were registered; registering or disposing one re-submits every live surface. The edit runs on the thread that
     /// draws, updates or (un)registers, never in the overlay's frame; it must not draw, update or override surfaces itself.
-    /// An edit that throws, returns null or a value out of range, or sets a shader, is skipped for that surface and logged
-    /// once. Disposing the result removes the override; the mod's unload does too. Any thread.</summary>
+    /// An edit that throws, returns null or a value out of range is skipped for that surface and logged once. Disposing the result removes the override; the mod's unload does too. Any thread.</summary>
     /// <param name="edit">The edit: (surface, pass so far) → the pass to use.</param>
     /// <exception cref="ArgumentNullException"><paramref name="edit"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading, or the call comes from a surface override's edit.</exception>

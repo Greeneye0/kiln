@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render's scene surfaces in C# (0.2.0-dev.33): SurfaceDraw over a fake kiln.render table, the ABI's layouts, the
-// values refused before the native call, the held shader path, overrides in order (re-submitted with replaces), faulty
+// values refused before the native call, no public API for the held parts, overrides in order (re-submitted with replaces), faulty
 // overrides, re-entrancy, an older kiln.render, each tail degrading on its own, the owner's unload, display names.
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -250,6 +250,20 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     }
 
     [Fact]
+    public void HeldPartsExposeNoPublicApi()
+    {
+        // Q9 (second viewpoint), Q10 (per-instance model texture) and Q11's authored surface programs are held: no public
+        // type or member promises them (a public API that can only refuse is permanent API debt)
+        var exported = typeof(Render).Assembly.GetExportedTypes().Select(t => t.Name).ToHashSet();
+        foreach (var held in new[] { "SurfaceShaderRef", "SceneView", "ModelTextureSlot" }) Assert.DoesNotContain(held, exported);
+        Assert.Null(typeof(SurfacePass).GetProperty("Shader"));
+        var render = typeof(Render).GetMembers().Select(m => m.Name).ToHashSet();
+        foreach (var held in new[] { "SurfaceShaderCapability", "SurfaceShadersAvailable", "TextureSlots" }) Assert.DoesNotContain(held, render);
+        var texture = typeof(RenderTexture).GetMembers().Select(m => m.Name).ToHashSet();
+        foreach (var held in new[] { "RenderView", "StopView" }) Assert.DoesNotContain(held, texture);
+    }
+
+    [Fact]
     public void ValuesOutOfRangeAreRefusedBeforeTheNativeCall()
     {
         using var texture = Render.CreateTexture(8, 8);
@@ -272,25 +286,6 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         var gone = Render.CreateTexture(8, 8);
         gone.Dispose();
         Assert.Throws<ObjectDisposedException>(() => Render.DrawSurface(ok with { Texture = gone }, pass));
-        Assert.Equal(0, _created);
-    }
-
-    [Fact]
-    public void AShaderIsRefusedExplicitlyWhileTheBinderIsHeld()
-    {
-        Assert.Throws<ArgumentException>(() => SurfaceShaderRef.FromAsset(" "));
-        Assert.Throws<ArgumentNullException>(() => SurfaceShaderRef.FromAsset(null!));
-        Assert.Throws<ArgumentException>(() => SurfaceShaderRef.FromAsset("bad\nkey"));
-        var shader = SurfaceShaderRef.FromAsset("portal/surface");
-        Assert.Equal("portal/surface", shader.Key);
-        Assert.Equal("Surface shader portal/surface", shader.DisplayName);
-        Assert.Equal("No surface shader", default(SurfaceShaderRef).DisplayName);
-        Assert.Equal("", default(SurfaceShaderRef).Key);
-        Assert.Equal(shader, SurfaceShaderRef.FromAsset("portal/surface"));
-        Assert.False(Render.SurfaceShadersAvailable);
-        using var texture = Render.CreateTexture(8, 8);
-        var e = Assert.Throws<KilnUnavailableException>(() => Render.DrawSurface(Wall(texture), SurfacePass.Default with { Shader = shader }));
-        Assert.Equal(Render.SurfaceShaderCapability, e.Capability);
         Assert.Equal(0, _created);
     }
 
@@ -331,11 +326,9 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         using var throws = Render.OverrideSurface((s, p) => throw new InvalidOperationException("boom"));
         using var nulls = Render.OverrideSurface((s, p) => null!);
         using var wild = Render.OverrideSurface((s, p) => p with { DepthBias = -5 });
-        using var shader = Render.OverrideSurface((s, p) => p with { Shader = SurfaceShaderRef.FromAsset("x") });
         using var good = Render.OverrideSurface((s, p) => p with { Priority = 9 });
         Assert.Equal(9, _last.Priority);
         Assert.Equal(0.02f, _last.DepthBias);
-        Assert.Null(d.EffectivePass.Shader);
         Assert.Equal(SurfaceDrawState.Live, d.State);
     }
 

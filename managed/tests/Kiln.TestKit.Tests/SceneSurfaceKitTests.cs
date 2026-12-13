@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // World captures (RenderTexture.CaptureWorld) and scene surfaces (Render.DrawSurface / OverrideSurface), 0.2.0-dev.33, as
 // a mod sees them under the kit: the kit's kiln.render has no render textures and no scene surfaces, so a capture refuses
-// with the texture's reason and every draw is Unavailable and says why, the values and the held shader are still refused
-// up front, and overrides still compose into EffectivePass.
+// with the texture's reason and every draw is Unavailable and says why, bad values are still refused up front, and
+// overrides still compose into EffectivePass.
 using System.Numerics;
 using TkFakes;
 using Xunit;
@@ -25,7 +25,6 @@ public sealed class SceneSurfaceKitTests
         {
             Assert.False(Render.SurfacesAvailable);
             Assert.False(Render.SurfaceDepthAvailable);
-            Assert.False(Render.SurfaceShadersAvailable);
             Assert.Null(Render.SurfaceStats);
             Assert.False(string.IsNullOrEmpty(Capabilities.Why(Render.SurfacePassCapability)));
 
@@ -55,7 +54,7 @@ public sealed class SceneSurfaceKitTests
     }
 
     [Fact]
-    public void BadValuesTheHeldShaderAndADisposedTextureAreRefusedUnderTheKit()
+    public void BadValuesAndADisposedTextureAreRefusedUnderTheKit()
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<TkFakesMod>();
@@ -70,13 +69,6 @@ public sealed class SceneSurfaceKitTests
             Assert.Throws<ArgumentOutOfRangeException>(() => Render.DrawSurface(At(texture) with { Up = Vector3.UnitX }, SurfacePass.Default));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 Render.DrawSurface(At(texture), SurfacePass.Default with { DepthBias = float.NaN }));
-
-            var shader = SurfaceShaderRef.FromAsset("kit/portal");
-            Assert.Equal("Surface shader kit/portal", shader.DisplayName);
-            var e = Assert.Throws<KilnUnavailableException>(() =>
-                Render.DrawSurface(At(texture), SurfacePass.Default with { Shader = shader }));
-            Assert.Equal(Render.SurfaceShaderCapability, e.Capability);
-            Assert.Throws<ArgumentException>(() => SurfaceShaderRef.FromAsset(" "));
 
             var gone = Render.CreateTexture(8, 8);
             gone.Dispose();

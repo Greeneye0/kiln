@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.render's scene surfaces in C# (0.2.0-dev.33): how a SceneSurface draws (SurfacePass) and the typed reference to an
-// authored surface program (SurfaceShaderRef; render.surface_shader is held in this build: a pass with one is refused).
+// kiln.render's scene surfaces in C# (0.2.0-dev.33): how a SceneSurface draws (SurfacePass), always with Kiln's stock
+// pass (a mod's own surface program, render.surface_shader, is held: no public API names it yet).
 using System.Numerics;
 
 namespace Kiln;
@@ -23,11 +23,6 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
 
     /// <summary>The name given, or "Surface pass". Never null. Since 0.2.0-dev.33.</summary>
     public string DisplayName { get => _displayName; init => _displayName = NameOf(value); }
-
-    /// <summary>An authored surface program instead of Kiln's stock pass; null (the default) keeps the stock pass.
-    /// render.surface_shader is held in this build: <see cref="Render.DrawSurface"/> refuses a pass with a shader
-    /// (<see cref="KilnUnavailableException"/>), and an override that sets one is not applied. Since 0.2.0-dev.33.</summary>
-    public SurfaceShaderRef? Shader { get; init; }
 
     /// <summary>Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a
     /// wall stays visible). Since 0.2.0-dev.33.</summary>
@@ -55,51 +50,4 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
 
     private static bool Finite(float v) => float.IsFinite(v) && Math.Abs(v) <= 1e6f;
     private static bool InRange(float v, float lo, float hi) => float.IsFinite(v) && v >= lo && v <= hi;
-}
-
-/// <summary>A typed reference to an authored surface program in the calling mod's cooked assets
-/// (<see cref="SurfacePass.Shader"/>). render.surface_shader is held in 0.2.0-dev.33: Kiln does not yet bind authored
-/// surface programs (their inputs and draw ABI are not validated), so a pass with one is refused where it is drawn. The
-/// reference itself only names the asset and the mod that asked for it. Since 0.2.0-dev.33.</summary>
-public readonly struct SurfaceShaderRef : IEquatable<SurfaceShaderRef>
-{
-    private readonly string? _key;
-
-    private SurfaceShaderRef(string key, ulong owner)
-    {
-        _key = key;
-        Owner = owner;
-    }
-
-    /// <summary>The asset key of the calling mod's surface program. Since 0.2.0-dev.33.</summary>
-    /// <param name="key">The cooked asset's key in the calling mod (not blank, no control characters).</param>
-    /// <exception cref="ArgumentException"><paramref name="key"/> is null, blank or has a control character.</exception>
-    public static SurfaceShaderRef FromAsset(string key)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        if (key.Any(char.IsControl)) throw new ArgumentException("an asset key has no control characters", nameof(key));
-        return new SurfaceShaderRef(key, UiModCalls.OwnerId(UiModCalls.Caller));
-    }
-
-    /// <summary>The asset key; empty for the default value. Never null. Since 0.2.0-dev.33.</summary>
-    public string Key => _key ?? "";
-
-    /// <summary>"Surface shader KEY", or "No surface shader" for the default value. Never null. Since 0.2.0-dev.33.</summary>
-    public string DisplayName => _key is null ? "No surface shader" : $"Surface shader {_key}";
-
-    /// <summary>The native owner of the mod that made it (0: Kiln's own, or the default value).</summary>
-    internal ulong Owner { get; }
-
-    /// <summary>Same key from the same mod. Since 0.2.0-dev.33.</summary>
-    public bool Equals(SurfaceShaderRef other) => Key == other.Key && Owner == other.Owner;
-    /// <summary>Same key from the same mod. Since 0.2.0-dev.33.</summary>
-    public override bool Equals(object? obj) => obj is SurfaceShaderRef o && Equals(o);
-    /// <summary>A hash of the key and the mod. Since 0.2.0-dev.33.</summary>
-    public override int GetHashCode() => HashCode.Combine(Key, Owner);
-    /// <summary>Same key from the same mod. Since 0.2.0-dev.33.</summary>
-    public static bool operator ==(SurfaceShaderRef a, SurfaceShaderRef b) => a.Equals(b);
-    /// <summary>Not the same key from the same mod. Since 0.2.0-dev.33.</summary>
-    public static bool operator !=(SurfaceShaderRef a, SurfaceShaderRef b) => !a.Equals(b);
-    /// <summary><see cref="DisplayName"/>. Since 0.2.0-dev.33.</summary>
-    public override string ToString() => DisplayName;
 }

@@ -15,7 +15,7 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 
 | Layer | Where |
 |---|---|
-| C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`CaptureWorld`, `CaptureWorldEvery`, `WorldCapture`, `RenderTextureReason.NoWorldSource`, `Render.WorldCaptureAvailable`), `SceneSurface.cs` (`SceneSurface`, `SurfaceDraw`, `SurfaceDrawState`/`Reason`/`Outcome`, `SceneSurfaceStats`, `Render.DrawSurface`, `Render.OverrideSurface`, `Render.SurfaceStats`), `SurfacePass.cs` (`SurfacePass`, `SurfaceShaderRef`), `RenderNative.cs` (table mirror) |
+| C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`CaptureWorld`, `CaptureWorldEvery`, `WorldCapture`, `RenderTextureReason.NoWorldSource`, `Render.WorldCaptureAvailable`), `SceneSurface.cs` (`SceneSurface`, `SurfaceDraw`, `SurfaceDrawState`/`Reason`/`Outcome`, `SceneSurfaceStats`, `Render.DrawSurface`, `Render.OverrideSurface`, `Render.SurfaceStats`), `SurfacePass.cs` (`SurfacePass`), `RenderNative.cs` (table mirror) |
 | C table | `native/core/abi/services/kiln_render.h`: `KILN_RENDER_CAPTURE_WORLD` (texture_capture flag), reason `KILN_RENDER_TEXTURE_NO_WORLD_SOURCE` (15), info flag `KILN_RENDER_TEXTURE_WORLD_CAPTURE`; `surface_create`, `surface_info`, `surface_release`, `surface_clear`, `surface_status` appended at offset 312 (table 352 bytes, version stays 9) |
 | Native | `native/services/ui/render_texture.cpp` (world capture slots and copy), `faces_depth.cpp` (the upscaler-pass tap, shared with world faces), `scene_surface_core.h` (validation, records, ownership, per-frame plan; no Vulkan), `scene_surface.cpp` (pipeline, depth and texture sets, draw), `vk.cpp` (frame order), `render.cpp` (table, overlay demand) |
 | Shaders | `native/services/ui/shaders/scene_surface.vert`, `scene_surface.frag` (an SDR fragment variant and an HDR one built with `KILN_HDR_OUTPUT`, its output mode a specialization constant), and the world capture's `scene_capture.comp`, compiled by `gen_scene.sh` into `scene_spv.h` |
@@ -30,8 +30,8 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-`render.surface_shader`, `render.scene_view` and `render.model_texture` have **no** row: nothing reports them, and the
-managed API refuses where they would apply (`SurfacePass.Shader` throws `KilnUnavailableException("render.surface_shader")`).
+`render.surface_shader`, `render.scene_view` and `render.model_texture` have **no** row and **no** public API: nothing
+reports them, and no type or member names them until they qualify (see Held).
 
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
@@ -61,7 +61,6 @@ hour) until `StopCapturing`, another request or the texture's end. Both return `
 record SceneSurface(WorldPosition Center, Vector3 Right, Vector3 Up, float Width, float Height,
     RenderTexture Texture, string DisplayName)
 record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string DisplayName)
-    SurfaceShaderRef? Shader { init; }      // held: must stay null
     float DepthBias = 0.02f                 // metres a part may lie behind the scene and still show, 0..1000
     float DepthBiasPerMetre = 0.001f        // plus this share of its distance, 0..1
     int Priority                            // order among surfaces: higher later (on top), then creation
@@ -71,7 +70,7 @@ Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
 SurfaceDraw: State, Reason, LastFrame, DepthTested, Frame, Detail, Surface, Pass, EffectivePass,
     Update(SceneSurface, SurfacePass) -> SurfaceDrawReason, Dispose()
-Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceShadersAvailable (false), SurfaceStats
+Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceStats
 ```
 
 **Geometry.** The rectangle is centred on `Center`, `Width` along `Right` and `Height` along `Up` (both normalized; they
@@ -94,7 +93,7 @@ count of the last frame that drew it.
 in registration order, in managed code on the thread that draws, updates or (un)registers, never in the overlay's frame.
 Registering or disposing an override re-submits every live surface; each re-submission replaces the native record in the
 same step (`replaces`), so a frame never shows a surface twice or not at all. An edit that throws, returns null, returns a
-value out of range or sets a `Shader` is skipped for that surface and logged once (mod and surface named). An edit may
+value out of range is skipped for that surface and logged once (mod and surface named). An edit may
 not draw, update or override surfaces itself (`InvalidOperationException`). `EffectivePass` is what was drawn.
 
 **Placement changes.** `Update` registers the surface again with the new placement and pass: the new native record takes
@@ -103,17 +102,17 @@ the old one's place in the same step. A moving surface calls `Update` when it mo
 **Ownership and lifetime.** A surface belongs to the mod that drew it; an override to the mod that registered it.
 `Dispose` ends a draw at once (`Ended`, `Released`). The mod's unload ends its draws (`OwnerUnloaded`) and removes its
 overrides (the other surfaces are re-submitted without them). The native record also ends when the client world it was
-made in stops or another starts (`WorldChanged`): menu -> host A -> menu -> join B gives every surface of A `Ended`; draw
-again in the new world (the draw's own `Update`, or a new `DrawSurface`; another mod's override change never makes an
-ended draw again). Disposing the render texture leaves the draw live but `NoTexture`, also across override changes. Native keeps up to 256 ended
-records per owner for `surface_info`; older ones answer `NOT_FOUND`, which the managed side reads as `Released`.
+made in stops or another starts (`WorldChanged`): menu -> host A -> menu -> join B gives every surface of A `Ended`;
+draw again in the new world (the draw's own `Update`, or a new `DrawSurface`; another mod's override change never makes
+an ended draw again). Disposing the render texture leaves the draw live but `NoTexture`, also across override changes.
+Native keeps up to 256 ended records per owner for `surface_info`; older ones answer `NOT_FOUND`, which the managed side
+reads as `Released`.
 
 **Refusals.** Out of range values throw `ArgumentOutOfRangeException` before any native call: a centre beyond 1e9 m, a
 non-finite or zero `Right`/`Up`, parallel axes, a size not in (0, 65,536] m, a depth bias out of 0..1000, a per-metre
 bias out of 0..1, a texture coordinate beyond 1e6. A null argument throws `ArgumentNullException`, a disposed texture
-`ObjectDisposedException`, a pass with a `Shader` `KilnUnavailableException` (`render.surface_shader`). Where surfaces
-cannot work at all (a server, the overlay off, an older kiln.render, a texture without a native image) `DrawSurface` still
-returns a `SurfaceDraw`, `Unavailable`, whose `Detail` says why.
+`ObjectDisposedException`. Where surfaces cannot work at all (a server, the overlay off, an older kiln.render, a texture
+without a native image) `DrawSurface` still returns a `SurfaceDraw`, `Unavailable`, whose `Detail` says why.
 
 **Status.** `Render.SurfaceStats` (null without kiln.render's surfaces) has `Available`, `Live`, `Drawn` (last frame),
 `DepthLive` and `Frames`, and `Detail` when off.
@@ -138,7 +137,7 @@ non-null pointers; the version stays 9.
 
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
-| `render.surface_shader` | a mod's own surface program in `SurfacePass.Shader` | no validated binder: the program's inputs, uniforms and draw ABI are not proved against the stock pass's pipeline | a binder that accepts a cooked program of the owning mod only, checks its declared inputs against Kiln's set layout and push block, and builds its pipeline per output format |
+| `render.surface_shader` | a mod's own surface program instead of the stock pass (no public API yet) | no validated binder: the program's inputs, uniforms and draw ABI are not proved against the stock pass's pipeline | a binder that accepts a cooked program of the owning mod only, checks its declared inputs against Kiln's set layout and push block, and builds its pipeline per output format |
 | `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
