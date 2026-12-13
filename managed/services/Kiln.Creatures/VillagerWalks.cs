@@ -247,9 +247,8 @@ internal sealed class VillagerWalks
     internal Action<EntityId> Unhold = static e => Villagers.Holds.Drop(e, VillagerHolds.ForWalk);
     internal Func<Villager, WorldPosition?> HomeOf = static v => Leash.TryGetHome(v.Entity, out var h) ? h : null;
     internal Func<Villager, double> LeashOf = static v => Leash.LeashOf(v);
-    internal Func<Villager, double, bool> Widen = static (v, r) => Leash.Widen(v, r);
-    internal Func<Villager, bool> Narrow = static v => Leash.Narrow(v);
-    internal Action NarrowAll = static () => Leash.NarrowAll();
+    internal Func<VillagerWalk, double, bool> Widen = static (w, r) => new GameVillagers(w.NativeOwner.Name).Widen(w.Villager, r);
+    internal Action<VillagerWalk> ReleaseLeash = static w => new GameVillagers(w.NativeOwner.Name).NarrowAll();
     /// <summary>One path query from the villager's position: its request id and result; null when it was refused at once.</summary>
     internal Func<EntityId, WorldPosition, WorldPosition, (ulong Request, Task<QueryPathResult> Result)?> RequestPath = static (e, from, to) =>
     {
@@ -269,7 +268,6 @@ internal sealed class VillagerWalks
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
     private int _stopHooked;
-    private bool _narrowAll;
 
     internal int Count => _walks.Count;
 
@@ -376,11 +374,6 @@ internal sealed class VillagerWalks
     internal void Pump()
     {
         if (!OnTickThread() || !ServerThread()) return;
-        if (_narrowAll)
-        {
-            _narrowAll = false;
-            NarrowAll();
-        }
         if (_walks.Count == 0) return;
         var session = Session();
         var now = Clock();
@@ -573,7 +566,7 @@ internal sealed class VillagerWalks
         var need = home.DistanceTo(w.Target) + w.ArriveRadius;
         if (!double.IsNaN(leash) && need <= leash - VillagerFollows.LeashTrigger) return;
         var radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
-        w.Widened = Widen(w.Villager, radius);
+        w.Widened = Widen(w, radius);
     }
 
     private bool Arrived(VillagerWalk w, WorldPosition at) =>
@@ -619,7 +612,7 @@ internal sealed class VillagerWalks
         DropPath(w);
         var sameWorld = w.Session == Session() && ServerThread() && ServerLive();
         var at = sameWorld && state != VillagerWalkState.Gone && IncarnationOf(e) == w.Incarnation ? PositionOf(e) : null;
-        if (w.Widened && (!sameWorld || !Narrow(w.Villager))) _narrowAll = true;
+        if (w.Widened) ReleaseLeash(w);  // this owner has exactly one villager and one walk
         if (w.Held) Unhold(e);
         if (w.Fighter)
         {

@@ -65,8 +65,7 @@ public sealed class VillagerWalkTests
                 HomeOf = _ => Home,
                 LeashOf = _ => Leash,
                 Widen = (_, r) => { Widens.Add(r); return true; },
-                Narrow = _ => { Narrows++; return true; },
-                NarrowAll = () => { },
+                ReleaseLeash = _ => Narrows++,
                 RequestPath = (e, from, to) =>
                 {
                     Paths.Add((e, from, to));
@@ -746,5 +745,25 @@ public sealed class VillagerWalkTests
             Assert.Equal(request == 0 ? VillagerWalkState.Unreachable : VillagerWalkState.Interrupted, Result(w).State);
             Assert.Empty(s.GoTos);
         }
+    }
+
+    [Fact]
+    public void One_leash_release_does_not_drop_another_walks_layer()
+    {
+        var s = new Script { PathRefused = true };
+        var ben = new Villager(new EntityId(42), 42);
+        s.Npc[ben.Entity] = ben.NpcId;
+        s.At[ben.Entity] = Home;
+        var one = s.W.Start(Ann, Far, 1);
+        var two = s.W.Start(ben, Far, 1);
+        s.Step();
+        Assert.Equal(2, s.Widens.Count);
+        var released = new List<ulong>();
+        s.W.ReleaseLeash = w => released.Add(w.NativeOwner.Native);
+        one.Cancel();
+        s.Step();
+        Assert.NotEqual(one.NativeOwner.Native, two.NativeOwner.Native);
+        Assert.Equal([one.NativeOwner.Native], released);
+        Assert.False(two.Completion.IsCompleted);
     }
 }
