@@ -1,5 +1,7 @@
 // Kiln Doctor's page words and its Undo rule (pages/DoctorPage.tsx, api/commands.ts doctorCanUndo).
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
@@ -13,6 +15,19 @@ describe("Kiln Doctor", () => {
       for (const x of w) {
         expect(x?.title, c).toBeTruthy();
         expect(typeof x?.text, c).toBe("string");
+      }
+    }
+  });
+
+  test("the Doctor page, report and confirmation keys keep their placeholders in every locale", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    const english = flatten(en);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      for (const [key, text] of Object.entries(english)) {
+        if (!key.startsWith("doctor.") && !key.endsWith(".doctor") && !/^mcpConfirm\.(line|title)\.doctor/.test(key)) continue;
+        expect(table[key], name + " " + key).toBeTruthy();
+        expect(placeholders(table[key]).sort(), name + " " + key).toEqual(placeholders(text).sort());
       }
     }
   });

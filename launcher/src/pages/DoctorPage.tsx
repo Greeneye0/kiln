@@ -2,8 +2,7 @@
 // support cases had and offers the fix for each: never without the player's yes. A finding says what is wrong in plain
 // words; its button runs the fix after a confirm that lists what changes. Kiln Doctor's own repairs (Steam's file check,
 // setting another loader aside, switching off a chain-load line to a missing file) run through doctor_repair and can be
-// undone where a file changed; the launcher's own repairs (Runtime's Repair and update) run here through their own
-// flow; a page fix opens that page; advice lists the player's steps. "Check again" looks once more; while Steam checks
+// undone where a file changed. Open other repairs on their existing pages. While Steam checks
 // the files, the page looks again every 15 seconds.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -12,14 +11,15 @@ import * as api from "../api/commands";
 import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall } from "../api/commands";
 import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
-import { updateGame } from "../shell/runtimeChange";
 import { Banner, Button, Card, EmptyState, Modal, Page, PageHeader, Skeleton, Spinner, StatusPill, errorText, fmtAgo, toast, type Tone } from "../ui";
 
 export const doctorKey = (gameId: string) => ["doctor_scan", gameId] as const;
 
 export default function DoctorPage() {
   const t = useT();
-  const { game } = useGame();
+  const { game, loading, error } = useGame();
+  if (loading) return <Page><Skeleton lines={4} /></Page>;
+  if (error) return <Page><EmptyState title={t("doctor.unreadable")} hint={errorText(error)} /></Page>;
   if (!game) return <Page><PageHeader title={t("doctor.title")} sub={t("doctor.noGame")} /></Page>;
   return <DoctorFor key={game.id} game={game} />;
 }
@@ -65,7 +65,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
   const [undoing, setUndoing] = useState<DoctorRecord | null>(null);
   const recheck = () => qc.invalidateQueries({ queryKey: doctorKey(game.id) });
 
-  // the fix: Kiln Doctor's own through doctor_repair, the launcher's own through its flow
+  // Only Doctor-owned fixes reach this dialog.
   const run = async (f: DoctorFinding) => {
     const fix = f.fix!;
     setBusy(f.id);
@@ -74,8 +74,6 @@ function DoctorFor({ game }: { game: GameInstall }) {
         const rec = await api.doctorRepair(game.id, f.id, fix.token);
         if (rec.state === "waiting") toast.info(t("doctor.toast.waiting"));
         else toast.ok(t("doctor.toast.done"));
-      } else if ((fix.kind === "runtime-repair" || fix.kind === "runtime-update") && fix.version) {
-        await updateGame(qc, game, fix.version);
       }
     } catch (e) {
       toast.error(api.toKilnError(e));
@@ -103,9 +101,10 @@ function DoctorFor({ game }: { game: GameInstall }) {
   const fixButton = (f: DoctorFinding) => {
     const fix = f.fix;
     if (!fix || fix.kind === "advice") return null;
-    if (fix.kind === "page" || fix.kind === "switch-from-shroudforge") {
-      const to = fix.page ?? "/";
-      return <Button onClick={() => navigate(to)}>{to === "/runtime" ? t("doctor.openRuntime") : t("doctor.openPlay")}</Button>;
+    if (fix.kind !== "doctor") {
+      if (fix.kind === "page") return <Button onClick={() => navigate(fix.page ?? "/")}>{t("doctor.openPlay")}</Button>;
+      const to = fix.kind === "runtime-update" ? "/runtime" : `/runtime?repair=1&game=${encodeURIComponent(game.id)}`;
+      return <Button onClick={() => navigate(to)}>{t("doctor.openRuntime")}</Button>;
     }
     return (
       <Button variant="primary" disabled={!!fix.blocked || busy !== null} onClick={() => setAsking(f)} aria-label={t("doctor.fixAria", { title: words(t, f).title })}>
@@ -116,8 +115,10 @@ function DoctorFor({ game }: { game: GameInstall }) {
 
   const findings = data?.findings ?? [];
   const problems = findings.filter((f) => f.level === "problem").length;
+  const partial = !!data?.skipped.length;
+  const blocked = !!data?.gameRunning || !!data?.steamUpdating;
   const sub = scan.isLoading ? t("doctor.checking") : data
-    ? (findings.length ? t("doctor.sub.found", { count: findings.length }) : t("doctor.sub.clean")) + " " + t("doctor.sub.checked", { ago: fmtAgo(data.at) })
+    ? (findings.length ? t("doctor.sub.found", { count: findings.length }) : partial ? t("doctor.partial") : t("doctor.sub.clean")) + " " + t("doctor.sub.checked", { ago: fmtAgo(data.at) })
     : "";
   const actions = (
     <Button onClick={recheck} disabled={scan.isFetching} aria-label={t("doctor.checkAgain")}>
@@ -132,7 +133,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
       {data?.steamUpdating && <Banner tone="warn" title={t("doctor.steamBusy.title")}>{t("doctor.steamBusy.text")}</Banner>}
       {scan.error ? <EmptyState title={t("doctor.unreadable")} hint={errorText(scan.error)} /> : scan.isLoading ? <Skeleton lines={4} /> : (
         <div className="k-stack" style={{ gap: 14 }} data-testid="doctor-findings" data-problems={problems}>
-          {findings.length === 0 ? (
+          {findings.length === 0 && !partial ? (
             <EmptyState title={t("doctor.clean.title")} hint={t("doctor.clean.hint")} />
           ) : findings.map((f) => {
             const w = words(t, f);
@@ -154,37 +155,38 @@ function DoctorFor({ game }: { game: GameInstall }) {
               {data.skipped.map((s, i) => <li key={i}>{s}</li>)}
             </ul>
           )}
-          {data && data.history.length > 0 && <History t={t} history={data.history} busy={busy} onUndo={setUndoing} />}
+          {data && data.history.length > 0 && <History t={t} history={data.history} blocked={blocked} busy={busy} onUndo={setUndoing} />}
         </div>
       )}
       <Modal open={!!asking} onClose={() => busy === null && setAsking(null)} locked={busy !== null} title={asking ? words(t, asking).title : ""}
         footer={<>
-          <Button onClick={() => setAsking(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>
-          <Button variant="primary" data-autofocus disabled={busy !== null} onClick={() => asking && run(asking)}>
+          <Button data-autofocus onClick={() => setAsking(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>
+          <Button variant="primary" disabled={blocked || busy !== null} onClick={() => asking && run(asking)}>
             {busy !== null ? <><Spinner /> {t("doctor.confirm.working")}</> : t("doctor.confirm.yes")}
           </Button>
         </>}>
         {asking && asked && (
           <div className="k-stack" style={{ gap: 10 }}>
-            <p style={{ margin: 0 }}>{t("doctor.confirm.lead")}</p>
+            <p style={{ margin: 0 }}>{t("doctor.confirm.lead", { path: game.path })}</p>
             <ul style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.confirm.listLabel")}>
-              {asked.changes.map((c, i) => <li key={i} >{changeLine(t, c)}</li>)}
+              {asked.changes.map((c, i) => <li key={i}>{changeLine(t, c)}</li>)}
               {asking.args.onlyThere && <li>{t("doctor.change.onlyThere", { names: asking.args.onlyThere })}</li>}
             </ul>
-            <p className="k-muted" style={{ margin: 0 }}>{asked.undo ? t("doctor.confirm.undo") : asked.kind === "doctor" ? t("doctor.confirm.noFiles") : t("doctor.confirm.runtime")}</p>
+            <p className="k-muted" style={{ margin: 0 }}>{asked.undo ? t("doctor.confirm.undo") : t("doctor.confirm.noFiles")}</p>
             {asked.gameClosed && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.confirm.gameClosed")}</p>}
           </div>
         )}
       </Modal>
       <Modal open={!!undoing} onClose={() => busy === null && setUndoing(null)} locked={busy !== null} title={t("doctor.undo.title")}
         footer={<>
-          <Button onClick={() => setUndoing(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>
-          <Button variant="primary" data-autofocus disabled={busy !== null} onClick={() => undoing && undo(undoing)}>
+          <Button data-autofocus onClick={() => setUndoing(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>
+          <Button variant="primary" disabled={blocked || busy !== null} onClick={() => undoing && undo(undoing)}>
             {busy !== null ? <><Spinner /> {t("doctor.confirm.working")}</> : t("doctor.undo.yes")}
           </Button>
         </>}>
         {undoing && (
           <ul style={{ margin: 0, paddingLeft: 20 }}>
+            <li>{t("doctor.confirm.lead", { path: game.path })}</li>
             {(undoing.files ?? []).map((m) => <li key={m.from}>{t("doctor.undo.file", { file: m.from })}</li>)}
             {undoing.changes.filter((c) => c.op === "switch-off").map((c) =>
               <li key={c.line}>{t("doctor.undo.chain", { line: c.line ?? "" })}</li>)}
@@ -195,7 +197,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
   );
 }
 
-function History({ t, history, busy, onUndo }: { t: TFunction; history: DoctorRecord[]; busy: string | null; onUndo: (r: DoctorRecord) => void }) {
+function History({ t, history, blocked, busy, onUndo }: { t: TFunction; blocked: boolean; history: DoctorRecord[]; busy: string | null; onUndo: (r: DoctorRecord) => void }) {
   return (
     <Card title={t("doctor.history.title")} sub={t("doctor.history.sub")}>
       <ul className="k-doctor-history" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }} aria-label={t("doctor.history.title")}>
@@ -208,7 +210,7 @@ function History({ t, history, busy, onUndo }: { t: TFunction; history: DoctorRe
               {r.error && <span className="k-muted"> · {r.error}</span>}
             </span>
             {api.doctorCanUndo(r) && (
-              <Button size="s" disabled={busy !== null} onClick={() => onUndo(r)} aria-label={t("doctor.history.undoAria", { when: fmtAgo(r.at) })}>
+              <Button size="s" disabled={blocked || busy !== null} onClick={() => onUndo(r)} aria-label={t("doctor.history.undoAria", { when: fmtAgo(r.at) })}>
                 {busy === r.id ? <Spinner /> : t("doctor.history.undo")}
               </Button>
             )}

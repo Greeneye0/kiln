@@ -87,6 +87,9 @@ function Header({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   useLayoutEffect(() => {
     const place = () => {
       const b = nav.current?.querySelector<HTMLElement>(".k-navb.on");
+      if (b && nav.current && nav.current.scrollWidth > nav.current.clientWidth) {
+        b.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
       nav.current?.style.setProperty("--dx", b ? `${(b.offsetLeft + b.offsetWidth / 2).toFixed(1)}px` : "-40px");
     };
     place();

@@ -1739,8 +1739,14 @@ const S = (v: unknown) => String(v ?? "");
 const doctorFixed = new Set<string>();
 const doctorHistory: DoctorRecord[] = [];
 let doctorSequence = 0;
+let doctorVerifying = false;
 function doctorFindings(gameId: string): DoctorFinding[] {
-  if (FRESH || gameId !== steamGame.id) return [];
+  if (FRESH || MODE === "doctor-clean" || gameId !== steamGame.id) return [];
+  if (MODE === "doctor-runtime") return [{
+    id: "kiln-files", check: "kiln-files", level: "problem", title: "Missing files", text: "Kiln needs a repair.",
+    args: { missing: "1", files: "kiln/kiln-core.dll", version: baseReceipt.runtime.version },
+    fix: { kind: "runtime-repair", changes: [], lines: [], undo: false, gameClosed: true, steps: [], token: "runtime" },
+  }];
   const all: DoctorFinding[] = [
     { id: "game-data-not-steam", check: "game-data", level: "problem",
       title: "The game's data files are not the ones Steam installed, and there is no clean copy of them.",
@@ -1763,12 +1769,14 @@ function doctorFindings(gameId: string): DoctorFinding[] {
   ];
   const running = !!live(gameId);
   return all.filter((f) => !doctorFixed.has(f.id) && !(running && f.check === "game-data"))
-    .map((f) => running && f.fix?.gameClosed ? { ...f, fix: { ...f.fix, blocked: "enshrouded.exe is running: close the game first." } } : f);
+    .map((f) => (running || doctorVerifying) && f.fix?.gameClosed
+      ? { ...f, fix: { ...f.fix, blocked: running ? "Close the game first." : "Wait for Steam to finish." } } : f);
 }
 function doctorScanOf(gameId: string): DoctorScan {
   gameOf(gameId);
-  return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: false, findings: doctorFindings(gameId),
-    history: gameId === steamGame.id ? doctorHistory.map((r) => ({ ...r })) : [], skipped: [] };
+  return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings: doctorFindings(gameId),
+    history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying ? { ...r, state: "done" } : { ...r }) : [],
+    skipped: live(gameId) ? ["Close the game to check its data files."] : [] };
 }
 
 const handlers: Record<string, Handler> = {
@@ -2305,6 +2313,7 @@ const handlers: Record<string, Handler> = {
   doctor_repair: (a) => {
     const gameId = S(a.gameId), id = S(a.findingId);
     gameOf(gameId);
+    if (gameId === steamGame.id && doctorVerifying) reject("steam_updating", "Wait for Steam to finish.");
     const f = doctorFindings(gameId).find((x) => x.id === id) ?? reject("not_found", `Kiln Doctor finds no "${id}" now: check again.`);
     if (f.fix?.kind !== "doctor") reject("refused", `"${id}" is repaired by the launcher itself, not by Kiln Doctor.`);
     if (f.fix.token !== S(a.token)) reject("conflict", "Something changed since the check: check again, then look at the repair before you say yes.");
@@ -2314,6 +2323,7 @@ const handlers: Record<string, Handler> = {
       state: "done", summary: "", changes: f.fix.changes };
     if (f.fix.action === "steam-verify") {
       openedUrls.push("steam://validate/1203620");
+      doctorVerifying = true;
       rec.state = "waiting";
       rec.summary = "Asked Steam to verify the game's files (steam://validate/1203620). Check again once Steam is done.";
     } else if (f.fix.action === "set-aside-loader") {
@@ -2322,7 +2332,7 @@ const handlers: Record<string, Handler> = {
     } else {
       rec.summary = "Switched off chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone). Undo switches it on again.";
     }
-    doctorFixed.add(id);
+    if (rec.state !== "waiting") doctorFixed.add(id);
     doctorHistory.unshift(rec);
     doctorHistory.splice(50);
     return rec;
@@ -2330,6 +2340,7 @@ const handlers: Record<string, Handler> = {
   doctor_undo: (a) => {
     const gameId = S(a.gameId), id = S(a.recordId);
     gameOf(gameId);
+    if (gameId === steamGame.id && doctorVerifying) reject("steam_updating", "Wait for Steam to finish.");
     if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
     const rec = doctorHistory.find((r) => gameId === steamGame.id && r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
     if (rec.state !== "done" || (!rec.files?.length && !rec.changes.some((c) => c.op === "switch-off"))) reject("refused", "This repair has nothing to undo.");
@@ -3732,6 +3743,7 @@ export function mockEmit(name: string, payload: unknown): void {
 
 // Playwright and the dev console reach the fake game through this (mock mode only).
 if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown }).__kilnMock = { community: communityMockHooks(mockEmit), crash: mockCrash, scriptStoppedStart, externalStart: mockExternalStart, stopGame: mockStopGame, emit: mockEmit, setLastServer: mockSetLastServer,
+  finishDoctorSteam: () => { if (doctorVerifying) doctorFixed.add("game-data-not-steam"); doctorVerifying = false; },
   /** Read-only build/feature fixtures for Play and the local dedicated server (dev.32.15). */
   setBuildFeatures: (fixture: BuildFeaturesFixture, target: "client" | "server" = "client") => {
     const f = clone(fixture);

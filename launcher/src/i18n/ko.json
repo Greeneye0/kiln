@@ -7942,7 +7942,8 @@
   },
   "doctor": {
     "title": "Doctor",
-    "noGame": "Add the game first: Kiln Doctor checks a game's folder.",
+    "noGame": "Add the game first so Kiln Doctor can check its folder.",
+    "partial": "Some checks could not finish.",
     "checking": "Checking the game…",
     "sub": {
       "found": {
@@ -7960,7 +7961,7 @@
     },
     "running": {
       "title": "The game is running",
-      "text": "Close the game before a fix: Kiln Doctor changes nothing while it runs."
+      "text": "Close the game before fixing or undoing a change."
     },
     "steamBusy": {
       "title": "Steam is busy with the game",
@@ -7979,12 +7980,12 @@
     "skippedLabel": "What Kiln Doctor couldn't check",
     "finding": {
       "game-data": {
-        "title": "The game's data files aren't the ones Steam installed",
-        "text": "{what}. ShroudForge and EML mods need a clean copy of the game's data, so they can't load. The fix asks Steam to check the game's files: Steam puts its own files back, and the next start through Kiln makes a new clean copy."
+        "title": "The game may need a clean copy of its data",
+        "text": "{what}. ShroudForge and EML mods need a clean copy. Ask Steam to check the game files and replace any that differ."
       },
       "outside-loader": {
         "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
-        "text": "{files} is {loader}'s own loader. While it's in the game folder, Kiln steps aside and your profile's {loader} mods don't load through Kiln. The fix moves it into a backup folder, and Undo puts it back."
+        "text": "Kiln steps aside when {loader} loads from {files}. The fix backs up the loader or switches off its entry in kiln/chain.ini. Undo puts it back."
       },
       "chain-missing": {
         "title": "Kiln's chain-load list names a file that's gone",
@@ -7993,15 +7994,15 @@
       "kiln-files": {
         "foreign": {
           "title": "Another mod's installer replaced Kiln's dinput8.dll",
-          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. The fix puts Kiln {version}'s file back and keeps the other one running through Kiln."
+          "text": "dinput8.dll in the game folder isn't Kiln's now ({proxy}), so Kiln doesn't start. Open Runtime to review the repair options for Kiln {version}."
         },
         "missing": {
           "title": "Some of Kiln's files are missing",
-          "text": "Missing: {files}. An antivirus often removes files like these. The fix installs Kiln {version} again; your mods, profiles and settings stay."
+          "text": "Files missing from Kiln {version} include {files}. Open Runtime to review the repair options."
         },
         "changed": {
           "title": "Some of Kiln's files changed",
-          "text": "Changed: {files}. The fix puts Kiln {version}'s own files back; the changed ones are kept in a backup."
+          "text": "Files changed in Kiln {version} include {files}. Open Runtime to review the repair options."
         }
       },
       "unlisted-mods": {
@@ -8032,11 +8033,10 @@
       "onlyThere": "These mods stop running until you add them in the Library: {names}"
     },
     "confirm": {
-      "lead": "This is what changes:",
+      "lead": "Game folder — {path}",
       "listLabel": "What changes",
       "undo": "You can undo it from the Repairs list on this page.",
-      "noFiles": "There's nothing to undo: Kiln changes no file.",
-      "runtime": "Your mods, profiles and settings stay.",
+      "noFiles": "There's nothing to undo in Kiln. Steam may replace changed game files.",
       "gameClosed": "Keep the game closed until it's done.",
       "cancel": "Cancel",
       "yes": "Fix it",
@@ -8049,8 +8049,8 @@
       "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
-      "done": "Fixed. Kiln Doctor checked the game again.",
-      "waiting": "Steam is checking the game's files. Kiln Doctor checks again when it's done.",
+      "done": "Repair complete. Checking again…",
+      "waiting": "Asked Steam to check the game files. Kiln Doctor will check again.",
       "undone": "Undone."
     },
     "state": {

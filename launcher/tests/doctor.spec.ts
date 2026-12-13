@@ -20,6 +20,7 @@ test("a fix asks first, runs on Yes, and Undo puts it back", async ({ page }) =>
   const ask = page.getByRole("dialog");
   await expect(ask.getByRole("list", { name: "What changes" })).toContainText("Switches off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini.");
   await expect(ask).toContainText("You can undo it");
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
   await ask.getByRole("button", { name: "Fix it" }).click();
   await expect(ask).toBeHidden();
   await expect(chain).toHaveCount(0);
@@ -63,11 +64,61 @@ test("Steam's file check opens Steam, waits, and offers no Undo", async ({ page 
   await expect(rec).toContainText("Asked Steam to check the game's files");
   await expect(rec).toContainText("Waiting for Steam");
   await expect(rec.getByRole("button")).toHaveCount(0);
+  await expect(data.getByRole("button")).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { __kilnMock: { finishDoctorSteam(): void } }).__kilnMock.finishDoctorSteam());
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(rec).toContainText("Done");
+  await expect(data).toHaveCount(0);
 });
 
 test("a game without problems says so", async ({ page }) => {
-  await page.goto("/?mock=fresh#/doctor");
+  await page.goto("/?mock=doctor-clean#/doctor");
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await expect(page.getByRole("heading", { name: "Doctor", exact: true })).toBeVisible();
-  await expect(page.getByText(/Add the game first|found nothing to fix/)).toBeVisible();
+  await expect(page.getByText(/found nothing to fix/)).toBeVisible();
+  await expect(page.getByTestId("doctor-findings").locator("input, textarea")).toHaveCount(0);
+});
+
+test("all header controls fit at 1280px with Pack Studio and Community", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.locator('a[href="#/studio"]')).toBeVisible();
+  await expect(nav.locator('a[href="#/community"]')).toBeVisible();
+  await expect(nav.locator('a[href="#/doctor"]')).toHaveAttribute("aria-current", "page");
+  await page.evaluate(async () => { await document.fonts.ready; });
+  expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const right = await page.locator(".k-head-right").evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return { end: Math.ceil(rect.left + el.scrollWidth), available: window.innerWidth - 84 };
+  });
+  expect(right.end).toBeLessThanOrEqual(right.available + 1);
+});
+
+test("a loader can be restored once the game closes", async ({ page }) => {
+  const list = await open(page);
+  const loader = list.locator('[data-finding="outside-loader-eml"]');
+  await loader.getByRole("button").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Fix it" }).click();
+  await expect(loader).toHaveCount(0);
+  const undo = list.getByRole("button", { name: /^Undo the repair/ });
+  await expect(undo).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { __kilnMock: { externalStart(id: string): void } }).__kilnMock.externalStart("client-steam"));
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(undo).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { __kilnMock: { stopGame(): void } }).__kilnMock.stopGame());
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  const ask = page.getByRole("dialog");
+  await expect(ask).toContainText("Puts dbghelp.dll back");
+  await ask.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(loader).toBeVisible();
+});
+
+test("a runtime repair opens the selected game's existing controls", async ({ page }) => {
+  await page.goto("/?mock=doctor-runtime#/doctor");
+  await page.getByRole("button", { name: "Open Runtime" }).click();
+  await expect(page).toHaveURL(/#\/runtime(?:\?|$)/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
