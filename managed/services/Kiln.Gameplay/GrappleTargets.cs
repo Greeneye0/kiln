@@ -134,7 +134,7 @@ public static unsafe class GrappleTargets
     internal sealed class ModState
     {
         public bool Watched;
-        public int Closed, Inflight, Warned;
+        public int Closed, Inflight;
     }
 
     internal sealed class Subscription(string key, string id, string revision, GrappleFacts requires,
@@ -147,6 +147,9 @@ public static unsafe class GrappleTargets
         public readonly ModState State = state;
         public long Seq;
         public int LoadIndex, Active = 1, Warned;
+
+        public bool Live => Volatile.Read(ref Active) != 0 && Volatile.Read(ref State.Closed) == 0
+            && Mod is not ({ Alive: false } or { Unloading: true });
 
         public void Dispose() => Remove(this);
 
@@ -232,7 +235,8 @@ public static unsafe class GrappleTargets
 
     private static string? Close(ModState state)
     {
-        Interlocked.Exchange(ref state.Closed, 1);
+        if (Interlocked.Exchange(ref state.Closed, 1) == 0 && Subscriptions.Any(s => s.State == state))
+            Changed?.Invoke();  // OnUnload can be deferred while an admitted callback drains.
         // a bounded wait for calls inside this mod's callbacks, never for our own (the host defers OnUnload while busy)
         var timer = System.Diagnostics.Stopwatch.StartNew();
         while (_inside == 0 && Volatile.Read(ref state.Inflight) != 0 && timer.ElapsedMilliseconds < 2) Thread.Yield();
@@ -269,7 +273,7 @@ public static unsafe class GrappleTargets
         for (var i = 0; i < (order?.Length ?? subs.Length); ++i)
         {
             var sub = order is null ? subs[i] : FindMatch(subs, order[i]);
-            if (sub is null || Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
+            if (sub is null || !sub.Live || (sub.Requires & Supplied) != sub.Requires) continue;
             if (order is null ? !Allowed(sub, player, role, local, peers) : !peers.Acknowledged(sub)) continue;
             candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, FlyingEnemy: flyingEnemy, DisplayName: "");
             if (Call(sub, candidate) is not { } answer)
@@ -305,7 +309,7 @@ public static unsafe class GrappleTargets
         var outer = ModContext.CurrentMod;
         try
         {
-            if (Volatile.Read(ref state.Closed) != 0 || Volatile.Read(ref sub.Active) == 0 || sub.Mod is { Alive: false })
+            if (!sub.Live)
                 return GrappleDecision.Original;
             ModContext.CurrentMod = sub.Mod;
             _inside++;
@@ -332,7 +336,7 @@ public static unsafe class GrappleTargets
 
     internal static GrappleReadiness ReadinessOf(Subscription? sub, IGrappleWorld world, GrapplePeers peers, string name)
     {
-        if (sub is null || Volatile.Read(ref sub.Active) == 0)
+        if (sub is null || !sub.Live)
             return new GrappleReadiness(GrappleFacts.None, GrappleFacts.None, GrappleFacts.None, "No live subscription of this id in this mod", name);
         var req = sub.Requires;
         var usable = Usable(world, out var why);

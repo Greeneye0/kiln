@@ -196,7 +196,7 @@ internal static class GrappleNet
     {
         var world = GrappleTargets.World;
         var regs = GrappleTargets.Usable(world, out _)
-            ? GrappleTargets.Subscriptions.Where(s => Volatile.Read(ref s.Active) != 0)
+            ? GrappleTargets.Subscriptions.Where(s => s.Live)
                 .Select(s => new GrappleReg(s.Key, s.Revision, (int)s.Requires, (int)GrappleTargets.Supplied)).ToArray()
             : [];
         return new GrappleHello(GrappleHandshake.Format, session, seq, regs);

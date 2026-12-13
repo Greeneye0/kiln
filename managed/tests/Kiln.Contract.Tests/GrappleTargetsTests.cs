@@ -442,6 +442,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
     }
 
+    [Fact]
+    public void UnloadingRulesStopAdvertisingBeforeRetirement()
+    {
+        var mod = Mod("a", 102);
+        using var sub = Sub(mod, "x", _ => GrappleDecision.Accept);
+        var changes = 0;
+        void Changed() => changes++;
+        GrappleTargets.Changed += Changed;
+        try
+        {
+            Assert.Null(mod.BeginUnload());
+            Assert.False(Readiness(mod, "x").Ready);
+            Assert.Empty(GrappleNet.Declaration(1, 2).Regs);
+            Assert.Equal(1, changes);
+        }
+        finally { GrappleTargets.Changed -= Changed; }
+    }
+
     // ---- the handshake ----
 
     [Fact]
