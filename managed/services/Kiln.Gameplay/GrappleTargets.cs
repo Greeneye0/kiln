@@ -270,7 +270,7 @@ public static unsafe class GrappleTargets
         {
             var sub = order is null ? subs[i] : FindMatch(subs, order[i]);
             if (sub is null || Volatile.Read(ref sub.Active) == 0 || (sub.Requires & Supplied) != sub.Requires) continue;
-            if (order is null && !Allowed(sub, player, role, local, peers)) continue;
+            if (order is null ? !Allowed(sub, player, role, local, peers) : !peers.Acknowledged(sub)) continue;
             candidate ??= new GrappleCandidate(player, target, original, HasPullAnchor: true, FlyingEnemy: flyingEnemy, DisplayName: "");
             if (Call(sub, candidate) is not { } answer)
             {
@@ -358,7 +358,7 @@ public static unsafe class GrappleTargets
                 var authority = server is { } s && s.Revision == sub.Revision && s.Requires == (int)req
                     ? req & (GrappleFacts)s.Supplied
                     : GrappleFacts.None;
-                var matched = local & authority;
+                var matched = peers.Acknowledged(sub) ? local & authority : GrappleFacts.None;
                 var ready = usable && world.LocalPlayer.IsPlayer && missing == GrappleFacts.None && peers.ServerMatches(sub);
                 var reason = !usable ? why
                     : missing != GrappleFacts.None ? $"Joined client{missingText}"
@@ -367,6 +367,7 @@ public static unsafe class GrappleTargets
                     : server is null ? "Joined client: the server declared no registration of this id (no Kiln, no kiln:grapple, not this mod, or its link is off): the game's answer stays"
                     : server.Revision != sub.Revision ? $"Joined client: the server runs revision \"{server.Revision}\" of it (here \"{sub.Revision}\"): the game's answer stays"
                     : server.Requires != (int)req ? $"Joined client: the server requires {((GrappleFacts)server.Requires).DisplayName()} (here {req.DisplayName()}): the game's answer stays"
+                    : !peers.Acknowledged(sub) ? "Joined client: waiting for the server to acknowledge this rule"
                     : $"Joined client: the server lacks {(req & ~(GrappleFacts)server.Supplied).DisplayName()}: the game's answer stays";
                 return new GrappleReadiness(local, authority, matched, reason, name) { Ready = ready };
             }

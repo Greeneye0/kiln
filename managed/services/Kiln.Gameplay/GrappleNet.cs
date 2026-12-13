@@ -15,7 +15,8 @@ internal sealed record GrappleHello(int Format, long Session, long Seq, GrappleR
 
 /// <summary>What the peers declared, as GrappleTargets reads it (immutable).</summary>
 internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPlayer, int connected, GrappleReg[]? server,
-    IReadOnlyDictionary<uint, NetPeer>? sources = null, NetPeer? link = null, uint serverWorld = 0, uint clientWorld = 0)
+    IReadOnlyDictionary<uint, NetPeer>? sources = null, NetPeer? link = null, uint serverWorld = 0, uint clientWorld = 0,
+    GrappleReg[]? acknowledged = null)
 {
     public static readonly GrapplePeers Empty = new(new Dictionary<uint, GrappleReg[]>(), 0, null);
 
@@ -51,7 +52,12 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
         return false;
     }
 
-    public bool ServerMatches(GrappleTargets.Subscription s) => Server is { } regs && HasMatch(regs, s);
+    // A reply advertises all the server's rules, including ones this client never sent.
+    // Bind prediction to the declaration actually echoed, even across a concurrent Subscribe.
+    public bool Acknowledged(GrappleTargets.Subscription s) =>
+        link is null || (acknowledged is not null && HasMatch(acknowledged, s));
+
+    public bool ServerMatches(GrappleTargets.Subscription s) => Server is { } regs && HasMatch(regs, s) && Acknowledged(s);
 
     public GrappleReg? ServerDeclared(GrappleTargets.Subscription s) => Server is { } regs ? Array.Find(regs, r => r.Key == s.Key) : null;
 
@@ -138,7 +144,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
             if (!sources.TryAdd(player.Value, peer)) byPlayer.Remove(player.Value);
             else if (_byPeer.TryGetValue(peer, out var d) && d.Until > Now) byPlayer[player.Value] = d.Hello.Regs;
         }
-        return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld);
+        return new GrapplePeers(byPlayer, connected, _server?.Regs, sources, _link, _serverWorld, _clientWorld, _request?.Regs);
     }
 
     private static bool Valid(GrappleHello? hello)

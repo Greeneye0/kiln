@@ -137,7 +137,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     {
         var hs = new GrappleHandshake();
         var link = Peer(NetNative.PeerServer);
-        hs.Request(link, new GrappleHello(1, 8, 1, []));
+        hs.Request(link, new GrappleHello(1, 8, 1, [.. regs.Select(r => r with { Supplied = (int)GrappleTargets.Supplied })]));
         Assert.True(hs.FromServer(link, new GrappleHello(1, 9, 1, regs, 8, 1)));
         return hs.Snapshot([]);
     }
@@ -423,6 +423,25 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
     }
 
+    [Fact]
+    public void PredictionUsesOnlyTheAcknowledgedSubsetInServerOrder()
+    {
+        _world.Role = ClientState.Remote;
+        _world.LocalPlayer = P1;
+        var mod = Mod("a", 101);
+        using var x = Sub(mod, "x", _ => GrappleDecision.Accept);
+        using var y = Sub(mod, "y", _ => GrappleDecision.Reject);
+        var hs = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        // The second subscription was added while the reply to the first was in flight.
+        hs.Request(link, new GrappleHello(1, 7, 1, [Reg("a/x")]));
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, [Reg("a/x"), Reg("a/y")], 7, 1)));
+        _world.Peers = hs.Snapshot([]);
+        Assert.True(Readiness(mod, "x").Ready);
+        Assert.False(Readiness(mod, "y").Ready);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+    }
+
     // ---- the handshake ----
 
     [Fact]
@@ -649,7 +668,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P3, Wolf, original: true));
         // it declares, then the connection ends (Disconnected)
         var link = Peer(NetNative.PeerServer);
-        hs.Request(link, new GrappleHello(1, 8, 1, []));
+        hs.Request(link, GrappleNet.Declaration(8, 1));
         Assert.True(hs.FromServer(link, new GrappleHello(1, 200, 40, [Reg("a/x")], 8, 1)));
         _world.Peers = hs.Snapshot([]);
         Assert.Equal(GrappleDecision.Reject, Ask(P3, Wolf, original: true));
