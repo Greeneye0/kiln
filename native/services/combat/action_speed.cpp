@@ -923,9 +923,8 @@ bool same_inputs(const std::vector<cs::RowInput>& a, const std::vector<cs::RowIn
     return true;
 }
 
-// Reads every row's attacks again and replaces the table when anything changed (tick thread, outside programs).
-void creatures_refresh(bool force) {
-    std::lock_guard lock(g_cmu);
+// The input rows and their published table change together, under g_cmu, outside programs.
+void creatures_refresh_locked(bool force) {
     // Stock records are stable, but a creature may switch records at any Pre. A Kiln layer
     // may also replace an existing GUID in place. The service exposes a layer count, no revision,
     // so read each distinct arsenal once per Pre while layered and once after the last removal.
@@ -1055,12 +1054,13 @@ bool creature_dependencies() {
 void creatures_server_pre(uint64_t) {
     if (!creature_dependencies()) return;
     if (g_ctable.any() && creature_wraps(KILN_WORLD_SERVER)) {
+        std::lock_guard lock(g_cmu);
         g_crec_auth.sweep(0, [](uint32_t e) {
             cs::Hit h;
             bool busy = false;
             return !g_ctable.find(e, 0, &h, &busy) && !busy;
         });
-        if (!g_api->on_tick_thread || g_api->on_tick_thread()) creatures_refresh(false);
+        if (!g_api->on_tick_thread || g_api->on_tick_thread()) creatures_refresh_locked(false);
     }
 }
 
@@ -1242,8 +1242,8 @@ KilnResult KILN_CALL t_set_creature_rates(const KilnCreatureRate* rows, uint32_t
         std::lock_guard lock(g_cmu);
         if (!next.empty() && !(g_cparts.load() & KILN_CREATURE_SPEED_AUTHORITY)) return KILN_ERR_UNAVAILABLE;
         g_crows = std::move(next);
+        creatures_refresh_locked(true);
     }
-    creatures_refresh(true);
     return KILN_OK;
 }
 
