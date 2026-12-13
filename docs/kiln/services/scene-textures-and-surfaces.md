@@ -53,8 +53,9 @@ hour) until `StopCapturing`, another request or the texture's end. Both return `
 - **Switching.** A texture holding a presented picture keeps showing it (and reading it back) until the first world
   copy replaces it; a world capture refused or stopped before that leaves the presented picture as it was.
 - **Refusal.** A world capture due for 2 s that was never copied (no upscaler pass at all) is refused `NoWorldSource`;
-  so is any pending one when the frame has no source. A repeat ends then too (never a fallback to the presented
-  picture): `Repeating` turns false, the picture already in the texture stays, and the mod asks again when it wants to.
+  so is any pending one when the frame has no source. A repeat ends then too (it never falls back to copying the
+  presented frame, HUD and all): `Repeating` turns false, the picture already in the texture stays, and the mod asks
+  again when it wants to.
 - **No feedback.** World captures copy the upscaler input, before Kiln's overlay draws. A surface showing a capture is
   never in its own picture.
 
