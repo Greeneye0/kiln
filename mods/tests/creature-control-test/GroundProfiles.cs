@@ -8,7 +8,6 @@ namespace CreatureControlTest;
 
 public sealed partial class CreatureControlTestMod
 {
-    private static readonly string[] ProfileBodies = [Ground[0], "Enemy_Wildbeast_Boar"];
     private const uint ProfileClocks = 120;
 
     private async Task GroundProfiles(WorldPosition at)
@@ -51,6 +50,8 @@ public sealed partial class CreatureControlTestMod
 
         var slow = stock.Select(rate => rate * 0.35).ToArray();
         var fast = stock.Select(rate => rate * 1.25).ToArray();
+        var originalUpper = File.ReadAllBytes(upper);
+        var originalLower = File.ReadAllBytes(lower);
         try
         {
             WritePack(lower, slow);
@@ -105,8 +106,8 @@ public sealed partial class CreatureControlTestMod
         }
         finally
         {
-            File.Delete(upper);
-            File.Delete(lower);
+            try { File.WriteAllBytes(upper, originalUpper); }
+            finally { File.WriteAllBytes(lower, originalLower); }
         }
 
         async Task Reload()

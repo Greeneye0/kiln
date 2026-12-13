@@ -8,7 +8,7 @@ namespace LabBotTest;
 
 public sealed partial class LabBotTestMod
 {
-    private EntityId _seatBody;
+    private EntityRef _seatBody;
     private readonly Queue<RideSnapshot> _seatAttempts = new();
 
     private JsonObject SeatFixture(JsonObject request)
@@ -16,13 +16,15 @@ public sealed partial class LabBotTestMod
         var target = new EntityId(U32(request, "target"));
         if (request["remove"]?.GetValue<bool>() == true)
         {
-            if (target != _seatBody) return Error("the target is not the seat fixture");
+            if (_seatBody.IsNone || target != _seatBody.Id) return Error("the target is not the seat fixture");
+            var removed = _seatBody.IsAlive && Offers.Remove(target);
             _seatBody = default;
             _seatAttempts.Clear();
-            return new JsonObject { ["removed"] = Offers.Remove(target) };
+            return new JsonObject { ["removed"] = removed };
         }
-        if (!_seatBody.IsNone) return Error("a seat fixture already exists");
-        if (Attachments.Capture(EntityRef.Of(target)) is not { } body) return Error("the body capture is unavailable");
+        if (_seatBody.IsAlive) return Error("a seat fixture already exists");
+        var fixture = EntityRef.Of(target);
+        if (!fixture.HasSerial || Attachments.Capture(fixture) is not { } body) return Error("the body capture is unavailable");
 
         var range = request["range"]?.GetValue<float>() ?? 10f;
         var hasOffset = request["x"] != null || request["y"] != null || request["z"] != null;
@@ -93,7 +95,11 @@ public sealed partial class LabBotTestMod
             if (_seatAttempts.Count > 16) _ = _seatAttempts.Dequeue();
             Log.Info($"labbot-test: seat {result.Id} for {accept.Player} at step {_probeStep}: {result.Status} {result.Reason}");
         }, out var why, new OfferOptions { RangeMeters = offerRange });
-        if (added) _seatBody = target;
+        if (added)
+        {
+            _seatAttempts.Clear();
+            _seatBody = fixture;
+        }
         var reply = new JsonObject { ["added"] = added, ["reason"] = why };
         if (seat.Flight is { } configured) reply["flight"] = configured.Mode.ToString();
         return reply;
@@ -152,9 +158,9 @@ public sealed partial class LabBotTestMod
                     ["reason"] = current.Reason.ToString() };
             }).ToArray()),
         };
-        if (!_seatBody.IsNone)
+        if (_seatBody.IsAlive)
         {
-            result["body"] = _seatBody.Value;
+            result["body"] = _seatBody.Id.Value;
             if (World.TryGetPosition(_seatBody, out var bodyPos)) result["bodyPosition"] = Pos(bodyPos);
             if (Reflected.Component(_seatBody, "Actor") is { } actor &&
                 GameTypes.Find("keen::actor::StateFlag") is { } stateEnum)

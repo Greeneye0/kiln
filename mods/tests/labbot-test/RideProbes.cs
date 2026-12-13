@@ -72,7 +72,10 @@ public sealed partial class LabBotTestMod
 
     private void ObserveOfferResult(EntityId host, EntityId guest, uint offer, ulong step, bool accepted, string source)
     {
-        if (!LabBots.All().Any(b => b.InGame && b.Entity == guest)) return;
+        IReadOnlyList<LabBotInfo> bots;
+        try { bots = LabBots.All(); }
+        catch (KilnUnavailableException) { return; }
+        if (!bots.Any(b => b.InGame && b.Entity == guest)) return;
         _interactionResults.Enqueue((host, guest, offer, step, accepted, source));
         if (_interactionResults.Count > 32) _interactionResults.Dequeue();
     }
@@ -153,14 +156,14 @@ public sealed partial class LabBotTestMod
         var runSpeed = checked((byte)(GameTypes.Find("LocomotionSpeedSelector") is { } speedEnum &&
             speedEnum.EnumValues.FirstOrDefault(v => v.Name == "Run") is { Name: not null } runValue
             ? runValue.Value : throw new InvalidOperationException("no LocomotionSpeedSelector.Run enum value")));
-        var request = CreatureControl.Acquire(EntityRef.Of(target), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        var body = EntityRef.Of(target);
+        if (!body.HasSerial) return Error("the movement fixture has no spawn serial");
+        var request = CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId());
         if (!request.Ok) return Error(request.Reason ?? "no creature control");
-        _ = Run();
-        return new JsonObject { ["pending"] = true };
-
-        async Task Run()
+        Later(sender, seq, async () =>
         {
-            JsonObject res;
+            JsonObject result;
+            ControlLeaseResult released;
             try
             {
                 var active = await CreatureControl.WaitActive(request.Lease, 5);
@@ -168,20 +171,20 @@ public sealed partial class LabBotTestMod
                 var startStep = _probeStep;
                 for (var i = 0; i < steps; ++i)
                 {
-                    if (CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
+                    if (!body.IsAlive || CreatureControl.Inspect(request.Lease) is not { CanDrive: true } ||
                         !World.WriteRaw(target, "ActorInput", move, direction) ||
                         !World.WriteRaw(target, "ActorInput", speed, runSpeed))
                         throw new InvalidOperationException("creature drive lost authority or inputs");
                     await Context.Scheduler.NextTick();
                 }
-                var end = World.Position(target) ?? throw new InvalidOperationException("target disappeared");
-                res = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
+                if (!body.IsAlive) throw new InvalidOperationException("movement fixture disappeared");
+                var end = World.Position(body) ?? throw new InvalidOperationException("target disappeared");
+                result = new JsonObject { ["start"] = Pos(start), ["end"] = Pos(end), ["meters"] = end.DistanceTo(start),
                     ["startStep"] = startStep, ["endStep"] = _probeStep };
             }
-            catch (Exception e) { res = Error(e.Message); }
-            finally { _ = CreatureControl.Release(request.Lease); }
-            res["seq"] = seq;
-            Send(sender, res);
-        }
+            finally { released = await CreatureControl.Release(request.Lease); }
+            return released.Ok ? result : Error(released.Reason ?? "could not release creature control");
+        });
+        return new JsonObject { ["pending"] = true };
     }
 }

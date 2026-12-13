@@ -11,10 +11,14 @@ public sealed class ActionHoldsTestMod : Mod
     private static readonly Guid Greet = new("13fd798d-033a-494b-95e8-76fe817202b5");
     private const PlayerActions Move = PlayerActions.Movement, Glide = PlayerActions.Glider;
     private int _bot;
+    private EntityId _builder;
     private readonly List<BuildEvent> _observedBuild = [];
 
     [Subscribe]
-    private void ObserveBuild(BuildEvent observed) => _observedBuild.Add(observed);
+    private void ObserveBuild(BuildEvent observed)
+    {
+        if (!_builder.IsNone && observed.Player == _builder) _observedBuild.Add(observed);
+    }
 
     public override void OnLoad() => _ = Run();
 
@@ -38,8 +42,17 @@ public sealed class ActionHoldsTestMod : Mod
             {
                 await FinishSpawn(entity);
                 var prop = mode.StartsWith("building", StringComparison.Ordinal);
-                await Check(prop ? "prop placement and removal" : "voxel placement and undo",
-                    () => BuildingProbe(player, prop, mode.EndsWith("-held", StringComparison.Ordinal)));
+                _builder = entity;
+                try
+                {
+                    await Check(prop ? "prop placement and removal" : "voxel placement and undo",
+                        () => BuildingProbe(player, prop, mode.EndsWith("-held", StringComparison.Ordinal)));
+                }
+                finally
+                {
+                    _builder = default;
+                    _observedBuild.Clear();
+                }
                 return;
             }
             await Check("movement", () => Movement(player, red));
@@ -234,7 +247,7 @@ public sealed class ActionHoldsTestMod : Mod
         var platform = Build.BoxBetween(deck with { X = deck.X - 2, Z = deck.Z - 3 },
             deck with { X = deck.X + 6, Z = deck.Z + 3, Y = deck.Y + 0.5 });
         var target = Enumerable.Repeat(Voxel.Of(128), checked((int)platform.Count)).ToArray();
-        var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.GameSave, Journal = false });
+        var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.Transient, Journal = false });
         Require(staged.Ok, staged.Reason ?? "cannot stage a temporary deck above the shroud");
         var landing = await Teleport.To(entity, deck with { Y = deck.Y + 2 }, new TeleportOptions { FindGround = false });
         Require(landing.Ok, landing.Reason ?? "cannot reach the fixture deck");
@@ -243,10 +256,11 @@ public sealed class ActionHoldsTestMod : Mod
             !PlayerStates.Is(entity, PlayerStateId.InFog), 210, "the bot did not land on the deck above the fog");
         at = World.Transform(entity)!.Value.Position;
         var altarAt = at with { X = at.X + 4 };
-        var altar = await Spawn.Entity("Home_Base_FlameAltar", altarAt, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
+        var altar = EntityRef.Of(await Spawn.Entity("Home_Base_FlameAltar", altarAt, 0, new SpawnOptions { Flags = SpawnFlags.Transient }));
+        Require(altar.HasSerial, "fixture altar did not spawn with a serial");
         try
         {
-            await Until(() => Build.Bases.Any(b => b.Altar == altar), 300, "the stock altar had no build zone");
+            await Until(() => altar.IsAlive && Build.Bases.Any(b => b.Altar == altar.Id), 300, "the stock altar had no build zone");
             const string stockMaterial = "Block_T1_Stone_Rough_CRAFTING";
             var name = isProp ? "Prop_Decoration_Comfort1_T0_Table_Medium" : "Blueprint_Voxel_Block_Wall_Straight_4m";
             var prop = Items.Lookup(name) ?? throw new InvalidOperationException($"no stock {name}");
@@ -438,7 +452,7 @@ public sealed class ActionHoldsTestMod : Mod
             return (held ? "raw input retained, effects and cost held, fresh actions succeeded: " : "stock effects and inventory: ") +
                 string.Join(", ", done);
         }
-        finally { Spawn.Destroy(altar); }
+        finally { Spawn.DestroyIfAlive(altar); }
     }
 
     private async Task<WorldPosition> Ground(EntityId entity)

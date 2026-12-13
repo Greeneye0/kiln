@@ -7,7 +7,7 @@ import time
 import zlib
 
 from labbot import Lab, LabBotError, nt
-from verify_ride_inputs import report, wait_for, near
+from verify_ride_inputs import fixture_bot, near, report, result_for, wait_for
 
 CHANNEL = "kiln:content"
 MSG_PART = 0
@@ -64,6 +64,12 @@ def definitions(link, expected, seconds=28):
     raise AssertionError(f"{link.name}: no join definition with current offer text")
 
 
+def check_definitions(initial, live):
+    assert initial["epoch"] == live["epoch"] and initial["revision"] == live["revision"], initial
+    assert len(initial["texts"]) == len(live["texts"]), initial
+    assert {row["id"]: row["text"] for row in initial["texts"]} == live["texts"], (initial, live)
+
+
 def open_offer(lab, body, text):
     assert lab.call("offer_fixture", target=body, text=text, range=12)["added"]
     return wait_for(lambda: lab.call("offer_state", target=body), lambda s: s.get("offered") and s.get("accepts") == 0,
@@ -80,7 +86,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("port", type=int)
     with Lab(args.parse_args().port, name="offer-text-driver") as lab, peer(lab.port, "offer-text-existing") as existing:
-        bot = lab.spawn("Text Visitor", group="least")
+        bot = fixture_bot(lab, "Text Visitor")
         bodies = []
         try:
             p = bot.position()
@@ -107,13 +113,14 @@ def main():
                 replay = receive(late, [replacement, right])
                 assert replay == live, replay
                 initial = definitions(late, [replacement, right])
-                assert initial["epoch"] == live["epoch"] and initial["revision"] == live["revision"], initial
+                check_definitions(initial, live)
                 report("late peer join export and live replay", definition=initial, replay=replay)
 
             accept = bot.accept(a)
-            accepted = wait_for(lambda: lab.call("offer_state", target=a), lambda s: s.get("accepts") == 1,
+            accepted = wait_for(lambda: lab.call("offer_state", target=a),
+                                lambda s: s.get("accepts") == 1 and result_for(s, accept),
                                 "replacement target acceptance did not run")
-            assert accept["target"] == a and accepted["results"][-1]["accepted"], (accept, accepted)
+            assert accept["target"] == a and result_for(accepted, accept)["accepted"], (accept, accepted)
             assert lab.call("offer_state", target=b)["accepts"] == 0
             report("current offer reached only its target", acceptance=accepted)
 

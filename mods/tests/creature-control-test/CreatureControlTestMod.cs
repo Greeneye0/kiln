@@ -172,6 +172,7 @@ public sealed partial class CreatureControlTestMod : Mod
     // ---- the test ----
 
     private static readonly string[] Ground = ["Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed", "Enemy_Wildbeast_Wolf_Heavy", "Enemy_Wildbeast_Boar"];
+    private static readonly string[] ProfileBodies = [Ground[0], "Enemy_Wildbeast_Boar"];
 
     private async Task Run()
     {

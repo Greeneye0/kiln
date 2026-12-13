@@ -3,6 +3,7 @@ import copy
 import json
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 
 from test_animcook import R, TYPES, make_golem
@@ -74,6 +75,29 @@ class BodyPoints(unittest.TestCase):
         with self.assertRaisesRegex(B.BlocksError, r"first\.first.*attachmentPoints"):
             B.plan(self.root)
         self.assertFalse((self.root / "assets/cooked").exists())
+
+    def test_raw_graph_cannot_claim_a_slot_the_cooker_will_ignore(self):
+        self.blocks(self.body)
+        step = {"op": "graph", "name": "first.first", "skeleton": "first", "slots": self.body["slots"]}
+        for override in (dict(step, raw="raw.json"), dict(step, slots=["Generic00"])):
+            with self.subTest(override=override), self.assertRaisesRegex(B.BlocksError, "attachmentPoints"):
+                B.add_to({"steps": [override]}, self.recipe)
+
+    def test_seat_clearance_includes_the_rounded_ends_of_the_capsule(self):
+        body = {"model": "first.gltf", "slots": {"Root": "root"},
+                "colliders": [{"shape": "capsule", "radius": .5, "height": 2}]}
+        # Same radius, height and radial distance. Only the middle seat fits inside the rounded envelope.
+        body["attachmentPoints"] = [
+            {"name": name, "slot": "Root", "offset": [.25, y, 0], "seat": {"radius": .125, "height": 1}}
+            for name, y in (("low", 0), ("middle", .5), ("high", 1))]
+        self.blocks(body)
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter("always")
+            B.plan(self.root)
+        outside = [str(w.message) for w in captured if "outside the body" in str(w.message)]
+        self.assertEqual(2, len(outside))
+        self.assertIn("(low)", outside[0])
+        self.assertIn("(high)", outside[1])
 
     def test_seat_warnings_use_rest_pose_and_authored_movement_collider(self):
         body = copy.deepcopy(self.body)

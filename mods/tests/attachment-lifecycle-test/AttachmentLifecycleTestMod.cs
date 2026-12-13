@@ -72,14 +72,14 @@ public sealed class AttachmentLifecycleTestMod : Mod
         return center with { Y = floor + grid.CellSize + 1 };
     }
 
-    private async Task<string> PropCarry(EntityId parent, EntityId child, EntityId other)
+    private async Task<string> PropCarry(EntityRef parent, EntityRef child, EntityRef other)
     {
         var offset = new AttachmentOffset(new(1.2f, 2.4f, 0.8f), Quaternion.Identity);
         var relation = Relation(parent, child, offset);
         Require(Attachments.Attach(relation with { InheritScale = false }).Snapshot.Reason == AttachmentReason.Invalid,
             "root accepted without scale consent");
-        Require(Attachments.Attach(relation with { Target = AttachmentTarget.Point(1) }).Snapshot.Reason == AttachmentReason.PointUnavailable,
-            "reserved point bypassed its capability");
+        Require(Attachments.Attach(relation with { Target = AttachmentTarget.Point(1) }).Snapshot.Reason == AttachmentReason.Invalid,
+            "animated point accepted root scale inheritance");
         var handle = await Attach(relation);
         Require(Attachments.Attach(Relation(child, parent, offset)).Snapshot.Reason == AttachmentReason.Cycle, "cycle was accepted");
 
@@ -92,7 +92,7 @@ public sealed class AttachmentLifecycleTestMod : Mod
         for (var i = 0; i < 30; i++)
         {
             if (i % 6 == 0 && move is null)
-                move = Teleport.To(parent, initial.Position with { X = initial.Position.X + i / 3.0 },
+                move = Teleport.To(Live(parent), initial.Position with { X = initial.Position.X + i / 3.0 },
                     new TeleportOptions { YawDegrees = i * 10 });
             await Context.Scheduler.NextTick();
             if (move is { IsCompleted: true })
@@ -122,7 +122,7 @@ public sealed class AttachmentLifecycleTestMod : Mod
         await Context.Scheduler.NextTick();
         Require(Error(Transform(parent), Transform(child), offset) < 0.001, "engine did not apply the new offset");
 
-        var creature = Creatures.Of(parent);
+        var creature = Creatures.Of(Live(parent));
         creature.Scale = 0.75f;
         await Until(() => Vector3.Distance(Transform(child).Scale, new(0.75f)) < 0.001f, 100,
             "attached child did not inherit changed parent scale");
@@ -157,27 +157,27 @@ public sealed class AttachmentLifecycleTestMod : Mod
         return $"same-sample maximum {maxError:F6} m, previous-sample maximum {priorStepError:F6} m, child teleport {attempt.Status}/{attempt.Flags}";
     }
 
-    private async Task<string> CreatureDeath(EntityId parent)
+    private async Task<string> CreatureDeath(EntityRef parent)
     {
         var child = await Body(Saber, Transform(parent).Position with { X = Transform(parent).Position.X + 4 });
         var handle = await Attach(Relation(parent, child, new(new(0, 2, 0), Quaternion.Identity)));
-        var hit = await Combat.Kill(child);
+        var hit = await Combat.Kill(Live(child));
         Require(hit.Ok, $"fixture kill refused: {hit.Reason}");
         await Until(() => handle.Current.Status == AttachmentStatus.Ended, 100, "dead child remained attached");
         Require(handle.Current.Reason is AttachmentReason.ChildDied or AttachmentReason.ChildGone,
             $"unexpected terminal reason {handle.Current.Reason}");
-        Require(!World.Has(child, "EntityAttachment"), "dead child retained a relation component");
+        Require(!child.IsAlive || !World.Has(child, "EntityAttachment"), "dead child retained a relation component");
         return handle.Current.Reason.ToString();
     }
 
-    private async Task<string> PlayerRefusal(EntityId parent)
+    private async Task<string> PlayerRefusal(EntityRef parent)
     {
         var bot = 0;
         try
         {
             bot = LabBots.Join("L02 Attachment Guard");
             var child = await ReadyBot(bot);
-            var original = Relation(parent, child, new(new(0, 2, 0), Quaternion.Identity));
+            var original = Relation(parent, EntityRef.Of(child), new(new(0, 2, 0), Quaternion.Identity));
             Require(Attachments.Attach(original).Snapshot.Reason == AttachmentReason.GuardUnavailable,
                 "unqualified player attached through public API");
             Require(!World.Has(child, "EntityAttachment"), "player acquired a relation component after refusal");
@@ -205,11 +205,11 @@ public sealed class AttachmentLifecycleTestMod : Mod
         return state.Entity;
     }
 
-    private AttachmentRelation Relation(EntityId parent, EntityId child, AttachmentOffset offset) =>
+    private AttachmentRelation Relation(EntityRef parent, EntityRef child, AttachmentOffset offset) =>
         new(Capture(parent), Capture(child), AttachmentTarget.Root, offset, true);
 
-    private static AttachmentEntity Capture(EntityId id) =>
-        Attachments.Capture(EntityRef.Of(id)) ?? throw new InvalidOperationException($"could not capture {id}");
+    private static AttachmentEntity Capture(EntityRef entity) =>
+        Attachments.Capture(entity) ?? throw new InvalidOperationException($"could not capture {entity}");
 
     private async Task<AttachmentHandle> Attach(AttachmentRelation relation)
     {
@@ -220,19 +220,19 @@ public sealed class AttachmentLifecycleTestMod : Mod
         return handle;
     }
 
-    private async Task<EntityId> Body(string template, WorldPosition position)
+    private async Task<EntityRef> Body(string template, WorldPosition position)
     {
-        var entity = await Spawn.Entity(template, position, 0, _spawn);
-        Require(!entity.IsNone, $"{template} did not spawn");
-        _bodies.Add(EntityRef.Of(entity));
+        var entity = EntityRef.Of(await Spawn.Entity(template, position, 0, _spawn));
+        Require(entity.HasSerial, $"{template} did not spawn with a serial");
+        _bodies.Add(entity);
         return entity;
     }
 
-    private async Task KillBody(EntityId entity)
+    private async Task KillBody(EntityRef entity)
     {
-        Require(Spawn.Destroy(entity), "could not remove stock parent");
-        _bodies.RemoveAll(b => b.Id == entity);
-        await Until(() => !World.Exists(entity), 100, "parent did not despawn");
+        Require(Spawn.DestroyIfAlive(entity), "could not remove stock parent");
+        _bodies.Remove(entity);
+        await Until(() => !entity.IsAlive, 100, "parent did not despawn");
     }
 
     private async Task Until(Func<bool> ready, int steps, string reason)
@@ -245,7 +245,9 @@ public sealed class AttachmentLifecycleTestMod : Mod
         throw new InvalidOperationException(reason);
     }
 
-    private static EntityTransform Transform(EntityId id) => World.Transform(id) ?? throw new InvalidOperationException($"no transform for {id}");
+    private static EntityId Live(EntityRef entity) => entity.IsAlive ? entity.Id : throw new InvalidOperationException($"lost {entity}");
+
+    private static EntityTransform Transform(EntityRef id) => World.Transform(Live(id)) ?? throw new InvalidOperationException($"no transform for {id}");
     private static double Error(EntityTransform parent, EntityTransform child, AttachmentOffset offset)
     {
         var local = Vector3.Transform(offset.Position, parent.Rotation);

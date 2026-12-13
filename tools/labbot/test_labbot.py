@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "nettest"))
@@ -181,9 +182,14 @@ class LabBotTests(unittest.TestCase):
         self.fakes.append(f)
         return f
 
+    def client(self, port, **options):
+        lab = labbot.Lab(port, **options)
+        self.addCleanup(lab.close)
+        return lab
+
     def test_1_handshake_retries_with_the_mods_a_reject_names(self):
         f = self.fake(required=("pets-sample", "0.1.0"))
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         self.assertEqual(lab.peer.channels.get("labbot:control"), CID)
         self.assertEqual(len(f.hellos), 2)
         self.assertEqual([m[0] for m in f.hellos[1]], ["pets-sample"])
@@ -192,7 +198,7 @@ class LabBotTests(unittest.TestCase):
         # P3x: a lab join that carries a Kiln client's join parts (kiln.registry.boot and its fields), on every HELLO
         f = self.fake(required=("pets-sample", "0.1.0"))
         extra = {"kiln.registry.boot": "1:" + "a" * 64 + ":" + "b" * 64, "kiln.registry.boot.fields": "1:0:"}
-        labbot.Lab(f.port, timeout=3, props=extra)
+        self.client(f.port, timeout=3, props=extra)
         self.assertEqual(len(f.props), 2)
         for props in f.props:
             self.assertEqual(props.get("labbot.client"), "labbot")
@@ -214,7 +220,7 @@ class LabBotTests(unittest.TestCase):
 
     def test_4_call_matches_its_own_seq_and_raises_on_errors(self):
         f = self.fake(stale=True)
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         st = lab.status()
         self.assertTrue(st["available"])
         self.assertNotIn("stale", st)
@@ -225,7 +231,7 @@ class LabBotTests(unittest.TestCase):
 
     def test_5_spawn_waits_until_in_game(self):
         f = self.fake()
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
         self.assertEqual(b.last["phase"], "InGame")
         self.assertEqual(b.entity, 16)
@@ -236,7 +242,7 @@ class LabBotTests(unittest.TestCase):
 
     def test_6_a_failed_join_raises_with_the_reason(self):
         f = self.fake(end_phase="Failed")
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.join("Bot Birch", group="least")
         with self.assertRaisesRegex(labbot.LabBotError, "failed: the game found no spawn position"):
             b.wait_ready(timeout=10)
@@ -244,14 +250,14 @@ class LabBotTests(unittest.TestCase):
 
     def test_7_wait_ready_times_out(self):
         f = self.fake(end_phase="Loading")
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.join("Bot Cedar")
         with self.assertRaisesRegex(labbot.LabBotError, "still Loading"):
             b.wait_ready(timeout=0.6)
 
     def test_8_leave_waits_until_left(self):
         f = self.fake()
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
         i = b.leave(timeout=5)
         self.assertEqual(i["phase"], "Left")
@@ -263,7 +269,7 @@ class LabBotTests(unittest.TestCase):
     def test_10_told_and_wait_told(self):
         f = self.fake()
         f.told = [{"n": 3, "text": "Hound: Alive, Summoned, 100/100", "mask": 0xfffeffff}]
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
         self.assertEqual(b.told()[0]["n"], 3)
         self.assertIn("Summoned", b.wait_told("Summoned", timeout=2)["text"])
@@ -277,7 +283,7 @@ class LabBotTests(unittest.TestCase):
         saved = getattr(labbot, "KEEPALIVE", None), getattr(labbot, "IDLE_RECONNECT", None)
         labbot.KEEPALIVE, labbot.IDLE_RECONNECT = 0.2, 0.45
         try:
-            lab = labbot.Lab(f.port, timeout=1)
+            lab = self.client(f.port, timeout=1)
             b = lab.spawn("Bot Alder", timeout=10)
             self.assertEqual(b.stay(2.0)["phase"], "InGame")  # a stay several times the idle limit
             self.assertEqual(f.forgotten, 0, "stay kept the lab peer")
@@ -295,7 +301,7 @@ class LabBotTests(unittest.TestCase):
     def test_12_wait_told_waits_for_a_reply_to_the_bots_last_line(self):
         f = self.fake()
         f.told = [{"n": 3, "text": "Hound: Ready, Absent", "mask": 0xfffeffff}]  # a reply to an earlier command
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
         self.assertEqual(b.say("/pet summon 1")["told"], 3)
         with self.assertRaisesRegex(labbot.LabBotError, "was not told 'Hound'"):
@@ -309,7 +315,7 @@ class LabBotTests(unittest.TestCase):
 
     def test_13_using_items(self):
         f = self.fake()
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
         b.give("Food_T2_Dog_Bait", 3)
         self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"},
@@ -341,9 +347,9 @@ class LabBotTests(unittest.TestCase):
 
     def test_15_a_lab_peer_stands_in_for_a_bot_on_a_player_channel(self):
         f = self.fake()
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
-        game = labbot.Lab(f.port, name="bot-game", timeout=3, channels=[("kiln:pets", "1")])
+        game = self.client(f.port, name="bot-game", timeout=3, channels=[("kiln:pets", "1")])
         self.assertIn("kiln:pets", game.peer.channels)
         self.assertNotIn("kiln:pets", lab.peer.channels)
         self.assertEqual(game.stand_in(b)["entity"], 16)
@@ -368,7 +374,7 @@ class LabBotTests(unittest.TestCase):
         saved = getattr(labbot, "USE_MARGIN", None)
         labbot.USE_MARGIN = 0.5
         try:
-            lab = labbot.Lab(f.port, timeout=3)
+            lab = self.client(f.port, timeout=3)
             b = lab.spawn("Bot Alder", timeout=10)
             t0 = time.time()
             self.assertEqual(b.use("Food_T2_Dog_Bait", wait=1.0, timeout=0.3)["result"], "Started")
@@ -395,10 +401,78 @@ class LabBotTests(unittest.TestCase):
         s.close()
         self.assertEqual(labbot.main(["--port", str(port), "--timeout", "1", "status"]), 2)
 
+    def test_cli_closes_the_peer_when_a_request_fails(self):
+        with mock.patch.object(labbot, "Lab") as connect, mock.patch("sys.stderr"):
+            connect.return_value.bot.return_value.motion.side_effect = labbot.LabBotError("no bot")
+            self.assertEqual(labbot.main(["--port", "1", "motion", "1"]), 1)
+            connect.return_value.close.assert_called_once()
+
+    def test_cli_rejects_bad_riding_arguments_before_connecting(self):
+        with mock.patch.object(labbot, "Lab") as connect, mock.patch("sys.stderr"):
+            for args in ("drive", "drive 1 nan 0", "drive 1 0 inf", "drive 1 2 0", "drive x 0 1",
+                         "drive 1 north 0", "motion", "motion 1 2", "accept", "accept 1 target",
+                         "accept 1 -1", "accept 1 2 0x100000000", "accept 1 2 bogus"):
+                with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                    labbot.main(["--port", "1", *args.split()])
+                self.assertEqual(error.exception.code, 2)
+            connect.assert_not_called()
+
+    def test_riding_setup_releases_bots_on_partial_join(self):
+        import verify_ride_inputs as ride
+        for failure in ("first ready", "second join", "second wait", "second ready"):
+            with self.subTest(failure=failure), mock.patch.object(ride, "Lab") as connect, \
+                    mock.patch.object(sys, "argv", ["verify_ride_inputs.py", "1"]):
+                a, b = mock.Mock(), mock.Mock()
+                lab = connect.return_value.__enter__.return_value
+                error = labbot.LabBotError(failure)
+                lab.join.side_effect = [a, error if failure == "second join" else b]
+                if failure == "first ready":
+                    a.ready.side_effect = error
+                elif failure == "second wait":
+                    b.wait_ready.side_effect = error
+                elif failure == "second ready":
+                    b.ready.side_effect = error
+                with self.assertRaisesRegex(labbot.LabBotError, failure):
+                    ride.main()
+                a.leave.assert_called_once()
+                if failure.startswith("second ") and failure != "second join":
+                    b.leave.assert_called_once()
+                else:
+                    b.leave.assert_not_called()
+
+    def test_flight_speed_requires_a_complete_velocity_sample(self):
+        from verify_flight_seat import speed_of
+        self.assertEqual(speed_of([0, 0, 0]), 0)
+        self.assertEqual(speed_of([3, 4, 0]), 5)
+        for sample in (None, [], [0, 0], [0, 0, float("nan")], [0, None, 0]):
+            with self.subTest(sample=sample), self.assertRaises(AssertionError):
+                speed_of(sample)
+
+    def test_offer_result_must_belong_to_the_current_request(self):
+        from verify_ride_inputs import result_for
+        request = dict(target=10, guest=11, offer=12, queuedStep=20)
+        match = dict(guest=11, offer=12, step=20, accepted=True)
+        state = dict(target=10, results=[dict(match, step=19), dict(match, guest=8), dict(match, offer=8)])
+        self.assertIsNone(result_for(state, request))
+        state["results"].insert(1, match)
+        self.assertIs(result_for(state, request), match)
+        self.assertIsNone(result_for(dict(state, target=9), request))
+
+    def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
+        from verify_offer_text import check_definitions
+        live = dict(epoch=1, revision=2, texts={3: "A", 4: "B"})
+        join = dict(live, texts=[dict(id=3, text="A"), dict(id=4, text="B")])
+        check_definitions(join, live)
+        for texts in ([dict(id=4, text="A"), dict(id=3, text="B")], join["texts"] * 2):
+            with self.assertRaises(AssertionError):
+                check_definitions(dict(join, texts=texts), live)
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
-        lab = labbot.Lab(f.port, timeout=3)
+        lab = self.client(f.port, timeout=3)
         b = lab.spawn("Bot Alder", timeout=10)
+        with self.assertRaises(ValueError):
+            b.drive(x=float("nan"))
         b.drive(0.25, 1.0, jump=True, sprint=True)
         self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"},
                          {"op": "drive", "id": 1, "x": 0.25, "y": 1.0, "jump": True, "sprint": True, "sneak": False, "glider": False})

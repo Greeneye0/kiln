@@ -27,6 +27,11 @@ class SpeedGaits(unittest.TestCase):
             recipe = {"steps": [{"op": "graph", "name": "rig", "skeleton": "rig", "states": {"Idle": {}}}]}
             with self.assertRaisesRegex(B.BlocksError, "gaits require.*Walk"):
                 B.add_to(recipe, root / "assets/cook.json")
+            step = recipe["steps"][0]
+            for override in (dict(step, raw="raw.json", states={"Idle": {}, "Walk": {}, "trot": {}}),
+                             dict(step, states=["Idle", "Walk", "trot"])):
+                with self.subTest(override=override), self.assertRaisesRegex(B.BlocksError, "gaits"):
+                    B.add_to({"steps": [override]}, root / "assets/cook.json")
             for bad, field in ((dict(trot, state="misspelled"), "state"), (dict(trot, enterAt=1), "enterAt"),
                                (dict(trot, leaveBelow=.5), "leaveBelow"), (dict(trot, state="Walk"), "state")):
                 write([walk, bad])

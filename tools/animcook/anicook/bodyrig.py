@@ -59,7 +59,10 @@ def _seat_warnings(where, sk, seats, collider):
         separation = max(0, y + rider_r - (body_h - body_r), body_r - (y + rider_h - rider_r))
         if math.hypot(radial, separation) < body_r + rider_r:
             warnings.warn(f"{where}.{field}: seated rider intersects the body's movement collider in the rest pose", stacklevel=3)
-        if radial + rider_r > body_r or y < 0 or y + rider_h > body_h:
+        # Both end spheres must fit. The farther endpoint from the body's axis segment
+        # determines containment, including on the rounded caps and on sphere colliders.
+        overhang = max(0, body_r - (y + rider_r), y + rider_h - rider_r - (body_h - body_r))
+        if math.hypot(radial, overhang) + rider_r > body_r:
             warnings.warn(f"{where}.{field}: rider extends outside the body's collision envelope in the rest pose", stacklevel=3)
 
 

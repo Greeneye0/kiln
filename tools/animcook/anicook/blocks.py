@@ -457,12 +457,19 @@ def add_to(doc, recipe_path):
         skeleton = (points or gaits)[0] if points or gaits else flight["skeleton"]
         if st.get("skeleton") != skeleton:
             raise BlocksError(f"graph {name}: {field} require skeleton {skeleton!r}")
+        # A raw step skips graph compilation and emits no state or joint metadata.
+        if "raw" in st:
+            raise BlocksError(f"graph {name}: {field} require a compiled graph, not a raw override")
+        if points and not isinstance(st.get("slots"), dict):
+            raise BlocksError(f"graph {name}: attachmentPoints require a slots object")
         for slot, joint in (points[1].items() if points else ()):
-            if (st.get("slots") or {}).get(slot) != joint:
+            if st["slots"].get(slot) != joint:
                 raise BlocksError(f"graph {name}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
-        if flight and ("raw" in st or st.get("flightRoles") != flight["flightRoles"]):
+        if flight and st.get("flightRoles") != flight["flightRoles"]:
             raise BlocksError(f"graph {name}: an override must retain the authored flightRoles and declared states")
-        if gaits and (missing := gaits[1] - (st.get("states") or {}).keys()):
+        if (gaits or flight) and not isinstance(st.get("states"), dict):
+            raise BlocksError(f"graph {name}: {'gaits' if gaits else 'flightRoles'} require a states object")
+        if gaits and (missing := gaits[1] - st["states"].keys()):
             raise BlocksError(f"graph {name}: gaits require states {', '.join(sorted(missing))}")
     for st in steps_from_blocks(mod, Path(recipe_path).resolve().parent, p):
         key = ("clips", (st["skeleton"], st["gltf"])) if st["op"] == "clips" else (st["op"], st["name"])
