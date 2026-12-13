@@ -630,7 +630,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:125"
         }
       ],
       "writes": [
@@ -644,7 +644,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:106"
         }
       ],
       "api": [
@@ -653,12 +653,12 @@
         "Kiln.GrappleTargets.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:253-282",
-        "managed/services/Kiln.Gameplay/GrappleNet.cs:99-139",
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:257-288",
+        "managed/services/Kiln.Gameplay/GrappleNet.cs:139-185",
         "managed/services/Kiln.Gameplay/GrappleNative.cs:118-135"
       ],
       "confidence": "checked",
-      "note": "since 33.x: reported by Kiln.Gameplay (available: kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): on the authority for a player whose client declared it (a host's own player always), on a joined client after the server acknowledged the current registration"
+      "note": "since 33.x: reported by Kiln.Gameplay (available: kiln.client present and kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): on the authority for a player whose client declared it (a host's own player always), on a joined client after the server acknowledged the current registration"
     },
     "gameplay.grapple_flying_enemy": {
       "kind": "managed-row",
@@ -677,8 +677,8 @@
         "Kiln.GrappleCandidate.FlyingEnemy"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:274",
-        "native/services/gameplay/grapple.cpp:99"
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs:279",
+        "native/services/gameplay/grapple.cpp:98"
       ],
       "confidence": "checked",
       "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
@@ -695,7 +695,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:125"
         }
       ],
       "writes": [
@@ -709,7 +709,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:106"
         }
       ],
       "api": [
@@ -719,7 +719,7 @@
       "evidence": [
         "sigdb/symbols/server.d/grapple.json:6-61",
         "native/services/gameplay/tests/grapple_sigdb_test.py:118-217",
-        "native/services/gameplay/grapple.cpp:84-107"
+        "native/services/gameplay/grapple.cpp:82-107"
       ],
       "confidence": "checked",
       "note": "since 33.x. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
@@ -1591,7 +1591,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:126"
+          "at": "native/services/gameplay/grapple.cpp:125"
         }
       ],
       "writes": [
@@ -1603,14 +1603,14 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:107"
+          "at": "native/services/gameplay/grapple.cpp:106"
         }
       ],
       "api": [
         "Kiln.GrappleTargets"
       ],
       "evidence": [
-        "native/services/gameplay/grapple.cpp:188-221",
+        "native/services/gameplay/grapple.cpp:187-221",
         "native/core/abi/services/kiln_grapple.h:80-91"
       ],
       "confidence": "checked",
