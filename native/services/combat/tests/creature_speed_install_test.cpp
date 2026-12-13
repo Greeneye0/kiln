@@ -158,6 +158,17 @@ int main() {
     assert(!g_ctable.any());
     g_cparts.fetch_or(KILN_CREATURE_SPEED_AUTHORITY);
     creatures.status = [](KilnCreaturesStatus* s) -> KilnResult { s->arsenals = true; return KILN_OK; };
+    // Missing directory is temporary. A populated directory without this program is a refusal.
+    auto& absent = g_wraps[0];
+    absent.before = absent.after = 0;
+    world.game_program_find = [](uint32_t, KilnStr) -> int32_t { return -1; };
+    world.game_program_info = [](uint32_t, int32_t, KilnGameProgramInfo*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    assert(t_set_creature_rates(&row, 1) == KILN_OK);
+    assert(!(g_cwraps.load() & KILN_CREATURE_SPEED_AUTHORITY));
+    world.game_program_info = [](uint32_t, int32_t, KilnGameProgramInfo*) -> KilnResult { return KILN_OK; };
+    assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE && !g_ctable.any());
+    g_cparts.fetch_or(KILN_CREATURE_SPEED_AUTHORITY);
+    absent.before = 1, absent.after = 2, absent.refused = false;
     // The game can refuse one queued stage only after install returned success.
     wrap_state = KILN_WRAP_PENDING;
     assert(t_set_creature_rates(&row, 1) == KILN_OK);

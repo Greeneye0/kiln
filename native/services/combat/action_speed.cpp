@@ -1001,8 +1001,17 @@ bool creature_wraps(uint32_t kind) {
         if (w.world_kind != kind || (w.prog != kProgSim && w.prog != kProgGraph)) continue;
         for (const auto h : {w.before, w.after}) {
             if (!h && !w.refused) {
-                ready = false;  // try_wraps is waiting for a live program directory
-                continue;
+                // A missing directory can still appear on a later Pre. A published
+                // directory without the required target cannot supply this clock.
+                KilnGameProgramInfo first{};
+                first.size = sizeof first;
+                if (g_world->game_program_info(kind, 0, &first) == KILN_OK &&
+                    g_world->game_program_find(kind, KilnStr{w.program, std::strlen(w.program)}) < 0) {
+                    refuse_creature_wrap(w);
+                    return false;
+                }
+                ready = false;
+                break;
             }
             KilnGameWrapInfo info{};
             info.size = sizeof info;
@@ -1471,7 +1480,7 @@ void creatures_ready() {
     }
     fields = fields && g_clayout.ok();
     const bool sites = (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS)) ==
-                       (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS);
+                       (KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_WRAPS) && g_world->game_program_info;
     if (!sites) why += "the sequence and graph sites or kiln.world's wraps are off (see kiln.combat.speed's status); ";
     if (!fields) why += "the game's sequence runtime fields or attack and reaction triggers are unavailable (kiln.types); ";
     g_creatures = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{KILN_CREATURES_SERVICE, std::strlen(KILN_CREATURES_SERVICE)},
