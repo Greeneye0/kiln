@@ -13,11 +13,19 @@ internal static class GameHudPartsPlan
 
     private static readonly string[] Names =
         ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool"];
-    private static readonly string[] Titles =
-        ["Vitals", "Buffs", "Hotbar", "Compass", "Shroud", "Quests", "Oxygen", "Loot log", "Boss bar", "Crosshair", "Chat", "Notifications", "Multitool"];
+    // Each part's name in Kiln's language: Kiln's own texts (runtime/locales/en.json "gamehud.part", KilnText), English
+    // where a translation lacks it.
+    private static readonly string[] TitleKeys =
+    [
+        "gamehud.part.vitals", "gamehud.part.buffs", "gamehud.part.hotbar", "gamehud.part.compass", "gamehud.part.shroud",
+        "gamehud.part.quests", "gamehud.part.oxygen", "gamehud.part.loot", "gamehud.part.boss", "gamehud.part.crosshair",
+        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool",
+    ];
 
     internal static string Name(GameHudPart part) => (uint)part < (uint)Names.Length ? Names[(int)part] : "";
-    internal static string Title(GameHudPart part) => (uint)part < (uint)Titles.Length ? Titles[(int)part] : "";
+
+    /// <summary>The part's name for players ("Hotbar", "Quest tracker"), in Kiln's language; never null or empty.</summary>
+    internal static string Title(GameHudPart part) => (uint)part < (uint)TitleKeys.Length ? KilnText.T(TitleKeys[(int)part]) : part.ToString();
     internal static string Id(GameHudPart part) => "game-" + Name(part);
 
     /// <summary>The part this one is laid out inside, or null: its move and its scale carry the inner part along.</summary>

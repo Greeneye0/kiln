@@ -186,8 +186,8 @@ public sealed class GameHudPartInfo
     /// <summary>The part is hidden on purpose, by the player's layout or by a mod's <see cref="Ui.GameHud.Hide"/>. False
     /// while an arrangement is open: it shows the hidden parts.</summary>
     public bool IsHidden { get; }
-    /// <summary>Readable summary for tools and logs. Never null.</summary>
-    public string DisplayName => $"{Name}{(Seen ? "" : " (not seen)")}{(IsHidden ? " (hidden)" : "")}";
+    /// <summary>The part's name for players, in Kiln's language: "Hotbar", "Quest tracker". Never null or empty.</summary>
+    public string DisplayName => GameHudPartsPlan.Title(Part);
 }
 
 public static partial class Ui

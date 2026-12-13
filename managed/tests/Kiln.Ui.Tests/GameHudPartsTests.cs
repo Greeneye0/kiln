@@ -721,4 +721,41 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.Single(FakeGameHud.PrepareKinds);
     }
+
+    // ---- review (kiln#279): a part's name in Kiln's language ----
+
+    [Fact]
+    public void A_parts_display_name_and_its_entrys_title_are_its_name_in_kilns_language()
+    {
+        Running();
+        Plan();
+        Tick();
+        Assert.True(Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var hotbar));
+        Assert.Equal("Hotbar", hotbar!.DisplayName);
+        Assert.Equal("Quest tracker", Part(GameHudPart.Quests).Title);
+        foreach (var part in Enum.GetValues<GameHudPart>())
+        {
+            var title = GameHudPartsPlan.Title(part);
+            Assert.False(string.IsNullOrWhiteSpace(title), part.ToString());
+            Assert.DoesNotContain('.', title);  // a text of Kiln's, not a key
+            Assert.Equal(title, Ui.GameHud.Parts[(int)part].DisplayName);
+        }
+        var dir = Directory.CreateTempSubdirectory("hud-parts-texts-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "de.json"), """{ "gamehud": { "part": { "hotbar": "Schnellleiste" } } }""");
+            KilnText.Directory = dir;
+            KilnText.Configure("de");
+            Tick();
+            Assert.True(Ui.GameHud.TryGetPart(GameHudPart.Hotbar, out var de));
+            Assert.Equal("Schnellleiste", de!.DisplayName);
+            Assert.Equal("Schnellleiste", Part(GameHudPart.Hotbar).Title);
+            Assert.Equal("Vitals", Part(GameHudPart.Vitals).Title);  // a text the translation lacks is English
+        }
+        finally
+        {
+            KilnText.ResetForTests();
+            Directory.Delete(dir, true);
+        }
+    }
 }
