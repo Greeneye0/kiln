@@ -2,6 +2,7 @@
 #pragma once
 
 #include "kiln_api.h"
+#include "rider_identity.h"
 
 #include <array>
 #include <atomic>
@@ -74,6 +75,7 @@ class Recovery {
         bool detached = false;
         bool voluntary = false;
         Seat seat{};
+        rider_identity::LabRider bot{};
     };
 
     struct Finished {
@@ -202,11 +204,13 @@ public:
                                slot.relation == relation)) return 0;
             if (!slot.token && !free) free = &slot;
         }
-        if (!free || game.live(rider) != Live::Same || !game.qualified(rider)) return 0;
-        const auto protection = game.acquire(rider);
+        rider_identity::LabRider bot{};
+        if (!free || game.live(rider, bot) != Live::Same || !game.qualified(rider)) return 0;
+        const auto protection = game.acquire(rider, bot);
         if (!protection) return 0;
         *free = Slot{rider, ++next_, relation, protection};
         free->seat = seat;
+        free->bot = bot;
         writable(*free).store(free->token, std::memory_order_release);
         return free->token;
     }
@@ -215,7 +219,7 @@ public:
     bool valid(KilnHandle token, Game& game) {
         auto* slot = find(token);
         if (!slot || !worker_valid(token)) return false;
-        const auto live = game.live(slot->rider);
+        const auto live = game.live(slot->rider, slot->bot);
         if (live == Live::Same && game.qualified(slot->rider) && game.protected_now(slot->protection)) return true;
         if (terminal(live)) finish(*slot, game, Outcome::Ended);
         else revoke(*slot);
@@ -289,7 +293,7 @@ public:
                 finish(slot, game, Outcome::Ended);
                 continue;
             }
-            const auto live = game.live(slot.rider);
+            const auto live = game.live(slot.rider, slot.bot);
             // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
             // generation and session, so a slot kept open would hand the next life its protection and its moves.
             if (terminal(live)) {
@@ -303,7 +307,9 @@ public:
             const uint32_t elapsed = clock - slot.since;
             if (live != Live::Same) {
                 // An unknown identity is never displaced. Its deadline seals admissions; protection stays.
-                if (elapsed >= DeadlineClocks && slot.phase != Phase::Stranded) strand(slot, game);
+                // Withdraw even a previously submitted move if we can no longer identify its rider.
+                if (slot.phase == Phase::Settling || (elapsed >= DeadlineClocks && slot.phase != Phase::Stranded))
+                    strand(slot, game);
                 continue;
             }
             if (!game.protected_now(slot.protection)) {

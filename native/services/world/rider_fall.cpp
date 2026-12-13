@@ -2,7 +2,7 @@
 #include <cmath>
 #include <initializer_list>
 
-#include "rider_identity.h"
+#include "attachment_lab_rider.h"
 #include "rider_fall_book.h"
 #include "rider_fall_internal.h"
 #include "services/kiln_caps.h"
@@ -199,13 +199,38 @@ bool KILN_CALL armed() { return armed_count.load(std::memory_order_acquire) != 0
 bool KILN_CALL suppress(KilnEntity entity, uintptr_t world, const float* record, uint64_t current_step) {
     if (!world || world != armed_world.load(std::memory_order_acquire) || !armed() ||
         world != g_world.load(std::memory_order_acquire) || !entity || entity > MaxPlayer) return false;
+    Hold hold{};
+    {
+        std::lock_guard lock(book_mutex);
+        hold = book.at(entity);
+        if (!book.matches(entity, hold.key.world, hold.key.session, record, current_step)) return false;
+    }
+    // Read the two any-thread snapshots outside the book lock, then recheck for release or replacement.
+    const auto& key = hold.key;
+    if (identity(key) != Identity::same || (hold.bot.id &&
+        !attachments::lab_rider({entity, key.generation, key.world, key.session},
+            service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION), nullptr, &hold.bot, true))) return false;
     std::lock_guard lock(book_mutex);
-    const auto& key = book.at(entity).key;
-    return book.matches(entity, key.world, key.session, record, current_step) && identity(key) == Identity::same;
+    return book.at(entity).handle == hold.handle && book.at(entity).bot == hold.bot &&
+           book.matches(entity, key.world, key.session, record, current_step) &&
+           armed_world.load(std::memory_order_acquire) == world && g_world.load(std::memory_order_acquire) == world;
 }
 
 const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
                            &begin, &valid, &release, &suppress, &armed};
+}
+
+static bool same_lab_rider(Key key, rider_identity::LabRider bot) {
+    return attachments::lab_rider({key.entity, key.generation, key.world, key.session},
+        service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+        service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION), &bot);
+}
+
+bool bind_lab_rider(KilnHandle protection, const rider_identity::LabRider& bot) {
+    if (!on_tick() || !bot.id) return false;
+    std::lock_guard lock(book_mutex);
+    const auto* hold = book.find(protection);
+    return hold && same_lab_rider(hold->key, bot) && book.bind(protection, bot);
 }
 
 bool current(KilnHandle protection, const KilnAttachmentKey& rider, uint64_t current_step) {
@@ -250,7 +275,9 @@ void pre(const KilnTickInfo* tick) {
                 armed_world.store(0, std::memory_order_release);
             continue;
         }
-        const auto state = step && why.empty() && same == Identity::same ? sample(hold.key) : Sample{};
+        // Synthetic identity can change while the ECS entity and roster stamp still compare equal.
+        const bool same_bot = !hold.bot.id || same_lab_rider(hold.key, hold.bot);
+        const auto state = step && why.empty() && same == Identity::same && same_bot ? sample(hold.key) : Sample{};
         const bool applied = state.fall && identity(hold.key) == Identity::same && reset(state);
         book.arm(hold.handle, hold.key, applied ? &state.fall->percentage : nullptr, step);
     }

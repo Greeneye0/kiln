@@ -71,10 +71,21 @@ struct Frame {
         const auto rider = of(key);
         return destinations->live(&rider);
     }
-    KilnHandle acquire(const Key& key) const {
+    Live live(const Key& key, rider_identity::LabRider& bot) const {
+        const auto state = live(key);
+        if (state != Live::Same) return state;
+        bool replaced = false;
+        if (attachments::lab_rider(of(key), table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
+                                   table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION),
+                                   &bot, false, &replaced)) return Live::Same;
+        return replaced ? Live::Replaced : Live::Unknown;
+    }
+    KilnHandle acquire(const Key& key, const rider_identity::LabRider& bot) const {
         KilnHandle protection = 0;
-        return fall->begin(key.world, key.child, key.generation, key.player_session, &protection) == KILN_OK
-            ? protection : 0;
+        if (fall->begin(key.world, key.child, key.generation, key.player_session, &protection) != KILN_OK) return 0;
+        if (rider_fall::bind_lab_rider(protection, bot)) return protection;
+        fall->release(protection);
+        return 0;
     }
     bool protected_now(KilnHandle protection) const { return fall->valid(protection); }
     void release(KilnHandle protection) const { fall->release(protection); }

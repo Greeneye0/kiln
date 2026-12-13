@@ -6,6 +6,14 @@ namespace kw::rider_identity {
 
 enum class Identity { same, gone, unavailable };
 
+// A lab server can also have joined players. The bot's join counter and player roster
+// join step are different clocks. Keep both for the whole lifetime of a recovery.
+struct LabRider {
+    uint32_t id{}, connection{}, peer{};
+    uint64_t joined{}, bot_joined{}, in_game{};
+    bool operator==(const LabRider&) const = default;
+};
+
 // A failed roster read is not a disconnect. The fall book and the recovery slot
 // must agree whether to retain the token without authorizing any work.
 inline Identity player(const KilnApi* api, KilnEntity entity, uint64_t stamp) {

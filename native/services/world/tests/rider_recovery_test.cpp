@@ -8,6 +8,8 @@
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "services/kiln_labbot.h"
+#include "services/kiln_playerstate.h"
+#include "../../../core/src/entity_stamp.h"
 
 #include <cassert>
 #include <cstdarg>
@@ -24,6 +26,9 @@
 
 namespace kw {
 void rider_recovery_ready();
+namespace rider_fall {
+bool bind_lab_rider(KilnHandle h, const rider_identity::LabRider& bot) { return h == 9 && bot.id != 0; }
+}
 namespace rider_realm {
 void set_lab_player(bool (*)(const KilnAttachmentKey&)) {}
 }
@@ -58,10 +63,35 @@ KilnResult KILN_CALL fake_labbot_status(KilnLabBotStatus* out) {
     out->available = svc_labbot_available;
     return KILN_OK;
 }
+uint32_t bot_id = 0;
+unsigned svc_places = 0;
+const auto player_stamp = kiln::entitystamp::player(79, 5);
+const KilnPlayerStateApi svc_input = [] {
+    KilnPlayerStateApi t{};
+    t.header = {sizeof t, KILN_PLAYERSTATE_VERSION};
+    t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
+        *session = {svc_world_session, 5, e, 79, 42, 0};
+        return KILN_OK;
+    };
+    return t;
+}();
 KilnLabBotApi make_labbot_api() {
     KilnLabBotApi t{};
     t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
     t.status = &fake_labbot_status;
+    t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* count) -> KilnResult {
+        assert(capacity);
+        *count = bot_id ? 1 : 0;
+        rows[0].id = bot_id;
+        rows[0].entity = 16;
+        rows[0].slot = 15;
+        rows[0].phase = KILN_LABBOT_IN_GAME;
+        rows[0].joined_step = 4;
+        rows[0].in_game_step = 6;
+        rows[0].player = 79;
+        rows[0].machine = 42;
+        return KILN_OK;
+    };
     return t;
 }
 const KilnLabBotApi svc_labbot = make_labbot_api();
@@ -74,6 +104,7 @@ bool KILN_CALL fake_dest_qualified(const KilnAttachmentKey*) {
 }
 bool KILN_CALL fake_dest_can_place(const KilnAttachmentKey*, kw::recover::Destination, uint32_t) { return false; }
 kw::recover::Place KILN_CALL fake_dest_place(const KilnAttachmentKey*, kw::recover::Destination, uint32_t, KilnHandle) {
+    ++svc_places;
     return svc_place_answer;
 }
 bool KILN_CALL fake_dest_settled(const KilnAttachmentKey*) { return false; }
@@ -110,6 +141,7 @@ KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
 }
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     const std::string_view id(name.ptr, name.len);
+    if (id == KILN_PLAYERSTATE_SERVICE) return &svc_input;
     if (id == KILN_LABBOT_SERVICE) return svc_labbot_present ? &svc_labbot : nullptr;
     if (id == kRiderRecoveryDestinationsService) return svc_destination_present ? &svc_dest : nullptr;
     if (id == KILN_RIDER_FALL_SERVICE) return &svc_fall;
@@ -221,7 +253,7 @@ static void drill_service_guards() {
 
     // rider_token() matches the exact rider key (entity, generation, world, player_session), never a stale or
     // replacement player sharing the same entity slot.
-    const KilnAttachmentKey active{16, 3, 11, 123};
+    const KilnAttachmentKey active{16, 3, 11, player_stamp};
     KilnAttachmentRequest req{};
     req.size = sizeof req;
     req.child = active;
@@ -230,6 +262,7 @@ static void drill_service_guards() {
     req.parent = {8000, 1, active.world, 0};
     KilnHandle token = 0;
     assert(svc_drill->start(&active, 0, &token) == KILN_ERR_UNAVAILABLE && !token); // no matching bot roster
+    bot_id = 1;
     assert(svc_safety->begin(7, 1, &req, &token) == KILN_OK && token != 0);
     assert(svc_drill->rider_token(&active) == token);
     auto updated = req;
@@ -280,7 +313,7 @@ static void drill_service_guards() {
         svc_resume_logs = 0;
         svc_place_answer = kw::recover::Place::Refused;
         svc_standing_here_answer = false;
-        const KilnAttachmentKey rider_key{16, 3, svc_world_session, 123};
+        const KilnAttachmentKey rider_key{16, 3, svc_world_session, player_stamp};
         KilnAttachmentRequest r{};
         r.size = sizeof r;
         r.child = rider_key;
@@ -319,7 +352,7 @@ static void drill_service_guards() {
     {
         svc_place_answer = kw::recover::Place::Pending;
         svc_standing_here_answer = false;
-        const KilnAttachmentKey rider_key{16, 3, svc_world_session, 123};
+        const KilnAttachmentKey rider_key{16, 3, svc_world_session, player_stamp};
         KilnAttachmentRequest r{};
         r.size = sizeof r;
         r.child = rider_key;
@@ -356,6 +389,20 @@ static void drill_service_guards() {
             r.child.world = svc_world_session;
         }
     }
+
+    // A forced recovery outlives the attachment row. A replacement bot with the very same player stamp
+    // must receive neither the old guard nor a placement after the row has gone.
+    req.child.world = svc_world_session;
+    assert(svc_safety->begin(7, 98, &req, &token) == KILN_OK);
+    assert(svc_safety->prepare_end(token, KILN_ATTACH_PARENT_GONE) == KILN_OK);
+    svc_safety->complete_end(token, KILN_ATTACH_PARENT_GONE);
+    const auto before_places = svc_places;
+    const auto before_release = svc_releases;
+    ++bot_id;
+    ++tick.step;
+    svc_pre(&tick, svc_pre_user);
+    assert(svc_places == before_places && svc_releases == before_release + 1);
+    assert(svc_drill->outcome(token, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Ended));
 
     // A terminal reason cannot turn into a forced move if a missing provider returns after respawn.
     req.child.world = svc_world_session;
@@ -394,9 +441,9 @@ struct Game {
     std::vector<Destination> moves;
 
     bool qualified(const Key&) const { return qualification && qualified_alternate; }
-    KilnHandle acquire(const Key&) const { return protection_ok ? 9 : 0; }
+    KilnHandle acquire(const Key&, const kw::rider_identity::LabRider&) const { return protection_ok ? 9 : 0; }
     bool protected_now(KilnHandle token) const { return token == 9 && protection_ok; }
-    Live live(const Key&) const { return state; }
+    Live live(const Key&, kw::rider_identity::LabRider&) const { return state; }
     Place answer(Destination route) const {
         return route == Destination::Nearby ? nearby : route == Destination::Escape ? escape : engine;
     }
@@ -707,6 +754,21 @@ int main() {
         game.here = true;
         service.tick(100 + DeadlineClocks + 1, game);
         assert(service.outcome(token) == Outcome::LateStanding && game.releases == 1);
+    }
+    // Missing identity during a pending displacement withdraws its proof immediately.
+    {
+        Recovery service;
+        Game game;
+        game.nearby = Place::Accepted;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        assert(game.moves.size() == 1);
+        game.state = Live::Unknown;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::Stranded && game.abandoned == 1 && !game.releases);
+        game.state = Live::Replaced;
+        service.tick(103, game);
+        assert(service.outcome(token) == Outcome::Ended && game.releases == 1 && game.moves.size() == 1);
     }
     // Lost protection while recovering ends Kiln's moves and latches a system fault even after LateStanding.
     {

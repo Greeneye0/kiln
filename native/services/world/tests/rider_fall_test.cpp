@@ -17,6 +17,9 @@ static void test_book_fall_holds() {
     assert(book.arm(handle, first, &record, 10));
     assert(book.matches(16, 4, 101, &record, 10));
     assert(book.current(handle, first, 10) && !book.current(handle, first, 11));
+    const kw::rider_identity::LabRider bot{42, 79, 4, 3, 1, 2};
+    assert(!book.bind(handle, {}) && book.bind(handle, bot) && !book.bind(handle, bot));
+    assert(book.find(handle)->bot == bot);
     assert(!book.current(handle, same_slot, 10) && !book.current(handle, another, 10));
     assert(!book.current(handle, {4, 16, 0, 102}, 10) && !book.current(handle, {4, 16, 8, 101}, 10));
     assert(!book.current(handle, {5, 16, 0, 101}, 10));
@@ -31,6 +34,7 @@ static void test_book_fall_holds() {
     assert(!book.release(handle) && !book.current(handle, first, 10));
     const auto second = book.begin(same_slot);
     assert(second && second != handle && !book.arm(handle, first, &record, 11));
+    assert(!book.find(second)->bot.id && !book.bind(handle, bot));
     assert(book.arm(second, same_slot, &record, 11));
     assert(book.matches(16, 4, 102, &record, 11));
     assert(book.current(second, same_slot, 11) && !book.current(handle, same_slot, 11));
@@ -44,6 +48,7 @@ static void test_book_fall_holds() {
 }
 
 #include "../rider_fall_internal.h"
+#include "../attachment_lab_rider.h"
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "../../core/src/entity_stamp.h"
@@ -210,11 +215,43 @@ bool KILN_CALL fake_feature(KilnStr name) {
     return sv == "qualified/world.rider_fall_guard" || sv == "world.lifecycle";
 }
 bool KILN_CALL fake_on_tick_fn() { return fake_on_tick; }
+uint32_t bot_id = 17;
+const KilnLabBotApi bots = [] {
+    KilnLabBotApi t{};
+    t.header = {sizeof t, KILN_LABBOT_VERSION};
+    t.status = [](KilnLabBotStatus* out) -> KilnResult { out->available = 1; return KILN_OK; };
+    t.list = [](KilnLabBotInfo* rows, uint32_t capacity, uint32_t* count) -> KilnResult {
+        assert(capacity);
+        *count = 1;
+        rows[0].id = bot_id;
+        rows[0].entity = 16;
+        rows[0].slot = 15;
+        rows[0].phase = KILN_LABBOT_IN_GAME;
+        rows[0].joined_step = 1;
+        rows[0].in_game_step = 2;
+        rows[0].player = fake_slots[16].handle;
+        rows[0].machine = 42;
+        return KILN_OK;
+    };
+    return t;
+}();
+const KilnPlayerStateApi state_api = [] {
+    KilnPlayerStateApi t{};
+    t.header = {sizeof t, KILN_PLAYERSTATE_VERSION};
+    t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
+        assert(fake_on_tick);
+        *session = {fake_world_session, 5, e, fake_slots[e].handle, 42, 0};
+        return KILN_OK;
+    };
+    return t;
+}();
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     const std::string_view sv(name.ptr, name.len);
     if (sv == KILN_TYPES_SERVICE) return &fake_types;
     if (sv == KILN_RIDER_FALL_COMBAT_SERVICE) return &fake_combat;
     if (sv == KILN_PLAYERS_SERVICE) return &fake_players;
+    if (sv == KILN_LABBOT_SERVICE) return &bots;
+    if (sv == KILN_PLAYERSTATE_SERVICE) return &state_api;
     return nullptr;
 }
 KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
@@ -310,9 +347,9 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     kw::rider_fall::init();
     assert(svc_fall && svc_fall->begin && svc_fall->valid && svc_fall->release && svc_fall->suppress && svc_fall->armed);
 
-    reset_slot(16, 2, 0x100, 5);
+    reset_slot(16, 2, 0x10f, 5);
     reset_slot(17, 4, 0x200, 9);
-    const uint64_t s16 = kiln::entitystamp::player(0x100, 5);
+    const uint64_t s16 = kiln::entitystamp::player(0x10f, 5);
     const uint64_t s17 = kiln::entitystamp::player(0x200, 9);
 
     // Before first Pre (step == 0) or with g_world == 0, admission refuses cleanly.
@@ -414,6 +451,19 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     ++tick.step;
     kw::rider_fall::pre(&tick);
     assert(svc_fall->valid(h_new_world) && fake_slots[16].velocity.y == 0);
+    const kw::rider_identity::LabRider bot{bot_id, 0x10f, 42, 5, 1, 2};
+    assert(kw::rider_fall::bind_lab_rider(h_new_world, bot));
+    assert(!kw::rider_fall::bind_lab_rider(h_new_world, bot));
+    fake_on_tick = false;
+    assert(svc_fall->suppress(16, 0x50000, &fake_slots[16].fall.percentage, tick.step));
+    ++bot_id;
+    assert(!svc_fall->suppress(16, 0x50000, &fake_slots[16].fall.percentage, tick.step));
+    fake_on_tick = true;
+    fake_slots[16].velocity.y = -20;
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(fake_slots[16].velocity.y == -20 && !svc_fall->valid(h_new_world));
+    assert(!kw::rider_fall::current(h_new_world, {16, 2, fake_world_session, s16}, tick.step));
     ++fake_world_session; // world session recycled the pointer
     assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h) != KILN_OK && !h);
     ++tick.step;

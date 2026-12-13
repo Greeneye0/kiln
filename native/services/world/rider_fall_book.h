@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "rider_identity.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -21,6 +22,7 @@ struct Hold {
     Key key{};
     const float* fall_record = nullptr;
     uint64_t step = 0;
+    rider_identity::LabRider bot{};
 };
 
 // The tick thread serializes mutations. Only current() reads the published proof without the book lock.
@@ -46,6 +48,13 @@ public:
     const Hold* find(uint64_t handle) const { return lookup(handle); }
 
     bool valid(uint64_t handle) const { return lookup(handle) != nullptr; }
+
+    bool bind(uint64_t handle, const rider_identity::LabRider& bot) {
+        auto* hold = lookup(handle);
+        if (!hold || !bot.id || hold->bot.id) return false;
+        hold->bot = bot;
+        return true;
+    }
 
     bool arm(uint64_t handle, Key key, const float* record, uint64_t step) {
         auto* hold = lookup(handle);

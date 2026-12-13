@@ -29,7 +29,11 @@ struct KilnRiderFallCombatApi {
     bool(KILN_CALL* arm)();
 };
 
+namespace kw::rider_identity { struct LabRider; }
+
 namespace kw::rider_fall {
+// Attach the admitted synthetic identity to an existing fall hold exactly once.
+bool bind_lab_rider(KilnHandle protection, const rider_identity::LabRider& bot);
 void init();
 void pre(const KilnTickInfo* tick);
 void stopping();

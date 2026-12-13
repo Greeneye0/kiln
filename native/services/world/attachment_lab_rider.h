@@ -1,24 +1,17 @@
 // SPDX-License-Identifier: MIT
-// A lab server can also have joined players. Pin both identities: the bot's own
-// join counter and the player's roster join step are different clocks.
 #pragma once
 #include <array>
-#include "../../core/src/entity_stamp.h"
+#include "rider_identity.h"
 #include "services/kiln_attachments.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_playerstate.h"
 
 namespace kw::attachments {
-struct LabRider {
-    uint32_t id{}, connection{}, peer{};
-    uint64_t joined{}, bot_joined{}, in_game{};
-    bool operator==(const LabRider&) const = default;
-};
-
-// A worker may only verify an issued identity against the any-thread bot snapshot.
-// The full player input lookup is tick-only. Never replace an existing binding.
+using rider_identity::LabRider;
+// Workers only check an issued binding against the bot snapshot. Input lookup is tick-only.
 inline bool lab_rider(const KilnAttachmentKey& key, const KilnLabBotApi* bots, const KilnPlayerStateApi* input,
-                      LabRider* binding = nullptr, bool worker = false) {
+                      LabRider* binding = nullptr, bool worker = false, bool* replaced = nullptr) {
+    if (replaced) *replaced = false;
     if (!key.entity || !key.world || !key.player_session || !bots ||
         bots->header.size < offsetof(KilnLabBotApi, list) + sizeof(bots->list) || !bots->status || !bots->list)
         return false;
@@ -46,10 +39,15 @@ inline bool lab_rider(const KilnAttachmentKey& key, const KilnLabBotApi* bots, c
             !row.joined_step || row.in_game_step < row.joined_step) continue;
         const LabRider observed{row.id, session.connection, session.peer, session.joined_step,
                                 row.joined_step, row.in_game_step};
-        if (binding && binding->id) return *binding == observed;
+        if (binding && binding->id) {
+            if (replaced) *replaced = *binding != observed;
+            return *binding == observed;
+        }
         if (binding) *binding = observed;
         return true;
     }
+    // A successful complete roster distinguishes absence from a service or input outage.
+    if (replaced) *replaced = true;
     return false;
 }
 }  // namespace kw::attachments
