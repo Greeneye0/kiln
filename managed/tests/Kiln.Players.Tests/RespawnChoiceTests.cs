@@ -371,4 +371,14 @@ public sealed class RespawnChoiceTests
         Assert.True(RespawnChoiceCore.Unconfirmed("x").Uncertain);
         Assert.False(RespawnChoiceCore.Refused("x").Uncertain);
     }
+
+    [Fact]
+    public async Task A_client_tick_cannot_read_a_hosted_world_or_post_an_altar_event()
+    {
+        var w = new World { Preferred = BaseA, OnTickThread = false };
+        Assert.Null(RespawnChoiceCore.Current(w));
+        Assert.False((await Set(w, AltarB)).Ok);
+        Assert.Empty(w.Vetoes);
+        Assert.Empty(w.Writes);
+    }
 }

@@ -96,12 +96,14 @@ internal static class RespawnChoiceCore
     /// <summary>The world's preferred altar now; null when none is set or it cannot be read.</summary>
     internal static RespawnAltar? Current(IRespawnChoiceWorld w)
     {
+        if (!w.OnTickThread) return null;
         var p = w.Progress();
         return p.Ok && p.BaseId != Guid.Empty ? w.Resolve(p.BaseId) : null;
     }
 
     internal static async Task<RespawnChoiceResult> Set(IRespawnChoiceWorld w, EntityId player, EntityId altar)
     {
+        if (!w.OnTickThread) return Refused("requires a live server world on its simulation thread");
         if (player.IsNone) return Refused("no player given");
         if (altar.IsNone) return Refused("no altar given");
         var session = w.Session;
@@ -151,7 +153,8 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
     internal static readonly GameRespawnChoiceWorld Instance = new();
 
     public long Session => Lifecycle.ServerSession;
-    public bool OnTickThread => Game.IsTickThread;
+    public bool OnTickThread => Game.IsTickThread && Backend.Current.OnServerWorldThread &&
+        Lifecycle.Phase is (ServerPhase.Starting or ServerPhase.Running) && World.Available && World.Status.WorldLive;
 
     public RespawnChoicePlayer? Player(EntityId player) =>
         Players.Find(player) is { } p ? new RespawnChoicePlayer(p.InGame, p.PermissionsKnown, p.Permissions) : null;
