@@ -100,6 +100,8 @@
           "map/canvas.hud_flags",
           "map/canvas.hide_hud",
           "map/canvas.scissor_depth",
+          "map/canvas.transform_depth",
+          "map/canvas.transforms",
           "map/canvas.scissor_count",
           "map/canvas.commands",
           "map/canvas.command_count",
@@ -142,17 +144,17 @@
         {
           "symbol": "ui/MapFogLayer",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:681"
+          "at": "native/core/src/services/ui_map_canvas.cpp:706"
         },
         {
           "symbol": "ui/MapCanvasGridGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:684"
+          "at": "native/core/src/services/ui_map_canvas.cpp:709"
         },
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:685"
+          "at": "native/core/src/services/ui_map_canvas.cpp:710"
         }
       ],
       "writes": [
@@ -160,7 +162,7 @@
           "what": "restore the HUD texture, shader, flags and material binding after the map pass and unwind a verified outstanding sub-layer after a fault",
           "via": ["ui/SubLayerPop"],
           "constants": ["ui/owner.ctx", "map/canvas.layer_depth", "map/canvas.layer", "map/canvas.active_command"],
-          "at": "native/core/src/services/ui_map_canvas.cpp:366-394"
+          "at": "native/core/src/services/ui_map_canvas.cpp:388-416"
         },
         {
           "what": "the canvas widget node's rectangle (the map's projection into the canvas) for the length of its own draw, put back before the scope closes",
@@ -168,7 +170,7 @@
             "ui/scope.node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:439"
+          "at": "native/core/src/services/ui_map_canvas.cpp:461"
         },
         {
           "what": "the play state's UI draw list: one scope per drawn canvas, inside it the clip rectangle pushed, the game's map drawn with a view block of Kiln's (zoom, world size, fit), the clip popped and the scope closed, before the play state's root frame closes",
@@ -188,7 +190,7 @@
             "map/view.size",
             "map/view.fit"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:398-479"
+          "at": "native/core/src/services/ui_map_canvas.cpp:420-501"
         }
       ],
       "api": [
@@ -201,14 +203,14 @@
         "kiln.map canvas_info"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-canvas.json:171",
+        "sigdb/symbols/client.d/map-canvas.json:182",
         "native/core/src/services/ui_map_canvas.cpp:60-68",
         "native/core/src/services/ui_map_canvas.cpp:82-94",
         "native/core/src/services/ui_map_canvas.cpp:182-201",
-        "native/core/src/services/ui_map_canvas.cpp:481-563",
-        "native/core/src/services/ui_map_canvas.cpp:618-676",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:169",
-        "native/core/tests/ui_map_canvas_test.inc:490"
+        "native/core/src/services/ui_map_canvas.cpp:503-585",
+        "native/core/src/services/ui_map_canvas.cpp:640-701",
+        "native/core/tests/map_canvas_pan_sigdb_test.py:170",
+        "native/core/tests/ui_map_canvas_test.inc:492"
       ],
       "confidence": "checked",
       "note": "dev.33 Q6: a mod's clipped view of the game's world map (a HUD minimap): kiln.map's link before the play HUD visibility scope closes draws each canvas with the game's own MapCanvasDraw inside the canvas's clip, on the plain in-game HUD or opted-in HUD menus, never the two full-screen paths. The game's calls under structured-exception guards; a fault turns the row off for the process. Kiln's map layers and markers are not drawn on canvases. Qualified static for client 27234833 only; not yet seen on a real client."
@@ -268,8 +270,8 @@
         "native/core/src/services/ui_map_pan.cpp:91-148",
         "native/core/src/services/ui_map_pan.cpp:162-184",
         "native/core/src/services/ui_map_pan.cpp:188-218",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:323",
-        "native/core/tests/ui_map_canvas_test.inc:768"
+        "native/core/tests/map_canvas_pan_sigdb_test.py:334",
+        "native/core/tests/ui_map_canvas_test.inc:770"
       ],
       "confidence": "checked",
       "note": "dev.33 Q7: temporary pan bounds for the world map menu: a mid link where MapViewUpdate's paths merge, taken only when the call returns into the map menu (other map views, such as the skill tree's, are left alone). A limit lasts for the client world it was set in and ends with its owner. Qualified static for client 27234833 only; not yet seen on a real client."

@@ -244,6 +244,8 @@ void measured() {
     fake::constants["map/canvas.commands"] = 0x18;
     fake::constants["map/canvas.command_count"] = 0x20;
     fake::constants["map/canvas.scissor_depth"] = 0x58;
+    fake::constants["map/canvas.transform_depth"] = 0x4210;
+    fake::constants["map/canvas.transforms"] = 0x21e0;
     fake::constants["map/canvas.scissor_count"] = offsetof(UiCtx, rectangles) - offsetof(UiCtx, list);
     fake::constants["map/canvas.windows"] = 0x4690;
     fake::constants["map/canvas.window_count"] = 0x4698;
@@ -1283,6 +1285,57 @@ void detail_extent() {
     g_mc.wire();
 }
 
+void clip_transforms() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Transform", {0, 0, 100, 100}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    auto* ctx = g_ui.ctx.data();
+    uint16_t top = 0;
+    float transform[4] = {0, 0, 1, 0};
+    FakeGame::put(ctx, 0x4210, uint64_t{1});
+    FakeGame::put(ctx, 0x4218, uint64_t{1});
+    FakeGame::put(ctx, 0x21e8, uint64_t{1});
+    FakeGame::put(ctx, 0x21f0, uint64_t{1});
+    frame(g);
+    CHECK(!count("push"), "a nonempty transform stack needs a readable top index before ClipPush");
+    FakeGame::put(ctx, 0x4208, reinterpret_cast<uintptr_t>(&top));
+    frame(g);
+    CHECK(!count("push"), "a transform index needs a transform table before ClipPush");
+    FakeGame::put(ctx, 0x21e0, reinterpret_cast<uintptr_t>(transform));
+    top = 1;
+    frame(g);
+    CHECK(!count("push"), "the transform index must be inside the table");
+    top = 0;
+    fake::unreadable.insert(reinterpret_cast<uintptr_t>(transform + 2));
+    frame(g);
+    fake::unreadable.clear();
+    CHECK(!count("push"), "an unreadable transform cannot be passed to ClipPush");
+    FakeGame::put(ctx, 0x21f0, uint64_t{0});
+    frame(g);
+    CHECK(!count("push"), "a transform count must fit its allocation");
+    FakeGame::put(ctx, 0x21f0, uint64_t{1});
+    FakeGame::put(ctx, 0x4210, uint64_t{2});
+    frame(g);
+    CHECK(!count("push"), "the transform stack cannot extend past its allocation");
+    FakeGame::put(ctx, 0x4210, uint64_t{1});
+    frame(g);
+    CHECK(count("push") == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN,
+          "a complete transform qualifies the scope again");
+    const auto call = env().call_map_canvas;
+    env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+        const bool ok = fake_call(fn, a, b, c);
+        if (fn == kDraw) FakeGame::put(g_ui.ctx.data(), 0x21e0, uintptr_t{0});
+        return ok;
+    };
+    frame(g);
+    env().call_map_canvas = call;
+    CHECK(count("push") == 2 && count("pop") == 1 && info(h).state == KILN_MAP_CANVAS_OFF,
+          "ClipPop also needs the transform to survive the draw");
+}
+
 void tile_grid() {
     reset();
     FakeGame g;
@@ -1406,6 +1459,7 @@ void run() {
     caller_state();
     actual_submission();
     tile_grid();
+    clip_transforms();
     detail_extent();
     scissor_entries();
     clip_failures();

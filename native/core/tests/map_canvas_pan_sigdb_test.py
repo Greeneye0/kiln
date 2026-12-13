@@ -48,6 +48,7 @@ CANVAS = {'map/canvas.active_command': 0x35214, 'map/canvas.layer_depth': 0x20, 
           'map/canvas.commands': 0x18, 'map/canvas.command_count': 0x20, 'map/layer.terrain': 0x80,
           'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
           'map/canvas.scissor_depth': 0x58, 'map/canvas.scissor_count': 0x31118, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
+          'map/canvas.transform_depth': 0x4210, 'map/canvas.transforms': 0x21e0,
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
           'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
@@ -197,6 +198,16 @@ def run(exe, h):
     scissor = val['map/canvas.scissor_depth']
     check(img[pop + 20:pop + 32] == bytes.fromhex('49 ff 48 58 49 8b 50 58 49 8b 40 50') and scissor == 0x58,
           f'{build}: ClipPop also decrements the draw list scissor depth and reads its previous index')
+    update = pop + 0x3a + struct.unpack_from('<i', img, pop + 0x36)[0]
+    check(struct.unpack_from('<I', img, push + 0x3f)[0] == val['map/canvas.transform_depth'] - 8 and
+          img[pop + 0x35] == 0xe9 and bytes.fromhex('48 8b 89 10 42 00 00') in img[update:update + 32] and
+          bytes.fromhex('48 8b 82 08 42 00 00 0f b7 4c 48 fe 48 8b 82 e0 21 00 00 48 03 c9 f2 0f 10 0c c8 '
+                        'f3 0f 10 74 c8 08') in img[update:update + 96],
+          f'{build}: ClipPush and ClipPop read the same top transform, 16-byte stride and three floats')
+    grows = bytes.fromhex('48 8b 53 08 48 ff c2 48 3b 53 10')
+    check(bytes.fromhex('0f b7 af e8 21 00 00 48 8d 9f e0 21 00 00') + grows in img and
+          bytes.fromhex('0f 11 04 c8 48 ff 43 08 48 8d 9f 08 42 00 00') + grows in img,
+          f'{build}: both transform arrays compare the next count at +8 with capacity at +16')
     # ClipPush: rbx = the context's clip stack {data, count} at + clip_depth - 8; inc qword [rbx + 8] pushes
     end_push = next(f[1] for f in funcs if f[0] == push)
     body = bytes(img[push:end_push])

@@ -40,7 +40,7 @@ struct CanvasSites {
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
     int64_t scissor_depth = 0, scissor_count = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
-    int64_t lod = 0, lod_count = 0;
+    int64_t lod = 0, lod_count = 0, transform_depth = 0, transforms = 0;
     int64_t commands = 0, command_count = 0, terrain_layer = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
@@ -301,6 +301,28 @@ struct CanvasClip {
                game_read(indices + (scissors - 1) * sizeof *index, index);
     }
 
+    // ClipPush and the common clip update after ClipPop both follow the top
+    // transform. An empty stack selects the identity without reading a table.
+    bool transform_ready() const {
+        uint64_t depth = 0, capacity = 0, count = 0;
+        if (!game_read(ctx + g_cs.transform_depth, &depth)) return false;
+        if (!depth) return true;
+        uintptr_t indices = 0, table = 0;
+        uint16_t index = 0;
+        float transform[3];
+        constexpr size_t stride = 16;  // kiln-game-value: @map/canvas.transform reads xy and scale
+        return game_read(ctx + g_cs.transform_depth + sizeof depth, &capacity) && depth <= capacity &&
+               game_read(ctx + g_cs.transform_depth - sizeof indices, &indices) && indices &&
+               depth <= (UINTPTR_MAX - indices) / sizeof index &&
+               game_read(indices + (depth - 1) * sizeof index, &index) &&
+               game_read(ctx + g_cs.transforms, &table) && table &&
+               game_read(ctx + g_cs.transforms + sizeof table, &count) && index < count &&
+               game_read(ctx + g_cs.transforms + sizeof table + sizeof count, &capacity) && count <= capacity &&
+               count <= (UINTPTR_MAX - table) / stride &&
+               env().read(transform, table + index * stride, sizeof transform) &&
+               std::isfinite(transform[0]) && std::isfinite(transform[1]) && std::isfinite(transform[2]);
+    }
+
     bool ready() {
         if (!depths(&clips, &scissors) || !clips || !scissors || clips >= (1 << 20) || scissors >= (1 << 20))
             return false;
@@ -313,7 +335,7 @@ struct CanvasClip {
                env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
                std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
-               read_parent(&parent_index) && parent_index < rectangles;
+               read_parent(&parent_index) && parent_index < rectangles && transform_ready();
     }
 
     // The game can push a fallback index when allocating the scissor rectangle failed. Check
@@ -456,7 +478,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 if (!bindings.restore()) *fault = "restoring the HUD's map draw state failed";
                 else if (!drew) *fault = "MapCanvasDraw faulted";
             }
-            if (stack.at(1)) {
+            if (stack.at(1) && stack.transform_ready()) {
                 if (!canvas_call(g_cs.clip_pop, ctx)) {
                     if (!*fault) *fault = "ClipPop faulted";
                 } else if (!stack.at(0)) {
@@ -637,6 +659,8 @@ void map_canvas_plan() {
                             {"map/layer.terrain", &s.terrain_layer, 0xff},
                             {"map/canvas.scissor_depth", &s.scissor_depth, 0x100000},
                             {"map/canvas.scissor_count", &s.scissor_count, 0x100000},
+                            {"map/canvas.transform_depth", &s.transform_depth, 0x100000},
+                            {"map/canvas.transforms", &s.transforms, 0x100000},
                             {"map/canvas.windows", &s.windows, 0x100000}, {"map/canvas.window_count", &s.window_count, 0x100000},
                             {"map/canvas.window_node", &s.window_node, 0x1000},
                             {"map/canvas.terrain", &s.terrain, 0x1000}, {"map/canvas.fog", &s.fog, 0x1000},
@@ -661,7 +685,8 @@ void map_canvas_plan() {
         for (const Const& x : consts)
             if (why.empty() && (!env().constant(x.name, x.out) || !small(*x.out, x.hi)))
                 why = std::string("map.canvas: ") + x.name + " did not resolve or looks wrong";
-        if (why.empty() && (s.layer_depth < 8 || s.clip_depth < 8 || s.scissor_depth < 8 || s.fog < 8))
+        if (why.empty() && (s.layer_depth < 8 || s.clip_depth < 8 || s.scissor_depth < 8 ||
+                            s.transform_depth < 8 || s.fog < 8))
             why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";

@@ -78,7 +78,7 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
 
 1. Open a UI scope with a stable node for each canvas and client session.
 2. Save the node's rectangle and set the whole world map's rectangle for the canvas's scale and offset.
-3. Check the parent clip and scissor, then push the canvas rectangle. Both stacks must grow by one. The new
+3. Check the parent clip, scissor and any active transform, then push the canvas rectangle. Both stacks must grow by one. The new
    scissor index must refer to the appended rectangle, and the intersection must have positive area.
 4. Call the game's map draw under a structured-exception guard with the scale, world size and fit in a temporary
    view. Kiln's map view, layers and control hooks ignore this call.
@@ -88,8 +88,8 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
 6. Restore the caller's texture, shader, flags and material binding while preserving submitted geometry and draw
    order. If a fault leaves a sub-layer pushed, Kiln checks the context, list, stack depth and saved layer before
    attempting to pop it.
-7. Pop only a complete clip and scissor pair on the same draw list, check the depths, restore the rectangle and
-   close the scope.
+7. Pop only a complete clip and scissor pair on the same draw list, with the same parent scissor index
+   and readable transform state. Check the depths, restore the rectangle and close the scope.
    If the game faults midway through a stack operation, Kiln disables the feature. It cannot unwind an incomplete
    game operation safely.
 

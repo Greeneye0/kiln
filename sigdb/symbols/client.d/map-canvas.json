@@ -86,7 +86,16 @@
       "comment": "ClipPush(ctx, const float rect[4], bool intersect) (27234833 0x11f2960): transforms the rectangle by the context's transform stack, intersects it with the top of the context's clip stack, pushes it and, in a draw pass (ctx kind 4), the draw list's scissor. ScrollLayoutBegin calls it with [[ui/UiGlobal] + 0x18], a node rectangle and 1.",
       "find": [
         {
-          "pattern": "48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 48 8B F9 48 8B 89 ?? ?? 00 00 0F 57 E4 0F 29 7C 24 40 44 0F 29 44 24 30 48 85 C9 75"
+          "pattern": "48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 48 8B F9 48 8B 89 {map/canvas.transform_depth:d32} 0F 57 E4 0F 29 7C 24 40 44 0F 29 44 24 30 48 85 C9 75"
+        }
+      ]
+    },
+    "@map/canvas.transform": {
+      "comment": "ClipPush and ClipPop's tail target read the top 16-bit index and three floats in a 16-byte transform. Both arrays store data, count and capacity (27234833 0x11f3aa1).",
+      "find": [
+        {
+          "pattern": "48 8B 87 08 42 00 00 0F B7 4C 48 FE 48 8B 87 {map/canvas.transforms:d32} 48 03 C9 F2 0F 10 0C C8 F3 0F 10 74 C8 08",
+          "scope": {"symbol": "ui/ClipPush", "size": 256}
         }
       ]
     },
@@ -154,6 +163,8 @@
     "map/canvas.terrain": {"min_votes": 1},
     "map/canvas.fog": {"min_votes": 1},
     "map/canvas.scissor_depth": {"min_votes": 1},
+    "map/canvas.transform_depth": {"min_votes": 1},
+    "map/canvas.transforms": {"min_votes": 1},
     "map/canvas.scissor_count": {"min_votes": 1},
     "map/canvas.hud_flags": {"min_votes": 1},
     "map/canvas.hide_hud": {"min_votes": 1},
@@ -190,6 +201,7 @@
         "ui/SubLayerPop",
         "@map/canvas.window",
         "@map/canvas.scissors",
+        "@map/canvas.transform",
         "@map/canvas.fog",
         "@map/canvas.world",
         "@map/canvas.reads",
@@ -201,6 +213,8 @@
         "map/canvas.hud_flags",
         "map/canvas.hide_hud",
         "map/canvas.scissor_depth",
+        "map/canvas.transform_depth",
+        "map/canvas.transforms",
         "map/canvas.scissor_count",
         "map/canvas.commands",
         "map/canvas.command_count",
@@ -249,6 +263,8 @@
               "map/canvas.hud_flags": 176,
               "map/canvas.hide_hud": 4096,
               "map/canvas.scissor_depth": 88,
+              "map/canvas.transform_depth": 16912,
+              "map/canvas.transforms": 8672,
               "map/canvas.scissor_count": 200984,
               "map/canvas.commands": 24,
               "map/canvas.command_count": 32,
