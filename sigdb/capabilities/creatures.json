@@ -456,7 +456,7 @@
       "writes": [
         {
           "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:429"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:438"
         },
         {
           "what": "an owner-scoped worker destination with identity validation at emission",
@@ -468,19 +468,19 @@
         },
         {
           "what": "best-effort stop after delivery if the worker remains free",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:840"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:849"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:703"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:712"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:369-436",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:657-705",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:378-445",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:666-714",
         "native/services/creatures/motion.cpp:147-195"
       ],
       "confidence": "guess",
@@ -504,8 +504,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Creatures/VillagerFights.cs:743-767",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:413-417",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:555-593",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:422-426",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs:564-602",
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"
       ],
       "confidence": "guess",
