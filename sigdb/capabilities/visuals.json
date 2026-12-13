@@ -236,6 +236,74 @@
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before."
+    },
+    "kiln.internal.model_ref": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "visuals.model_ref"
+        ]
+      },
+      "api": [
+        "KilnModelRefApi.resolve",
+        "KilnModelRefApi.generation",
+        "KilnModelRefApi.status"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_model_ref.h:44",
+        "native/services/visuals/model_ref.cpp:332",
+        "native/services/visuals/visuals.cpp:1109"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
+    },
+    "visuals.model_ref": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata",
+          "kiln.assets",
+          "kiln.types"
+        ],
+        "layouts": [
+          "keen::RenderModel.boundingBox",
+          "keen::RenderModel.meshes",
+          "keen::RenderModel.lods",
+          "keen::RenderModel.materials",
+          "keen::RenderModel.hierarchy",
+          "keen::RenderModelMesh.indexCount",
+          "keen::RenderModelLod.meshOffset",
+          "keen::RenderModelLod.meshCount",
+          "keen::AxisAlignedBox.min",
+          "keen::AxisAlignedBox.max"
+        ]
+      },
+      "api": [
+        "GameModelRef",
+        "KilnModelRefApi.resolve"
+      ],
+      "evidence": [
+        "native/services/visuals/model_ref.cpp:144",
+        "native/services/visuals/model_ref.cpp:269",
+        "native/services/visuals/model_ref.cpp:180",
+        "native/services/visuals/model_ref.cpp:205",
+        "native/services/visuals/model_ref.cpp:344",
+        "native/services/visuals/visuals.cpp:810"
+      ],
+      "confidence": "checked",
+      "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
     }
   }
 }

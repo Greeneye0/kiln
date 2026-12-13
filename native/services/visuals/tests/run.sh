@@ -16,6 +16,13 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
 
 "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/abi_test.c" -o "$out/abi-test"
 "$out/abi-test"
+"$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/model_ref_abi_test.c" -o "$out/model-ref-abi-test"
+"$out/model-ref-abi-test"
+
+# GameModelRef's native contract (kiln.internal.model_ref): RenderModel reads, refusals and the descriptor cache
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/model_ref_test.cpp" -o "$out/model-ref-asan"
+"$out/model-ref-asan"
 
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-asan"
@@ -25,4 +32,4 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-tsan"
 "$out/visuals-core-tsan" --threads-only
 
-echo "visuals-tests: PASS (C11 ABI + ASan/UBSan + TSan)"
+echo "visuals-tests: PASS (C11 ABI + model refs + ASan/UBSan + TSan)"
