@@ -1611,6 +1611,27 @@ void test_follow_transitions_late_join_and_teardown() {
     CHECK(spy.calls == calls_before_expiry && g.pose_is_stock());
     g.pre();
     CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=2") != std::string::npos);
+
+    // An explicit target which happened to be local at apply must not follow a replacement local player.
+    Result pinned;
+    g.source.put(1, 8, 0, 0);
+    g.source.put(2, 80, 0, 0);
+    g.apply(30, follow_request(g, profile_of(1, 3, KILN_CAMERA_FREE_ORBIT)), &pinned);
+    g.later(0);
+    g.pre();
+    CHECK(pinned.seen && pinned.r.ok && near(g.position(), {8, 0, -3}, 1e-6));
+    g.world.id = 2;
+    g.source.put(1, 9, 0, 0);
+    g.frame(4);
+    CHECK(near(g.position(), {9, 0, -3}, 1e-6));
+    g.backend.set_refresh(nullptr, nullptr);
+    g.source.put(1, 10, 0, 0);
+    g.later(4);
+    CHECK(near(g.position(), {10, 0, -3}, 1e-6));
+    g.source.at.erase(1);
+    g.later(4);
+    g.pre();
+    CHECK(g.pose_is_stock() && !g.core.live_leases());
 }
 
 }  // namespace

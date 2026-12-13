@@ -17,6 +17,7 @@
 #include <mutex>
 #include <vector>
 
+#include "api.h"
 #include "guard.h"
 #include "image.h"
 #include "log.h"
@@ -473,12 +474,13 @@ void KILN_CALL call_event(void* p) {
     c->sub->event(c->ev, c->sub->user);
 }
 
-void dispatch_event(uint32_t event, uint32_t kind, uintptr_t world, uint32_t session) {
+void dispatch_event(uint32_t event, uint32_t kind, uintptr_t world, uint32_t session, KilnOwner recipient = 0) {
     std::vector<std::shared_ptr<Sub>> subs;
     {
         std::lock_guard lock(g_sub_mutex);
         for (auto& s : g_subs)
-            if (s->phase < 0 && s->live.load(std::memory_order_acquire)) subs.push_back(s);
+            if (s->phase < 0 && (!recipient || s->owner == recipient) && s->live.load(std::memory_order_acquire))
+                subs.push_back(s);
     }
     if (subs.empty()) return;
     KilnWorldEvent ev{sizeof(KilnWorldEvent), event, kind, session, world};
@@ -830,9 +832,15 @@ void __fastcall hk_world_destroy(uintptr_t world) {
     if (g_faulted.load()) return g_destroy_hook.call<void>(world);
     try {
         uint8_t kind = 0xFF;
-        if (world && guard::copy(&kind, world + static_cast<uintptr_t>(g_world_storage + g_off_kind), 1) &&
-            kind < KILN_WORLD_KINDS && worldinfo::world(kind) == world) {
-            const uint32_t session = g_sessions[kind].load();
+        const bool known = world && guard::copy(&kind, world + static_cast<uintptr_t>(g_world_storage + g_off_kind), 1) &&
+                           kind < KILN_WORLD_KINDS;
+        const uintptr_t published = known ? worldinfo::world(kind) : 0;
+        // RegisterAllPrograms and entity births can precede the first SimStep. If loading
+        // ends there, drain and retire kiln.world's registrations and ledger only. No
+        // session started, so no public event, window clock, task or generation change.
+        const KilnOwner cleanup = known && !published && kind == KILN_WORLD_SERVER ? world_service_owner() : 0;
+        if (known && (published == world || cleanup)) {
+            const uint32_t session = cleanup ? 0 : g_sessions[kind].load();
             const uint64_t steps = g_steps[kind].load();
             KLOG_I("tick: %s world 0x%llx stopping (session %u, %llu steps since boot)", kKindName[kind],
                    static_cast<unsigned long long>(world), session, static_cast<unsigned long long>(steps));
@@ -856,23 +864,27 @@ void __fastcall hk_world_destroy(uintptr_t world) {
                 KLOG_W("tick: %s world 0x%llx: STOPPING without the engine's wait (tick.wait_jobs did not resolve); "
                        "subscribers have their own bounded wait only", kKindName[kind], static_cast<unsigned long long>(world));
             }
-            // The prediction world is not a world object of its own: its storage lives in an object at
-            // client world + 0x15F56C0, which this destroy frees (docs/re/client.md). It stops with the client world.
-            const uintptr_t prediction = worldinfo::world(KILN_WORLD_PREDICTION);
-            if (kind == KILN_WORLD_CLIENT && prediction) {
-                const uint32_t ps = g_sessions[KILN_WORLD_PREDICTION].load();
-                KLOG_I("tick: prediction world 0x%llx stopping with the client world (session %u, %llu steps since boot)",
-                       static_cast<unsigned long long>(prediction), ps,
-                       static_cast<unsigned long long>(g_steps[KILN_WORLD_PREDICTION].load()));
-                dispatch_event(KILN_WORLD_STOPPING, KILN_WORLD_PREDICTION, prediction, ps);
-                worldinfo::set_world(KILN_WORLD_PREDICTION, 0);
+            if (cleanup) {
+                dispatch_event(KILN_WORLD_STOPPING, kind, world, 0, cleanup);
+            } else {
+                // The prediction world is not a world object of its own: its storage lives in an object at
+                // client world + 0x15F56C0, which this destroy frees (docs/re/client.md). It stops with the client world.
+                const uintptr_t prediction = worldinfo::world(KILN_WORLD_PREDICTION);
+                if (kind == KILN_WORLD_CLIENT && prediction) {
+                    const uint32_t ps = g_sessions[KILN_WORLD_PREDICTION].load();
+                    KLOG_I("tick: prediction world 0x%llx stopping with the client world (session %u, %llu steps since boot)",
+                           static_cast<unsigned long long>(prediction), ps,
+                           static_cast<unsigned long long>(g_steps[KILN_WORLD_PREDICTION].load()));
+                    dispatch_event(KILN_WORLD_STOPPING, KILN_WORLD_PREDICTION, prediction, ps);
+                    worldinfo::set_world(KILN_WORLD_PREDICTION, 0);
+                }
+                if (kind == KILN_WORLD_SERVER) window_clock::stopping();
+                if (kind == KILN_WORLD_SERVER || kind == KILN_WORLD_CLIENT) tasks_svc::session_stopping(kind, session);
+                dispatch_event(KILN_WORLD_STOPPING, kind, world, session);
+                if (kind == KILN_WORLD_SERVER) window_clock::stopped();
+                worldinfo::set_world(kind, 0);  // the next step of this kind (even at the same address) starts a session
+                g_generation.fetch_add(1);
             }
-            if (kind == KILN_WORLD_SERVER) window_clock::stopping();
-            if (kind == KILN_WORLD_SERVER || kind == KILN_WORLD_CLIENT) tasks_svc::session_stopping(kind, session);
-            dispatch_event(KILN_WORLD_STOPPING, kind, world, session);
-            if (kind == KILN_WORLD_SERVER) window_clock::stopped();
-            worldinfo::set_world(kind, 0);  // the next step of this kind (even at the same address) starts a session
-            g_generation.fetch_add(1);
         }
     } catch (...) {
         disable("world destroy");

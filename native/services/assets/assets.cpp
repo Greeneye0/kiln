@@ -618,8 +618,13 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
 
 // ---- dump -------------------------------------------------------------------------------------------------------
 KilnResult dump(const std::string& spec, std::string* report) {
-    const std::string dir = api_path(KILN_PATH_DATA) + "\\assets\\dump";
-    CreateDirectoryW(widen(api_path(KILN_PATH_DATA) + "\\assets").c_str(), nullptr);
+    const std::string root = api_path(KILN_PATH_DATA);
+    if (root.empty()) {
+        *report = "asset data directory unavailable";
+        return KILN_ERR_UNAVAILABLE;
+    }
+    const std::string dir = root + "\\assets\\dump";
+    CreateDirectoryW(widen(root + "\\assets").c_str(), nullptr);
     CreateDirectoryW(widen(dir).c_str(), nullptr);
     auto write = [&](const std::string& name, const uint8_t* d, size_t n) {
         if (n > UINT32_MAX) return false;
@@ -636,10 +641,19 @@ KilnResult dump(const std::string& spec, std::string* report) {
             *report = "bad blob spec (want blob:<decimal size>-<h0>-<h1>-<h2>, the words in hex)";
             return KILN_ERR_INVALID_ARGUMENT;
         }
-        std::vector<uint8_t> buf(hk.size);
+        // The size is caller text. Verify the blob and its extent before allocating.
+        std::vector<uint8_t> buf(1);
         size_t n = 0;
         KilnContentHash ch{hk.size, hk.h0, hk.h1, hk.h2};
-        if (op_blob_read(&ch, buf.data(), buf.size(), &n) != KILN_OK) { *report = "blob not found"; return KILN_ERR_NOT_FOUND; }
+        auto rc = op_blob_read(&ch, buf.data(), 0, &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL && n && n <= UINT32_MAX) {
+            buf.resize(n);
+            rc = op_blob_read(&ch, buf.data(), buf.size(), &n);
+        }
+        if (rc != KILN_OK) {
+            *report = rc == KILN_ERR_NOT_FOUND ? "blob not found" : "could not read blob " + hash_str(hk);
+            return rc;
+        }
         if (!write(hash_str(hk) + ".blob", buf.data(), n)) {
             *report = "could not write blob " + hash_str(hk);
             return KILN_ERR_INTERNAL;
@@ -647,6 +661,12 @@ KilnResult dump(const std::string& spec, std::string* report) {
         *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + hash_str(hk) + ".blob";
         return KILN_OK;
     }
+    // Qualified type names contain "::", which cannot appear in a Windows file name.
+    auto file_type = [](uint32_t type) {
+        char hash[11];
+        std::snprintf(hash, sizeof hash, "0x%08x", type);
+        return std::string(hash);
+    };
     auto read_type = [&](const std::string& text, uint32_t& type) {
         *report = "bad resource type";
         if (text.empty() || text.front() == ':' || text.back() == ':') return false;
@@ -671,7 +691,7 @@ KilnResult dump(const std::string& spec, std::string* report) {
             *report = "could not list resources of " + type_name(type);
             return rc;
         }
-        if (!write("list-" + type_name(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size())) {
+        if (!write("list-" + file_type(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size())) {
             *report = "could not write resource list for " + type_name(type);
             return KILN_ERR_INTERNAL;
         }
@@ -703,8 +723,13 @@ KilnResult dump(const std::string& spec, std::string* report) {
     size_t n = 0;
     KilnResult r = op_resource_read(&k, buf.data(), buf.size(), &n);
     if (r == KILN_ERR_BUFFER_TOO_SMALL) { buf.resize(n); r = op_resource_read(&k, buf.data(), buf.size(), &n); }
-    if (r != KILN_OK) { *report = "resource not found: " + key_str({{0}, k.type, k.part}); return r; }
-    const std::string name = guid_str(k.guid) + "." + type_name(k.type) + ".bin";
+    if (r != KILN_OK) {
+        *report = (r == KILN_ERR_NOT_FOUND ? "resource not found: " : "could not read resource: ") +
+                  guid_str(k.guid) + ":" + type_name(k.type) + ":" + std::to_string(k.part);
+        return r;
+    }
+    const std::string name = guid_str(k.guid) + "." + file_type(k.type) +
+                             (k.part ? "." + std::to_string(k.part) : "") + ".bin";
     if (!write(name, buf.data(), n)) {
         *report = "could not write resource " + name;
         return KILN_ERR_INTERNAL;
@@ -956,11 +981,23 @@ KilnResult KILN_CALL t_tex_png(KilnOwner o, const KilnAssetKey* k, const void* p
     return texture_override(o, k, png, n, &why);
 }
 KilnResult KILN_CALL t_dump(KilnStr spec, char* rep, size_t cap, size_t* out) {
-    std::string r;
-    KilnResult rc = dump(std::string(spec.ptr, spec.len), &r);
-    if (out) *out = r.size();
-    if (rep && cap) std::snprintf(rep, cap, "%s", r.c_str());
-    return rc;
+    auto finish = [&](KilnResult rc, const char* text, size_t size) {
+        if (out) *out = size;
+        if (rep && cap) std::snprintf(rep, cap, "%s", text);
+        return rc;
+    };
+    if (!spec.ptr || !spec.len) {
+        constexpr char error[] = "missing dump spec";
+        return finish(KILN_ERR_INVALID_ARGUMENT, error, sizeof error - 1);
+    }
+    try {
+        std::string r;
+        const auto rc = dump(std::string(spec.ptr, spec.len), &r);
+        return finish(rc, r.c_str(), r.size());
+    } catch (...) {
+        constexpr char error[] = "asset dump failed";
+        return finish(KILN_ERR_INTERNAL, error, sizeof error - 1);
+    }
 }
 KilnResult KILN_CALL t_status(char* json_out, size_t cap, size_t* out) {
     std::string s = "{" + store_status_json() + ",\"hooks\":" + hooks_status_json() + ",\"loadedWrites\":" + loaded_writes_json() + "}";

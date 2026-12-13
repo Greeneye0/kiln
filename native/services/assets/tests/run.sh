@@ -16,7 +16,7 @@ printf '#include <stddef.h>\n#include "services/kiln_assets.h"\n#include "servic
 echo "PASS kiln_assets.h compiles as C11"
 
 # The dump entry point with fake file handles and resource reads.
-sed -n '/^KilnResult dump(/,/^}/p' "$here/../assets.cpp" > "$out/dump.inc"
+sed -n -e '/^KilnResult dump(/,/^}/p' -e '/^KilnResult KILN_CALL t_dump(/,/^}/p' "$here/../assets.cpp" > "$out/dump.inc"
 g++ -std=c++20 -O1 -g -Wall -Wextra -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$out" "$here/test_dump.cpp" "$here/../util.cpp" -o "$out/test_dump"
 "$out/test_dump"

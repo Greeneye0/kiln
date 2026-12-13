@@ -242,10 +242,10 @@ bool LocalBackend::step() {
             const bool shown = s.first_selection.load(std::memory_order_acquire) != 0;
             uint32_t refusal = s.refusal.load(std::memory_order_acquire);
             if (!shown && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
-            if (const uint32_t follow = s.follow(); follow && !shown && !refusal) {
+            if (s.follow() && !shown && !refusal) {
                 // this Pre's sampler asked for the target and the client world does not have it: TargetUnavailable
                 SampleSet set;
-                const Sample* t = samples_->try_read(&set) ? set.find(follow == s.request.req.player_entity ? 0 : follow) : nullptr;
+                const Sample* t = samples_->try_read(&set) ? set.find(s.request.req.profile.follow_entity) : nullptr;
                 if (t && t->epoch == epoch && t->state == kSampleAbsent) refusal = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;
             }
             if (refusal || now - s.staged_ns > kFrameDeadlineNs) {
@@ -317,7 +317,7 @@ uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
     for (const std::shared_ptr<Plan>* p : {&active_, &staged_}) {
         if (!*p || n >= max) continue;
         const uint32_t follow = (*p)->sample_target(epoch, now);
-        if (follow && follow != (*p)->request.req.player_entity) out[n++] = follow;
+        if (follow && (*p)->request.req.profile.follow_entity) out[n++] = follow;
     }
     return n;
 }
@@ -394,10 +394,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             a.rotation = pp.rotation;
             if (q.lens_source == KILN_CAMERA_LENS_KEYS) a.fov = radians(pp.fov_degrees);
         }
-        if (const uint32_t follow = p.follow()) {
+        if (p.follow()) {
             // the target's copy from the newest client Pre or render-path refresh, never older than 250 ms (the one
             // position that depends on a sample: a stale copy would freeze the view on a target that moves on)
-            const Sample* t = samples.find(follow == q.player_entity ? 0 : follow);
+            const Sample* t = samples.find(q.profile.follow_entity);
             const bool usable = t && t->state == kSamplePresent && t->epoch == p.epoch && now >= t->ns && now - t->ns <= kSampleValidNs;
             if (!usable) {
                 if (!shown) return Eval::Nothing;  // not yet: the client Pre refuses a target that is not there
@@ -499,7 +499,8 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
                 const Plan& p = **pp;
                 const uint32_t follow = p.sample_target(epoch, check_now);
                 if (!follow) continue;
-                if (follow == p.request.req.player_entity) {
+                // Only zero means "whoever is local now". An explicit ID stays pinned across a local player change.
+                if (!p.request.req.profile.follow_entity) {
                     want_player = true;
                 } else if (n < kSampleSlots - 1) {
                     bool seen = false;

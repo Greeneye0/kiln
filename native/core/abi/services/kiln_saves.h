@@ -128,7 +128,7 @@ typedef struct KilnSavesStatus {
 /* path(kind): absolute UTF-8 paths (Windows form, as the game sees them) */
 enum {
     KILN_SAVES_PATH_SAVE_DIR = 0,   /* the server's saveDirectory (enshrouded_server.json; default <game>/savegame). On a
-                                       game client: the slot folder of the hosted world (Steam cloud folder before one) */
+                                       game client: the hosted slot folder (NOT_FOUND if ambiguous, Steam folder before hosting) */
     KILN_SAVES_PATH_WORLD_FILE = 1, /* <save dir>/world<N>.ksd of the running world (NOT_FOUND until known) */
     KILN_SAVES_PATH_DATA = 2,       /* <game>/kiln/data/worlds: Kiln's per-world sidecar root */
     KILN_SAVES_PATH_BACKUPS = 3,    /* <game>/kiln/backups: Saves.Backup output */

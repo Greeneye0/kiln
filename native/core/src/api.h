@@ -23,6 +23,8 @@ std::vector<std::string> published_services();  // "<name>@<version>" of service
 // An owner the loader made for a kiln/services DLL of this very build (Kiln's own service, internal access granted).
 // Any thread.
 bool service_owner(KilnOwner owner);
+// The matching build's kiln.world publisher, for cleanup before a server session starts. Zero if absent.
+KilnOwner world_service_owner();
 // An owner the loader made for a kiln/plugins DLL of this very build (Kiln's own shipped plugin).
 // Does not grant kiln.internal.* tables (plugins keep the public KilnApi), but kiln.gate.functions treats
 // it as a trusted Kiln component rather than an external advanced mod. Any thread.

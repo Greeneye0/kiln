@@ -115,12 +115,26 @@ bool separate(size_t a, size_t len_a, size_t b, size_t len_b) {
     return a + len_a <= b || b + len_b <= a;
 }
 
+// A flag is usable only if both its name and its numeric value are unambiguous.
+// An alias could enable locomotion in a pose or let us overwrite another active action.
+bool enum_value(const Type* t, std::string_view name, uint64_t* result) {
+    if (!t || t->kind != K_ENUM) return false;
+    const EnumValue* found = nullptr;
+    for (const auto& value : t->values) {
+        if (value.name != name) continue;
+        if (found) return false;
+        found = &value;
+    }
+    if (!found) return false;
+    for (const auto& value : t->values)
+        if (&value != found && value.value == found->value) return false;
+    *result = found->value;
+    return true;
+}
+
 uint64_t bit(const TypeDb& db, const char* type, const char* name) {
-    const auto* t = db.get(type);
-    if (t)
-        for (const auto& value : t->values)
-            if (value.name == name && value.value < 64) return uint64_t{1} << value.value;
-    return 0;
+    uint64_t index;
+    return enum_value(db.get(type), name, &index) && index < 64 ? uint64_t{1} << index : 0;
 }
 
 bool pose_ability_mask(const TypeDb& db, size_t mask_bytes, uint64_t* out) {
@@ -271,26 +285,21 @@ void load_layouts(const TypeDb& db) {
     const auto* context = db.get("keen::actor::ActionSequenceTriggerContext");
     const auto* runtime = db.get("keen::actor::SequenceRuntimeId");
     layout.dead_mask = bit(db, "keen::actor::StateFlag", "Dead");
-    layout.ranged_mask = bit(db, "keen::actor::StateFlag", "InRangeCombat") |
-                         bit(db, "keen::actor::StateFlag", "InRangeCombatPreparing") |
-                         bit(db, "keen::actor::StateFlag", "InRangeCombatShooting");
+    const auto aiming = bit(db, "keen::actor::StateFlag", "InRangeCombat");
+    const auto preparing = bit(db, "keen::actor::StateFlag", "InRangeCombatPreparing");
+    const auto shooting = bit(db, "keen::actor::StateFlag", "InRangeCombatShooting");
+    if (!aiming || !preparing || !shooting) return;
+    layout.ranged_mask = aiming | preparing | shooting;
     const auto* ranged = db.get(kRangedWeapon);
     const auto* ranged_enum = db.get("keen::ranged_weapon::State");
-    uint8_t holster = 0;
-    bool has_holster = false;
+    uint64_t holster;
     const auto* machine = field(db, ranged, "stateMachine");
     const auto* current = machine ? field(db, machine->t, "currentState") : nullptr;
-    if (ranged_enum && ranged_enum->kind == K_ENUM && current && db.resolve(current->t) == ranged_enum) {
-        for (const auto& value : ranged_enum->values)
-            if (value.name == "Holster" && value.value <= 255) {
-                holster = static_cast<uint8_t>(value.value);
-                has_holster = true;
-                break;
-            }
-    }
-    if (ranged && has_holster && offset(db, ranged, "stateMachine.currentState", 1, &layout.ranged_state)) {
+    if (ranged && current && db.resolve(current->t) == ranged_enum &&
+        enum_value(ranged_enum, "Holster", &holster) && holster <= 255 &&
+        offset(db, ranged, "stateMachine.currentState", 1, &layout.ranged_state)) {
         layout.ranged_size = ranged->size;
-        layout.ranged_holster = holster;
+        layout.ranged_holster = static_cast<uint8_t>(holster);
     }
     const auto active = bit(db, "keen::actor::ActionSequenceFlags", "IsActive");
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
