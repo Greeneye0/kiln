@@ -160,6 +160,9 @@ std::string ui_draws(uint32_t id) {
 KilnGameFuncDestroyFn loca_before_destroy = nullptr;
 KilnGameFuncDestroyFn loca_after_destroy = nullptr;
 bool refuse_lookup_after = false, refuse_record_after = false;
+KilnGameFuncFn record_before_fn = nullptr;
+void* record_before_user = nullptr;
+KilnGameFuncDestroyFn record_before_destroy = nullptr;
 KilnGameFuncFn record_after_fn = nullptr;
 void* record_after_user = nullptr;
 KilnGameFuncDestroyFn record_after_destroy = nullptr;
@@ -188,6 +191,13 @@ KilnResult KILN_CALL gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, Ki
         *out = 2;
         return KILN_OK;
     }
+    if (desc && desc->func_id == kiln::gate::functions::content::locaRecord::kStableId && desc->phase == KILN_GF_PHASE_BEFORE) {
+        record_before_fn = fn;
+        record_before_user = user;
+        record_before_destroy = desc->destroy_user;
+        *out = 3;
+        return KILN_OK;
+    }
     if (desc && desc->func_id == kiln::gate::functions::content::locaRecord::kStableId && desc->phase == KILN_GF_PHASE_AFTER) {
         if (refuse_record_after) return KILN_ERR_UNAVAILABLE;
         record_after_fn = fn;
@@ -196,9 +206,7 @@ KilnResult KILN_CALL gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, Ki
         *out = 4;
         return KILN_OK;
     }
-    if (desc && desc->destroy_user) desc->destroy_user(user);
-    *out = 3;
-    return KILN_OK;
+    return KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) {
     if (h == 1) {
@@ -211,6 +219,11 @@ KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) {
         loca_after_fn = nullptr;
         loca_after_user = nullptr;
         loca_after_destroy = nullptr;
+    } else if (h == 3) {
+        if (record_before_destroy) record_before_destroy(record_before_user);
+        record_before_fn = nullptr;
+        record_before_user = nullptr;
+        record_before_destroy = nullptr;
     } else if (h == 4) {
         if (record_after_destroy) record_after_destroy(record_after_user);
         record_after_fn = nullptr;
@@ -219,6 +232,28 @@ KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) {
     }
     return KILN_OK;
 }
+// Record requests precede text lookup. Capture the tag passed to the game when Before falls through.
+const uint8_t* ui_record(uint32_t id, uint32_t* downstream) {
+    kc::LocaRecResult result{};
+    result.error = 0x1f;
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    frame.gpr[1] = reinterpret_cast<uint64_t>(pool);
+    frame.gpr[2] = id;
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.func_id = kiln::gate::functions::content::locaRecord::kStableId;
+    call.frame = &frame;
+    if (record_before_fn) record_before_fn(&call, record_before_user);
+    *downstream = 0;
+    if (!(call.flags & KILN_GF_CALL_CANCELLED)) {
+        *downstream = static_cast<uint32_t>(frame.gpr[2]);
+        frame.rax = frame.gpr[0];
+    }
+    if (record_after_fn) record_after_fn(&call, record_after_user);
+    return frame.rax == frame.gpr[0] && !result.error ? result.rec : nullptr;
+}
+
 int full_calls = 0, downstream_calls = 0;  // the lookup through its whole chain / below a priority (call_ex)
 KilnResult KILN_CALL gf_call(KilnOwner, uint32_t sid, KilnCallFrame* f) {
     if (sid == kiln::gate::functions::content::locaLookup::kStableId) {
@@ -766,6 +801,31 @@ void case_lang_gate() {
     check(failed.empty() && fake::puts == 1, "a wildcard remains usable without a language selector");
 }
 
+void case_record() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance({{"de", "Frostlanze"}}), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    uint32_t downstream = 0;
+    check(own != kNameTag && !fake::ui_record(own, &downstream) && downstream == kNameTag,
+          "an untranslated record asks the game for the original tag");
+    fake::set_language(3);
+    const auto* rec = fake::ui_record(own, &downstream);
+    uint32_t id = 0, offset = 0, length = 0;
+    if (rec) {
+        std::memcpy(&id, rec, 4);
+        std::memcpy(&offset, rec + 4, 4);
+        std::memcpy(&length, rec + 8, 4);
+    }
+    check(rec && !downstream && id == own && offset == 20 && length == 10 &&
+              !std::memcmp(rec + 4 + offset, "Frostlanze", length), "record has the private id and the translated BlobString");
+    check(!fake::ui_record(tag_at(g_lvl6, 0x48), &downstream) && downstream == kNameTag,
+          "the twin still resolves its own game record");
+    kc::nc_registry_game_texts({}, &failed);
+    check(!fake::ui_record(own, &downstream) && downstream == own && rec && !std::memcmp(rec + 24, "Frostlanze", 10),
+          "withdrawal removes the record lookup and preserves a view the UI already holds");
+}
+
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -1096,6 +1156,7 @@ int main() {
         {"a reserved prompt tag", &case_offer_collision},
         {"a prompt added after publication", &case_prompt_after_item},
         {"language proof", &case_lang_gate},
+        {"record lookup, fallback and release", &case_record},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
