@@ -987,7 +987,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     private static double _bodyX = 50;
     private static ulong _nextReq = 1;
     private static ulong _nextLease = 100;
-    private static int _releaseControlCalls;
+    private static int _releaseControlCalls, _releaseBodyCalls;
     private static bool _leaseReleased;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1034,6 +1034,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
 
     public override void Dispose()
     {
+        Mod.Retire();
         IdentitySources.Entities = _prevEntities;
         _overridePlayerStamp = null;
         _bodyX = 50;
@@ -1165,14 +1166,18 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeReleaseBody(ulong owner, FakeControlBodyKey key) => 0;
+    private static int FakeReleaseBody(ulong owner, FakeControlBodyKey key)
+    {
+        _releaseBodyCalls++;
+        return 0;
+    }
 
     private void InstallFakeTables()
     {
         _openCalls = 0;
         _overridePlayerStamp = null;
         _bodyX = 50;
-        _releaseControlCalls = 0;
+        _releaseControlCalls = _releaseBodyCalls = 0;
         _leaseReleased = false;
         IdentitySources.Entities = new FakeSerials();
         var ps = Alloc<PlayerStates.Native.Table>();
@@ -1421,6 +1426,9 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideStatus.Ended, afterReplacement.Status);
         Assert.Equal(RideReason.ProtectionUnavailable, afterReplacement.Reason);
         Assert.Equal(1, _releaseControlCalls);
+        // The seat releases during its pump. The broker sees the terminal state on the next poll.
+        Step();
+        Assert.Equal(1, _releaseBodyCalls);
 #pragma warning restore KILNX001
     }
 }
