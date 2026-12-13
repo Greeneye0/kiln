@@ -490,13 +490,19 @@ public:
         int c = -1;
         {
             std::lock_guard lk(mu_);
-            const PortRec* p = port_by_token(token);
+            PortRec* p = port_by_token(token);
             if (!p || p->failed) return;
             c = slots_.slot_of(p->path);
             if (c < 0) return;
             ++reports_[c];
             feed_.report(c, in, now, quiet_);
-            if (quiet_) return;
+            // Compare controls only. The USB report counter, a finger and idle stick noise are not new input.
+            std::array<uint8_t, 9> controls{r[1], r[2], r[3], r[4], r[5], r[6], r[8], r[9], uint8_t(r[10] & 7)};
+            for (size_t i = 0; i < 4; ++i)
+                if (controls[i] >= 97 && controls[i] <= 159) controls[i] = 128;
+            for (size_t i = 4; i < 6; ++i)
+                if (controls[i] < 30) controls[i] = 0;
+            if (std::exchange(p->controls, controls) == controls || quiet_) return;
         }
         if (in.moved && on_moved) on_moved(c);
     }
@@ -640,6 +646,7 @@ private:
         bool running = false;  // the last report set a motor above 0
         int slot = -1;         // the slot it had at the last rescan
         bool retry_stop = false;
+        std::array<uint8_t, 9> controls{};
     };
     PortRec* port_of(const std::string& path) {
         for (auto& p : ports_)

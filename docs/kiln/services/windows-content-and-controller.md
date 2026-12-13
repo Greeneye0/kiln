@@ -140,8 +140,8 @@ Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 3. else the first XInput controller;
 4. else the first wired DualSense.
 
-A DualSense counts as moved for a stick off centre, a trigger past 30/255, a button, the d-pad or the touchpad click. A
-finger resting on the pad does not count.
+A change to the controls counts while a stick is off centre, a trigger reaches 30/255, or a button, d-pad direction
+or touchpad click is held. Repeated identical reports and a finger resting on the pad do not count.
 
 ### Rumble and its cancellation
 

@@ -483,6 +483,9 @@ int main() {
         CHECK(n == 2 && out[0].controller == 0 && out[0].click_down && out[0].active && out[1].click_up && !out[1].active);
         CHECK(moved == (std::vector<int>{0, 0}));  // the click, then the stick
         CHECK(m.published(0) == 2 && m.reports(0) == 2);
+        ++still[7];  // the report counter advances while the stick is held
+        m.on_report(t.tokens[ds1], still.data(), still.size(), 1003);
+        CHECK(moved.size() == 2);
         const uint64_t seen = out[n - 1].seq;
         // focus lost: no samples until back, and a press made meanwhile is not a press when back
         m.focus(false, 1004);
