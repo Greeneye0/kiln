@@ -63,7 +63,7 @@ KilnPlayerStateApi lab_input() {
     };
     return t;
 }
-const auto state_api = lab_input();
+auto state_api = lab_input();
 KilnLabBotApi make_labbot() {
     KilnLabBotApi t{};
     t.header = {sizeof(KilnLabBotApi), KILN_LABBOT_VERSION};
@@ -371,6 +371,20 @@ static void lab_admission_gating() {
     assert(!provider->seat(&request)); // a marked lab is insufficient, even on a root
     request.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step);
     assert(provider->seat(&request));
+    // v1 before gear visibility, then the exact prefix through input_session.
+    state_api.header.size = offsetof(KilnPlayerStateApi, gear_visibility);
+    assert(provider->seat(&request));
+    state_api.header.size = offsetof(KilnPlayerStateApi, read_input);
+    assert(provider->seat(&request));
+    --state_api.header.size;
+    assert(!provider->seat(&request));
+    state_api = lab_input();
+    ++state_api.header.version;
+    assert(!provider->seat(&request));
+    state_api = lab_input();
+    state_api.input_session = nullptr;
+    assert(!provider->seat(&request));
+    state_api = lab_input();
     ++lab_session.peer;
     assert(!provider->seat(&request));
     --lab_session.peer;

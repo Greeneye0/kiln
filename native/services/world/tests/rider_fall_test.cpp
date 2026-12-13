@@ -237,7 +237,7 @@ const KilnLabBotApi bots = [] {
 }();
 const KilnPlayerStateApi state_api = [] {
     KilnPlayerStateApi t{};
-    t.header = {sizeof t, KILN_PLAYERSTATE_VERSION};
+    t.header = {offsetof(KilnPlayerStateApi, read_input), KILN_PLAYERSTATE_VERSION};
     t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
         assert(fake_on_tick);
         *session = {fake_world_session, 5, e, fake_slots[e].handle, 42, 0};

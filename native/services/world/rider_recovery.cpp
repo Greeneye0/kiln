@@ -76,7 +76,7 @@ struct Frame {
         if (state != Live::Same) return state;
         bool replaced = false;
         if (attachments::lab_rider(of(key), table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-                                   table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION),
+                                   attachments::lab_player_state(g_api),
                                    &bot, false, &replaced)) return Live::Same;
         return replaced ? Live::Replaced : Live::Unknown;
     }
@@ -280,7 +280,7 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     auto game = frame();
     if (!now(tick) || !providers_present(game, tick.clock) ||
         !attachments::lab_rider(*rider, table<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-                                table<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION)))
+                                attachments::lab_player_state(g_api)))
         return KILN_ERR_UNAVAILABLE;
     // A relation handle no attachment can produce: the drill's high bit.
     const auto handle = recovery.begin(of(*rider), (1ull << 63) | ++drill_relation, game);

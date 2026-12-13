@@ -68,7 +68,7 @@ unsigned svc_places = 0;
 const auto player_stamp = kiln::entitystamp::player(79, 5);
 const KilnPlayerStateApi svc_input = [] {
     KilnPlayerStateApi t{};
-    t.header = {sizeof t, KILN_PLAYERSTATE_VERSION};
+    t.header = {offsetof(KilnPlayerStateApi, gear_visibility), KILN_PLAYERSTATE_VERSION};
     t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
         *session = {svc_world_session, 5, e, 79, 42, 0};
         return KILN_OK;

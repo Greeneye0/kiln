@@ -8,6 +8,15 @@
 
 namespace kw::attachments {
 using rider_identity::LabRider;
+// The v1 table grows at the end. A rider needs only the prefix through input_session.
+inline const KilnPlayerStateApi* lab_player_state(const KilnApi* api) {
+    if (!api || !api->service) return nullptr;
+    constexpr KilnStr name{KILN_PLAYERSTATE_SERVICE, sizeof(KILN_PLAYERSTATE_SERVICE) - 1};
+    const auto* input = static_cast<const KilnPlayerStateApi*>(api->service(name, KILN_PLAYERSTATE_VERSION));
+    return input && input->header.size >= sizeof(input->header) &&
+           input->header.version == KILN_PLAYERSTATE_VERSION ? input : nullptr;
+}
+
 // Workers only check an issued binding against the bot snapshot. Input lookup is tick-only.
 inline bool lab_rider(const KilnAttachmentKey& key, const KilnLabBotApi* bots, const KilnPlayerStateApi* input,
                       LabRider* binding = nullptr, bool worker = false, bool* replaced = nullptr) {

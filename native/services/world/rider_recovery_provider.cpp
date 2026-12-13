@@ -146,7 +146,7 @@ bool KILN_CALL seat(const KilnAttachmentRequest* r) {
     const bool point = r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags;
     return (root || point) && attachments::lab_rider(r->child,
         service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-        service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION));
+        attachments::lab_player_state(g_api));
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {

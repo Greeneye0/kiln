@@ -223,7 +223,7 @@ const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
 static bool same_lab_rider(Key key, rider_identity::LabRider bot) {
     return attachments::lab_rider({key.entity, key.generation, key.world, key.session},
         service<KilnLabBotApi>(KILN_LABBOT_SERVICE, KILN_LABBOT_VERSION),
-        service<KilnPlayerStateApi>(KILN_PLAYERSTATE_SERVICE, KILN_PLAYERSTATE_VERSION), &bot);
+        attachments::lab_player_state(g_api), &bot);
 }
 
 bool bind_lab_rider(KilnHandle protection, const rider_identity::LabRider& bot) {
