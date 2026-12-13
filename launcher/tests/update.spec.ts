@@ -218,8 +218,17 @@ test("offer with strip visible flies into the strip Update button, marks it, and
   await expect(flying).toBeVisible({ timeout: 4000 });
   const vars = await flying.evaluate((el) => {
     const st = (el as HTMLElement).style;
-    return { dx: st.getPropertyValue("--bh-dx"), dy: st.getPropertyValue("--bh-dy"), spin: st.getPropertyValue("--bh-spin") };
+    // Keyboard focus must not land on a hidden action while the card is leaving.
+    const action = el.querySelector("button")!;
+    action.focus();
+    return {
+      dx: st.getPropertyValue("--bh-dx"),
+      dy: st.getPropertyValue("--bh-dy"),
+      spin: st.getPropertyValue("--bh-spin"),
+      focused: document.activeElement === action,
+    };
   });
+  expect(vars.focused).toBe(false);
   expect(vars.dx).toMatch(/^-?\d+(\.\d+)?px$/);
   expect(vars.dy).toMatch(/^-?\d+(\.\d+)?px$/);
   expect(vars.spin).toMatch(/^-?\d+deg$/);
