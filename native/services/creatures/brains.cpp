@@ -809,7 +809,11 @@ void brains_release_owner(KilnOwner owner) {
         std::erase(o, owner);
         any |= o.size() != before;
         if (o.empty()) {
-            if (before) write_switch(it->first, false);
+            if (before) {
+                // Match villager_brain(off). A post may have been queued by a different caller.
+                g_returns.erase(it->first);
+                write_switch(it->first, false);
+            }
             it = g_on.erase(it);
         } else {
             ++it;

@@ -1201,6 +1201,24 @@ void test_return_to_post_validation_cleanup_and_pre_fallback() {
     CHECK(kcr::g_returns.empty());
     stop_world();
 
+    // Unloading the last brain owner cancels even a different caller's pending post.
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    CHECK(villager_return_to_post_api(99, 10, &post) == KILN_OK);
+    brains_release_owner(42);
+    CHECK(kcr::g_returns.empty());
+    CHECK(villager_brain_api(77, 10, 1) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].state() == kStateIdle);
+    stop_world();
+
     // Pre-write fallback (when stage is not yet active or refused): Pre applies ReturnHome cleanly.
     fresh();
     g.directory = true;
