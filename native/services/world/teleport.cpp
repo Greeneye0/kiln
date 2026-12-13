@@ -388,7 +388,7 @@ KilnResult KILN_CALL submit_guarded(const RiderRecoveryTeleportRequest* req, uin
 }
 
 KilnResult KILN_CALL guarded_pad_target(const KilnAttachmentKey* rider, const KilnAttachmentKey* pad, int64_t* out) {
-    if (!rider || !pad || !out || !pad->entity || pad->world != rider->world || pad->player_session)
+    if (!rider || !pad || !out || !pad->entity || !pad->generation || pad->world != rider->world || pad->player_session)
         return KILN_ERR_INVALID_ARGUMENT;
     std::fill_n(out, 3, 0);
     if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;

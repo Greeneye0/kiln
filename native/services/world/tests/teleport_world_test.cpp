@@ -47,6 +47,13 @@ KilnResult game_slice_iterate(KilnGameSlice*, KilnSliceEntityFn, void*) { std::a
 
 int main() {
     using namespace kw;
+    // An absent pad incarnation cannot identify a particular spawn point, even if a second open would return zero.
+    KilnApi api{};
+    api.on_tick_thread = []() { return false; };
+    g_api = &api;
+    KilnAttachmentKey rider{16, 7, 1, 42}, pad{1025, 0, 1, 0};
+    int64_t target[3]{};
+    assert(guarded_pad_target(&rider, &pad, target) == KILN_ERR_INVALID_ARGUMENT);
     F.teleport = F.queue = F.programs = F.entities = true;
     g_transform_source = g_teleport_source = {{0, 8, 16}, 24, 40};
     KilnTeleportRequest req{};

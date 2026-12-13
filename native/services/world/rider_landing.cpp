@@ -290,7 +290,8 @@ bool route_matches(const Frame& frame, const Candidate& c, const KilnVec3& at) {
     }
     case recover::Destination::EngineDestination: {
         int64_t current[3]{};
-        return c.pad.entity && pad_range(at, target) && frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
+        return c.pad.entity && c.pad.generation && pad_range(at, target) &&
+               frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
                std::equal(std::begin(current), std::end(current), c.feet);
     }
     }
@@ -509,6 +510,9 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
         const double d = (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) + (p.z - at.z) * (p.z - at.z);
         if (!(d < best)) continue;
         any_in_range = true;
+        // A pad has no player session. Without an incarnation two successive
+        // opens can agree on zero even if the engine has recycled its ID.
+        if (!ref.generation) continue;
         const KilnAttachmentKey candidate{pads[i], ref.generation, rider.world, 0};
         int64_t feet[3]{};
         if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK || !pad_range(at, position_of(feet))) continue;

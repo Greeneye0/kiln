@@ -7,6 +7,11 @@ mkdir -p "$out"
 "$here/ai_target_codec_test.sh"
 "$here/test-gate-ai-target.sh"
 "$here/lifetime_hooks_test.sh"
+# Retain only the production frame generation path and its host leaves.
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -D__fastcall= -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/frame_generation_test.cpp" "$here/../lifetime_ledger.cpp" -o "$out/frame_generation_test"
+"$out/frame_generation_test"
 # The engine and write integration cases already run below under both sanitizers.
 "$here/lifetime_test.sh" --ledger-only
 python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents

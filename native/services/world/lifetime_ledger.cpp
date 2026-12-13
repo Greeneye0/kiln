@@ -212,7 +212,9 @@ void Ledger::before_insert(uintptr_t storage, uint32_t id) {
 }
 
 void Ledger::inserted(uintptr_t storage, uint32_t id, uintptr_t record, bool fresh) {
-    if (!active()) return;
+    // A stopped table keeps its allocation for reuse. Zero names that free
+    // slot, never a storage into which a birth may be recorded.
+    if (!storage || !id || !active()) return;
     lock();
     write_begin();
     Table* t = table_for(storage, record != 0);

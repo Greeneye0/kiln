@@ -186,6 +186,7 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
             link.safety->begin(owner, handle, &request, &link.guard) != KILN_OK || !link.guard)
             return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     }
+    std::lock_guard lock(graph_mutex_);
     Row& row = rows_[request.child.entity];
     if (old) row.pending = link;
     else row.current = link;
@@ -213,6 +214,7 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     next.state.state = KILN_ATTACH_PENDING;
     next.bytes = encode(next.state.relation);
+    std::lock_guard lock(graph_mutex_);
     row->pending = next;
     row->tries = 0;
     ++row->revision;
@@ -302,6 +304,7 @@ State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
     if (row->current.state.handle != handle) {
         // A replacement owns a separate receipt. Invalidate its scheduled write immediately.
         // Advance reconciles the worker result before deciding which relation is installed.
+        std::lock_guard lock(graph_mutex_);
         auto& state = row->pending.state;
         if (state.state != KILN_ATTACH_ENDING) {
             state.state = KILN_ATTACH_ENDING;
@@ -324,6 +327,7 @@ void Lifecycle::retire(Row& row, uint32_t reason) {
     }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)
         row.current.safety->prepare_end(row.current.guard, reason);
+    std::lock_guard lock(graph_mutex_);
     row.current.state.state = KILN_ATTACH_ENDING;
     row.current.state.reason = reason;
     ++row.revision;
@@ -512,6 +516,7 @@ void Lifecycle::world_stopping() {
 
 // The verified program runs after Pre and before Post. Tick API calls are excluded from the program itself.
 bool Lifecycle::can_execute(const Work& work) {
+    std::lock_guard lock(graph_mutex_);
     const Row* row = child_row(work.child.entity);
     if (!row || row->revision != work.revision || !same(row->current.state.relation.child, work.child) ||
         work.child.world != game_.world()) return false;

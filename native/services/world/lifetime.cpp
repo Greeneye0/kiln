@@ -43,6 +43,7 @@ uintptr_t g_record_id = 0;  // spawn/record.id
 uintptr_t g_inserted = 0;   // world/lifetime.emplace_inserted: the "inserted" byte of the emplace's result
 std::atomic<bool> g_covering{false};
 std::atomic<bool> g_observer_failed{false};
+std::atomic<bool> g_reported_live{false};
 const char* g_off = "kiln.world's lifetime ledger has not started";  // static strings only
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
@@ -61,7 +62,7 @@ void observer_disabled(KilnHandle) {
 void before_retire(const retire::BeforeEvent& event) {
     uint32_t id = 0;
     const auto record = reinterpret_cast<uintptr_t>(event.record);
-    if (record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
+    if (event.storage && record && seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) && id)
         lifetime::ledger().retiring(reinterpret_cast<uintptr_t>(event.storage), id, record);
     else
         lifetime::ledger().invalidate("a retired entity record could not be read");
@@ -85,9 +86,10 @@ void before_emplace(const emplace::BeforeEvent& event) {
     }
     auto& entry = pending[depth - 1];
     entry = {reinterpret_cast<uintptr_t>(event.map) - g_map, 0, event.out};
-    if (!event.key || !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
+    if (reinterpret_cast<uintptr_t>(event.map) <= g_map || !event.key ||
+        !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
         entry.out = nullptr;
-        lifetime::ledger().invalidate("an entity map key could not be read");
+        lifetime::ledger().invalidate("an entity map or its key could not be identified");
         return;
     }
     lifetime::ledger().before_insert(entry.storage, entry.id);
@@ -213,13 +215,22 @@ void lifetime_ready() {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (!caps || !caps->report) return;
     const char* refusal = lifetime_refusal();
-    caps->report(g_owner, ks(kRow), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
-                 refusal ? (g_api->feature(ks(kFeature)) ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY) : KILN_CAP_REASON_NONE,
-                 ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine"));
+    const auto reason = !refusal ? KILN_CAP_REASON_NONE :
+        g_api->feature(ks(kFeature)) ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY;
+    if (caps->report(g_owner, ks(kRow), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE, reason,
+                     ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine")) == KILN_OK)
+        g_reported_live.store(!refusal);
+}
+
+void lifetime_pre() {
+    // Report a permanent suspension from a drained server boundary. Reporting can
+    // notify mods synchronously, so it cannot run in an engine observer or under the ledger lock.
+    if (g_reported_live.load(std::memory_order_relaxed) && !lifetime::ledger().active()) lifetime_ready();
 }
 
 void lifetime_world_stopping(const KilnWorldEvent& event) {
     if (!g_covering.load(std::memory_order_acquire)) return;
+    if (event.kind == KILN_WORLD_SERVER) lifetime_pre();
     auto& ledger = lifetime::ledger();
     // A hosting client's server, client and prediction storage may stop independently.
     // An unidentifiable storage is the only case that needs a global invalidation.

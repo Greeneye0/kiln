@@ -35,9 +35,22 @@ static bool fail_install = true, fault_retire = false;
 static bool collider_enabled = true, collider_fault = false;
 static int64_t box_type = 7;
 static unsigned collider_calls = 0;
+static KilnCapsApi caps{};
+static uint32_t lifetime_state = KILN_CAP_PENDING;
+static unsigned lifetime_reports = 0;
 
 int main() {
     KilnApi api{};
+    caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
+        assert(owner == kw::g_owner && std::string_view(name.ptr, name.len) == "world.entity_incarnation");
+        assert(reason == (state == KILN_CAP_AVAILABLE ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_FAULTED));
+        lifetime_state = state;
+        ++lifetime_reports;
+        return KILN_OK;
+    };
+    api.service = [](KilnStr name, uint32_t) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &caps : nullptr;
+    };
     api.side = []() -> uint32_t { return KILN_SIDE_SERVER; };
     api.feature = [](KilnStr) { return qualified; };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
@@ -126,6 +139,8 @@ int main() {
     fail_install = false;
     kw::lifetime_init();
     assert(!kw::lifetime_refusal());
+    kw::lifetime_ready();
+    assert(lifetime_state == KILN_CAP_AVAILABLE && lifetime_reports == 1);
     Entry entry{&id, 1};
     // A host's client may keep the same numeric ID after the server world shuts down.
     auto& ledger = kw::lifetime::ledger();
@@ -248,6 +263,11 @@ int main() {
     assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
+    kw::lifetime_pre();
+    assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);
+    kw::lifetime_pre();
+    stop(KILN_WORLD_SERVER, kw::g_world.load());
+    assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);
 
     bool complete = true;
     auto overlap = gf::queries::colliderVolume::set_fake([&](void* hits, void* world, uint32_t a, uint32_t b,

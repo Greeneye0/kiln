@@ -129,6 +129,12 @@ void serial_end() {
 void storages() {
     Ledger l;
     l.start();
+    birth(l, 42, 0x123);
+    l.storage_stopped(kStorage);
+    birth(l, 43, 0x456, 0);
+    birth(l, 44, 0x789, kOther);
+    check(!now(l, 43, 0, kOther) && l.stats().entries == 1, "a null storage cannot seed a recycled table");
+    l.storage_stopped(kOther);
     for (uintptr_t i = 0; i < kw::lifetime::kStorages; ++i) birth(l, 100, 0x1000 + i, kStorage + i * 0x10000);
     check(l.stats().storages == kw::lifetime::kStorages && now(l, 100, 0, kStorage) != 0, "one table per storage");
     const uint32_t e0 = l.epoch();

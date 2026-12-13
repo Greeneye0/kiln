@@ -62,7 +62,6 @@ namespace {
 
 KilnHandle g_internal = 0;
 KilnHandle g_tick = 0;
-uint64_t g_last_runs = 0;
 bool g_seen_world_step = false;
 
 bool feature(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -194,9 +193,9 @@ bool resolve() {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_SERVER, tick);
+    lifetime_pre();
     const uint64_t runs = g_internal_runs.load(std::memory_order_acquire);
-    const bool live = runs != g_last_runs;
-    g_last_runs = runs;
+    const bool live = programs_step_ran(runs);
     g_world_live.store(live, std::memory_order_relaxed);
     if (live && !g_seen_world_step) {
         g_seen_world_step = true;

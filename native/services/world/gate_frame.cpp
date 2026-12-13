@@ -36,7 +36,8 @@ uint32_t f_generation(void*, uint32_t entity) {
     if (ecs_prod_available()) {
         KilnObjectRef ref{};
         ref.size = sizeof ref;
-        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) != KILN_OK) return 0;
+        // Attachments can advance the service owner epoch. Frame keys belong to the world.
+        if (core_entity_open(0, entity, &ref) != KILN_OK) return 0;
         if (ref.generation == lifetime::kNone && lifetime::ledger().started()) return 0;
         return gateframe::entity_generation(ref.generation);
     }

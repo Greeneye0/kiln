@@ -149,8 +149,7 @@ public:
         }
         KilnObjectRef ref{};
         const auto opened = open_entity(key.entity, key.world, &ref);
-        if (opened == KILN_ERR_NOT_FOUND || opened == KILN_ECS_ERR_STALE ||
-            (opened == KILN_OK && ref.generation != key.generation)) {
+        if (entity_replaced(opened, ref, key.generation)) {
             body.identity = Identity::Gone;
             return body;
         }
@@ -223,32 +222,44 @@ uint32_t link_hash = 0, in_range_hash = 0, transient_hash = 0, graph_hash = 0;
 struct VisualHost {
     KilnProgramCtx* ctx = nullptr;
 
-    bool rig(Key key, VisualRig& result) const {
+    Identity rig(Key key, VisualRig& result) const {
         if (!visual_ready || !game.available() || key.player_session || !key.generation ||
-            key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return false;
+            key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return Identity::Gone;
         KilnObjectRef ref{};
-        if (open_entity(key.entity, key.world, &ref) != KILN_OK || ref.generation != key.generation) return false;
+        const auto opened = open_entity(key.entity, key.world, &ref);
+        if (entity_replaced(opened, ref, key.generation)) return Identity::Gone;
+        if (opened != KILN_OK) return Identity::Unknown;
         std::array<uint8_t, 4096> data;
         uint32_t size = 0;
-        if (read(ref, actor_hash, data.data(), actor_size, &size) != Component::Present || size != actor_size ||
-            read(ref, player_hash) != Component::Absent) return false;
+        const auto actor = read(ref, actor_hash, data.data(), actor_size, &size);
+        if (actor == Component::Unknown) return Identity::Unknown;
+        if (actor != Component::Present || size != actor_size) return Identity::Gone;
+        const auto player = read(ref, player_hash);
+        if (player == Component::Unknown) return Identity::Unknown;
+        if (player != Component::Absent) return Identity::Gone;
         uint64_t flags = 0;
         std::memcpy(&flags, data.data() + actor_state, sizeof flags);
-        if (flags & dead_bit) return false;
-        if (read(ref, graph_slots_hash, data.data(), graph_slots_size, &size) != Component::Present ||
-            size != graph_slots_size) return false;
+        if (flags & dead_bit) return Identity::Gone;
+        const auto initialized = read(ref, graph_slots_hash, data.data(), graph_slots_size, &size);
+        if (initialized == Component::Unknown) return Identity::Unknown;
+        if (initialized != Component::Present || size != graph_slots_size) return Identity::Gone;
         std::memcpy(&result.slots, data.data() + graph_initialized, sizeof result.slots);
         const void* graph = template_component(key.entity, graph_hash, &size);
-        if (!graph || size < result.graph.size() || !seh_copy(result.graph.data(), graph, result.graph.size()) ||
-            result.graph == VisualGuid{}) return false;
+        if (!graph || size < result.graph.size() || !seh_copy(result.graph.data(), graph, result.graph.size()))
+            return Identity::Unknown;
+        if (result.graph == VisualGuid{}) return Identity::Gone;
         result.key = key;
-        return true;
+        return Identity::Alive;
     }
 
-    bool allowed(KilnOwner owner, const VisualRig& expected, uint32_t slot) const {
+    Identity slots(KilnOwner owner, const VisualRig& expected, uint64_t& out) const {
+        if (!owner_alive(owner)) return Identity::Gone;
         VisualRig live{};
-        return slot < kSlotCount && owner_alive(owner) && rig(expected.key, live) && live.graph == expected.graph &&
-            (live.slots & (uint64_t{1} << slot));
+        const auto state = rig(expected.key, live);
+        if (state != Identity::Alive) return state;
+        if (live.graph != expected.graph) return Identity::Gone;
+        out = live.slots;
+        return Identity::Alive;
     }
 
     uint32_t create(Key parent, const VisualGuid& model) const {
@@ -265,7 +276,8 @@ struct VisualHost {
         if (key.world != game.world() || key.entity <= kiln::entitystamp::kMaxPlayerId) return Identity::Gone;
         KilnObjectRef ref{};
         const auto rc = open_entity(key.entity, key.world, &ref);
-        if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE) return Identity::Gone;
+        // A stale open may just be an archetype change. Retry without losing the child.
+        if (rc == KILN_ERR_NOT_FOUND) return Identity::Gone;
         if (rc != KILN_OK || !ref.generation) return Identity::Unknown;
         if (key.generation && key.generation != ref.generation) return Identity::Gone;
         if (!key.generation) {
@@ -275,8 +287,7 @@ struct VisualHost {
             if (t_ecs_template_uuid(g_owner, &ref, guid.data()) != KILN_OK) return Identity::Unknown;
             const auto found = read(ref, link_hash, &link, sizeof link, &size);
             if (found == Component::Unknown) return Identity::Unknown;
-            if (guid != model || found != Component::Present || size != sizeof link ||
-                link.parent != parent.entity || !link.on_death) return Identity::Gone;
+            if (found != Component::Present || !matches_create(parent, model, guid, link, size)) return Identity::Gone;
             key.generation = ref.generation;
         }
         return Identity::Alive;
@@ -393,9 +404,20 @@ bool cap_ready(std::string_view name) {
     return caps && caps->find && caps->find(ks(name), &row) == KILN_OK && row.state == KILN_CAP_AVAILABLE;
 }
 
+bool refresh_lifetime() {
+    if (!lifetime_qualified) return false;
+    const char* why = lifetime_refusal();
+    if (!why) return true;
+    lifetime_qualified = contract_present = point_contract_present = visual_ready = false;
+    report("attachments.root", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    report("attachments.slot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    report("attachments.visuals", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    return false;
+}
+
 void KILN_CALL pre(const KilnTickInfo*, void*) {
     const uint64_t world = game.world();
-    if (world != checked_world) {
+    if (refresh_lifetime() && world != checked_world) {
         checked_world = world;
         contract_present = false;
         if (world && program) {
@@ -452,8 +474,9 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     }
     visual_ready = false;
     visuals.world_stopping();
-    report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     lifecycle.world_stopping();
+    if (!refresh_lifetime()) return;
+    report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.slot", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
 }
@@ -653,7 +676,7 @@ KilnResult KILN_CALL visual_probe(KilnOwner owner, KilnEntity entity, VisualRig*
     Key key{};
     const auto rc = open(owner, entity, &key);
     if (rc != KILN_OK) return rc;
-    return VisualHost{}.rig(key, *out) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    return VisualHost{}.rig(key, *out) == Identity::Alive ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 KilnHandle KILN_CALL visual_set(KilnOwner owner, const VisualRig* rig, const VisualGuid* model,

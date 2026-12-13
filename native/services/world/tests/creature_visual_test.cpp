@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <latch>
 #include <thread>
 #include <vector>
 
@@ -10,13 +11,17 @@ using namespace kw::attachments;
 
 struct Host {
     VisualRig rig{{1100, 3, 12, 0}, {1}, 6};
+    bool rig_busy = false;
     bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false, unreadable = false;
     uint32_t next = 1200;
-    struct Child { uint32_t generation; VisualGuid model; Key parent; };
+    struct Child { uint32_t generation; VisualGuid model; DeathLink link; };
     std::map<uint32_t, Child> children;
-    bool allowed(KilnOwner owner, const VisualRig& r, uint32_t slot) const {
-        return qualified && owner == 17 && loaded && !dead && same(r.key, rig.key) && rig.graph == r.graph &&
-               slot < kSlotCount && ((rig.slots >> slot) & 1);
+    Identity slots(KilnOwner owner, const VisualRig& r, uint64_t& out) const {
+        if (!qualified || owner != 17 || !loaded || dead || !same(r.key, rig.key) || rig.graph != r.graph)
+            return Identity::Gone;
+        if (rig_busy) return Identity::Unknown;
+        out = rig.slots;
+        return Identity::Alive;
     }
     uint32_t create(Key parent, const VisualGuid& model) {
         if (refuse_create) return 0;
@@ -30,15 +35,16 @@ struct Host {
             VisualGuid sent{};
             std::copy_n(spec.template_guid, sent.size(), sent.begin());
             assert(sent == model);
-            children.emplace(++next, Child{5, sent, parent});
+            children.emplace(++next, Child{5, sent, link});
             return next;
         });
     }
     Identity identify(Key& key, Key parent, const VisualGuid& model) {
         if (unreadable) return Identity::Unknown;
         auto i = children.find(key.entity);
-        if (i == children.end() || !same(i->second.parent, parent) || i->second.model != model ||
-            (key.generation && i->second.generation != key.generation)) return Identity::Gone;
+        if (i == children.end()) return Identity::Gone;
+        if (key.generation) return key.generation == i->second.generation ? Identity::Alive : Identity::Gone;
+        if (!matches_create(parent, model, i->second.model, i->second.link, sizeof(DeathLink))) return Identity::Gone;
         key.generation = i->second.generation;
         return Identity::Alive;
     }
@@ -63,9 +69,15 @@ static void unverified_children() {
     host.children.clear();
     auto moved = store.set(host, 17, host.rig, {2}, 2, 0);
     step();
-    host.children.begin()->second.parent.generation++;
+    host.children.begin()->second.link.parent++;
     step();
     assert(host.children.size() == 1 && store.status(17, moved) == KILN_ATTACH_ENDED);
+    host.children.clear();
+    auto unlinked = store.set(host, 17, host.rig, {2}, 2, 0);
+    step();
+    host.children.begin()->second.link.on_death = 0;
+    step();
+    assert(host.children.size() == 1 && store.status(17, unlinked) == KILN_ATTACH_ENDED);
     // An unreadable child is neither destroyed nor forgotten while its removal waits.
     host.children.clear();
     auto kept = store.set(host, 17, host.rig, {2}, 2, 0);
@@ -91,16 +103,68 @@ static void unverified_children() {
     std::puts("creature visuals unverified children passed");
 }
 
+static void busy_rig() {
+    Host host;
+    CreatureVisuals store;
+    auto step = [&] { store.step(host); };
+    auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
+    host.rig_busy = true;
+    assert(!store.set(host, 17, host.rig, {3}, 1, 0));
+    step();
+    assert(host.children.empty() && store.status(17, handle) == KILN_ATTACH_PENDING);
+    host.rig_busy = false;
+    step(); step();
+    host.rig_busy = true;
+    step();
+    assert(host.children.size() == 1 && store.status(17, handle) == KILN_ATTACH_ACTIVE);
+    assert(store.remove(17, handle));
+    step(); step();
+    assert(host.children.empty() && store.status(17, handle) == KILN_ATTACH_ENDED);
+}
+
+static void replacement_slot_lost() {
+    Host host;
+    CreatureVisuals store;
+    auto step = [&] { store.step(host); };
+    auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
+    step(); step();
+    const auto original = host.children.begin()->first;
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    host.rig.slots = 4; // only the requested slot disappeared before create
+    step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && host.children.contains(original));
+    host.rig.slots = 6;
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    step();
+    assert(host.children.size() == 2);
+    host.rig.slots = 4; // this time the create ran, but the slot vanished before confirmation
+    host.refuse_destroy = true;
+    step();
+    host.rig.slots = 6;
+    host.refuse_destroy = false;
+    step(); step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && host.children.size() == 1 && host.children.contains(original));
+    assert(store.set(host, 17, host.rig, {3}, 1, handle));
+    step(); step(); step();
+    assert(store.status(17, handle) == KILN_ATTACH_ACTIVE && !host.children.contains(original));
+}
+
 // The program steps on a job worker while tick-thread code requests: a wrap stage or a system hook callback on the tick
 // thread passes kiln.world's tick check mid-step. The table must stay consistent (the TSan build checks the access).
 static void concurrent_requests() {
     Host host;
     CreatureVisuals store;
+    std::vector<KilnHandle> handles{store.set(host, 17, host.rig, {2}, 2, 0)};
+    assert(handles.front());
     std::atomic<bool> stop{false};
+    std::latch first_create{1};
     std::thread program([&] {
-        while (!stop.load()) store.step(host);
+        store.step(host);
+        assert(!host.children.empty());
+        first_create.count_down();
+        do { store.step(host); } while (!stop.load());
     });
-    std::vector<KilnHandle> handles;
+    first_create.wait();
     for (int i = 0; i < 400; ++i) {
         const auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
         assert(handle);
@@ -214,5 +278,7 @@ int main() {
     assert(host.children.empty());
     std::puts("creature visuals lifecycle passed");
     unverified_children();
+    replacement_slot_lost();
+    busy_rig();
     concurrent_requests();
 }

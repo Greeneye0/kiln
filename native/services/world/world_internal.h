@@ -149,6 +149,7 @@ extern std::atomic<bool> g_queue_broken;  // QueuePush faulted once: no more pus
 void lifetime_init();            // kiln_plugin_main, after resolve(): the two observers, on a qualified server build only
 void lifetime_publish();         // kiln_plugin_main, after the table: kiln.internal.world.lifetime
 void lifetime_ready();           // on_ready: the capability row world.entity_incarnation
+void lifetime_pre();             // revoke the row if a lifetime observer stopped
 void lifetime_world_stopping(const KilnWorldEvent& event);  // release only the stopping world's storage
 // nullptr when the ledger covers the server world's entities now; else why not (a static string)
 const char* lifetime_refusal();
@@ -159,6 +160,7 @@ KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation);
 
 // ---- programs.cpp ----
 bool programs_init();                      // install the RegisterAllPrograms hook
+bool programs_step_ran(uint64_t runs);
 void programs_after_first_step(uintptr_t world);
 KilnResult register_program(KilnOwner owner, const KilnProgramDesc* desc, KilnHandle* out, bool internal);
 int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name);
@@ -293,6 +295,11 @@ KilnResult KILN_CALL t_entity_open(KilnOwner owner, uint64_t reload_epoch, uint3
 KilnResult KILN_CALL t_entity_validate(KilnOwner owner, const KilnObjectRef* ref, KilnObjectInfo* out);
 KilnResult core_entity_open(uint64_t world, KilnEntity entity, KilnObjectRef* out);
 bool core_entity_live(const KilnObjectRef& ref);
+// entity_open can return STALE solely because the archetype changed between its
+// two reads. Only absence or a confirmed generation change ends the old identity.
+inline bool entity_replaced(KilnResult opened, const KilnObjectRef& ref, uint32_t expected) {
+    return opened == KILN_ERR_NOT_FOUND || (opened == KILN_OK && ref.generation != expected);
+}
 KilnResult KILN_CALL t_ecs_context_snapshot(KilnEcsContextInfo* out);
 KilnResult KILN_CALL t_ecs_query(KilnOwner owner, const KilnEcsQueryRequest* request, KilnObjectRef* out,
                                  uint32_t capacity, uint32_t* required, uint32_t* state);

@@ -105,6 +105,7 @@ Program* g_by_slot[kMaxPrograms] = {};
 bool g_register_all_hooked = false;
 std::atomic<bool> g_registered_once{false};
 std::atomic<uintptr_t> g_finalize_checked{0};
+std::atomic<uint64_t> g_last_runs{0};
 thread_local ProgramCtx* t_context = nullptr;
 thread_local uint64_t* t_iterator = nullptr;
 thread_local Program* t_prog = nullptr;  // the Kiln program whose update runs on this thread
@@ -958,6 +959,10 @@ bool programs_init() {
     sub.detach();
     g_register_all_hooked = true;
     return true;
+}
+
+bool programs_step_ran(uint64_t runs) {
+    return g_last_runs.exchange(runs, std::memory_order_relaxed) != runs;
 }
 
 // First Pre after the world finalized: report programs the engine skips (missing required singletons).
@@ -1938,7 +1943,21 @@ void programs_world_event(const KilnWorldEvent* e) {
     // that world, so drop the matching pointer before any more component reads.
     if (e && e->kind == KILN_WORLD_SERVER && e->event == KILN_WORLD_STOPPING) {
         uintptr_t retiring = e->world;
-        if (retiring && g_world.compare_exchange_strong(retiring, 0)) g_world_live.store(false);
+        if (!retiring || !g_world.compare_exchange_strong(retiring, 0)) return;
+        g_world_live.store(false);
+        // The next server may reuse this address. Its first Pre must see neither a run
+        // from the drained jobs nor finalization or engine entries from the old table.
+        g_last_runs.store(g_internal_runs.load(std::memory_order_acquire), std::memory_order_relaxed);
+        g_finalize_checked.store(0);
+        std::lock_guard lock(g_mutex);
+        for (Program* p : g_programs) {
+            if (!(p->worlds & kWorldBitServer)) continue;
+            p->entry.store(0);
+            p->engine_id.store(0);
+            p->world_slots = WorldSlots{};
+            const int state = p->state.load();
+            if (state == KILN_PROGRAM_ACTIVE || state == KILN_PROGRAM_SKIPPED) p->state.store(KILN_PROGRAM_PENDING);
+        }
         return;
     }
     if (!e || e->kind != KILN_WORLD_CLIENT || !g_client_on.load()) return;

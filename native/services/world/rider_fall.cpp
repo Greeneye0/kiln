@@ -109,8 +109,7 @@ Identity identity(const Key& key) {
     KilnObjectRef ref{};
     ref.size = sizeof ref;
     const auto result = t_entity_open(g_owner, g_owner, KILN_WORLD_SERVER, key.world, key.entity, &ref);
-    if (result == KILN_ERR_NOT_FOUND || result == KILN_ECS_ERR_STALE ||
-        (result == KILN_OK && ref.generation != key.generation)) return Identity::gone;
+    if (entity_replaced(result, ref, key.generation)) return Identity::gone;
     if (result != KILN_OK) return Identity::unavailable;
     return rider_identity::player(g_api, key.entity, key.session);
 }
