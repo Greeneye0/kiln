@@ -297,6 +297,47 @@ public sealed class SidecarTests : IDisposable
     }
 
     [Fact]
+    public void A_server_tracking_gap_retracts_the_point_for_the_last_proven_create()
+    {
+        const uint child = 5000, peer = 0x10003;
+        var ext = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(ext);
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
+            return true;
+        }));
+        var host = new Host();
+        host.WithFuel.Add(child);
+        host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
+        host.Incarnations[(peer, child, 100)] = (4, 8);
+        host.Maps[peer] = [(child, 100)];
+        var server = new SidecarServerCore(host);
+        server.OnEvents([Ev(peer, ReplNetNative.TrackCreated, child, 100)]);
+        server.Step(1, 101);
+        var client = ClientOf(host, peer, tracking: true);
+        client.OnTrack(ReplNetNative.TrackCreated, child, 100);
+        client.OnUpdate(Updates(host, peer, client.SizeOf), 1, 101);
+        Assert.NotNull(client.Get(ext.Id, child));
+        host.Sent.Clear();
+
+        // The receive track is intact. Only the server lost events, and a second gap
+        // occurs while transport is still holding up the first clear.
+        host.RefuseOnce = SidecarWire.Clear;
+        for (uint tick = 102; tick <= 103; ++tick)
+        {
+            server.OnEvents([Ev(peer, ReplNetNative.TrackGap, 0, 0)]);
+            server.Step(tick, tick);
+        }
+        Assert.Empty(host.Of(peer, SidecarWire.Update));
+        var clears = Clears(host, peer);
+        Assert.Single(clears);
+        client.OnClear(clears, 103);
+        Assert.Null(client.Get(ext.Id, child));
+        Assert.Equal(0u, server.PeerStates[peer].Tracked[child]);
+    }
+
+    [Fact]
     public void Animated_point_revision_late_join_teardown_and_reused_id()
     {
         const uint child = 5000, first = 0x10003, late = 0x20004, mismatch = 0x30005;

@@ -179,6 +179,7 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         foreach (var ext in Sidecars.Registered())
         {
             var key = (entity, ext.Id);
+            if (clear && ext.StrictOrder && createTick == 0) continue; // keep the gap's generation-specific clear
             p.Queue.Remove(key);
             if (!p.Sent.ContainsKey(key)) continue;
             if (clear) p.Queue[key] = new Queued(createTick, null, _order++);
@@ -258,7 +259,10 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                     {
                         var key = (entity, ext.Id);
                         var incarnation = ext.Incarnation;
-                        var proved = incarnation is not null && ct != 0 ? host.TrackedIncarnation(p.Id, entity, ct) : null;
+                        // A strict client rejects generation zero. Reseed queued the clear under the
+                        // previous create. Leave it there until sent or a new create replaces it.
+                        if (incarnation is not null && ct == 0) continue;
+                        var proved = incarnation is not null && !p.AfterGap ? host.TrackedIncarnation(p.Id, entity, ct) : null;
                         byte[]? v = null;
                         if ((incarnation is null || proved is { World: not 0 }) && !Value(ext, entity, out v)) continue;  // the provider faulted: keep what the peer has
                         if (v is not null && incarnation is not null && incarnation(v) != proved) v = null;
@@ -364,6 +368,18 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
                 foreach (var ext in Sidecars.Registered())
                 {
                     var key = (entity, ext.Id);
+                    if (ext.StrictOrder)
+                    {
+                        // A gap revokes the proof for an ordered value. Clear only the generation
+                        // we actually sent, even if the replacement map names a different one.
+                        if (p.Tracked.TryGetValue(entity, out var prior) && prior != 0)
+                        {
+                            if (p.Sent.ContainsKey(key))
+                                p.Queue[key] = new Queued(prior, null, p.Queue.TryGetValue(key, out var q) ? q.Order : _order++);
+                            else p.Queue.Remove(key);
+                        }
+                        continue;
+                    }
                     p.Queue.Remove(key);
                     if (p.Sent.ContainsKey(key)) p.Sent[key] = Unconfirmed;
                 }
