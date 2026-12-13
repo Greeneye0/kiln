@@ -107,6 +107,9 @@ bool due() { return false; }
 bool record(const Frame&) { return false; }
 void after_present() {}
 }
+namespace kui::scene {
+void after_present() {}  // scene surfaces (0.2.0-dev.33): hk_present calls it after each present
+}
 
 namespace bridge {
 using namespace kui;
