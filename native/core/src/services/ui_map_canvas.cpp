@@ -39,6 +39,7 @@ struct CanvasSites {
     int64_t scissor_depth = 0, scissor_count = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
     int64_t lod = 0, lod_count = 0;
+    int64_t commands = 0, command_count = 0, terrain_layer = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
 };
@@ -49,8 +50,32 @@ thread_local bool t_canvas_call = false;
 // MapCanvasDraw can return normally before emitting terrain. Only its post-submit mid on our draw list counts.
 thread_local uintptr_t t_expected_list = 0;
 thread_local bool t_submitted = false;
+thread_local uint16_t t_scissor = 0, t_shader = 0;
+
+// The quad routine can return without submitting (e.g. zero alpha, no shader, failed growth).
+// A new scissor index is unique in this list. Only a terrain command using it can witness this call.
+// kiln-game-value: @map/canvas.commands copies the 32-byte draw command verbatim.
+struct CanvasCommand {
+    uint16_t layer, order;
+    uint32_t reserved, texture;
+    uint16_t geometry[4];
+    uint16_t shader, scissor, other, flags, binding, tail;
+};
+static_assert(sizeof(CanvasCommand) == 32 && offsetof(CanvasCommand, shader) == 20 &&
+              offsetof(CanvasCommand, scissor) == 22 && offsetof(CanvasCommand, binding) == 28);
+
 void KILN_CALL on_terrain_submitted(KilnRegisters* r, void*) {
-    if (t_canvas_call && r && t_expected_list && r->rbx == t_expected_list) t_submitted = true;
+    if (!t_canvas_call || !r || !t_expected_list || r->rbx != t_expected_list) return;
+    uintptr_t commands = 0;
+    uint64_t count = 0;
+    CanvasCommand last{};
+    if (game_read(r->rbx + g_cs.command_count, &count) && count &&
+        game_read(r->rbx + g_cs.commands, &commands) && commands &&
+        count <= (UINTPTR_MAX - commands) / sizeof last &&
+        game_read(commands + (count - 1) * sizeof last, &last) &&
+        (last.layer & 0xff) == g_cs.terrain_layer && last.scissor == t_scissor &&
+        last.shader == t_shader && last.binding)
+        t_submitted = true;
 }
 
 thread_local bool t_hud_seen = false, t_hud_drew = false;
@@ -119,6 +144,7 @@ struct CanvasFrame {
     bool menu = false;          // an ordinary HUD menu covered by ALL_SCREENS
     bool plain_hud = false;     // the HUD screen is InGame
     float canvas_w = 0, canvas_h = 0;
+    uint16_t shader = 0;
     bool map_ready = false;     // the frame, play data and material bindings are present
     float world_w = 0, world_d = 0, fit_base = 0;
 };
@@ -179,13 +205,15 @@ CanvasFrame canvas_frame_now() {
     // is followed without a test. The world's size as the map menu reads it.
     uintptr_t g = 0, draw_ctx = 0, pp = 0, q = 0, upd = 0, mat = 0;
     uintptr_t terrain = 0, fog = 0;
+    uint16_t fog_shader = 0;
     float ws[2] = {}, base = 0;
     f.map_ready = game_read(g_cs.frame_ctx, &g) && g && game_read(g + static_cast<uintptr_t>(g_cs.frame_draw), &draw_ctx) &&
                   draw_ctx && canvas_lod_ready(draw_ctx) &&
                   game_read(g + static_cast<uintptr_t>(g_cs.frame_play), &pp) && pp && game_read(pp, &q) && q &&
                   game_read(q + static_cast<uintptr_t>(g_cs.play_data), &upd) && upd == play &&
                   game_read(upd + static_cast<uintptr_t>(g_cs.material), &mat) && mat &&
-                  game_read(mat + g_cs.terrain, &terrain) && terrain && game_read(mat + g_cs.fog, &fog) && fog &&
+                  game_read(mat, &f.shader) && f.shader && game_read(mat + g_cs.fog - sizeof(uintptr_t), &fog_shader) &&
+                  fog_shader && game_read(mat + g_cs.terrain, &terrain) && terrain && game_read(mat + g_cs.fog, &fog) && fog &&
                   env().read(ws, upd + static_cast<uintptr_t>(g_cs.world_size), sizeof ws) &&
                   game_read(g_cs.fit_base, &base) && std::isfinite(ws[0]) && std::isfinite(ws[1]) && ws[0] >= 100 &&
                   ws[1] >= 100 && ws[0] <= 1e6f && ws[1] <= 1e6f && std::isfinite(base) && base > 0 && base < 1e7f;
@@ -238,7 +266,9 @@ struct CanvasClip {
         uintptr_t rects = 0, indices = 0;
         float parent[4];
         uint16_t index = 0;
-        return game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
+        uintptr_t renderer = 0, allocator = 0;
+        return game_read(list, &renderer) && renderer && game_read(list + sizeof(uintptr_t), &allocator) && allocator &&
+               game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
                game_read(ctx + g_cs.clip_depth - sizeof(uintptr_t), &rects) && rects &&
                env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
@@ -319,6 +349,8 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 *fault = "the UI clip and scissor stacks did not both grow by one";
             } else if (stack.has_area() && canvas_session() == f.session) {
                 t_expected_list = list;
+                t_scissor = static_cast<uint16_t>(stack.rectangles);
+                t_shader = f.shader;
                 t_submitted = false;
                 map_set_canvas_call(true);
                 const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
@@ -496,6 +528,9 @@ void map_canvas_plan() {
     const Const consts[] = {{"ui/scope.node", &s.scope_node, 0x30},       {"ui/node.rect", &s.node_rect, 0x1000},
                             {"ui/ctx.kind", &s.ctx_kind, 0x1000},         {"ui/ctx.kind_draw", &s.kind_draw, 0xff},
                             {"ui/ctx.draw_list", &s.draw_list, 0x100000}, {"ui/ctx.clip_depth", &s.clip_depth, 0x100000},
+                            {"map/canvas.commands", &s.commands, 0x100000},
+                            {"map/canvas.command_count", &s.command_count, 0x100000},
+                            {"map/layer.terrain", &s.terrain_layer, 0xff},
                             {"map/canvas.scissor_depth", &s.scissor_depth, 0x100000},
                             {"map/canvas.scissor_count", &s.scissor_count, 0x100000},
                             {"map/canvas.windows", &s.windows, 0x100000}, {"map/canvas.window_count", &s.window_count, 0x100000},
@@ -522,7 +557,7 @@ void map_canvas_plan() {
         for (const Const& x : consts)
             if (why.empty() && (!env().constant(x.name, x.out) || !small(*x.out, x.hi)))
                 why = std::string("map.canvas: ") + x.name + " did not resolve or looks wrong";
-        if (why.empty() && (s.clip_depth < 8 || s.scissor_depth < 8))
+        if (why.empty() && (s.clip_depth < 8 || s.scissor_depth < 8 || s.fog < 8))
             why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";

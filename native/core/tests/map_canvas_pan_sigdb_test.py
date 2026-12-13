@@ -44,7 +44,8 @@ from sigdb_check import Resolver, parse  # noqa: E402
 
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833}
-CANVAS = {'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
+CANVAS = {'map/canvas.commands': 0x18, 'map/canvas.command_count': 0x20, 'map/layer.terrain': 0x80,
+          'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/canvas.window_node': 0x50, 'map/canvas.terrain': 0x8, 'map/canvas.fog': 0x18,
           'map/canvas.scissor_depth': 0x58, 'map/canvas.scissor_count': 0x31118, 'map/canvas.hud_flags': 0xb0, 'map/canvas.hide_hud': 0x1000,
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
@@ -227,6 +228,20 @@ def run(exe, h):
           not any(submit <= t < submit + 7 for t in branch_targets(img, draw, submit + 0x40)) and
           branch_targets(img, draw + 0xb2a, draw + 0xb3e) == {submit + 12},
           f'{build}: the shader and material gates bypass the entire seven-byte terrain confirmation site')
+    quad = call_target(img, submit - 5)
+    append = hits_of(image, canvas_doc['symbols']['@map/canvas.commands']['find'][0]['pattern'], quad, quad + 640)
+    check(append == [quad + 0x211] and
+          img[quad + 0x16a:quad + 0x170] == bytes.fromhex('0f 84 eb 00 00 00') and
+          img[quad + 0x170:quad + 0x178] == bytes.fromhex('66 83 bb 28 52 03 00 00') and
+          img[quad + 0x163:quad + 0x16a] == bytes.fromhex('66 39 83 2a 52 03 00') and
+          img[quad + 0x20f:quad + 0x211] == bytes.fromhex('74 4a'),
+          f'{build}: invalid scissor, zero shader and failed allocation skip the terrain command append')
+    alloc, owner = call_target(img, draw + 0xaf8), call_target(img, draw + 0xb16)
+    check(img[alloc:alloc + 5] == bytes.fromhex('48 8b 41 08 c3') and
+          img[owner:owner + 4] == bytes.fromhex('48 8b 01 c3') and
+          img[draw + 0xb4c:draw + 0xb4f] == bytes.fromhex('0f b7 17') and
+          img[draw + 0x1299:draw + 0x129d] == bytes.fromhex('0f b7 57 10'),
+          f'{build}: the map reads the draw list owner and allocator and selects the terrain and fog shaders')
     window = hits_of(image, canvas_doc['symbols']['@map/canvas.window']['find'][0]['pattern'])[0]
     check(call_target(img, draw + 0xb6) == window, f'{build}: MapCanvasDraw calls the measured window getter')
     lod = hits_of(image, canvas_doc['symbols']['@map/canvas.lod']['find'][0]['pattern'], draw, draw + 576)

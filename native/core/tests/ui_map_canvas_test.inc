@@ -21,7 +21,7 @@ struct MapCtx {
     alignas(16) uint8_t g[0x100] = {};
     alignas(16) uint8_t q[0x80] = {};
     alignas(16) uint8_t upd[0x200] = {};
-    uintptr_t frame_ctx = 0, pp = 0, material[4] = {0, 0x5151, 0, 0x5252};
+    uintptr_t frame_ctx = 0, pp = 0, material[4] = {7, 0x5151, 8, 0x5252};
     float fit_base = 2048.0f;
     struct { int32_t offset; uint32_t count; float rows[14]; } lod{8, 2, {}};
     void wire(bool ready = true) {
@@ -41,6 +41,8 @@ MapCtx g_mc;
 struct UiCtx {
     std::vector<uint8_t> ctx = std::vector<uint8_t>(0x6d00);
     uint64_t list[12] = {};
+    uint16_t commands[64][16] = {};
+    bool skip_command = false, wrong_scissor = false, unbound = false;
     uintptr_t windows[3] = {}, window[11] = {};
     uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
@@ -57,6 +59,9 @@ struct UiCtx {
         FakeGame::put(ctx.data(), 0x4698, uint64_t{1});
         FakeGame::put(ctx.data(), kDepth - 8, reinterpret_cast<uintptr_t>(parent));
         FakeGame::put(ctx.data(), kDepth, int64_t{1});
+        list[0] = reinterpret_cast<uintptr_t>(root);
+        list[1] = reinterpret_cast<uintptr_t>(root);
+        list[3] = reinterpret_cast<uintptr_t>(commands);
         list[10] = reinterpret_cast<uintptr_t>(indices);
         list[11] = 1;
     }
@@ -142,6 +147,13 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         // the game's MapCanvasDraw is kiln.map's raw link: it must pass Kiln's own call straight through
         if (DrawHook h = draw_hook()) h(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(b));
         if (submit_terrain) {
+            if (!g_ui.skip_command && g_ui.list[4] < 64) {
+                auto& cmd = g_ui.commands[g_ui.list[4]++];
+                cmd[0] = 0x180;
+                cmd[10] = static_cast<uint16_t>(g_mc.material[0]);
+                cmd[11] = g_ui.wrong_scissor ? 0 : g_ui.indices[1];
+                cmd[14] = g_ui.unbound ? 0 : 1;
+            }
             KilnRegisters r{};
             r.rbx = reinterpret_cast<uintptr_t>(g_ui.list);
             if (auto mid = ctl::mid_at(kSubmitted)) mid(&r, nullptr);
@@ -176,6 +188,8 @@ void measured() {
     fake::symbols["menu/UiFrameCtx"] = reinterpret_cast<uintptr_t>(&g_mc.frame_ctx);
     fake::symbols["map/FitBase"] = reinterpret_cast<uintptr_t>(&g_mc.fit_base);
     fake::constants["ui/ctx.clip_depth"] = kDepth;
+    fake::constants["map/canvas.commands"] = 0x18;
+    fake::constants["map/canvas.command_count"] = 0x20;
     fake::constants["map/canvas.scissor_depth"] = 0x58;
     fake::constants["map/canvas.scissor_count"] = offsetof(UiCtx, rectangles) - offsetof(UiCtx, list);
     fake::constants["map/canvas.windows"] = 0x4690;
@@ -1106,6 +1120,43 @@ void skipped_hud() {
     g_passes = {true};
 }
 
+void actual_submission() {
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Terrain", {0, 0, 10240, 10240}, 20, 20, 50, 50);
+    map_table()->canvas_create(9, &d, &h);
+    fake::tick();
+    for (int slot : {0, 2}) {
+        auto shader = g_mc.material[slot];
+        g_mc.material[slot] = 0;
+        frame(g);
+        CHECK(drawn.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+              "zero terrain or fog shader cannot submit");
+        g_mc.material[slot] = shader;
+        drawn.clear();
+    }
+    for (int slot : {0, 1}) {
+        auto renderer = g_ui.list[slot];
+        g_ui.list[slot] = 0;
+        frame(g);
+        CHECK(drawn.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+              "no renderer or frame allocator means no draw");
+        g_ui.list[slot] = renderer;
+        drawn.clear();
+    }
+    frame(g);
+    const auto before = info(h).draws;
+    for (int mode = 0; mode < 3; ++mode) {
+        g_ui.skip_command = mode == 0;
+        g_ui.wrong_scissor = mode == 1;
+        g_ui.unbound = mode == 2;
+        frame(g);
+        CHECK(info(h).draws == before && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+              "a quad return without a bound command on this scissor is not terrain (mode %d)", mode);
+    }
+}
+
 void scissor_entries() {
     for (int mode = 0; mode < 4; ++mode) {
         reset();
@@ -1169,6 +1220,7 @@ void run() {
     faults_and_owners();
     pan();
     focus_and_glide();
+    actual_submission();
     scissor_entries();
     clip_failures();
     mid_frame_switch();

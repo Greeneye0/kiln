@@ -20,6 +20,24 @@
         }
       ]
     },
+    "@map/canvas.quad_call": {
+      "comment": "The terrain quad immediately before MapFogLayer scopes the command append pattern.",
+      "find": [
+        {
+          "pattern": "48 8B CB C7 44 24 54 00 00 80 3F 4C 8B 4C 24 50 E8 {ui/MapTerrainQuad:rel32} 48 8D 8D 10 17 00 00",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 4864}
+        }
+      ]
+    },
+    "@map/canvas.commands": {
+      "comment": "The terrain quad appends a 32-byte command copied in two halves. Resolve from the append rather than the fallible return from the quad call.",
+      "find": [
+        {
+          "pattern": "48 8B 4B {map/canvas.command_count:d8} 48 8B 43 {map/canvas.commands:d8} 0F 10 83 14 52 03 00 48 C1 E1 05 0F 11 04 01 0F 10 8B 24 52 03 00 0F 11 4C 01 10 48 FF 43 20",
+          "scope": {"symbol": "ui/MapTerrainQuad", "size": 640}
+        }
+      ]
+    },
     "@map/canvas.window": {
       "comment": "MapCanvasDraw calls this window getter before it clips to the window node. An empty stack would dereference null. Its last 24-byte entry points to the window.",
       "find": [
@@ -107,6 +125,8 @@
     }
   },
   "constants": {
+    "map/canvas.commands": {"min_votes": 1},
+    "map/canvas.command_count": {"min_votes": 1},
     "map/canvas.windows": {"min_votes": 1},
     "map/canvas.window_count": {"min_votes": 1},
     "map/canvas.window_node": {"min_votes": 1},
@@ -140,6 +160,9 @@
         "menu/UiFrameCtx",
         "map/FitBase",
         "@map/canvas.hud",
+        "@map/canvas.quad_call",
+        "ui/MapTerrainQuad",
+        "@map/canvas.commands",
         "@map/canvas.window",
         "@map/canvas.scissors",
         "@map/canvas.fog",
@@ -154,6 +177,9 @@
         "map/canvas.hide_hud",
         "map/canvas.scissor_depth",
         "map/canvas.scissor_count",
+        "map/canvas.commands",
+        "map/canvas.command_count",
+        "map/layer.terrain",
         "map/canvas.windows",
         "map/canvas.window_count",
         "map/canvas.window_node",
@@ -195,6 +221,9 @@
               "map/canvas.hide_hud": 4096,
               "map/canvas.scissor_depth": 88,
               "map/canvas.scissor_count": 200984,
+              "map/canvas.commands": 24,
+              "map/canvas.command_count": 32,
+              "map/layer.terrain": 128,
               "map/canvas.windows": 18064,
               "map/canvas.window_count": 18072,
               "map/canvas.window_node": 80,
