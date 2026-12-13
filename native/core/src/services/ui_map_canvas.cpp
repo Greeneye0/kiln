@@ -317,7 +317,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
                 *fault = "ClipPush faulted";
             } else if (!stack.at(1)) {
                 *fault = "the UI clip and scissor stacks did not both grow by one";
-            } else if (stack.has_area()) {
+            } else if (stack.has_area() && canvas_session() == f.session) {
                 t_expected_list = list;
                 t_submitted = false;
                 map_set_canvas_call(true);
@@ -381,6 +381,7 @@ void on_canvas_close_impl() {
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_OFF_SCREEN;
         else if (!f.map_ready || !mapcanvas::project(d.world, d.clip, f.world_w, f.world_d, &d.p))
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
+        else if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
         else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         else {
             const CanvasDrew r = canvas_draw_one(d, f, &fault);

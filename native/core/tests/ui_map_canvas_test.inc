@@ -999,6 +999,29 @@ void pan_world_lifetime() {
     fake::have_client = true;
 }
 
+void mid_frame_switch() {
+    reset();
+    FakeGame g;
+    auto d = desc("World", {0, 0, 100, 100}, 20, 20, 50, 50);
+    KilnHandle first = 0, second = 0;
+    map_table()->canvas_create(9, &d, &first);
+    map_table()->canvas_create(10, &d, &second);
+    fake::tick();
+    env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+        bool ok = fake_call(fn, a, b, c);
+        if (fn == kEnd) ++fake::client.session;
+        return ok;
+    };
+    frame(g);
+    install();
+    CHECK(count("open") == 1 && drawn.size() == 1 && info(second).state == KILN_MAP_CANVAS_WAITING,
+          "a world switch during the first draw cancels later scopes from the old frame");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 2 && info(first).session == 4 && info(second).session == 4,
+          "both retained canvases draw in the replacement world");
+}
+
 void skipped_hud() {
     reset();
     FakeGame g;
@@ -1111,6 +1134,7 @@ void run() {
     focus_and_glide();
     scissor_entries();
     clip_failures();
+    mid_frame_switch();
     skipped_hud();
     world_publication();
     pan_world_lifetime();
