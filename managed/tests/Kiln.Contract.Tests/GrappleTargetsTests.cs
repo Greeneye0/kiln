@@ -199,6 +199,24 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.HasRequest(link));
     }
 
+    [Fact]
+    public void AnUnansweredRenewalRevokesThePreviouslyPublishedReply()
+    {
+        var hs = new GrappleHandshake();
+        var link = Peer(NetNative.PeerServer);
+        var request = new GrappleHello(1, 7, 1, [Reg("a/x")]);
+        hs.Request(link, request, P1);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 1, request.Regs, 7, 1)));
+        var published = hs.Snapshot([]);
+        hs.Request(link, request with { Seq = 2 }, P1);
+        Assert.NotNull(published.Server);
+        hs.Request(link, request with { Seq = 3 }, P1);
+        Assert.Null(published.Server);
+        Assert.True(hs.FromServer(link, new GrappleHello(1, 8, 2, request.Regs, 7, 3)));
+        Assert.Null(published.Server);
+        Assert.NotNull(hs.Snapshot([]).Server);
+    }
+
     // ---- decisions ----
 
     [Fact]

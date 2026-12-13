@@ -183,11 +183,11 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
     {
         if (!ReferenceEquals(link, _link)) ForgetServer();
         if (_local is not null && !_local.Current(local)) InvalidateRequest();
-        _local ??= new GrapplePlayerBinding(local);
         // A routine renewal of identical criteria keeps the last acknowledged answer while in flight.
-        // If the previous renewal went unanswered, drop that answer before retrying.
+        // Otherwise revoke the published binding too. A worker may still have the previous snapshot.
         if (!Acknowledged(link) || _request is null || request.Session != _request.Session ||
-            !request.Regs.SequenceEqual(_request.Regs)) _server = null;
+            !request.Regs.SequenceEqual(_request.Regs)) InvalidateRequest();
+        _local ??= new GrapplePlayerBinding(local);
         _link = link;
         _request = request;
         _requestUntil = Now + 3 * RenewMs;
