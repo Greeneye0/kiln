@@ -1429,7 +1429,7 @@ void test_landing_requires_current_evidence() {
     h.tick();
     CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
 }
-void test_ground_cleanup_after_busy_ledger() {
+void test_ground_cleanup_and_resubmission() {
     Harness h;
     auto& body = h.add_entity(2060);
     body.actor_flags = kReadyBit | kGroundedBit;
@@ -1461,6 +1461,27 @@ void test_ground_cleanup_after_busy_ledger() {
     ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
     h.tick();
     CHECK(body.read_input_world_move().x == 0);
+
+    // Submit between the worker draining its queue and completing the stop.
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    static KilnGroundDriveCommand pending{};
+    pending = command;
+    pending.move_x = -1;
+    world.write_other = [](KilnProgramCtx* ctx, uint64_t slot, KilnEntity e, uint32_t* size) -> void* {
+        g_h->world_api.write_other = &Harness::world_write_other;
+        uint32_t queued = KILN_GROUND_UNAVAILABLE;
+        CHECK(ground_submit(kOwner, &pending, &queued) == KILN_OK && queued == KILN_GROUND_QUEUED);
+        return Harness::world_write_other(ctx, slot, e, size);
+    };
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 0);
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == -1);
     ground_program_update(0, 0, 0);
 }
 void test_ground_program_dependencies() {
@@ -1500,7 +1521,7 @@ int main() {
     test_idle_interrupt_and_renewal();
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();
-    test_ground_cleanup_after_busy_ledger();
+    test_ground_cleanup_and_resubmission();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

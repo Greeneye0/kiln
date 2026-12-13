@@ -83,11 +83,13 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     {
         std::lock_guard lock(feed_mu);
         next.swap(queued);
+        // A submit after this drain must be able to wake the next step.
+        has_work.store(false, std::memory_order_release);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
     settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
-    has_work.store(!applied.empty(), std::memory_order_release);
+    if (!applied.empty()) has_work.store(true, std::memory_order_release);
 }
 
 }  // namespace
