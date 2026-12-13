@@ -71,13 +71,17 @@ struct Adapter {
         const double hw = 0.5 * c.w * a[2], hd = 0.5 * c.h * a[2];
         return {a[0] - hw, a[1] - hd, a[0] + hw, a[1] + hd};
     }
-    // Kiln's canvas for an entry: made, changed or ended to match it. False: kiln.map v5 or map.canvas not there.
+    bool release(Entry& e) {
+        if (!e.h) return true;
+        if (!backend()) return false;
+        const auto rc = map->canvas_destroy(e.h);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND) return false;
+        e.h = 0;
+        return true;
+    }
+    // Kiln's canvas for an entry: made, changed or ended to match it. False leaves the old snapshot intact.
     bool sync(int mod, const std::string& id, Entry& e) {
-        if (!e.has_map) {
-            if (e.h) map->canvas_destroy(e.h);
-            e.h = 0;
-            return true;
-        }
+        if (!e.has_map) return release(e);
         if (!backend()) return false;
         float cw = 0, ch = 0;
         ui_canvas(&cw, &ch);
@@ -91,7 +95,7 @@ struct Adapter {
         d.world = world_of(e.c, e.a);
         d.clip_x = r[0], d.clip_y = r[1], d.clip_width = r[2], d.clip_height = r[3];
         if (e.h) return map->canvas_update(e.h, &d) == KILN_OK;
-        return map->canvas_create(plugin, &d, &e.h) == KILN_OK;
+        return map->canvas_create(plugin, &d, &e.h) == KILN_OK && e.h != 0;
     }
     // EMF v35 canvas_set (per mod): an id again changes it; NULL removes it; false on a bad id or bad numbers.
     bool canvas_set(int mod, const char* id, const EmfCanvas* c) {
@@ -99,8 +103,7 @@ struct Adapter {
         const auto key = std::make_pair(mod, std::string(id));
         if (!c) {
             const auto it = canvases.find(key);
-            if (it == canvases.end()) return false;
-            if (it->second.h) map->canvas_destroy(it->second.h);
+            if (it == canvases.end() || !release(it->second)) return false;
             canvases.erase(it);
             return true;
         }
@@ -137,19 +140,20 @@ struct Adapter {
         it->second = e;
         return true;
     }
-    void world_ended() {
-        while (!canvases.empty()) mod_unloaded(canvases.begin()->first.first);
-    }
-    void mod_unloaded(int mod) {
+    bool clear(const int* mod) {
+        bool ok = true;
         for (auto it = canvases.begin(); it != canvases.end();) {
-            if (it->first.first == mod) {
-                if (it->second.h) map->canvas_destroy(it->second.h);
-                it = canvases.erase(it);
-            } else {
+            if (mod && it->first.first != *mod) {
                 ++it;
+                continue;
             }
+            if (!release(it->second)) ok = false;
+            it = canvases.erase(it);  // never replay an old world's snapshot
         }
+        return ok;  // a failed release needs the plugin owner's native sweep
     }
+    bool world_ended() { return clear(nullptr); }
+    bool mod_unloaded(int mod) { return clear(&mod); }
 };
 
 std::pair<int, std::string> K(int mod, const char* id) { return {mod, id}; }
@@ -331,6 +335,19 @@ void no_backend() {
     v4 = *map_table();
     v4.header.version = 3;
     CHECK(!ad.canvas_draw(1, "mini", &m, 1), "size alone does not qualify an older ABI");
+    v4 = *map_table();
+    v4.canvas_create = [](KilnOwner, const KilnMapCanvasDesc*, KilnHandle*) -> KilnResult { return KILN_OK; };
+    CHECK(!ad.canvas_draw(1, "mini", &m, 1) && !ad.canvases.at(K(1, "mini")).has_map,
+          "a zero handle cannot publish a MAP snapshot");
+    v4 = *map_table();
+    CHECK(ad.canvas_draw(1, "mini", &m, 1), "make a canvas before testing a failed removal");
+    v4.canvas_destroy = [](KilnHandle) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    CHECK(!ad.canvas_draw(1, "mini", nullptr, 0) && ad.canvases.at(K(1, "mini")).has_map &&
+              !ad.canvas_set(1, "mini", nullptr) && cnv::info().canvases == 1,
+          "failed removal preserves the last snapshot and reports refusal");
+    v4 = *map_table();
+    ad.world_ended();
+    CHECK(!cnv::info().canvases, "the same handle can be retired after the table recovers");
     // v5 there, map.canvas off on this build
     cnv::reset();
     fake::rows.erase("map.canvas");
