@@ -707,14 +707,15 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 
 - **Within the caps** every hook passes straight to the game: the page is the game's own.
 - **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
-  the roots, the links and each node's neighbours (up to 4096 nodes). Each frame it projects every node as the game
+  the roots, the links and each node's neighbours (up to 4096 nodes and 16384 links). Each frame it projects every node as the game
   does, then runs the game's own per-node code for each of them through a few entries of the block: the hover test and
   `DrawNode` (icon, frame, unlock glow, click to learn), `DrawLink` for every link, `BestNode` for the cost badge, and
   the respec walk with `CanUnlearn` over the whole tree. Between frames the block holds only the nodes the page points
   at (the active, picked, selected, hovered and nearest ones), so the tooltip, the learn and unlearn input and the
   gamepad pick read the right node. Hover timing, the hover sound and the selection lock behave as in the game.
-- **When the tree changes** (a node learned, a world change, mods reloaded) Kiln rebuilds its copy by node id and keeps
-  the hover and selection; a tree that shrinks back under the caps goes back to the game's own page. A page not drawn
+- **When the tree changes** (a world change, mods reloaded) Kiln rebuilds its copy by node id and keeps the hover and
+  selection; a tree that shrinks back under the caps goes back to the game's own page. Learning or unlearning a node
+  needs no rebuild: Kiln reads every node's state each frame, as the game's page does. A page not drawn
   for a while gives its copy up and is rebuilt by the game's `Init` when it opens again.
 - **A fault** (a read or write Kiln could not make) turns the feature off until the game restarts: the open page is
   rebuilt by the game's own `Init`, so it shows the first 256 nodes again, and kiln.log says so.
