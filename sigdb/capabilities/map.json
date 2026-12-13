@@ -116,6 +116,8 @@
           "map/canvas.play_data",
           "map/canvas.world_size",
           "map/canvas.material",
+          "map/canvas.lod",
+          "map/canvas.lod_count",
           "ui/sys.data",
           "ui/state.ui_state",
           "ui/state.play",

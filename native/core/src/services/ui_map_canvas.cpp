@@ -38,6 +38,7 @@ struct CanvasSites {
     int64_t scope_node = 0, node_rect = 0, ctx_kind = 0, kind_draw = 0, draw_list = 0, clip_depth = 0;
     int64_t scissor_depth = 0, scissor_count = 0, windows = 0, window_count = 0, window_node = 0, terrain = 0, fog = 0;
     int64_t zoom = 0, size = 0, fit = 0, hud_flags = 0, hide_hud = 0;
+    int64_t lod = 0, lod_count = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
 };
@@ -128,6 +129,20 @@ uint64_t canvas_session() {
     return env().map_world && env().map_world(&session, &live) && live ? session : 0;
 }
 
+// MapCanvasDraw interpolates adjacent levels when there are at least two. Its zero-offset
+// path still dereferences both rows. Probe both ends of the relative array once per HUD pass.
+bool canvas_lod_ready(uintptr_t draw) {
+    uint32_t count = 0;
+    if (!game_read(draw + g_cs.lod_count, &count)) return false;
+    if (count < 2) return true;
+    int32_t offset = 0;
+    const uintptr_t field = draw + g_cs.lod;
+    if (!game_read(field, &offset) || !offset) return false;
+    const uintptr_t rows = field + offset;
+    uint8_t row[28];  // kiln-game-value: @map/canvas.lod advances by 0x1c
+    return env().read(row, rows, sizeof row) && env().read(row, rows + (count - 1ull) * sizeof row, sizeof row);
+}
+
 CanvasFrame canvas_frame_now() {
     CanvasFrame f;
     f.session = canvas_session();
@@ -166,7 +181,8 @@ CanvasFrame canvas_frame_now() {
     uintptr_t terrain = 0, fog = 0;
     float ws[2] = {}, base = 0;
     f.map_ready = game_read(g_cs.frame_ctx, &g) && g && game_read(g + static_cast<uintptr_t>(g_cs.frame_draw), &draw_ctx) &&
-                  draw_ctx && game_read(g + static_cast<uintptr_t>(g_cs.frame_play), &pp) && pp && game_read(pp, &q) && q &&
+                  draw_ctx && canvas_lod_ready(draw_ctx) &&
+                  game_read(g + static_cast<uintptr_t>(g_cs.frame_play), &pp) && pp && game_read(pp, &q) && q &&
                   game_read(q + static_cast<uintptr_t>(g_cs.play_data), &upd) && upd == play &&
                   game_read(upd + static_cast<uintptr_t>(g_cs.material), &mat) && mat &&
                   game_read(mat + g_cs.terrain, &terrain) && terrain && game_read(mat + g_cs.fog, &fog) && fog &&
@@ -487,6 +503,7 @@ void map_canvas_plan() {
                             {"map/view.zoom", &s.zoom, 0x3f8},            {"map/view.size", &s.size, 0x3f8},
                             {"map/view.fit", &s.fit, 0x3fc},              {"map/canvas.frame_play", &s.frame_play, 0x10000},
                             {"map/canvas.frame_draw", &s.frame_draw, 0x10000}, {"map/canvas.play_data", &s.play_data, 0x10000},
+                            {"map/canvas.lod", &s.lod, 0x10000}, {"map/canvas.lod_count", &s.lod_count, 0x10000},
                             {"map/canvas.world_size", &s.world_size, 0x1000000}, {"map/canvas.material", &s.material, 0x1000000},
                             {"map/canvas.hud_flags", &s.hud_flags, 0x100000}, {"map/canvas.hide_hud", &s.hide_hud, 0x7fffffff},
                             {"ui/sys.data", &s.sys_data, 0x100000},       {"ui/state.ui_state", &s.state_ui, 0x100000},

@@ -49,6 +49,7 @@ CANVAS = {'map/canvas.windows': 0x4690, 'map/canvas.window_count': 0x4698, 'map/
           'ui/scope.node': 8, 'ui/node.rect': 0x114, 'ui/ctx.kind': 8, 'ui/ctx.kind_draw': 4, 'ui/ctx.draw_list': 0x6ce0,
           'ui/ctx.clip_depth': 0x1b0, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.fit': 0x58,
           'map/canvas.frame_play': 0xd0, 'map/canvas.frame_draw': 0xc8, 'map/canvas.play_data': 0x38,
+          'map/canvas.lod': 0xf540, 'map/canvas.lod_count': 0xf544,
           'map/canvas.world_size': 0x371fa0, 'map/canvas.material': 0x371fc0, 'ui/sys.data': 0x48,
           'ui/state.ui_state': 0xc, 'ui/state.play': 0x38, 'ui/play.hud_screen': 0x1cd8, 'ui/sys.frame_arg': 0x10,
           'ui/sys.canvas_w': 0x30, 'ui/sys.canvas_h': 0x34}
@@ -228,6 +229,10 @@ def run(exe, h):
           f'{build}: the shader and material gates bypass the entire seven-byte terrain confirmation site')
     window = hits_of(image, canvas_doc['symbols']['@map/canvas.window']['find'][0]['pattern'])[0]
     check(call_target(img, draw + 0xb6) == window, f'{build}: MapCanvasDraw calls the measured window getter')
+    check(rva['@map/canvas.lod'] == draw + 0x17d and
+          img[draw + 0x1d6:draw + 0x1dd] == bytes.fromhex('48 8d 81 40 f5 00 00') and
+          img[draw + 0x23d:draw + 0x241] == bytes.fromhex('48 83 c2 1c'),
+          f'{build}: the map detail rows are relative to their signed offset and have a 28-byte stride')
     for part in ('material', 'fog'):
         address = hits_of(image, canvas_doc['symbols']['@map/canvas.' + part]['find'][0]['pattern'])[0]
         check(h['root_of'](funcs, img, address)[0] == draw, f'{build}: the {part} test belongs to MapCanvasDraw')

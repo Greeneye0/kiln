@@ -80,6 +80,15 @@
         }
       ]
     },
+    "@map/canvas.lod": {
+      "comment": "MapCanvasDraw at 0xd9647d reads the count, then a signed offset relative to its field for two or more 28-byte rows. Zero offset still takes the low-address reads at 0xd964ac.",
+      "find": [
+        {
+          "pattern": "45 8B 9A {map/canvas.lod_count:d32} 48 89 44 24 40 89 44 24 48 0F 11 44 24 30 4D 3B D8 0F 86 ?? ?? ?? ?? 4D 63 8A {map/canvas.lod:d32} BA 1C 00 00 00 45 85 C9 75 14 8B 42 FC",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 512}
+        }
+      ]
+    },
     "@map/canvas.material": {
       "comment": "MapCanvasDraw's map material block (27234833 0xd96e1b): the play data + map/canvas.material, followed without a test.",
       "find": [
@@ -113,6 +122,8 @@
     "map/canvas.play_data": {"min_votes": 1},
     "map/canvas.world_size": {"min_votes": 1},
     "map/canvas.material": {"min_votes": 1},
+    "map/canvas.lod": {"min_votes": 1},
+    "map/canvas.lod_count": {"min_votes": 1},
     "map/view.fit": {"min_votes": 2}
   },
   "features": {
@@ -135,6 +146,7 @@
         "@map/canvas.world",
         "@map/canvas.reads",
         "@map/canvas.material",
+        "@map/canvas.lod",
         "@map/view.fit_init"
       ],
       "constants": [
@@ -161,6 +173,8 @@
         "map/canvas.play_data",
         "map/canvas.world_size",
         "map/canvas.material",
+        "map/canvas.lod",
+        "map/canvas.lod_count",
         "ui/sys.data",
         "ui/state.ui_state",
         "ui/state.play",
@@ -200,6 +214,8 @@
               "map/canvas.play_data": 56,
               "map/canvas.world_size": 3612576,
               "map/canvas.material": 3612608,
+              "map/canvas.lod": 62784,
+              "map/canvas.lod_count": 62788,
               "ui/sys.data": 72,
               "ui/state.ui_state": 12,
               "ui/state.play": 56,

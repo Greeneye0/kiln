@@ -23,9 +23,10 @@ struct MapCtx {
     alignas(16) uint8_t upd[0x200] = {};
     uintptr_t frame_ctx = 0, pp = 0, material[4] = {0, 0x5151, 0, 0x5252};
     float fit_base = 2048.0f;
+    struct { int32_t offset; uint32_t count; float rows[14]; } lod{8, 2, {}};
     void wire(bool ready = true) {
         frame_ctx = reinterpret_cast<uintptr_t>(g);
-        FakeGame::put(g, kFrameDraw, uintptr_t{0x7777});
+        FakeGame::put(g, kFrameDraw, reinterpret_cast<uintptr_t>(&lod) - 8);
         pp = reinterpret_cast<uintptr_t>(q);
         FakeGame::put(g, kFramePlay, reinterpret_cast<uintptr_t>(&pp));
         FakeGame::put(q, kPlayData, reinterpret_cast<uintptr_t>(upd));
@@ -185,6 +186,8 @@ void measured() {
     fake::constants["map/view.fit"] = 0x58;
     fake::constants["map/canvas.frame_play"] = kFramePlay;
     fake::constants["map/canvas.frame_draw"] = kFrameDraw;
+    fake::constants["map/canvas.lod"] = 8;
+    fake::constants["map/canvas.lod_count"] = 12;
     fake::constants["map/canvas.play_data"] = kPlayData;
     fake::constants["map/canvas.world_size"] = kWorld;
     fake::constants["map/canvas.material"] = kMaterial;
@@ -537,6 +540,17 @@ void readiness_and_passes() {
     frame(g);
     CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY, "the frame context's draw pointer missing: same");
     g_mc.wire(true);
+    g_mc.lod.offset = 0;
+    frame(g);
+    CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+          "a nonempty LOD table with no storage cannot enter the game draw");
+    g_mc.lod.offset = 8;
+    fake::unreadable.insert(reinterpret_cast<uintptr_t>(&g_mc.lod.rows[13]));
+    frame(g);
+    CHECK(calls.empty() && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
+          "an unreadable final LOD row waits before opening a scope");
+    fake::unreadable.clear();
+    calls.clear();
     fake::unreadable.insert(reinterpret_cast<uintptr_t>(g_mc.upd) + kWorld);
     frame(g);
     fake::unreadable.clear();
