@@ -449,6 +449,36 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void RejectShortAndIncompleteTailsBeforeCallingAnyNewSlot()
+    {
+        var t = FakeMapV5.Table;
+        t->Header.Version = 3;
+        Refused();
+        t->Header.Version = 4;
+        t->Header.Size = 215;
+        Refused();
+        t->Header.Size = 216;
+        var info = t->PanInfo;
+        t->PanInfo = null;
+        Refused();
+        t->PanInfo = info;
+        t->CanvasUpdate = null;
+        Refused();
+
+        static void Refused()
+        {
+            Assert.False(Map.CanvasesAvailable);
+            Assert.False(Map.PanLimitsAvailable);
+            using var canvas = Draw();
+            using var pan = Map.LimitPan(Around);
+            Assert.False(canvas.Ready);
+            Assert.NotEmpty(canvas.Reason);
+            Assert.Empty(FakeMapV5.Created);
+            Assert.Empty(FakeMapV5.Limits);
+        }
+    }
+
+    [Fact]
     public void CanvasesAvailableFollowsTheService()
     {
         Assert.True(Map.CanvasesAvailable);
