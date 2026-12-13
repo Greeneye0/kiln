@@ -177,10 +177,13 @@ The launcher never writes Steam's files: no `shortcuts.vdf`, no `localconfig.vdf
 steps instead:
 
 - **Proton:** if Kiln does not load, Enshrouded's launch options can use `WINEDLLOVERRIDES="dinput8=n,b" %command%`
-  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and some recent Valve builds). The launcher
-  suppresses routine `dinput8` advice for GE-Proton11-11+ selected per game, or as Steam's global
-  default (`CompatToolMapping/0`) without an app-specific mapping. It keeps a fallback on the
-  **No Kiln** path when the override is missing, plus the separate chained-loader warning (issue #77). The state comes from `game_status.launchOptions` (a
+  to load Kiln's `dinput8.dll` (unnecessary with GE-Proton 11-11 and newer, and Valve's Proton 11). 0.2.0-dev.33: what
+  the last start under Proton did decides first ([engines.md](../engines.md#starting-the-game-from-bottles-lutris-or-plain-wine)):
+  a start that loaded Kiln with no override means Help shows "Not needed with your Proton" with a quiet "Kiln loaded
+  without it on your last start."; a start that did not load it means "Needed for this game". With no such start
+  the runner decides: GE-Proton11-11+ or Valve's Proton 11 selected per game, as Steam's global default
+  (`CompatToolMapping/0`), or (with no mapping, as on a Steam Deck) the build that ran the prefix last. It keeps a
+  fallback on the **No Kiln** path when the override is missing, plus the separate chained-loader warning (issue #77). The state comes from `game_status.launchOptions` (a
   read-only look at Steam's config). Steps: Steam button, Library, Enshrouded, the gear (or ☰), Properties, General,
   Launch Options; Steam + X for the keyboard. Measured 2026-11-07 (desktop, outside Steam's launch, Proton's loaddll
   trace): Proton Experimental 11.0-20261027b and UMU-Proton 10.0-4 load the game folder's `DINPUT8.dll` as native
