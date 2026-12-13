@@ -577,6 +577,19 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void ACompletedBackupNamedPartialCanBeListedAndRestored()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backup = SavesBackups.Create("restore.partial", 1, 1001, SaveReason.Backup);
+        Assert.Equal(backup, Assert.Single(SavesBackups.List()));
+        Assert.Equal(backup, SavesBackups.StageRestore("restore.partial"));
+    }
+
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();

@@ -53,9 +53,12 @@ internal static class SavesBackups
                        ?? throw new InvalidOperationException($"backup '{name}' not made: mod data generation {rev} has no usable manifest on disk");
         var created = DateTimeOffset.UtcNow;
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";
+        // Keep completed names distinct from the marker for interrupted backups. Never
+        // resume a previous attempt's scratch directory, even after a clock rollback.
+        if (folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
         var dest = Path.Combine(Dir, folder);
         for (var n = 2; Directory.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
-        var tmp = dest + ".partial";
+        var tmp = Path.Combine(Dir, $"_{Guid.NewGuid():N}.partial");
         Directory.CreateDirectory(Path.Combine(tmp, "savegame"));
         var files = new JsonArray();
         long bytes = 0;
