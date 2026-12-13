@@ -68,9 +68,10 @@ private void RegisterCharm(ItemId charm)
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 8 player storages and
-  takes one 8-slot page of the 256 slots all mods' storages share (32 pages). Past either limit the call throws an
-  `InvalidOperationException` naming it; a slot with a `Where` filter declared before the world has loaded its items
-  is checked once it has, and is then logged as not registered instead.
+  takes one 8-slot page of the 256 slots all mods' storages share (32 pages). Exceeding the per-mod limit throws
+  `InvalidOperationException` immediately, including for pending slots. Exceeding the shared limit throws the
+  same exception during immediate registration. If a `Where` filter must wait for the catalog, Kiln checks the
+  shared limit on the server tick and logs a registration failure there.
 - `Accepts`, `Equipped`, `Equip` and `Unequip` run on the server tick thread. In Kiln.TestKit, `Equip` and
   `Unequip` answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
   declaration, the filter with `Accepts` and your change handler there, and the moves on a real server.
