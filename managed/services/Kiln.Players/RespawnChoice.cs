@@ -21,8 +21,7 @@ namespace Kiln;
 
 /// <summary>A Flame Altar picked as the world's preferred spawn altar (<see cref="Players.PreferredRespawnAltar"/>). Since
 /// dev.33.</summary>
-/// <param name="BaseId">The base's id: the altar's <c>BaseIdComponent.baseId</c>, stable across restarts (the altar's
-/// entity id is per session).</param>
+/// <param name="BaseId">The stable identifier of the base. The altar's entity ID can change between sessions.</param>
 /// <param name="Altar">The altar entity in the server world now; <see cref="EntityId.None"/> when no loaded altar carries
 /// that base id (its area is not loaded, or the altar is gone).</param>
 /// <param name="Position">Where the altar stands; null when it is not in the world now.</param>
@@ -340,10 +339,10 @@ public static partial class Players
     }
 
     /// <summary>Makes <paramref name="altar"/> the world's preferred spawn altar on behalf of <paramref name="player"/>, as the
-    /// altar menu's "Set as preferred spawn altar" does (since dev.33). The game's own check applies: the player's user group
-    /// must be allowed to extend bases. Kiln's gameplay veto applies too: zones and protected objects that deny
-    /// <c>GameplayActions.Altar</c>, and handlers of <c>AltarActionEvent</c> (posted with <c>Action</c> SetAsSpawn), refuse it.
-    /// The value is one per world (every player's altar menu shows the same preferred altar); a player's own last respawn
+    /// altar menu's "Set as preferred spawn altar" does (since dev.33). The player's group must be allowed to extend bases.
+    /// Object and zone rules can cancel the injected <c>AltarActionEvent</c> for <c>SetAsSpawn</c>. Handlers that receive
+    /// canceled events can change that decision. A canceled action leaves the choice unchanged.
+    /// The preference is shared by the world. The player's own last respawn
     /// point (<see cref="RespawnPointOf"/>) is unchanged. A tracked write is confirmed by reading the server value
     /// back in the same session. Confirmation covers the server value only. Server tick thread, including a host's
     /// server world. A joined client has no authority.</summary>
