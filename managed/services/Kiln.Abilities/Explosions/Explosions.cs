@@ -183,12 +183,17 @@ internal sealed class ExplosionWorld : IExplosionWorld
         return null;
     }
 
-    public string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier)
+    public string? GuardInput(ExplosionPath path, Guid? template)
     {
+        // RunImpact registers overrides *after* spawning. A missing instance hook would leave a live, unconfigured
+        // blast. Check the same live dependencies as the rows, even before their first periodic refresh.
+        var basis = AbilitiesCaps.BuffsNow();
+        if (basis.State != CapabilityState.Available) return basis.Text;
+        if (!ServerWorldLinks.Here) return "the server world is not stepping here";
         if (ExplosionGuard.Native(ApplyDamageArgc()) is { } native) return native;
-        return path == ExplosionPath.Exact
-            ? ExplosionGuard.ExactProgram(Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.Program)))
-            : ExplosionGuard.CarrierProgram(Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.CarrierProgram)));
+        if (path == ExplosionPath.Exact) return ExplosionGuard.ExactInput();
+        if (template is not { } id) return "no carrier template";
+        return ExplosionGuard.CarrierInput(id);
     }
 
     public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs) =>

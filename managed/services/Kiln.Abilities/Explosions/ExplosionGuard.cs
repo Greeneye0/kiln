@@ -46,6 +46,41 @@ internal static class ExplosionGuard
         return $"the game's explosion program {ExplosionCore.CarrierProgram} has no one-byte CanBeBlocked variable on this build";
     }
 
+    internal static string? ExactInput()
+    {
+        var id = Abilities.Programs.IdOf(ExplosionCore.Program);
+        // Until first use the shipped blob (checked by the assembly and embedded-resource tests) will be registered.
+        if (Abilities.Programs.Info(id) is not { } info) return null;
+        if (info.Guid != ExplosionCore.Program || !info.FromKiln) return "the exact explosion program id is already in use";
+        return ExactProgram(Abilities.Programs.Variables(id));
+    }
+
+    internal static string? CarrierInput(Guid? template = null)
+    {
+        // RunImpact resolves the override against the *spawned* entity's Impact program via kiln.world.
+        if (!World.Available || !ReflectedResources.Available) return "the carrier's Impact program cannot be read";
+        var data = LivePreviewData.Now();
+        if (template is { } t && data.Template(t)?.Program != ExplosionCore.CarrierProgram)
+            return "the selected carrier does not have the verified explosion program";
+        var id = Abilities.Programs.IdOf(ExplosionCore.CarrierProgram);
+        if (Abilities.Programs.Info(id)?.Guid != ExplosionCore.CarrierProgram) return "the carrier program is not registered";
+        return CarrierBinding(Abilities.Programs.Variables(id), data.Program(ExplosionCore.CarrierProgram));
+    }
+
+    internal static string? CarrierBinding(IReadOnlyList<ImpactVariable> vars, ImpactProgramModel? program)
+    {
+        if (CarrierProgram(vars) is { } why) return why;
+        var input = Abilities.FindVar(vars, ExplosionCore.CanBeBlockedKey)!;
+        if (program is null || program.Guid != ExplosionCore.CarrierProgram || (uint)input.Index >= program.Vars.Length ||
+            program.Vars[input.Index] != new ImpactVar(input.NameHash, input.ConfigId, input.Type, input.Size, input.Offset) ||
+            program.Written(input.Index))
+            return "the carrier's guard input does not match the registered layout or is overwritten";
+        var hits = program.Calls.Where(c => c.Native == ExplosionCore.ApplyDamageHash).ToArray();
+        return hits.Length != 0 && hits.All(c => c.Args.Length == ExplosionCore.ApplyDamageArgc &&
+            c.Args[ExplosionCore.CanBeBlockedArg] == input.Index)
+            ? null : "the carrier's CanBeBlocked variable does not feed every hit";
+    }
+
     /// <summary>A guard row: the blast's own path must be usable (<paramref name="basis"/>: what an impact Kiln spawns
     /// needs, <c>abilities.buffs</c>'s decision), on a server world (not <paramref name="joined"/>); then
     /// <paramref name="input"/> decides (null: available; text: unavailable, the input is missing). <paramref name="read"/>
@@ -74,11 +109,8 @@ internal static class ExplosionGuard
             if (read)
             {
                 native = Native(ExplosionWorld.ApplyDamageArgc());
-                // the exact program is Kiln's own blob: until Explode registers it, the shipped one decides (its two
-                // variables are pinned by tools/impact/tests/test_explosion_program.py)
-                var mine = Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.Program));
-                exact = native ?? (mine.Count == 0 ? null : ExactProgram(mine));
-                carrier = native ?? CarrierProgram(Abilities.Programs.Variables(Abilities.Programs.IdOf(ExplosionCore.CarrierProgram)));
+                exact = native ?? ExactInput();
+                carrier = native ?? CarrierInput();
             }
             var e = Decide(joined, basis, read, exact);
             ServiceCaps.Report(Explosions.GuardExactCapability, e.State, e.Reason, e.Text);

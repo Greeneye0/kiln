@@ -31,8 +31,10 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
   - pending until a server world's registries are read;
   - unavailable (`SymbolMissing`) when the registered `applyDamage` does not take 25 arguments, when Kiln's exact
     program in this world lacks its two one-byte guard variables (exact), or when the game's explosion program
-    `80a2448f` lacks its one-byte `CanBeBlocked` variable (config `0xae79ac62`; carrier);
-  - available otherwise.
+    `80a2448f` lacks a one-byte boolean `CanBeBlocked` (config `0xae79ac62`) feeding every damage call.
+    The carrier path also needs kiln.world and reflected resources to identify the program.
+  - For an explicit choice Kiln verifies the selected template before admission and repeats the check after a wait.
+    A changed or unreadable carrier template is refused even when the general carrier row is available.
 - **Refusal.** An explicit value on a path whose guard input is missing is refused before anything happens: no spawn,
   no hit, no look, no crater, no zone or ground work. `ExplosionResult.Refusal` is `TerrainRefusal.Unsupported` and
   `Reason` says why. Explode never switches path or radius to honour the choice, and never refunds damage. An unset

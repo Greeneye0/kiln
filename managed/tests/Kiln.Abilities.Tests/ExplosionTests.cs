@@ -57,15 +57,16 @@ public sealed class ExplosionTests
         }
 
         public Guid? Template(string name) => Templates.TryGetValue(name, out var g) ? g : null;
-        public string? EnsureProgram() => ProgramMissing;
+        public int Registrations;
+        public string? EnsureProgram() { Registrations++; return ProgramMissing; }
 
         // ExplosionSpec.Blockable (33.x): why the path's guard input is missing (null: there)
         public string? GuardExactMissing, GuardCarrierMissing;
         public readonly List<(ExplosionPath Path, string? Carrier)> GuardAsks = [];
 
-        public string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier)
+        public string? GuardInput(ExplosionPath path, Guid? template)
         {
-            GuardAsks.Add((path, carrier?.Name));
+            GuardAsks.Add((path, template is null ? null : Templates.Single(t => t.Value == template).Key));
             Log.Add("guard");
             return path == ExplosionPath.Exact ? GuardExactMissing : GuardCarrierMissing;
         }

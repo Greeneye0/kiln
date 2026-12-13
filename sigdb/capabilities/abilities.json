@@ -720,8 +720,8 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:52-63",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:179-192",
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:49-56",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:178-196",
         "managed/services/Kiln.Abilities/Explosions/programs/explosion_area.kimp:90-97",
         "tools/impact/tests/test_explosion_program.py:240-243"
       ],
@@ -740,13 +740,16 @@
         "capabilities": [
           "abilities.buffs",
           "abilities.natives",
-          "abilities.programs"
+          "abilities.programs",
+          "kiln.world",
+          "kiln.types",
+          "assets.resources"
         ]
       },
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the carrier path: the game's explosion program 80a2448f's CanBeBlocked variable (config 0xae79ac62, wired to applyDamage args[19]) set in this blast's own impact instance (Abilities.RunImpact configs); unset, the template's own value (no carrier sets it: unblockable)",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:269"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:268"
         }
       ],
       "api": [
@@ -754,8 +757,8 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:52-63",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:179-192"
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:58-82",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:178-196"
       ],
       "confidence": "checked",
       "note": "all 21 carrier templates run program 80a2448f (kfc template decode, servers 27235125 / clients 27234833); decided apart from abilities.explosion_guard.exact"

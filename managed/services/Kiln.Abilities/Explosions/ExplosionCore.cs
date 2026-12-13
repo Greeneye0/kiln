@@ -45,9 +45,8 @@ internal interface IExplosionWorld
     string? EnsureProgram();
     /// <summary>The guard input of <paramref name="path"/> can take an explicit ExplosionSpec.Blockable here (the exact
     /// program's two variables in this world's registry; the carrier program's CanBeBlocked variable; the game's applyDamage
-    /// with its canBeBlocked argument): null, else why not. Asked only for an explicit value, after
-    /// <see cref="EnsureProgram"/> on the exact path, before anything is spawned.</summary>
-    string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier);
+    /// with its canBeBlocked argument): null, else why not. Checked only for an explicit value, before admission and again if admission waited.</summary>
+    string? GuardInput(ExplosionPath path, Guid? template);
     /// <summary>Spawns an impact template bound to <paramref name="root"/> (none: no hierarchy) with these configs.</summary>
     (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs);
     /// <summary>Runs a program on the generic impact entity bound to <paramref name="root"/>.</summary>
@@ -389,27 +388,35 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             Refusal = why, Reason = reason, DisplayName = display, Carrier = carrier?.Name ?? "",
         };
         if (world.Unavailable() is { } off) return Fail(TerrainRefusal.Failed, off);
-        if (!await Admit(owner, KindExplosion, Explosions.ExplosionsPerTick))
+        Guid? selected = null;
+        ExplosionResult? CheckChoice(bool choice)
+        {
+            if (path == ExplosionPath.Carrier && (selected = world.Template(carrier!.Name)) is null)
+                return Fail(TerrainRefusal.Failed, $"the game has no template {carrier!.Name}");
+            return world.GuardInput(path, selected) is { } reason
+                ? Fail(TerrainRefusal.Unsupported, GuardRefusal(choice, path, reason)) : null;
+        }
+        if (s.Blockable is { } choice && CheckChoice(choice) is { } refused) return refused;
+        var admission = Admit(owner, KindExplosion, Explosions.ExplosionsPerTick);
+        var waited = !admission.IsCompleted;
+        if (!await admission)
             return Fail(TerrainRefusal.Budget, $"{Explosions.QueueLimit} explosions of this mod are waiting already");
         if (world.Unavailable() is { } gone) return Fail(TerrainRefusal.Failed, gone);
+        if (waited && s.Blockable is { } again && CheckChoice(again) is { } changed) return changed;
         EntityId entity, look = EntityId.None;
         float hitRadius;
         if (path == ExplosionPath.Carrier)
         {
-            if (world.Template(carrier!.Name) is not { } template)
-                return Fail(TerrainRefusal.Failed, $"the game has no template {carrier.Name}");
-            if (s.Blockable is { } b && world.GuardInput(path, carrier) is { } guardWhy)
-                return Fail(TerrainRefusal.Unsupported, GuardRefusal(b, path, guardWhy));
-            var (e, err) = world.RunImpact(template, at, s.Owner, CarrierConfigs(s, carrier));
-            if (err is not null) return Fail(TerrainRefusal.Failed, $"{carrier.Name} did not start: {err}");
+            if ((selected ?? world.Template(carrier!.Name)) is not { } template)
+                return Fail(TerrainRefusal.Failed, $"the game has no template {carrier!.Name}");
+            var (e, err) = world.RunImpact(template, at, s.Owner, CarrierConfigs(s, carrier!));
+            if (err is not null) return Fail(TerrainRefusal.Failed, $"{carrier!.Name} did not start: {err}");
             entity = e;
-            hitRadius = carrier.Radius;
+            hitRadius = carrier!.Radius;
         }
         else
         {
             if (world.EnsureProgram() is { } why) return Fail(TerrainRefusal.Failed, why);
-            if (s.Blockable is { } b && world.GuardInput(path, null) is { } guardWhy)
-                return Fail(TerrainRefusal.Unsupported, GuardRefusal(b, path, guardWhy));
             var (e, err) = world.RunProgram(Program, at, s.Owner, ProgramConfigs(s));
             if (err is not null) return Fail(TerrainRefusal.Failed, $"Kiln's explosion program did not start: {err}");
             entity = e;

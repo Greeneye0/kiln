@@ -57,7 +57,7 @@ internal sealed class ExplosionsFake : IKitFake
 
         public string? EnsureProgram() => null;
 
-        public string? GuardInput(ExplosionPath path, ExplosionCarrier? carrier)
+        public string? GuardInput(ExplosionPath path, Guid? template)
         {
             lock (s.Lock)
                 return path == ExplosionPath.Exact

@@ -83,7 +83,7 @@ public sealed class ExplosionGuardTests
         var look = Assert.Single(_w.Impacts).Configs;
         Assert.False(look.ContainsKey(ExplosionCore.CanBeBlockedKey));
         Assert.False(look.ContainsKey(ExplosionCore.SetBlockableKey));
-        // the guard is asked after the program is there and before anything spawns
+        // the guard is asked before anything spawns
         Assert.Equal(["guard", "impact"], _w.Log);
     }
 
@@ -130,6 +130,18 @@ public sealed class ExplosionGuardTests
         Assert.Equal(EntityId.None, r.Entity);
         Assert.Equal(EntityId.None, r.LookEntity);
         Assert.Equal(["guard"], _w.Log);
+    }
+
+    [Fact]
+    public async Task AnUnsupportedChoiceCannotRegisterAProgramOrConsumeTheStepBudget()
+    {
+        var core = Core();
+        _w.GuardExactMissing = "no instance hooks";
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++)
+            Assert.Equal(TerrainRefusal.Unsupported, (await core.Explode("mod", At, Spec(ExplosionPath.Exact, true))).Refusal);
+        Assert.Equal(0, _w.Registrations);
+        Assert.True(core.Explode("mod", At, Spec(ExplosionPath.Exact, null)).IsCompletedSuccessfully);
+        Assert.Empty(_w.Ticks);
     }
 
     [Fact]
@@ -181,12 +193,14 @@ public sealed class ExplosionGuardTests
     }
 
     [Fact]
-    public async Task AMissingProgramIsFailedBeforeTheGuardIsAsked()
+    public async Task AProgramRegistrationFailureStillFailsWithoutSpawning()
     {
         _w.ProgramMissing = "refused";
         var r = await Core().Explode("mod", At, Spec(ExplosionPath.Exact, false));
         Assert.Equal(TerrainRefusal.Failed, r.Refusal);
-        Assert.Empty(_w.GuardAsks);
+        Assert.Single(_w.GuardAsks);
+        Assert.Empty(_w.Programs);
+        Assert.Empty(_w.Impacts);
     }
 
     // ------------------------------------------------------------------------------------ the pure checks ----------
@@ -231,6 +245,52 @@ public sealed class ExplosionGuardTests
         Assert.NotNull(ExplosionGuard.CarrierProgram([Var("CanBeBlocked", 1, 0x12345678)]));  // another config
         Assert.NotNull(ExplosionGuard.CarrierProgram([Var("CanBeBlocked", 4, 0xae79ac62)]));  // another size
         Assert.NotNull(ExplosionGuard.CarrierProgram([Var("Other", 1, 0xae79ac62)]));         // another name
+    }
+
+    [Fact]
+    public void EmbeddedBlobHasBothHitPathsAndTheNewBooleanIsAnInput()
+    {
+        var model = ImpactProgramModel.Decode(ExplosionProgram.Blob);
+        Assert.Equal(ExplosionCore.Program, model.Guid);
+        var hits = model.Calls.Where(c => c.Native == ExplosionCore.ApplyDamageHash).ToArray();
+        Assert.Equal(2, hits.Length);
+        Assert.Equal(-1, hits[0].Args[19]);
+        var connected = hits[1].Args[19];
+        Assert.Equal(ImpactTypes.Bool, model.Vars[connected].Type);
+        Assert.False(model.Written(connected));
+        Assert.Equal(AbilitiesNative.Fnv("CanBeBlocked::value"), model.Vars[connected].Name);
+        Assert.Equal(hits[0].Args.Where((_, i) => i != 19), hits[1].Args.Where((_, i) => i != 19));
+    }
+
+    [Fact]
+    public void ACarrierNeedsTheRegisteredSlotWiredToEveryHit()
+    {
+        var input = Var("CanBeBlocked::value", 1, ExplosionCore.CanBeBlockedConfig) with { NameHash = 0x1000 };
+        uint[] Hit(int argument) =>
+            [.. Enumerable.Repeat(12u, 24 - argument), 11, 0xffff0000u, .. Enumerable.Repeat(12u, argument),
+                19, 1, ExplosionCore.ApplyDamageHash, 27];
+        ImpactProgramModel Model(params uint[] words) => ImpactProgramModel.Decode(
+            SpellPreviewTests.Blob(ExplosionCore.CarrierProgram, [new(input.ConfigId, input.Type, 1)], words));
+        Assert.Null(ExplosionGuard.CarrierBinding([input], Model(Hit(19))));
+        Assert.NotNull(ExplosionGuard.CarrierBinding([input], Model([.. Hit(19), .. Hit(18)])));
+        Assert.NotNull(ExplosionGuard.CarrierBinding([input], Model([.. Hit(19), 24, 0xffff0000u])));
+        Assert.NotNull(ExplosionGuard.CarrierBinding([input with { Offset = 1 }], Model(Hit(19))));
+        Assert.NotNull(ExplosionGuard.CarrierBinding([input], null));
+    }
+
+    [Fact]
+    public async Task AWaitingBlastRechecksItsInputInTheNewStep()
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; i++)
+            await core.Explode("mod", At, Spec(ExplosionPath.Carrier, null));
+        var waiting = core.Explode("mod", At, Spec(ExplosionPath.Carrier, true));
+        Assert.False(waiting.IsCompleted);
+        _w.GuardCarrierMissing = "carrier changed";
+        _w.Advance();
+        Assert.Equal(TerrainRefusal.Unsupported, (await waiting).Refusal);
+        Assert.Equal(Explosions.ExplosionsPerTick, _w.Impacts.Count);
+        Assert.Equal(2, _w.GuardAsks.Count);
     }
 
     [Fact]
