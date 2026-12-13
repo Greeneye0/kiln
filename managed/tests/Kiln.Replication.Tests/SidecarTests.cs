@@ -262,14 +262,20 @@ public sealed class SidecarTests : IDisposable
         Assert.Empty(client.Due(10));
     }
 
-    [Fact]
-    public void Lost_authority_clears_the_last_point_and_holds_without_proof()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_resync_does_not_cancel_a_refused_point_clear_after_losing_authority_or_removing_the_point(bool loseAuthority)
     {
         const uint child = 5000, peer = 0x10003;
-        var point = new AttachmentPointWire { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
         var ext = AttachmentPointSidecar.Register(_name);
         _dispose.Add(ext);
-        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) => { value = point; return true; }));
+        var active = true;
+        _dispose.Add(ext.On<FakeFuel>((EntityId _, ref AttachmentPointWire value) =>
+        {
+            value = new() { Child = child, World = 4, ChildGeneration = 8, Qw = 1 };
+            return active;
+        }));
         var host = new Host();
         host.WithFuel.Add(child);
         host.Net[peer] = Peer(peer, NetPeerState.Ready, Advert(ext));
@@ -279,13 +285,14 @@ public sealed class SidecarTests : IDisposable
         server.Step(1, 101);
         Assert.Single(host.Of(peer, SidecarWire.Update));
         host.Sent.Clear();
-        host.Incarnations.Clear();
+        if (loseAuthority) host.Incarnations.Clear();
+        else active = false;
         host.RefuseOnce = SidecarWire.Clear;
         server.Step(2, 102);
-        Assert.Empty(host.Of(peer, SidecarWire.Clear));
+        Assert.Empty(Clears(host, peer));
         Assert.True(server.OnResync(peer, [new(child, 100)], 3));
         server.Step(3, 103);
-        Assert.Single(host.Of(peer, SidecarWire.Clear));
+        Assert.Equal(new SidecarWire.Key(child, 100, ext.Id), Assert.Single(Clears(host, peer)));
         Assert.Empty(host.Of(peer, SidecarWire.Update));
     }
 

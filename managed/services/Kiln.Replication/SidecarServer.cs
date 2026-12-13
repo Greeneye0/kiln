@@ -211,9 +211,15 @@ internal sealed class SidecarServerCore(ISidecarHost host, bool settled)
         {
             if (!p.Tracked.TryGetValue(it.Entity, out var createTick)) continue;
             foreach (var ext in Sidecars.Registered())
-                if (!ext.StrictOrder || (createTick == it.CreateTick &&
-                    host.TrackedIncarnation(peer, it.Entity, createTick) is { World: not 0 }))
-                    p.Sent.Remove((it.Entity, ext.Id));
+            {
+                var key = (it.Entity, ext.Id);
+                if (!ext.StrictOrder) p.Sent.Remove(key);
+                // An ordered clear can still be waiting for transport. Force a comparison without
+                // forgetting that the client may still hold the previous value.
+                else if (createTick == it.CreateTick && p.Sent.ContainsKey(key) &&
+                         host.TrackedIncarnation(peer, it.Entity, createTick) is { World: not 0 })
+                    p.Sent[key] = Unconfirmed;
+            }
         }
         return true;
     }
