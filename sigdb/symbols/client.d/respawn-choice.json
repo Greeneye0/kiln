@@ -1,0 +1,34 @@
+{
+ "format": 1,
+ "side": "client",
+ "extends": "server.d/respawn-choice.json",
+ "comment": "dev.33 api-movement Q2 on a host's server world: the same base_player_action SetAsPreferredSpawnAltar write in the client 27234833 (0x2d70f8 file offset, one match), so a hosted world serves players.preferred_altar as a dedicated server does. A joined client has no server world: the API is server-only.",
+ "symbols": {},
+ "constants": {},
+ "features": {
+  "players.preferred_altar": {
+   "symbols": [
+    "@players/PreferredSpawnAltarWrite"
+   ],
+   "constants": [
+    "players/progress.preferred_base.size",
+    "players/progress.entity"
+   ],
+   "qualification": {
+    "side": "client",
+    "level": "static",
+    "builds": [
+     {
+      "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+      "steam_build": 27234833,
+      "constants": {
+       "players/progress.preferred_base.size": 16,
+       "players/progress.entity": 16
+      }
+     }
+    ],
+    "runtime_requirement": "as on the server: a host's server world only."
+   }
+  }
+ }
+}

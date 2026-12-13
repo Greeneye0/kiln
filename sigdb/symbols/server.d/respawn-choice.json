@@ -1,0 +1,49 @@
+{
+ "format": 1,
+ "side": "server",
+ "comment": "kiln.players (dev.33 api-movement Q2): the world's preferred spawn altar. base_player_action's SetAsPreferredSpawnAltar branch (FlameAltarActionType 3) reads the altar's BaseIdComponent.baseId through ReadOther and writes those 16 bytes at offset 0 (xor edx,edx; size r8d) of DynamicServerProgress on the entity the ServerProgressSystem names (+players/progress.entity), queued as the program's other_write_unser write. One value per world. Read by Players.PreferredRespawnAltar; Players.SetRespawnAltar makes the same write through kiln.world's tracked path. Both constants are fixed at 16 (a BaseId; the system's entity field): another value in either hole stops the match. Evidence: docs/kiln/services/villager-walk-and-travel.md (Respawn altar), server 27235125 0xc2648..0xc26f2.",
+ "symbols": {
+  "@players/PreferredSpawnAltarWrite": {
+   "find": [
+    {
+     "pattern": "48 8B 0E 41 8B 9E ?? ?? ?? ?? 48 8B 7D 10 4C 89 7C 24 30 4C 89 7C 24 38 E8 ?? ?? ?? ?? 48 8B D0 48 8D 4D 60 44 8B CB 4C 8B C7 E8 ?? ?? ?? ?? 48 8B 00 48 85 C0 74 08 0F 10 00 0F 11 44 24 30 48 8B 45 08 4C 8D 4C 24 30 33 D2 41 B8 {players/progress.preferred_base.size:d32} 8B 48 {players/progress.entity:d8} 48 8B 45 20"
+    }
+   ]
+  }
+ },
+ "constants": {
+  "players/progress.preferred_base.size": {
+   "value": 16
+  },
+  "players/progress.entity": {
+   "value": 16
+  }
+ },
+ "features": {
+  "players.preferred_altar": {
+   "comment": "the world's preferred spawn altar: a 16-byte BaseId at offset 0 of DynamicServerProgress, written by the altar menu's SetAsPreferredSpawnAltar; Kiln.Players lowers it without kiln.world or the reflected BaseIdComponent.baseId",
+   "symbols": [
+    "@players/PreferredSpawnAltarWrite"
+   ],
+   "constants": [
+    "players/progress.preferred_base.size",
+    "players/progress.entity"
+   ],
+   "qualification": {
+    "side": "server",
+    "level": "static",
+    "builds": [
+     {
+      "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+      "steam_build": 27235125,
+      "constants": {
+       "players/progress.preferred_base.size": 16,
+       "players/progress.entity": 16
+      }
+     }
+    ],
+    "runtime_requirement": "Kiln.Players requires exactly one entity with DynamicServerProgress, the reflected 16-byte BaseIdComponent.baseId and a one-byte PlayerSpawnPoint.target; the change also needs kiln.players' tracked write of DynamicServerProgress (Ready, at least 16 bytes) and players.records for the user group's ExtendBase bit. Not observed in a running game."
+   }
+  }
+ }
+}
