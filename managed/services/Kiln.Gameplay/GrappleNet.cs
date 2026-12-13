@@ -65,8 +65,18 @@ internal sealed class GrapplePeers(IReadOnlyDictionary<uint, GrappleReg[]> byPla
     // live connection still owning that player. Never look up a peer by its recycled machine handle.
     internal static bool Live(NetPeer peer) => peer.State == NetPeerState.Ready && peer.HasChannel(GrappleNet.ChannelName);
 
-    private bool Current(uint player) => sources is null ||
-        (sources.TryGetValue(player, out var source) && source is not null && source.Current(Now) && source.Player == player);
+    private bool Current(uint player)
+    {
+        if (sources is null) return true;
+        if (!sources.TryGetValue(player, out var source) || source is null ||
+            !source.Current(Now) || source.Player != player) return false;
+        // Player assignment can change between publications. A second connection claiming
+        // this slot makes the selector's player identity ambiguous, even without a hello.
+        if (connections is { Length: > 1 })
+            foreach (var peer in connections)
+                if (!source.Owns(peer) && peer.Player.Value == player && ConnectedClient(peer)) return false;
+        return true;
+    }
 
     internal GrapplePeers ForWorld(ClientState role, uint authority, uint prediction) =>
         (role == ClientState.Remote ? clientWorld == prediction : serverWorld == authority) ? this : Empty;
@@ -116,6 +126,7 @@ internal sealed class GrappleHandshake(Func<long>? clock = null)
         public readonly GrappleHello Hello = hello;
         private readonly GrapplePlayerBinding _binding = new(peer.Player);
         public uint Player => _binding.Player;
+        public bool Owns(NetPeer connection) => ReferenceEquals(connection, peer);
         public void End() => _binding.End();
 
         public bool Current(long now)

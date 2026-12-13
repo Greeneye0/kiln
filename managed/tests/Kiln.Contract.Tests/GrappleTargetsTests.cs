@@ -774,6 +774,27 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
     }
 
+    [Fact]
+    public void AConflictingLivePlayerAssignmentCannotUseTheOtherConnectionsMatch()
+    {
+        var hs = new GrappleHandshake();
+        var matched = Peer(6, P1.Value);
+        var other = Peer(7, P2.Value);
+        var a = Mod("a", 410);
+        using var x = Sub(a, "x", _ => GrappleDecision.Accept);
+        Assert.True(hs.FromClient(matched, new GrappleHello(1, 7, 1, [Reg("a/x")])));
+        _world.Peers = hs.Snapshot([matched, other]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+        other.Player = P1;
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        Assert.Contains("0 of 2", Readiness(a, "x").Reason);
+        _world.Peers = hs.Snapshot([matched, other]);
+        Assert.Equal(GrappleDecision.Original, Ask(P1, Wolf));
+        other.State = NetPeerState.Closed;
+        _world.Peers = hs.Snapshot([matched, other]);
+        Assert.Equal(GrappleDecision.Accept, Ask(P1, Wolf));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
