@@ -133,10 +133,11 @@ bool game_data(uintptr_t S, uint32_t handle, DataSpan* out) {
         }
     return false;
 }
+bool g_fake_type_list_readable = true;  // false: the game's enumeration fails (hooks.cpp: a refused call or an error)
 bool game_type_list(uintptr_t S, uint32_t type, const uint8_t** keys, uint64_t* count) {
     thread_local std::vector<uint8_t> raw;
     raw.clear();
-    if (S)
+    if (S && g_fake_type_list_readable)
         for (const auto& [k, r] : g_game) {
             (void)r;
             if (k.type != type) continue;
@@ -146,7 +147,7 @@ bool game_type_list(uintptr_t S, uint32_t type, const uint8_t** keys, uint64_t* 
         }
     *keys = raw.data();
     *count = raw.size() / 32;
-    return S != 0;
+    return S != 0 && g_fake_type_list_readable;
 }
 bool game_vfx_keys(uintptr_t S, std::vector<Key>* out) {
     out->clear();
@@ -1176,6 +1177,40 @@ int main() {
     // 15. The hash text of assets.json's blob "hash" and the dump's "blob:" spec (dev.32 GT's lab; 31.x patch).
     std::puts("-- 15: the hash text: decimal size, hex words, nothing else");
     hash_text();
+
+    // 16. resource_list of a type other than VFX (sweep s2): a game list that cannot be read is not an empty one.
+    std::puts("-- 16: resource_list: an unreadable game list fails, a readable empty one does not");
+    {
+        const uint32_t list_type = 0x0badf00du, empty_type = 0x0badf00eu;
+        const Key added = key("66666666-7777-8888-9999-aaaaaaaaaaaa", list_type);
+        const Key game_own = key("77777777-8888-9999-aaaa-bbbbbbbbbbbb", list_type);
+        check(put(161, added, "MOD-NEW", KILN_ASSET_PUT_NEW) == KILN_OK, "list: a mod's new resource of the type");
+        g_game[game_own] = {0x5151, "GAME-LISTED"};
+        KilnAssetKey listed[4]{};
+        size_t n = 99;
+        check(op_resource_list(list_type, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 2,
+              "list: the probe counts the game's key and the new one");
+        check(op_resource_list(list_type, listed, 4, &n) == KILN_OK && n == 2 &&
+                  std::memcmp(listed[0].guid, game_own.g, 16) == 0 && std::memcmp(listed[1].guid, added.g, 16) == 0,
+              "list: the game's keys, then the new ones");
+        n = 99;
+        check(op_resource_list(empty_type, nullptr, 0, &n) == KILN_OK && n == 0,
+              "list: a readable list with no keys is KILN_OK and 0");
+        g_fake_type_list_readable = false;
+        n = 99;
+        check(op_resource_list(list_type, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
+              "list: the probe of an unreadable game list fails instead of counting the new keys alone");
+        n = 99;
+        check(op_resource_list(list_type, listed, 4, &n) == KILN_ERR_UNAVAILABLE && n == 0,
+              "list: an unreadable game list fails with room for every key");
+        n = 99;
+        check(op_resource_list(empty_type, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
+              "list: an unreadable game list is not an empty one");
+        g_fake_type_list_readable = true;
+        check(op_resource_list(list_type, listed, 4, &n) == KILN_OK && n == 2, "list: a readable list again");
+        g_game.erase(game_own);
+        check(remove(161, added) == KILN_OK, "list: the new resource is taken off");
+    }
 
     // No type provider: icon writes must not guess a serialized texture layout.
     texture_fixture::available = false;
