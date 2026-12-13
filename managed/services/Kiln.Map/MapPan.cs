@@ -81,6 +81,7 @@ internal sealed class MapPanLimit : IDisposable
 internal static unsafe class MapPanRuntime
 {
     private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
+    private static readonly object Registrations = new();
 
     internal static bool Available(out string why, out MapWorldBounds? bounds)
     {
@@ -120,6 +121,12 @@ internal static unsafe class MapPanRuntime
     {
         if (!MapCanvasNative.BoundsOk(bounds))
             throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
+        // No other registration may become live between observing IDLE and dropping stale wrappers.
+        lock (Registrations) return Register(bounds, mod);
+    }
+
+    private static MapPanLimit Register(MapWorldBounds bounds, ModContext? mod)
+    {
         var limit = new MapPanLimit(mod, bounds);
         MapPanLimit Inactive(string reason)
         {
@@ -130,7 +137,8 @@ internal static unsafe class MapPanRuntime
 
         if (mod is { Alive: false }) return Inactive("the mod unloaded");
         var t = MapCanvasNative.T5;
-        if (!Available(out var why, out _) || t == null) return Inactive(why);
+        if (!Available(out var why, out var active) || t == null) return Inactive(why);
+        if (active == null) Mine.DropExpired();
         var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) throw new InvalidOperationException("the pan limit has no native owner");
         int rc;

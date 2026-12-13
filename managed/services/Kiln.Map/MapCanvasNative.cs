@@ -147,6 +147,13 @@ internal sealed class MapModItems<T> where T : class
                 list.Remove(item);
     }
 
+    // Keep the retirement subscriptions. Native expiry can leave every mod's list stale.
+    public void DropExpired()
+    {
+        lock (_lock)
+            foreach (var list in _byMod.Values) list.Clear();
+    }
+
     public void Clear()
     {
         lock (_lock) _byMod.Clear();

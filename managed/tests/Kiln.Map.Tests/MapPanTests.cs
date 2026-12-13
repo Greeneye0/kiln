@@ -79,6 +79,20 @@ public sealed unsafe class MapPanTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void ModUnloadDoesNotReplayEveryExpiredWorld()
+    {
+        var attempts = 0;
+        FakeMapV5.Removing = () => ++attempts;
+        Map.LimitPan(Island);
+        FakeMapV5.LiveLimits.Clear(); // world A ended with no managed Dispose
+        Map.LimitPan(Island);
+        Map.LimitPan(Island);
+        _mod.Retire();
+        Assert.Equal(2, attempts);
+        Assert.Empty(FakeMapV5.LiveLimits);
+    }
+
+    [Fact]
     public void AnEndedLimitDisposesQuietly()
     {
         var limit = Map.LimitPan(Island);
