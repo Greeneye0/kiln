@@ -308,6 +308,7 @@ struct Gpu {
     bool world = false;  // a world capture's texture (0.2.0-dev.33): it samples the shown slot's external texture
     int shown = -1;
     struct Slot { uint64_t ext = 0; } slots[2];
+    Gpu* held = nullptr;  // the presented record a world record replaced, shown until its first copy is published
 };
 namespace krtex { struct Texture { uint32_t state = KILN_RENDER_TEXTURE_READY; void* gpu = nullptr; }; }
 struct Core {
@@ -358,6 +359,10 @@ void captured_output() {
     captured_source::g_core.texture.gpu = &world;
     uint64_t world_id = 0;
     check(!captured_source::texture_sample(1, &world_id), "a world texture with no copy shown samples nothing");
+    captured_source::Gpu presented{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 102};
+    world.held = &presented;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 102,
+          "a world texture with no copy published yet samples the presented picture it replaced");
     world.shown = 1;
     check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a world texture samples its shown slot's external texture");
     ImGui_ImplVulkan_RemoveTexture(capture);

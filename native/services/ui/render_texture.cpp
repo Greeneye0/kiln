@@ -34,6 +34,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "render_texture_core.h"
@@ -133,6 +134,9 @@ struct Gpu {
     uint64_t copy_presents = 0;   // kiln.ui's present count when that copy was recorded
     uint64_t copy_guard = 0;      // retired with a copy in flight: the overlay frame after it (done: the copy is too)
     VkDescriptorPool pool = VK_NULL_HANDLE;  // the device's world pool the slots' sets came from
+    // the presented-picture record a world record replaced: its picture shows (and reads back) until the first world copy
+    // is published, and comes back as the texture's record when the world capture is refused or stopped before one
+    Gpu* held = nullptr;
 };
 
 // The device's world copy objects (made on the present thread when a world capture is first asked for).
@@ -236,6 +240,7 @@ void destroy(Gpu* g) {
 // Stops drawing it now; its Vulkan objects go once the frames that used it completed (collect_locked).
 void retire_locked(Gpu* g) {
     if (!g) return;
+    if (g->held) retire_locked(std::exchange(g->held, nullptr));
     if (g->ext) kui::vk::release_external(g->ext);
     for (auto& sl : g->slots)
         if (sl.ext) kui::vk::release_external(sl.ext);
@@ -629,8 +634,11 @@ void frame_begin(const Frame& f) {
                 return;
             }
             if (!g || !g->world) {
-                if (g) retire_locked(g);
+                Gpu* old = g;
                 t.gpu = g = make_world_gpu(fn, wd, f.device, t.width, t.height);
+                // a presented picture it holds stays shown until the world copy replacing it is published
+                if (g && old && old->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) g->held = old;
+                else retire_locked(old);
             }
             if (!g || (t.want_pixels && !g->mapped && !g->readers && !make_buffer(g))) {
                 g_core.job_failed(t.handle, KILN_RENDER_TEXTURE_GPU_MEMORY,
@@ -641,9 +649,17 @@ void frame_begin(const Frame& f) {
         }
         if (!g) return;
         if (g->world) {
-            for (auto& sl : g->slots)
-                if (sl.written) reregister(g, sl.ext, sl.image);
-            return;
+            // a world capture refused or stopped before its first copy: the presented picture it replaced is the record again
+            if (g->held && g->shown < 0 && !t.pending && !t.world_pending) {
+                Gpu* held = std::exchange(g->held, nullptr);
+                retire_locked(g);
+                t.gpu = g = held;
+            } else {
+                for (auto& sl : g->slots)
+                    if (sl.written) reregister(g, sl.ext, sl.image);
+                if (g->held) reregister(g->held, g->held->ext, g->held->image);
+                return;
+            }
         }
         if (g->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return;  // no capture of it ran yet
         reregister(g, g->ext, g->image);
@@ -774,6 +790,7 @@ void frame_end(uint64_t serial, bool submitted) {
         g->shown = g->writing;
         g->writing = -1;
         g->last = serial;
+        if (g->held) retire_locked(std::exchange(g->held, nullptr));  // the presented picture it showed until now
         if (!sl.ext) sl.ext = register_image_locked(g, sl.image);
         const krtex::Texture* t = g_core.find(p.handle);
         if (t && t->pixels_serial == serial) g->buffer_write = serial;
@@ -843,6 +860,7 @@ bool texture_sample(KilnHandle image, uint64_t* tex_id) {
     krtex::Texture* t = g_core.by_image(image);
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
+    if (g->world && g->shown < 0 && g->held) g = g->held;  // no world copy published yet: the presented picture it holds
     const uint64_t ext = g->world ? (g->shown >= 0 ? g->slots[g->shown].ext : 0) : g->ext;
     if (!ext || !kui::vk::external_sample(ext, tex_id)) return false;
     if (tex_id) ImGui_ImplVulkan_KilnSetTextureOutputMode(reinterpret_cast<VkDescriptorSet>(*tex_id),
@@ -908,6 +926,7 @@ KilnResult KILN_CALL info(KilnHandle texture, KilnRenderTextureInfo* out) {
     std::lock_guard lk(g_rt_mu);
     return g_core.info(texture, out, [](const krtex::Texture& t) {
         const auto* g = static_cast<const Gpu*>(t.gpu);
+        if (g && g->world && g->shown < 0 && g->held) g = g->held;  // the presented picture it holds (and its pixels)
         return g && g->mapped && g->buffer_write == t.pixels_serial && kui::vk::use_done(t.pixels_serial);
     });
 }
@@ -926,6 +945,7 @@ KilnResult KILN_CALL read(KilnHandle texture, uint8_t* rgba, size_t capacity, si
     const krtex::Texture* t = g_core.find(texture);
     if (!t) return KILN_ERR_NOT_FOUND;
     auto* g = static_cast<Gpu*>(t->gpu);
+    if (g && g->world && g->shown < 0 && g->held) g = g->held;  // the presented picture it holds (and its pixels)
     if (!t->live() || !t->pixels_serial || !g || !g->mapped || g->buffer_write != t->pixels_serial ||
         !kui::vk::use_done(t->pixels_serial) || g->format != t->format)
         return KILN_ERR_UNAVAILABLE;
@@ -1099,6 +1119,7 @@ bool surface_source(KilnHandle texture, SurfaceSource* out) {
     krtex::Texture* t = g_core.find(texture);
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
+    if (g->world && g->shown < 0 && g->held) g = g->held;  // no world copy published yet: the presented picture it holds
     uint64_t ext = 0;
     if (g->world) {
         if (g->shown < 0) return false;

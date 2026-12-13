@@ -265,7 +265,9 @@ public sealed unsafe class RenderTexture : IDisposable
     /// waiting or repeating capture. Refused with <see cref="RenderTextureReason.NoWorldSource"/> where there is no such
     /// picture (anti-aliasing that does not upscale, no world drawn, an unknown game build: <see cref="Render.WorldCaptureAvailable"/>);
     /// never a copy of the presented picture instead. <paramref name="readBack"/> as for
-    /// <see cref="Capture(RenderCaptureArea?, bool)"/>. Returns None when it was queued, else the refusal. Since 0.2.0-dev.33.</summary>
+    /// <see cref="Capture(RenderCaptureArea?, bool)"/>. A presented picture the texture holds stays shown (and readable)
+    /// until the world picture replaces it, and stays when the world capture is refused or stopped first. Returns None when
+    /// it was queued, else the refusal. Since 0.2.0-dev.33.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The area is not inside 0..1 or is empty.</exception>
     /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
     public RenderTextureReason CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) =>
