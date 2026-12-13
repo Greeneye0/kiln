@@ -44,7 +44,8 @@ public enum VillagerWalkState
     Unreachable,
     /// <summary>He made no headway for several walks.</summary>
     Stalled,
-    /// <summary>Something else steers him now (another mod's walk, his own task, a fight, an Escort or Attack order).</summary>
+    /// <summary>Something else steers him now (another mod's walk, his own task, a fight, an Escort or Attack order), or a
+    /// fighter was asked to walk anywhere but his own post.</summary>
     Busy,
     /// <summary>Cancelled: <see cref="VillagerWalk.Cancel"/>, or the mod unloaded.</summary>
     Canceled,
@@ -183,7 +184,8 @@ public sealed partial class Villager
     /// <param name="point">Where to (a finite position, at most <see cref="Queries.MaxPathDistance"/> metres from him: farther
     /// is <see cref="VillagerWalkState.Unreachable"/>).</param>
     /// <param name="arriveRadius">Metres, measured in 3D, within which he has arrived (positive and finite, default 1).
-    /// A path ending outside this radius cannot count as arrival. A worker may stop short and report Stalled.</param>
+    /// A path ending outside this radius cannot count as arrival. A worker may stop short and report Stalled. A fighter's own
+    /// walk home ends once he is within 1.5 m of the post, so the default radius usually stalls there: use 2 m or more.</param>
     /// <returns>The walk; its <see cref="VillagerWalk.Completion"/> is already complete when he stands there now or the walk
     /// cannot start (<see cref="VillagerWalkState.Busy"/>, <see cref="VillagerWalkState.Unavailable"/>, ...).</returns>
     /// <exception cref="ArgumentOutOfRangeException">A point that is not finite, or a radius that is not a positive finite

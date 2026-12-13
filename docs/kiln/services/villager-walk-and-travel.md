@@ -122,7 +122,9 @@ world, even without a stop event. A new server session cannot use an old path an
   effective home within 5 cm of the post are required. Idle, WaitAtHome and ReturnHome are eligible.
 - WalkTo never queues, clears or redirects a fighter return, and never changes the enemy home or stopping radius.
   Progress is sampled every 3 seconds. The existing order can stop outside the requested radius, producing
-  `Stalled`. Canceling the observation leaves the return in progress. A route failure also ends observation only.
+  `Stalled`: the game's walk home ends once he is within 1.5 m of the post, and Kiln starts no further return
+  within 2 m of it, so the default 1 m radius usually stalls. Use 2 m or more for a fighter. Canceling the observation
+  leaves the return in progress. A route failure also ends observation only.
 
 ### Routes and outcomes
 
