@@ -55,7 +55,7 @@ internal static class SavesBackups
         var folder = $"{created:yyyyMMdd-HHmmss}-{name}";
         // Keep completed names distinct from the marker for interrupted backups. Never
         // resume a previous attempt's scratch directory, even after a clock rollback.
-        if (folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
+        if (folder.EndsWith('.') || folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
         var dest = Path.Combine(Dir, folder);
         for (var n = 2; Directory.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
         var tmp = Path.Combine(Dir, $"_{Guid.NewGuid():N}.partial");
@@ -81,10 +81,12 @@ internal static class SavesBackups
         }
         var bundles = 0;
         Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
+        var copiedBlobs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var blob in store.BlobsOf(manifest))
         {
-            Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
             bundles++;
+            if (!copiedBlobs.Add(blob)) continue;
+            Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
         }
         ServerCharacterStore.Backup(root, id, Add);
         var info = new JsonObject
@@ -104,6 +106,9 @@ internal static class SavesBackups
             ["kiln"] = Game.KilnVersion,
         };
         File.WriteAllText(Path.Combine(tmp, "backup.json"), info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // Check the finished copy. A source that changed between selection and copying
+        // must not turn into a completed but unusable backup.
+        ValidateRestore(Read(tmp) ?? throw new InvalidDataException("Unreadable backup index"));
         Directory.Move(tmp, dest);
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: backup {folder}: {worldName} revision {rev} + mod data generation " +
                                         $"{rev} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
@@ -135,49 +140,85 @@ internal static class SavesBackups
             .Select(Read).OfType<BackupInfo>().OrderBy(b => b.Created).ToList();
     }
 
-    // The native restore copies the entire sidecar folder over the current world. Check both
-    // missing and extra files before replacing a previous restore request, including a backup
-    // that was interrupted or damaged after it was created.
-    private static void ValidateRestore(BackupInfo backup)
+    // Check for missing and extra files throughout the backup before publishing it or replacing a request.
+    private static IEnumerable<string> Inventory(string dir, int depth = 0)
+    {
+        if (depth > 4) throw new InvalidDataException("Unexpected backup folder");
+        foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+        {
+            if (item.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Linked backup entry");
+            if (item is DirectoryInfo sub)
+            {
+                foreach (var path in Inventory(sub.FullName, depth + 1)) yield return path;
+            }
+            else yield return item.FullName;
+        }
+    }
+
+    private static string ValidateRestore(BackupInfo backup)
     {
         var dir = backup.Directory;
-        var doc = JsonNode.Parse(File.ReadAllBytes(Path.Combine(dir, "backup.json")),
+        if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Linked backup");
+        var index = File.ReadAllBytes(Path.Combine(dir, "backup.json"));
+        var doc = JsonNode.Parse(index,
             documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })!.AsObject();
-        if (!Guid.TryParseExact(backup.WorldId, "D", out var world) || world == Guid.Empty ||
+        if (doc["format"]?.GetValue<int>() != 1 || doc["worldId"]?.GetValue<string>() != backup.WorldId ||
+            backup.Revision == 0 || doc["revision"]?.GetValue<uint>() != backup.Revision ||
+            doc["worldUnix"]?.GetValue<uint>() != backup.WorldUnix || doc["dataBundles"]?.GetValue<int>() != backup.DataBundles ||
+            !Guid.TryParseExact(backup.WorldId, "D", out var world) || world == Guid.Empty || world.ToString() != backup.WorldId ||
             doc["saveFiles"] is not JsonArray { Count: 1 } saves || saves[0]?.GetValue<string>() is not { Length: > 0 } name ||
-            Path.GetFileName(name) != name || doc["files"] is not JsonArray files)
+            name.Length != 10 || !name.StartsWith("world", StringComparison.Ordinal) || !char.IsAsciiDigit(name[5]) ||
+            !name.EndsWith(".ksd", StringComparison.Ordinal) || doc["files"] is not JsonArray files)
             throw new InvalidDataException("Incomplete world backup");
         var expected = new Dictionary<string, (long Size, string Hash)>(StringComparer.Ordinal);
         foreach (var row in files)
         {
             var rel = row!["path"]!.GetValue<string>();
             var value = (row["size"]!.GetValue<long>(), row["sha256"]!.GetValue<string>());
-            if (!expected.TryAdd(rel, value) && expected[rel] != value) throw new InvalidDataException($"Conflicting backup entries for {rel}");
+            if (!expected.TryAdd(rel, value)) throw new InvalidDataException($"Duplicate backup entry {rel}");
         }
         var side = Path.Combine(dir, "worlds", backup.WorldId);
         var save = Path.Combine(dir, "savegame", name);
-        foreach (var path in Directory.EnumerateFiles(side, "*", SearchOption.AllDirectories).Prepend(save))
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        long total = 0;
+        foreach (var path in Inventory(dir))
         {
             var rel = Path.GetRelativePath(dir, path).Replace('\\', '/');
-            if (!expected.Remove(rel, out var recorded)) throw new InvalidDataException($"Unexpected backup file {rel}");
+            if (rel == "backup.json") continue;
+            if (!seen.Add(rel) || !expected.TryGetValue(rel, out var recorded)) throw new InvalidDataException($"Unexpected backup file {rel}");
             using var stream = File.OpenRead(path);
+            total += stream.Length;
             if (stream.Length != recorded.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != recorded.Hash)
                 throw new InvalidDataException($"Damaged backup file {rel}");
         }
-        if (expected.Count != 0 || WorldStore.ReadHeader(save) != new WorldStore.Header(world, backup.Revision, backup.WorldUnix))
+        if (seen.Count != expected.Count || doc["bytes"]?.GetValue<long>() != total || !expected.Remove($"savegame/{name}") ||
+            WorldStore.ReadHeader(save) != new WorldStore.Header(world, backup.Revision, backup.WorldUnix))
             throw new InvalidDataException("Missing backup files or mismatched world header");
         var manifests = WorldStore.ListManifests(Path.Combine(side, "manifests"));
         if (manifests.Count != 1 || Path.GetFileName(manifests[0].Path) != doc["dataManifest"]?.GetValue<string>() ||
-            !WorldStore.Candidates(manifests, backup.Revision, backup.WorldUnix).Any())
+            !WorldStore.Candidates(manifests, backup.Revision, backup.WorldUnix).Any() ||
+            manifests[0].Path != (manifests[0].Pending ? WorldStore.PendingPath(side, backup.Revision) :
+                WorldStore.CommittedPath(side, backup.Revision, manifests[0].Unix)) ||
+            !expected.Remove($"worlds/{backup.WorldId}/manifests/{Path.GetFileName(manifests[0].Path)}"))
             throw new InvalidDataException("Missing or mismatched sidecar manifest");
         var man = WorldStore.ReadManifest(File.ReadAllBytes(manifests[0].Path), manifests[0], backup.WorldId);
         var bundles = man["bundles"]!.AsObject();
         if (bundles.Count != backup.DataBundles) throw new InvalidDataException("Wrong number of sidecar bundles");
+        var blobs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (scope, entry) in bundles)
         {
             var sha = WorldStore.BlobHash(scope, entry);
+            if (blobs.Add(sha) && !expected.Remove($"worlds/{backup.WorldId}/blobs/{sha[..2]}/{sha}.json"))
+                throw new InvalidDataException("Unindexed sidecar blob");
             WorldStore.ReadBlob(scope, entry, File.ReadAllBytes(WorldStore.BlobPath(side, sha)));
         }
+        var prefix = $"worlds/{backup.WorldId}/{ServerCharacterStore.Folder}/";
+        foreach (var rel in expected.Keys)
+            if (!rel.StartsWith(prefix, StringComparison.Ordinal) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(rel[prefix.Length..],
+                    @"\A(?:account-[0-9a-f]{16}|[0-9a-f]{32})\.ksc(?:\.[123])?\z"))
+                throw new InvalidDataException($"Missing or unexpected backup entry {rel}");
+        return Convert.ToHexStringLower(SHA256.HashData(index));
     }
 
     internal static BackupInfo StageRestore(string name)
@@ -190,7 +231,8 @@ internal static class SavesBackups
         var all = List();
         var b = all.LastOrDefault(x => Path.GetFileName(x.Directory) == name) ?? all.LastOrDefault(x => x.Name == name)
                 ?? throw new ArgumentException($"no backup '{name}' in {Dir}", nameof(name));
-        try { ValidateRestore(b); }
+        string indexHash;
+        try { indexHash = ValidateRestore(b); }
         catch (Exception e) when (WorldStore.Unreadable(e) || e is NullReferenceException)
         {
             throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);
@@ -198,6 +240,7 @@ internal static class SavesBackups
         var req = new JsonObject
         {
             ["backup"] = Path.GetFileName(b.Directory),
+            ["indexSha256"] = indexHash,
             ["worldId"] = b.WorldId,
             ["revision"] = b.Revision,
             ["staged"] = DateTimeOffset.UtcNow.ToString("O"),

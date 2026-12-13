@@ -645,6 +645,56 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    [Theory]
+    [InlineData("world name")]
+    [InlineData("missing format")]
+    [InlineData("missing time")]
+    [InlineData("missing count")]
+    [InlineData("extra world")]
+    [InlineData("indexed extra")]
+    [InlineData("duplicate row")]
+    [InlineData("incomplete row")]
+    public void APartialIndexDoesNotReplaceThePendingRestore(string damage)
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var good = SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("good");
+        var bad = SavesBackups.Create("bad", 1, 1001, SaveReason.Backup);
+        var index = Path.Combine(bad.Directory, "backup.json");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(index))!.AsObject();
+        var rows = doc["files"]!.AsArray();
+        var save = Path.Combine(bad.Directory, "savegame", "world0.ksd");
+        switch (damage)
+        {
+            case "world name":
+                File.Move(save, Path.Combine(bad.Directory, "savegame", "other.ksd"));
+                doc["saveFiles"]![0] = "other.ksd";
+                rows[0]!["path"] = "savegame/other.ksd";
+                break;
+            case "missing format": doc.Remove("format"); break;
+            case "missing time": doc.Remove("worldUnix"); break;
+            case "missing count": doc.Remove("dataBundles"); break;
+            case "extra world": File.Copy(save, Path.Combine(bad.Directory, "savegame", "world1.ksd")); break;
+            case "indexed extra":
+                var rel = $"worlds/{world}/unexpected.json";
+                File.Copy(save, Path.Combine(bad.Directory, rel));
+                var row = rows[0]!.DeepClone();
+                row["path"] = rel;
+                rows.Add(row);
+                doc["bytes"] = bad.Bytes + new FileInfo(save).Length;
+                break;
+            case "duplicate row": rows.Add(rows[0]!.DeepClone()); break;
+            case "incomplete row": rows[0] = null; break;
+        }
+        File.WriteAllText(index, doc.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => SavesBackups.StageRestore("bad"));
+        Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
+    }
+
     [Fact]
     public void ACompletedBackupNamedPartialCanBeListedAndRestored()
     {
