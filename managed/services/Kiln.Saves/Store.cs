@@ -869,11 +869,11 @@ internal sealed unsafe class WorldStore
     // ---- files ----
     internal readonly record struct ManifestName(string Path, uint Revision, uint Unix, bool Pending, bool Displaced = false);
 
-    internal static List<ManifestName> ListManifests(string dir) => ListManifestFiles(dir).Select(m => m.Name).ToList();
+    internal static List<ManifestName> ListManifests(string dir) => ListManifestFiles(dir, selecting: true).Select(m => m.Name).ToList();
 
     /// <summary>The manifests with each file's size and last write time, from the one listing (pruning keeps what it read of a
     /// manifest per version of the file).</summary>
-    internal static List<(ManifestName Name, long Size, DateTime Written)> ListManifestFiles(string dir)
+    internal static List<(ManifestName Name, long Size, DateTime Written)> ListManifestFiles(string dir, bool selecting = false)
     {
         var list = new List<(ManifestName, long, DateTime)>();
         var folder = new DirectoryInfo(dir);
@@ -887,14 +887,22 @@ internal sealed unsafe class WorldStore
                 if (n.Length != saved + 7 + 64 || !n[(saved + 7)..].All(char.IsAsciiHexDigitLower)) continue;
                 n = n[..saved];
             }
-            if (n.EndsWith(".pending", StringComparison.Ordinal))
-            {
-                if (uint.TryParse(n[..^8], out var r)) list.Add((new ManifestName(f, r, 0, true, saved > 0), info.Length, info.LastWriteTimeUtc));
-                continue;
-            }
+            var pending = n.EndsWith(".pending", StringComparison.Ordinal);
             var dash = n.IndexOf('-');
-            if (dash > 0 && uint.TryParse(n[..dash], out var rev) && uint.TryParse(n[(dash + 1)..], out var unix))
-                list.Add((new ManifestName(f, rev, unix, false, saved > 0), info.Length, info.LastWriteTimeUtc));
+            uint rev, unix = 0;
+            if (pending)
+            {
+                if (!uint.TryParse(n[..^8], out rev)) continue;
+            }
+            else if (dash <= 0 || !uint.TryParse(n[..dash], out rev) || !uint.TryParse(n[(dash + 1)..], out unix)) continue;
+            // Native restore retires competing canonical names. A shortened copy must
+            // never win the next load. Keep its data for inspection by deferring GC.
+            if (n != (pending ? $"{rev:D10}.pending" : $"{rev:D10}-{unix}"))
+            {
+                if (selecting) continue;
+                throw new InvalidDataException($"Noncanonical manifest name {info.Name}");
+            }
+            list.Add((new ManifestName(f, rev, unix, pending, saved > 0), info.Length, info.LastWriteTimeUtc));
         }
         return list;
     }

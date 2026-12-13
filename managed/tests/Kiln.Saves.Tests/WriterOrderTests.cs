@@ -1645,6 +1645,24 @@ public class WriterOrderTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ATruncatedManifestFilenameCannotShadowARestoredStaging()
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        FiveBundles(10);
+        _h.Save(1);
+        // Native retires the canonical exact confirmation when restoring pending.
+        // A shortened copy of the old filename must not win the next managed load.
+        File.Move(Confirmed(1, 1001), Path.Combine(_h.Root, "manifests", "1-1001.json"));
+        Assert.Throws<InvalidDataException>(() => WorldStore.ListManifestFiles(Path.Combine(_h.Root, "manifests")));
+        FiveBundles(20);
+        _h.StageOnly(1);
+        InstanceHarness.Written();
+        Assert.Equal(DataMatch.Staged, _h.Restart(1, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(20, Value(Store, 0));
+    }
+
     [Theory]
     [InlineData("list")]
     [InlineData("read")]

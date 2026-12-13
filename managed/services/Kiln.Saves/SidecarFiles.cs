@@ -382,7 +382,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var dir = Path.Combine(root, "manifests");
             return disk.List(() => WorldStore.ListManifestFiles(dir)).Count(m => !m.Name.Pending);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return -1;
         }
