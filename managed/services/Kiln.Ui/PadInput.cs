@@ -102,7 +102,7 @@ public readonly record struct PadState(int Controller, bool Connected, PadButton
 /// </code></example>
 [ClientOnly]
 [AnyThread]
-public static unsafe class PadInput
+public static unsafe partial class PadInput
 {
     /// <summary>How many controllers XInput has: 0 to 3.</summary>
     public const int Controllers = 4;

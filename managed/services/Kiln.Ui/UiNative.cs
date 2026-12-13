@@ -213,6 +213,9 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<uint, RumbleState*, int> RumbleStateFn;
         public delegate* unmanaged[Cdecl]<uint, float, int> SetGameRumble;
         public delegate* unmanaged[Cdecl]<float*, uint> GameRumble;
+        // ---- appended in 0.2.0-dev.33 (kiln#271): the wired DualSense's touchpad (header.size >= InputTouchSize) ----
+        public delegate* unmanaged[Cdecl]<uint, TouchStatus*, int> TouchStatusFn;
+        public delegate* unmanaged[Cdecl]<ulong, TouchSample*, uint, uint, uint*, int> TouchRead;
     }
 
     /// <summary>kiln.ui.input v1's first slots (0.2.0-dev.31.13, through pad_state): a table at least this big has the owned
@@ -221,6 +224,9 @@ internal static unsafe class UiNative
 
     /// <summary>kiln.ui.input with the rumble slots (0.2.0-dev.32.37, through game_rumble).</summary>
     internal const uint InputRumbleSize = 96;
+
+    /// <summary>kiln.ui.input with the touchpad slots (0.2.0-dev.33, through touch_read).</summary>
+    internal const uint InputTouchSize = 112;
 
     /// <summary>The lookup's view of kiln.ui.input: its v1 slots only, so an older Kiln's smaller table is still taken
     /// (Services.Get refuses a table smaller than the type asked for).</summary>
@@ -240,7 +246,8 @@ internal static unsafe class UiNative
         public uint DurationMs, Flags;
     }
 
-    /// <summary>KilnUiRumbleState (kiln_ui_input.h, 0.2.0-dev.32.37).</summary>
+    /// <summary>KilnUiRumbleState (kiln_ui_input.h, 0.2.0-dev.32.37; Backend and Slot appended in 0.2.0-dev.33: a Kiln
+    /// before that fills the first <see cref="RumbleStateV1Size"/> bytes and leaves them 0).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct RumbleState
     {
@@ -248,10 +255,57 @@ internal static unsafe class UiNative
         public float Low, High;
         public uint Effects, LastResult;
         public ulong Sets;
+        public uint Backend, Slot;
+    }
+
+    /// <summary>KilnUiRumbleState's size before 0.2.0-dev.33 (KILN_UI_RUMBLE_STATE_V1_SIZE).</summary>
+    internal const uint RumbleStateV1Size = 32;
+
+    /// <summary>KilnUiTouchStatus (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TouchStatus
+    {
+        public uint Size, Controller, Backend, Slot, Contacts, Flags;
+        public ulong Samples;
+    }
+
+    /// <summary>KilnUiTouchContact (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TouchContact
+    {
+        public byte Id, Active, HasY, R0;
+        public float X, Y;
+    }
+
+    /// <summary>KilnUiTouchSample (kiln_ui_input.h, 0.2.0-dev.33).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TouchSample
+    {
+        public uint Size, Controller;
+        public ulong Seq, TimeMs;
+        public byte Clicked, ClickDown, ClickUp, Contacts;
+        public uint Flags;
+        public TouchContact Contact0, Contact1;
     }
 
     // kiln_ui_input.h's rumble numbers
     public const uint PadActive = 0xFFFFFFFFu, RumbleFade = 1;
+
+    // kiln_ui_input.h's controller backends and slots (0.2.0-dev.33)
+    public const uint PadBackendNone = 0, PadBackendXInput = 1, PadBackendDualSenseUsb = 2;
+    public const uint PadSlotAbsent = 0, PadSlotReady = 1, PadSlotOccupied = 2, PadSlotUnsupported = 3, PadSlotBluetooth = 4,
+        PadSlotDisconnected = 5;
+    public const uint TouchReset = 1, TouchGap = 2;
+
+    /// <summary>This kiln.ui.input has the touchpad slots (0.2.0-dev.33).</summary>
+    internal static bool InputHasTouch
+    {
+        get
+        {
+            var t = Input;
+            return t != null && t->Header.Size >= InputTouchSize && t->TouchStatusFn != null && t->TouchRead != null;
+        }
+    }
 
     /// <summary>This kiln.ui.input has the rumble slots (0.2.0-dev.32.37).</summary>
     internal static bool InputHasRumble

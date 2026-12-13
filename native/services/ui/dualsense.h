@@ -1,0 +1,611 @@
+// SPDX-License-Identifier: MIT
+// kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33, kiln#271): plain logic,
+// no Windows. dualsense.cpp is the HID transport (SetupAPI + hid.dll, loaded at run time); tests/dualsense_test.cpp runs
+// this header on the host with a fake transport.
+//
+// What Kiln reads and writes, and why it is safe:
+//  - Only a Sony (VID 054C) DualSense (PID 0CE6) or DualSense Edge (PID 0DF2) top-level collection with the gamepad usage
+//    (page 1, usage 5) whose HID reports are the USB ones (input 64 bytes, output 48, report IDs included) is opened, and
+//    only nonexclusively (it stays the game's DirectInput controller). A DualSense over Bluetooth (input 78, or a path on
+//    the Bluetooth HID service) is never opened: writing its report 0x31 switches the controller to its extended mode and
+//    DirectInput loses it. Any other device is never opened at all (dualsense.cpp skips paths without "054c" before any
+//    open), so nothing is written to an unknown device.
+//  - Output (rumble): report 0x02, 48 bytes, all zero but valid_flag0 = 0x03 (byte 1), the high-frequency (right) motor at
+//    byte 3, the low-frequency (left) motor at byte 4 and valid_flag2 bit 0x04 (byte 39: the controller's second
+//    compatible-vibration mode). That is the layout the issue (kiln#271) and Linux's hid-playstation driver use.
+//  - Input (touch): report 0x01, 64 bytes: the touchpad click is byte 10 bit 1; the first contact's byte 33 is its active
+//    bit (bit 7, 0 = a finger is down) and number (bits 0-6); its X is 12 bits in byte 34 and the low nibble of byte 35
+//    (0..1919). Those are the bytes the issue proves. Y (the high nibble of 35 and byte 36) and the second contact (37-40)
+//    are not confirmed on a capture yet: Kiln reads neither, says so (contacts 1, no Y), and never makes them up.
+//
+// Controllers are four logical slots, XInput's user indexes. A slot a connected XInput controller has is XInput's (the
+// game polls it there): a DualSense never takes it. Each DualSense takes the lowest free slot in the order of its device
+// path (deterministic), and keeps it while it stays plugged in and no XInput controller arrives there (then it moves to
+// the next free slot, or waits). Steam Input presents a controller it maps as an XInput controller; while Steam's overlay
+// is in the game and an XInput controller is connected, a DualSense may be that controller, so Kiln leaves every DualSense
+// to Steam (Occupied): one physical controller is never driven twice.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace kui::ds {
+
+inline constexpr uint16_t kSony = 0x054C;
+inline constexpr uint16_t kDualSense = 0x0CE6, kDualSenseEdge = 0x0DF2;
+inline constexpr uint16_t kPageDesktop = 0x01, kUsageGamepad = 0x05;
+inline constexpr uint16_t kUsbInputLen = 64, kUsbOutputLen = 48, kBtInputLen = 78;
+inline constexpr uint8_t kUsbInputId = 0x01, kUsbOutputId = 0x02;
+inline constexpr int kSlots = 4;
+inline constexpr uint16_t kTouchMaxX = 1919;      // the touchpad's X runs 0..1919 (1920 wide)
+inline constexpr uint64_t kRetryMs = 5000;        // a device whose I/O failed is not opened again before this
+inline constexpr size_t kFeedCap = 256;           // touch samples kept for readers
+
+// What a slot has (kiln_ui_input.h KILN_UI_PAD_SLOT_*).
+enum class Slot : uint32_t { Absent = 0, Ready = 1, Occupied = 2, Unsupported = 3, Bluetooth = 4, Disconnected = 5 };
+
+// One HID top-level collection as the transport read it (its attributes and capabilities; nothing else is asked of it).
+struct Device {
+    std::string path;            // the interface path, lower case (the slot order)
+    uint16_t vid = 0, pid = 0;   // HidD_GetAttributes
+    uint16_t page = 0, usage = 0;          // HidP_GetCaps: the top-level collection
+    uint16_t in_len = 0, out_len = 0;      // HidP_GetCaps: report byte lengths, report ID included
+    bool bluetooth = false;      // the path is on the Bluetooth HID service ({00001124-0000-1000-8000-00805f9b34fb})
+};
+
+enum class Kind : uint8_t { Ignore, Usb, Bluetooth, Unsupported };
+
+// Ignore: not Sony's, or not its gamepad collection: Kiln never opens it. Usb: a DualSense or DualSense Edge with the USB
+// reports: served. Bluetooth: a DualSense over Bluetooth: named, never opened. Unsupported: another Sony gamepad (a
+// DualShock 4) or a DualSense whose report lengths are neither: named, never opened.
+inline Kind classify(const Device& d) {
+    if (d.vid != kSony || d.page != kPageDesktop || d.usage != kUsageGamepad) return Kind::Ignore;
+    if (d.pid != kDualSense && d.pid != kDualSenseEdge) return Kind::Unsupported;
+    if (d.bluetooth || d.in_len == kBtInputLen) return Kind::Bluetooth;
+    if (d.in_len == kUsbInputLen && d.out_len == kUsbOutputLen) return Kind::Usb;
+    return Kind::Unsupported;
+}
+
+// The rumble output report (report 0x02, 48 bytes): every other byte zero.
+inline std::array<uint8_t, kUsbOutputLen> usb_rumble(uint8_t low, uint8_t high) {
+    std::array<uint8_t, kUsbOutputLen> r{};
+    r[0] = kUsbOutputId;
+    r[1] = 0x03;  // valid_flag0: compatible vibration + haptics select
+    r[3] = high;  // the right (high-frequency) motor
+    r[4] = low;   // the left (low-frequency) motor
+    r[39] = 0x04; // valid_flag2: compatible vibration 2
+    return r;
+}
+
+// 0..1 (clamped; not a number: 0) to a motor byte.
+inline uint8_t motor_byte(float v) {
+    if (!(v > 0.f)) return 0;
+    if (v >= 1.f) return 255;
+    return static_cast<uint8_t>(v * 255.f + 0.5f);
+}
+
+// The parts of one USB input report Kiln reads.
+struct Input {
+    bool click = false;      // the touchpad pressed down (byte 10 bit 1)
+    bool active = false;     // the first contact: a finger is down (byte 33 bit 7 clear)
+    uint8_t id = 0;          // its number (byte 33 bits 0-6): kept, not published (what it tracks is not confirmed)
+    uint16_t x = 0;          // its X, 0..4095 as packed (0..1919 on the pad)
+    bool moved = false;      // a stick off centre, a trigger pulled or a button held, the touchpad click included (the
+                             // controller is in use); a finger resting on the pad is not
+};
+
+inline bool parse_usb(const uint8_t* r, size_t n, Input* out) {
+    if (!r || n < kUsbInputLen || r[0] != kUsbInputId) return false;
+    Input in;
+    in.click = (r[10] & 0x02) != 0;
+    in.active = (r[33] & 0x80) == 0;
+    in.id = static_cast<uint8_t>(r[33] & 0x7F);
+    in.x = static_cast<uint16_t>(r[34] | ((r[35] & 0x0F) << 8));
+    // in use: as pad_slots.h settles XInput (the sticks' dead zone ~ 7849/32767 of the range, the trigger threshold 30)
+    const auto off = [](uint8_t v) { return v < 128 - 31 || v > 128 + 31; };
+    const bool hat = (r[8] & 0x0F) != 0x08;  // 8: the d-pad centred
+    in.moved = off(r[1]) || off(r[2]) || off(r[3]) || off(r[4]) || r[5] >= 30 || r[6] >= 30 || hat || (r[8] & 0xF0) != 0 ||
+               r[9] != 0 || (r[10] & 0x07) != 0;
+    *out = in;
+    return true;
+}
+
+// X on the pad, 0 (left edge) .. 1 (right edge).
+inline float touch_x(uint16_t x) { return x >= kTouchMaxX ? 1.f : static_cast<float>(x) / static_cast<float>(kTouchMaxX); }
+
+// ---- slots -----------------------------------------------------------------------------------------------------------
+
+struct Present {
+    std::string path;
+    Kind kind = Kind::Ignore;
+};
+
+// The four slots: which device has each, and what each is. Not thread-safe (Manager holds its lock).
+class Slots {
+public:
+    // One look at the devices (`present`: the non-Ignore ones, any order), XInput's connected slots (bit c) and whether
+    // Steam Input may present a DualSense as one of them.
+    void update(std::vector<Present> present, uint32_t xinput, bool steam) {
+        std::sort(present.begin(), present.end(), [](const Present& a, const Present& b) { return a.path < b.path; });
+        const auto find = [&](const std::string& p) -> const Present* {
+            for (const Present& d : present)
+                if (d.path == p) return &d;
+            return nullptr;
+        };
+        // what left, and what XInput took
+        for (int c = 0; c < kSlots; ++c) {
+            S& s = s_[c];
+            if (s.path.empty()) continue;
+            const Present* d = find(s.path);
+            if (!d) {
+                s = S{};
+                s.st = Slot::Disconnected;  // until another controller takes this slot
+            } else if (xinput & (1u << c)) {
+                s = S{};  // moves (below)
+            } else {
+                s.kind = d->kind;
+            }
+        }
+        // the ones without a slot, in path order: the lowest free slot
+        unplaced_ = 0;
+        for (const Present& d : present) {
+            if (slot_of(d.path) >= 0) continue;
+            int free = -1;
+            for (int c = 0; c < kSlots && free < 0; ++c)
+                if (!(xinput & (1u << c)) && s_[c].path.empty()) free = c;
+            if (free < 0) {
+                ++unplaced_;
+                continue;
+            }
+            s_[free].path = d.path;
+            s_[free].kind = d.kind;
+        }
+        for (int c = 0; c < kSlots; ++c) {
+            S& s = s_[c];
+            if (xinput & (1u << c)) s.st = Slot::Occupied;
+            else if (s.path.empty()) s.st = s.st == Slot::Disconnected ? Slot::Disconnected : Slot::Absent;
+            else if (s.kind == Kind::Usb) s.st = steam && xinput ? Slot::Occupied : Slot::Ready;
+            else if (s.kind == Kind::Bluetooth) s.st = Slot::Bluetooth;
+            else s.st = Slot::Unsupported;
+            s.steam = !s.path.empty() && s.kind == Kind::Usb && steam && xinput;
+        }
+    }
+    // The device here failed (its read ended with an error): the slot is Disconnected until the device is seen again.
+    void failed(const std::string& path) {
+        const int c = slot_of(path);
+        if (c < 0) return;
+        s_[c] = S{};
+        s_[c].st = Slot::Disconnected;
+    }
+    int slot_of(const std::string& path) const {
+        for (int c = 0; c < kSlots; ++c)
+            if (!s_[c].path.empty() && s_[c].path == path) return c;
+        return -1;
+    }
+    Slot status(int c) const { return c >= 0 && c < kSlots ? s_[c].st : Slot::Absent; }
+    const std::string& path(int c) const {
+        static const std::string none;
+        return c >= 0 && c < kSlots ? s_[c].path : none;
+    }
+    bool steam(int c) const { return c >= 0 && c < kSlots && s_[c].steam; }
+    int unplaced() const { return unplaced_; }
+
+private:
+    struct S {
+        std::string path;
+        Kind kind = Kind::Ignore;
+        Slot st = Slot::Absent;
+        bool steam = false;
+    };
+    S s_[kSlots];
+    int unplaced_ = 0;
+};
+
+// ---- the touch feed --------------------------------------------------------------------------------------------------
+
+// kiln_ui_input.h KILN_UI_TOUCH_*
+inline constexpr uint32_t kTouchReset = 1u;  // a release Kiln made (focus lost, a world change, unplugged, failed)
+inline constexpr uint32_t kTouchGap = 2u;    // samples before this one were dropped (nobody read them in time)
+
+struct Sample {
+    uint32_t controller = 0;
+    uint64_t seq = 0;
+    uint64_t time_ms = 0;
+    bool clicked = false, click_down = false, click_up = false;
+    uint8_t contacts = 0;  // 1: contact 0 is filled
+    bool active = false;
+    uint8_t id = 0;
+    float x = 0.f;
+    uint32_t flags = 0;
+    bool motion = false;  // only the contact's X changed (a later move not read yet may merge into it)
+};
+
+// Samples for readers, oldest first: one per change of a controller's click, its contact or the contact's X. Edges are
+// never merged; a move not read yet is merged into the move before it. Not thread-safe (Manager holds its lock).
+class Feed {
+public:
+    // One report of the DualSense at slot c. Nothing is published while `quiet` (the game window is not in front).
+    void report(int c, const Input& in, uint64_t now, bool quiet) {
+        if (c < 0 || c >= kSlots) return;
+        P& p = p_[c];
+        p.phys_click = in.click;
+        if (p.hold && !in.click) p.hold = false;  // the press held across a reset came up: the next one counts
+        if (quiet) {
+            if (in.click) p.hold = true;  // a press made while the game window is not in front is not the game's
+            return;
+        }
+        const bool click = in.click && !p.hold;
+        const bool active = in.active;
+        const uint16_t x = active ? in.x : p.x;
+        if (p.seen && click == p.click && active == p.active && x == p.x) return;
+        const bool edge = !p.seen || click != p.click || active != p.active;
+        Sample s;
+        s.controller = static_cast<uint32_t>(c);
+        s.time_ms = now;
+        s.clicked = click;
+        s.click_down = click && !p.click;
+        s.click_up = !click && p.click;
+        s.contacts = 1;
+        s.active = active;
+        s.id = in.id;
+        s.x = touch_x(x);
+        p.seen = true;
+        p.click = click;
+        p.active = active;
+        p.x = x;
+        ++published_[c];
+        s.motion = !edge;
+        if (!edge && !q_.empty()) {
+            Sample& last = q_.back();
+            if (last.controller == s.controller && last.motion && last.active == s.active && last.clicked == s.clicked &&
+                last.seq > read_upto_) {
+                last.x = s.x;
+                last.id = s.id;
+                last.time_ms = s.time_ms;
+                return;
+            }
+        }
+        push(s);
+    }
+    // Kiln lets go of what controller c holds (focus lost, a world change, unplugged, failed): a sample that releases a
+    // held click and a finger, flagged RESET; a click still held stays up until it is released and pressed again.
+    void reset(int c, uint64_t now) {
+        if (c < 0 || c >= kSlots) return;
+        P& p = p_[c];
+        if (p.phys_click) p.hold = true;
+        if (p.seen && (p.click || p.active)) {
+            Sample s;
+            s.controller = static_cast<uint32_t>(c);
+            s.time_ms = now;
+            s.click_up = p.click;
+            s.contacts = 1;
+            s.id = 0;
+            s.x = touch_x(p.x);
+            s.flags = kTouchReset;
+            push(s);
+            ++published_[c];
+        }
+        p.click = p.active = false;
+    }
+    void reset_all(uint64_t now) {
+        for (int c = 0; c < kSlots; ++c) reset(c, now);
+    }
+    // The device left slot c: its next sample is a first one again.
+    void forget(int c, uint64_t now) {
+        if (c < 0 || c >= kSlots) return;
+        reset(c, now);
+        const uint64_t n = published_[c];
+        p_[c] = P{};
+        published_[c] = n;
+    }
+    // Copies the samples after `after` (oldest first, at most `cap`); returns how many. GAP on the first when some after
+    // `after` were dropped.
+    size_t read(uint64_t after, Sample* out, size_t cap) {
+        if (after > read_upto_) read_upto_ = after;
+        size_t n = 0;
+        for (const Sample& s : q_) {
+            if (n >= cap) break;
+            if (s.seq <= after) continue;
+            out[n] = s;
+            if (n == 0 && after < dropped_upto_) out[n].flags |= kTouchGap;
+            ++n;
+        }
+        if (n && out[n - 1].seq > read_upto_) read_upto_ = out[n - 1].seq;
+        return n;
+    }
+    uint64_t published(int c) const { return c >= 0 && c < kSlots ? published_[c] : 0; }
+    uint64_t last_seq() const { return seq_; }
+    size_t queued() const { return q_.size(); }
+
+private:
+    struct P {
+        bool seen = false, click = false, active = false;
+        uint16_t x = 0;
+        bool phys_click = false;  // the last report's click
+        bool hold = false;        // a click held across a reset: up until released
+    };
+    void push(Sample s) {
+        s.seq = ++seq_;
+        if (q_.size() >= kFeedCap) {
+            dropped_upto_ = q_.front().seq;
+            q_.pop_front();
+        }
+        q_.push_back(s);
+    }
+    P p_[kSlots];
+    std::deque<Sample> q_;
+    uint64_t seq_ = 0, read_upto_ = 0, dropped_upto_ = 0;
+    uint64_t published_[kSlots] = {};
+};
+
+// ---- the manager: slots, open devices, rumble routing, the feed, over a transport ------------------------------------
+
+// One open device (the transport's): it reads on a thread of its own and hands each report to Manager::on_report.
+struct Port {
+    virtual ~Port() = default;
+    // Writes one output report; 0 or the system's error. Never with the manager's lock held.
+    virtual uint32_t write(const uint8_t* p, size_t n) = 0;
+    // Cancels the pending read and waits for the reader: no on_report or on_failed of it after this returns. Never from
+    // its own reader, never with the manager's lock held.
+    virtual void stop() = 0;
+};
+
+struct Transport {
+    virtual ~Transport() = default;
+    // The HID collections that may be Sony's (the transport skips the others before opening anything).
+    virtual std::vector<Device> enumerate() = 0;
+    // Opens a Usb device nonexclusively for reading and writing and starts its reader; nullptr and *err when it cannot.
+    virtual std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) = 0;
+};
+
+class Manager {
+public:
+    explicit Manager(Transport* t) : t_(t) {}
+
+    // Called for a slot whose DualSense came, went or moved (rumble.cpp sends its motors again), and for a slot whose
+    // DualSense is in use (input.cpp's active controller). Set before the first rescan; called without the lock.
+    std::function<void(int)> on_slot_changed;
+    std::function<void(int)> on_moved;
+
+    // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
+    void rescan(uint32_t xinput, bool steam, uint64_t now) {
+        std::vector<Device> devs = t_->enumerate();
+        std::vector<std::shared_ptr<Port>> close;
+        std::vector<std::pair<Device, uint64_t>> open;
+        std::vector<int> changed;
+        {
+            std::lock_guard lk(mu_);
+            std::vector<Present> present;
+            for (const Device& d : devs) {
+                const Kind k = classify(d);
+                if (k == Kind::Ignore) continue;
+                present.push_back({d.path, k});
+            }
+            std::string before[kSlots];
+            Slot before_st[kSlots];
+            for (int c = 0; c < kSlots; ++c) before[c] = slots_.path(c), before_st[c] = slots_.status(c);
+            slots_.update(present, xinput, steam);
+            for (int c = 0; c < kSlots; ++c)
+                if (before[c] != slots_.path(c) || before_st[c] != slots_.status(c)) {
+                    changed.push_back(c);
+                    if (!before[c].empty()) feed_.forget(c, now);
+                }
+            // ports of devices that are not Ready any more (gone, left to Steam, failed) close; a device that moved to
+            // another slot stops what the old slot's effects asked (the new slot's are sent again: on_slot_changed)
+            for (auto it = ports_.begin(); it != ports_.end();) {
+                const int c = slots_.slot_of(it->path);
+                if (c < 0 || slots_.status(c) != Slot::Ready || it->failed) {
+                    if (it->running && !it->failed) zero_.push_back(it->port);  // its motors to 0 before it closes
+                    close.push_back(it->port);
+                    it = ports_.erase(it);
+                } else {
+                    if (c != it->slot && it->running) zero_.push_back(it->port), it->running = false;
+                    it->slot = c;
+                    ++it;
+                }
+            }
+            // devices that are Ready without a port
+            for (const Device& d : devs) {
+                const int c = slots_.slot_of(d.path);
+                if (c < 0 || slots_.status(c) != Slot::Ready || port_of(d.path)) continue;
+                const auto f = failed_at_.find(d.path);
+                if (f != failed_at_.end() && now - f->second < kRetryMs) continue;
+                open.emplace_back(d, ++token_);
+            }
+        }
+        flush_zero();
+        for (auto& p : close) p->stop();
+        for (auto& [d, token] : open) {
+            uint32_t err = 0;
+            std::shared_ptr<Port> p = t_->open(d, token, &err);
+            std::lock_guard lk(mu_);
+            if (!p) {
+                failed_at_[d.path] = now;
+                last_error_ = err;
+                continue;
+            }
+            failed_at_.erase(d.path);
+            ports_.push_back({d.path, token, p, false, false, slots_.slot_of(d.path)});
+        }
+        for (int c : changed)
+            if (on_slot_changed) on_slot_changed(c);
+    }
+
+    // A report of the device opened with `token` (its reader's thread).
+    void on_report(uint64_t token, const uint8_t* r, size_t n, uint64_t now) {
+        Input in;
+        if (!parse_usb(r, n, &in)) return;
+        int c = -1;
+        {
+            std::lock_guard lk(mu_);
+            const PortRec* p = port_by_token(token);
+            if (!p || p->failed) return;
+            c = slots_.slot_of(p->path);
+            if (c < 0) return;
+            ++reports_[c];
+            feed_.report(c, in, now, quiet_);
+        }
+        if (in.moved && on_moved) on_moved(c);
+    }
+
+    // The reader of `token` ended with an error (unplugged, a failed read): the slot is Disconnected, what it held is let
+    // go, and the device is not opened again before kRetryMs. Its port is stopped at the next rescan.
+    void on_failed(uint64_t token, uint32_t err, uint64_t now) {
+        int c = -1;
+        {
+            std::lock_guard lk(mu_);
+            PortRec* p = port_by_token(token);
+            if (!p || p->failed) return;
+            p->failed = true;
+            last_error_ = err;
+            failed_at_[p->path] = now;
+            c = slots_.slot_of(p->path);
+            if (c >= 0) feed_.forget(c, now);
+            slots_.failed(p->path);
+        }
+        if (c >= 0 && on_slot_changed) on_slot_changed(c);
+    }
+
+    // Sets slot c's motors when a DualSense is Ready there: true (and *result: 0 or the write's error) when it was routed
+    // here, false when slot c is not a DualSense's (the caller uses XInput).
+    bool rumble(int c, float low, float high, uint32_t* result) {
+        std::shared_ptr<Port> port;
+        {
+            std::lock_guard lk(mu_);
+            if (slots_.status(c) != Slot::Ready) return false;
+            PortRec* p = port_of(slots_.path(c));
+            if (!p || p->failed) {
+                *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED: Ready, its port not open yet
+                return true;
+            }
+            p->running = low > 0.f || high > 0.f;
+            port = p->port;
+        }
+        const auto r = usb_rumble(motor_byte(low), motor_byte(high));
+        *result = port->write(r.data(), r.size());
+        return true;
+    }
+
+    void focus(bool foreground, uint64_t now) {
+        std::lock_guard lk(mu_);
+        if (quiet_ == !foreground) return;
+        quiet_ = !foreground;
+        if (quiet_) feed_.reset_all(now);
+    }
+    void world(uint64_t now) {
+        std::lock_guard lk(mu_);
+        feed_.reset_all(now);
+    }
+
+    size_t read(uint64_t after, Sample* out, size_t cap) {
+        std::lock_guard lk(mu_);
+        return feed_.read(after, out, cap);
+    }
+
+    Slot status(int c) const {
+        std::lock_guard lk(mu_);
+        return slots_.status(c);
+    }
+    bool steam(int c) const {
+        std::lock_guard lk(mu_);
+        return slots_.steam(c);
+    }
+    uint64_t published(int c) const {
+        std::lock_guard lk(mu_);
+        return feed_.published(c);
+    }
+    uint64_t reports(int c) const {
+        std::lock_guard lk(mu_);
+        return c >= 0 && c < kSlots ? reports_[c] : 0;
+    }
+    size_t open_ports() const {
+        std::lock_guard lk(mu_);
+        return ports_.size();
+    }
+    uint32_t last_error() const {
+        std::lock_guard lk(mu_);
+        return last_error_;
+    }
+
+    // Every open device's motors to 0, then every port stopped (Kiln's exit).
+    void shutdown() {
+        std::vector<std::shared_ptr<Port>> close;
+        {
+            std::lock_guard lk(mu_);
+            for (auto& p : ports_) {
+                if (!p.failed) zero_.push_back(p.port);
+                close.push_back(p.port);
+            }
+            ports_.clear();
+        }
+        flush_zero();
+        for (auto& p : close) p->stop();
+    }
+
+    // The game crashed with a motor running (rumble.cpp's filter, on a thread of its own): zero reports to every open
+    // device, without waiting for the lock if another thread holds it.
+    void crash_zero() {
+        std::vector<std::shared_ptr<Port>> ports;
+        {
+            std::unique_lock lk(mu_, std::try_to_lock);
+            if (!lk.owns_lock()) return;
+            for (auto& p : ports_)
+                if (!p.failed) ports.push_back(p.port);
+        }
+        const auto r = usb_rumble(0, 0);
+        for (auto& p : ports) p->write(r.data(), r.size());
+    }
+
+private:
+    struct PortRec {
+        std::string path;
+        uint64_t token = 0;
+        std::shared_ptr<Port> port;
+        bool failed = false;
+        bool running = false;  // the last report set a motor above 0
+        int slot = -1;         // the slot it had at the last rescan
+    };
+    PortRec* port_of(const std::string& path) {
+        for (auto& p : ports_)
+            if (p.path == path) return &p;
+        return nullptr;
+    }
+    PortRec* port_by_token(uint64_t token) {
+        for (auto& p : ports_)
+            if (p.token == token) return &p;
+        return nullptr;
+    }
+    void flush_zero() {
+        std::vector<std::shared_ptr<Port>> z;
+        {
+            std::lock_guard lk(mu_);
+            z.swap(zero_);
+        }
+        const auto r = usb_rumble(0, 0);
+        for (auto& p : z) p->write(r.data(), r.size());
+    }
+
+    Transport* t_;
+    mutable std::mutex mu_;
+    Slots slots_;
+    Feed feed_;
+    std::vector<PortRec> ports_;
+    std::vector<std::shared_ptr<Port>> zero_;  // ports whose motors go to 0 before they close (flush_zero)
+    uint64_t token_ = 0;
+    bool quiet_ = false;  // the game window is not in front: no touch samples
+    uint64_t reports_[kSlots] = {};
+    uint32_t last_error_ = 0;
+    std::map<std::string, uint64_t> failed_at_;  // when a device's I/O last failed: not opened again before kRetryMs
+};
+
+}  // namespace kui::ds

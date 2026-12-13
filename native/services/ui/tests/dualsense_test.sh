@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# kiln#271 (0.2.0-dev.33): the focused host driver of kiln.ui.input's controller backends: the wired DualSense
+# (dualsense.h: devices, reports, slots, the touch feed, the manager over a fake HID transport, kiln_ui_input.h's layout)
+# and the two fixtures it builds on: rumble_mix.h's effects and motors (kiln#251) and pad_slots.h's polls (kiln#123).
+# No Windows, no controller. Usage: bash native/services/ui/tests/dualsense_test.sh
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+: "${KILN_OUT:=$here/../../../build}"
+out=$KILN_OUT/ui-dualsense-test
+mkdir -p "$out"
+flags=(-std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$out/dualsense_test"
+"$out/dualsense_test"
+g++ "${flags[@]}" -pthread -fno-sanitize=all -fsanitize=thread -I"$here/../../../core/abi" "$here/dualsense_test.cpp" \
+    -o "$out/dualsense_tsan_test"
+"$out/dualsense_tsan_test" >/dev/null
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/rumble_mix_test.cpp" -o "$out/rumble_mix_test"
+"$out/rumble_mix_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/pad_slots_test.cpp" -o "$out/pad_slots_test"
+"$out/pad_slots_test"
+echo "dualsense_test.sh: ok"

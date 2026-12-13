@@ -8,7 +8,10 @@
 // focus loss ends every key and mouse claim (End Focus) and drops it, a controller's stay (XInput does not follow the
 // focus); a world change ends the claims of the world before (End World) and keeps them as nobody's, as unsubscribe and
 // disown do without a call. native/services/ui/tests/own_parity.json holds
-// the cases both run (Kiln.TestKit.Tests UiInputFakeTests).
+// the cases both run (Kiln.TestKit.Tests UiInputFakeTests). Since 0.2.0-dev.33 (kiln#271) it has the touch slots too: a
+// test plugs a wired DualSense into a controller slot (PlugDualSense) and plays its touchpad (Touch), and the samples follow
+// native/services/ui/dualsense.h's Feed: one per change, edges never merged, a release flagged RESET at a focus loss, a
+// world change and an unplug, a click held through it up until released. Its rumble slots answer UNAVAILABLE (no motors).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -30,13 +33,26 @@ internal sealed class UiInputFakeState
     public uint Generation = 1;
     public readonly UiNative.PadState[] Pads = new UiNative.PadState[4];
 
+    // a wired DualSense's touchpad at each controller slot (dualsense.h Feed's P)
+    public sealed class Touchpad
+    {
+        public bool DualSense, Unplugged, Seen, Click, Active, PhysClick, Hold;
+        public float X;
+        public ulong Published;
+    }
+
+    public readonly Touchpad[] Touch = [new(), new(), new(), new()];
+    public readonly List<UiNative.TouchSample> Samples = [];  // the last 256, as kiln.ui.input keeps
+    public ulong Seq, DroppedUpto;
+
     public static uint Id(uint vk, int controller) => (vk & 0xFFFF) | ((uint)controller << 16);
 }
 
 internal sealed unsafe class UiInputFake : IKitFake
 {
     public const string Service = "kiln.ui.input";
-    public const string OwnedRow = "ui.input.owned", PadRow = "ui.input.pad_state";
+    public const string OwnedRow = "ui.input.owned", PadRow = "ui.input.pad_state", TouchRow = "ui.pad_touch";
+    public const int TouchKept = 256;
     public const uint Keys = 1, Mouse = 2, Pointer = 4, Pad = 8;
 
     private static UiNative.InputTable* _table;
@@ -54,23 +70,33 @@ internal sealed unsafe class UiInputFake : IKitFake
         if (_table == null)
         {
             var t = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));  // process lifetime
-            // the size of what the fake implements: the five v1 functions, up to the rumble slots (0.2.0-dev.32.37) it has not
-            t->Header = new ServiceHeader { Size = (uint)((byte*)&t->RumblePlay - (byte*)t), Version = 1 };
+            // the whole table (0.2.0-dev.33): the v1 functions, rumble slots that answer UNAVAILABLE (no motors here) and the
+            // touchpad
+            t->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
             t->SubscribeOwned = &SubscribeOwned;
             t->Unsubscribe = &Unsubscribe;
             t->Disown = &Disown;
             t->Owns = &Owns;
             t->PadStateFn = &PadStateOf;
+            t->RumblePlay = &RumblePlay;
+            t->RumbleStop = &RumbleStop;
+            t->RumbleStopOwner = &RumbleStopOwner;
+            t->RumbleStateFn = &RumbleStateOf;
+            t->SetGameRumble = &SetGameRumble;
+            t->GameRumble = &GameRumble;
+            t->TouchStatusFn = &TouchStatusOf;
+            t->TouchRead = &TouchRead;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OwnedRow, PadRow]);
+        FakeTables.Features([OwnedRow, PadRow, TouchRow]);
     }
 
     // a mod of an earlier harness has retired: its subscriptions went with it; a harness starts with no press held
     public void Start(KilnHarness harness)
     {
         lock (Shared) Subs.Clear();
+        PadTouchPump.ResetForTests();  // its touch samples are numbered from 1 again
     }
 
     public void BeforeStep(KilnHarness harness, ulong step) { }
@@ -78,6 +104,7 @@ internal sealed unsafe class UiInputFake : IKitFake
     public void End(KilnHarness harness)
     {
         lock (Shared) Subs.Clear();
+        PadTouchPump.ResetForTests();
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
@@ -87,8 +114,12 @@ internal sealed unsafe class UiInputFake : IKitFake
             "plays presses (KilnHarness.Input.Down, Repeat, Up), a focus loss, a world change and a press the game saw after all " +
             "(Leak), and reads what reached the game (Game) and Kiln's other key handlers (Others); the ownership rules are the " +
             "native ones (native/services/ui/tests/own_parity.json runs on both). SetPad and Unplug set what the game's last " +
-            "poll of a controller read. Offline: the game window, raw input and XInput themselves, Kiln's menu key and Escape " +
-            "ahead of the owners, the key subscribers' and bindings' own answers (Others take nothing), the cursor."));
+            "poll of a controller read. PlugDualSense, Touch and UnplugDualSense play a wired DualSense's touchpad for " +
+            "PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
+            "focus loss, a world change and an unplug. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
+            "key and Escape ahead of the owners, the key subscribers' and bindings' own answers (Others take nothing), the " +
+            "cursor, the DualSense's HID reports, its rumble, the merging of moves not read yet and the quiet while the game " +
+            "window is in the back."));
 
     internal static UiInputFakeState? State =>
         FakeTables.Active(Service) is { } h ? KitFakes.State<UiInputFakeState>(h) : null;
@@ -341,5 +372,153 @@ internal sealed unsafe class UiInputFake : IKitFake
             out_->Hidden |= owned;
         }
         return FakeTables.Ok;
+    }
+
+    // ---- rumble: no motors here (0.2.0-dev.32.37 slots, UNAVAILABLE as on a client without XInput or a wired DualSense) ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RumblePlay(ulong owner, UiNative.Rumble* r, ulong* handle)
+    {
+        if (handle != null) *handle = 0;
+        return r == null || handle == null ? FakeTables.InvalidArgument : FakeTables.Unavailable;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RumbleStop(ulong handle) => FakeTables.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint RumbleStopOwner(ulong owner) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RumbleStateOf(uint controller, UiNative.RumbleState* out_)
+    {
+        if (out_ == null || out_->Size < UiNative.RumbleStateV1Size || controller > 3) return FakeTables.InvalidArgument;
+        var size = Math.Min(out_->Size, (uint)sizeof(UiNative.RumbleState));
+        new Span<byte>(out_, (int)size).Clear();
+        out_->Size = size;
+        out_->Controller = controller;
+        out_->LastResult = uint.MaxValue;
+        return FakeTables.Unavailable;  // UNAVAILABLE still fills it
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetGameRumble(uint on, float strength) => FakeTables.Unavailable;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint GameRumble(float* strength)
+    {
+        if (strength != null) *strength = 0;
+        return 0;
+    }
+
+    // ---- the touchpad (0.2.0-dev.33): a wired DualSense the test plugged in (native/services/ui/dualsense.h) ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TouchStatusOf(uint controller, UiNative.TouchStatus* out_)
+    {
+        if (out_ == null || out_->Size < (uint)sizeof(UiNative.TouchStatus) || controller > 3) return FakeTables.InvalidArgument;
+        var size = out_->Size;
+        *out_ = default;
+        out_->Size = size;
+        out_->Controller = controller;
+        if (FakeTables.Off(TouchRow) || State is not { } st) return FakeTables.Unavailable;
+        lock (st.Lock)
+        {
+            var t = st.Touch[controller];
+            if (t.DualSense)
+            {
+                out_->Backend = UiNative.PadBackendDualSenseUsb;
+                out_->Slot = UiNative.PadSlotReady;
+                out_->Contacts = 1;
+            }
+            else if (st.Pads[controller].Connected != 0)
+            {
+                out_->Backend = UiNative.PadBackendXInput;
+                out_->Slot = UiNative.PadSlotReady;
+            }
+            else if (t.Unplugged) out_->Slot = UiNative.PadSlotDisconnected;
+            out_->Samples = t.Published;
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TouchRead(ulong after, UiNative.TouchSample* out_, uint itemSize, uint cap, uint* written)
+    {
+        if (written == null) return FakeTables.InvalidArgument;
+        *written = 0;
+        if ((out_ == null && cap > 0) || itemSize < (uint)sizeof(UiNative.TouchSample)) return FakeTables.InvalidArgument;
+        if (FakeTables.Off(TouchRow) || State is not { } st) return FakeTables.Unavailable;
+        uint n = 0;
+        lock (st.Lock)
+            foreach (var s in st.Samples)
+            {
+                if (n >= cap) break;
+                if (s.Seq <= after) continue;
+                var copy = s;
+                if (n == 0 && after < st.DroppedUpto) copy.Flags |= UiNative.TouchGap;
+                *(UiNative.TouchSample*)((byte*)out_ + (nuint)n * itemSize) = copy;
+                ++n;
+            }
+        *written = n;
+        return FakeTables.Ok;
+    }
+
+    // One report of the touchpad at controller (dualsense.h Feed.report with the game window in front); true when it was
+    // a change. Under st.Lock.
+    internal static bool TouchReport(UiInputFakeState st, int controller, bool clicked, float? x)
+    {
+        var p = st.Touch[controller];
+        p.PhysClick = clicked;
+        if (p.Hold && !clicked) p.Hold = false;  // the press held across a reset came up: the next one counts
+        var click = clicked && !p.Hold;
+        var active = x is not null;
+        var at = x ?? p.X;
+        if (p.Seen && click == p.Click && active == p.Active && at == p.X) return false;
+        var s = Sample(st, controller, click, click && !p.Click, !click && p.Click, active, at, 0);
+        p.Seen = true;
+        p.Click = click;
+        p.Active = active;
+        p.X = at;
+        Publish(st, p, s);
+        return true;
+    }
+
+    // Kiln lets go of what controller holds (dualsense.h Feed.reset): a RESET sample when a click or a finger was held. Under
+    // st.Lock.
+    internal static bool TouchReset(UiInputFakeState st, int controller)
+    {
+        var p = st.Touch[controller];
+        if (p.PhysClick) p.Hold = true;
+        var held = p.Seen && (p.Click || p.Active);
+        if (held) Publish(st, p, Sample(st, controller, false, false, p.Click, false, p.X, UiNative.TouchReset));
+        p.Click = p.Active = false;
+        return held;
+    }
+
+    private static UiNative.TouchSample Sample(UiInputFakeState st, int controller, bool clicked, bool down, bool up, bool active,
+        float x, uint flags) => new()
+    {
+        Size = (uint)sizeof(UiNative.TouchSample),
+        Controller = (uint)controller,
+        TimeMs = (ulong)Environment.TickCount64,
+        Clicked = clicked ? (byte)1 : (byte)0,
+        ClickDown = down ? (byte)1 : (byte)0,
+        ClickUp = up ? (byte)1 : (byte)0,
+        Contacts = 1,
+        Flags = flags,
+        Contact0 = new UiNative.TouchContact { Id = 0, Active = active ? (byte)1 : (byte)0, X = x },
+    };
+
+    private static void Publish(UiInputFakeState st, UiInputFakeState.Touchpad p, UiNative.TouchSample s)
+    {
+        s.Seq = ++st.Seq;
+        if (st.Samples.Count >= TouchKept)
+        {
+            st.DroppedUpto = st.Samples[0].Seq;
+            st.Samples.RemoveAt(0);
+        }
+        st.Samples.Add(s);
+        ++p.Published;
     }
 }

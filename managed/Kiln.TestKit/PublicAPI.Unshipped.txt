@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.TestKit.HarnessInput.PlugDualSense(int controller = 0) -> void
+Kiln.TestKit.HarnessInput.Touch(int controller, bool clicked, float? x = null) -> bool
+Kiln.TestKit.HarnessInput.UnplugDualSense(int controller = 0) -> void
