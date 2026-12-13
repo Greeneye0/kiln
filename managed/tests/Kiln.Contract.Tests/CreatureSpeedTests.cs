@@ -399,7 +399,6 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     [InlineData(double.NegativeInfinity)]
-    [InlineData(-0.0)]
     public void A_bad_multiplier_is_refused_and_changes_nothing(double bad)
     {
         CreatureAttackSpeed.Set(C(Wolf), 2.0);
@@ -408,6 +407,9 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Assert.Equal(pushes, CreatureSpeedFake.Pushed.Count);
         Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
     }
+
+    [Fact]
+    public void Negative_zero_is_also_refused() => A_bad_multiplier_is_refused_and_changes_nothing(-0.0);
 
     [Fact]
     public void Players_and_no_creature_are_refused_and_read_one()
