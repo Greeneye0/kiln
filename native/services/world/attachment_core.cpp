@@ -39,6 +39,19 @@ bool terminal_loss(uint32_t reason) {
            reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
 }
 
+bool target_loss(uint32_t reason) {
+    return reason == KILN_ATTACH_PARENT_GONE || reason == KILN_ATTACH_PARENT_DIED;
+}
+
+// A voluntary callback cannot veto an already lost rider or mount. Prefer the rider's terminal
+// reason if both bodies disappear, so a later life never inherits a forced recovery.
+uint32_t exit_loss(Game& game, const Request& request) {
+    if (request.child.world != game.world()) return KILN_ATTACH_WORLD_ENDED;
+    if (const auto reason = problem(game.inspect(request.child), true); terminal_loss(reason)) return reason;
+    const auto parent = problem(game.inspect(request.parent), false);
+    return target_loss(parent) ? parent : static_cast<uint32_t>(KILN_ATTACH_NONE);
+}
+
 bool animated(const Request& request) {
     return request.target == KILN_ATTACH_TARGET_POINT;
 }
@@ -190,7 +203,10 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
     next.state.relation.offset = offset;
     bool player = false;
     if (const auto reason = validate(next.state.relation, row, &player, next.rider)) {
-        if (terminal_loss(reason)) retire(*row, reason);
+        if (terminal_loss(reason) || (next.guard && target_loss(reason))) retire(*row, reason);
+        else if (next.guard && reason == KILN_ATTACH_WORLD_MISMATCH) retire(*row, KILN_ATTACH_WORLD_ENDED);
+        else if (next.guard && (reason == KILN_ATTACH_GUARD_UNAVAILABLE || reason == KILN_ATTACH_POINT_UNAVAILABLE))
+            retire(*row, KILN_ATTACH_CAPABILITY_LOST);
         return answer(reason);
     }
     if (player && (!next.guard || !next.safety->update(next.guard, &next.state.relation)))
@@ -237,26 +253,40 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     if (!row || row->current.state.handle != handle) return answer(KILN_ATTACH_STALE);
     const Link link = row->current;
     if (link.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
+    if (link.guard) {
+        if (const auto reason = exit_loss(game_, link.state.relation)) {
+            retire(*row, reason);
+            return row->current.state;
+        }
+    }
     if (link.state.state == KILN_ATTACH_ENDING) return link.state;
     if (row->pending.state.handle) return answer(KILN_ATTACH_BUSY);
     const uint64_t revision = row->revision;
     State proposal = link.state;
     proposal.reason = KILN_ATTACH_VOLUNTARY;
-    if (!notify(KILN_ATTACH_BEFORE_END, proposal)) return answer(KILN_ATTACH_VETOED);
+    const bool allowed = notify(KILN_ATTACH_BEFORE_END, proposal);
+    if (!allowed && !link.guard) return answer(KILN_ATTACH_VETOED);
     if (!game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
     if (!unchanged(link.state.relation.child.entity, handle, revision)) return answer(KILN_ATTACH_STALE);
     const auto& relation = link.state.relation;
-    if (relation.child.world != game_.world()) return answer(KILN_ATTACH_STALE);
+    if (relation.child.world != game_.world()) {
+        retire(*row, KILN_ATTACH_WORLD_ENDED);
+        return answer(KILN_ATTACH_STALE);
+    }
     if (const auto reason = problem(game_.inspect(relation.child), true)) {
         if (terminal_loss(reason)) retire(*row, reason);
         return answer(reason);
     }
-    if (const auto reason = problem(game_.inspect(relation.parent), false)) return answer(reason);
+    if (const auto reason = problem(game_.inspect(relation.parent), false)) {
+        if (link.guard && target_loss(reason)) retire(*row, reason);
+        return answer(reason);
+    }
     auto rider = link.rider;
     if (link.guard && !game_.rider_ready(relation.child, rider)) {
         retire(*row, KILN_ATTACH_CAPABILITY_LOST);
         return row->current.state;
     }
+    if (!allowed) return answer(KILN_ATTACH_VETOED);
     if (link.guard && link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY) != KILN_OK)
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     retire(*row, KILN_ATTACH_VOLUNTARY);
@@ -267,18 +297,16 @@ State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
     Row* row = row_for(handle);
     if (!row || row->current.state.handle != handle) return query(owner, handle);
     if (row->current.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
-    const auto& child = row->current.state.relation.child;
-    const uint32_t loss = child.world == game_.world() ? problem(game_.inspect(child), true)
-                                                       : static_cast<uint32_t>(KILN_ATTACH_WORLD_ENDED);
-    retire(*row, terminal_loss(loss) ? loss : static_cast<uint32_t>(KILN_ATTACH_FORCED));
+    const auto loss = exit_loss(game_, row->current.state.relation);
+    retire(*row, loss ? loss : static_cast<uint32_t>(KILN_ATTACH_FORCED));
     return row->current.state;
 }
 
 void Lifecycle::retire(Row& row, uint32_t reason) {
     if (row.current.state.state == KILN_ATTACH_ENDING) {
         const auto previous = row.current.state.reason;
-        if (terminal_loss(previous) || (!terminal_loss(reason) &&
-            !(previous == KILN_ATTACH_VOLUNTARY && reason == KILN_ATTACH_FORCED))) return;
+        const bool upgrade = previous == KILN_ATTACH_VOLUNTARY && (reason == KILN_ATTACH_FORCED || target_loss(reason));
+        if (terminal_loss(previous) || (!terminal_loss(reason) && !upgrade)) return;
     }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)
         row.current.safety->prepare_end(row.current.guard, reason);
@@ -362,6 +390,13 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         else {
             reason = problem(child, true);
             if (!terminal_loss(reason) && !game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
+        }
+        // Voluntary removal has already withdrawn the worker permit. A lost target upgrades the
+        // recovery route before that expected invalid permit can hide the loss.
+        if (current.guard && current.state.state == KILN_ATTACH_ENDING &&
+            current.state.reason == KILN_ATTACH_VOLUNTARY && !terminal_loss(reason)) {
+            const auto parent = problem(game_.inspect(current.state.relation.parent), false);
+            if (target_loss(parent)) reason = parent;
         }
         if (!reason && child.component(point) == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;

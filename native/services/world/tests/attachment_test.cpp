@@ -138,7 +138,7 @@ struct Fixture {
 struct Watch {
     Fixture& fixture;
     uint32_t veto = 0;
-    Key to_remove{};
+    Key to_remove{}, dies_during_end{};
     std::vector<std::pair<uint32_t, KilnHandle>> notices;
 
     static bool notify(uint32_t phase, const State* s, void* self) {
@@ -147,6 +147,10 @@ struct Watch {
         if (watch.to_remove.entity && phase == KILN_ATTACH_BEFORE_ATTACH) {
             watch.fixture.game.entities.erase(watch.to_remove.entity);
             watch.to_remove = {};
+        }
+        if (watch.dies_during_end.entity && phase == KILN_ATTACH_BEFORE_END) {
+            watch.fixture.game.entities[watch.dies_during_end.entity].second.dead = true;
+            watch.dies_during_end = {};
         }
         return phase != watch.veto;
     }
@@ -269,6 +273,45 @@ void guarded_losses() {
     check(f.game.final_reason == KILN_ATTACH_PARENT_GONE, "parent disconnect must keep the living rider in recovery");
     f.step();
     check(f.service.query(12, handle).reason == KILN_ATTACH_PARENT_GONE, "disconnected target is a lost parent");
+
+    // A target lost during End or Update cannot keep carry authority until the next Pre. A voluntary
+    // veto has no jurisdiction over that loss, even when the target comes back before the next step.
+    Watch watch(f);
+    auto& target = f.game.entities[f.a.entity].second;
+    handle = f.attach(f.a, rider);
+    target.dead = true;
+    watch.veto = KILN_ATTACH_BEFORE_END;
+    check(f.service.end(12, handle).reason == KILN_ATTACH_PARENT_DIED &&
+          f.service.query(12, handle).state == KILN_ATTACH_ENDING && f.game.final_reason == KILN_ATTACH_PARENT_DIED,
+          "voluntary veto cannot retain a dead mount");
+    target.dead = false;
+    f.apply(f.step());
+    f.step();
+    handle = f.attach(f.a, rider);
+    watch.dies_during_end = rider;
+    check(f.service.end(12, handle).reason == KILN_ATTACH_CHILD_DIED &&
+          f.service.query(12, handle).state == KILN_ATTACH_ENDING && f.game.final_reason == KILN_ATTACH_CHILD_DIED,
+          "a veto cannot hide a terminal loss during the callback");
+    f.game.entities[rider.entity].second.dead = false;
+    watch.veto = 0;
+    f.apply(f.step());
+    f.step();
+    handle = f.attach(f.a, rider);
+    target.dead = true;
+    check(f.service.update(12, handle, root(f.a, rider).offset).reason == KILN_ATTACH_PARENT_DIED &&
+          f.service.query(12, handle).state == KILN_ATTACH_ENDING, "lost target during offset change revokes now");
+    target.dead = false;
+    f.apply(f.step());
+    f.step();
+    handle = f.attach(f.a, rider);
+    check(f.service.end(12, handle).reason == KILN_ATTACH_VOLUNTARY, "local exit starts before target loss");
+    target.dead = true;
+    f.game.guard_valid = false; // the voluntary request has already withdrawn write authority
+    f.apply(f.step());
+    check(f.game.final_reason == KILN_ATTACH_PARENT_DIED, "target loss upgrades the pending voluntary recovery");
+    f.game.guard_valid = true;
+    target.dead = false;
+    f.step();
 
     handle = f.attach(f.a, rider);
     f.service.end(12, handle);
