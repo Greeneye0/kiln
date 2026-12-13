@@ -853,7 +853,10 @@ public:
             reinit_.erase(state);
         }
         if (!serving() || !ui_records) return drop(state);
-        if (!read_records_sig(m_, ui_records, L_, scratch_)) {
+        if (interrupted(state, generation)) return;
+        const bool read = read_records_sig(m_, ui_records, L_, scratch_);
+        if (interrupted(state, generation)) return;
+        if (!read) {
             drop(state);
             return fail("reading the skill tree's records");
         }
@@ -885,22 +888,21 @@ public:
     void on_update(uintptr_t state) {
         const auto generation = generation_.load();
         ++tick_;
-        if (state && !reinit_if_dropped(state)) return;
+        if (state && !reinit_if_dropped(state, generation)) return;
         if (!serving() || !state) return ops_.update(state);
         uintptr_t records = 0;
-        if (!m_.rd(at(state, L_.ui_records), &records)) return fail_update(state, "reading the page's records pointer");
+        const bool have_records = m_.rd(at(state, L_.ui_records), &records);
+        if (interrupted(state, generation)) return;
+        if (!have_records) return fail_update(state, "reading the page's records pointer");
         auto sc = find(state);
         if (!records) {
             if (!sc) return ops_.update(state);
-            {
-                std::lock_guard lock(mu_);
-                map_.erase(state);
-                reinit_.insert(state);
-            }
-            return empty_page(state);
+            return defer_page(state);
         }
         auto& sig = scratch_;
-        if (!read_records_sig(m_, records, L_, sig)) return fail_update(state, "reading the skill tree's records");
+        const bool read = read_records_sig(m_, records, L_, sig);
+        if (interrupted(state, generation)) return;
+        if (!read) return fail_update(state, "reading the skill tree's records");
         if (sc && sc->sig != sig) {
             // the records changed under an open page: rebuild, keeping what the page points at by node
             Picks picks{};
@@ -908,6 +910,7 @@ public:
             auto rebuilt = std::make_shared<Sidecar>();
             if (!inspect_and_build(sig, L_, sc.get(), rebuilt.get())) {  // it fits now: the game's own page again
                 last_fit_ = sig;
+                if (interrupted(state, generation)) return;
                 drop(state);
                 ops_.init(state, records);
                 if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
@@ -939,8 +942,9 @@ public:
             adopt_picks(*sc, picks);
         }
         sc->last_update = tick_;
-        if (!sync_slot0(m_, state, *sc, L_) || !update_sidecar(m_, state, *sc, L_))
-            return fail_update(state, "updating the page's nodes");
+        const bool updated = sync_slot0(m_, state, *sc, L_) && update_sidecar(m_, state, *sc, L_);
+        if (interrupted(state, generation)) return;
+        if (!updated) return fail_update(state, "updating the page's nodes");
     }
 
     void on_root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) {
@@ -1072,7 +1076,24 @@ private:
     }
     void fail_update(uintptr_t state, const char* what) {
         fail(what);
-        if (reinit_if_dropped(state)) ops_.update(state);
+        if (reinit_if_dropped(state, generation_.load())) ops_.update(state);
+    }
+
+    void defer_page(uintptr_t state) {
+        {
+            std::lock_guard lock(mu_);
+            map_.erase(state);
+            reinit_.insert(state);
+        }
+        empty_page(state);
+    }
+
+    // A cached graph does not pass through store(). If a world changes while reading it,
+    // do not leave proxy entries for the game's unhooked projection on the next frame.
+    bool interrupted(uintptr_t state, uint64_t generation) {
+        if (generation == generation_.load()) return false;
+        defer_page(state);
+        return true;
     }
 
     // The old proxy entries can point into a world that is gone. Hide them until Init has new records.
@@ -1088,17 +1109,18 @@ private:
     // A block whose sidecar was dropped while it held proxy slots gets the game's Init once, so its entries are the
     // game's own again (and no pick points at a proxy), projected as the page would have this frame. Best effort: this
     // also runs after a fault.
-    bool reinit_if_dropped(uintptr_t state) {
+    bool reinit_if_dropped(uintptr_t state, uint64_t generation) {
         {
             std::lock_guard lock(mu_);
             if (!reinit_.contains(state)) return true;
         }
         uintptr_t records = 0;
-        if (!m_.rd(at(state, L_.ui_records), &records) || !records) {
+        if (!m_.rd(at(state, L_.ui_records), &records) || !records || generation != generation_.load()) {
             empty_page(state);
             return false;  // keep the marker until on_init actually refills this block
         }
         on_init(state, records);
+        if (interrupted(state, generation)) return false;
         (void)project_inline(m_, state, L_);
         for (auto offset : {L_.active, L_.hovered, L_.selected})
             (void)m_.wr(at(state, offset), static_cast<uint64_t>(L_.none_index));

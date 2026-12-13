@@ -162,8 +162,9 @@ struct HostMem final : Mem {
     Arena* a = nullptr;
     uintptr_t bad_read = 0, bad_write = 0;  // an access that covers this address fails
     Pager* clear_on_read = nullptr;
+    uintptr_t clear_at = 0;
     bool read(void* dst, uintptr_t src, size_t n) override {
-        if (clear_on_read) std::exchange(clear_on_read, nullptr)->clear();
+        if (clear_on_read && (!clear_at || src == clear_at)) std::exchange(clear_on_read, nullptr)->clear();
         if (!a->has(src, n) || (bad_read && bad_read >= src && bad_read < src + n)) return false;
         std::memcpy(dst, reinterpret_cast<const void*>(src), n);
         return true;
@@ -1416,6 +1417,22 @@ void test_changes() {
         k.mem.clear_on_read = k.pager.get();
         k.d_init(k.hud, k.records);
         CHECK(k.pager->served() == 0);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    {  // A clear while re-reading an unchanged graph must not leave last world's proxies in the page.
+        World k(tree_264(), &l);
+        k.frame();
+        k.mem.clear_at = k.bits;
+        k.mem.clear_on_read = k.pager.get();
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 0 && !k.pager->faulted());
+        CHECK(!get<uint16_t>(k.page + G::NCOUNT) && !get<uint16_t>(k.page + G::LCOUNT));
+        // The next update needs an Init. A second change during that lookup invalidates its records too.
+        k.mem.clear_at = k.page + G::UIREC;
+        k.mem.clear_on_read = k.pager.get();
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 0 && !get<uint16_t>(k.page + G::NCOUNT));
+        k.in.view_half = 1e9f;
         CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
     }
     // faults: a read that fails in Update, a write that fails while the nodes draw; back to the game's 256-node page
