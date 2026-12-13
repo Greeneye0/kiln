@@ -86,7 +86,7 @@ guards check against the record's captured size.
   (`UiGameLook.Scale`), else by min(width / 1920, height / 1080).
 - `Available` also needs Kiln's drawing (kiln.render) and the camera (`render.camera`).
 
-## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.32.38)
+## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.33)
 
 `kiln.ui.gamehud` v1 gets two more table members, `parts` and `set_part_edits`
 (`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds, `KILN_UI_GAMEHUD_PARTS` and
@@ -149,15 +149,21 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   exactly one above where it was at the push. If it is not, scale turns off for the session, and moving and hiding go on.
 - **Fail safe.** The two hooks read one immutable copy of the edits: no lock, no allocation, no log line while the game draws.
   Every read and write of the game's memory goes through the guarded copies; a failed one turns the parts off, and `prepare`
-  then answers without them and logs once. A transform that was pushed is always popped. `prepare` installs the hooks once; asking for
-  either kind installs both, and scale is on wherever its feature resolved. `ui.game_hud_scale` can be off while
-  `ui.game_hud_parts` is on, and then a scale in an edit is accepted and applied as 1.
+  then answers without them and logs once. A transform pushed for a part is popped at the part's close, also when the parts
+  turned off in between. Only the close of a tracked part reads the game's memory. A part whose close Kiln did not see by the
+  end of the game's UI frame (the hooks went in between its open and its close) is dropped there; a transform pushed for it
+  can no longer be popped as pushed, so scale turns off. `prepare` installs the hooks once; asking for either kind installs
+  both, and scale is on wherever its feature resolved. `ui.game_hud_scale` can be off while `ui.game_hud_parts` is on, or
+  turn itself off, and then a scale in an edit is accepted and applied as 1.
 - **Hooks.** Through the Gate's function table: `ui.uiScopeOpen` AFTER, `ui.uiScopeClose` BEFORE and AFTER, `ui.gameUiFrame` AFTER
-  (what "a UI frame" means for `DRAWN`). The game's transform stack is called with `ui.uiPushTransform` and `ui.uiPopTransform`.
+  (what "a UI frame" means for `DRAWN`). They go in with the close's AFTER first, then its BEFORE, the frame's end, and the
+  open last, so that every part Kiln tracks has its close seen. The game's transform stack is called with
+  `ui.uiPushTransform` and `ui.uiPopTransform`.
 - **sigdb.** The constants come from patterns on the game's own instructions (`ui/scope.outline`, `ui/node.pos`, `ui/ctx.*`,
   `ui/dl.*`); `ui/xform.entry_size` (16) is a fixed value that `ui_game_hud_parts_sigdb_test.py` checks against the code.
-  The layout is measured on client 27234833 only so far (`sigdb/builds/README.md`: only the newest record of a side is
-  checked, the older ones do not list the new names).
+  Both features resolve offline on all six client builds Kiln has a record of, with the same constants on each (see
+  [Builds](#builds)). `ui_game_hud_parts_sigdb_test.py` checks every build's record against its exe where the exe is at
+  hand, and the layout's static anchors on 27234833.
 
 Seen in a real game on client 27234833 (local test world, 2560x1440, driven through the debug bridge's hud_parts and hud_edit):
 
@@ -174,11 +180,11 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 - `LOOT`, `BOSS`, `NOTIFICATIONS` and `MULTITOOL` never showed in that test (a boss, a notification and a loot line were not
   on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
 - a controller, and any resolution other than 2560x1440;
-- the older client builds (no exe here to resolve the definitions on);
-- that `lootLogRoot` and `multiToolRoot` can be told by their hash on this build. They are not: the game opens those two
-  nodes by wrapping an existing node (`0xa43910`) and names them afterwards (`0x11fdef0`), so their hash is not passed to
-  `UiScopeOpen` and is not in the exe. On this build `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other eleven
-  parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
+- the five older client builds in a game (they resolve offline only);
+- that `lootLogRoot` and `multiToolRoot` can be told by their hash. They are not, on any of the six builds: the game opens
+  those two nodes by wrapping an existing node (`0xa43910` on 27234833) and names them afterwards (`0x11fdef0`), so their
+  hash is not passed to `UiScopeOpen` and is not in the exe. `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other
+  eleven parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
 - whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
@@ -194,8 +200,18 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 | 26430625 | off: the entry's text flag is tested in a vector shift there, so `@ui/ActionHint.text` has no capture | on |
 | 27054636, 27063612 | on | on |
 
-The HUD parts are measured on client 27234833 only (both features resolve there offline). The five older client builds have
-no exe here to resolve them on, and their records do not list the new names.
+| Client | `ui.game_hud_parts` | `ui.game_hud_scale` | `ui/UiScopeClose` | `ui/UiPushTransform` | `ui/UiPopTransform` |
+|---|---|---|---|---|---|
+| 26404966 | on | on | `0xa3ffa0` | `0x11c49d0` | `0x11c2780` |
+| 26430625 | on | on | `0xa40080` | `0x11c4aa0` | `0x11c2850` |
+| 27054636 | on | on | `0xa466d0` | `0x11f3440` | `0x11f11f0` |
+| 27063612 | on | on | `0xa46640` | `0x11f3f20` | `0x11f1cd0` |
+| 27093864 | on | on | `0xa46b90` | `0x11f34a0` | `0x11f1250` |
+| 27234833 | on | on | `0xa46e00` | `0x11f39d0` | `0x11f1780` |
+
+The HUD parts resolve offline on all six client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
+0x70, `ui/ctx.clip` 0x21d0, the transform stack at 0x21e0 / 0x4208 / 0x4210, `ui/dl.*` 0x3522c and 0x352d2). They were seen
+in a game on 27234833 only.
 
 A build where a name does not resolve keeps that feature off with the reason in kiln.log and the capability row.
 

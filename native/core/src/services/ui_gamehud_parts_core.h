@@ -355,12 +355,19 @@ public:
         OpenScope dropped[16];
         int dropped_count = 0;
     };
-    // The innermost entry with this scope and node, removed with the entries above it (opens that never closed; looked
-    // for at most 16 deep). found = false when the scope is not tracked.
-    Closed closed(uintptr_t scope, uintptr_t node) {
+    // An entry with this scope among the ones closed() looks at: the close of any other scope needs nothing of the game.
+    bool holds(uintptr_t scope) const {
+        for (int i = depth_ - 1; i >= 0 && i >= depth_ - 16; --i)
+            if (stack_[i].scope == scope) return true;
+        return false;
+    }
+    // The innermost entry with this scope and node (any node when match_node is false: the node could not be read), removed
+    // with the entries above it (opens that never closed; looked for at most 16 deep). found = false when the scope is not
+    // tracked.
+    Closed closed(uintptr_t scope, uintptr_t node, bool match_node = true) {
         Closed c;
         for (int i = depth_ - 1; i >= 0 && i >= depth_ - 16; --i) {
-            if (stack_[i].scope == scope && stack_[i].node == node) {
+            if (stack_[i].scope == scope && (!match_node || stack_[i].node == node)) {
                 c.found = true;
                 c.scope = stack_[i];
                 for (int j = i + 1; j < depth_ && c.dropped_count < 16; ++j) c.dropped[c.dropped_count++] = stack_[j];
@@ -474,7 +481,8 @@ public:
     // ---- the edits ----
     KilnResult set_edits(const KilnUiGameHudPartEdit* edits, uint32_t count, uint64_t now_ms) {
         EditSnapshot snap;
-        const KilnResult r = validate_edits(edits, count, scale_ok_, &snap);
+        // scale as it is now: off where it was never configured and where it turned itself off (prepare no longer reports it)
+        const KilnResult r = validate_edits(edits, count, scale_on(), &snap);
         if (r != KILN_OK) return r;
         std::lock_guard lk(set_mu_);
         snap.serial = ++serial_;
@@ -507,8 +515,20 @@ public:
     bool space_measured() const { return space_.load(std::memory_order_relaxed) != 0; }
     uint64_t frames() const { return frames_.load(std::memory_order_relaxed); }
 
-    // A game UI frame is over (the service calls it from the frame's end).
-    void frame_end() { frames_.fetch_add(1, std::memory_order_relaxed); }
+    // A game UI frame is over (the service calls it from the frame's end, on the UI thread). Every scope the game opened in
+    // the frame has closed by then, so a part still in this thread's tracker was opened while its close went unseen (the taps
+    // came in between, or the game ended the scope another way). It is dropped: otherwise it would stay at the bottom of the
+    // tracker for the session, an outer part of every part after it (its move taken out of their rectangles) and looked for
+    // at every close. A transform pushed for it can no longer be matched: scale turns off.
+    void frame_end() {
+        ScopeTracker& tr = tracker();
+        for (int i = 0; i < tr.depth(); ++i) scale_lost(tr.at(i).push);
+        tr.clear();
+        PendingPops& pp = pending();
+        for (int i = 0; i < pp.n; ++i) scale_lost(pp.at[i].push);
+        pp.n = 0;
+        frames_.fetch_add(1, std::memory_order_relaxed);
+    }
 
     // ---- the detours' bodies ----
 
@@ -546,13 +566,15 @@ public:
     }
 
     // Just before the game's close: the part's rectangle is read, then its position edit is written (the game takes the
-    // position at the close). A transform pushed for a part is remembered for after_close.
+    // position at the close). A transform pushed for a part is remembered for after_close, also while off: a pushed transform
+    // is still popped. The close of a scope that is not a tracked part (most closes, the ones inside a part too) reads nothing.
     void before_close(uintptr_t scope, const EditSnapshot* snap) {
         ScopeTracker& tr = tracker();
-        if (!mem_ || tr.depth() == 0 || !scope) return;  // also while off: a pushed transform is still popped
+        if (!mem_ || !scope || !tr.holds(scope)) return;
         uintptr_t node = 0;
-        if (!rd(mem_, scope + static_cast<uintptr_t>(l_.scope_node), &node)) return fail();
-        ScopeTracker::Closed c = tr.closed(scope, node);
+        const bool node_read = rd(mem_, scope + static_cast<uintptr_t>(l_.scope_node), &node);
+        if (!node_read) fail();  // off; what was pushed for this scope is still popped (the scope alone tells it then)
+        ScopeTracker::Closed c = tr.closed(scope, node, node_read);
         for (int i = 0; i < c.dropped_count; ++i) scale_lost(c.dropped[i].push);
         if (!c.found) return;
         const int part = c.scope.part;

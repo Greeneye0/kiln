@@ -58,8 +58,9 @@ struct Range {
     uintptr_t lo, hi;
 };
 static std::vector<Range> g_ranges;
-static int g_writes = 0;
+static int g_writes = 0, g_reads = 0;
 static bool g_write_fails = false;
+static uintptr_t g_read_fails_at = 0;  // a read that starts here fails (0: none)
 static void allow(const void* p, size_t n) { g_ranges.push_back({addr(p), addr(p) + n}); }
 static bool inside(uintptr_t at, size_t n) {
     for (const Range& r : g_ranges)
@@ -67,7 +68,8 @@ static bool inside(uintptr_t at, size_t n) {
     return false;
 }
 static bool fake_read(void* dst, uintptr_t src, size_t n) {
-    if (!inside(src, n)) return false;
+    ++g_reads;
+    if (!inside(src, n) || (g_read_fails_at && src == g_read_fails_at)) return false;
     std::memcpy(dst, reinterpret_cast<const void*>(src), n);
     return true;
 }
@@ -162,7 +164,9 @@ static bool fake_pop(uintptr_t) {
 // registered (a null or tiny address) still faults.
 static void begin() {
     g_writes = 0;
+    g_reads = 0;
     g_write_fails = false;
+    g_read_fails_at = 0;
     g_layer = nullptr;
 }
 
@@ -1044,6 +1048,87 @@ static void engine_tests() {
     }
 }
 
+// ---- found in the review of kiln#278 ----
+
+static void review_tests() {
+    {  // a part whose close the taps never saw is dropped when the game's UI frame ends: it is not an outer part of the next
+       // frame's parts (its move would be taken out of their rectangles for the rest of the session)
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 300, 200);  // vitals moved
+        Node vitals, chat;
+        vitals.set_pos(20, 20);
+        vitals.set_rect(20, 20, 341, 188);
+        open(vitals, "playerStatusParent", &s);
+        close(vitals, &s);  // vitals' move is written: 300, 200
+        open(vitals, "playerStatusParent", &s);  // and in this frame its close is never seen
+        eng.frame_end();
+        CHECK(pt::Engine::tracker().depth() == 0);
+        chat.set_rect(10, 900, 400, 100);
+        open(chat, "chatParent", &s);
+        close(chat, &s);
+        CHECK(near(eng.live(10).rect[0], 10) && near(eng.live(10).rect[1], 900));  // not -290, 700
+        CHECK(eng.on() && !eng.scale_turned_off());
+    }
+    {  // a scaled part still open when the frame ends: its push can no longer be matched, so scale turns off; nothing popped
+        Layer f;
+        Node n;
+        f.attach(n);
+        n.set_rect(20, 20, 341.5f, 187.8f);
+        engine_start(true, &f);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 0, 0, 1.5f);
+        open(n, "playerStatusParent", &s);
+        CHECK(f.pushes == 1);
+        eng.frame_end();
+        CHECK(pt::Engine::tracker().depth() == 0 && eng.scale_turned_off() && f.pops == 0 && eng.on());
+        CHECK(eng.take_notice() == 2);
+    }
+    {  // a close of a scope that is not a part, inside a part, reads nothing of the game's memory (most scopes the game closes
+       // are such scopes)
+        engine_start(false);
+        Node vitals, inner;
+        vitals.set_rect(20, 20, 341, 188);
+        open(vitals, "playerStatusParent", nullptr);
+        const int reads = g_reads;
+        eng.before_close(inner.s(), nullptr);
+        eng.after_close(inner.s(), false);
+        CHECK(g_reads == reads);
+        close(vitals, nullptr);
+        CHECK(pt::Engine::tracker().depth() == 0 && eng.live(0).rect[2] == 341.0f);
+    }
+    {  // a scaled part whose layout node cannot be read at its close: the engine goes off and the transform is still popped
+        Layer f;
+        Node n;
+        f.attach(n);
+        n.set_rect(20, 20, 341.5f, 187.8f);
+        engine_start(true, &f);
+        pt::EditSnapshot s = active();
+        set_edit(s, 0, 0, 0, 1.5f);
+        open(n, "playerStatusParent", &s);
+        CHECK(f.pushes == 1);
+        g_read_fails_at = n.s() + 0x08;
+        close(n, &s);
+        g_read_fails_at = 0;
+        CHECK(!eng.on() && f.pops == 1 && f.count() == 0 && pt::Engine::tracker().depth() == 0);
+    }
+    {  // after scale turned itself off, a new edit's scale is applied as 1 and does not count as an edit (as where scale was
+       // never ready: prepare no longer reports it)
+        Layer f;
+        Node n;
+        f.attach(n);
+        n.set_rect(20, 20, 341.5f, 187.8f);
+        engine_start(true, &f);
+        const pt::ScalePush p = eng.scale_open(n.n(), 1.5f);
+        f.set_count(f.count() + 1);  // someone else pushed: a mismatch
+        eng.scale_close(p);
+        CHECK(!eng.scale_on() && eng.on());
+        KilnUiGameHudPartEdit e = edit(0, 0, 0, 1.5f);
+        CHECK(eng.set_edits(&e, 1, 500) == KILN_OK && eng.snapshot()->edits[0].scale == 1.0f &&
+              !eng.snapshot()->edits[0].edited());
+    }
+}
+
 int main() {
     parts_tests();
     edit_tests();
@@ -1055,6 +1140,7 @@ int main() {
     layer_tests();
     scale_tests();
     engine_tests();
+    review_tests();
     if (g_failed) {
         std::fprintf(stderr, "ui_gamehud_parts_test: %d failed\n", g_failed);
         return 1;
