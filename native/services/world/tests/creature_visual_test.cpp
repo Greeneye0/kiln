@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "../creature_visual.h"
+#include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <thread>
+#include <vector>
 
 using namespace kw::attachments;
 
@@ -42,6 +45,33 @@ struct Host {
         if (!refuse_destroy) children.erase(child.entity);
     }
 };
+
+// The program steps on a job worker while tick-thread code requests: a wrap stage or a system hook callback on the tick
+// thread passes kiln.world's tick check mid-step. The table must stay consistent (the TSan build checks the access).
+static void concurrent_requests() {
+    Host host;
+    CreatureVisuals store;
+    std::atomic<bool> stop{false};
+    std::thread program([&] {
+        while (!stop.load()) store.step(host);
+    });
+    std::vector<KilnHandle> handles;
+    for (int i = 0; i < 400; ++i) {
+        const auto handle = store.set(host, 17, host.rig, {2}, 2, 0);
+        assert(handle);
+        handles.push_back(handle);
+        (void)store.status(17, handle);
+        if (i % 3 == 0) (void)store.set(host, 17, host.rig, {3}, 1, handle);
+        if (i % 2 == 0) (void)store.remove(17, handle);
+    }
+    stop.store(true);
+    program.join();
+    for (const auto handle : handles) (void)store.remove(17, handle);
+    for (int i = 0; i < 4; ++i) store.step(host);
+    for (const auto handle : handles) assert(store.status(17, handle) == KILN_ATTACH_ENDED);
+    assert(host.children.empty());
+    std::puts("creature visuals concurrent requests passed");
+}
 
 int main() {
     Host host;
@@ -138,4 +168,5 @@ int main() {
     step();
     assert(host.children.empty());
     std::puts("creature visuals lifecycle passed");
+    concurrent_requests();
 }
