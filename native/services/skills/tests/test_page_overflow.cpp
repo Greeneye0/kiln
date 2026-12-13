@@ -1253,6 +1253,17 @@ void test_changes() {
         const Frame g1 = k.frame();
         CHECK(g1.nodes.size() == 264 && g1.active == x && k.pager->served() == 1);
     }
+    {  // more links than Kiln keeps: the first kMaxPageLinks are served (as the first kMaxPageNodes nodes), no fault
+        Tree t = make_tree(300, 3, 40, 21);
+        const auto base_links = t.links;
+        while (t.links.size() < kMaxPageLinks + 10) t.links.push_back(base_links[t.links.size() % base_links.size()]);
+        World k(t, &l);
+        k.in.view_half = 1e9f;
+        k.frame();
+        const Frame f = k.frame();
+        CHECK(!k.pager->faulted() && k.faults.empty() && k.pager->served() == 1);
+        CHECK(f.nodes.size() == 300 && f.links.size() == kMaxPageLinks);
+    }
     {  // an idle sidecar is dropped when a new block comes; the page comes back through the game's Init
         Tree t = tree_264();
         World k(t, &l);

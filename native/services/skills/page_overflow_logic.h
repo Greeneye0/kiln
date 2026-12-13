@@ -195,7 +195,8 @@ inline void init_entry(uint8_t* dst, uint32_t id, uintptr_t rec, int64_t unlock_
 }
 
 // The records map's header and occupied-slot count (the bitset masked to its size; its words into *words_out when
-// given). False: a read failed or a size is past Kiln's bounds.
+// given). False: a read failed or the map's size is past Kiln's bound. Links past kMaxPageLinks are not an error: the
+// sidecar keeps the first kMaxPageLinks of them, as it keeps the first kMaxPageNodes nodes.
 inline bool read_records_sig(Mem& m, uintptr_t ui_records, const PageLayout& L, RecordsSig* out,
                              std::vector<uint64_t>* words_out) {
     if (!ui_records) return false;
@@ -205,7 +206,7 @@ inline bool read_records_sig(Mem& m, uintptr_t ui_records, const PageLayout& L, 
         !m.rd(at(ui_records, L.map_values), &s.values_ptr) || !m.rd(at(ui_records, L.links_ptr), &s.links_ptr) ||
         !m.rd(at(ui_records, L.links_count), &s.links_count))
         return false;
-    if (s.map_cap > kMaxMapCap || s.links_count > kMaxPageLinks) return false;
+    if (s.map_cap > kMaxMapCap) return false;
     const size_t nwords = static_cast<size_t>((s.map_cap + 63ull) / 64ull);
     if (words_out) words_out->assign(nwords, 0);
     if (nwords > 0 && (!s.bits_ptr || !s.values_ptr)) return false;
@@ -267,10 +268,12 @@ inline bool inspect_and_build(Mem& m, uintptr_t ui_records, const PageLayout& L,
         init_entry(sc.entry_ptr(i), sc.node_ids[i], sc.node_recs[i], anim, L);
     }
 
-    // the links between two known, different nodes (the game's Init skips the others too), both ways into the adjacency
+    // the links between two known, different nodes (the game's Init skips the others too; the first kMaxPageLinks of
+    // them), both ways into the adjacency
     if (sig.links_count > 0 && !sig.links_ptr) return false;
-    sc.links.reserve(static_cast<size_t>(sig.links_count));
-    for (uint64_t i = 0; i < sig.links_count; ++i) {
+    const uint64_t n_links = std::min<uint64_t>(sig.links_count, kMaxPageLinks);
+    sc.links.reserve(static_cast<size_t>(n_links));
+    for (uint64_t i = 0; i < n_links; ++i) {
         const uintptr_t lp = sig.links_ptr + static_cast<uintptr_t>(i * static_cast<uint64_t>(L.link_stride));
         uint32_t from_id = 0, to_id = 0;
         if (!m.rd(at(lp, L.link_from), &from_id) || !m.rd(at(lp, L.link_to), &to_id)) return false;
