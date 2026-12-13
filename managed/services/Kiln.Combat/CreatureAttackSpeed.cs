@@ -11,9 +11,11 @@ namespace Kiln;
 /// is the mod's choice, and nothing changes in a game until a mod sets a value.</para>
 /// <para>The server or host scales the sequence clock and the actor's graph delta during a matching attack.
 /// Other sequences, hit reactions and death triggers retain their normal timing. Blended movement can advance
-/// with the swing. The server decides hits. Extra melee contact sampling covers players only.</para>
-/// <para>Hosts can present a matching live attack. Joined clients use game timing because the
-/// replica tracker cannot verify which body produced a create.</para>
+/// with the swing. The server decides hits. Kiln's extra melee contact sampling covers players only, so a very fast
+/// creature swing can pass a target between the game's own contact samples.</para>
+/// <para>Hosts can present a matching live attack. Joined clients, including every player on a dedicated server, see
+/// the swing at game timing because the replica tracker cannot verify which body produced a create. Their visible swing
+/// can run ahead of or behind the hit.</para>
 /// <para>Lifetime: a value belongs to the creature's body when it was set. It goes when the body goes (the id may come back
 /// for another creature), when the mod unloads, and when the server world stops or another one starts.</para>
 /// <para>Players are not creatures here: their attacks are <see cref="ActionSpeed"/>'s, and neither reads the other.</para>

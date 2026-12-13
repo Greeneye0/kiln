@@ -81,7 +81,9 @@ time must match. Authority records without a final clock call expire after a mis
 Kiln keeps no separate copy for delayed playback. A graph needs its own sequence step for the current
 frame. A missing match or a changed rate table leaves game timing until a fresh sequence step.
 
-**Joined clients use game timing.** The replica tracker delivers a create on a later step. By then the
+**Joined clients use game timing.** Every player on a dedicated server is a joined client: there, hits and any
+movement the swing drives follow the server's rate while every player sees the swing at game timing.
+The replica tracker delivers a create on a later step. By then the
 same ID can belong to a different creature, and the tracker cannot prove which body produced the create.
 `PresentationAvailable` is false and `Reason` explains the limitation. Kiln sends no creature timing
 packets, including to late joiners. The server still decides hits, so the visible swing can run ahead
