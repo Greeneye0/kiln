@@ -29,8 +29,9 @@ bool WriteFile(HANDLE, const void*, DWORD size, DWORD* written, void*) {
     return mode != Write::Failed;
 }
 bool CloseHandle(HANDLE) { ++closes; return mode != Write::CloseFailed; }
+KilnResult read_result = KILN_OK;
 KilnResult op_blob_read(const KilnContentHash*, void*, size_t, size_t* n, bool) { *n = 4; return KILN_OK; }
-KilnResult op_resource_read(const KilnAssetKey*, void*, size_t, size_t* n) { *n = 4; return KILN_OK; }
+KilnResult op_resource_read(const KilnAssetKey*, void*, size_t, size_t* n) { *n = 4; return read_result; }
 KilnResult resource_list_json(uint32_t, std::string& text, size_t& count) {
     text = "[]";
     count = 0;
@@ -66,5 +67,7 @@ int main() {
     assert(dump(guid + ":keen::UiTextureResource:1", &report) == KILN_OK && last_file != base);
     const auto part = last_file;
     assert(dump(guid + ":keen::UiTextureResource:2", &report) == KILN_OK && last_file != base && last_file != part);
+    read_result = KILN_ERR_NOT_FOUND;
+    assert(dump(guid + ":keen::RenderModel:3", &report) == KILN_ERR_NOT_FOUND && report.find(guid) != report.npos);
     std::puts("assets dump checks passed");
 }

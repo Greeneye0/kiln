@@ -709,7 +709,11 @@ KilnResult dump(const std::string& spec, std::string* report) {
     size_t n = 0;
     KilnResult r = op_resource_read(&k, buf.data(), buf.size(), &n);
     if (r == KILN_ERR_BUFFER_TOO_SMALL) { buf.resize(n); r = op_resource_read(&k, buf.data(), buf.size(), &n); }
-    if (r != KILN_OK) { *report = "resource not found: " + key_str({{0}, k.type, k.part}); return r; }
+    if (r != KILN_OK) {
+        *report = (r == KILN_ERR_NOT_FOUND ? "resource not found: " : "could not read resource: ") +
+                  guid_str(k.guid) + ":" + type_name(k.type) + ":" + std::to_string(k.part);
+        return r;
+    }
     const std::string name = guid_str(k.guid) + "." + file_type(k.type) +
                              (k.part ? "." + std::to_string(k.part) : "") + ".bin";
     if (!write(name, buf.data(), n)) {
