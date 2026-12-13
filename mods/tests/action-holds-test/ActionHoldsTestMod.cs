@@ -329,10 +329,10 @@ public sealed class ActionHoldsTestMod : Mod
                 var dismantling = false;
                 for (var i = 0; i < frames; i++)
                 {
+                    // End both input and observation when the selected prop is gone.
+                    if ((pressed & dismantle) != 0 && !selectedTable.IsAlive) pressed = 0;
                     Aim();
-                    var input = keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL;
-                    if ((input & dismantle) != 0 && !selectedTable.IsAlive) input = 0;
-                    Write(entity, "PlayerInput", bits, input);
+                    Write(entity, "PlayerInput", bits, keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL);
                     await NextTick();
                     if ((pressed & dismantle) != 0) dismantling |= PlayerStates.Is(entity, PlayerStateId.ActionDismantle);
                 }
