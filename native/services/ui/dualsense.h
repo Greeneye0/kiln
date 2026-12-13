@@ -431,26 +431,18 @@ public:
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
+        std::set<std::string> previous_usb;
         {
             std::lock_guard lk(mu_);
             if (stopped_) return;  // enumeration can outlive the scan thread's exit wait
             std::vector<Present> present;
+            previous_usb.swap(enumerated_usb_);
             for (const Device& d : devs) {
                 const Kind k = classify(d);
                 if (k == Kind::Ignore) continue;
                 present.push_back({d.path, k});
+                if (k == Kind::Usb) enumerated_usb_.insert(d.path);
             }
-            // A Steam handoff can close and reopen our reader without an unplug. No releases
-            // are observable in that interval. Require an up report before treating a held
-            // click as a new press. Forget the suppression on a real removal.
-            std::erase_if(borrowed_, [&](const auto& path) {
-                return std::none_of(present.begin(), present.end(), [&](const auto& d) {
-                    return d.kind == Kind::Usb && d.path == path;
-                });
-            });
-            if (steam && xinput)
-                for (const auto& d : present)
-                    if (d.kind == Kind::Usb) borrowed_.insert(d.path);
             std::string before[kSlots];
             Slot before_st[kSlots];
             for (int c = 0; c < kSlots; ++c) before[c] = slots_.path(c), before_st[c] = slots_.status(c);
@@ -515,7 +507,9 @@ public:
                 // The reader starts under mu_ and cannot deliver into an unregistered or partially started port.
                 err = p->start();
                 if (!err) {
-                    if (borrowed_.erase(d.path)) feed_.hold_click(c);
+                    // Reopening a continuously enumerated device does not prove a new press.
+                    // This includes Steam, slot exhaustion and recovery after read failure.
+                    if (previous_usb.contains(d.path)) feed_.hold_click(c);
                     failed_at_.erase(d.path);
                     if (std::find(changed.begin(), changed.end(), c) == changed.end()) changed.push_back(c);
                     continue;
@@ -758,7 +752,7 @@ private:
     bool quiet_ = false;  // the game window is not in front: no touch samples
     uint64_t reports_[kSlots] = {};
     uint32_t last_error_ = 0;
-    std::set<std::string> borrowed_;  // still enumerated through Steam takeover
+    std::set<std::string> enumerated_usb_;  // device presence outlives a reader or slot
     std::map<std::string, uint64_t> failed_at_;  // when a device's I/O last failed: not opened again before kRetryMs
 };
 

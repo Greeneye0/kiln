@@ -73,8 +73,8 @@
  * contact's X (0 left .. 1 right) are what the controller's report is known to carry; its Y and a second contact are not
  * confirmed yet, so samples have no Y and one contact (KilnUiTouchStatus.contacts). A sample is published for each change;
  * while the game window is not in front none are, and when it loses the front, at a world change, at an unplug or a
- * failed read Kiln publishes a release (KILN_UI_TOUCH_RESET). Clicks held through focus or world changes stay up
- * until released. A reconnected controller starts a fresh history.
+ * failed read Kiln publishes a release (KILN_UI_TOUCH_RESET). Clicks held through focus, world or reader changes
+ * stay up until released. A new history starts after a scan no longer sees that USB device.
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_INPUT_H

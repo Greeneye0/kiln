@@ -178,7 +178,9 @@ No report is ever sent to a controller Kiln does not serve.
 
   At focus loss and client world changes, unread presses are discarded before the next UI tick.
   A click held on the same controller through either change, or pressed while the window was in the back, stays
-  up until the player releases it. Reconnecting a controller starts a fresh input history.
+  up until the player releases it. When a reader restarts on a continuously detected device, Kiln also waits
+  for an up report before counting a press. This covers a failed read, Steam takeover and all four slots being
+  occupied. A scan without the device starts a fresh history, even if the same USB path returns.
 - **Delivery.** `PadInput.OnTouchpad` hands samples over on the game's UI thread, once per UI frame, in order. Changes
   from before the subscription are not handed over. The subscription ends when it is disposed or when its mod unloads.
   `PadInput.Touchpad(c)` never throws for a missing backend: `Available` is false and `Reason` says why.

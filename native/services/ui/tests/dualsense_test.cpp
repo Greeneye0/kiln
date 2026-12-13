@@ -366,35 +366,37 @@ int main() {
         CHECK(!m.rumble(1, 1, 0, &result));
         m.shutdown();
     }
-    // A seam between raw reports and acquisition of the next world must not resurrect a held click
-    // when Steam borrows a USB controller and gives it back before physical release.
-    {
+    // No new press across an interrupted reader on a continuously enumerated path.
+    enum class Interruption { Steam, AllSlotsTaken, ReadFailure };
+    for (auto loss : {Interruption::Steam, Interruption::AllSlotsTaken, Interruption::ReadFailure}) {
         FakeTransport t;
         t.devices = {usb("borrowed")};
         Manager m(&t);
         m.rescan(0, false, 1);
         auto held = touch(true, true, 50);
         m.on_report(t.tokens["borrowed"], held.data(), held.size(), 2);
-        m.rescan(2, true, 3);
+        if (loss == Interruption::ReadFailure) m.on_failed(t.tokens["borrowed"], 31, 2);
+        m.rescan(loss == Interruption::Steam ? 2 : loss == Interruption::AllSlotsTaken ? 15 : 0,
+                 loss == Interruption::Steam, 3);
         m.world(4);
-        m.rescan(0, false, 5);
-        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 6);
+        m.rescan(0, false, kRetryMs + 5);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 6);
         Sample out[8];
-        const auto count = m.read(0, out, 8);
+        const auto count = m.read(0, out, std::size(out));
         CHECK(count && std::none_of(out, out + count, [](const Sample& s) { return s.clicked || s.click_down; }));
         auto up = report();
-        m.on_report(t.tokens["borrowed"], up.data(), up.size(), 7);
-        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 8);
-        auto n = m.read(0, out, 8);
+        m.on_report(t.tokens["borrowed"], up.data(), up.size(), kRetryMs + 7);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 8);
+        auto n = m.read(0, out, std::size(out));
         CHECK(n && out[n - 1].click_down);
-        m.rescan(2, true, 9);
+        m.rescan(2, true, kRetryMs + 9);
         t.devices.clear();
-        m.rescan(2, true, 10);
+        m.rescan(2, true, kRetryMs + 10);
         t.devices = {usb("borrowed")};
-        m.rescan(0, false, 11);
-        m.on_report(t.tokens["borrowed"], held.data(), held.size(), 12);
-        n = m.read(0, out, 8);
-        CHECK(n && out[n - 1].click_down && out[n - 1].time_ms == 12);
+        m.rescan(0, false, kRetryMs + 11);
+        m.on_report(t.tokens["borrowed"], held.data(), held.size(), kRetryMs + 12);
+        n = m.read(0, out, std::size(out));
+        CHECK(n && out[n - 1].click_down && out[n - 1].time_ms == kRetryMs + 12);
         m.shutdown();
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
