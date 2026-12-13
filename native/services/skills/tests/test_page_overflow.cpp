@@ -1231,6 +1231,20 @@ void test_changes() {
     std::puts("== records that change under an open page, a tree that grows, idle and world drops, faults");
     if (g_vanilla_only) return;
     const PageLayout l = client_layout();
+    // A world or idle drop must reconsider all four caps, including a ninth neighbour or a 33rd root.
+    for (bool many_roots : {false, true}) {
+        Tree t = make_tree(100, many_roots ? 33 : 1, 0, 53);
+        if (!many_roots) {
+            t.links.clear();
+            for (size_t i = 1; i <= 9; ++i) t.links.emplace_back(t.nodes.front().id, t.nodes[i].id);
+        }
+        World k(t, &l);
+        k.frame();
+        CHECK(k.pager->served() == 1);
+        k.pager->clear();
+        k.frame();
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
     {  // rebuild by id, then back to the game's own page when it fits
         Tree t = tree_264();
         World k(t, &l);

@@ -1047,7 +1047,7 @@ private:
         uintptr_t records = 0;
         const uint64_t none = static_cast<uint64_t>(L_.none_index);
         if (again && m_.rd(at(state, L_.ui_records), &records) && records) {
-            ops_.init(state, records);
+            on_init(state, records);  // recheck root and neighbour overflow too, unless a fault disabled serving
             (void)project_inline(m_, state, L_);
             (void)(m_.wr(at(state, L_.active), none) && m_.wr(at(state, L_.hovered), none) &&
                    m_.wr(at(state, L_.selected), none));
