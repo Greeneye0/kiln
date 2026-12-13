@@ -22,6 +22,8 @@ internal static class ExplosionGuard
         _ => $"the game's applyDamage takes {argc} arguments, not {ExplosionCore.ApplyDamageArgc} (its canBeBlocked input is args[{ExplosionCore.CanBeBlockedArg}] on the builds Kiln checked)",
     };
 
+    private static readonly Lazy<ImpactProgramModel> Shipped = new(() => ImpactProgramModel.Decode(ExplosionProgram.Blob));
+
     /// <summary>The exact program in this world's registry has the two guard variables (one byte each): null, else why
     /// not. An empty list: the program is not registered (Explode registers it first).</summary>
     internal static string? ExactProgram(IReadOnlyList<ImpactVariable> vars)
@@ -30,6 +32,19 @@ internal static class ExplosionGuard
         foreach (var key in (ReadOnlySpan<string>)[ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey])
             if (Abilities.FindVar(vars, key) is not { Size: 1, ValueType: ImpactValueType.Bool })
                 return $"Kiln's explosion program in this world's registry has no one-byte {key} (an older program)";
+        // The override writer uses the resolved index. Equal names and sizes alone would allow
+        // both writes to alias one byte or hit slots the shipped branch never reads.
+        var expected = Shipped.Value.Vars;
+        if (vars.Count != expected.Length) return "Kiln's explosion program has a different variable count";
+        for (var i = 0; i < expected.Length; ++i)
+        {
+            var v = vars[i];
+            if (v.Index != i || expected[i] != new ImpactVar(v.NameHash, v.ConfigId, v.Type, v.Size, v.Offset))
+                return $"Kiln's explosion program has a different layout at variable {i}";
+        }
+        foreach (var key in (ReadOnlySpan<string>)[ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey])
+            if (Abilities.FindVar(vars, key)!.NameHash != AbilitiesNative.Fnv(key + "::value"))
+                return $"Kiln's explosion program resolves a different variable for {key}";
         return null;
     }
 
@@ -46,13 +61,14 @@ internal static class ExplosionGuard
         return $"the game's explosion program {ExplosionCore.CarrierProgram} has no one-byte CanBeBlocked variable on this build";
     }
 
-    internal static string? ExactInput()
+    internal static string? ExactInput(bool verifyBytes = false)
     {
         var id = Abilities.Programs.IdOf(ExplosionCore.Program);
         // Until first use the shipped blob (checked by the assembly and embedded-resource tests) will be registered.
         if (Abilities.Programs.Info(id) is not { } info) return null;
         if (info.Guid != ExplosionCore.Program || !info.FromKiln) return "the exact explosion program id is already in use";
-        return ExactProgram(Abilities.Programs.Variables(id));
+        var layout = ExactProgram(Abilities.Programs.Variables(id));
+        return layout ?? (verifyBytes ? ExplosionProgram.VerifyBytes() : null);
     }
 
     internal static string? CarrierInput(Guid? template = null)

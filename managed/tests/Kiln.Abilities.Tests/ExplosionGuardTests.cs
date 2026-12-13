@@ -206,6 +206,22 @@ public sealed class ExplosionGuardTests
         Assert.Empty(_w.Impacts);
     }
 
+    [Fact]
+    public void ExactGuardSlotsMustMatchTheShippedProgram()
+    {
+        var model = ImpactProgramModel.Decode(ExplosionProgram.Blob);
+        var slots = model.Vars.Select((v, i) => new ImpactVariable(i, v.Name, v.Config, v.Type, v.Size, v.Offset,
+            v.Name == AbilitiesNative.Fnv("SetBlockable::value") ? "SetBlockable::value" :
+            v.Name == AbilitiesNative.Fnv("CanBeBlocked::value") ? "CanBeBlocked::value" : "")).ToArray();
+        Assert.Null(ExplosionGuard.ExactProgram(slots));
+        var choice = Abilities.FindVar(slots, "CanBeBlocked")!;
+        var enabled = Abilities.FindVar(slots, "SetBlockable")!;
+        slots[choice.Index] = choice with { Offset = enabled.Offset };
+        Assert.NotNull(ExplosionGuard.ExactProgram(slots));
+        slots[choice.Index] = choice with { Index = enabled.Index };
+        Assert.NotNull(ExplosionGuard.ExactProgram(slots));
+    }
+
     // ------------------------------------------------------------------------------------ the pure checks ----------
 
     private static ImpactVariable Var(string name, int size, uint config = 0) =>
@@ -225,7 +241,7 @@ public sealed class ExplosionGuardTests
     public void TheExactProgramNeedsBothOneByteVariables()
     {
         Assert.Contains("not in this world's registry", ExplosionGuard.ExactProgram([]));
-        Assert.Null(ExplosionGuard.ExactProgram([Var("Radius", 4), Var("SetBlockable", 1), Var("CanBeBlocked", 1)]));
+        Assert.NotNull(ExplosionGuard.ExactProgram([Var("Radius", 4), Var("SetBlockable", 1), Var("CanBeBlocked", 1)]));
         Assert.Contains("SetBlockable", ExplosionGuard.ExactProgram([Var("Radius", 4), Var("CanBeBlocked", 1)]));
         Assert.Contains("CanBeBlocked", ExplosionGuard.ExactProgram([Var("SetBlockable", 1), Var("CanBeBlocked", 4)]));
     }

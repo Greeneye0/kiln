@@ -191,7 +191,7 @@ internal sealed class ExplosionWorld : IExplosionWorld
         if (basis.State != CapabilityState.Available) return basis.Text;
         if (!ServerWorldLinks.Here) return "the server world is not stepping here";
         if (ExplosionGuard.Native(ApplyDamageArgc()) is { } native) return native;
-        if (path == ExplosionPath.Exact) return ExplosionGuard.ExactInput();
+        if (path == ExplosionPath.Exact) return ExplosionGuard.ExactInput(verifyBytes: true);
         if (template is not { } id) return "no carrier template";
         return ExplosionGuard.CarrierInput(id);
     }
@@ -269,6 +269,25 @@ internal static class ExplosionProgram
 {
     private static byte[]? _blob;
     private static string? _refused;
+    private static long _verifiedSession = long.MinValue;
+
+    // FromKiln includes mod-supplied programs. Native add_program compares the original bytes
+    // on duplicate registration and rejects a different body, even with a matching GUID and layout.
+    internal static string? VerifyBytes()
+    {
+        if (_verifiedSession == Lifecycle.ServerSession) return null;
+        try
+        {
+            Abilities.Programs.RegisterCore(Blob, out var waiting);
+            if (waiting) return "the exact explosion program is waiting for the registry";
+            _verifiedSession = Lifecycle.ServerSession;
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            return e.Message;
+        }
+    }
 
     internal static byte[] Blob
     {
@@ -293,6 +312,7 @@ internal static class ExplosionProgram
             Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
             {
                 Abilities.Programs.RegisterCore(Blob, out var waiting);
+                if (!waiting) _verifiedSession = Lifecycle.ServerSession;
                 return waiting;
             }, "Explosions.Explode");
         }
