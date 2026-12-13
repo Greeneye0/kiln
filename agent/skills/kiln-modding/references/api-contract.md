@@ -7,7 +7,9 @@ common ones; the XML docs and the generated API reference ([docs-map.md](docs-ma
 ## Threads, in one table
 | Code | Thread |
 |---|---|
-| `OnLoad`, `OnUnload`, `Context.Tick.Pre/Post`, `[Subscribe]` handlers, IMC handlers, command handlers, `await` continuations in mod code | server tick thread (dedicated server, or the hosted world on a client) |
+| `OnLoad` | Dedicated server or hosted `server` mod at world start → server thread. A client's `client` and `both` mods normally load in the main menu on the UI thread before any world exists. |
+| `OnUnload` and reload | The thread processing the request, including the UI thread in the menu. A normal hosted stop unloads server mods after `ServerStoppingEvent`. Client and both-side mods stay loaded across worlds. |
+| `Context.Tick.Pre/Post`, ordinary tick handlers, IMC, commands and tick continuations | The server world drives mod ticks on a dedicated server or host. On a joined client the client world drives them on the main thread. |
 | `Client.Tick`, `Client.Post`, network handlers on a client, key binding handlers | client main thread |
 | `Ui.Menus` clicks | game UI thread (main thread), after the frame |
 | screen draw functions, crafting panels, `Ui.Frame`, `Hud.Show` text functions | render thread, every frame: draw only |
@@ -20,7 +22,8 @@ common ones; the XML docs and the generated API reference ([docs-map.md](docs-ma
 
 Back to the tick thread: `Context.Scheduler.Post(action)` or `await Context.Scheduler.NextTick()`. Check with
 `Game.IsTickThread` / `Game.AssertTickThread()`. On a client in the main menu there is no world: `Scheduler.Post`
-work waits for the first world step.
+work waits for the first world step. `Game.IsTickThread` can be true in the menu. Start server work in
+`ServerStartedEvent` and discard world state on stop. See `docs/kiln/modding/lifecycle.md` for fallback threads.
 
 ## The API contract (dev.26+; every service dev.27+)
 Page: `docs/kiln/modding/contract.md`.
