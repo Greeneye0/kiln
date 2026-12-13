@@ -49,7 +49,7 @@
             "keen::ecs::ActorInput.desiredWorldLookDirection",
             "keen::ecs::ActorInput.locomotionSpeed"
           ],
-          "at": "native/services/creature_control/flight.cpp:318-327"
+          "at": "native/services/creature_control/flight.cpp:318-328"
         }
       ],
       "api": [
@@ -59,7 +59,7 @@
         "CreatureControl.InspectFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:572-573",
+        "native/services/creature_control/control.cpp:569-574",
         "native/services/creature_control/flight.cpp:118-129",
         "native/services/creature_control/flight.cpp:359-363",
         "native/services/creature_control/flight.cpp:371-388",
@@ -96,7 +96,7 @@
       ],
       "api": ["CreatureControl.LandFlight"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:214-242",
+        "native/services/creature_control/flight.cpp:214-249",
         "native/services/creature_control/flight.cpp:426-444",
         "native/services/creature_control/flight.cpp:534-548",
         "native/services/creature_control/tests/flight_test.cpp:1",
