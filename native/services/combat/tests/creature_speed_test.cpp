@@ -431,10 +431,29 @@ static void players_identical() {
         CHECK(fa.elapsed == fb.elapsed);
         CHECK(std::memcmp(fa.seq, fb.seq, sizeof fa.seq) == 0);
         CHECK(a.records.recent(scope, player, at) == b.records.recent(scope, player, at));
+
+        // Include prediction, local and remote presentation, non-first passes, reused
+        // pointers and the bytes outside xmm3's low float in the player oracle.
+        uint8_t frame[0x200]{};
+        KilnRegisters expected{}, actual{};
+        expected.rbp = reinterpret_cast<uintptr_t>(frame + 0x100);
+        std::memcpy(frame + 0x100 + (scope == kPresentation ? a.L.client_actor : a.L.server_actor), &player, 4);
+        expected.rax = expected.rcx = 0x10000u + 64u * (i % 17);
+        expected.r8 = i % 3;
+        const float dt = 0.033f;
+        std::memset(expected.xmm3.bytes, 0xa5, sizeof expected.xmm3.bytes);
+        std::memcpy(expected.xmm3.bytes, &dt, 4);
+        std::memcpy(&actual, &expected, sizeof actual);
+        graph_bind(expected, a.L, a.env(scope, kProgGraph, at, 4, i));
+        graph_bind_all(actual, b.L, b.env(scope, kProgGraph, at, 4, i), b.cenv());
+        graph_eval(expected, a.env(kScopeNone, kProgNone, 0, 0, i), a.counters);
+        graph_eval_all(actual, b.env(kScopeNone, kProgNone, 0, 0, i), b.counters, b.cenv(), b.cc);
+        CHECK(std::memcmp(&expected, &actual, sizeof actual) == 0);
     }
     CHECK(g_entity_calls == calls + 4000);  // one entity lookup per call for both hook paths
     CHECK(a.counters.seq == b.counters.seq && a.counters.unmarked == b.counters.unmarked);
-    CHECK(b.cc.authority == 0 && b.cc.presentation == 0);
+    CHECK(a.counters.graph > 0 && a.counters.graph == b.counters.graph);
+    CHECK(b.cc.authority == 0 && b.cc.presentation == 0 && b.cc.graph == 0);
     // with no creature rows at all, seq_clock_all is seq_clock (and creature ids keep the game's timing)
     auto c_p = std::make_unique<World>();
     World& c = *c_p;
