@@ -112,7 +112,7 @@ world, even without a stop event. A new server session cannot use an old path an
 ### Movement drivers
 
 - Both drivers require any existing Follow, Stay or HoldAt to belong to the caller, with a live target where
-  applicable and no corrective move in flight. WalkTo refuses an occupied worker or competing order with `Busy`.
+  applicable and no corrective move in flight. WalkTo refuses an occupied worker or competing guard order with `Busy`.
 - A civilian or calm Watch needs an active worker and a hold with NoRoam and KeepHome. Kiln queues an owner-scoped
   GoTo with the worker's entity identity and can retry after 4 seconds. A private range layer extends reach only
   when needed, including when a timed HoldAt expires. A worker may stop short of a small acceptance radius.

@@ -581,6 +581,7 @@ internal sealed class VillagerWalks
                 if (!f.Ready || !CanSteer(w)) return new(busy, "his worker, enemy brain or home zone is not ready to walk");
             }
         }
+        if (Guarding.Orders.ContainsKey(e)) return new(busy, "a guard order steers him");
         if (!CanPause(e, w.Mod)) return new(busy, "his current order or target cannot be suspended", true);
         if (starting) w.FollowTarget = Villagers.Follows.TargetOf(e);
         if (starting && !w.FollowTarget.IsNone)

@@ -65,7 +65,7 @@ internal static unsafe class VillagerWalkDriver
     internal static bool CanSteer(VillagerWalk walk)
     {
         var e = walk.Villager.Entity;
-        if (!FighterHere || !Villagers.Holds.SkipsWorker(e) || Guarding.Orders.ContainsKey(e)) return false;
+        if (!FighterHere || !Villagers.Holds.SkipsWorker(e)) return false;
         var c = new CreatureRef(e, GameVillagerCombat.Owner);
         return c.Inspect() is { HasAi: true, Dead: false } i && i.Target.IsNone && c.AiEnabled && i.Home.DistanceTo(Post(walk)) <= 0.05 &&
             AllowsReturn(i.State, i.Guard, (i.TemplateFeatures | i.EnabledFeatures) & ~i.DisabledFeatures);

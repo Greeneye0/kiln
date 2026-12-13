@@ -1617,4 +1617,31 @@ public sealed class VillagerWalkTests
         }
         finally { (Villagers.Walks, Villagers.Follows) = previous; }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_managed_guard_order_precludes_worker_steering(bool alreadyGuarding)
+    {
+        var s = new Script { PathRefused = true };
+        var guard = new Guarding.Order
+        {
+            Public = new GuardOrder(Ann.Entity, new EntityId(5), new GuardOptions(), "test"),
+            Owner = Creatures.OwnerKey.Named("test"),
+        };
+        try
+        {
+            if (alreadyGuarding) Guarding.Orders.Add(Ann.Entity, guard);
+            using var walk = s.W.Start(Ann, Far, 1);
+            if (!alreadyGuarding)
+            {
+                s.Step();
+                Guarding.Orders.Add(Ann.Entity, guard);
+                s.Step(1);
+            }
+            Assert.Equal(alreadyGuarding ? VillagerWalkState.Busy : VillagerWalkState.Interrupted, walk.State);
+            Assert.Equal(alreadyGuarding ? [] : new[] { Far }, s.GoTos);
+        }
+        finally { Guarding.Orders.Remove(Ann.Entity); }
+    }
 }
