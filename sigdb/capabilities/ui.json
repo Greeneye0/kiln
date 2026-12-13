@@ -723,17 +723,24 @@
       "inputs": {
         "capabilities": [
           "ui.game_hints",
-          "ui.game_compass"
+          "ui.game_compass",
+          "ui.game_hud_parts",
+          "ui.game_hud_scale"
         ]
       },
       "writes": [
         {
           "what": "Kiln.Ui's entries in the game's key-hint bar (ui.game_hints); the compass layout is a read (ui.game_compass)",
-          "at": "native/core/abi/services/kiln_ui_gamehud.h:26"
+          "at": "native/core/abi/services/kiln_ui_gamehud.h:44"
+        },
+        {
+          "what": "HUD parts moved, hidden and scaled (ui.game_hud_parts, ui.game_hud_scale): set_part_edits; parts is a read",
+          "at": "native/core/abi/services/kiln_ui_gamehud.h:21"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_gamehud.h:26"
+        "native/core/abi/services/kiln_ui_gamehud.h:44",
+        "native/core/abi/services/kiln_ui_gamehud.h:21"
       ],
       "confidence": "checked",
       "note": "internal to Kiln: Kiln.Ui's Ui.GameHints and Ui.GameCompass call it"
@@ -1863,7 +1870,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:153-170"
+        "native/core/src/services/ui_native_gamehud.cpp:195-212"
       ],
       "confidence": "guess",
       "note": "No hook: the game compass's layout (Find's measurement) for Kiln.Ui to draw marks over it; rules/client.HudCompass is the build's guard. Not yet seen in a running game."
@@ -1879,17 +1886,17 @@
         {
           "symbol": "ui/ActionHints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:313"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:475"
         },
         {
           "symbol": "ui/ActionHint",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:309"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:471"
         },
         {
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:276"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:438"
         }
       ],
       "writes": [
@@ -1905,7 +1912,7 @@
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:202"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:244"
         },
         {
           "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
@@ -1927,7 +1934,7 @@
             "ui/hintkey.mouse_code",
             "ui/hintkey.pad_code"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:235"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:277"
         }
       ],
       "api": [
@@ -1936,12 +1943,139 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:107-151",
-        "native/core/src/services/ui_native_gamehud.cpp:206-258",
+        "native/core/src/services/ui_native_gamehud.cpp:149-193",
+        "native/core/src/services/ui_native_gamehud.cpp:248-300",
         "native/core/src/services/ui_gamehud_core.h:1"
       ],
       "confidence": "guess",
       "note": "Read from the game's code and Greeneye's MIT mods (Quick Deposit, The Worst Map Mod); not yet seen in a running game. The record's inner layout (ui/hintkey.*, ui/hintpad.*) is fixed in sigdb, guarded against the captured record size. Off on client 26430625 (no text-flag capture)."
+    },
+    "ui.game_hud_parts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "ui/UiScopeOpen",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:338"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:345"
+        },
+        {
+          "symbol": "ui/GameUiFrame",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:336"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a HUD part's edit added to its layout node's position (two floats) just before the game closes its scope, once per reset of the position by the game; a hidden part also 20000 units up and left (the game's own layout reads it at the close)",
+          "via": [
+            "ui/UiScopeOpen",
+            "ui/UiScopeClose"
+          ],
+          "constants": [
+            "ui/scope.node",
+            "ui/scope.outline",
+            "ui/node.pos",
+            "ui/node.rect"
+          ],
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:392"
+        },
+        {
+          "what": "the game's own debug outline byte of a part's scope set at its open, when the edit asks for the outline (the game clears it at every open)",
+          "via": [
+            "ui/UiScopeOpen"
+          ],
+          "constants": [
+            "ui/scope.node",
+            "ui/scope.outline"
+          ],
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:515"
+        }
+      ],
+      "api": [
+        "kiln.ui.gamehud: parts",
+        "kiln.ui.gamehud: set_part_edits"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
+        "native/core/src/services/ui_native_gamehud.cpp:289",
+        "native/core/src/services/ui_gamehud_parts_core.h:515",
+        "native/core/src/services/ui_gamehud_parts_core.h:549",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (MIT; its offsets read again for client 27234833 and its four signatures matched there). Static analysis only, nothing run in a game: not seen in a running game. LOOT (lootLogRoot) and MULTITOOL (multiToolRoot) are not opened through UiScopeOpen with their hash on this build, so those two are never seen."
+    },
+    "ui.game_hud_scale": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.game_hud_parts"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/UiScopeOpen",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:338"
+        },
+        {
+          "symbol": "ui/UiScopeClose",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:345"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a scale transform pushed on a HUD part's drawing layer right after its scope opens (the game's own UiPushTransform) and popped right after it closes (UiPopTransform), only when the stack stands exactly one above the push; the draw list's transform index and flag byte put back to 0 after a pop that empties the stack",
+          "via": [
+            "ui/UiPushTransform",
+            "ui/UiPopTransform",
+            "ui/UiScopeOpen",
+            "ui/UiScopeClose"
+          ],
+          "constants": [
+            "ui/node.owner",
+            "ui/owner.ctx",
+            "ui/ctx.kind",
+            "ui/ctx.kind_draw",
+            "ui/ctx.draw_list",
+            "ui/ctx.clip",
+            "ui/ctx.xforms",
+            "ui/ctx.xform_index",
+            "ui/ctx.xform_count",
+            "ui/xform.entry_size",
+            "ui/dl.xform_index",
+            "ui/dl.xform_flag"
+          ],
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:669"
+        }
+      ],
+      "api": [
+        "kiln.ui.gamehud: set_part_edits (the edit's scale)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
+        "native/core/src/services/ui_gamehud_parts_core.h:669",
+        "native/core/src/services/ui_gamehud_parts_core.h:692",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
+      ],
+      "confidence": "guess",
+      "note": "After EMF's HUD editor (live on EMF's builds 1287369 and 1317040, 4408 pushes and 4408 pops in its spike). Static analysis only for Kiln's definition on client 27234833: not seen in a running game. ui/xform.entry_size is a fixed value, checked against UiPopTransform's index arithmetic by ui_game_hud_parts_sigdb_test.py."
     },
     "ui.language": {
       "kind": "sigdb-feature",

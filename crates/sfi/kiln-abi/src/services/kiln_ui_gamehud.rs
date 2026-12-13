@@ -7,6 +7,28 @@ pub const KILN_UI_GAMEHUD_COMPASS: u32 = 2;
 pub const KILN_UI_GAMEHUD_HINTS: u32 = 1;
 pub const KILN_UI_GAMEHUD_HINTS_MAX: u32 = 8;
 pub const KILN_UI_GAMEHUD_LABEL: u32 = 128;
+pub const KILN_UI_GAMEHUD_PARTS: u32 = 4;
+pub const KILN_UI_GAMEHUD_PART_BOSS: u32 = 8;
+pub const KILN_UI_GAMEHUD_PART_BUFFS: u32 = 1;
+pub const KILN_UI_GAMEHUD_PART_CHAT: u32 = 10;
+pub const KILN_UI_GAMEHUD_PART_COMPASS: u32 = 3;
+pub const KILN_UI_GAMEHUD_PART_COUNT: u32 = 13;
+pub const KILN_UI_GAMEHUD_PART_CROSSHAIR: u32 = 9;
+pub const KILN_UI_GAMEHUD_PART_DRAWN: u32 = 2;
+pub const KILN_UI_GAMEHUD_PART_EDITED: u32 = 4;
+pub const KILN_UI_GAMEHUD_PART_HIDDEN: u32 = 1;
+pub const KILN_UI_GAMEHUD_PART_HOTBAR: u32 = 2;
+pub const KILN_UI_GAMEHUD_PART_LOOT: u32 = 7;
+pub const KILN_UI_GAMEHUD_PART_MOVE_MAX: u32 = 4000;
+pub const KILN_UI_GAMEHUD_PART_MULTITOOL: u32 = 12;
+pub const KILN_UI_GAMEHUD_PART_NOTIFICATIONS: u32 = 11;
+pub const KILN_UI_GAMEHUD_PART_OUTLINE: u32 = 2;
+pub const KILN_UI_GAMEHUD_PART_OXYGEN: u32 = 6;
+pub const KILN_UI_GAMEHUD_PART_QUESTS: u32 = 5;
+pub const KILN_UI_GAMEHUD_PART_SCALE: u32 = 8;
+pub const KILN_UI_GAMEHUD_PART_SEEN: u32 = 1;
+pub const KILN_UI_GAMEHUD_PART_SHROUD: u32 = 4;
+pub const KILN_UI_GAMEHUD_PART_VITALS: u32 = 0;
 pub const KILN_UI_GAMEHUD_SERVICE: &[u8] = b"kiln.ui.gamehud\0";
 pub const KILN_UI_GAMEHUD_VERSION: u32 = 1;
 
@@ -38,8 +60,35 @@ pub struct KilnUiGameHudState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiGameHudPart {
+    pub size: u32,
+    pub id: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub name: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiGameHudPartEdit {
+    pub id: u32,
+    pub flags: u32,
+    pub dx: f32,
+    pub dy: f32,
+    pub scale: f32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiGameHudApi {
     pub header: KilnServiceHeader,
     pub prepare: Option<unsafe extern "C" fn(u32, *mut KilnUiGameHudState) -> KilnResult>,
     pub set_hints: Option<unsafe extern "C" fn(*const KilnUiGameHint, u32) -> KilnResult>,
+    pub parts: Option<unsafe extern "C" fn(*mut KilnUiGameHudPart, u32, *mut u32, *mut f32, *mut f32) -> KilnResult>,
+    pub set_part_edits: Option<unsafe extern "C" fn(*const KilnUiGameHudPartEdit, u32) -> KilnResult>,
 }

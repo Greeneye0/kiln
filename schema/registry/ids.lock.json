@@ -8859,7 +8859,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.19",
+      "version": "0.1.20",
       "since": "0.1.0",
       "history": [
         {
@@ -8921,6 +8921,9 @@
         },
         {
           "version": "0.1.19"
+        },
+        {
+          "version": "0.1.20"
         }
       ],
       "fields": {
@@ -20456,7 +20459,8 @@
           "stability": "service",
           "symbol": "ui/UiScopeOpen",
           "modes": [
-            "call"
+            "call",
+            "after"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -24756,6 +24760,68 @@
             "materials:constOpaquePtr@r9"
           ],
           "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.uiScopeClose": {
+          "id": 592,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiScopeClose",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "scope:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.uiPushTransform": {
+          "id": 593,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiPushTransform",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layer:opaquePtr@rcx",
+            "xform:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.uiPopTransform": {
+          "id": 594,
+          "since": "0.1.20",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UiPopTransform",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layer:opaquePtr@rcx"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

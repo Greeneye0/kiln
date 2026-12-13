@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MIT
  * kiln.ui.gamehud v1, client only, since 0.2.0-dev.32.13. Kiln's entries in the game's own HUD pieces, for Kiln.Ui's
- * GameHints and GameCompass. Internal to Kiln: not a mod API (mods use Kiln.Ui.GameHints and Kiln.Ui.GameCompass).
- * After Greeneye's MIT mods (GreeneyeDS / Greeneye0: Quick Deposit, The Worst Map Mod, Find); docs/kiln/services/game-hud.md.
+ * GameHints and GameCompass, and (since 0.2.0-dev.32.38, appended: the table grew from 24 to 40 bytes, callers check
+ * header.size) moving, hiding and scaling the game's HUD parts. Internal to Kiln: not a mod API (mods use
+ * Kiln.Ui.GameHints and Kiln.Ui.GameCompass).
+ * After Greeneye's MIT mods (GreeneyeDS / Greeneye0: Quick Deposit, The Worst Map Mod, Find) and, for the parts, EMF's HUD editor
+ * (MIT, EMF contributors); docs/kiln/services/game-hud.md.
  *
  * Hints (sigdb feature ui.game_hints): entries in the game's key-hint bar, the row of key caps and controller glyphs
  * at the bottom of a menu screen. kiln-core puts the entries set with set_hints first in the bar of the screen with the
@@ -15,7 +18,22 @@
  * Compass (ui.game_compass): no hook. prepare reports the game compass's layout (Find's measurement, sigdb ui/compass.*)
  * on a build whose compass function resolved; Kiln.Ui draws its marks over the game's compass from it.
  *
- * Any thread for prepare and set_hints; the game's UI thread draws.
+ * HUD parts (sigdb features ui.game_hud_parts, and ui.game_hud_scale): kiln-core moves, hides and scales the
+ * game's own HUD pieces, the parts below (vitals, buffs, hotbar, compass, ...), each the outermost named UI scope of one
+ * piece of the HUD. The game passes a scope's name hash with every scope it opens; kiln-core finds the 13 parts by it and, at
+ * the scope's close (the game takes the node's position there), adds the edit's offset to the layout node's position; a hidden
+ * part is moved 20000 units up and left. With KILN_UI_GAMEHUD_PART_SCALE it also pushes a scale transform on the part's drawing
+ * layer right after the scope opens and pops it right after it closes, so everything the part draws, text included, is scaled
+ * about the point of its rectangle nearest a screen edge (or the centre). After EMF's HUD editor (MIT, EMF contributors).
+ * Units are the game's UI units (a pixel of a 1920x1080 screen; the HUD's own space is reported by `parts`). set_part_edits
+ * replaces the whole set of edits kiln-core keeps (one call from one mod's editor; the last call wins); parts returns what
+ * the game laid out last, without the edits.
+ * Fail safe: the hooks read one immutable copy of the edits (no lock, no allocation, no log line while the game draws), and
+ * every read and write of the game's memory is guarded: a failed one turns the parts off (prepare then reports them off, one
+ * kiln.log line), a transform stack that does not match turns scale off alone (moving and hiding go on). A pushed transform
+ * is popped whatever happens to the edits. No part is touched while its edit is the default.
+ *
+ * Any thread for prepare, set_hints, parts and set_part_edits; the game's UI thread draws.
  */
 #ifndef KILN_UI_GAMEHUD_H
 #define KILN_UI_GAMEHUD_H
@@ -28,10 +46,39 @@ extern "C" {
 
 #define KILN_UI_GAMEHUD_HINTS 1u    /* entries in the game's key-hint bar (ui.game_hints) */
 #define KILN_UI_GAMEHUD_COMPASS 2u  /* the game compass's layout (ui.game_compass) */
+#define KILN_UI_GAMEHUD_PARTS 4u       /* move and hide the game's HUD parts (ui.game_hud_parts) */
+#define KILN_UI_GAMEHUD_PART_SCALE 8u  /* scale them too (ui.game_hud_scale); either kind installs the one set of taps */
 
 #define KILN_UI_GAMEHUD_HINTS_MAX 8u  /* Kiln's entries in a bar */
 #define KILN_UI_GAMEHUD_BAR_MAX 24u   /* entries in a bar in all */
 #define KILN_UI_GAMEHUD_LABEL 128u    /* bytes of one label */
+
+/* The HUD parts' ids (KilnUiGameHudPart::id and KilnUiGameHudPartEdit::id), in this order; the name `parts` gives each is the
+ * word after PART_ in lower case ("vitals"). */
+#define KILN_UI_GAMEHUD_PART_VITALS 0u         /* health, mana and stamina */
+#define KILN_UI_GAMEHUD_PART_BUFFS 1u          /* buffs and food */
+#define KILN_UI_GAMEHUD_PART_HOTBAR 2u
+#define KILN_UI_GAMEHUD_PART_COMPASS 3u
+#define KILN_UI_GAMEHUD_PART_SHROUD 4u         /* the shroud timer and meters */
+#define KILN_UI_GAMEHUD_PART_QUESTS 5u         /* the quest tracker */
+#define KILN_UI_GAMEHUD_PART_OXYGEN 6u         /* oxygen and the glider */
+#define KILN_UI_GAMEHUD_PART_LOOT 7u           /* the loot log */
+#define KILN_UI_GAMEHUD_PART_BOSS 8u           /* the boss bar */
+#define KILN_UI_GAMEHUD_PART_CROSSHAIR 9u
+#define KILN_UI_GAMEHUD_PART_CHAT 10u
+#define KILN_UI_GAMEHUD_PART_NOTIFICATIONS 11u
+#define KILN_UI_GAMEHUD_PART_MULTITOOL 12u
+#define KILN_UI_GAMEHUD_PART_COUNT 13u
+
+/* KilnUiGameHudPart::flags */
+#define KILN_UI_GAMEHUD_PART_SEEN 1u    /* the game opened the part's scope since kiln-core hooked it */
+#define KILN_UI_GAMEHUD_PART_DRAWN 2u   /* the part was drawn (its scope closed) in the latest completed UI frame */
+#define KILN_UI_GAMEHUD_PART_EDITED 4u  /* an edit that moves, hides or scales it is set now (an outline alone is not) */
+/* KilnUiGameHudPartEdit::flags */
+#define KILN_UI_GAMEHUD_PART_HIDDEN 1u   /* not drawn: moved far off the screen (dx and dy still add to that) */
+#define KILN_UI_GAMEHUD_PART_OUTLINE 2u  /* the game's own debug outline (a magenta frame) around the part */
+/* the largest move in either direction, UI units; the scale is 0.5..2 */
+#define KILN_UI_GAMEHUD_PART_MOVE_MAX 4000u
 
 /* One entry. key: a Windows virtual-key code (kiln_ui.h's key codes; the mouse's middle and side buttons 0x04..0x06),
  * 0 = none; key_mods: KILN_UI_MOD_CTRL | SHIFT | ALT. pad: KILN_UI_VK_PAD_*, 0 = none; pad_mods: KILN_UI_MOD_PAD_*.
@@ -63,6 +110,28 @@ typedef struct KilnUiGameHudState {
     uint32_t reserved2;
 } KilnUiGameHudState;
 
+/* One HUD part as `parts` reports it. x, y, w, h: the part's rectangle in UI units as the game laid it out last (the
+ * previous layout's, so one frame old), with Kiln's own move and hide taken out again; 0 until the part was drawn once.
+ * Scale is not in it: it is the part's own size, the scale shows on screen. name: the part's id word, a static string. */
+typedef struct KilnUiGameHudPart {
+    uint32_t size;      /* sizeof(KilnUiGameHudPart): set by kiln-core */
+    uint32_t id;        /* KILN_UI_GAMEHUD_PART_* */
+    uint32_t flags;     /* KILN_UI_GAMEHUD_PART_SEEN | _DRAWN | _EDITED */
+    uint32_t reserved;  /* 0 */
+    float x, y, w, h;
+    KilnStr name;
+} KilnUiGameHudPart;
+
+/* One edit. dx, dy: UI units added to the part's position (right, down), at most KILN_UI_GAMEHUD_PART_MOVE_MAX either way;
+ * scale: 0.5..2, 1 = none (where scale is not ready it is accepted and applied as 1). A part with no edit is left alone. */
+typedef struct KilnUiGameHudPartEdit {
+    uint32_t id;        /* KILN_UI_GAMEHUD_PART_* */
+    uint32_t flags;     /* KILN_UI_GAMEHUD_PART_HIDDEN | _OUTLINE */
+    float dx, dy;
+    float scale;
+    uint32_t reserved;  /* 0 */
+} KilnUiGameHudPartEdit;
+
 typedef struct KilnUiGameHudApi {
     KilnServiceHeader header; /* { sizeof(KilnUiGameHudApi), KILN_UI_GAMEHUD_VERSION } */
     /* Installs what `kinds` (KILN_UI_GAMEHUD_*) need that is not in yet, once each (call it on the tick or UI thread: the
@@ -75,6 +144,16 @@ typedef struct KilnUiGameHudApi {
      * INVALID_ARGUMENT: hints NULL with a count, a label, a reserved field, no key and no pad, or modifiers without
      * their key or button. */
     KilnResult(KILN_CALL* set_hints)(const KilnUiGameHint* hints, uint32_t count);
+    /* KILN_UI_GAMEHUD_PARTS: all KILN_UI_GAMEHUD_PART_COUNT parts, in id order, into out[0..min(cap, 13)) (each out[i].size is
+     * set by kiln-core), *count = how many were written, *space_w and *space_h (either may be NULL) = the size of the HUD's
+     * space in UI units (1920 x 1080 until the game's play-HUD scope was measured). OK. UNAVAILABLE: parts are not ready.
+     * INVALID_ARGUMENT: count NULL, or out NULL with a cap above 0. BUFFER_TOO_SMALL: cap below 13 (what fits was written). */
+    KilnResult(KILN_CALL* parts)(KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, float* space_w, float* space_h);
+    /* The edits the game's HUD shows from the next frame, replacing the last set (count 0: none, every part as the game has
+     * it). kiln-core keeps its own copy. OK. UNAVAILABLE: parts are not ready. INVALID_ARGUMENT, nothing kept: edits NULL
+     * with a count, an id that is unknown or twice, a number that is not finite, a move past KILN_UI_GAMEHUD_PART_MOVE_MAX,
+     * a scale outside 0.5..2, a reserved field that is not 0, a flag that is unknown. */
+    KilnResult(KILN_CALL* set_part_edits)(const KilnUiGameHudPartEdit* edits, uint32_t count);
 } KilnUiGameHudApi;
 #ifdef __cplusplus
 }
@@ -83,8 +162,16 @@ static_assert(offsetof(KilnUiGameHint, label) == 24);
 static_assert(sizeof(KilnUiGameHudState) == 40);
 static_assert(offsetof(KilnUiGameHudState, bars) == 16);
 static_assert(offsetof(KilnUiGameHudState, compass_y) == 24);
-static_assert(sizeof(KilnUiGameHudApi) == 24);
+static_assert(sizeof(KilnUiGameHudPart) == 48);
+static_assert(offsetof(KilnUiGameHudPart, x) == 16);
+static_assert(offsetof(KilnUiGameHudPart, name) == 32);
+static_assert(sizeof(KilnUiGameHudPartEdit) == 24);
+static_assert(offsetof(KilnUiGameHudPartEdit, dx) == 8);
+static_assert(offsetof(KilnUiGameHudPartEdit, scale) == 16);
+static_assert(sizeof(KilnUiGameHudApi) == 40);
 static_assert(offsetof(KilnUiGameHudApi, prepare) == 8);
 static_assert(offsetof(KilnUiGameHudApi, set_hints) == 16);
+static_assert(offsetof(KilnUiGameHudApi, parts) == 24);
+static_assert(offsetof(KilnUiGameHudApi, set_part_edits) == 32);
 #endif
 #endif

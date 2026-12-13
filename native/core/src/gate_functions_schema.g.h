@@ -2968,6 +2968,19 @@ inline constexpr KilnSigArg kParams_Ui_UiScopeOpen[] = {
     {{"name", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_UiScopeClose[] = {
+    {{"scope", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_UiPushTransform[] = {
+    {{"layer", 5}, KILN_SIG_PTR, 8u},
+    {{"xform", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_UiPopTransform[] = {
+    {{"layer", 5}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_World_GetComponentByHash[] = {
     {{"storage", 7}, KILN_SIG_PTR, 8u},
     {{"accessor", 8}, KILN_SIG_PTR, 8u},
@@ -4024,7 +4037,10 @@ inline constexpr FuncDesc kFunctions[] = {
     {"emf.pregameState", "Emf: Pregame State", "emf/PregameState", "", 0x003601cau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"emf.characterSelected", "Emf: Character Selected", "emf/CharacterSelected", "", 0x003601cbu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"spawn.createEntity", "Spawn: Create Entity", "spawn/CreateEntity", "", 0x003601ccu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 4u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
-    {"ui.uiScopeOpen", "Ui: Ui Scope Open", "ui/UiScopeOpen", "", 0x003601cdu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.uiScopeOpen", "Ui: Ui Scope Open", "ui/UiScopeOpen", "", 0x003601cdu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.uiScopeClose", "Ui: Ui Scope Close", "ui/UiScopeClose", "ui.game_hud_parts", 0x00360250u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.uiPushTransform", "Ui: Ui Push Transform", "ui/UiPushTransform", "ui.game_hud_scale", 0x00360251u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.uiPopTransform", "Ui: Ui Pop Transform", "ui/UiPopTransform", "ui.game_hud_scale", 0x00360252u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"world.getComponentByHash", "World: Get Component By Hash", "world/GetComponentByHash", "", 0x003601ceu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"world.getComponentByHashWrite", "World: Get Component By Hash Write", "world/GetComponentByHashWrite", "", 0x003601cfu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"core.addLogListener", "Core: Add Log Listener", "AddLogListener", "", 0x003601d0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -4621,6 +4637,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Emf_CharacterSelected, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Spawn_CreateEntity, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_UiScopeOpen, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_UiScopeClose, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_UiPushTransform, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_UiPopTransform, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_World_GetComponentByHash, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_World_GetComponentByHashWrite, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Core_AddLogListener, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

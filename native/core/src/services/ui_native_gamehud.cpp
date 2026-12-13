@@ -17,6 +17,19 @@
 //                                   (gamehud::write_record), so the game draws Kiln's key cap or controller glyph, the
 //                                   half for the device in use as for its own. The game's binding table is never written.
 //
+// HUD parts (kinds KILN_UI_GAMEHUD_PARTS and _PART_SCALE; the rules are in ui_gamehud_parts_core.h; sigdb
+// ui-game-hud-parts.json: features ui.game_hud_parts and ui.game_hud_scale; after EMF's HUD editor, MIT). kiln.hooks taps on
+// the game's UI scope open and close, through the Gate's function table (gf::ui):
+//   ui.uiScopeOpen  AFTER           the scope is filled in: one lookup of the game's name hash; a HUD part's scope and node are
+//                                   tracked on this thread, a transform pushed for a scaled part (ui/UiPushTransform)
+//   ui.uiScopeClose BEFORE          the part's laid-out rectangle is read, and its edit added to the node's position (the game
+//                                   takes the position at the close)
+//   ui.uiScopeClose AFTER           the transform pushed at the open is popped (ui/UiPopTransform; a stack that does not
+//                                   match turns scale off for the session, moving and hiding go on)
+//   ui.gameUiFrame  AFTER           one UI frame is complete (what a part's DRAWN means)
+// The detours read one immutable snapshot of the edits: no lock, no allocation and no log line while the game draws. A game
+// memory read or write that fails (the guarded copies of env()) turns the parts off; prepare logs it once.
+//
 // Fail safe: a kind whose feature did not resolve, a build without a verified record (ui.values' layout_supported), a
 // layout that does not fit (the guards in load_hints) or a refused hook leaves that kind off (one kiln.log line, the row
 // off). The mid hooks run under kiln.hooks' structured-exception guard; a read of the game's bar that fails draws the
@@ -29,15 +42,21 @@
 #include <string_view>
 
 #include "ui_gamehud_core.h"
+#include "ui_gamehud_parts_core.h"
 #include "ui_values_internal.h"
 #include "game_functions/ui.g.h"
 
 namespace kiln::uivalues {
 namespace gh {
 
+namespace parts = gamehud::parts;
+
 constexpr const char* kHintsRow = "ui.game_hints";
 constexpr const char* kCompassRow = "ui.game_compass";
+constexpr const char* kPartsRow = "ui.game_hud_parts";
+constexpr const char* kScaleRow = "ui.game_hud_scale";
 constexpr uint32_t kBoth = KILN_UI_GAMEHUD_HINTS | KILN_UI_GAMEHUD_COMPASS;
+constexpr uint32_t kPartKinds = KILN_UI_GAMEHUD_PARTS | KILN_UI_GAMEHUD_PART_SCALE;
 constexpr int64_t kMaxStride = 0x100;  // the largest bar stride Kiln copies (the bar's entries are 0x48 or 0x50)
 
 struct Layout {
@@ -66,6 +85,21 @@ struct GameHudGfSubs {
     }
 };
 GameHudGfSubs* g_gf_subs = new GameHudGfSubs;
+
+// The HUD parts: the engine (the rules and what the detours write) and the taps that feed it.
+parts::Engine g_parts;
+struct PartsGfSubs {
+    gf::Subscription open_after, close_before, close_after, frame_after;
+    // Tear down the BEFOREs first, their AFTERs last: every BEFORE that ran is closed by its AFTER.
+    void reset() noexcept {
+        close_before.reset();
+        open_after.reset();
+        frame_after.reset();
+        close_after.reset();
+    }
+};
+PartsGfSubs* g_parts_subs = new PartsGfSubs;
+std::atomic<bool> g_parts_scale{false};  // the engine was configured with scale
 
 // The entries set now (set_hints), copied into the frame by the bar's hook.
 std::mutex g_set_mu;
@@ -99,6 +133,14 @@ void refuse(uint32_t kinds, const char* why) {
     if (kinds & KILN_UI_GAMEHUD_COMPASS) {
         logf(KILN_LOG_WARN, "ui.game_compass: not available: %s. Kiln.Ui's GameCompass marks are not drawn", why);
         if (env().row_off) env().row_off(kCompassRow, why);
+    }
+    if (kinds & KILN_UI_GAMEHUD_PARTS) {
+        logf(KILN_LOG_WARN, "ui.game_hud_parts: not available: %s. The game's HUD parts are not moved or hidden", why);
+        if (env().row_off) env().row_off(kPartsRow, why);
+    }
+    if (kinds & KILN_UI_GAMEHUD_PART_SCALE) {
+        logf(KILN_LOG_WARN, "ui.game_hud_scale: not available: %s. The game's HUD parts are not scaled", why);
+        if (env().row_off) env().row_off(kScaleRow, why);
     }
 }
 
@@ -240,6 +282,126 @@ void KILN_CALL on_copied(KilnRegisters* r, void*) {
     handle_copied(r->rbp);
 }
 
+// ---- the HUD parts ----
+
+// The sigdb numbers of the layout; false (*why) when one is missing or the numbers do not fit what they describe. `scale`
+// also reads the ones scale needs.
+bool load_parts(bool scale, parts::Layout* out, std::string* why) {
+    parts::Layout l;
+    struct Row {
+        const char* name;
+        int64_t* to;
+        bool scale_only;
+    };
+    const Row rows[] = {
+        {"ui/scope.node", &l.scope_node, false},     {"ui/scope.outline", &l.scope_outline, false},
+        {"ui/node.pos", &l.node_pos, false},         {"ui/node.rect", &l.node_rect, false},
+        {"ui/node.owner", &l.node_owner, true},      {"ui/owner.ctx", &l.owner_ctx, true},
+        {"ui/ctx.kind", &l.ctx_kind, true},          {"ui/ctx.kind_draw", &l.ctx_kind_draw, true},
+        {"ui/ctx.draw_list", &l.ctx_draw_list, true}, {"ui/ctx.clip", &l.ctx_clip, true},
+        {"ui/ctx.xforms", &l.ctx_xforms, true},      {"ui/ctx.xform_index", &l.ctx_xform_index, true},
+        {"ui/ctx.xform_count", &l.ctx_xform_count, true}, {"ui/xform.entry_size", &l.xform_entry, true},
+        {"ui/dl.xform_index", &l.dl_xform_index, true}, {"ui/dl.xform_flag", &l.dl_xform_flag, true},
+    };
+    for (const Row& r : rows)
+        if ((!r.scale_only || scale) && !constant(r.name, r.to))
+            return *why = std::string("sigdb constant ") + r.name + " did not resolve", false;
+    if (!parts::fits_move(l)) return *why = "the node and scope layout (ui/scope.*, ui/node.*) does not fit", false;
+    if (scale && !parts::fits_scale(l)) return *why = "the drawing context's layout (ui/ctx.*, ui/xform.*, ui/dl.*) does not fit", false;
+    *out = l;
+    return true;
+}
+
+// The game's transform stack, called through the Gate (the calls bypass the taps: nothing else listens to them).
+bool push_transform(uintptr_t layer, const float* xform) {
+    const KilnGateFunctionsApi* api = gf_api();
+    return api && gf::ui::uiPushTransform::call_unhooked(api, 0, reinterpret_cast<void*>(layer), xform).ok();
+}
+bool pop_transform(uintptr_t layer) {
+    const KilnGateFunctionsApi* api = gf_api();
+    return api && gf::ui::uiPopTransform::call_unhooked(api, 0, reinterpret_cast<void*>(layer)).ok();
+}
+
+bool game_read_bytes(void* dst, uintptr_t src, size_t n) { return env().read && env().read(dst, src, n); }
+bool game_write_bytes(uintptr_t dst, const void* src, size_t n) { return env().write && env().write(dst, src, n); }
+
+// The taps (g_mu held): the AFTER of the close first, so that every BEFORE that ran is closed by its AFTER. False (*why): refused.
+bool install_parts(std::string* why) {
+    const KilnGateFunctionsApi* api = gf_api();
+    if (!api) return *why = "kiln.gate.functions is not available", false;
+    g_parts_subs->close_after = gf::ui::uiScopeClose::after(
+        api, 0, [](const gf::ui::uiScopeClose::AfterEvent& ev) { g_parts.after_close(reinterpret_cast<uintptr_t>(ev.scope), ev.unwinding()); },
+        0, 0, "ui.gamehud/UiScopeClose");
+    if (g_parts_subs->close_after.ok()) {
+        g_parts_subs->frame_after = gf::ui::gameUiFrame::after(
+            api, 0, [](const gf::ui::gameUiFrame::AfterEvent&) { g_parts.frame_end(); }, 0, 0, "ui.gamehud/GameUiFrame");
+        g_parts_subs->open_after = gf::ui::uiScopeOpen::after(
+            api, 0,
+            [](const gf::ui::uiScopeOpen::AfterEvent& ev) {
+                if (ev.unwinding()) return;
+                g_parts.after_open(reinterpret_cast<uintptr_t>(ev.scope), reinterpret_cast<uintptr_t>(ev.name), g_parts.snapshot());
+            },
+            0, 0, "ui.gamehud/UiScopeOpen");
+        g_parts_subs->close_before = gf::ui::uiScopeClose::before(
+            api, 0,
+            [](gf::ui::uiScopeClose::BeforeEvent& ev) {
+                g_parts.before_close(reinterpret_cast<uintptr_t>(ev.scope), g_parts.snapshot());
+            },
+            0, 0, "ui.gamehud/UiScopeClose");
+    }
+    if (!g_parts_subs->close_after.ok() || !g_parts_subs->frame_after.ok() || !g_parts_subs->open_after.ok() ||
+        !g_parts_subs->close_before.ok()) {
+        g_parts_subs->reset();
+        return *why = "kiln.hooks refused a tap on the game's UI scope open, close or frame", false;
+    }
+    return true;
+}
+
+// What the engine noticed since the last look, once each (the taps never log): prepare, parts and set_part_edits call it.
+void parts_notices() {
+    for (uint32_t n = g_parts.take_notice(); n; n = g_parts.take_notice()) {
+        if (n == 1) {
+            logf(KILN_LOG_WARN, "ui.game_hud_parts: a read or write of the game's HUD memory failed; the HUD parts are not "
+                                "moved, hidden or scaled any more this session (transforms already pushed are popped)");
+            if (env().row_off) env().row_off(kPartsRow, "a read or write of the game's HUD memory failed");
+            if (g_parts_scale.load(std::memory_order_relaxed) && env().row_off) env().row_off(kScaleRow, "the HUD parts' hooks are off");
+        } else if (n == 2) {
+            logf(KILN_LOG_WARN, "ui.game_hud_scale: the game's transform stack did not match a push of Kiln's; scaling the HUD "
+                                "parts is off this session (moving and hiding go on)");
+            if (env().row_off) env().row_off(kScaleRow, "the game's transform stack did not match a push of Kiln's");
+        }
+    }
+}
+
+// The part kinds `want` asks for (g_mu held, the build's layout verified); the bits that came on. The taps serve both kinds
+// (the push and pop are calls, not hooks), so either kind installs them and scale is on wherever its feature resolved.
+uint32_t prepare_parts(uint32_t want) {
+    std::string why;
+    if (!env().feature_open || !env().feature_open(kPartsRow)) {
+        refuse(want, "its sigdb feature did not resolve on this game build, or the client gate holds it");
+        return 0;
+    }
+    parts::Layout move_layout, scale_layout;
+    if (!load_parts(false, &move_layout, &why)) {
+        refuse(want, why.c_str());
+        return 0;
+    }
+    std::string scale_why = "its sigdb feature did not resolve on this game build, or the client gate holds it";
+    const bool scale = env().feature_open(kScaleRow) && load_parts(true, &scale_layout, &scale_why);
+    if (!g_parts.configure(scale ? scale_layout : move_layout, scale, parts::Mem{&game_read_bytes, &game_write_bytes},
+                           &push_transform, &pop_transform)) {
+        refuse(want, "the HUD parts' layout did not fit");
+        return 0;
+    }
+    if (!install_parts(&why)) {
+        refuse(want, why.c_str());
+        return 0;
+    }
+    g_parts_scale.store(scale, std::memory_order_relaxed);
+    if (!scale && (want & KILN_UI_GAMEHUD_PART_SCALE)) refuse(KILN_UI_GAMEHUD_PART_SCALE, scale_why.c_str());
+    return KILN_UI_GAMEHUD_PARTS | (scale ? KILN_UI_GAMEHUD_PART_SCALE : 0u);
+}
+
 // ---- the table ----
 
 KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
@@ -247,7 +409,7 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
     if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
     try {
         std::lock_guard lk(g_mu);
-        const uint32_t want = kinds & kBoth & ~g_tried;
+        const uint32_t want = kinds & (kBoth | kPartKinds) & ~g_tried;
         if (want) {
             g_tried |= want;
             uint32_t ok = 0;
@@ -318,6 +480,8 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
                     ok |= k;
                 }
             }
+            if ((want & kPartKinds) && env().layout_supported && env().layout_supported())
+                ok |= prepare_parts(want & kPartKinds);
             if (ok) {
                 g_ready.fetch_or(ok, std::memory_order_acq_rel);
                 if (ok & KILN_UI_GAMEHUD_HINTS)
@@ -326,9 +490,16 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
                 if (ok & KILN_UI_GAMEHUD_COMPASS)
                     logf(KILN_LOG_INFO, "ui.game_compass: the game compass's layout is %g units from the top, %g units a "
                                         "radian, %g radians either side", g_l.compass_y, g_l.compass_units, g_l.compass_span);
+                if (ok & KILN_UI_GAMEHUD_PARTS)
+                    logf(KILN_LOG_INFO, "ui.game_hud_parts: kiln-core taps the game's UI scope open and close (a HUD part is "
+                                        "moved or hidden by its node's position at its scope's close%s)",
+                         (ok & KILN_UI_GAMEHUD_PART_SCALE) ? ", scaled by a transform on its layer" : "; scale is off");
             }
         }
-        const uint32_t ready = g_ready.load(std::memory_order_acquire);
+        parts_notices();
+        uint32_t ready = g_ready.load(std::memory_order_acquire);
+        if ((ready & KILN_UI_GAMEHUD_PARTS) && !g_parts.on()) ready &= ~kPartKinds;  // faulted: off
+        else if ((ready & KILN_UI_GAMEHUD_PART_SCALE) && !g_parts.scale_on()) ready &= ~KILN_UI_GAMEHUD_PART_SCALE;
         out->ready = ready;
         out->hints = g_count_hint.load(std::memory_order_relaxed);
         out->reserved = 0;
@@ -362,7 +533,42 @@ KilnResult KILN_CALL set_hints(const KilnUiGameHint* hints, uint32_t count) {
     return KILN_OK;
 }
 
-const KilnUiGameHudApi g_api = {{sizeof(KilnUiGameHudApi), KILN_UI_GAMEHUD_VERSION}, &prepare, &set_hints};
+KilnResult KILN_CALL parts_copy(KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, float* space_w, float* space_h) {
+    if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    *count = 0;
+    parts_notices();
+    if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_PARTS) || !g_parts.on()) return KILN_ERR_UNAVAILABLE;
+    const parts::EditSnapshot* snap = g_parts.snapshot();
+    const uint32_t n = cap < KILN_UI_GAMEHUD_PART_COUNT ? cap : KILN_UI_GAMEHUD_PART_COUNT;
+    for (uint32_t i = 0; i < n; ++i) {
+        const parts::PartLive v = g_parts.live(i);
+        KilnUiGameHudPart& p = out[i];
+        p = KilnUiGameHudPart{};
+        p.size = sizeof(KilnUiGameHudPart);
+        p.id = i;
+        p.flags = (v.seen ? KILN_UI_GAMEHUD_PART_SEEN : 0u) | (v.drawn ? KILN_UI_GAMEHUD_PART_DRAWN : 0u) |
+                  (snap->edits[i].edited() ? KILN_UI_GAMEHUD_PART_EDITED : 0u);
+        p.x = v.rect[0];
+        p.y = v.rect[1];
+        p.w = v.rect[2];
+        p.h = v.rect[3];
+        p.name = KilnStr{parts::kParts[i].id, std::strlen(parts::kParts[i].id)};
+    }
+    *count = n;
+    const auto space = g_parts.space();
+    if (space_w) *space_w = space[0];
+    if (space_h) *space_h = space[1];
+    return cap < KILN_UI_GAMEHUD_PART_COUNT ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t count) {
+    parts_notices();
+    if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_PARTS) || !g_parts.on()) return KILN_ERR_UNAVAILABLE;
+    return g_parts.set_edits(edits, count, env().tick_ms ? env().tick_ms() : 0);
+}
+
+const KilnUiGameHudApi g_api = {{sizeof(KilnUiGameHudApi), KILN_UI_GAMEHUD_VERSION}, &prepare, &set_hints, &parts_copy,
+                                &set_part_edits};
 
 }  // namespace gh
 

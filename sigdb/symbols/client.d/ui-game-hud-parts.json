@@ -1,0 +1,136 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.gamehud v1 HUD parts (features ui.game_hud_parts and ui.game_hud_scale; docs/kiln/services/game-hud.md \"HUD parts\"): move, hide and scale the game's own HUD pieces. The method and the layout numbers are EMF's HUD editor (MIT; src/core/hud_editor, docs/engine_parts/re_ui_scopes.md), measured on client 27234833 (enshrouded.exe 598f0973), static analysis only, nothing of it run in a game from this definition. UiScopeOpen(scope, nameInfo{utf8, len, fnv1a64}) fills the scope in place: scope[0] the parent, +ui/scope.node the layout node (it lives from frame to frame), +ui/scope.outline the byte that makes the game draw its debug outline for the scope (the open clears it). UiScopeClose(scope) ends it (ui/UiFrameEnd names the same function). The node keeps its position the drawing code set at +ui/node.pos (two floats, a layout input the game resets on the first touch of a frame, which the setter @ui/UiNodePos.store writes) and its laid-out rectangle at +ui/node.rect. A node draws into the context [[node + ui/node.owner] + ui/owner.ctx] (ui/ctx.kind == ui/ctx.kind_draw: a drawing context; its draw list is at +ui/ctx.draw_list). The context keeps a transform stack of a uniform scale and a translation (a point is scale * p + t): its count is the u64 at +ui/ctx.xform_count, its index stack the u16 array at *(ctx + ui/ctx.xform_index), its entries 16 bytes each (ui/xform.entry_size) at *(ctx + ui/ctx.xforms) + index * 16, and its clip area {x, y, w, h} in layer units at +ui/ctx.clip. UiPushTransform(ctx, const float xform[3]) pushes {scale, tx, ty}, UiPopTransform(ctx) pops it; each draw command takes the draw list's transform index (the u16 at draw_list + ui/dl.xform_index, with the byte ui/dl.xform_flag), and a pop that empties the stack leaves that index in place: Kiln puts both back to 0 then. The offsets come from the patterns' own instructions (typed holes). The 16-byte entry is the shape of UiPopTransform's index arithmetic (add rcx, rcx; movzx eax, [rax + rcx*8 + 0xc]): not one operand, so a fixed value that native/core/tests/ui_game_hud_parts_sigdb_test.py checks against the code. The node position +0x70 is stored by a two-float setter next to the node's size and margin setters (@ui/UiNodePos.store). Findings: client 27234833, EMF 0.6.24's signatures for the same four functions (each pattern here matches once there).",
+  "symbols": {
+    "@ui/UiScopeOpen.hud": {
+      "comment": "inside UiScopeOpen: the scope's outline byte is cleared at open (mov byte [rdi + scope.outline], 0), right after the layout node is stored at scope + scope.node (mov rcx, [rdi + 8]); the votes of ui/scope.outline come from here and from UiScopeClose, which tests the same byte",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UiScopeOpen",
+            "size": 160
+          },
+          "pattern": "48 8B 4F ?? 48 8B D3 48 C7 47 18 00 00 00 00 C6 47 {ui/scope.outline:d8} 00 C6 47 22 00 E8"
+        }
+      ]
+    },
+    "ui/UiScopeClose": {
+      "comment": "UiScopeClose(scope): void. Tests the outline byte (cmp byte [rcx + scope.outline], 0) and, when set, draws the debug outline of the scope's node ([rcx + scope.node]); the game's own end of a scope (ui/UiFrameEnd is the same function)",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 60 80 79 {ui/scope.outline:d8} 00 48 8B D9 74 6A 48 8B 49 {ui/scope.node:d8} 0F 29 74 24 50 66 0F 6F 35 ?? ?? ?? ?? C7 44 24 70 FF 00 FF FF C7 44 24 74 00 00 80 3F"
+        }
+      ]
+    },
+    "ui/UiPushTransform": {
+      "comment": "UiPushTransform(ctx, const float xform[3] {scale, tx, ty}): void. On a drawing context (cmp dword [rcx + ctx.kind], ctx.kind_draw) it appends the transform to the context's stack and the draw list's transform storage ([ctx + ctx.draw_list])",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 83 79 {ui/ctx.kind:d8} {ui/ctx.kind_draw:d8} 48 8B EA F2 0F 10 02 48 8B F9 0F B7 35 ?? ?? ?? ?? 8B 42 08 F2 0F 11 44 24 20 66 89 74 24 2C 89 44 24 28 0F 85 ?? ?? ?? ?? 48 8B CA E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8B B7 {ui/ctx.draw_list:d32} 48 8D 9E E8 04 03 00"
+        }
+      ]
+    },
+    "ui/UiPopTransform": {
+      "comment": "UiPopTransform(ctx): void. Takes one off the context's transform stack (count at ctx.xform_count; the top's index from the u16 stack at ctx.xform_index, its entry from ctx.xforms) and sets the draw list's transform index (ctx.draw_list + dl.xform_index) to the new top's, unless the stack is empty then: it leaves the index and the flag byte (dl.xform_flag) alone",
+      "find": [
+        {
+          "pattern": "48 83 EC 28 48 8B 81 {ui/ctx.xform_count:d32} 4C 8B C1 48 FF C8 48 89 81 ?? ?? ?? ?? 83 79 {ui/ctx.kind:d8} {ui/ctx.kind_draw:d8} 75 41 48 85 C0 74 3C 48 8B D0 48 8B 81 {ui/ctx.xform_index:d32} 0F B7 4C 50 FE 49 8B 80 {ui/ctx.xforms:d32} 48 03 C9 0F B7 44 C8 0C 49 8B 88 {ui/ctx.draw_list:d32} 66 39 81 {ui/dl.xform_index:d32} 74 0E 66 89 81 ?? ?? ?? ?? C6 81 {ui/dl.xform_flag:d32} 00 49 8B C8 E8 ?? ?? ?? ?? 49 FF 88 ?? ?? ?? ?? 48 83 C4 28 C3"
+        }
+      ]
+    },
+    "@ui/UiNodePos.store": {
+      "comment": "the node's position setter, UiNodePos(node, Vec2): mov [rcx + node.pos], rdx; ret. It sits beside the setters of the node's size (+0x78..+0x88), margins and rectangle; the next function copies 16 bytes into the node (movups [rcx + 0xa8], the margins block). The shape of the bytes around it is what makes the store unique",
+      "find": [
+        {
+          "pattern": "48 89 51 {ui/node.pos:d8} C3 CC CC CC CC CC CC CC CC CC CC CC 0F 10 02 0F 11 81 ?? ?? ?? ?? C3"
+        }
+      ]
+    },
+    "@ui/ClipTest.clip": {
+      "comment": "the game's rectangle-in-clip test (a point and a node rectangle against the drawing context's clip area): mov rax, [rax + owner.ctx] (rax is the node's owner), then comiss against [rax + ctx.clip] (x) and [+4], [+8] (w) and [+12] (h) added to them. The clip area is the one the HUD scale anchors on: the thirds of the layer",
+      "find": [
+        {
+          "pattern": "0F 2F 5A 04 72 ?? F3 0F 10 42 0C F3 0F 58 42 04 0F 2F C3 76 ?? 48 8B 40 {ui/owner.ctx:d8} 0F 2F 90 {ui/ctx.clip:d32} 72 ?? F3 0F 10 80 ?? ?? ?? ?? F3 0F 58 80 ?? ?? ?? ?? 0F 2F C2 76"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/scope.outline": {
+      "min_votes": 2
+    },
+    "ui/node.pos": {
+      "min_votes": 1
+    },
+    "ui/ctx.clip": {
+      "min_votes": 1
+    },
+    "ui/ctx.xforms": {
+      "min_votes": 1
+    },
+    "ui/ctx.xform_index": {
+      "min_votes": 1
+    },
+    "ui/ctx.xform_count": {
+      "min_votes": 1
+    },
+    "ui/dl.xform_index": {
+      "min_votes": 1
+    },
+    "ui/dl.xform_flag": {
+      "min_votes": 1
+    },
+    "ui/xform.entry_size": {
+      "value": 16,
+      "comment": "the bytes of one entry of the context's transform stack ({scale, tx, ty, index}): UiPopTransform reads an entry's index as movzx eax, word [rax + rcx*8 + 0xc] after add rcx, rcx (entry * 16 + 12); UiPushTransform's pattern holds no entry size. ui_game_hud_parts_sigdb_test.py reads those bytes on each build it has an exe for"
+    }
+  },
+  "features": {
+    "ui.game_hud_parts": {
+      "symbols": [
+        "ui/UiScopeOpen",
+        "ui/UiScopeClose",
+        "ui/GameUiFrame",
+        "@ui/UiScopeOpen.hud",
+        "@ui/UiNodePos.store"
+      ],
+      "constants": [
+        "ui/scope.node",
+        "ui/scope.outline",
+        "ui/node.pos",
+        "ui/node.rect"
+      ]
+    },
+    "ui.game_hud_scale": {
+      "symbols": [
+        "ui/UiScopeOpen",
+        "ui/UiScopeClose",
+        "ui/GameUiFrame",
+        "ui/UiPushTransform",
+        "ui/UiPopTransform",
+        "@ui/UiScopeOpen.hud",
+        "@ui/UiNodePos.store",
+        "@ui/ClipTest.clip"
+      ],
+      "constants": [
+        "ui/scope.node",
+        "ui/scope.outline",
+        "ui/node.pos",
+        "ui/node.rect",
+        "ui/node.owner",
+        "ui/owner.ctx",
+        "ui/ctx.kind",
+        "ui/ctx.kind_draw",
+        "ui/ctx.draw_list",
+        "ui/ctx.clip",
+        "ui/ctx.xforms",
+        "ui/ctx.xform_index",
+        "ui/ctx.xform_count",
+        "ui/xform.entry_size",
+        "ui/dl.xform_index",
+        "ui/dl.xform_flag"
+      ]
+    }
+  }
+}
