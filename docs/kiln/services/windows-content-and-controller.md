@@ -58,9 +58,11 @@ fallback queue can try `"disk"`, which keeps the game's own ring.
 - **Refusal.** A failed or short write, a failed read-back or a mismatch is logged with the reason. The blob is then
   refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
   listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
-- **Admission.** The file is made when the game builds its async I/O. If it cannot be made, Kiln logs `DiskFailed` and that
-  start decides as `"auto"` does. The disk capability stays pending until the game opens the file for its queue.
-  If the queue fails or skips that open, the map omits Kiln's entries and later disk registrations fail.
+- **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
+  queue. If either is missing or the file cannot be prepared, Kiln logs the reason and uses the `"auto"` decision.
+  The disk capability stays pending until the game opens the file for its queue and accepts that queue. A replacement
+  must supply its own handle. Closing the handle, skipping the open or rejecting the queue withdraws the disk entries
+  and prevents new registrations until another queue is accepted.
 - **Lifetime.**
   - There is one file per game process: `kiln/data/assets/kiln-content-<pid>-<stamp>.dat`. Parallel starts never share one.
   - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in
@@ -121,7 +123,8 @@ correct with and without served blobs. Proton cannot show this.
 Kiln numbers controllers 0 to 3, as XInput and `PadInput.Read` do.
 
 - **XInput first.** A slot with an XInput controller is XInput's. The scan checks the loaded XInput libraries
-  for connected controllers even before the first game poll or when the input hook is off.
+  for connected controllers even before the first game poll or when the input hook is off. A newly discovered
+  slot receives its current effects after Kiln stops any displaced USB output.
 - **Placement.** Each wired DualSense takes the lowest slot no XInput controller has, in device-path order, and keeps it.
   Bluetooth and unsupported controllers only appear in slots left over after placement.
 - **Moves.** If an XInput controller arrives at its slot, the DualSense moves to another free slot. Its motors are set to
@@ -146,16 +149,12 @@ or touchpad click is held. Repeated identical reports and a finger resting on th
 
 ### Rumble and its cancellation
 
-Effects mix as they do for XInput (see `PadRumble`); only the last step differs. A served slot sends the USB report
-instead of calling `XInputSetState`. The motors go to 0:
+A served slot sends the mixed strengths in one USB report. When an effect ends, a mod calls `PadRumble.Stop`
+or `StopAll`, or the mod unloads, the strongest remaining effects still apply. If none remain, Kiln sends zero.
 
-- when an effect ends;
-- on `PadRumble.Stop` and `StopAll`, and when the mod unloads;
-- while the game window is not in front;
-- when the window is gone;
-- when the DualSense moves slot or is unplugged;
-- at Kiln's shutdown (each open controller, before its reads are cancelled);
-- on the crash path (best effort, never waiting on a lock).
+Losing window focus mutes the motors until focus returns. Kiln also requests zero when the window closes,
+when a controller changes slots or disconnects, and before cancelling the readers at shutdown. A physically
+unplugged controller may already be unreachable. Crash cleanup is best effort and skips a busy output lock.
 
 No report is ever sent to a controller Kiln does not serve.
 
