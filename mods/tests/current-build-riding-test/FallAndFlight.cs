@@ -203,8 +203,7 @@ public sealed partial class CurrentBuildRidingTestMod
         {
             _pending.Clear();
             Volatile.Write(ref _flightOverride, null);
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 }

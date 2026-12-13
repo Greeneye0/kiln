@@ -48,7 +48,11 @@ public sealed class AttachmentLifecycleTestMod : Mod
         }
         finally
         {
-            foreach (var entity in _bodies) _ = Spawn.DestroyIfAlive(entity);
+            foreach (var entity in _bodies)
+            {
+                try { _ = Spawn.DestroyIfAlive(entity); }
+                catch (Exception e) { failed++; Log.Error($"{Test}: cleanup failed for {entity}: {e}"); }
+            }
             Log.Info($"{Test} done: {failed} FAIL");
         }
 

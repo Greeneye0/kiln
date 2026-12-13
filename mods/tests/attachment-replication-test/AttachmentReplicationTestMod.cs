@@ -162,25 +162,33 @@ public sealed class AttachmentReplicationTestMod : Mod
         }
         finally
         {
-            CleanUp();
+            failed += CleanUp();
             Log.Info($"{Test} done: {failed} FAIL");
         }
     }
 
-    private void CleanUp()
+    private int CleanUp()
     {
-        if (_fakes)
+        var failures = 0;
+        if (_fakes) Attempt(() =>
         {
             ReplicationLab.RemoveFakePeers();
             _fakes = false;
-        }
-        if (_bot != 0)
+        });
+        if (_bot != 0) Attempt(() =>
         {
             if (LabBots.Info(_bot) is { Ended: false }) LabBots.Leave(_bot);
             _bot = 0;
+        });
+        if (_child.HasSerial) Attempt(() => { _ = Spawn.DestroyIfAlive(_child); _child = default; });
+        if (_parent.HasSerial) Attempt(() => { _ = Spawn.DestroyIfAlive(_parent); _parent = default; });
+        return failures;
+
+        void Attempt(Action release)
+        {
+            try { release(); }
+            catch (Exception e) { failures++; Log.Error($"{Test}: cleanup failed: {e}"); }
         }
-        if (_child.HasSerial) { _ = Spawn.DestroyIfAlive(_child); _child = default; }
-        if (_parent.HasSerial) { _ = Spawn.DestroyIfAlive(_parent); _parent = default; }
     }
 
     private void RequireRootOffset(int machine, Vector3 expected)

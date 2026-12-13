@@ -27,20 +27,31 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
     private void Cleanup()
     {
         _pending.Clear();
-        if (_lease != default) { _ = CreatureControl.Release(_lease); _lease = default; }
-        if (_child.HasSerial) { _ = Spawn.DestroyIfAlive(_child); _child = default; }
-        if (_mount.HasSerial) { _ = Spawn.DestroyIfAlive(_mount); _mount = default; }
-        Leave(ref _driver);
-        Leave(ref _control);
-        _program?.Dispose();
-        _program = null;
+        Attempt(() => { if (_lease != default) _ = CreatureControl.Release(_lease); _lease = default; });
+        Attempt(() => { if (_child.HasSerial) _ = Spawn.DestroyIfAlive(_child); _child = default; });
+        Attempt(() => { if (_mount.HasSerial) _ = Spawn.DestroyIfAlive(_mount); _mount = default; });
+        Attempt(() => Leave(ref _driver));
+        Attempt(() => Leave(ref _control));
+        Attempt(() => { _program?.Dispose(); _program = null; });
+
+        void Attempt(Action release)
+        {
+            try { release(); }
+            catch (Exception e) { _failed++; Log.Error($"{Test}: cleanup failed: {e}"); }
+        }
+    }
+
+    private static void Retire(ControlLeaseId lease, EntityRef body)
+    {
+        try { if (lease != default) _ = CreatureControl.Release(lease); }
+        finally { _ = Spawn.DestroyIfAlive(body); }
     }
 
     private static void Leave(ref int bot)
     {
         var id = bot;
-        bot = 0;
         if (id != 0 && LabBots.Info(id) is { Ended: false }) LabBots.Leave(id);
+        bot = 0;
     }
 
     private async Task Run()
@@ -129,8 +140,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
         catch (Exception e) { _failed++; Log.Error($"{Test}: setup failed: {e}"); }
         finally
         {
-            try { Cleanup(); }
-            catch (Exception e) { _failed++; Log.Error($"{Test}: cleanup failed: {e}"); }
+            Cleanup();
             Log.Info($"{Test} done: {_failed} FAIL");
         }
     }

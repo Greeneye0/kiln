@@ -113,15 +113,13 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (groundLease != default) _ = CreatureControl.Release(groundLease);
-                _ = Spawn.DestroyIfAlive(ground);
+                Retire(groundLease, ground);
             }
             return $"stock vulture {flyer}, initial {start.Phase}, rose {above.Y - initial.Y:F2} m, capped at {capped.ClearanceMetres:F2} m, moved {moving.X - above.X:F2} m, braked over {brakingDistance:F2} m, neutral hover and lease refusals";
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
     private async Task<string> ProductionProfiles(WorldPosition floor, double expected, FlightMomentum? momentum = null)
@@ -202,8 +200,7 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.DestroyIfAlive(flyer);
+                Retire(lease, flyer);
             }
         }
 
@@ -291,8 +288,7 @@ public sealed partial class CurrentBuildRidingTestMod
             }
             finally
             {
-                if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.DestroyIfAlive(flyer);
+                Retire(lease, flyer);
             }
         }
 
@@ -406,8 +402,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(dragon);
+            Retire(lease, dragon);
         }
     }
 

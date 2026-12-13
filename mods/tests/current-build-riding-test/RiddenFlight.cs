@@ -34,8 +34,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 
@@ -134,8 +133,7 @@ public sealed partial class CurrentBuildRidingTestMod
         }
         finally
         {
-            if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.DestroyIfAlive(flyer);
+            Retire(lease, flyer);
         }
     }
 }
