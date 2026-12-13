@@ -674,10 +674,17 @@ uint32_t coverage_of(const KilnVec3& lo, const KilnVec3& hi) {
 }
 
 bool readers_ready() {
-    return F.read && g_spawn && g_spawn->header.size >= offsetof(KilnSpawnApi, world_state) + sizeof g_spawn->world_state &&
+    return F.read && g_api && g_api->feature && g_api->feature(kstr("world.entities")) &&
+           g_spawn && g_spawn->header.size >= offsetof(KilnSpawnApi, world_state) + sizeof g_spawn->world_state &&
            g_spawn->find && g_spawn->entity_info && g_spawn->template_get &&
            g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
-           g_world->game_world_session && g_world->transform && g_world->component && g_world->in_program;
+           g_world->game_world_session && g_world->server_world && g_world->transform && g_world->component && g_world->in_program;
+}
+
+// Session numbers also advance on stop. The component reader must be bound to the running server world.
+bool current_world(uint64_t session) {
+    return session && world_running() && g_world->server_world() == server_world() &&
+           session == g_world->game_world_session(KILN_WORLD_SERVER);
 }
 
 KilnResult start_geometry(uint64_t* session) {
@@ -685,7 +692,7 @@ KilnResult start_geometry(uint64_t* session) {
     if (!readers_ready()) return KILN_ERR_UNAVAILABLE;
     if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
     *session = g_world->game_world_session(KILN_WORLD_SERVER);
-    return *session && world_running() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    return current_world(*session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 uint32_t model_readiness(const KilnModelRefApi* mr) {
@@ -716,13 +723,13 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     const auto* mr = model_ref_api();
     out->model_reason = model_readiness(mr);
     if (!classified && !out->model_reason) out->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
-    if (out->model_reason) return KILN_OK;
+    if (out->model_reason) return current_world(session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
     Scan scan;
     if (const KilnResult rc = scan_loaded(&scan, e, &snapshot); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
     else measure_into(scan, mr, e, out);
-    if (session != g_world->game_world_session(KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
+    if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -796,7 +803,7 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         }
         ++hits;
     }
-    if (session != g_world->game_world_session(KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
+    if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
     result->count = hits;
     result->incomplete = incomplete;
     result->complete = incomplete == 0;
@@ -809,7 +816,7 @@ void props_geometry_caps() {
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof caps->report || !caps->report) return;
     const bool readers = readers_ready();
     const uint64_t session = readers ? g_world->game_world_session(KILN_WORLD_SERVER) : 0;
-    const bool running = session && world_running();
+    const bool running = readers && current_world(session);
     const uint32_t why = model_readiness(model_ref_api());
     const bool residency = coverage_api() != nullptr;
     const uint32_t state = why | (readers << 8) | (running << 9) | (residency << 10);

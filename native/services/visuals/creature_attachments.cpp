@@ -62,8 +62,8 @@ const T* svc(const char* name, uint32_t version) {
 
 const KilnSpawnApi* spawn_api() {
     const auto* s = svc<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION);
-    return s && s->header.size >= offsetof(KilnSpawnApi, template_get) + sizeof(void*) && s->entity_info &&
-                   s->template_get
+    return s && s->header.size >= offsetof(KilnSpawnApi, world_state) + sizeof(void*) && s->entity_info &&
+                   s->template_get && s->world_state
                ? s
                : nullptr;
 }
@@ -71,7 +71,7 @@ const KilnSpawnApi* spawn_api() {
 const KilnWorldApi* world_api() {
     const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
     return w && w->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) && w->component &&
-                   w->game_world_session && w->find && w->in_program
+                   w->game_world_session && w->server_world && w->find && w->in_program
                ? w
                : nullptr;
 }
@@ -87,7 +87,7 @@ const KilnWorldLifetimeInternalApi* lifetime_api() {
 
 const KilnModelRefApi* model_ref_api() {
     const auto* m = svc<KilnModelRefApi>(KILN_MODEL_REF_SERVICE, KILN_MODEL_REF_VERSION);
-    return m && m->header.size >= sizeof(KilnModelRefApi) && m->resolve ? m : nullptr;
+    return m && m->header.size >= sizeof(KilnModelRefApi) && m->resolve && m->status ? m : nullptr;
 }
 
 // A struct's base class is `base` (kiln.types: KilnTypeInfo.inner of a struct is its base).
@@ -178,6 +178,23 @@ bool model_data_available() {
            g_api->side() == KILN_SIDE_CLIENT;
 }
 
+bool current_world(const KilnWorldApi* w, const KilnSpawnApi* s, uint64_t session) {
+    const auto world = g_api->server_world ? g_api->server_world() : 0;
+    return session && world && w->server_world() == world && s->world_state() == KILN_SPAWN_WORLD_RUNNING &&
+           w->game_world_session(KILN_WORLD_SERVER) == session;
+}
+
+bool readers_ready() {
+    return g_api && g_api->feature && g_api->feature(ks("world.entities")) && g_api->feature(ks("world.find")) &&
+           g_api->feature(ks(kIncarnationFeature));
+}
+
+bool model_layout_ready(const KilnModelRefApi* mr) {
+    KilnModelRefStatus status{};
+    status.size = sizeof status;
+    return mr->status(&status) == KILN_OK && status.layout_ok == 1;
+}
+
 bool tick_thread() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(); }
 
 // The list's "no answer": ok 0 with the reason; the call itself succeeded.
@@ -231,11 +248,12 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
     const KilnWorldApi* w = world_api();
     const KilnWorldLifetimeInternalApi* life = lifetime_api();
     const KilnModelRefApi* mr = model_ref_api();
-    if (!s || !w || !mr) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
+    if (!s || !w || !mr || !readers_ready()) return refuse(result, KILN_VISUALS_ATTACH_SERVICES);
     if (w->in_program()) return KILN_ERR_WRONG_THREAD;
     if (!model_data_available()) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     const uint64_t session = w->game_world_session(KILN_WORLD_SERVER);
-    if (!session) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
+    if (!current_world(w, s, session)) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
+    if (!model_layout_ready(mr)) return refuse(result, KILN_VISUALS_ATTACH_MODEL);
     char why[160];
     if (!life || life->ready(why, sizeof why) != KILN_OK) return refuse(result, KILN_VISUALS_ATTACH_INCARNATION);
     if (!ensure_layout()) return refuse(result, KILN_VISUALS_ATTACH_LAYOUT);
@@ -318,7 +336,8 @@ KilnResult KILN_CALL creature_attachments(KilnEntity creature, KilnVisualsAttach
         ++total;
     }
     // The creature may have ended while its children were read: answer only for the incarnation that was listed.
-    if (life->same(creature, parent_inc) != 1 || w->game_world_session(KILN_WORLD_SERVER) != session)
+    if (!current_world(w, s, session)) return refuse(result, KILN_VISUALS_ATTACH_NO_WORLD);
+    if (life->same(creature, parent_inc) != 1)
         return refuse(result, KILN_VISUALS_ATTACH_NOT_FOUND);
     result->ok = 1;
     result->total = total;
@@ -343,9 +362,12 @@ void attachments_ready(const KilnCapsApi* caps) {
               : !world_api()   ? "kiln.world is not loaded (or older): no component reads"
               : !model_ref_api() ? "kiln.internal.model_ref is not registered: no model to tell a held object by"
                                  : "kiln.internal.world.lifetime is not loaded: no entity incarnation";
-    } else if (!g_api->feature || !g_api->feature(ks(kIncarnationFeature))) {
+    } else if (!readers_ready()) {
         reason = KILN_CAP_REASON_SYMBOL_MISSING;
-        why = "this build has no exact qualification of the entity lifetime points (qualified/world.entity_incarnation)";
+        why = "world.entities, world.find and qualified/world.entity_incarnation are required";
+    } else if (!model_layout_ready(model_ref_api())) {
+        reason = KILN_CAP_REASON_SYMBOL_MISSING;
+        why = "the RenderModel layout is unavailable";
     } else if (!ensure_layout()) {
         std::lock_guard lock(g_mu);
         reason = g_layout_state == 2 ? KILN_CAP_REASON_SYMBOL_MISSING : KILN_CAP_REASON_SERVICE_MISSING;

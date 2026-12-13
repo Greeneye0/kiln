@@ -13,6 +13,8 @@ KilnQueriesApi queries{};
 KilnModelRefApi model{};
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
+uintptr_t storage_world = 100;
+bool entities = true;
 uint32_t template_flags = 0;
 bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
@@ -30,7 +32,7 @@ KilnOwner g_owner{};
 Features F{};
 bool world_running() { return session != 0; }
 bool tick_thread() { return true; }
-uintptr_t server_world() { return session; }
+uintptr_t server_world() { return session ? 100 : 0; }
 uint32_t fnv1a(std::string_view s, uint32_t h) {
     for (char c : s) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
     return h;
@@ -42,7 +44,8 @@ int main() {
     api.size = sizeof api;
     api.service = &service;
     api.side = [] { return side; };
-    api.feature = [](KilnStr) { return qualified; };
+    api.feature = [](KilnStr k) { return kb::sv(k) == "world.entities" ? entities : qualified; };
+    world.server_world = [] { return storage_world; };
     kb::F.props = kb::F.read = true;
     world.header = {sizeof world, KILN_WORLD_VERSION};
     world.in_program = [] { return uint32_t(midstep); };
@@ -132,6 +135,13 @@ int main() {
     }
     count = 0;
     assert(query() == KILN_OK && r.complete && r.count == 0);
+    storage_world = 200;  // nonzero generation, but the component reader is still bound to another world
+    assert(query() != KILN_OK || !r.complete);
+    assert(kb::prop_geometry(5000, &hit) == KILN_ERR_UNAVAILABLE);
+    storage_world = 100;
+    entities = false;
+    assert(query() != KILN_OK || !r.complete);
+    entities = true;
     side = KILN_SIDE_SERVER;
     assert(query() == KILN_OK && !r.complete && !r.count);
     assert(kb::prop_geometry(5000, &hit) == KILN_OK && hit.flags == 0 && hit.model_reason == KILN_BUILD_GEO_REASON_NO_MODEL_DATA);
