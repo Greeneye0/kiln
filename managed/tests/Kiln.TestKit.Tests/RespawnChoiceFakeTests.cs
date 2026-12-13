@@ -45,4 +45,19 @@ public sealed class RespawnChoiceFakeTests
         Assert.False((await kiln.Run(() => Players.SetRespawnAltar(player.Entity, altar))).Ok);
         Assert.Null(kiln.Run(Players.PreferredRespawnAltar));
     }
+
+    [Fact]
+    public async Task An_unusable_protection_position_cannot_set_the_world_choice()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var player = kiln.Players.Join("Builder", rights: PlayerPermissions.ExtendBase);
+        var altar = new EntityId(700);
+        kiln.AddRespawnAltar(altar, Guid.NewGuid(), new WorldPosition(1, double.NaN, 3));
+        kiln.Step(2);
+        var result = await kiln.Run(() => Players.SetRespawnAltar(player.Entity, altar));
+        Assert.False(result.Ok);
+        Assert.Contains("position", result.Reason);
+        Assert.Null(kiln.Run(Players.PreferredRespawnAltar));
+    }
 }

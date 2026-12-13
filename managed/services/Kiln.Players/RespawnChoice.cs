@@ -123,6 +123,8 @@ internal static class RespawnChoiceCore
             return Refused($"entity {altar} is not a Flame Altar (no base id)");
         if (a.Kind is not RespawnKind.Base)
             return Refused($"entity {altar} is not a base spawn point (a Flame Altar's PlayerSpawnPoint is Base)");
+        if (a.Position is not { } at || !double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z))
+            return Refused("the altar's position is unavailable for the protection check");
         var before = w.Progress();
         if (!before.Ok) return Refused(before.Why ?? "the world's progress entity was not found");
         string? veto;
@@ -152,7 +154,6 @@ internal static class RespawnChoiceCore
         {
             return Unconfirmed("the write was cancelled before it completed (the mod unloaded or the world stopped)");
         }
-
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
         {
             return Unconfirmed($"the altar change could not be confirmed: {ex.Message}");
