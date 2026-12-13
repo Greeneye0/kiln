@@ -1,4 +1,4 @@
-# The game's key-hint bar and compass: mod entries and marks (since 0.2.0-dev.32.13)
+# The game's key-hint bar, compass and HUD parts: mod entries, marks and edits (since 0.2.0-dev.32.13)
 
 Kiln.Ui, client only (namespace `Kiln`). `Ui.GameHints` puts a mod's entries in the game's own key-hint bar, the row of key
 caps and controller glyphs at the bottom of the game's menu screens. `Ui.GameCompass` draws a mod's marks on the game's own
@@ -15,9 +15,9 @@ and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included
 |---|---|
 | Managed | `managed/services/Kiln.Ui/GameHud.cs` (`Ui.GameHints`, `Ui.GameCompass`, `GameHint`, `GameCompassMark`, `GameCompassGlyph`, `GameCompassPlace`, `GameHudResult`) |
 | Native | kiln-core's `kiln.ui.gamehud` v1 (`native/core/abi/services/kiln_ui_gamehud.h`, `native/core/src/services/ui_native_gamehud.cpp`, rules in `ui_gamehud_core.h`). Internal: mods use Kiln.Ui |
-| sigdb | `sigdb/symbols/client.d/ui-game-hud.json`: features `ui.game_hints` and `ui.game_compass` |
-| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs` |
-| Capability | `ui.game_hints`, `ui.game_compass` |
+| sigdb | `sigdb/symbols/client.d/ui-game-hud.json`: features `ui.game_hints` and `ui.game_compass`; `ui-game-hud-parts.json`: features `ui.game_hud_parts` and `ui.game_hud_scale` |
+| Tests | `native/core/tests/test-ui-gamehud.sh` (`ui_gamehud_test.cpp`, `ui_gamehud_parts_test.cpp`, `ui_game_hud_parts_sigdb_test.py`); `managed/tests/Kiln.Ui.Tests/GameHudTests.cs` |
+| Capability | `ui.game_hints`, `ui.game_compass`, `ui.game_hud_parts`, `ui.game_hud_scale` |
 
 ```csharp
 // an entry on the inventory and chest screens, following the player's binding of "mymod.stack"
@@ -86,12 +86,87 @@ guards check against the record's captured size.
   (`UiGameLook.Scale`), else by min(width / 1920, height / 1080).
 - `Available` also needs Kiln's drawing (kiln.render) and the camera (`render.camera`).
 
+## HUD parts (`ui.game_hud_parts`, `ui.game_hud_scale`; since 0.2.0-dev.32.38)
+
+Native only for now. The service has no managed API for this yet: `kiln.ui.gamehud` v1 gets two more table members,
+`parts` and `set_part_edits` (`native/core/abi/services/kiln_ui_gamehud.h`), and `prepare` takes two more kinds,
+`KILN_UI_GAMEHUD_PARTS` and `KILN_UI_GAMEHUD_PART_SCALE`. The table is longer (40 bytes, was 24); callers check
+`header.size`, so Kiln.Ui, which binds the first two members, is not affected.
+
+What it does: kiln-core moves, hides and scales the game's own HUD pieces. A part is the outermost named UI scope of one
+piece. The game passes the name of a scope, with its hash, every time it opens one. Kiln finds the part by that hash. The
+method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CREDITS.md)).
+
+| Id | Part | Scope |
+|---|---|---|
+| 0 `VITALS` | Health, mana and stamina | `playerStatusParent` |
+| 1 `BUFFS` | Buffs and food | `buffRow` |
+| 2 `HOTBAR` | The hotbar | `doActionbar` |
+| 3 `COMPASS` | The compass | `compassSurvivalMeterParent` |
+| 4 `SHROUD` | Shroud timer and meters | `meterParent` |
+| 5 `QUESTS` | The quest tracker | `journalInfo` |
+| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent` |
+| 7 `LOOT` | The loot log | `lootLogRoot` |
+| 8 `BOSS` | The boss bar | `bossRoot` |
+| 9 `CROSSHAIR` | The crosshair | `crosshairAligner` |
+| 10 `CHAT` | Chat | `chatParent` |
+| 11 `NOTIFICATIONS` | Notifications | `notificationParent` |
+| 12 `MULTITOOL` | The multi-tool | `multiToolRoot` |
+
+The bars of health, mana and stamina alone, and EMF's lines of mod text, are not parts here.
+
+- **Edits.** `set_part_edits` takes a list of `{id, flags, dx, dy, scale}` and replaces the last list. An empty list clears
+  it. A part with no edit is left alone. `dx` and `dy` are in UI units, at most 4000 either way. `scale` is 0.5 to 2.
+  Flag `HIDDEN` hides the part. Flag `OUTLINE` makes the game draw its own debug outline around it. A call with an unknown
+  id, an id twice, a number that is not finite, a number out of range, a reserved field that is not 0 or an unknown flag
+  is refused whole and changes nothing.
+- **Units.** One UI unit is one pixel of a 1920x1080 screen. The size of the HUD's own space comes back from `parts` (1920x1080
+  until the game has opened its play-HUD scope once).
+- **`parts`** gives, for every part in id order, three flags (`SEEN`: the game opened its scope since Kiln hooked it;
+  `DRAWN`: it closed in the latest completed UI frame; `EDITED`: an edit that moves, hides or scales it is set), the
+  rectangle `x, y, w, h` and a name. The rectangle is the game's last layout of the part, one frame old, with Kiln's own move
+  and hide taken out again. It is 0 until the part was drawn once.
+- **Move and hide.** Just before the game closes the part's scope, Kiln adds the edit to the position of the scope's layout
+  node (the game takes the position at the close). The game resets the position at the first touch of the next frame, so
+  Kiln writes once after each reset. Hide moves the part 20000 units up and to the left.
+- **Scale.** Right after the scope opens, Kiln pushes a transform on the part's drawing layer. Right after it closes, Kiln pops
+  it. The game's text stays sharp. The part scales about the point of its rectangle nearest a screen edge (the thirds of the
+  layer's clip area), or about its centre. A hidden part, or a scale of 1, pushes nothing. A pop only runs when the stack is
+  exactly one above where it was at the push. If it is not, scale turns off for the session, and moving and hiding go on.
+- **Fail safe.** The two hooks read one immutable copy of the edits: no lock, no allocation, no log line while the game draws.
+  Every read and write of the game's memory goes through the guarded copies; a failed one turns the parts off, and `prepare`
+  then answers without them and logs once. A transform that was pushed is always popped. `prepare` installs the hooks once; asking for
+  either kind installs both, and scale is on wherever its feature resolved. `ui.game_hud_scale` can be off while
+  `ui.game_hud_parts` is on, and then a scale in an edit is accepted and applied as 1.
+- **Hooks.** Through the Gate's function table: `ui.uiScopeOpen` AFTER, `ui.uiScopeClose` BEFORE and AFTER, `ui.gameUiFrame` AFTER
+  (what "a UI frame" means for `DRAWN`). The game's transform stack is called with `ui.uiPushTransform` and `ui.uiPopTransform`.
+- **sigdb.** The constants come from patterns on the game's own instructions (`ui/scope.outline`, `ui/node.pos`, `ui/ctx.*`,
+  `ui/dl.*`); `ui/xform.entry_size` (16) is a fixed value that `ui_game_hud_parts_sigdb_test.py` checks against the code.
+  The layout is measured on client 27234833 only so far (`sigdb/builds/README.md`: only the newest record of a side is
+  checked, the older ones do not list the new names).
+
+Not verified in a running game. Nothing of this was run in a game. Read from the game's code (client 27234833) and EMF's
+reading of it:
+
+- whether a part moves, hides and scales as intended on screen, with a controller, at other UI scales and in the game's
+  hosted and co-op worlds;
+- that `lootLogRoot` and `multiToolRoot` can be told by their hash on this build. They are not: the game opens those two
+  nodes by wrapping an existing node (`0xa43910`) and names them afterwards (`0x11fdef0`), so their hash is not passed to
+  `UiScopeOpen` and is not in the exe. On this build `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other eleven
+  parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
+- the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
+- whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
+- that no other mod's hook on the same two game functions changes what Kiln sees.
+
 ## Builds
 
 | Client | `ui.game_hints` | `ui.game_compass` |
 |---|---|---|
 | 26430625 | off: the entry's text flag is tested in a vector shift there, so `@ui/ActionHint.text` has no capture | on |
 | 27054636, 27063612 | on | on |
+
+The HUD parts are measured on client 27234833 only (both features resolve there offline). The five older client builds have
+no exe here to resolve them on, and their records do not list the new names.
 
 A build where a name does not resolve keeps that feature off with the reason in kiln.log and the capability row.
 
