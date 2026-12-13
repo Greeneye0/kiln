@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "../../../core/src/services/rider_realm.h"
 #include "../rider_landing.h"
+#include "../rider_fall_internal.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_teleport.h"
 #include "../world_internal.h"
@@ -146,7 +147,19 @@ KilnResult KILN_CALL fake_pad_target(const KilnAttachmentKey*, const KilnAttachm
     return KILN_ERR_UNAVAILABLE;
 }
 bool KILN_CALL fake_stock_ready() { return true; }
-KilnResult KILN_CALL fake_stock_submit(const RiderRecoveryTeleportRequest*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+RiderRecoveryTeleportRequest submitted{};
+uint64_t fake_step = 2085;
+KilnResult KILN_CALL fake_stock_submit(const RiderRecoveryTeleportRequest* request, uint64_t* ticket) {
+    submitted = *request;
+    *ticket = 123;
+    return KILN_OK;
+}
+const KilnRiderFallApi fake_fall = [] {
+    KilnRiderFallApi api{};
+    api.header = {sizeof(api), KILN_RIDER_FALL_VERSION};
+    api.valid = [](KilnHandle token) { return token == 9; };
+    return api;
+}();
 const RiderRecoveryTeleportApi fake_stock{{sizeof(RiderRecoveryTeleportApi), kRiderRecoveryTeleportVersion},
                                           &fake_stock_ready, &fake_stock_submit, &fake_pad_target};
 
@@ -290,13 +303,14 @@ const KilnQueriesApi fake_queries = make_queries_api();
 bool KILN_CALL fake_on_tick() { return true; }
 KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
     out->world_kind = KILN_WORLD_SERVER;
-    out->step = 2085;
+    out->step = fake_step;
     out->clock = 4170;
     return KILN_OK;
 }
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     const std::string_view id(name.ptr, name.len);
     if (id == KILN_TYPES_SERVICE) return &fake_types;
+    if (id == KILN_RIDER_FALL_SERVICE) return &fake_fall;
     if (id == KILN_RIDER_REALM_SERVICE) return &fake_realm;
     if (id == KILN_QUERIES_SERVICE) return &fake_queries;
     if (id == kRiderRecoveryTeleportService) return &fake_stock;
@@ -564,10 +578,10 @@ static void control3_landing_regressions() {
         assert(check(los_budget, &why) == Verdict::Unresolved && std::string_view(why) == "RayUnresolved");
         fake_los_fail_reason = nullptr;
 
-        // F1: direct line_of_sight() helper (used by voluntary exit can_place() for consistency with full_check()).
+        // F1: direct line_of_sight() helper counts horizontal and sloped rays separately from vertical ones.
         fake_los_rays = 0;
         assert(line_of_sight(rider, fake_rider_pos, {3030.0, 902.67, 1553.0}, &why) == Verdict::Clear);
-        assert(fake_los_rays == 0);  // own-column (<= 0.01 m) skips horizontal ray
+        assert(fake_los_rays == 0);  // vertical ray is handled by the fixture's ground model
         assert(line_of_sight(rider, fake_rider_pos, {3034.0, 902.67, 1553.0}, &why) == Verdict::Clear);
         assert(fake_los_rays == 1);
         fake_los_wall = true;
@@ -661,6 +675,61 @@ static void control3_landing_regressions() {
         setup_rider_components();
     }
 
+    // A prop can disappear after submission. Only current support may authorize the stock worker.
+    {
+        fake_rider_pos = {100, 50, 100};
+        fake_collider_hit = fake_ground_hit = fake_solid_torso = false;
+        fake_uncertain_below_y = 0;
+        Candidate c{};
+        c.rider = rider;
+        c.route = kw::recover::Destination::Escape;
+        c.base[0] = c.feet[0] = m_fixed(103);
+        c.base[1] = m_fixed(49);
+        c.feet[1] = m_fixed(50);
+        c.base[2] = c.feet[2] = m_fixed(100);
+        const char* why = "";
+        assert(check(c, &why) == Verdict::Clear && !c.voxel_support);
+        ++fake_step;
+        fake_collider_hit = true;
+        assert(slab_support(c, &why) == Verdict::Clear && c.prop_support);
+        uint64_t ticket = 0;
+        const auto done = [](const KilnTeleportResult*, void*) {};
+        assert(move(c, 9, done, nullptr, &ticket) == KILN_OK && ticket);
+        fake_collider_hit = false;
+        ++fake_step;
+        assert(!submitted.revalidate(&submitted, fake_step));
+        assert(!submitted.current(&submitted, fake_step));
+        stop();
+        assert(slab_support(c, &why) != Verdict::Clear && !c.prop_support);
+
+        // A new wall or a drifting rider invalidates the old escape column. A failed check erases its proof.
+        fake_ground_hit = true;
+        fake_ground_y = 49.93;
+        assert(check(c, &why) == Verdict::Clear && c.voxel_support);
+        fake_los_wall = true;
+        assert(check(c, &why) == Verdict::Blocked && std::string_view(why) == "PathBlocked");
+        assert(!c.step && move(c, 9, done, nullptr, &ticket) == KILN_ERR_UNAVAILABLE && !ticket);
+        fake_los_wall = false;
+        fake_rider_pos.x = 90;
+        assert(check(c, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+        fake_rider_pos = {100, 50, 100};
+        assert(check(c, &why) == Verdict::Clear && move(c, 9, done, nullptr, &ticket) == KILN_OK);
+        ++fake_step;
+        fake_los_wall = true;
+        assert(!submitted.revalidate(&submitted, fake_step) && !submitted.current(&submitted, fake_step));
+        assert(std::string_view(last_refusal()) == "PathBlocked");
+        stop();
+        fake_los_wall = false;
+        // A same-column segment still needs a path through the intervening floor.
+        fake_ground_y = 49;
+        assert(line_of_sight(rider, fake_rider_pos, {100, 47, 100}, &why) == Verdict::Blocked);
+        fake_ground_hit = false;
+        // A supplement to the ordinary spheroid bit can report another player overlapping the capsule.
+        fake_move[4 + 8] = 1;
+        assert(verify(rider, nullptr, &why) == Verdict::Blocked);
+        setup_rider_components();
+    }
+
     // Regression 5 (safety bounds): non-finite rider position, non-finite ground_distance, and unusable closer spawn pad.
     {
         const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -708,6 +777,8 @@ static void control3_landing_regressions() {
         fake_pad_targets[1][2] = m_fixed(1569.3);
         Candidate pad{};
         assert(pad_near(rider, &pad, &why) && pad.pad.entity == 501 && pad.feet[0] == fake_pad_targets[1][0]);
+        fake_pad_targets[1][0] = m_fixed(5038.0);
+        assert(!pad_near(rider, &pad, &why)); // pad anchor in range, actual target out of range
         fake_pad_count = 0;
     }
 

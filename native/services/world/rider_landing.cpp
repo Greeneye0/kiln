@@ -197,15 +197,15 @@ Verdict ray(const Frame& frame, uint32_t realm, const KilnVec3& from, double bot
     return Verdict::Clear;
 }
 
-// One voxel line-of-sight ray from inside the rider's current body to the centre of a Nearby destination body.
+// One voxel line-of-sight ray from inside the rider's current body to the centre of a local destination body.
 // Prevents multi-metre Nearby rings from teleporting riders through solid terrain or building walls while staying
 // transparent to dynamic creature/mount colliders (ray_voxels_by queries terrain and building voxels only).
 Verdict los_clear(const Frame& frame, uint32_t realm, const KilnVec3& at, const KilnVec3& feet, const char** why) {
     if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z) ||
         !std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z))
         return *why = "InvalidPosition", Verdict::Unresolved;
-    const double dx = feet.x - at.x, dz = feet.z - at.z;
-    if (dx * dx + dz * dz <= 0.01 * 0.01) return Verdict::Clear;
+    const double dx = feet.x - at.x, dy = (feet.y + 1.0) - (at.y + 0.5), dz = feet.z - at.z;
+    if (dx * dx + dy * dy + dz * dz <= 0.01 * 0.01) return Verdict::Clear;
     KilnQueryRayRequest request{sizeof request, realm, {at.x, at.y + 0.5, at.z}, {feet.x, feet.y + 1.0, feet.z}};
     KilnQueryRayResult result{};
     result.size = sizeof result;
@@ -267,24 +267,30 @@ Verdict volume(const Frame& frame, uint32_t realm, const KilnVec3& center, const
     return result.ok ? Verdict::Clear : (*why = "VolumeUnresolved", Verdict::Unresolved);
 }
 
-bool route_matches(const Frame& frame, const Candidate& c) {
+bool within_reach(const KilnVec3& at, const KilnVec3& base) {
+    const double dx = base.x - at.x, dz = base.z - at.z;
+    return dx * dx + dz * dz <= kNearbyReach * kNearbyReach &&
+           base.y >= at.y - 3.70 && base.y <= at.y + 0.75;
+}
+
+bool pad_range(const KilnVec3& at, const KilnVec3& target) {
+    return std::hypot(at.x - target.x, at.y - target.y, at.z - target.z) < 2000.0;
+}
+
+bool route_matches(const Frame& frame, const Candidate& c, const KilnVec3& at) {
     const auto target = position_of(c.feet);
     switch (c.route) {
-    case recover::Destination::Nearby: {
-        KilnVec3 at{};
-        if (position(c.rider.entity, &at) != KILN_OK) return false;
-        const double dx = target.x - at.x, dz = target.z - at.z;
-        return dx * dx + dz * dz <= kNearbyReach * kNearbyReach &&
-               target.y >= at.y - 3.70 && target.y <= at.y + 0.75 && !c.pad.entity;
-    }
+    case recover::Destination::Nearby:
+        return !c.pad.entity && within_reach(at, target);
     case recover::Destination::Escape: {
         const auto base = position_of(c.base);
-        return target.x == base.x && target.z == base.z && target.y - base.y >= kEscapeLow - 1e-6 &&
+        return within_reach(at, base) && target.x == base.x && target.z == base.z &&
+               target.y - base.y >= kEscapeLow - 1e-6 &&
                target.y - base.y <= kEscapeHigh + 1e-6 && !c.pad.entity;
     }
     case recover::Destination::EngineDestination: {
         int64_t current[3]{};
-        return c.pad.entity && frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
+        return c.pad.entity && pad_range(at, target) && frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
                std::equal(std::begin(current), std::end(current), c.feet);
     }
     }
@@ -302,7 +308,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
         return *why = "BodyUnavailable", Verdict::Unresolved;
     if (dead(c.rider.entity)) return *why = "Dead", Verdict::Unresolved;
-    if (!route_matches(frame, c)) return *why = "RouteChanged", Verdict::Blocked;
+    if (!route_matches(frame, c, at)) return *why = "RouteChanged", Verdict::Blocked;
     const auto feet = position_of(c.feet);
     RiderLandingProofRequest body{}, self{};
     if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
@@ -322,17 +328,16 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     };
     double surface = feet.y - 1000.0;
     const bool supported = landing::support(feet, body.half_extents.x, down, &surface);
-    if (rays == Verdict::Pending) return *why = ray_why, Verdict::Pending;
+    if (rays == Verdict::Pending || rays == Verdict::Unresolved) return *why = ray_why, rays;
     c.voxel_support = supported;
     if (!supported) {
         surface = feet.y - 1000.0;
-        // A prop-supported escape or pad (the stock pad stands on a platform) keeps its contact proof; its native
-        // grounding is verified after the move.
-        const bool prop = (c.route == recover::Destination::Escape || c.route == recover::Destination::EngineDestination) &&
-                          (c.prop_support || !final_check);
-        if (!prop) return *why = "NoSupport", Verdict::Blocked;
+        // A slab from an earlier step cannot prove the prop still exists. The single volume query
+        // is needed for body clearance. Until both can be checked together, require fresh voxel
+        // support on the consuming Pre, including after an initially prop-supported submission.
+        if (final_check || c.route == recover::Destination::Nearby) return *why = "NoSupport", Verdict::Blocked;
     }
-    if (c.route == recover::Destination::Nearby) {
+    if (c.route != recover::Destination::EngineDestination) {
         if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
     }
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
@@ -384,7 +389,8 @@ bool KILN_CALL revalidate(const RiderRecoveryTeleportRequest* request, uint64_t 
         KW_I("rider landing: final revalidation refused the destination (%s)", why ? why : "?");
         return false;
     }
-    flight.candidate.step = step;
+    checked.prop_support = false;
+    flight.candidate = checked;
     flight.proof_step.store(step, std::memory_order_release);
     seam(Seam::Revalidated, flight.candidate);
     return true;
@@ -422,7 +428,8 @@ void set_lab_starve(uint32_t count) { lab_starve = count; }
 bool rider_position(const KilnAttachmentKey& rider, KilnVec3* at) {
     KilnObjectRef ref{};
     return game_world_session(kServer) == rider.world && core_entity_open(rider.world, rider.entity, &ref) == KILN_OK &&
-           ref.generation == rider.generation && position(rider.entity, at) == KILN_OK;
+           ref.generation == rider.generation && position(rider.entity, at) == KILN_OK &&
+           std::isfinite(at->x) && std::isfinite(at->y) && std::isfinite(at->z) && core_entity_live(ref);
 }
 
 Verdict ground(const KilnAttachmentKey& rider, const KilnVec3& from, double down, double* hit_y, const char** why) {
@@ -444,18 +451,24 @@ Verdict line_of_sight(const KilnAttachmentKey& rider, const KilnVec3& at, const 
 }
 
 Verdict check(Candidate& c, const char** why) {
+    c.step = 0;
+    c.voxel_support = c.prop_support = false;
     KilnTickInfo tick{};
     if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
     return full_check(Frame{}, c, tick.step, false, why);
 }
 
 Verdict slab_support(Candidate& c, const char** why) {
+    c.prop_support = false;
     KilnTickInfo tick{};
     if (!now(&tick)) return *why = "WrongPhase", Verdict::Unresolved;
     const Frame frame;
     double width = 0, height = 0;
     KilnVec3 at{};
-    if (!frame.ready() || !body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
+    uint32_t realm = 0;
+    if (!frame.ready() || !frame.realm->resolve(&c.rider, &realm) || realm || realm != c.realm)
+        return *why = "RealmUnavailable", Verdict::Unresolved;
+    if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK || dead(c.rider.entity))
         return *why = "BodyUnavailable", Verdict::Unresolved;
     const auto feet = position_of(c.feet);
     RiderLandingProofRequest self{}, slab{};
@@ -495,7 +508,7 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
         any_in_range = true;
         const KilnAttachmentKey candidate{pads[i], ref.generation, rider.world, 0};
         int64_t feet[3]{};
-        if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK) continue;
+        if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK || !pad_range(at, position_of(feet))) continue;
         best = d;
         chosen = candidate;
         std::copy(std::begin(feet), std::end(feet), chosen_feet);
@@ -525,12 +538,15 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     if (!ticket || !protection || !callback) return KILN_ERR_INVALID_ARGUMENT;
     KilnTickInfo tick{};
     if (!now(&tick)) return KILN_ERR_WRONG_THREAD;
-    if (flight.ticket || !check_fresh(tick.step, c.step)) return KILN_ERR_UNAVAILABLE;
+    if (flight.ticket || !check_fresh(tick.step, c.step) || (!c.voxel_support && !c.prop_support))
+        return KILN_ERR_UNAVAILABLE;
+    KilnVec3 at{};
     const Frame frame;
     const auto* fall = service<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION);
     uint32_t realm = 0;
     if (!frame.ready() || !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c.rider, &realm) ||
-        realm != c.realm || realm != 0 || !frame.stock->ready() || !route_matches(frame, c)) return KILN_ERR_UNAVAILABLE;
+        realm != c.realm || realm != 0 || !frame.stock->ready() || !rider_position(c.rider, &at) ||
+        !route_matches(frame, c, at)) return KILN_ERR_UNAVAILABLE;
     flight.candidate = c;
     flight.refusal = "";
     flight.abandoned = false;
@@ -595,7 +611,7 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
     }
     if (p.state & l.dead) return *why = "Dead", Verdict::Blocked;
     if (!movement[l.ready] || !movement[l.enabled] || !p.result_set) return *why = "NoCollisionResults", Verdict::Pending;
-    if (p.spheroid) return *why = "SpheroidCollision", Verdict::Blocked;
+    if (p.spheroid || p.player_spheroid) return *why = "SpheroidCollision", Verdict::Blocked;
     if (p.emergency) return *why = "EmergencyGround", Verdict::Blocked;
     if (!std::isfinite(p.ground_distance) || p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
     if (!p.contact) return *why = "NoGroundContact", Verdict::Pending;

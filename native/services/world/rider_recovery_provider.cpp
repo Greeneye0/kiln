@@ -43,6 +43,7 @@ constexpr double kStill = 0.01;
 struct Agent {
     KilnAttachmentKey key{};
     bool searching = false;
+    size_t look_index = 0;     // next offset for a voluntary lookahead deferred by a shared query budget
     Destination route = Destination::Nearby;
     uint32_t count = 0, index = 0;
     bool probing = false;      // incremental Nearby start() in progress; resumes on RayBudget without recasting
@@ -54,6 +55,7 @@ struct Agent {
     enum class Move { Idle, Moving, Retry, Settling, Done, Failed } move = Move::Idle;
     uint32_t retries = 0;      // same-destination resubmissions after a transient final-revalidation refusal
     uint64_t protection = 0;   // the rider's fall protection, for a resubmission
+    uint32_t exit_clock = 0;   // the first exit request, including across ladder and retry steps
     Candidate target{};
     uint64_t ticket = 0, moved_step = 0, verified_step = 0, here_step = 0;
     uint32_t clears = 0, here_clears = 0;
@@ -173,41 +175,52 @@ bool KILN_CALL qualified(const KilnAttachmentKey* r) {
     return r && phase_ok() && fall && fall->valid && stock && stock->ready && stock->ready();
 }
 
-// A voluntary exit's look ahead: ground beside the rider now, found by the rays the Nearby search starts from. It
-// submits nothing and keeps nothing; the forced placement that follows checks its candidates in full (voxels, entity
-// origins, colliders) and climbs the core's ladder when they are taken in the meantime. A ray the budget holds back is
-// no destination: the rider stays seated and may ask again. A voluntary exit is never taken to an engine destination
-// or an escape (the rider asked to step off here).
+bool representable(double metres) {
+    return metres >= -2147483648.0 && metres < 2147483648.0; // native signed 32.32 position
+}
+
+Verdict nearby(const KilnAttachmentKey& key, const KilnVec3& at, size_t index, Candidate& c, const char** why) {
+    const auto& d = landing::nearby_offsets[index];
+    const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
+    double hit = 0;
+    const auto v = landing::ground(key, from, 4.0, &hit, why);
+    if (v != Verdict::Clear) return v;
+    if (!representable(from.x) || !representable(hit + landing::kGroundGap) || !representable(from.z))
+        return *why = "InvalidPosition", Verdict::Unresolved;
+    c.rider = key;
+    c.route = Destination::Nearby;
+    c.feet[0] = m_to_fixed(from.x);
+    c.feet[1] = m_to_fixed(hit + landing::kGroundGap);
+    c.feet[2] = m_to_fixed(from.z);
+    return Verdict::Clear;
+}
+
+// Only a fully checked local destination permits voluntary detachment. Keep just the offset cursor
+// across budget waits, never a cached clearance or position. Placement after removal repeats every check.
 bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t) {
     if (!r || route != Destination::Nearby || !phase_ok()) return false;
     KilnVec3 at{};
     if (!landing::rider_position(*r, &at)) return false;
-    for (const auto& d : landing::nearby_offsets) {
-        const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
-        double hit = 0;
+    auto* a = agent_for(*r, true);
+    if (!a) return false;
+    for (; a->look_index < landing::nearby_offsets.size(); ++a->look_index) {
+        Candidate c{};
         const char* why = "";
-        const auto v = landing::ground(*r, from, 4.0, &hit, &why);
+        auto v = nearby(*r, at, a->look_index, c, &why);
+        if (v == Verdict::Clear) v = landing::check(c, &why);
         if (v == Verdict::Pending) return false;
-        if (v != Verdict::Clear) continue;
-        const KilnVec3 feet{from.x, hit + landing::kGroundGap, from.z};
-        const auto los = landing::line_of_sight(*r, at, feet, &why);
-        if (los == Verdict::Clear) return true;
-        if (los == Verdict::Pending) return false;
+        if (v == Verdict::Clear && c.voxel_support) {
+            a->look_index = 0;
+            return true;
+        }
     }
+    a->look_index = 0;
     return false;
 }
 
 bool positive_contact(const char* why) {
     return why && (!std::strcmp(why, "ColliderInBody") || !std::strcmp(why, "VoxelInBody") ||
                    !std::strcmp(why, "EntityOriginInBody"));
-}
-
-bool blocker_refusal(const char* why) {
-    if (!why || !*why) return true;
-    if (positive_contact(why)) return true;
-    return std::strcmp(why, "PathBlocked") != 0 && std::strcmp(why, "NoGround") != 0 &&
-           std::strcmp(why, "NoSupport") != 0 && std::strcmp(why, "RouteChanged") != 0 &&
-           std::strcmp(why, "Abandoned") != 0;
 }
 
 void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
@@ -238,7 +251,7 @@ void KILN_CALL moved(const KilnTeleportResult* result, void* user) {
     a->slab = false;
     a->move = Agent::Move::Failed;
     a->reason = (why && *why) ? why : "StockMoveRefused";
-    if (blocker_refusal(why)) {
+    if (positive_contact(why)) {
         a->have_blocker = true;
         std::copy(std::begin(a->target.feet), std::end(a->target.feet), a->blocker);
     }
@@ -282,7 +295,7 @@ Place start(Agent& a, Destination route) {
         a.probe_index = 0;
     }
     KilnVec3 at{};
-    if (!landing::rider_position(a.key, &at)) {
+    if (!landing::rider_position(a.key, &at) || !representable(at.x) || !representable(at.y) || !representable(at.z)) {
         a.probing = false;
         a.probe_index = 0;
         a.count = 0;
@@ -292,19 +305,11 @@ Place start(Agent& a, Destination route) {
     if (route == Destination::Nearby) {
         a.probing = true;
         for (; a.probe_index < landing::nearby_offsets.size(); ++a.probe_index) {
-            const auto& d = landing::nearby_offsets[a.probe_index];
-            const KilnVec3 from{at.x + d[0], at.y + 0.5, at.z + d[1]};
-            double hit = 0;
+            Candidate c{};
             const char* why = "";
-            const auto v = landing::ground(a.key, from, 4.0, &hit, &why);
+            const auto v = nearby(a.key, at, a.probe_index, c, &why);
             if (v == Verdict::Pending) return a.reason = why, Place::Pending;
             if (v != Verdict::Clear) continue;
-            Candidate c{};
-            c.rider = a.key;
-            c.route = route;
-            c.feet[0] = m_to_fixed(from.x);
-            c.feet[1] = m_to_fixed(hit + landing::kGroundGap);
-            c.feet[2] = m_to_fixed(from.z);
             std::copy(std::begin(here), std::end(here), c.base);
             a.list[a.count++] = c;
         }
@@ -318,7 +323,9 @@ Place start(Agent& a, Destination route) {
             c.route = route;
             std::copy(base, base + 3, c.base);
             std::copy(base, base + 3, c.feet);
-            c.feet[1] += m_to_fixed(h);
+            const auto rise = m_to_fixed(h);
+            if (c.feet[1] > INT64_MAX - rise) break;
+            c.feet[1] += rise;
             a.list[a.count++] = c;
         }
     } else {
@@ -365,13 +372,14 @@ Place submit(Agent& a, Candidate& c, KilnHandle protection) {
     return a.index < a.count ? Place::Pending : (a.searching = false, Place::Refused);
 }
 
-Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, KilnHandle protection) {
+Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t exit_clock, KilnHandle protection) {
     if (!r || !phase_ok()) return Place::Pending;
     auto* a = agent_for(*r, true);
     if (!a) return Place::Pending;
     if (a->move == Agent::Move::Moving || a->move == Agent::Move::Retry || a->move == Agent::Move::Settling ||
         landing::moving()) return Place::Pending;
     a->move = Agent::Move::Idle;
+    a->exit_clock = exit_clock;
     if (!a->searching || a->route != route) {
         const auto started = start(*a, route);
         if (started != Place::Pending || !a->searching) return started;
@@ -411,6 +419,14 @@ Place KILN_CALL place(const KilnAttachmentKey* r, Destination route, uint32_t, K
 // and resubmitted (one volume check per step).
 void retry(Agent& a) {
     if (landing::moving() || !phase_ok()) return;
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    if (g_api->tick_info(&tick) != KILN_OK || tick.world_kind != kServer || !tick.step) return;
+    if (tick.clock - a.exit_clock >= recover::DeadlineClocks) {
+        a.move = Agent::Move::Failed;
+        a.reason = "Deadline";
+        return;
+    }
     const char* why = "";
     const auto submit_retry = [&] {
         uint64_t ticket = 0;
@@ -449,7 +465,7 @@ void retry(Agent& a) {
     a.slab = false;
     a.move = Agent::Move::Failed;
     a.reason = why;
-    if (blocker_refusal(why)) {
+    if (positive_contact(why)) {
         a.have_blocker = true;
         std::copy(std::begin(a.target.feet), std::end(a.target.feet), a.blocker);
     }

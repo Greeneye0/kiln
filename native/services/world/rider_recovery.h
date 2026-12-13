@@ -339,7 +339,7 @@ public:
                     ++slot.rung;
                     continue;
                 }
-                const auto result = game.place(slot.rider, Ladder[slot.rung], clock, slot.protection);
+                const auto result = game.place(slot.rider, Ladder[slot.rung], slot.since, slot.protection);
                 if (result == Place::Pending) break;
                 ++slot.rung;
                 if (result == Place::Accepted) {

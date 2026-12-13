@@ -216,6 +216,10 @@ Verdict line_of_sight(const KilnAttachmentKey&, const KilnVec3&, const KilnVec3&
     return v;
 }
 Verdict check(Candidate& c, const char** why) {
+    if (c.route == recover::Destination::Nearby) {
+        const auto los = line_of_sight(c.rider, {}, {}, why);
+        if (los != Verdict::Clear) return los;
+    }
     if (mount_collider_radius > 0.0) {
         const double fx = static_cast<double>(c.feet[0]) / 4294967296.0;
         const double fz = static_cast<double>(c.feet[2]) / 4294967296.0;
@@ -277,6 +281,7 @@ using kw::recover::Place;
 static const KilnAttachmentKey rider{1, 3, 11, 12};
 
 static void reset() {
+    step = 100;
     kw::rider_recovery_provider_stop();
     flight = {};
     moves = 0;
@@ -435,14 +440,24 @@ static void lab_admission_gating() {
 }
 
 // A voluntary exit's look ahead (core prepare(forced=false)): it may start only when ground is found beside the rider
-// now, by the same rays the Nearby search starts from; the full placement check still runs before any move. Nothing
-// is submitted and nothing is kept: a later exit looks again. No engine destination is offered to a voluntary exit
+// now and its support, path and clearance are current. Only the search index survives a budget wait.
+// No engine destination is offered to a voluntary exit
 // (the rider asked to step off here, not to be taken to a spawn point).
 static void voluntary_look_ahead() {
     reset();
     // Ground beside the rider: the exit may start. The look ahead submits no move.
     assert(provider->can_place(&rider, Destination::Nearby, 0));
     assert(ground_rays >= 1 && !flight.ticket && moves == 0);
+    // A ground ray alone cannot authorize an exit through a blocked or unverified body.
+    voxel_support = false;
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    voxel_support = true;
+    check_answer = Verdict::Blocked;
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    check_answer = Verdict::Pending;
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    check_answer = Verdict::Clear;
+    assert(provider->can_place(&rider, Destination::Nearby, 0));
     // No ground under any nearby offset (a bridge over a gorge, deep water): the rider keeps its seat.
     grounds.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
@@ -460,6 +475,14 @@ static void voluntary_look_ahead() {
     assert(provider->can_place(&rider, Destination::Nearby, 0));
     los_answers = {Verdict::Pending};
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    los_answers.clear();
+    // Respect the shared budget without starting over at a permanently blocked first offset.
+    los_answers = {Verdict::Blocked, Verdict::Pending};
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    const auto rays = ground_rays;
+    los_answers.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
+    assert(!provider->can_place(&rider, Destination::Nearby, 0));
+    assert(ground_rays - rays == kw::landing::nearby_offsets.size() - 1);
     los_answers.clear();
     // Never the engine destination or an escape for a voluntary exit; never for no rider or off-phase.
     assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
@@ -674,6 +697,37 @@ int main() {
         const double ez = static_cast<double>(last_submitted.feet[2]) / 4294967296.0;
         assert(std::abs(ex - 100.0) < 1e-4 && std::abs(ez - 100.0) < 1e-4);
         std::puts("PASS PathBlocked does not seed Escape blocker behind a wall");
+    }
+
+    // Only positive contacts can seed Escape. A lost guard or an unavailable service reports no blocker.
+    for (const char* why : {"GuardMismatch", "ProtectionLost", "RayUnresolved", "StockMoveRefused", ""}) {
+        reset();
+        mount_collider_radius = 0.5;
+        check_blocked_why = why;
+        grounds.push_back(Verdict::Blocked); // no candidate at the rider's feet
+        assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+        refuse_next = true;
+        refusal = why;
+        advance();
+        advance();
+        assert(provider->placement_refused(&rider));
+        mount_collider_radius = 0;
+        assert(provider->place(&rider, Destination::Escape, 0, 9) == Place::Accepted);
+        assert(last_submitted.feet[0] == kw::m_to_fixed(100) && last_submitted.feet[2] == kw::m_to_fixed(100));
+    }
+
+    // Budget retries may settle during grace, but no new submission may start at the placement deadline.
+    {
+        reset();
+        const auto since = static_cast<uint32_t>(step * 2);
+        assert(provider->place(&rider, Destination::Nearby, since, 9) == Place::Accepted);
+        refuse_next = true;
+        refusal = "OriginBudget";
+        advance();
+        advance();
+        step += kw::recover::DeadlineClocks / 2 - 2;
+        assert(!provider->settled(&rider) && !flight.ticket);
+        assert(provider->placement_refused(&rider));
     }
 
     // Final-revalidation PathBlocked refusal on Nearby must NOT seed Escape's blocker behind a wall.

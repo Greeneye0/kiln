@@ -25,7 +25,7 @@ struct RiderRecoveryDestinationsApi {
     // submitted; its final revalidation runs in the Pre of the step that consumes it. Refused leaves the rider
     // untouched and lets the core take the next rung.
     kw::recover::Place(KILN_CALL* place)(const KilnAttachmentKey* rider, kw::recover::Destination route,
-                                         uint32_t clock, KilnHandle protection);
+                                         uint32_t exit_clock, KilnHandle protection);
     // Native verified standing at the last accepted destination: no positive overlap and grounded walkable contact,
     // sustained over consecutive steps.
     bool(KILN_CALL* settled)(const KilnAttachmentKey* rider);
