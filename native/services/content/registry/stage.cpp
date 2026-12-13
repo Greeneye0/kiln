@@ -1495,12 +1495,9 @@ struct Runner::Impl {
                     const auto mapping = rm.mapping(reg.name, f.path, &edit_reason);
                     coverage = mapping == map::Mapping::Mapped ? CapCoverage::Verified :
                                mapping == map::Mapping::Unproven ? CapCoverage::Unverified : CapCoverage::Unmapped;
-                    std::string evidence;
-                    // J1: only Kiln's structured per-build evidence makes an unproven row not-applicable, never its text
-                    if (mapping == map::Mapping::Unproven && rm.not_read_here(reg.name, f.path, &evidence)) {
+                    // The evidence includes private layout details. Only report the conclusion.
+                    if (mapping == map::Mapping::Unproven && rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
-                        detail += "; no reader: " + evidence;
-                    }
                     ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;

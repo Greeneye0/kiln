@@ -187,7 +187,10 @@ void registry_caps(const std::string& dir) {
         };
     };
     const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
-    expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no reader: docs/re/content.md");
+    expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
+    const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
+    check(detail.find("docs/re/") == std::string::npos && detail.find("0x") == std::string::npos,
+          "the public reason leaves internal evidence and offsets in the regmap");
     expect(unread, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
     // the verified used control and the mixed rollups: items and movement keep their verified fields' answer
     expect(unread, "registry.items.power", KILN_CAP_REASON_NONE, "applies: now");
