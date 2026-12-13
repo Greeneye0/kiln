@@ -640,6 +640,38 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void Losing_the_final_removal_still_gets_an_empty_snapshot()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2);
+        CreatureSpeedFake.Instances = [I(Wolf, Seq1, 1000, 2)];
+        CreatureAttackSpeedRelay.Tick(1);
+        CreatureAttackSpeedRelay.Receive(_sent.Single());
+        CreatureSpeedFake.Instances = [];
+        CreatureAttackSpeed.Clear(C(Wolf));
+        CreatureAttackSpeedRelay.Tick(2);  // lost
+        CreatureAttackSpeedRelay.Tick(17);
+        Assert.True(_sent[^1].Snapshot);
+        Assert.Empty(_sent[^1].Rows);
+        CreatureAttackSpeedRelay.Receive(_sent[^1]);
+        _now += CreatureAttackSpeedRelay.LingerMs + 1;
+        CreatureAttackSpeedRelay.Expire();
+        Assert.Empty(LastRemote);
+    }
+
+    [Fact]
+    public void A_gap_cannot_be_healed_by_a_snapshot_older_than_the_missed_change()
+    {
+        _joined = true;
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true, R(Wolf, Seq1, 1000, 2)));
+        CreatureAttackSpeedRelay.Receive(Msg(77, 3, false, R(Wolf, Seq1, 1000, 1)));
+        Assert.Empty(LastRemote);
+        CreatureAttackSpeedRelay.Receive(Msg(77, 1, true, R(Wolf, Seq1, 1000, 2)));
+        Assert.Empty(LastRemote);
+        CreatureAttackSpeedRelay.Receive(Msg(77, 3, true, R(Bat, Seq2, 1000, 2)));
+        Assert.Equal([(Bat, Seq2, 1000L, 2f)], LastRemote);
+    }
+
+    [Fact]
     public void The_message_round_trips_and_bad_input_is_refused()
     {
         var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));

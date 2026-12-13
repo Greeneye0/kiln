@@ -31,6 +31,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     // server side: what the clients were told last, and the numbering
     private static Dictionary<(uint, uint, long), float> _sent = new();
     private static uint _seq;
+    private static bool _snapshotDue;
     private static long _sentSession = -1;
     // a client (or a host's own client world): the instances it may play, with the time an ended one ended
     private static readonly Dictionary<(uint Entity, uint Sequence, long Trigger), (float Rate, long EndedAt)> Kept = new();
@@ -135,7 +136,7 @@ internal static unsafe class CreatureAttackSpeedRelay
         lock (Lock)
         {
             if (_sentSession != -1 && _sentSession != CreatureAttackSpeedState.Session()) ServerReset();
-            if (_sent.Count == 0 && !rated) return;
+            if (_sent.Count == 0 && !rated && (!_snapshotDue || step % SnapshotEvery != 17)) return;
         }
         var now = rated ? Poll() : [];
         CreatureMsg? changes = null, snapshot = null;
@@ -155,11 +156,14 @@ internal static unsafe class CreatureAttackSpeedRelay
                 if (!_sent.TryGetValue(k, out var was) || was != rate) diff.Add(new Row(k.Item1, k.Item2, k.Item3, rate));
             foreach (var k in _sent.Keys)
                 if (!next.ContainsKey(k)) diff.Add(new Row(k.Item1, k.Item2, k.Item3, 1.0f));  // ended
-            var hadAny = _sent.Count > 0;
             _sent = next;
             if (diff.Count > 0) changes = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), ++_seq, false, diff.Take(MaxRows).ToArray());
-            if (step % SnapshotEvery == 17 && (next.Count > 0 || hadAny))
+            _snapshotDue |= changes is not null;
+            if (step % SnapshotEvery == 17 && (next.Count > 0 || _snapshotDue))
+            {
                 snapshot = new CreatureMsg(ActionSpeedRelay.WireVersion, WireSession(), _seq, true, Snapshot(next));
+                _snapshotDue = false;  // includes the final removal, even on an otherwise idle server
+            }
         }
         // a host: its own client world plays the authority's instances, kept a while after they end (once, in process)
         if (IsOwnCopy())
@@ -210,6 +214,7 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             _sent = new Dictionary<(uint, uint, long), float>();
             _seq = 0;
+            _snapshotDue = false;
             _sentSession = -1;
         }
         ClearRemote();  // Client.IsHosting may already be false while the server is stopping.
@@ -263,8 +268,14 @@ internal static unsafe class CreatureAttackSpeedRelay
                 if (_gap || m.Seq != _lastSeq + 1)
                 {
                     // a change message out of order (or after a missed one): wait for the next snapshot
-                    if (m.Seq > _lastSeq) _gap = true;
-                    PushIfDirty();  // a session change already cleared the old world
+                    if (m.Seq > _lastSeq)
+                    {
+                        _gap = true;
+                        _lastSeq = m.Seq;  // a healing snapshot must cover every observed change
+                        Kept.Clear();
+                        _dirty = true;
+                    }
+                    PushIfDirty();
                     return;
                 }
                 foreach (var r in m.Rows)
@@ -353,6 +364,7 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             _sent = new Dictionary<(uint, uint, long), float>();
             _seq = 0;
+            _snapshotDue = false;
             _sentSession = -1;
             Kept.Clear();
             Retired.Clear();
