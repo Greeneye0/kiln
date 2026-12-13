@@ -38,4 +38,34 @@ void frame_end(uint64_t serial, bool submitted);
 // The device goes away (vk.cpp hk_destroy_device, idle, g_mu held): every texture on it ends, its images are destroyed.
 void device_gone(VkDevice device);
 
+// ---- world captures (0.2.0-dev.33.x): the scene tap (faces_depth.cpp) on the game's render thread ----
+// The colour the game's upscaler pass reads this frame: its view (SHADER_READ_ONLY_OPTIMAL as declared), the render
+// size (the used part) and the texture's size and format.
+struct WorldSource {
+    VkImageView view = VK_NULL_HANDLE;
+    uint32_t render_w = 0, render_h = 0, tex_w = 0, tex_h = 0, format = 0;
+};
+// A live texture waits for a world capture (lock-free): the tap reads the colour only then.
+bool world_wanted();
+// Records this frame's due world copies into the game's command buffer `cb` (inside its executor, at Kiln's command):
+// the number recorded. A copy goes into the texture's image no overlay frame in flight samples; none free: next frame.
+uint32_t record_world(VkCommandBuffer cb, const WorldSource& src);
+// This game frame has no picture of the world before the HUD (no upscaler pass, a colour the copy does not read):
+// waiting world captures are refused with NO_WORLD_SOURCE and `why`.
+void world_no_source(const char* why);
+// The tap's state: `feature` sigdb's render.capture_world resolved; `ok` its layout check, links and run are fine
+// (false: world captures are refused with `why`, and the row says so when the feature resolved). Any thread.
+void world_source(bool feature, bool ok, const char* why);
+
+// ---- scene surfaces (scene_surface.cpp, the overlay's frame on the present thread) ----
+struct SurfaceSource {
+    VkImageView view = VK_NULL_HANDLE;  // Kiln's sampled view of the picture shown (SHADER_READ_ONLY_OPTIMAL)
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkColorSpaceKHR colorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    uint32_t width = 0, height = 0;
+};
+// A READY render texture's picture by its kiln.ui image handle, its use marked in this overlay frame (its images stay until
+// that frame completed). False: nothing to draw (not a render texture, not ready, no view).
+bool surface_source(KilnHandle image, SurfaceSource* out);
+
 }  // namespace kui::rtex

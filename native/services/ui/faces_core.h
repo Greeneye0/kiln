@@ -199,6 +199,10 @@ struct TapLayout {
     int64_t chunk_write = -1, chunk_end = -1, chunk_count = -1, type_at = -1, cmd_last = -1;
     int64_t writer = -1, chunk = -1;
     int64_t tex_view = -1, tex_width = -1, tex_height = -1, tex_format = -1;
+    // world captures (render.capture_world, 0.2.0-dev.33.x): the colour input's handle (-1: not read; the depth part
+    // works without it)
+    int64_t in_color = -1;
+    int64_t color_kind = -1, color_use = 0;  // the FSR 3 branch's DeclareUse of it (client.d/scene-capture.json)
 };
 inline constexpr uint8_t kTapType = 0xF1;  // kiln-game-value: not a game value: Kiln's own command type, above upscale/client.cmd.last (checked)
 inline constexpr uint32_t kTapBytes = 32;  // kiln-game-value: not a game value: Kiln's own command's size
@@ -208,7 +212,7 @@ inline constexpr uint64_t kTapMagic = 0x3145434146444B4CULL;  // "LKDFACE1" in m
 
 // How many bytes of the upscaler inputs the tap reads (each field's end).
 inline size_t inputs_read(const TapLayout& l) {
-    const int64_t ends[] = {l.in_depth + 16, l.in_render + 8, l.in_near + 4, l.in_far + 4};
+    const int64_t ends[] = {l.in_depth + 16, l.in_render + 8, l.in_near + 4, l.in_far + 4, l.in_color >= 0 ? l.in_color + 16 : 0};
     return static_cast<size_t>(*std::max_element(std::begin(ends), std::end(ends)));
 }
 inline bool small_offset(int64_t v, int64_t max) { return v >= 0 && v <= max; }
@@ -239,6 +243,20 @@ inline bool tap_layout_ok(const TapLayout& l, char (&why)[160]) {
         return std::snprintf(why, sizeof why, "a pass context or texture offset is missing or out of range"), false;
     if (l.input_kind < 0 || l.input_kind > 0xFF || l.input_use <= 0 || !l.flush_mask)
         return std::snprintf(why, sizeof why, "the FSR branch's input use or the barrier mask is missing"), false;
+    return true;
+}
+
+// The colour input's place, checked on top of tap_layout_ok (world captures only): a 16-byte handle within what Kiln
+// reads, 8-aligned, apart from the depth's handle and the render size and planes.
+inline bool world_layout_ok(const TapLayout& l, char (&why)[160]) {
+    why[0] = 0;
+    if (l.in_color < 0 || (l.in_color & 7) || l.in_color + 16 > static_cast<int64_t>(kInMax))
+        return std::snprintf(why, sizeof why, "the upscaler's colour input offset is missing or out of range"), false;
+    const auto apart = [&](int64_t at, int64_t n) { return l.in_color + 16 <= at || at + n <= l.in_color; };
+    if (!apart(l.in_depth, 16) || !apart(l.in_render, 8) || !apart(l.in_near, 4) || !apart(l.in_far, 4))
+        return std::snprintf(why, sizeof why, "the upscaler's colour input overlaps its depth, render size or planes"), false;
+    if (l.color_kind < 0 || l.color_kind > 0xFF || l.color_use <= 0)
+        return std::snprintf(why, sizeof why, "the FSR branch's use of the colour input is missing"), false;
     return true;
 }
 

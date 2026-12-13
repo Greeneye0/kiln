@@ -270,7 +270,20 @@ typedef struct KilnRenderShapeStatus {
  * and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting capture always goes), and at most
  * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits, in the
  * order asked (no younger capture takes the second's room an older one waits for).
- * Threads: every texture function on any thread. */
+ * Threads: every texture function on any thread.
+ * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.x; no new table member, the row render.capture_world says
+ * whether they work; an older kiln.render refuses the flag with KILN_ERR_INVALID_ARGUMENT): the picture comes from the
+ * game's lit scene colour as the game hands it to its upscaler pass, before that pass, the game's post-processing and its
+ * HUD (and never Kiln's overlay). Read at render size where the game's upscaler pass reads it (FSR 3, DLSS/DLAA or the
+ * game's third upscaler kind: the same links on the pass and the render command executor as world faces' depth), copied
+ * by a compute pass inside the game's own command buffer into Kiln's image. Anti-aliasing that does not upscale has no
+ * such pass: a world capture is then refused (NO_WORLD_SOURCE), never replaced by a capture of the presented picture.
+ * The texture's pixels are then always 8-bit sRGB RGBA (format VK_FORMAT_R8G8B8A8_UNORM holding sRGB-encoded values,
+ * whatever the swapchain): the scene's linear colour clipped at 1 and encoded, without the game's tone mapping or colour
+ * grading. A world capture is published at the first overlay frame of a present after the game frame that copied it
+ * (that frame waits for the game's present), its read-back pixels once that overlay frame completed. Two images take
+ * turns, so a copy never writes the image an overlay frame in flight samples. The budget, limits and lifetime are the
+ * same as a capture of the presented picture's. */
 /* KilnRenderTextureInfo.state */
 enum {
     KILN_RENDER_TEXTURE_WAITING = 0,     /* no picture yet (or the last one is stale: reason says why) */
@@ -296,12 +309,17 @@ enum {
     KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* FAILED: over 128 MiB for the owner or 512 MiB in all */
     KILN_RENDER_TEXTURE_PICTURE_CHANGED = 13,/* WAITING: the swapchain's format or colour space changed since the capture */
     KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
+    KILN_RENDER_TEXTURE_NO_WORLD_SOURCE = 15,/* refusal (WORLD): no picture of the world before the HUD here: the sigdb feature
+                                                render.capture_world is off, the tap is off, or the game's anti-aliasing has no
+                                                upscaler pass (detail says which). Since 0.2.0-dev.33.x */
 };
 /* KilnRenderCapture.flags */
 enum {
     KILN_RENDER_CAPTURE_REPEAT = 1u,   /* capture again every interval_ms until STOP, release or the end */
     KILN_RENDER_CAPTURE_READBACK = 2u, /* also copy the pixels back for texture_read (8-bit sRGB RGBA) */
     KILN_RENDER_CAPTURE_STOP = 4u,     /* cancel the waiting or repeating capture (nothing else in the request is read) */
+    KILN_RENDER_CAPTURE_WORLD = 8u,    /* the world before the HUD instead of the presented picture (see "World captures";
+                                          x0..y1 are then in 0..1 of the game's render size). Since 0.2.0-dev.33.x */
 };
 /* KilnRenderTextureInfo.flags */
 enum {
@@ -309,6 +327,8 @@ enum {
     KILN_RENDER_TEXTURE_REPEATING = 2u, /* a repeating capture is on */
     KILN_RENDER_TEXTURE_COVERED = 4u,   /* Kiln's screen pass (effects, backdrop) drew over the last captured frame */
     KILN_RENDER_TEXTURE_PIXELS = 8u,    /* read-back pixels of the last capture are ready (texture_read) */
+    KILN_RENDER_TEXTURE_WORLD_CAPTURE = 16u, /* the last completed capture is a world capture (WORLD); with PENDING: the waiting one
+                                           is. Since 0.2.0-dev.33.x */
 };
 
 typedef struct KilnRenderCapture {

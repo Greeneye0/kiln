@@ -63,6 +63,7 @@ namespace kui::faces_depth {
 void start(const KilnApi* api, KilnOwner owner);  // ready: reads sigdb's names and checks them (nothing is installed)
 void want();                                      // a batch wants depth: installs the links once (any thread)
 void wanted(bool on);                             // whether a drawable batch wants depth now: the tap idles without one
+void surfaces_wanted(bool on);                    // whether a scene surface tests against the depth now (scene_surface.cpp)
 kfaces::DepthState state();
 // Why the latest frame had no depth tap ("" when it had one): the upscaler off, a frame skipped, the tap faulted.
 void last_skip(char (&out)[128]);

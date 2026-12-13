@@ -184,10 +184,12 @@
     "native/services/ui/chat_rich.cpp:601": "case KILN_UI_CHAT_LINES_NAMES",
     "native/services/ui/faces.cpp:97": "g_caps->report(kui::g_owner, KilnStr{kRow",
     "native/services/ui/faces.cpp:100": "g_caps->report(kui::g_owner, KilnStr{kDepthRow",
-    "native/services/ui/faces_depth.cpp:155": "bool write_guarded(void",
-    "native/services/ui/faces_depth.cpp:209-223": "const auto declared =",
-    "native/services/ui/faces_depth.cpp:352": "auto exec_sub = gf::render::cmdExecute::before<&on_exec_before>(\ngf_api, g_owner, /*priority=*/0, /*flags=*/0, \"kiln.render/world faces (CmdExecute)\");",
-    "native/services/ui/faces_depth.cpp:365": "auto record_sub = gf",
+    "native/services/ui/faces_depth.cpp:173": "bool write_guarded(void",
+    "native/services/ui/faces_depth.cpp:236": "void tap(void* ctx",
+    "native/services/ui/faces_depth.cpp:268-282": "const auto declared =",
+    "native/services/ui/faces_depth.cpp:433": "kui::rtex::world_source(world_feature, world",
+    "native/services/ui/faces_depth.cpp:442": "auto exec_sub = gf::render::cmdExecute::before<&on_exec_before>(\ngf_api, g_owner, /*priority=*/0, /*flags=*/0, \"kiln.render/world faces (CmdExecute)\");",
+    "native/services/ui/faces_depth.cpp:455": "auto record_sub = gf",
     "native/services/ui/game.cpp:655": "\"Kiln.Ui reports factory",
     "native/services/ui/game.cpp:656-657": {"text": "L.language = feat(\"ui", "offset": 1},
     "native/services/ui/game.cpp:681": "kui::native_images::",
@@ -216,7 +218,8 @@
     "native/services/ui/render.cpp:362": "void KILN_CALL t_image_quad",
     "native/services/ui/render.cpp:400-415": "bool render_install()",
     "native/services/ui/render.cpp:413": "auto sub = gf::client",
-    "native/services/ui/render_texture.cpp:298": "g_caps->report(g_owner",
+    "native/services/ui/render_texture.cpp:526": "g_caps->report(g_owner",
+    "native/services/ui/render_texture.cpp:992": "uint32_t record_world(VkCommandBuffer",
     "native/services/ui/self_invisible.cpp:77": "if (on) caps->report",
     "native/services/ui/self_invisible.cpp:364": "if (!g_api->feature(",
     "native/services/ui/self_invisible_logic.h:222": "*hide = 1;",
@@ -240,6 +243,8 @@
     "sigdb/symbols/client.d/ui-screen-rows.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/ui-shield-bars.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/world-faces.json:154": "\"ui.world_faces.depth",
-    "tools/sigport/tests/test_world_faces_depth.py:151-181": "def test_resolves_on_every_measured_client"
+    "tools/sigport/tests/test_world_faces_depth.py:151-181": "def test_resolves_on_every_measured_client",
+    "native/services/ui/tests/scene_capture_sigdb_test.py:104": "def run(exe, client)",
+    "sigdb/symbols/client.d/scene-capture.json:32": "\"render.capture_world\": {"
   }
 }
