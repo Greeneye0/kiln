@@ -108,9 +108,13 @@ void setup() {
 }
 
 void reflected_buttons() {
-    static KilnType raw{KILN_TYPE_STRUCT, 16, 1}, client{KILN_TYPE_STRUCT, 16, 2};
+    static KilnType raw{KILN_TYPE_STRUCT, 32, 1}, client{KILN_TYPE_STRUCT, 32, 3};
+    static KilnType camera{KILN_TYPE_STRUCT, 16, 1}, quat{KILN_TYPE_STRUCT, 16, 0}, stick{KILN_TYPE_STRUCT, 8, 0};
+    static KilnType digital{KILN_TYPE_TYPEDEF, 8, 0}, mask{KILN_TYPE_BITMASK64, 8, 0}, other{KILN_TYPE_ENUM, 1, 9};
     static KilnType consumed{KILN_TYPE_STRUCT, 8, 1}, consumer{KILN_TYPE_STRUCT, 8, 1};
     static KilnType word{KILN_TYPE_U64, 8, 0}, buttons{KILN_TYPE_ENUM, 1, 9};
+    static const KilnType *raw_bits = &digital, *logical_bits = &digital, *mask_enum = &buttons;
+    static const KilnType *axes = &stick, *rotation = &quat, *from = &client;
     static bool alias = false;
     static uint64_t digital_offset = 8;
     static KilnTypesApi types{};
@@ -119,6 +123,10 @@ void reflected_buttons() {
         if (view(name) == input::PlayerInputType) return &raw;
         if (view(name) == input::ClientInputType) return &client;
         if (view(name) == input::ButtonType) return &buttons;
+        if (view(name) == input::CameraType) return &camera;
+        if (view(name) == "keen::Quaternion") return &quat;
+        if (view(name) == "keen::float2") return &stick;
+        if (view(name) == "keen::ecs::PlayerDigitalInput") return &digital;
         if (view(name) == "keen::ecs::ServerConsumedPlayerInput") return &consumed;
         return nullptr;
     };
@@ -127,16 +135,18 @@ void reflected_buttons() {
         info->kind = type->kind;
         info->type_size = type->size;
         info->field_count = type->count;
+        info->inner = type == &digital ? &mask : type == &mask ? mask_enum : nullptr;
         return KILN_OK;
     };
     types.type_field = [](const KilnType* type, uint32_t i, KilnTypeField* out) -> KilnResult {
-        if (type == &raw) { out->name = input::str("fromClient"); out->type = &client; }
+        if (type == &raw) { out->name = input::str("fromClient"); out->type = from; }
         else if (type == &client) {
-            out->name = input::str(i ? "digitalInput" : "movementStick");
-            out->offset = i ? digital_offset : 0;
-            out->type = &word;
-        } else if (type == &consumed) { out->name = input::str("inputConsumer"); out->type = &consumer; }
-        else if (type == &consumer) { out->name = input::str("logicalStates"); out->type = &word; }
+            out->name = input::str(i == 2 ? "camera" : i ? "digitalInput" : "movementStick");
+            out->offset = i == 2 ? 16 : i ? digital_offset : 0;
+            out->type = i == 2 ? &camera : i ? raw_bits : axes;
+        } else if (type == &camera) { out->name = input::str("orientation"); out->type = rotation; }
+        else if (type == &consumed) { out->name = input::str("inputConsumer"); out->type = &consumer; }
+        else if (type == &consumer) { out->name = input::str("logicalStates"); out->type = logical_bits; }
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
@@ -163,6 +173,41 @@ void reflected_buttons() {
         assert(bool(input::g_layout.fields & KILN_PLAYER_INPUT_JUMP) == !duplicate);
         assert(bool(layout.move) == !duplicate);
     }
+    // The field names, widths, offsets and enum entries still match. Their declared types must match too.
+    alias = false;
+    const auto mapped = [](uint32_t expected, bool admit_holds) {
+        input::g_layout = {};
+        input::resolve_layout();
+        holds::FrameLayout layout{};
+        const bool bound = holds::bind_frame_layout(layout);
+        if (input::g_layout.fields == expected && bound == admit_holds) return true;
+        std::fprintf(stderr, "input fields %u (expected %u), holds %d (expected %d)\n",
+                     input::g_layout.fields, expected, bound, admit_holds);
+        return false;
+    };
+    constexpr uint32_t analog = KILN_PLAYER_INPUT_MOVE | KILN_PLAYER_INPUT_LOOK;
+    constexpr uint32_t all = analog | kiln::playerstate::InputHistory::Buttons;
+    assert(mapped(all, true));
+    raw_bits = &word;
+    bool valid = mapped(analog, false);
+    raw_bits = &digital;
+    mask_enum = &other;
+    valid &= mapped(analog, false);
+    mask_enum = &buttons;
+    logical_bits = &word;
+    valid &= mapped(all, false);
+    logical_bits = &digital;
+    axes = &word;
+    valid &= mapped(all & ~KILN_PLAYER_INPUT_MOVE, true);
+    axes = &stick;
+    rotation = &camera;
+    valid &= mapped(all & ~KILN_PLAYER_INPUT_LOOK, true);
+    rotation = &quat;
+    KilnType unrelated{KILN_TYPE_STRUCT, 32, 0};
+    from = &unrelated;
+    valid &= mapped(0, false);
+    from = &client;
+    assert(valid);
     // Both fields still fit the enclosing record, but the same bytes cannot
     // be both the second movement axis and a set of pressed buttons.
     alias = false;

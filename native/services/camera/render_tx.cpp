@@ -5,6 +5,7 @@
 #include "render_tx.h"
 
 #include <cmath>
+#include <optional>
 
 namespace kcam {
 
@@ -16,6 +17,18 @@ bool scale_ok(const float s[3]) {
     for (int i = 0; i < 3; ++i)
         if (!std::isfinite(s[i]) || std::fabs(s[i] - 1.0f) > 0.0001f) return false;
     return true;
+}
+
+// An interpolated transform can be unusable even when the refresh itself ran. Take at most one
+// snapshot, keep its original timestamp for evaluate(), and never revive an absent or different target.
+void fill_invalid_poses(SampleSet& fresh, const SampleBoard& board, uint32_t epoch) {
+    std::optional<SampleSet> step;
+    for (Sample& sample : fresh.s) {
+        if (sample.state != kSampleNone || !sample.entity || sample.epoch != epoch) continue;
+        if (!step && !board.try_read(&step.emplace())) return;
+        const Sample* previous = step->find(sample.entity);
+        if (previous && previous->state == kSamplePresent && previous->epoch == epoch) sample = *previous;
+    }
 }
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
@@ -510,10 +523,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
             }
             if (want_player || n > 0) {
                 SampleSet fresh{};
-                if (refresh_(epoch, want_player, targets, n, &fresh, refresh_user_)) {
-                    r_samples_ = fresh;
-                    refreshed = true;
-                }
+                refreshed = refresh_(epoch, want_player, targets, n, &fresh, refresh_user_);
                 if (frames_->epoch() != epoch) {
                     frames_->expect(selection, none);
                     last_out_ = natural;
@@ -521,6 +531,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
                     return;
                 }
                 live_caps = caps();
+                if (refreshed && (live_caps & KILN_CAMERA_CAP_LOCAL_PROFILE)) {
+                    fill_invalid_poses(fresh, *samples_, epoch);
+                    r_samples_ = fresh;
+                }
             }
         }
     }

@@ -53,10 +53,13 @@ struct State {
     std::optional<double> blend_in, speed;  // float32 values
     std::optional<bool> loop;
     bool pose = false;
+    bool from_boot = false;  // a mod may also supply states in its file
+    bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
 
     // Refuse with `why` (the text after "mod <mod>, state <name>: "). The first reason stays.
     void refuse(const std::string& why);
+    void mark_unavailable(const std::string& why);
     // The report's line: mod, name, guid, id, kind, like, machine, status, reason.
     nlohmann::ordered_json entry() const;
 };

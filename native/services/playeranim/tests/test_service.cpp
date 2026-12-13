@@ -47,8 +47,16 @@ KilnResult ready(void(KILN_CALL* fn)(void*), void* user) {
     fn(user);  // kiln.assets calls synchronously when already up; the callback must be able to take g_mu.
     return KILN_OK;
 }
-void log(KilnOwner, int32_t, KilnStr s) { std::cout << std::string_view(s.ptr, s.len) << std::endl; }
-KilnResult tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle*) { return KILN_OK; }
+std::string logged;  // every kiln.log line since the last clear
+void log(KilnOwner, int32_t, KilnStr s) {
+    logged.append(s.ptr, s.len).push_back('\n');
+    std::cout << std::string_view(s.ptr, s.len) << std::endl;
+}
+KilnTickFn watch_tick{};
+KilnResult tick(KilnOwner, int32_t, KilnTickFn fn, void*, KilnHandle*) {
+    watch_tick = fn;
+    return KILN_OK;
+}
 uint32_t side() { return KILN_SIDE_SERVER; }
 
 // The villager merge's lifecycle (villager_locked): a fake kiln.caps (the villagers.combat.body row, the reports), kiln.assets
@@ -156,6 +164,18 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
             std::string_view(t_villager_hash().ptr, 16) == g_vreport["graphHash"].get<std::string>() && t_villager_state() == KILN_PA_MERGED,
         "villager merge: the lookup enters the hit state, the hash and the row");
     say(status_text().find("\"villager\"") != std::string::npos, "villager merge: status.json has the villager part");
+    auto reported = [](bool expected) {
+        const auto status = ojson::parse(status_text());
+        return status.at("capability").at("reported") == expected &&
+               status.at("villager").at("capability").at("reported") == expected;
+    };
+    report_row();
+    say(reported(true), "status counts both accepted capability rows");
+    caps.report = [](KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    report_row();
+    report_villager_row();
+    say(reported(false), "status clears both reported flags when kiln.caps refuses the rows");
+    caps.report = caps_report;
     // kiln.assets refuses the put: off, the reason, the row unavailable, nothing entered
     put_rc = KILN_ERR_UNAVAILABLE;
     villager_start();
@@ -210,7 +230,8 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback, AbilityAlias, ActiveAlias, NoAim, HolsterAlias };
+    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback, AbilityAlias, ActiveAlias, NoAim,
+                           HolsterAlias, AbilityType, StateType, PlaybackType };
     auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true,
                         BadLayout bad = BadLayout::None) {
         TypeDb db;
@@ -276,7 +297,7 @@ bool playback_tests() {
         }
         if (with_enable_event) {
             auto t = make_type("keen::actor::EnableAbilityEvent", K_STRUCT, 24, 8, "keen::ActionSequenceEvent");
-            add_field(t, "mask", "keen::actor::AbilityMask", 16);
+            add_field(t, "mask", bad == BadLayout::AbilityType ? "keen::uint32" : "keen::actor::AbilityMask", 16);
             db.add(std::move(t));
         }
         {
@@ -339,9 +360,14 @@ bool playback_tests() {
             add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 0);
             db.add(std::move(t));
         }
+        db.add(make_type("keen::Bitmask64<keen::actor::StateFlag>", K_BM64, 8, 8, "keen::actor::StateFlag"));
+        db.add(make_type("keen::actor::StateMask", K_TYPEDEF, 8, 8, "keen::Bitmask64<keen::actor::StateFlag>"));
+        db.add(make_type("keen::Bitmask8<keen::actor::ActionSequenceFlags>", K_BM8, 1, 1,
+                         bad == BadLayout::PlaybackType ? "keen::actor::StateFlag" : "keen::actor::ActionSequenceFlags"));
+        db.add(make_type("keen::actor::ActionSequenceState", K_TYPEDEF, 1, 1, "keen::Bitmask8<keen::actor::ActionSequenceFlags>"));
         {
             auto t = make_type("keen::actor::PlaybackContext", K_STRUCT, 8, 8);
-            add_field(t, "state", "keen::uint8", bad == BadLayout::Playback ? 8 : 0);
+            add_field(t, "state", "keen::actor::ActionSequenceState", bad == BadLayout::Playback ? 8 : 0);
             db.add(std::move(t));
         }
         {
@@ -351,7 +377,7 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::ecs::Actor", K_STRUCT, 48, 8);
-            add_field(t, "currentState", "keen::uint64", 0);
+            add_field(t, "currentState", bad == BadLayout::StateType ? "keen::uint64" : "keen::actor::StateMask", 0);
             add_field(t, "currentAction", "keen::actor::CurrentAction", 8);
             add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 16);
             db.add(std::move(t));
@@ -583,6 +609,9 @@ bool playback_tests() {
         const auto aliased = build_db(true, true, true, BadLayout::AbilityAlias);
         say(!playback::register_sequence(aliased, bad1, anim_state, 60, "test.alias", true) && fake.stored.size() == before,
             "playback: a combat ability sharing its bit with movement refuses the pose");
+        const auto scalar = build_db(true, true, true, BadLayout::AbilityType);
+        say(!playback::register_sequence(scalar, bad1, anim_state, 60, "test.scalar", true) && fake.stored.size() == before,
+            "playback: a scalar in place of the ability mask refuses the pose");
     }
 
     // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
@@ -642,7 +671,7 @@ bool playback_tests() {
         fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
         "playback: overlapping locomotion fields refuse the exchange before writing");
     for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback,
-                                 BadLayout::ActiveAlias, BadLayout::NoAim}) {
+                                 BadLayout::ActiveAlias, BadLayout::NoAim, BadLayout::StateType, BadLayout::PlaybackType}) {
         playback::load_layouts(build_db(true, true, true, malformed));
         say(playback::sequence_frame(&target, &frame) == KILN_ERR_UNAVAILABLE,
             "playback: refuse ambiguous tickets, nested states and unavailable actor flags");
@@ -846,6 +875,30 @@ int main(int argc, char** argv) {
                       j.value("state", "").rfind("refused: ", 0) == 0);
     }
     std::cout << (ref ? "PASS" : "FAIL") << " a mod's player state is declared as the asset reference a:animation/slash" << std::endl;
+    // A definition can quote the service's own words. Only a failure of the merge makes a state unavailable.
+    g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
+    g_started = false;
+    std::ofstream(root + "/mods/a/assets/player-states.json") << R"({"format":1,"states":{
+        "bad":{"clip":"x","like":"Parry_FullBody","kind":"pose","broken: the merge is off: key":1},
+        "good":{"clip":"x","like":"Parry_FullBody","kind":"pose"}}})";
+    logged.clear();
+    on_ready(nullptr);
+    const auto mixed_status = ojson::parse(status_text()).at("states");
+    const bool mixed = g_kept.size() == 2 && g_kept[0].status == KILN_PA_REFUSED && g_kept[1].status == KILN_PA_UNAVAILABLE &&
+        mixed_status.at(0).at("status") == "refused" && mixed_status.at(1).at("status") == "unavailable" &&
+        logged.find("mod a, state bad: unknown keys broken: the merge is off: key") != std::string::npos &&
+        logged.find("the game's graph is untouched, 1 state(s) unavailable") != std::string::npos;
+    std::cout << (mixed ? "PASS" : "FAIL") << " individual refusals and merge failure agree across lookup, status and log" << std::endl;
+    // A refused put takes back only the live state, leaving the definition error alone.
+    if (g_states.size() == 2) {
+        g_states[1].status = "live";
+        g_states[1].merge_unavailable = false;
+        take_back("put refused");
+        keep_states();
+    }
+    const bool revoked = g_kept.size() == 2 && g_kept[0].status == KILN_PA_REFUSED && g_kept[1].status == KILN_PA_UNAVAILABLE &&
+        std::string_view(g_kept[1].reason.ptr, g_kept[1].reason.len).ends_with("the merge is off: put refused");
+    std::cout << (revoked ? "PASS" : "FAIL") << " taking back the graph preserves individual refusals" << std::endl;
     // A malformed definitions file must retain its named states as Refused in the public lookup.
     g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
     g_started = false; callbacks = 0;
@@ -887,7 +940,7 @@ int main(int argc, char** argv) {
     bool multi_pose = g_mods.size() == 1 && g_mods[0].mod == "kiln-warhorse" && g_mods[0].states.size() == 3 &&
         merged_3.report.value("graph", "") == "off" && merged_3.states.size() == 3 &&
         std::all_of(merged_3.states.begin(), merged_3.states.end(), [](const State& st) {
-            return st.reason && st.reason->find("given more than once") == std::string::npos;
+            return st.merge_unavailable && st.reason && st.reason->find("given more than once") == std::string::npos;
         });
     // Coexistence with player-states.json: non-colliding OnBoot pose appends to the same ModStates, colliding name is shadowed.
     g_mods.clear(); g_boot_poses.clear();
@@ -898,6 +951,20 @@ int main(int argc, char** argv) {
     merge_boot_poses();
     multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 2 &&
         g_mods[0].states[0].name == "wave" && g_mods[0].states[1].name == "saddle";
+    refs.clear();
+    g_assets = &assets;
+    g_states = merge(GraphSource{}, TypeDb{}, g_mods, no_facts).states;
+    declare_state_refs();
+    const auto source_for = [](const char* id) {
+        for (const auto& text : refs) {
+            const auto entry = ojson::parse(text);
+            if (entry.at("id") == id) return entry.at("source").get<std::string>();
+        }
+        return std::string{};
+    };
+    const bool origins = source_for("kiln-warhorse:animation/wave") == "file:assets/player-states.json" &&
+                         source_for("kiln-warhorse:animation/saddle") == "code";
+    std::cout << (origins ? "PASS" : "FAIL") << " asset references keep file and OnBoot origins within one mod" << std::endl;
     // Coexistence with a malformed player-states.json (<file> sentinel): file refusal stays, OnBoot poses are not refused as duplicates.
     g_mods.clear(); g_boot_poses.clear();
     g_mods.push_back(refused_file("{ broken json", "kiln-warhorse", "not strict JSON"));
@@ -907,6 +974,7 @@ int main(int argc, char** argv) {
     const MergeResult merged_sentinel = merge(GraphSource{}, TypeDb{}, g_mods, no_facts);
     multi_pose = multi_pose && g_mods.size() == 1 && g_mods[0].states.size() == 3 &&
         merged_sentinel.report.value("graph", "") == "off" && merged_sentinel.states.size() == 3 &&
+        !merged_sentinel.states[0].merge_unavailable && merged_sentinel.states[1].merge_unavailable && merged_sentinel.states[2].merge_unavailable &&
         merged_sentinel.states[0].name == "<file>" && merged_sentinel.states[0].reason &&
         merged_sentinel.states[0].reason->find("not strict JSON") != std::string::npos &&
         merged_sentinel.states[1].reason && merged_sentinel.states[1].reason->find("given more than once") == std::string::npos &&
@@ -930,8 +998,16 @@ int main(int argc, char** argv) {
     g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
     g_started = false;
     g_caps = nullptr;
+    auto both_off = [] {
+        auto status = ojson::parse(std::ifstream(root + "/state/playeranim/status.json"));
+        return status.at("state") == "off" && status.at("villager").at("state") == "off" &&
+               status.at("villager").at("reason") == status.at("reason");
+    };
+    g_vstate.store(KILN_PA_WAITING);
     assets.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     on_ready(nullptr);
+    const bool persisted = both_off();
+    std::cout << (persisted ? "PASS" : "FAIL") << " failed resource subscription writes both graph failures to status.json" << std::endl;
     const bool with_file = define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     g_mods.clear();
     g_started = false;
@@ -939,6 +1015,34 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     const bool closed = with_file && define(1, 60) == KILN_ERR_UNAVAILABLE && g_actor_sequences.empty();
     std::cout << (closed ? "PASS" : "FAIL") << " failed resource subscription closes boot declarations" << std::endl;
+    g_started = false;
+    g_vstate.store(KILN_PA_WAITING);
+    assets.when_resources_ready = nullptr;
+    on_ready(nullptr);
+    const bool missing = both_off();
+    std::cout << (missing ? "PASS" : "FAIL") << " missing resource callbacks write both graph failures to status.json" << std::endl;
+    // No player-states.json anywhere. A committed pose still needs an unload notice.
+    g_started = false;
+    g_folders.clear(); g_dir_of.clear(); g_watched.clear(); g_states.clear(); g_errors.clear();
+    watch_tick = nullptr;
+    assets.when_resources_ready = ready;
+    boot_committed_mods["kiln-warhorse"] = 1;
+    g_boot_poses[{"kiln-warhorse", "saddle"}] = {1, {{"clip", "clip_a"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}}};
+    logged.clear();
+    on_ready(nullptr);
+    // the documented line (docs/kiln/modding/animations.md) that mods/tests/player-anim-test looks for
+    const bool no_file_line = logged.find("playeranim: no mod defines a player state in a player-states.json: the game's graph is "
+                                          "untouched unless a mod defines a pose in OnBoot\n") != std::string::npos;
+    std::cout << (no_file_line ? "PASS" : "FAIL") << " no player-states.json logs the documented line" << std::endl;
+    g_mods_last = read_mods_state(R"({"pid":42,"mods":[{"id":"kiln-warhorse","state":"loaded"}]})", 42);
+    const fs::path mods_file = root + "/state/mods.json";
+    fs::create_directories(mods_file.parent_path());
+    std::ofstream(mods_file) << R"({"pid":42,"mods":[]})";
+    fs::last_write_time(mods_file, fs::file_time_type::clock::now() + std::chrono::seconds(1));
+    if (watch_tick) watch_tick(nullptr, nullptr);
+    const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
+    std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
     fs::remove_all(root);
-    return incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return persisted && missing && no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest &&
+           villager && playback_ok && mixed && revoked && origins && multi_pose ? 0 : 1;
 }

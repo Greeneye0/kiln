@@ -137,6 +137,14 @@ uint64_t bit(const TypeDb& db, const char* type, const char* name) {
     return enum_value(db.get(type), name, &index) && index < 64 ? uint64_t{1} << index : 0;
 }
 
+// A matching byte width alone does not bind the field to the flags we looked up.
+const Type* flag_mask(const TypeDb& db, const char* name, uint32_t kind, size_t width, const char* flags) {
+    const auto* mask = db.resolve(db.get(name));
+    const auto* values = db.get(flags);
+    return mask && mask->kind == kind && mask->size == width && values && values->kind == K_ENUM &&
+           db.resolve(mask->inner_t) == values ? mask : nullptr;
+}
+
 bool pose_ability_mask(const TypeDb& db, size_t mask_bytes, uint64_t* out) {
     if (mask_bytes == 0 || mask_bytes > 8) return false;
     const uint64_t limit = mask_bytes == 8 ? ~uint64_t{0} : (uint64_t{1} << (mask_bytes * 8)) - 1;
@@ -303,8 +311,10 @@ void load_layouts(const TypeDb& db) {
     }
     const auto active = bit(db, "keen::actor::ActionSequenceFlags", "IsActive");
     if (!actor || !input || !context || !runtime || !layout.dead_mask || !active || active > 128) return;
-    if (!offset(db, actor, "currentState", 8, &layout.state) ||
-        !offset(db, actor, "currentAction.playbackContext.state", 1, &layout.playing) ||
+    const auto* state = flag_mask(db, "keen::actor::StateMask", K_BM64, 8, "keen::actor::StateFlag");
+    const auto* action = flag_mask(db, "keen::actor::ActionSequenceState", K_BM8, 1, "keen::actor::ActionSequenceFlags");
+    if (!state || !action || !offset(db, actor, "currentState", 8, &layout.state, state) ||
+        !offset(db, actor, "currentAction.playbackContext.state", 1, &layout.playing, action) ||
         !offset(db, actor, "sequenceRuntimeId", runtime->size, &layout.active, runtime) ||
         !separate(layout.state, 8, layout.playing, 1) ||
         !separate(layout.state, 8, layout.active, runtime->size) ||
@@ -345,9 +355,10 @@ bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint
     uint64_t ability_mask = 0;
     if (!state.zero() && allow_actions) {
         const auto* enable = db.get(kEnableAbility);
-        const auto* mask_field = field(db, enable, "mask");
-        const auto* mask_type = mask_field ? db.resolve(mask_field->t) : nullptr;
-        if (!enable || !mask_type || !pose_ability_mask(db, mask_type->size, &ability_mask))
+        const auto* mask_type = flag_mask(db, "keen::actor::AbilityMask", K_BM32, 4, kAbilityFlag);
+        size_t mask_offset;
+        if (!enable || !mask_type || !offset(db, enable, "mask", mask_type->size, &mask_offset, mask_type) ||
+            !pose_ability_mask(db, mask_type->size, &ability_mask))
             return false;
     }
     const uint32_t hash = fnv_guid(id);

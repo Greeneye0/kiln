@@ -7,6 +7,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=/tmp/kiln-creature-control-tests}"
 out=$KILN_OUT/creature-control-tests
 mkdir -p "$out"
+g++ -std=c++20 -O0 -g0 -Wall -Wextra -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/guard_runtime_test.cpp" "$here/../types_guard.cpp" -o "$out/guard-runtime-test"
+"$out/guard-runtime-test" "$here"/../../../../sigdb/types/*/*.json
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" \
     "$here/broker_test.cpp" "$here/../registry.cpp" "$here/../lease.cpp" "$here/../quarantine.cpp" "$here/../mover.cpp" -o "$out/broker-test"

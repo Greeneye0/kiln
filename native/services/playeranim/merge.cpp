@@ -1174,8 +1174,7 @@ private:
                     w->st.status = "live";
                     w->st.reason.reset();
                 } else {
-                    w->st.status = "refused";
-                    w->st.reason = "mod " + w->st.mod + ", state " + w->st.name + ": the merge is off: " + (reason ? *reason : std::string("None"));
+                    w->st.mark_unavailable(reason.value_or("None"));
                 }
             }
         report_["graph"] = graph;

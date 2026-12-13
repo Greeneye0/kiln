@@ -1272,6 +1272,12 @@ void test_render_refresh_follow_target() {
         CHECK(near(g.position(), {steps[i], 2, -4}, 1e-6));
     }
 
+    // The frame found the horse but its pose is unusable. Keep the last completed step's copy (10.25),
+    // distinct from both the previous render refresh (11.25) and the broken transform.
+    g.source.put(5, 99, 0, 0, {0, 0, 0, 0});
+    g.frame(4);
+    CHECK(near(g.position(), {10.25, 2, -4}, 1e-6));
+
     // Staged higher-priority follow camera on a different entity (local player = 0) while horse lease is active:
     // if staged target is out of bounds / absent and falls back to active, BOTH targets are refreshed.
     g.source.put(1, 0, 0, -999998);  // player out of world bound -> staged follow refused, falls back to active horse
@@ -1315,6 +1321,22 @@ void test_render_refresh_follow_target() {
     g.pre();
     CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=3 code=10") != std::string::npos);
     (void)ld;
+
+    // A fallback keeps Pre's timestamp. Seeing the same unusable transform again cannot prolong the lease.
+    g.source.put(5, 12, 0, 0);
+    Result stale;
+    g.apply(30, follow_request(g, pr), &stale);
+    g.pre();
+    g.frame(4);
+    g.pre();
+    CHECK(stale.seen && stale.r.ok);
+    g.source.put(5, 99, 0, 0, {0, 0, 0, 0});
+    g.frame(200);
+    CHECK(near(g.position(), {12, 2, -4}, 1e-6));
+    g.frame(51);
+    CHECK(g.pose_is_stock());
+    g.pre();
+    CHECK(g.core.live_leases() == 0 && g.env.lines.back().find("end=" + std::to_string(KILN_CAMERA_END_SAFETY_REJECTED)) != std::string::npos);
 
     // Owner retirement halts render-path refresh immediately before Pre.
     g.source.put(5, 13.0, 0, 0);

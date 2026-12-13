@@ -30,6 +30,8 @@ struct GuardPath {
     uint32_t expect;     // offset from the root (enum: the value; size check: the size)
     uint32_t size;       // the leaf's size (0 for enum values and size checks)
     GuardUse use;
+    const char* enumeration = nullptr;  // for fields interpreted as enum values or flag masks
+    uint8_t kind = KILN_TYPE_ENUM;
 };
 
 // guard-table-begin (one entry per line: tests/guard_dump_test.py reads these lines)
@@ -43,9 +45,9 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::ActorInput", "desiredLocalMoveInput", 0x18c, 12, GuardUse::Broker},
     {"keen::ecs::ActorInput", "desiredWorldMoveInput", 0x198, 12, GuardUse::Broker},
     {"keen::ecs::ActorInput", "desiredWorldLookDirection", 0x1b8, 12, GuardUse::Broker},
-    {"keen::ecs::ActorInput", "locomotionSpeed", 0x1c4, 1, GuardUse::Broker},
-    {"keen::ecs::Actor", "currentAction.playbackContext.state", 0x1b1, 1, GuardUse::Broker},
-    {"keen::ecs::Actor", "currentState", 0xbf8, 8, GuardUse::Broker},
+    {"keen::ecs::ActorInput", "locomotionSpeed", 0x1c4, 1, GuardUse::Broker, "keen::ecs::LocomotionSpeedSelector"},
+    {"keen::ecs::Actor", "currentAction.playbackContext.state", 0x1b1, 1, GuardUse::Broker, "keen::actor::ActionSequenceFlags", KILN_TYPE_BITMASK8},
+    {"keen::ecs::Actor", "currentState", 0xbf8, 8, GuardUse::Broker, "keen::actor::StateFlag", KILN_TYPE_BITMASK64},
     {"keen::actor::ActionSequenceFlags", "::IsActive", 0, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::IsReadyForGameplay", 50, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::Dead", 7, 0, GuardUse::Broker},
@@ -54,7 +56,7 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::LocomotionSpeedSelector", "::Walk", 2, 0, GuardUse::Ground},
     {"keen::ecs::LocomotionSpeedSelector", "::Run", 3, 0, GuardUse::Ground},
     {"keen::ecs::LocomotionSpeedSelector", "::Sprint", 4, 0, GuardUse::Ground},
-    {"keen::ecs::ActorInput", "externalTriggerJumpType", 0x179, 1, GuardUse::GroundJump},
+    {"keen::ecs::ActorInput", "externalTriggerJumpType", 0x179, 1, GuardUse::GroundJump, "keen::actor::JumpType"},
     {"keen::ecs::ActorInput", "externalTriggerJumpTime", 0x180, 8, GuardUse::GroundJump},
     {"keen::actor::JumpType", "::Invalid", 0, 0, GuardUse::GroundJump},
     {"keen::actor::JumpType", "::Default", 1, 0, GuardUse::GroundJump},
@@ -111,5 +113,6 @@ struct GuardResult {
 
 // Runs the guard against kiln.types (any thread; the type table is immutable). types NULL: nothing matches.
 GuardResult run_guard(const KilnTypesApi* types, Layout* out);
+void log_guard(const KilnApi* api, KilnOwner owner, const GuardResult& guard);
 
 }  // namespace kcc

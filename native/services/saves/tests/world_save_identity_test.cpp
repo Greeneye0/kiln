@@ -3,6 +3,7 @@
 
 #include "../new_world.h"
 #include "services/kiln_saves.h"
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <fstream>
@@ -75,9 +76,10 @@ int main() {
     load(0x101);
     assert(loaded.world_unix == file.unix_s && g_save_dir == "first");
     g_steam_dirs.push_back("first/.");
+    deduplicate_steam_dirs(g_steam_dirs);
     load(0x101);
     assert(loaded.world_unix == file.unix_s && g_save_dir == "first");
-    g_steam_dirs.pop_back();
+    assert(g_steam_dirs.size() == 2);
     put("second", {{1}, 42, 904});
     load(0x101);
     assert(!loaded.world_unix && g_world_file.empty() && g_save_dir.empty());
@@ -91,6 +93,14 @@ int main() {
     g_steam_dirs.resize(1);
     const auto new_slot = world_file_for(0x102, empty, 0, true);
     assert(new_slot == "first/world1.ksd" && kiln::saves::new_world_file(new_slot, false));
+    // Proton and the registry can point to the same account even before a new slot has a file.
+    g_steam_dirs.push_back("first/.");
+    deduplicate_steam_dirs(g_steam_dirs);
+    assert(world_file_for(0x102, empty, 0, true) == new_slot);
+    assert(world_file_for(0x101, empty, 0, false) == "first/world0.ksd");
+    g_steam_dirs.push_back("second");
+    deduplicate_steam_dirs(g_steam_dirs);
+    assert(world_file_for(0x102, empty, 0, true).empty());
     g_client = false;
     g_save_dir = "dedicated";
     put(g_save_dir, file);
