@@ -18,6 +18,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -209,15 +210,19 @@ class WinTransport final : public ds::Transport {
 public:
     explicit WinTransport(const Hid& hid) : hid_(hid) {}
 
-    std::vector<ds::Device> enumerate() override {
+    std::optional<std::vector<ds::Device>> enumerate() override {
         std::vector<ds::Device> out;
         HDEVINFO set = hid_.GetClassDevsW(&hid_.guid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-        if (set == INVALID_HANDLE_VALUE) return out;
+        if (set == INVALID_HANDLE_VALUE) return std::nullopt;
         std::unique_ptr<void, decltype(hid_.DestroyDeviceInfoList)> devices(set, hid_.DestroyDeviceInfoList);
         SP_DEVICE_INTERFACE_DATA ifd{};
         ifd.cbSize = sizeof ifd;
         std::vector<uint8_t> buf;
-        for (DWORD i = 0; hid_.EnumDeviceInterfaces(set, nullptr, &hid_.guid, i, &ifd); ++i) {
+        for (DWORD i = 0;; ++i) {
+            if (!hid_.EnumDeviceInterfaces(set, nullptr, &hid_.guid, i, &ifd)) {
+                if (GetLastError() != ERROR_NO_MORE_ITEMS) return std::nullopt;  // cut short, not complete
+                break;
+            }
             DWORD need = 0;
             hid_.GetDeviceInterfaceDetailW(set, &ifd, nullptr, 0, &need, nullptr);
             if (need < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W) || need > 4096) continue;

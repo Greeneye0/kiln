@@ -32,6 +32,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -396,8 +397,9 @@ struct Port {
 
 struct Transport {
     virtual ~Transport() = default;
-    // The HID collections that may be Sony's (the transport skips the others before opening anything).
-    virtual std::vector<Device> enumerate() = 0;
+    // The HID collections that may be Sony's (the transport skips the others before opening anything); nullopt when
+    // the listing itself failed, which says nothing about which devices are present.
+    virtual std::optional<std::vector<Device>> enumerate() = 0;
     // Opens a Usb device nonexclusively for reading and writing; nullptr and *err when it cannot.
     virtual std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) = 0;
 };
@@ -426,7 +428,9 @@ public:
             std::lock_guard lk(mu_);
             if (stopped_) return;
         }
-        std::vector<Device> devs = t_->enumerate();
+        // A failed listing is not an unplug: keep the last good one (rescan runs on one thread).
+        if (auto listed = t_->enumerate()) listed_ = std::move(*listed);
+        const std::vector<Device>& devs = listed_;
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;
@@ -758,6 +762,7 @@ private:
     uint64_t reports_[kSlots] = {};
     uint32_t last_error_ = 0;
     std::set<std::string> enumerated_usb_;  // device presence outlives a reader or slot
+    std::vector<Device> listed_;            // the last listing that succeeded (rescan's thread only)
     std::map<std::string, uint64_t> failed_at_;  // when a device's I/O last failed: not opened again before kRetryMs
 };
 

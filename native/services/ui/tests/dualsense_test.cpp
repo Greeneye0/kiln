@@ -195,7 +195,11 @@ struct FakeTransport final : Transport {
     std::function<void()> before_open;
     bool fail_start = false;
     std::set<std::string> refuse;                 // open fails (error 5)
-    std::vector<Device> enumerate() override { return devices; }
+    bool fail_list = false;                       // the device listing itself failed
+    std::optional<std::vector<Device>> enumerate() override {
+        if (fail_list) return std::nullopt;
+        return devices;
+    }
     std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) override {
         if (before_open) before_open();
         opened.push_back(d.path);
@@ -507,6 +511,29 @@ int main() {
         m.on_report(t.tokens["moved"], held.data(), held.size(), kRetryMs + 9);
         n = m.read(from, out, std::size(out));
         CHECK(n && out[n - 1].controller == 1 && out[n - 1].click_down);
+        m.shutdown();
+    }
+    // A failed device listing is not evidence that a running controller left.
+    {
+        FakeTransport t;
+        t.devices = {usb("listed")};
+        Manager m(&t);
+        m.rescan(0, false, 1);
+        auto finger = touch(false, true, 300);
+        m.on_report(t.tokens["listed"], finger.data(), finger.size(), 2);
+        uint32_t result = 0;
+        CHECK(m.rumble(0, 1, 0, &result) && !result);
+        Sample out[8];
+        const auto before = m.read(0, out, std::size(out));
+        t.fail_list = true;
+        m.rescan(0, false, 3);
+        t.fail_list = false;
+        CHECK(!t.ports["listed"]->stopped && m.open_ports() == 1 && m.status(0) == Slot::Ready);
+        CHECK(t.ports["listed"]->writes.size() == 1 && m.read(0, out, std::size(out)) == before);
+        // XInput precedence still applies over the last good listing while listings keep failing.
+        t.fail_list = true;
+        m.rescan(1, true, 4);
+        CHECK(t.ports["listed"]->stopped && m.open_ports() == 0);
         m.shutdown();
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
