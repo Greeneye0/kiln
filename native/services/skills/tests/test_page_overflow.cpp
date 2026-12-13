@@ -1251,6 +1251,15 @@ void test_changes() {
         put<uintptr_t>(k.page + G::UIREC, k.records);
         CHECK(k.frame().nodes.size() == 200 && !k.pager->faulted());
     }
+    {  // The HUD initializes its own block repeatedly, even with exactly the same tree.
+        World k(tree_264(), &l);
+        const auto badge = k.hud_badge();
+        const auto prior = k.pager->sidecar(k.hud);
+        CHECK(prior && k.hud_badge() == badge && prior == k.pager->sidecar(k.hud));
+        put<uint32_t>(k.rec_of(k.order().back()), 0x20000);
+        k.hud_badge();
+        CHECK(prior != k.pager->sidecar(k.hud));
+    }
     // A world or idle drop must reconsider all four caps, including a ninth neighbour or a 33rd root.
     for (bool many_roots : {false, true}) {
         Tree t = make_tree(100, many_roots ? 33 : 1, 0, 53);

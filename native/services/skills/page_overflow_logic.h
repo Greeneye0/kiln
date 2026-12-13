@@ -845,6 +845,20 @@ public:
         }
         drop_idle(state);
         if (scratch_ == last_fit_) return drop(state);
+        // The HUD does Init, Update, BestNode every time it checks the badge. Keep the unchanged graph
+        // and its buffers, but reset all per-page state just as a new Init would.
+        if (auto cached = find(state); cached && cached->sig == scratch_) {
+            for (uint32_t i = 0; i < cached->node_count(); ++i)
+                init_entry(cached->entry_ptr(i), cached->node_ids[i], cached->node_recs[i], 0, L_);
+            std::fill(cached->visited.begin(), cached->visited.end(), uint8_t{0});
+            cached->active_idx = cached->hovered_idx = cached->selected_idx = cached->nearest_idx = kNoIdx;
+            cached->min_dist = std::numeric_limits<float>::max();
+            cached->space = Sidecar::Space::Inline;
+            cached->slots.clear();
+            cached->slot0_id = 0;
+            cached->last_update = tick_;
+            return;
+        }
         auto sc = std::make_shared<Sidecar>();
         if (!inspect_and_build(scratch_, L_, nullptr, sc.get())) {
             last_fit_ = scratch_;
