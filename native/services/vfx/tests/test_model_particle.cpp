@@ -192,6 +192,19 @@ void queue() {
         full.want(key);
     }
     CHECK(full.wanted.size() == kMaxKeys);
+    // past the bound a key is never learned: the cook hears it draws nothing, not that it draws from the next start
+    CHECK(full.want("item:0x00000001") && !full.want("item:0x7fffffff"));
+    {
+        kvb::Guid g;
+        std::string w;
+        Table some;
+        some["item:0x7ffffffe"] = Answer{true, guid(3), ""};
+        CHECK(ask(full, some, "item:0x7fffffff", &g, &w) == kvb::CookOptions::ModelAnswer::Refused && w.find("at most 4096") != std::string::npos);
+        CHECK(ask(full, some, "item:0x7ffffffe", &g, &w) == kvb::CookOptions::ModelAnswer::Known && g == guid(3));  // carried: drawn
+        Queue room;
+        w.clear();
+        CHECK(ask(room, some, "item:0x7fffffff", &g, &w) == kvb::CookOptions::ModelAnswer::Unknown && w.empty() && room.wanted.size() == 1);
+    }
     // the table written keeps every key asked for now, also when earlier starts carried a full table of keys no mod names any more
     Table carried;
     for (uint32_t i = 1; i <= kMaxKeys; ++i) {

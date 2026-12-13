@@ -209,8 +209,7 @@ void load(const KilnApi* api, KilnOwner owner) {
 
 kvb::CookOptions::ModelAnswer model_of(const std::string& key, kvb::Guid* model, std::string* why) {
     std::lock_guard lock(g_mutex);
-    g_queue.want(key);
-    return answer_of(g_carried, key, model, why);
+    return ask(g_queue, g_carried, key, model, why);
 }
 
 void start(const KilnApi* api, KilnOwner owner) {

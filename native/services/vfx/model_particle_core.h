@@ -201,10 +201,15 @@ struct Queue {
     std::set<std::string> pending;  // to resolve in this generation
     uint64_t generation = ~0ull;
 
-    // A cook asked for `key`: queued when it is a canonical model key the queue has room for.
-    void want(const std::string& key) {
+    // A cook asked for `key`: queued when it is a canonical model key the queue has room for. true: it is wanted (now or before).
+    bool want(const std::string& key) {
         KilnModelRef ref;
-        if (ref_of(key, &ref) && wanted.size() < kMaxKeys && wanted.insert(key).second) pending.insert(key);
+        if (!ref_of(key, &ref)) return false;
+        if (wanted.count(key)) return true;
+        if (wanted.size() >= kMaxKeys) return false;
+        wanted.insert(key);
+        pending.insert(key);
+        return true;
     }
     // Up to n keys to resolve now: every wanted key again when the resolver generation moved (a world session started or
     // ended, or content applied again: a world becoming ready is one).
@@ -297,6 +302,16 @@ inline kvb::CookOptions::ModelAnswer answer_of(const Table& t, const std::string
         return kvb::CookOptions::ModelAnswer::Known;
     }
     *why = it->second.why;
+    return kvb::CookOptions::ModelAnswer::Refused;
+}
+
+// model_of (under the learner's lock): the cook's answer for a key, which this session learns again. A key past the queue's
+// bound is never learned, so one the carried table doesn't answer draws nothing (not "from the next start").
+inline kvb::CookOptions::ModelAnswer ask(Queue& q, const Table& carried, const std::string& key, kvb::Guid* model, std::string* why) {
+    const bool learns = q.want(key);
+    const auto answer = answer_of(carried, key, model, why);
+    if (answer != kvb::CookOptions::ModelAnswer::Unknown || learns || q.wanted.size() < kMaxKeys) return answer;
+    *why = "Kiln learns at most " + std::to_string(kMaxKeys) + " model keys in a session and this one is past them";
     return kvb::CookOptions::ModelAnswer::Refused;
 }
 
