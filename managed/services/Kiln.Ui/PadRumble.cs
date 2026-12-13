@@ -214,7 +214,7 @@ public static unsafe class PadRumble
                 UiNative.PadBackendDualSenseUsb => PadBackend.DualSenseUsb,
                 _ => PadBackend.None,
             };
-            reason = rc == UiNative.Ok ? SlotReason(backend, s.Slot) : NoRumbleHere;
+            reason = rc == UiNative.Ok || s.Slot != UiNative.PadSlotAbsent ? SlotReason(backend, s.Slot) : NoRumbleHere;
         }
         return new PadRumbleState(controller, s.Low, s.High, (int)s.Effects, s.LastResult, s.Sets) { Backend = backend, Reason = reason };
     }

@@ -113,10 +113,10 @@ public:
         for (HANDLE e : {stop_, rev_, wev_})
             if (e) CloseHandle(e);
     }
-    bool start() {
-        if (!stop_ || !rev_ || !wev_) return false;
+    uint32_t start() override {
+        if (!stop_ || !rev_ || !wev_) return ERROR_NOT_ENOUGH_MEMORY;
         thread_ = CreateThread(nullptr, 64 * 1024, &WinPort::reader, this, 0, nullptr);
-        return thread_ != nullptr;
+        return thread_ ? 0 : GetLastError();
     }
     uint32_t write(const uint8_t* p, size_t n) override {
         std::lock_guard lk(wmu_);
@@ -254,12 +254,7 @@ public:
             *err = ERROR_NOT_SUPPORTED;
             return nullptr;
         }
-        auto p = std::make_shared<WinPort>(h, token);
-        if (!p->start()) {
-            *err = GetLastError();
-            return nullptr;
-        }
-        return p;
+        return std::make_shared<WinPort>(h, token);
     }
 
 private:
@@ -323,15 +318,16 @@ void report_row(const char* name, uint32_t state, uint32_t reason, const std::st
 
 // ui.pad_rumble.usb and ui.pad_touch from what the slots hold (said when that changes)
 void report_rows() {
-    uint32_t ready = 0, bt = 0, steam = 0, other = 0;
+    uint32_t ready = 0, bt = 0, steam = 0, other = 0, failed = 0;
     for (int c = 0; c < ds::kSlots; ++c) {
         const ds::Slot s = g_mgr->status(c);
         if (s == ds::Slot::Ready) ready |= 1u << c;
         else if (s == ds::Slot::Bluetooth) bt |= 1u << c;
         else if (s == ds::Slot::Unsupported) other |= 1u << c;
+        else if (s == ds::Slot::Disconnected) failed |= 1u << c;
         else if (g_mgr->steam(c)) steam |= 1u << c;
     }
-    const uint32_t key = ready | bt << 4 | steam << 8 | other << 12;
+    const uint32_t key = ready | bt << 4 | steam << 8 | other << 12 | failed << 16;
     if (g_caps_said.exchange(key) == key) return;
     std::string text;
     uint32_t state = KILN_CAP_PENDING, reason = KILN_CAP_REASON_SESSION;
@@ -342,6 +338,8 @@ void report_rows() {
             if (ready & (1u << c)) text += " " + std::to_string(c);
     } else if (steam) {
         text = "Steam Input presents the wired DualSense as an XInput controller: Kiln leaves it to Steam";
+    } else if (failed) {
+        text = "a DualSense disconnected or could not be opened";
     } else if (bt) {
         text = "a DualSense over Bluetooth: Kiln reaches a DualSense on USB only (it never switches the controller's mode)";
     } else if (other) {
@@ -397,6 +395,7 @@ bool dualsense_start() {
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
     g_mgr->on_slot_changed = [](int c) {
+        dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
         logf(KILN_LOG_INFO, "ui: DualSense: controller %d: %s", c,
              dualsense_slot_name(static_cast<uint32_t>(g_mgr->status(c))));

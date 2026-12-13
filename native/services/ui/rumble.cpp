@@ -241,8 +241,8 @@ KilnResult rumble_play(KilnOwner owner, const KilnUiRumble* r, KilnHandle* out) 
     if ((r->flags & KILN_UI_RUMBLE_FADE) && r->duration_ms == 0) return KILN_ERR_INVALID_ARGUMENT;
     const bool xinput = set_state_fn() != nullptr;
     dualsense_start();  // the wired DualSense backend starts with the first rumble (a client with its window)
-    const bool wired = dualsense_served();  // a wired DualSense has a slot now (the backend alone is no controller)
     const uint32_t c = r->controller == KILN_UI_PAD_ACTIVE ? input_rumble_active_pad() : r->controller;
+    const bool wired = dualsense_slot(c) == KILN_UI_PAD_SLOT_READY;  // an open port on a different slot cannot take this effect
     {
         std::lock_guard lk(g_mu);
         // A mod can unload during the lookups. Check under the lock that also removes its effects.

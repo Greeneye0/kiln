@@ -364,6 +364,8 @@ private:
 // One open device (the transport's): it reads on a thread of its own and hands each report to Manager::on_report.
 struct Port {
     virtual ~Port() = default;
+    // Manager installs the token first. Starting a reader can immediately produce a report or a failure.
+    virtual uint32_t start() { return 0; }
     // Writes one output report; 0 or the system's error. Never with the manager's lock held.
     virtual uint32_t write(const uint8_t* p, size_t n) = 0;
     // Cancels the pending read and waits for the reader: no on_report or on_failed of it after this returns. Never from
@@ -375,7 +377,7 @@ struct Transport {
     virtual ~Transport() = default;
     // The HID collections that may be Sony's (the transport skips the others before opening anything).
     virtual std::vector<Device> enumerate() = 0;
-    // Opens a Usb device nonexclusively for reading and writing and starts its reader; nullptr and *err when it cannot.
+    // Opens a Usb device nonexclusively for reading and writing; nullptr and *err when it cannot.
     virtual std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) = 0;
 };
 
@@ -433,7 +435,7 @@ public:
                 const int c = slots_.slot_of(d.path);
                 if (c < 0 || slots_.status(c) != Slot::Ready || port_of(d.path)) continue;
                 const auto f = failed_at_.find(d.path);
-                if (f != failed_at_.end() && now - f->second < kRetryMs) continue;
+                if (f != failed_at_.end() && (now < f->second || now - f->second < kRetryMs)) continue;
                 open.emplace_back(d, ++token_);
             }
         }
@@ -443,13 +445,20 @@ public:
             uint32_t err = 0;
             std::shared_ptr<Port> p = t_->open(d, token, &err);
             std::lock_guard lk(mu_);
-            if (!p) {
-                failed_at_[d.path] = now;
-                last_error_ = err;
-                continue;
+            if (p) {
+                const int c = slots_.slot_of(d.path);
+                ports_.push_back({d.path, token, p, false, false, c});
+                // The reader starts under mu_ and cannot deliver into an unregistered or partially started port.
+                err = p->start();
+                if (!err) {
+                    failed_at_.erase(d.path);
+                    if (std::find(changed.begin(), changed.end(), c) == changed.end()) changed.push_back(c);
+                    continue;
+                }
+                ports_.pop_back();
             }
-            failed_at_.erase(d.path);
-            ports_.push_back({d.path, token, p, false, false, slots_.slot_of(d.path)});
+            failed_at_[d.path] = now;
+            last_error_ = err;
         }
         for (int c : changed)
             if (on_slot_changed) on_slot_changed(c);
@@ -528,7 +537,11 @@ public:
 
     Slot status(int c) const {
         std::lock_guard lk(mu_);
-        return slots_.status(c);
+        const Slot s = slots_.status(c);
+        if (s != Slot::Ready) return s;
+        for (const auto& p : ports_)
+            if (p.slot == c && !p.failed) return Slot::Ready;
+        return Slot::Disconnected;  // enumerated, but still opening or in retry backoff
     }
     bool steam(int c) const {
         std::lock_guard lk(mu_);

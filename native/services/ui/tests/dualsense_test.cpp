@@ -92,7 +92,8 @@ static std::array<uint8_t, kUsbInputLen> touch(bool click, bool finger, uint16_t
 
 struct FakePort final : Port {
     std::vector<std::vector<uint8_t>> writes;
-    uint32_t write_result = 0;
+    uint32_t write_result = 0, start_result = 0;
+    uint32_t start() override { return start_result; }
     bool stopped = false;
     int stops = 0;
     uint32_t write(const uint8_t* p, size_t n) override {
@@ -110,6 +111,7 @@ struct FakeTransport final : Transport {
     std::vector<std::string> opened;              // every open, in order
     std::map<std::string, std::shared_ptr<FakePort>> ports;  // the last port of each path
     std::map<std::string, uint64_t> tokens;
+    bool fail_start = false;
     std::set<std::string> refuse;                 // open fails (error 5)
     std::vector<Device> enumerate() override { return devices; }
     std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) override {
@@ -119,6 +121,7 @@ struct FakeTransport final : Transport {
             return nullptr;
         }
         auto p = std::make_shared<FakePort>();
+        if (fail_start) p->start_result = 8;
         ports[d.path] = p;
         tokens[d.path] = token;
         return p;
@@ -472,16 +475,24 @@ int main() {
         CHECK(!m.rumble(0, 1.f, 1.f, &res));  // nothing routed to a failed device
         m.rescan(0, false, 2000);  // still listed, within kRetryMs: not opened again; its old port stopped
         CHECK(t.opened.size() == 1 && t.ports[p]->stopped && m.open_ports() == 0);
-        CHECK(m.status(0) == Slot::Ready);  // listed again: Ready, waiting to open (rumble answers not connected)
+        CHECK(m.status(0) == Slot::Disconnected);  // no port during backoff
         CHECK(m.rumble(0, 1.f, 1.f, &res) && res == 1167);
+        int reconnected = 0;
+        m.on_slot_changed = [&](int c) { if (m.status(c) == Slot::Ready) ++reconnected; };
         m.rescan(0, false, 1002 + kRetryMs);
+        CHECK(reconnected == 1);  // retry success with unchanged descriptor re-sends the mix
         CHECK(t.opened.size() == 2 && m.open_ports() == 1);
         t.refuse.insert(p);
         m.on_failed(t.tokens[p], 31, 8000);
         m.rescan(0, false, 8000 + kRetryMs);
         CHECK(t.opened.size() == 3 && m.open_ports() == 0 && m.last_error() == 5);
+        CHECK(m.status(0) == Slot::Disconnected);  // a failed open cannot advertise availability
         m.rescan(0, false, 8000 + kRetryMs + 1000);
         CHECK(t.opened.size() == 3);  // the refused open waits too
+        t.refuse.clear();
+        t.fail_start = true;
+        m.rescan(0, false, 8000 + 2 * kRetryMs);
+        CHECK(m.status(0) == Slot::Disconnected && m.open_ports() == 0 && m.last_error() == 8);
         m.shutdown();
     }
     {

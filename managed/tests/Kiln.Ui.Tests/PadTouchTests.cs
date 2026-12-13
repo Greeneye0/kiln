@@ -84,7 +84,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         out_->Controller = controller;
         out_->Backend = _status.Backend;
         out_->Slot = _status.Slot;
-        return 0;
+        return _statusResult;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -261,6 +261,9 @@ public sealed unsafe class PadTouchTests : IDisposable
         r = PadRumble.State(0);
         Assert.Equal(PadBackend.None, r.Backend);
         Assert.Contains("Bluetooth", r.Reason);
+        _statusResult = UiNative.Unavailable;
+        Assert.Contains("Bluetooth", PadRumble.State(0).Reason);  // the USB-only machine has no XInput library
+        _statusResult = UiNative.Ok;
         _status = new UiNative.TouchStatus { Backend = 0, Slot = UiNative.PadSlotOccupied };
         Assert.Contains("Steam", PadRumble.State(0).Reason);
         _status = new UiNative.TouchStatus { Backend = 77, Slot = 1 };
