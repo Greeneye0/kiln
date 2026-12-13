@@ -277,9 +277,10 @@ internal static class SavesBackups
         var p = Path.Combine(d, "restore.json");
         try
         {
-            return File.Exists(p) ? JsonNode.Parse(File.ReadAllText(p))?["backup"]?.GetValue<string>() : null;
+            return File.Exists(p) ? JsonNode.Parse(File.ReadAllText(p),
+                documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })?["backup"]?.GetValue<string>() : null;
         }
-        catch (Exception e) when (e is IOException or JsonException)
+        catch (Exception e) when (WorldStore.Unreadable(e))
         {
             return null;
         }

@@ -788,6 +788,18 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{\"backup\":123}")]
+    [InlineData("{\"backup\":\"first\",\"backup\":\"second\"}")]
+    public void PartialRestoreRequestsCannotBreakTheStatusRead(string text)
+    {
+        using var native = new FakeSavesTable();
+        BackupSetup();
+        File.WriteAllText(Path.Combine(FakeSavesTable.Paths[SavesNative.PathBackups], "restore.json"), text);
+        Assert.Null(SavesBackups.PendingRestore());
+    }
+
     [Fact]
     public void AFailedReplayCannotBackUpThePreviousConfirmation()
     {
