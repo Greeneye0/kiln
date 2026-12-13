@@ -262,11 +262,11 @@ void publish_omissions(const std::vector<ResourceOmission>& reports) {
 }
 
 // ---- snapshot builders (under g_mu) -----------------------------------------------------------------------------
-void rebuild_content_locked() {
+void rebuild_content_locked(bool admitting = false) {
     auto* cs = new ContentSnap();
     cs->gen = g_content_gen.fetch_add(1) + 1;
     std::unordered_map<HashK, uint32_t, HashKHash> gen_of;  // the served registration's generation per hash
-    const bool on_disk = disk::active().load(std::memory_order_acquire) != nullptr;
+    const bool on_disk = admitting || disk::active().load(std::memory_order_acquire) != nullptr;
     uint64_t cursor = 0;
     for (auto& b : g_blobs) {
         const uint64_t off = on_disk ? b.offset : cursor;
@@ -1118,9 +1118,10 @@ bool store_disk_admit(disk::Container* c, std::string* why) {
             return false;
         }
     }
+    // Finish the allocating work before publishing a process-lifetime pointer to the caller's generation.
+    rebuild_content_locked(true);  // zero-length registrations now occupy a whole step too
     g_next_offset = cursor;
     disk::active().store(c, std::memory_order_release);
-    rebuild_content_locked();  // zero-length registrations now occupy a whole step too
     return true;
 }
 
