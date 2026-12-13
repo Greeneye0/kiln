@@ -39,6 +39,16 @@ bool has_authority(const GroundFeed& f) {
            g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence);
 }
 
+// A busy incarnation ledger can deny a write without revoking the lease.
+// Use the published transition only to track cleanup. drive() still checks lifetime.
+bool same_transition(const GroundFeed& f) {
+    KilnControlState state{};
+    state.size = sizeof state;
+    return f.body.world_epoch == active_epoch && !world_stopping(active_epoch) &&
+           g_broker->query(f.lease, &state) == KILN_OK && state.lease_state == KILN_CONTROL_ACTIVE &&
+           state.winning_lease == f.lease && state.transition_sequence == f.sequence;
+}
+
 struct GroundWrite {
     uint8_t* data;
     uint32_t size;
@@ -75,7 +85,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         next.swap(queued);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
-    settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, has_authority);
+    settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
     has_work.store(!applied.empty(), std::memory_order_release);
 }
@@ -136,9 +146,9 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
         if (!usable && active_epoch == epoch) {
             // The feed can no longer neutralize a body in this world. Releasing returns it through broker recovery.
             for (const auto& [_, f] : applied)
-                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
+                if (same_transition(f)) g_broker->stop_ground(f.owner, f.lease);
             for (const auto& [_, f] : queued)
-                if (has_authority(f)) g_broker->stop_ground(f.owner, f.lease);
+                if (same_transition(f)) g_broker->stop_ground(f.owner, f.lease);
         }
         applied.clear();
         queued.clear();

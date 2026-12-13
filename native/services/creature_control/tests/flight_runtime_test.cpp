@@ -206,6 +206,7 @@ struct Harness {
     KilnResult current_entity_call_rc = KILN_OK;
     KilnEntity current_entity_result = 0;
     uint32_t current_entity_calls = 0;
+    bool lifetime_busy = false;
 
     struct StoreTap {
         KilnGameTapFn fn = nullptr;
@@ -239,6 +240,7 @@ struct Harness {
     KilnGateFunctionsApi gf_api{};
 
     static int32_t KILN_CALL lifetime_same(KilnEntity e, uint32_t incarnation) {
+        if (g_h->lifetime_busy) return 0;
         auto it = g_h->entities.find(e);
         return it != g_h->entities.end() && it->second.exists && it->second.incarnation &&
                        it->second.incarnation == incarnation
@@ -1427,6 +1429,40 @@ void test_landing_requires_current_evidence() {
     h.tick();
     CHECK(h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
 }
+void test_ground_cleanup_after_busy_ledger() {
+    Harness h;
+    auto& body = h.add_entity(2060);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    const auto lease = h.grant_lease(2060);
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) -> const void* {
+        return Harness::world_component(e, 1, size);
+    };
+    std::string why;
+    CHECK(ground_program_register(&world, &why));
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    KilnGroundDriveCommand command{};
+    command.size = sizeof command;
+    command.body = lease.body;
+    command.lease = lease.lease;
+    command.transition_sequence = lease.transition_sequence;
+    command.move_x = 1;
+    uint32_t result = KILN_GROUND_UNAVAILABLE;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    // The Pre still sees a live body, but the worker gets no lifetime answer for the stop.
+    h.lifetime_busy = true;
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 1);
+    h.lifetime_busy = false;
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    h.tick();
+    CHECK(body.read_input_world_move().x == 0);
+    ground_program_update(0, 0, 0);
+}
 void test_ground_program_dependencies() {
     Harness h;
     std::string why;
@@ -1464,6 +1500,7 @@ int main() {
     test_idle_interrupt_and_renewal();
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();
+    test_ground_cleanup_after_busy_ledger();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
