@@ -223,7 +223,11 @@ void ground_jump_pre(uint64_t next_epoch, const KilnTickInfo* tick) {
     const auto failure = incompatible_slice.load(std::memory_order_acquire);
     if (!wrap) {
         const int32_t program = world->game_program_find(KILN_WORLD_SERVER, kProgram);
-        if (program < 0) return;
+        if (program < 0) {
+            if (reason != KILN_CAP_REASON_SESSION)
+                status(KILN_CAP_REASON_SESSION, "awaiting the native jump program in this server world");
+            return;
+        }
         if (!resolve_program(program) || world->game_program_wrap(g_owner, KILN_WORLD_SERVER, program, KILN_WRAP_REPLACE,
                                                                   0, &around_jump, nullptr, &wrap) != KILN_OK) {
             incompatible_program = true;

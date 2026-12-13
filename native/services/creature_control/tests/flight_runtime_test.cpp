@@ -37,6 +37,7 @@ Layout g_layout{};
 static bool g_world_stopping_flag = false;
 static bool g_flight_runtime_gate = true;
 static bool g_ridden_flight_gate = false;
+static uint32_t g_last_jump_cap = KILN_CAP_REASON_SESSION;
 static uint32_t g_last_flight_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_landing_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
@@ -1507,6 +1508,49 @@ void test_ground_cleanup_and_resubmission() {
     CHECK(body.read_input_world_move().x == -1);
     ground_program_update(0, 0, 0);
 }
+void test_jump_capability_on_world_change() {
+    Harness h;
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.game_program_find = [](uint32_t, KilnStr) { return 3; };
+    world.game_program_list = [](uint32_t, int32_t, int32_t, KilnStr* names, uint32_t capacity) {
+        if (capacity < 2) return -1;
+        names[0] = {"Actor", 5};
+        names[1] = {"ActorInput", 10};
+        return 2;
+    };
+    world.game_program_contract = [](uint32_t, int32_t, uint32_t* hash, char*, uint32_t, uint32_t*) -> KilnResult {
+        *hash = 0x334e9f22;
+        return KILN_OK;
+    };
+    world.game_program_wrap = [](KilnOwner, uint32_t, int32_t, int32_t, int32_t, KilnWrapStageFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 7;
+        return KILN_OK;
+    };
+    world.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    world.game_wrap_info = [](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = KILN_WRAP_ACTIVE;
+        return KILN_OK;
+    };
+    world.game_slice_iterate = [](KilnGameSlice*, KilnSliceEntityFn, void*) -> KilnResult { return KILN_OK; };
+    world.game_slice_slot = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t, uint32_t*, uint8_t*) -> void* { return nullptr; };
+    world.game_slice_mark = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t) -> KilnResult { return KILN_OK; };
+    world.game_slice_run_original = [](KilnGameSlice*) -> KilnResult { return KILN_OK; };
+    CHECK(ground_jump_init(&world));
+    KilnTickInfo tick{};
+    tick.clock = tick.clock_period = 1;
+    ground_jump_pre(1, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_NONE);
+    // The host can change worlds without an intervening Pre on an empty server.
+    world.game_program_find = [](uint32_t, KilnStr) { return -1; };
+    ground_jump_pre(2, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_SESSION);
+    world.game_program_find = [](uint32_t, KilnStr) { return 3; };
+    ground_jump_pre(2, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_NONE);
+    ground_jump_pre(0, nullptr);
+}
+
 void test_ground_program_dependencies() {
     Harness h;
     std::string why;
@@ -1531,7 +1575,7 @@ void test_ground_program_dependencies() {
 
 namespace kcc {
 void ground_report(uint32_t, const std::string&) {}
-void jump_report(uint32_t, const std::string&) {}
+void jump_report(uint32_t reason, const std::string&) { g_last_jump_cap = reason; }
 }
 
 int main() {
@@ -1545,6 +1589,7 @@ int main() {
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
+    test_jump_capability_on_world_change();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
