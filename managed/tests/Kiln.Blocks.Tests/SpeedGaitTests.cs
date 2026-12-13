@@ -49,6 +49,16 @@ public sealed class SpeedGaitTests
         Assert.Equal("animation.gaits[1].state", bad.Field);
     }
 
+    [Theory]
+    [InlineData(11U)]
+    [InlineData(12U)]
+    public void Gait_names_cannot_alias_idle_or_each_other_in_the_cooked_graph(uint id)
+    {
+        var states = new Dictionary<string, uint>(States) { ["trot"] = id };
+        var error = Assert.Throws<BlockError>(() => SpeedGaits.Resolve(Context(), Bands, states));
+        Assert.Equal("animation.gaits[1].state", error.Field);
+    }
+
     [Fact]
     public void Speed_sampling_uses_horizontal_distance_and_rejects_gaps_or_identity_changes()
     {
