@@ -100,7 +100,14 @@ internal static unsafe class MapPanRuntime
             why = MapNative.TextOf(i.Reason, MapNative.ReasonBytes) is { Length: > 0 } r ? r : "pan limits are off";
             return false;
         }
-        if (i.State == MapCanvasNative.PanActive && i.Limits > 0) bounds = MapCanvasNative.BoundsOf(in i.Bounds);
+        if (i.State == MapCanvasNative.PanIdle && i.Limits == 0) return true;
+        var active = MapCanvasNative.BoundsOf(in i.Bounds);
+        if (i.State != MapCanvasNative.PanActive || i.Limits == 0 || !MapCanvasNative.BoundsOk(active))
+        {
+            why = "kiln.map returned an inconsistent pan limit state";
+            return false;
+        }
+        bounds = active;
         return true;
     }
 

@@ -182,7 +182,12 @@ internal static unsafe class MapCanvasRuntime
             why = $"kiln.map's map canvases answered {rc}";
             return false;
         }
-        if (i.State != MapCanvasNative.StateOff) return true;
+        if (i.State is MapCanvasNative.StateWaiting or MapCanvasNative.StateDrawn) return true;
+        if (i.State != MapCanvasNative.StateOff)
+        {
+            why = $"kiln.map returned an unknown canvas service state ({i.State})";
+            return false;
+        }
         why = MapNative.TextOf(i.Reason, MapNative.ReasonBytes) is { Length: > 0 } r ? r : "map canvases are off";
         return false;
     }
@@ -242,6 +247,7 @@ internal static unsafe class MapCanvasRuntime
         switch (rc)
         {
             case MapNative.Ok:
+                if (canvas.Handle == 0) canvas.Dormant = "kiln.map returned no canvas handle";
                 Mine.Watch(mod, canvas);
                 return canvas;
             case MapNative.Revoked:

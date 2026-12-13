@@ -79,7 +79,7 @@ internal static unsafe class FakeMapV5
         if (CreateRc != MapNative.Ok) return CreateRc;
         var m = new Made(owner, *d, Name(d));
         Created.Add(m);
-        *outHandle = ++Next;
+        *outHandle = Next = unchecked(Next + 1);
         Canvases[Next] = m;
         return MapNative.Ok;
     }
@@ -144,7 +144,7 @@ internal static unsafe class FakeMapV5
     {
         if (LimitRc != MapNative.Ok) return LimitRc;
         Limits.Add((owner, *b));
-        *outHandle = ++Next;
+        *outHandle = Next = unchecked(Next + 1);
         LiveLimits[Next] = *b;
         return MapNative.Ok;
     }
@@ -165,6 +165,15 @@ internal static unsafe class FakeMapV5
         i->State = PanState;
         i->Limits = (uint)LiveLimits.Count;
         i->Bounds = PanBounds;
+        if (PanState == MapCanvasNative.PanIdle && LiveLimits.Count > 0)
+        {
+            i->State = MapCanvasNative.PanActive;
+            i->Bounds = new MapLayersNative.Bounds
+            {
+                MinX = LiveLimits.Values.Max(b => b.MinX), MinZ = LiveLimits.Values.Max(b => b.MinZ),
+                MaxX = LiveLimits.Values.Min(b => b.MaxX), MaxZ = LiveLimits.Values.Min(b => b.MaxZ)
+            };
+        }
         Text(i->Reason, PanReason);
         return MapNative.Ok;
     }
@@ -446,6 +455,25 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         _mod.Retire();
         Assert.True(c.IsDisposed);
         Assert.Empty(FakeMapV5.Destroyed);
+    }
+
+    [Fact]
+    public void RefuseUnknownServiceStatesAndZeroHandles()
+    {
+        FakeMapV5.ServiceState = FakeMapV5.PanState = uint.MaxValue;
+        Assert.False(Map.CanvasesAvailable);
+        Assert.False(Map.PanLimitsAvailable);
+        Assert.NotEmpty(Map.CanvasesUnavailableReason);
+        Assert.NotEmpty(Map.PanLimitsUnavailableReason);
+
+        FakeMapV5.ServiceState = MapCanvasNative.StateWaiting;
+        FakeMapV5.PanState = MapCanvasNative.PanIdle;
+        FakeMapV5.Next = ulong.MaxValue;
+        using var c = Draw();
+        Assert.False(c.Ready);
+        Assert.Contains("handle", c.Reason);
+        FakeMapV5.Next = ulong.MaxValue;
+        Assert.Throws<InvalidOperationException>(() => Map.LimitPan(Around));
     }
 
     [Fact]
