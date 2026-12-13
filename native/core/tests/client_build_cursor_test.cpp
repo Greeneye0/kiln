@@ -547,6 +547,10 @@ void terrain_material_sampling() {
     check(!sample(13.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == 0,
           "voxel: rising check hitting building block over Farm Soil reads 0");
 
+    world.set(26, 201, 24, 143, 255);
+    check(!sample(13.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == 0,
+          "voxel: a second block above the floor must not reveal the Farm Soil below it");
+
     // Non-vertical surface normal (vertical terrain bank): cx=29 is terrain material 5, cx=30 is air
     world.set(29, 200, 24, 5, 255);
     check(sample(15.00, 100.25, 12.25, 1, 0, 0, &mat) && mat == 5,

@@ -425,10 +425,9 @@ bool sample_terrain_material(const int64_t fixed[3], const float normal[3], uint
                  out_cells[0][2] != in_cells[0][2])) {
                 const uint16_t above = cell_at(out_cells[0]);
                 const bool sky_above = out_above_top || (out_ok[1] && !is_occupied_cell(cell_at(out_cells[1])));
-                if (sky_above && is_occupied_cell(above)) {
-                    if (is_building_cell(above)) return false;
-                    chosen = above;
-                }
+                // A floor blocks soil even when another occupied cell sits on top of the floor.
+                if (is_building_cell(above)) return false;
+                if (sky_above && is_terrain_cell(above)) chosen = above;
             }
             if (out_material) *out_material = static_cast<uint8_t>(chosen & 0xffu);
             return true;
