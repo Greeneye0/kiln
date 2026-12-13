@@ -163,7 +163,7 @@ public sealed class MapCanvas : IDisposable
     /// <summary>The canvas is gone: disposed, or its mod unloaded. It never draws again and every call on it does
     /// nothing.</summary>
     [AnyThread]
-    public bool IsDisposed => _disposed;
+    public bool IsDisposed => _disposed || Mod is { Alive: false };
 
     /// <summary>Shows another part of the world, moves the rectangle or renames the canvas, from the next UI frame on
     /// (for example each frame, to follow the player). Does nothing once disposed.</summary>
@@ -177,7 +177,7 @@ public sealed class MapCanvas : IDisposable
     {
         lock (Gate)
         {
-            if (_disposed) return;
+            if (IsDisposed) return;
             MapCanvasRuntime.Check(view, nameof(view));
             MapCanvasRuntime.Update(this, view);
             _view = view;

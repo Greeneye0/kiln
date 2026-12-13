@@ -223,7 +223,6 @@ internal static unsafe class MapCanvasRuntime
         if (!Available(out var why) || t == null)
         {
             canvas.Dormant = why;
-            Mine.Watch(mod, canvas);  // even a canvas that never draws here belongs to the mod's lifetime
             return canvas;
         }
         var owner = MapCanvasNative.OwnerOf(mod);
@@ -231,7 +230,6 @@ internal static unsafe class MapCanvasRuntime
         {
             canvas.Dormant = "the canvas has no native owner (the host made none)";
             MapCalls.Log(LogLevel.Warn, $"map canvas '{view.DisplayName}': {canvas.Dormant}; it never draws");
-            Mine.Watch(mod, canvas);
             return canvas;
         }
         int rc;
@@ -250,7 +248,7 @@ internal static unsafe class MapCanvasRuntime
         {
             case MapNative.Ok:
                 if (canvas.Handle == 0) canvas.Dormant = "kiln.map returned no canvas handle";
-                Mine.Watch(mod, canvas);
+                else Mine.Watch(mod, canvas);
                 return canvas;
             case MapNative.Revoked:
                 canvas.MarkGone();
@@ -258,12 +256,11 @@ internal static unsafe class MapCanvasRuntime
             case MapNative.InvalidArgument:
                 throw new ArgumentException("kiln.map refused the canvas's view", nameof(view));
             case MapNative.Unavailable:
-                Mine.Watch(mod, canvas);  // map canvases are off on this client: Reason says why
+                canvas.Dormant = Available(out var off) ? "kiln.map refused to create this canvas" : off;
                 return canvas;
             default:
                 canvas.Dormant = $"the canvas could not be made (kiln.map answered {rc})";
                 MapCalls.Log(LogLevel.Warn, $"map canvas '{view.DisplayName}': {canvas.Dormant}; it never draws");
-                Mine.Watch(mod, canvas);
                 return canvas;
         }
     }

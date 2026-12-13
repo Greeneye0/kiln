@@ -479,6 +479,20 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void UnavailableCanvasesAreNotRootedUntilUnload()
+    {
+        FakeMapV5.ServiceState = MapCanvasNative.StateOff;
+        var target = DormantReference();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(target.IsAlive);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private WeakReference DormantReference() => new(Draw());
+
+    [Fact]
     public void RegistrationChecksTheServiceEvenIfCreateWouldSucceed()
     {
         FakeMapV5.ServiceState = MapCanvasNative.StateOff;
