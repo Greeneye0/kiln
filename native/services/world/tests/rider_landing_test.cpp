@@ -131,6 +131,7 @@ const KilnRiderRealmApi fake_realm{{sizeof(KilnRiderRealmApi), KILN_RIDER_REALM_
                                    &fake_realm_current};
 
 KilnEntity fake_pad_entities[4]{};
+KilnEntity unenrolled_pad = 0;
 uint32_t fake_pad_count = 0;
 KilnVec3 fake_pad_pos[4]{};
 bool fake_pad_valid[4]{};
@@ -371,8 +372,8 @@ bool seh_copy(void* out, const void* source, size_t size) {
 }
 uint32_t KILN_CALL in_program() { return 0; }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
-KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef* out) {
-    out->generation = 3;
+KilnResult core_entity_open(uint64_t, KilnEntity entity, KilnObjectRef* out) {
+    out->generation = entity == unenrolled_pad ? 0 : 3;
     return KILN_OK;
 }
 bool core_entity_live(const KilnObjectRef&) { return true; }
@@ -795,6 +796,9 @@ static void control3_landing_regressions() {
         fake_pad_targets[1][2] = m_fixed(1569.3);
         Candidate pad{};
         assert(pad_near(rider, &pad, &why) && pad.pad.entity == 501 && pad.feet[0] == fake_pad_targets[1][0]);
+        unenrolled_pad = 501;
+        assert(!pad_near(rider, &pad, &why)); // a readable pad without an incarnation cannot prove identity
+        unenrolled_pad = 0;
         fake_pad_targets[1][0] = m_fixed(5038.0);
         assert(!pad_near(rider, &pad, &why)); // pad anchor in range, actual target out of range
         fake_pad_count = 0;
