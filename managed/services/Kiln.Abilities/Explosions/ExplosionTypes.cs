@@ -116,6 +116,7 @@ public enum TerrainRefusal
 public static class TerrainRefusals
 {
     /// <summary>The refusal's name for players, in English, never null or empty ("Kiln zone", "Not supported").</summary>
+    [AnyThread]
     public static string DisplayName(this TerrainRefusal refusal) => refusal switch
     {
         TerrainRefusal.None => "Not refused",

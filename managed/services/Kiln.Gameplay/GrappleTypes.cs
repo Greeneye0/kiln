@@ -35,6 +35,7 @@ public enum GrappleFacts
 public static class GrappleNames
 {
     /// <summary>A never-empty name of <paramref name="decision"/>.</summary>
+    [AnyThread]
     public static string DisplayName(this GrappleDecision decision) => decision switch
     {
         GrappleDecision.Original => "Game's answer",
@@ -44,6 +45,7 @@ public static class GrappleNames
     };
 
     /// <summary>A never-empty name of <paramref name="facts"/> ("No facts" for none; a list otherwise).</summary>
+    [AnyThread]
     public static string DisplayName(this GrappleFacts facts)
     {
         if (facts == GrappleFacts.None) return "No facts";
