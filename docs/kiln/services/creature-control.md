@@ -143,8 +143,9 @@ unconsumed when the program returns is cleared in the same slice.
 is never queued. `Queued` acknowledges the submission. The game consumes a drive write on the following step;
 measured displacement can take longer as the body accelerates.
 
-For a player driver, capture `PlayerStates.InputSessionOf(driver)` when accepting that connection. The adapter below
-uses world-facing look to rotate local input and emits a jump edge once per sample. Keep `lastJumpSample` with the
+When accepting a driver, check `PlayerStates.InputSessionOf(driverEntityId) is { } driverSession`.
+Decline if there is no session. Retain that `PlayerInputSession` for later ticks. The adapter below uses
+world-facing look to rotate local input and emits a jump edge once per sample. Keep `lastJumpSample` with the
 driver session. When input is stale, letting the drive command expire supplies the stop.
 
 ```csharp

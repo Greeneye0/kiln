@@ -355,8 +355,9 @@ While a handler subscribes to `PlayerClientActionEvent`, the hold also reads `Pl
 
 ## Server input samples
 
-`PlayerStates.InputSessionOf(player)` captures an in-game player connection in the running server world. Retain
-that token while the player drives something and pass it to `PlayerStates.InputOf(session)` each server step. A
+Pass the player's `EntityId` to `PlayerStates.InputSessionOf`. It returns null if Kiln cannot capture an
+in-game connection in the running server world. When `PlayerStates.InputSessionOf(playerId) is { } session`,
+keep that token while the player drives and pass it to `PlayerStates.InputOf(session)` each server step. A
 disconnect or world replacement expires the token, including when another connection takes the same entity ID.
 Both calls run on the world's thread. A joined client's prediction world has no server input session.
 
