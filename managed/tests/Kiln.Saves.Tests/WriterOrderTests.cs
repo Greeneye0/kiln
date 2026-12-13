@@ -798,6 +798,46 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(42, Value(Store, 0));
     }
     [Fact]
+    public void AHostSwitchingWorldsAndBackPrunesOnlyTheActiveWorldsRetiredSaves()
+    {
+        using var native = new FakeSavesTable(hosted: true);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var root = FakeSavesTable.Paths[SavesNative.PathData] = Temp("worlds");
+        var saves = FakeSavesTable.Paths[SavesNative.PathSaveDir] = Temp("savegame");
+        var backup = Path.Combine(saves, "backup", "world0.ksd.backup-1");
+        void Switch(Guid world, uint gen)
+        {
+            Store.CloseWorld();
+            FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "world0.ksd"), world, gen, 1000 + gen);
+            Store.OnWorldLoaded(world.ToString(), gen, 1000 + gen, false);
+            Assert.Equal(Path.Combine(root, world.ToString()), Store.Root);
+        }
+        Switch(a, 1);
+        FiveBundles(42);
+        _h.Save(1);
+        FakeSavesTable.WriteWorldHeader(backup, a, 1, 1001);
+        Switch(b, 1);
+        Assert.Equal(DataMatch.None, Store.Match);
+        FiveBundles(17);
+        _h.Save(1);
+        Switch(a, 1);
+        Assert.Equal(42, Value(Store, 0));
+        for (uint gen = 2; gen <= 42; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.False(File.Exists(WorldStore.CommittedPath(Store.Root!, 2, 1002)));
+        Switch(b, 1);
+        Assert.Equal(DataMatch.Exact, Store.Match);
+        Assert.Equal(17, Value(Store, 0));
+        Switch(a, 1);
+        Assert.Equal(DataMatch.Exact, Store.Match);
+        Assert.Equal(42, Value(Store, 0));
+    }
+    [Fact]
     public void AnIncompleteConfirmationCannotHideThePendingGeneration()
     {
         using var native = new FakeSavesTable();
