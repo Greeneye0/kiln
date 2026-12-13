@@ -416,6 +416,54 @@ inline bool sync_slot0(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L
     return true;
 }
 
+// The page's view as its projection loop reads it from the canvas block (TreePage 0xcd3ea0): zoom, size and centre.
+struct View {
+    float zoom = 0.0f, size[2] = {}, centre[2] = {};
+};
+
+// False: no canvas (the HUD badge's block has none) or it cannot be read.
+inline bool read_view(Mem& m, uintptr_t canvas_ptr, const PageLayout& L, View* v) {
+    return canvas_ptr && m.rd(at(canvas_ptr, L.canvas_zoom), &v->zoom) &&
+           m.read(v->size, at(canvas_ptr, L.canvas_size), sizeof v->size) &&
+           m.read(v->centre, at(canvas_ptr, L.canvas_centre), sizeof v->centre);
+}
+
+// One node as the page's projection loop places it: screen = (pos / size) * (size * zoom), and its distance from the
+// view's centre (the same operations in the same order, so the same bits).
+inline void project(const View& v, const float pos[2], float screen[2], float* dist) {
+    screen[0] = (pos[0] / v.size[0]) * (v.size[0] * v.zoom);
+    screen[1] = (pos[1] / v.size[1]) * (v.size[1] * v.zoom);
+    const float dx = v.centre[0] - pos[0], dy = v.centre[1] - pos[1];
+    *dist = std::sqrt(dy * dy + dx * dx);
+}
+
+// The page's projection over the block's own entries, for a block the game's Init refilled inside the Update hook: the
+// page projected the block before its Update, so without this the refilled nodes would draw at the view's origin for a
+// frame. Screen positions, distances, the nearest node and the smallest distance as the page's loop leaves them; nothing
+// for a block with no view. False: a read or a write failed.
+inline bool project_inline(Mem& m, uintptr_t state, const PageLayout& L) {
+    uintptr_t canvas_ptr = 0;
+    if (!m.rd(at(state, L.canvas), &canvas_ptr)) return false;
+    View view;
+    if (!read_view(m, canvas_ptr, L, &view)) return true;
+    uint16_t count = 0;
+    if (!m.rd(at(state, L.node_count), &count)) return false;
+    float min_dist = std::numeric_limits<float>::max();
+    for (uint16_t i = 0; i < count; ++i) {
+        const uintptr_t e = at(state, L.entries + static_cast<int64_t>(i) * L.entry_size);
+        uintptr_t rec = 0;
+        float pos[2] = {}, screen[2] = {}, d = 0.0f;
+        if (!m.rd(at(e, L.entry_record), &rec) || !rec || !m.read(pos, at(rec, L.rec_pos), sizeof pos)) return false;
+        project(view, pos, screen, &d);
+        if (!m.write(at(e, L.entry_screen_pos), screen, sizeof screen) || !m.wr(at(e, L.entry_dist), d)) return false;
+        if (min_dist > d) {
+            min_dist = d;
+            if (!m.wr(at(state, L.nearest), static_cast<uint64_t>(i))) return false;
+        }
+    }
+    return m.wr(at(state, L.min_dist), min_dist);
+}
+
 // The page's per-frame work over every node, then the proxy slots (Update's place in the frame: after the page's own
 // projection loop, before r13, the badge scan, the respec walk and the draws). The sidecar's picks are this frame's.
 inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L) {
@@ -427,21 +475,17 @@ inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayou
     // the page's projection loop clears reachable before Update, the game's Init before the badge check
     for (uint32_t i = 0; i < sc.node_count(); ++i) sc.entry_ptr(i)[L.entry_reachable] = 0;
 
-    // The page's projection (TreePage, before Update): screen = (pos / size) * (size * zoom), the distance from the
-    // view's centre, the nearest node (kept from the last frame when no distance is below FLT_MAX, as the game keeps
-    // it). The HUD badge's block has no view: a canvas that cannot be read skips this part.
-    float zoom = 0.0f, size[2] = {}, centre[2] = {};
-    if (canvas_ptr && m.rd(at(canvas_ptr, L.canvas_zoom), &zoom) && m.read(size, at(canvas_ptr, L.canvas_size), sizeof size) &&
-        m.read(centre, at(canvas_ptr, L.canvas_centre), sizeof centre)) {
+    // The page's projection (TreePage, before Update) of every node, the nearest one (kept from the last frame when no
+    // distance is below FLT_MAX, as the game keeps it). The HUD badge's block has no view: it skips this part.
+    View view;
+    if (read_view(m, canvas_ptr, L, &view)) {
         sc.min_dist = std::numeric_limits<float>::max();
         for (uint32_t i = 0; i < sc.node_count(); ++i) {
-            float pos[2] = {};
+            float pos[2] = {}, screen[2] = {}, d = 0.0f;
             if (!m.read(pos, at(sc.node_recs[i], L.rec_pos), sizeof pos)) return false;
-            const float screen[2] = {(pos[0] / size[0]) * (size[0] * zoom), (pos[1] / size[1]) * (size[1] * zoom)};
+            project(view, pos, screen, &d);
             uint8_t* e = sc.entry_ptr(i);
             std::memcpy(e + L.entry_screen_pos, screen, sizeof screen);
-            const float dx = centre[0] - pos[0], dy = centre[1] - pos[1];
-            const float d = std::sqrt(dy * dy + dx * dx);
             std::memcpy(e + L.entry_dist, &d, sizeof d);
             if (sc.min_dist > d) {
                 sc.min_dist = d;
@@ -838,6 +882,7 @@ public:
             if (!needs) {  // it fits now: the game's own page again
                 drop(state);
                 ops_.init(state, records);
+                if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
                 if (!adopt_picks_inline(m_, state, L_, picks)) return fail_update(state, "restoring the page's picks");
                 return ops_.update(state);
             }
@@ -991,7 +1036,8 @@ private:
         ops_.update(state);
     }
     // A block whose sidecar was dropped while it held proxy slots gets the game's Init once, so its entries are the
-    // game's own again (and no pick points at a proxy).
+    // game's own again (and no pick points at a proxy), projected as the page would have this frame. Best effort: this
+    // also runs after a fault.
     void reinit_if_dropped(uintptr_t state) {
         bool again = false;
         {
@@ -1002,6 +1048,7 @@ private:
         const uint64_t none = static_cast<uint64_t>(L_.none_index);
         if (again && m_.rd(at(state, L_.ui_records), &records) && records) {
             ops_.init(state, records);
+            (void)project_inline(m_, state, L_);
             (void)(m_.wr(at(state, L_.active), none) && m_.wr(at(state, L_.hovered), none) &&
                    m_.wr(at(state, L_.selected), none));
         }

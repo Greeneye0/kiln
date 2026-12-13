@@ -275,6 +275,7 @@ struct Drawn {
     uint8_t hovered = 0, visible = 0;
     int orphan = 0;  // DrawNodeVisual's respec check: 0 not made, 1 CanUnlearn false, 2 true
     bool anim = false;
+    float sx = 0.0f, sy = 0.0f;  // the entry's screen position DrawNode draws it at (the page's projection)
     bool operator==(const Drawn&) const = default;
 };
 
@@ -584,6 +585,8 @@ struct World {
         d.widget = static_cast<uint32_t>(idx + 1);
         d.id = id;
         d.hovered = get<uint8_t>(e + G::E_HOV);
+        d.sx = get<float>(e + G::E_SCREEN);
+        d.sy = get<float>(e + G::E_SCREEN + 4);
         const float dx = std::fabs(get<float>(r + G::R_POS) - get<float>(c + G::C_CENTRE));
         const float dy = std::fabs(get<float>(r + G::R_POS + 4) - get<float>(c + G::C_CENTRE + 4));
         d.visible = dx <= in.view_half && dy <= in.view_half ? 1 : 0;
@@ -792,11 +795,24 @@ void compare(const Frame& v, const Frame& k, const char* tag, int n, bool respec
         for (size_t i = 0; i < std::min(v.nodes.size(), k.nodes.size()); ++i)
             if (!(v.nodes[i] == k.nodes[i])) {
                 const Drawn &a = v.nodes[i], &b = k.nodes[i];
-                std::printf("    node %zu: game w%u id%u h%u v%u o%d a%d / kiln w%u id%u h%u v%u o%d a%d\n", i, a.widget, a.id,
-                            a.hovered, a.visible, a.orphan, a.anim, b.widget, b.id, b.hovered, b.visible, b.orphan, b.anim);
+                std::printf("    node %zu: game w%u id%u h%u v%u o%d a%d s%g,%g / kiln w%u id%u h%u v%u o%d a%d s%g,%g\n", i,
+                            a.widget, a.id, a.hovered, a.visible, a.orphan, a.anim, a.sx, a.sy, b.widget, b.id, b.hovered,
+                            b.visible, b.orphan, b.anim, b.sx, b.sy);
                 break;
             }
     }
+}
+
+// Every drawn node at the screen position the page's projection gives its record this frame.
+bool drawn_where_projected(World& w, const Frame& f) {
+    const float zoom = get<float>(w.canvas + G::C_ZOOM), sx = get<float>(w.canvas + G::C_SIZE),
+                sy = get<float>(w.canvas + G::C_SIZE + 4);
+    for (const Drawn& d : f.nodes) {
+        const uintptr_t r = w.rec_of(d.id);
+        const float px = get<float>(r + G::R_POS), py = get<float>(r + G::R_POS + 4);
+        if (!(d.sx == (sx * zoom) * (px / sx) && d.sy == (py / sy) * (sy * zoom))) return false;
+    }
+    return !f.nodes.empty();
 }
 
 // A locked non-root node next to a root or a learned one (page index), from `from` on; -1 none.
@@ -1244,6 +1260,7 @@ void test_changes() {
         k.remove_node(extra.id);
         const Frame r2 = k.frame();
         CHECK(r2.nodes.size() == 201 && k.pager->served() == 0);
+        CHECK(drawn_where_projected(k, r2));  // the game's Init refilled the block in Update: projected all the same
         CHECK(r2.active == x || r2.hovered == x);
         CHECK(k.frame().active == x);
         CHECK(k.faults.empty());
@@ -1304,16 +1321,17 @@ void test_changes() {
         World v(t, nullptr);
         for (World* w : {&k, &v}) w->in.view_half = 1e9f, w->in.respec = which == 1;
         k.frame();
+        v.frame();
         if (which == 0) k.mem.bad_read = k.bits;                         // the records' bitset
         if (which == 1) k.mem.bad_write = k.page + G::VCOUNT;            // the respec list while nodes draw
         if (which == 2) k.mem.bad_read = k.rec_of(k.order()[263]) + G::R_POS;  // a record's position in Update
-        const Frame f1 = k.frame();
+        const Frame f1 = k.frame(), g1 = v.frame();
         CHECK(k.pager->faulted() && k.faults.size() == 1 && !k.pager->serving() && k.pager->served() == 0);
-        (void)f1;
+        // a fault in Update hands the block to the game's Init in the same frame: the game's page, drawn where it is
+        if (which != 1) CHECK(f1.nodes.size() == 256 && f1.nodes == g1.nodes && drawn_where_projected(k, f1));
         k.mem.bad_read = k.mem.bad_write = 0;
-        v.frame();
         const Frame f2 = k.frame(), g2 = v.frame();
-        CHECK(f2.nodes.size() == 256 && f2.nodes == g2.nodes && f2.links == g2.links);
+        CHECK(f2.nodes.size() == 256 && f2.nodes == g2.nodes && f2.links == g2.links && drawn_where_projected(k, f2));
         std::vector<KilnSkillsCanvasNode> nodes;
         CHECK(!k.pager->snapshot(k.page, &nodes));
     }
