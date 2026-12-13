@@ -16,6 +16,7 @@ thread_local bool t_in_program = false;
 
 const void* blocked_address = nullptr;
 uint32_t failed_component = 0;
+const int64_t xyz[] = {1ll << 32, 2ll << 32, 3ll << 32};
 bool seh_copy(void* out, const void* source, size_t size) {
     if (source == blocked_address) return false;
     std::memcpy(out, source, size);
@@ -66,9 +67,8 @@ void init_gf() {
         [](KilnCallFrame* frame, void*) -> KilnResult {
             const auto entity = static_cast<uint32_t>(frame->gpr[3]);
             if (entity == kw::failed_component) return KILN_GF_ERR_FAULTED;
-            static const uint64_t sample = 0;
             auto* out = reinterpret_cast<kw::Slice*>(frame->gpr[0]);
-            *out = entity == 1 ? kw::Slice{&sample, sizeof sample} : kw::Slice{};
+            *out = entity == 1 ? kw::Slice{kw::xyz, sizeof kw::xyz} : kw::Slice{};
             frame->rax = frame->gpr[0];
             return KILN_OK;
         },
@@ -96,6 +96,16 @@ int main() {
     kw::L.entity_id = offsetof(Row, id);
     kw::F.find = kw::F.entities = true;
     kw::g_world.store(reinterpret_cast<uintptr_t>(&world));
+
+    kw::g_transform_source = {{0, 8, 16}};
+    KilnVec3 at{};
+    check(kw::position(1, &at) == KILN_OK && at.x == 1 && at.y == 2 && at.z == 3,
+          "a position-only component is readable");
+    kw::blocked_address = kw::xyz;
+    at.x = 99;
+    check(kw::position(1, &at) == KILN_ERR_NOT_FOUND && at.x == 99,
+          "an unreadable position leaves the output unchanged");
+    kw::blocked_address = nullptr;
 
     KilnEntity out[3]{};
     uint32_t count = 0;
