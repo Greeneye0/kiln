@@ -9,7 +9,7 @@ public sealed partial class KilnHarness
         params (EntityRef Child, string Point, string TemplateName)[] attachments)
     {
         ArgumentNullException.ThrowIfNull(attachments);
-        if (creature.IsNone) throw new ArgumentException("missing creature", nameof(creature));
+        if (creature.IsNone || creature.Id.IsPlayer) throw new ArgumentException("expected a nonplayer creature", nameof(creature));
         if (session == 0) throw new ArgumentOutOfRangeException(nameof(session));
         Run(() =>
         {
@@ -17,7 +17,7 @@ public sealed partial class KilnHarness
             var rows = new SortedDictionary<uint, CreatureAttachment>();
             foreach (var (child, point, name) in attachments)
             {
-                if (child.IsNone || child.Id == creature.Id || child.Serial is 0 or > uint.MaxValue || string.IsNullOrWhiteSpace(point))
+                if (child.IsNone || child.Id.IsPlayer || child.Id == creature.Id || child.Serial is 0 or > uint.MaxValue || string.IsNullOrWhiteSpace(point))
                     throw new ArgumentException("expected a different child with a stamped id and slot", nameof(attachments));
                 var row = new VisualsNative.AttachmentData
                 {

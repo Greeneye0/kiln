@@ -43,7 +43,8 @@ internal sealed class PropBoundsFake : IKitFake
 
         internal PropGeometry? Bounds(EntityId entity)
         {
-            if (!Rows.TryGetValue(entity, out var row) || row.Prop.Kind is TemplateKind.Creature or TemplateKind.Npc) return null;
+            if (entity.IsNone || entity.IsPlayer || !Rows.TryGetValue(entity, out var row) ||
+                row.Prop.Kind is TemplateKind.Creature or TemplateKind.Npc) return null;
             return Disabled ? new(row.Prop, null, null, "model data is unavailable") : row with { MatchedBy = null };
         }
 
@@ -55,7 +56,7 @@ internal sealed class PropBoundsFake : IKitFake
             foreach (var row in Rows.Values.OrderBy(r => r.Prop.Entity.Value))
             {
                 var p = row.Prop;
-                if (p.Kind is TemplateKind.Creature or TemplateKind.Npc ||
+                if (p.Entity.IsNone || p.Entity.IsPlayer || p.Kind is TemplateKind.Creature or TemplateKind.Npc ||
                     (p.Kind == TemplateKind.Pickup && !filter.HasFlag(PropFilter.All)) ||
                     (filter.HasFlag(PropFilter.Placed) && !p.Flags.HasFlag(PropFlags.Placed)) ||
                     (filter.HasFlag(PropFilter.Saved) && !p.Flags.HasFlag(PropFlags.Saved))) continue;
