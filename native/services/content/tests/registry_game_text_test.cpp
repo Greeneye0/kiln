@@ -706,6 +706,27 @@ void case_wait_pair() {
           fake::ui_draws(tag_at(g_lvl5, 0x68)) == "Details", "the retry commits both slots once");
 }
 
+void case_reuse_lookup() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    const auto own = tag_at(g_lvl5, 0x48);
+    const auto before = kc::g_text_arena.size();
+    const auto* view = kc::text_for(own, fake::pool);
+    for (uint32_t session = 1; session <= 4; ++session) {
+        KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, session, fake::kClientWorld};
+        kc::on_world(&stop, nullptr);
+        check(!kc::text_for(own, fake::pool) && tag_at(g_lvl5, 0x48) == kNameTag, "the old world releases its lookup");
+        auto& ws = kc::g_ws[KILN_WORLD_CLIENT];
+        ws.world = fake::kClientWorld;
+        ws.ireg = reinterpret_cast<uintptr_t>(fake::registry);
+        ws.session = fake::client_session = session + 1;
+        kc::game_texts_sync(KILN_WORLD_CLIENT, ws);
+    }
+    check(view && kc::text_for(own, fake::pool) == view && kc::g_text_arena.size() == before,
+          "the same plan across host and join sessions reuses the original immutable backing");
+}
+
 void case_shared_tag() {
     client_world();
     std::map<std::string, std::string> failed;
@@ -798,9 +819,11 @@ void case_other_language_collision() {
     fake::set_language(3);
     check(tag_at(g_lvl5, 0x48) != taken && fake::ui_draws(taken) == "Eisbolzen", "a tag only used in German still belongs to its item");
     const auto own = tag_at(g_lvl5, 0x48);
-    kc::set_texts(own, kc::TextSet{{"*", "Later writer"}});
+    kc::set_texts(own, kc::TextSet{{"de", "Later writer"}});
+    kc::set_text_fallback(own, kNameTag);  // same value as the private tag's old fallback
     kc::nc_registry_game_texts({}, &failed);
-    check(fake::ui_draws(own) == "Later writer", "release leaves a later writer's lookup intact");
+    check(fake::ui_draws(own) == "Later writer" && kc::text_fallback(own) == kNameTag,
+          "release leaves a later writer's lookup and identical fallback intact");
 }
 
 void case_wait_for_table() {
@@ -1017,6 +1040,7 @@ int main() {
         {"hosted store changes world before client stop", &case_host_takeover},
         {"one refused slot in a pair", &case_slot_failure},
         {"second slot pending", &case_wait_pair},
+        {"repeated worlds reuse immutable text", &case_reuse_lookup},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},

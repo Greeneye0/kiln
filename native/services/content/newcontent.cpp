@@ -592,12 +592,55 @@ bool same_view(const TextView& v, const std::string* s) {
 
 std::atomic<uint64_t> g_text_gen{0};  // +1 per changed tag text (item_name()'s copy is made again: newcontent.cpp, "text languages")
 
+void fill_text_entry(TextEntry* e, uint32_t tag, const TextSet& texts, const std::string* all) {
+    e->set = texts;
+    if (all) e->all = make_view(tag, *all);
+    e->by_lang.resize(g_lang_keys.size(), TextView{nullptr, 0, nullptr});
+    for (size_t i = 0; i < g_lang_keys.size(); ++i) {
+        const std::string* s = pick_text(texts, g_lang_keys[i]);
+        if (s && s != all && (!all || *s != *all)) e->by_lang[i] = make_view(tag, *s);
+    }
+}
+
+// The UI can retain returned text and record pointers, but a world only borrows the lookup.
+// Reuse the immutable views for a repeated GameStart plan. Readers retain shard snapshots
+// only for the lookup, so stop and retry do not accumulate maps, strings or records.
+struct GameTextBinding {
+    const TextEntry* entry = nullptr;
+    uint32_t fallback = 0;
+};
+using GameTextMap = std::unordered_map<uint32_t, GameTextBinding>;
+std::atomic<std::shared_ptr<const GameTextMap>> g_game_text_maps[kShards];
+std::atomic<size_t> g_game_text_count{0};
+std::map<uint32_t, std::deque<TextEntry>> g_game_text_views;  // under g_text_mu, stable addresses
+
+GameTextBinding game_text_binding(uint32_t tag) {
+    if (!g_game_text_count.load(std::memory_order_acquire)) return {};
+    const auto map = g_game_text_maps[tag & (kShards - 1)].load(std::memory_order_acquire);
+    if (!map) return {};
+    const auto it = map->find(tag);
+    return it == map->end() ? GameTextBinding{} : it->second;
+}
+
+const TextEntry* definition_text(uint32_t tag) {
+    const auto* m = text_shard(tag).load(std::memory_order_acquire);
+    if (!m) return nullptr;
+    const auto it = m->find(tag);
+    return it == m->end() ? nullptr : it->second;
+}
+
+const TextEntry* text_entry(uint32_t tag) {
+    if (const auto* entry = definition_text(tag)) return entry;
+    return game_text_binding(tag).entry;
+}
+
 // Sets the texts of one tag (empty set: nothing). Unchanged texts keep their entry. Texts in some languages only, with no "en" or "*" (a German
 // description alone): those languages get theirs; the rest show the text of the tag this one stands in for (set_text_fallback: a clone's
 // base's, so a registry add named in German alone shows its like item's own name elsewhere), else none (the game has no text for the tag).
-void set_texts_locked(uint32_t tag, const TextSet& texts, KilnOwner boot_owner) {
+void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
     if (!tag || texts.empty()) return;
     PhaseTimer pt(PH_TEXTS);
+    std::lock_guard lock(g_text_mu);
     load_languages();
     const std::string* all = pick_text(texts, "");  // the fallback; null: none
     // No language table (a dedicated server without keen::LanguageId) or no game language picking these keys: the entry is kept
@@ -617,13 +660,7 @@ void set_texts_locked(uint32_t tag, const TextSet& texts, KilnOwner boot_owner) 
         }
     }
     auto* e = new TextEntry;
-    e->set = texts;
-    if (all) e->all = make_view(tag, *all);
-    e->by_lang.resize(g_lang_keys.size(), TextView{nullptr, 0, nullptr});
-    for (size_t i = 0; i < g_lang_keys.size(); ++i) {
-        const std::string* s = pick_text(texts, g_lang_keys[i]);
-        if (s && s != all && (!all || *s != *all)) e->by_lang[i] = make_view(tag, *s);
-    }
+    fill_text_entry(e, tag, texts, all);
     auto next = std::make_unique<TextMap>(cur ? *cur : TextMap{});
     (*next)[tag] = e;
     if (boot_owner) {
@@ -637,11 +674,6 @@ void set_texts_locked(uint32_t tag, const TextSet& texts, KilnOwner boot_owner) 
     }
     shard.store(next.release());
     g_text_gen.fetch_add(1, std::memory_order_release);
-}
-
-void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
-    std::lock_guard lock(g_text_mu);
-    set_texts_locked(tag, texts, boot_owner);
 }
 
 void set_text(uint32_t tag, const std::string& text, KilnOwner boot_owner = 0) {
@@ -658,8 +690,9 @@ std::atomic<const FallbackMap*> g_text_fallback[kShards] = {};
 std::atomic<const FallbackMap*>& fallback_shard(uint32_t tag) { return g_text_fallback[tag & (kShards - 1)]; }
 constexpr int kMaxTextHops = 4;
 
-void set_text_fallback_locked(uint32_t tag, uint32_t fallback) {
+void set_text_fallback(uint32_t tag, uint32_t fallback) {
     if (!tag || fallback == tag) return;
+    std::lock_guard lock(g_text_mu);
     std::atomic<const FallbackMap*>& shard = fallback_shard(tag);
     const FallbackMap* cur = shard.load();
     if (cur) {
@@ -674,26 +707,22 @@ void set_text_fallback_locked(uint32_t tag, uint32_t fallback) {
     shard.store(next.release(), std::memory_order_release);
 }
 
-void set_text_fallback(uint32_t tag, uint32_t fallback) {
-    std::lock_guard lock(g_text_mu);
-    set_text_fallback_locked(tag, fallback);
-}
-
 uint32_t text_fallback(uint32_t tag) {
     const FallbackMap* m = fallback_shard(tag).load(std::memory_order_acquire);
-    if (!m) return 0;
-    const auto it = m->find(tag);
-    return it == m->end() ? 0 : it->second;
+    if (m) {
+        const auto it = m->find(tag);
+        if (it != m->end()) return it->second;
+    }
+    if (!g_game_text_count.load(std::memory_order_acquire) || definition_text(tag)) return 0;
+    return game_text_binding(tag).fallback;
 }
 
 // The text a hook answers for `tag` in the pool's current language (nullptr: not one of ours).
 int64_t g_loca_lang_off = 0;  // LocaPool +0xd8 on 26404966 (content/loca.language), 0 = unknown
 const TextView* text_for(uint32_t tag, const void* pool) {
-    const TextMap* m = text_shard(tag).load(std::memory_order_acquire);
-    if (!m) return nullptr;
-    auto it = m->find(tag);
-    if (it == m->end()) return nullptr;
-    const TextEntry& e = *it->second;
+    const auto* entry = text_entry(tag);
+    if (!entry) return nullptr;
+    const TextEntry& e = *entry;
     if (g_loca_lang_off && pool && !e.by_lang.empty()) {
         const uint32_t lang = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(pool) + g_loca_lang_off);
         if (lang < e.by_lang.size() && e.by_lang[lang].p) return &e.by_lang[lang];
@@ -5258,11 +5287,9 @@ bool copy_text(const char* p, uint64_t n, std::string* out) {
 
 // Kiln's own text of a tag in one language (a definition's name), as hk_loca would answer it in that language.
 const TextView* own_text(uint32_t tag, uint32_t lang) {
-    const TextMap* m = text_shard(tag).load(std::memory_order_acquire);
-    if (!m) return nullptr;
-    auto it = m->find(tag);
-    if (it == m->end()) return nullptr;
-    const TextEntry& e = *it->second;
+    const auto* entry = text_entry(tag);
+    if (!entry) return nullptr;
+    const TextEntry& e = *entry;
     if (g_loca_lang_off && lang < e.by_lang.size() && e.by_lang[lang].p) return &e.by_lang[lang];
     return e.all.p ? &e.all : nullptr;
 }
@@ -5460,13 +5487,12 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
     if (!loca_id || (language.len && !language.ptr) || language.len > 32) return loca_id ? KILN_ERR_INVALID_ARGUMENT : KILN_ERR_NOT_FOUND;
     const std::string key = lang_key(std::string(language.ptr ? language.ptr : "", language.len));
     if (!key.empty() && key != "*" && !valid_lang(key)) return KILN_ERR_INVALID_ARGUMENT;
-    const TextMap* m = text_shard(loca_id).load(std::memory_order_acquire);
-    const auto it = m ? m->find(loca_id) : TextMap::const_iterator{};
-    const std::string* text = !m || it == m->end() ? nullptr
-                              : key == "*"         ? (it->second->set.count("*") ? &it->second->set.at("*") : pick_text(it->second->set, ""))
-                                                   : pick_text(it->second->set, key);
+    const auto* entry = text_entry(loca_id);
+    if (!entry) return KILN_ERR_NOT_FOUND;
+    const auto& set = entry->set;
+    const std::string* text = key == "*" && set.count("*") ? &set.at("*") : pick_text(set, key == "*" ? "" : key);
     if (!text) {
-        if (stands_for && m && it != m->end()) *stands_for = text_fallback(loca_id);  // what a client shows there instead
+        if (stands_for) *stands_for = text_fallback(loca_id);  // what a client shows there instead
         return KILN_ERR_NOT_FOUND;
     }
     return textnames::copy_out(*text, buffer, cap, out_len);
@@ -5776,18 +5802,37 @@ void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy) {
     }
 }
 
-// A later writer owns its entry even if it reused the same numeric tag. Old maps stay alive for readers.
+const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, uint32_t fallback) {
+    load_languages();
+    auto& views = g_game_text_views[tag];
+    auto found = std::find_if(views.begin(), views.end(), [&](const auto& e) { return e.set == texts; });
+    if (found == views.end()) {
+        TextEntry entry;
+        fill_text_entry(&entry, tag, texts, pick_text(texts, ""));
+        views.push_back(std::move(entry));
+        found = std::prev(views.end());
+    }
+    auto& shard = g_game_text_maps[tag & (kShards - 1)];
+    const auto cur = shard.load();
+    auto next = cur ? std::make_shared<GameTextMap>(*cur) : std::make_shared<GameTextMap>();
+    next->emplace(tag, GameTextBinding{&*found, fallback});
+    shard.store(std::move(next), std::memory_order_release);
+    g_game_text_count.fetch_add(1, std::memory_order_release);
+    g_text_gen.fetch_add(1, std::memory_order_release);
+    return &*found;
+}
+
+// A later definition owns its own lookup and fallback, even if the numeric tag was reused.
 void drop_game_text(const GameTextApplied& a) {
     std::lock_guard lock(g_text_mu);
-    auto& shard = text_shard(a.tag);
-    const TextMap* cur = shard.load();
-    if (cur && cur->count(a.tag) && cur->at(a.tag) == a.entry) {
-        auto next = std::make_unique<TextMap>(*cur);
-        next->erase(a.tag);
-        shard.store(next.release());
-        g_text_gen.fetch_add(1, std::memory_order_release);
-    }
-    if (text_fallback(a.tag) == a.fallback) set_text_fallback_locked(a.tag, 0);
+    auto& shard = g_game_text_maps[a.tag & (kShards - 1)];
+    const auto cur = shard.load();
+    if (!cur || !cur->count(a.tag) || cur->at(a.tag).entry != a.entry) return;
+    auto next = std::make_shared<GameTextMap>(*cur);
+    next->erase(a.tag);
+    shard.store(std::move(next), std::memory_order_release);
+    g_game_text_count.fetch_sub(1, std::memory_order_release);
+    g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
 // The tag GUID Kiln gives a game item's slot: from the item's GUID, the slot and an attempt (a collision takes the next), v4-shaped.
@@ -5948,9 +5993,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
             if (!looked_up || (r.error && r.error != 0x1f)) return;
             if (!r.error) continue;
             std::lock_guard text_lock(g_text_mu);
-            const auto& shard = text_shard(tag);
-            const auto* cur = shard.load();
-            if ((cur && cur->count(tag)) || text_fallback(tag)) continue;
+            if (text_entry(tag) || text_fallback(tag)) continue;
             reserved.insert(tag);
             applied.tag = tag;
             break;
@@ -5973,14 +6016,8 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
                      rd(addr, now, 16) && !std::memcmp(now, applied.original, 16);
         if (ready) {
             std::lock_guard text_lock(g_text_mu);
-            const auto& shard = text_shard(applied.tag);
-            const auto* cur = shard.load();
-            ready = !(cur && cur->count(applied.tag)) && !text_fallback(applied.tag);
-            if (ready) {
-                set_texts_locked(applied.tag, w.texts, 0);
-                set_text_fallback_locked(applied.tag, applied.fallback);
-                applied.entry = shard.load()->at(applied.tag);
-            }
+            ready = !text_entry(applied.tag) && !text_fallback(applied.tag);
+            if (ready) applied.entry = publish_game_text_locked(applied.tag, w.texts, applied.fallback);
         }
         if (ready) {
             auto [it, inserted] = g_game_text_applied.emplace(GameTextKey{w.num, w.slot}, applied);
