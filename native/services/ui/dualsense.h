@@ -580,8 +580,9 @@ public:
         {
             std::lock_guard lk(mu_);
             if (slots_.status(c) != Slot::Ready) {
-                if (!priority.steam() || ports_.empty()) return false;
-                // Do not fall through to a Steam virtual controller until direct output retires.
+                if (!priority.overlay || ports_.empty()) return false;
+                // Steam can present a running USB pad at a slot no poll or probe has reported yet. While its overlay is
+                // loaded, hold every XInput start until a scan has retired direct output (a stop always passes).
                 *result = 1167;
                 return true;
             }

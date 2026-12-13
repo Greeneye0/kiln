@@ -371,6 +371,44 @@ int main() {
         CHECK(!m.rumble(1, 1, 0, &result));
         m.shutdown();
     }
+    // Steam's virtual pad can appear at another slot before any poll or probe reports it. Through the real
+    // pass with an accepting XInput provider: no virtual start until the next scan retires direct USB output.
+    {
+        FakeTransport t;
+        t.devices = {usb("direct")};
+        Manager m(&t);
+        uint32_t seen = 0;
+        m.precedence = [&] { return Precedence{seen, true}; };
+        m.rescan(0, true, 1);
+        auto port = t.ports["direct"];
+        kui::active_manager = &m;
+        kui::xinput_loaded = true;
+        const unsigned before = kui::xinput_writes;
+        KilnUiRumble effect{};
+        effect.size = sizeof effect;
+        effect.controller = 1;
+        effect.low = 1;
+        KilnHandle h{};
+        CHECK(kui::rumble_play(40, &effect, &h) == KILN_OK);
+        CHECK(kui::xinput_writes == before && port->writes.empty());
+        uint32_t result = 0;
+        CHECK(m.rumble(1, 0, 0, &result) == false);  // a stop is never held back
+        seen = 2;
+        m.on_slot_changed = [](int c) {
+            {
+                std::lock_guard lk(kui::g_mu);
+                kui::g_sent.forget(static_cast<uint32_t>(c));
+            }
+            kui::pass();
+        };
+        m.rescan(2, true, 2);
+        CHECK(port->stopped && m.open_ports() == 0 && kui::xinput_writes == before + 1);
+        CHECK(kui::rumble_stop(h) == KILN_OK && kui::xinput_writes == before + 2);
+        m.on_slot_changed = {};
+        m.shutdown();
+        kui::active_manager = nullptr;
+        kui::xinput_loaded = false;
+    }
     // All four XInput slots are occupied. Arrival of an unplaced device changes the
     // capability reason even though none of the four slot statuses change.
     {
