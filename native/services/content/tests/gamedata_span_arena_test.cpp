@@ -801,6 +801,15 @@ void run() {
         r.comp_count = 2;  // needed 4 <= 5 free
         assert(kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
                                                              reinterpret_cast<uintptr_t>(&r), &err));
+        w.arena()->count = w.inline_cap;
+        w.arena()->cap = w.inline_cap + 4;  // nominal space past the end of the inline buffer
+        assert(!kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
+                                                              reinterpret_cast<uintptr_t>(&r), &err));
+        w.reset_ctor();
+        w.arena()->data = nullptr;
+        w.arena()->alloc = 0x1234;  // an external allocator cannot make a null current buffer usable
+        assert(!kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
+                                                              reinterpret_cast<uintptr_t>(&r), &err));
         sp = 0;
         assert(!kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
                                                               reinterpret_cast<uintptr_t>(&r), &err));
@@ -876,6 +885,8 @@ void run() {
         res.comp_count = 15;
         std::string err;
         w.arena()->data = nullptr;
+        assert(!kc::gd::span_arena::prepare_for_runtime_clone(holder, reinterpret_cast<uintptr_t>(&res), &err));
+        w.arena()->alloc = 0x1234;
         assert(!kc::gd::span_arena::prepare_for_runtime_clone(holder, reinterpret_cast<uintptr_t>(&res), &err));
         w.reset_ctor();
         for (uint32_t i = 0; i < 40; ++i) {

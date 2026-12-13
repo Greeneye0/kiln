@@ -268,10 +268,13 @@ bool prepare_when_readonly(uintptr_t holder, uintptr_t data, std::string* err) {
         !mem.read(arena + static_cast<uintptr_t>(l.sarr_cap), &cap, sizeof cap, mem.user) ||
         !mem.read(arena + static_cast<uintptr_t>(l.sarr_alloc), &alloc, sizeof alloc, mem.user))
         return unreadable();
-    if (alloc != 0) return true;
+    // Match the active manager's header checks. An external allocator can grow an empty array, but
+    // cannot fix a missing buffer when the bump path already sees capacity.
     uintptr_t buffer = 0;
-    if (!mem.read(arena, &buffer, sizeof buffer, mem.user) || !buffer) return unreadable();
-    if (count <= cap && cap - count >= needed) return true;
+    if (count > cap || !mem.read(arena, &buffer, sizeof buffer, mem.user) || (cap && !buffer)) return unreadable();
+    if (alloc != 0) return true;
+    if (cap > static_cast<uint64_t>(l.inline_cap)) return unreadable();
+    if (cap - count >= needed) return true;
     if (err) {
         *err = "the world's template span arena is full (" + std::to_string(count) + " of " + std::to_string(cap) +
                ", needs up to " + std::to_string(needed) + ")";
@@ -293,7 +296,8 @@ void capture_readonly_fallback(const KilnApi* api) {
     const auto cst = [&](const char* name, int64_t& v) { return api->constant(kstr(name), &v) == KILN_OK; };
     if (cst("gamedata/span.arena", l.span_arena) && cst("gamedata/tmplres.comp_count", l.tmplres_comp_count) &&
         cst("gamedata/sarr.count", l.sarr_count) && cst("gamedata/sarr.cap", l.sarr_cap) &&
-        cst("gamedata/sarr.alloc", l.sarr_alloc) && l.span_arena > 0 && l.tmplres_comp_count >= 0 &&
+        cst("gamedata/sarr.alloc", l.sarr_alloc) && cst("gamedata/span.inline_cap", l.inline_cap) &&
+        l.inline_cap > 0 && l.span_arena > 0 && l.tmplres_comp_count >= 0 &&
         l.sarr_count > 0 && l.sarr_cap > 0 && l.sarr_alloc > 0) {
         s.readonly_layout = l;
         s.has_readonly_layout = true;

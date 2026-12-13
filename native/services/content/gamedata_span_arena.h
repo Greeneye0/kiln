@@ -237,7 +237,7 @@ class Manager {
         }
         out.prior_used = hdr.count;
         out.prior_cap = hdr.cap;
-        if (hdr.alloc != 0) {
+        if (hdr.alloc != 0 && hdr.count <= hdr.cap && (!hdr.cap || hdr.data)) {
             out.result = EnsureResult::NoOp;
             return out;
         }
@@ -300,7 +300,7 @@ class Manager {
         }
         out.prior_used = hdr.count;
         out.prior_cap = hdr.cap;
-        if (hdr.alloc != 0) {
+        if (hdr.alloc != 0 && hdr.count <= hdr.cap && (!hdr.cap || hdr.data)) {
             alloc_.free(slab_mem, slab_bytes, slab_align, alloc_.user);
             out.result = EnsureResult::NoOp;
             return out;
