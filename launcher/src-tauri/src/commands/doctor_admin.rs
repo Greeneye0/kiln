@@ -1,7 +1,7 @@
 //! Tauri commands: Kiln Doctor's Windows settings that need an administrator (kiln_manage::doctor::admin;
 //! docs/kiln/launcher/doctor.md "Windows settings"). The check reads the registry without elevation. A fix or an undo
-//! writes a plan file in the launcher's data folder and starts this same exe in its helper mode
-//! (`--kiln-doctor-elevated <plan>`, main.rs) through Windows' administrator prompt; the helper carries out only the
+//! starts this same exe in its helper mode
+//! (`--kiln-doctor-elevated <choice> <hex plan>`, main.rs) through Windows' administrator prompt; the helper carries out only the
 //! fixed allowlist and records the old values first (its Undo). A prompt answered No ends as "declined": nothing
 //! changed, no error. Not offered over MCP: an AI assistant cannot ask for a UAC prompt.
 
@@ -35,18 +35,11 @@ pub fn scan_admin(game_id: &str) -> Result<AdminScan, Error> {
     }
 }
 
-/// Writes `plan` beside the launcher's data, runs the helper through the administrator prompt, removes the plan.
+/// No file for another process to swap during UAC.
 #[cfg(windows)]
-fn run_helper(plan: &admin::Plan, request: &str) -> Result<admin::Elevated, Error> {
-    let d = dirs()?;
-    let folder = d.root.join("doctor").join("admin");
-    std::fs::create_dir_all(&folder).map_err(|e| Error::new(ErrorCode::Io, format!("creating {}: {e}", folder.display())))?;
-    let file = folder.join(format!("plan-{request}.json"));
-    std::fs::write(&file, plan.to_bytes()).map_err(|e| Error::new(ErrorCode::Io, format!("writing {}: {e}", file.display())))?;
-    let exe = std::env::current_exe().map_err(|e| Error::new(ErrorCode::Internal, format!("the launcher's own path: {e}")));
-    let r = exe.and_then(|exe| admin::win::run_elevated(&exe, &file));
-    let _ = std::fs::remove_file(&file);
-    r
+fn run_helper(plan: &admin::Plan, choice: &str) -> Result<admin::Elevated, Error> {
+    let exe = std::env::current_exe().map_err(|e| Error::new(ErrorCode::Internal, format!("the launcher's own path: {e}")))?;
+    admin::win::run_elevated(&exe, choice, plan)
 }
 
 fn log(msg: &str) {
@@ -54,7 +47,7 @@ fn log(msg: &str) {
 }
 
 /// The fix of finding `finding_id` (the one the preview showed with `token`), after the player's yes.
-pub fn repair_admin(game_id: &str, finding_id: &str, token: &str) -> Result<AdminOutcome, Error> {
+pub fn repair_admin(game_id: &str, finding_id: &str, token: &str, choice: &str) -> Result<AdminOutcome, Error> {
     let action = action_of(finding_id)?;
     #[cfg(windows)]
     {
@@ -63,7 +56,7 @@ pub fn repair_admin(game_id: &str, finding_id: &str, token: &str) -> Result<Admi
         let scan = admin::scan(&admin::win::Hklm::new(), &exe, &admin::read_choices(&d));
         let request = admin::request_id();
         let plan = admin::plan_for(&scan, finding_id, token, &exe, &request)?;
-        let r = run_helper(&plan, &request).and_then(|e| admin::outcome(e, action, &request, false));
+        let r = run_helper(&plan, choice).and_then(|e| admin::outcome(e, action, &request, false));
         match &r {
             Ok(o) => {
                 log(&format!("Windows setting {} in {game_id}: {} ({})", action.id(), o.state, o.summary));
@@ -71,27 +64,27 @@ pub fn repair_admin(game_id: &str, finding_id: &str, token: &str) -> Result<Admi
                     let _ = admin::remember(&d, action, false);
                 }
             }
-            Err(e) => log(&format!("Windows setting {} in {game_id} not changed: {}", action.id(), e.message)),
+            Err(e) => log(&format!("Windows setting {} in {game_id} failed: {}", action.id(), e.message)),
         }
         r
     }
     #[cfg(not(windows))]
     {
-        let _ = (game_id, token, action);
+        let _ = (game_id, token, action, choice);
         Err(Error::new(ErrorCode::Unsupported, "Windows settings are checked on Windows only."))
     }
 }
 
 /// Puts back what the fix with record `record_id` changed (only what is still as the fix left it).
-pub fn undo_admin(record_id: &str) -> Result<AdminOutcome, Error> {
+pub fn undo_admin(record_id: &str, token: &str) -> Result<AdminOutcome, Error> {
     #[cfg(windows)]
     {
         let reg = admin::win::Hklm::new();
-        let rec = admin::undo_records(&reg).into_iter().find(|r| r.id == record_id)
+        let rec = admin::undo_records(&reg).into_iter().find(|r| r.id == record_id && r.token() == token)
             .ok_or_else(|| Error::not_found("Kiln Doctor has no such repair to undo now: check again."))?;
         let request = admin::request_id();
-        let plan = admin::Plan::Undo { request: request.clone(), record: rec.id.clone() };
-        let r = run_helper(&plan, &request).and_then(|e| admin::outcome(e, rec.action, &rec.id, true));
+        let plan = admin::Plan::Undo { request: request.clone(), record: rec.id.clone(), digest: token.into() };
+        let r = run_helper(&plan, "undo").and_then(|e| admin::outcome(e, rec.action, &rec.id, true));
         match &r {
             Ok(o) => log(&format!("undo of Windows setting {} ({}): {} ({})", rec.action.id(), rec.id, o.state, o.summary)),
             Err(e) => log(&format!("undo of Windows setting {} ({}) not done: {}", rec.action.id(), rec.id, e.message)),
@@ -100,7 +93,7 @@ pub fn undo_admin(record_id: &str) -> Result<AdminOutcome, Error> {
     }
     #[cfg(not(windows))]
     {
-        let _ = record_id;
+        let _ = (record_id, token);
         Err(Error::new(ErrorCode::Unsupported, "Windows settings are checked on Windows only."))
     }
 }
@@ -124,14 +117,14 @@ pub async fn doctor_admin_scan(game_id: String) -> Result<AdminScan, Error> {
 
 /// The fix behind Windows' administrator prompt. A prompt answered No is `state: "declined"`, not an error.
 #[tauri::command]
-pub async fn doctor_admin_repair(game_id: String, finding_id: String, token: String) -> Result<AdminOutcome, Error> {
-    blocking(move || repair_admin(&game_id, &finding_id, &token)).await
+pub async fn doctor_admin_repair(game_id: String, finding_id: String, token: String, choice: String) -> Result<AdminOutcome, Error> {
+    blocking(move || repair_admin(&game_id, &finding_id, &token, &choice)).await
 }
 
 /// Undo of a fix, behind Windows' administrator prompt.
 #[tauri::command]
-pub async fn doctor_admin_undo(record_id: String) -> Result<AdminOutcome, Error> {
-    blocking(move || undo_admin(&record_id)).await
+pub async fn doctor_admin_undo(record_id: String, token: String) -> Result<AdminOutcome, Error> {
+    blocking(move || undo_admin(&record_id, &token)).await
 }
 
 #[tauri::command]

@@ -2947,6 +2947,7 @@ export interface DoctorAdminFinding {
   token: string;
 }
 export interface DoctorAdminUndo {
+  token: string;
   format: number;
   id: string;
   action: DoctorAdminAction;
@@ -2972,8 +2973,8 @@ export interface DoctorAdminChoices { format: number; keep: Record<string, strin
 /** The fix lowers a Windows protection (its own confirm, a remembered choice). */
 export const doctorAdminLowers = (a: DoctorAdminAction) => a === "knowndlls-dinput8" || a === "mitigation-prefer-system32";
 export const doctorAdminScan = (gameId: GameId) => call<DoctorAdminScan>("doctor_admin_scan", { gameId });
-export const doctorAdminRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorAdminOutcome>("doctor_admin_repair", { gameId, findingId, token });
-export const doctorAdminUndo = (recordId: string) => call<DoctorAdminOutcome>("doctor_admin_undo", { recordId });
+export const doctorAdminRepair = (gameId: GameId, findingId: string, token: string, choice: string) => call<DoctorAdminOutcome>("doctor_admin_repair", { gameId, findingId, token, choice });
+export const doctorAdminUndo = (recordId: string, token: string) => call<DoctorAdminOutcome>("doctor_admin_undo", { recordId, token });
 /** keep: keep the protection (shown quietly); false: show the offer again. */
 export const doctorAdminChoice = (action: DoctorAdminAction, keep: boolean) => call<DoctorAdminChoices>("doctor_admin_choice", { action, keep });
 /** (0.2.0-dev.32.37, kiln_manage::mod_folder) One mod of a profile and its own folder in the game. */

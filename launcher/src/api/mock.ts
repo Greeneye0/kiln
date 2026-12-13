@@ -2438,17 +2438,17 @@ const handlers: Record<string, Handler> = {
     if (!DOCTOR_ADMIN) reject("unsupported", "Windows settings are checked on Windows only.");
     const id = S(a.findingId);
     const f = adminFindings().find((x) => x.id === id) ?? reject("not_found", `Kiln Doctor finds no "${id}" now: check again.`);
-    if (f.token !== S(a.token)) reject("conflict", "The Windows setting changed since the check: check again, then look at the repair before you say yes.");
+    if (f.kept || a.choice !== (f.lowersProtection ? f.action : "fix") || f.token !== S(a.token)) reject("conflict", "The Windows setting changed since the check: check again, then look at the repair before you say yes.");
     const request = hex(`${id}${Date.now()}${Math.random()}`).slice(0, 32);
     if (adminDecline) return { state: "declined", action: f.action, request, summary: "Windows' administrator prompt was answered No. Nothing was changed." };
     adminFixed.add(id);
     delete adminKept[id];
-    adminUndo.unshift({ format: 1, id: request, action: f.action, at: new Date().toISOString(), exe: "C:\\Games\\Enshrouded\\enshrouded.exe",
+    adminUndo.unshift({ format: 1, id: request, token: hex(request), action: f.action, at: new Date().toISOString(), exe: "C:\\Games\\Enshrouded\\enshrouded.exe",
       changes: f.entries.map((e) => ({ key: e.key, name: e.name, before: e.data, after: e.after })) });
     return { state: "done", action: f.action, request, summary: `${id} is fixed. Undo puts it back.` };
   },
   doctor_admin_undo: (a) => {
-    const r = adminUndo.find((x) => x.id === S(a.recordId)) ?? reject("not_found", "Kiln Doctor has no such repair to undo now: check again.");
+    const r = adminUndo.find((x) => x.id === S(a.recordId) && x.token === S(a.token)) ?? reject("not_found", "Kiln Doctor has no such repair to undo now: check again.");
     if (adminDecline) return { state: "declined", action: r.action, request: r.id, summary: "Windows' administrator prompt was answered No. Nothing was changed." };
     adminUndo.splice(adminUndo.indexOf(r), 1);
     adminFixed.delete(r.action);

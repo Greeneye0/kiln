@@ -43,8 +43,8 @@ fn apply(r: &mut Fake, id: &str) -> (Exit, String, String) {
     (code, why, request)
 }
 
-fn undo_plan(record: &str) -> Vec<u8> {
-    Plan::Undo { request: request_id(), record: record.into() }.to_bytes()
+fn undo_plan(r: &Fake, record: &str) -> Vec<u8> {
+    Plan::Undo { request: request_id(), record: record.into(), digest: read_record(r, record).map(|r| r.token()).unwrap_or_else(|| "0".repeat(64)) }.to_bytes()
 }
 
 #[test]
@@ -97,11 +97,11 @@ fn admin_fix_changes_exactly_the_previewed_values_and_records_them_first() {
     let s = scan(&r, EXE, &Choices::default());
     assert!(!ids(&s).contains(&"ifeo-debugger"));
     // undo puts both back and drops the record
-    assert_eq!(run_plan(&undo_plan(&request), &mut r, NOW).0, Exit::Done);
+    assert_eq!(run_plan(&undo_plan(&r, &request), &mut r, NOW).0, Exit::Done);
     assert_eq!(r.value(IFEO, "Debugger").unwrap(), Some(RegData::Sz(r"C:\Tools\vsjitdebugger.exe".into())));
     assert_eq!(r.value(&format!(r"{IFEO}\f1"), "Debugger").unwrap(), Some(RegData::Sz("other.exe".into())));
     assert!(undo_records(&r).is_empty());
-    assert_eq!(run_plan(&undo_plan(&request), &mut r, NOW).0, Exit::Refused, "an undo runs once");
+    assert_eq!(run_plan(&undo_plan(&r, &request), &mut r, NOW).0, Exit::Refused, "an undo runs once");
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn admin_undo_refuses_a_value_changed_since_and_a_forged_record() {
     // the player changed the setting since: Undo leaves it alone
     r.put(LAYERS, EXE, RegData::Sz("~ WIN8RTM".into()));
     let writes = r.writes;
-    assert_eq!(run_plan(&undo_plan(&request), &mut r, NOW).0, Exit::Refused);
+    assert_eq!(run_plan(&undo_plan(&r, &request), &mut r, NOW).0, Exit::Refused);
     assert_eq!(r.writes, writes);
     // a record naming another key is never written back (the store is admin-only; this is the second guard)
     let forged = UndoRecord {
@@ -179,7 +179,7 @@ fn admin_undo_refuses_a_value_changed_since_and_a_forged_record() {
         changes: vec![Kept { key: r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run".into(), name: "x".into(), before: RegData::Sz("evil.exe".into()), after: None }],
     };
     r.put(&format!(r"{UNDO_KEY}\{}", forged.id), "record", RegData::Sz(serde_json::to_string(&forged).unwrap()));
-    assert_eq!(run_plan(&undo_plan(&forged.id), &mut r, NOW).0, Exit::NotAllowed);
+    assert_eq!(run_plan(&undo_plan(&r, &forged.id), &mut r, NOW).0, Exit::NotAllowed);
     assert_eq!(r.value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "x").unwrap(), None);
 }
 
@@ -234,14 +234,7 @@ fn helper_outcomes_map_to_plain_results() {
     assert_eq!(outcome(Elevated::Exited(3), Action::IfeoDebugger, "r", true).unwrap_err().code, ErrorCode::Refused);
     assert_eq!(outcome(Elevated::Exited(4), Action::IfeoDebugger, "r", false).unwrap_err().code, ErrorCode::Permission);
     assert_eq!(outcome(Elevated::Exited(77), Action::IfeoDebugger, "r", false).unwrap_err().code, ErrorCode::Internal);
-    // the helper mode off Windows changes nothing
-    if !cfg!(windows) {
-        let p = std::env::temp_dir().join(format!("kiln-doctor-plan-{}.json", std::process::id()));
-        std::fs::write(&p, Plan::Undo { request: request_id(), record: "0".repeat(32) }.to_bytes()).unwrap();
-        assert_eq!(helper_main(&p), Exit::NotAllowed as i32);
-        let _ = std::fs::remove_file(&p);
-    }
-    assert_eq!(helper_main(Path::new("/nonexistent/plan.json")), Exit::NotAllowed as i32);
+    assert_eq!(helper_main("fix", "plan.json"), Exit::NotAllowed as i32);
 }
 
 #[test]
@@ -263,4 +256,80 @@ fn registry_data_keeps_64_bit_values_as_hex_text() {
     // an older record with a plain number still reads
     assert_eq!(serde_json::from_str::<RegData>(r#"{"type":"qword","data":5}"#).unwrap(), RegData::Qword(5));
     assert!(serde_json::from_str::<RegData>(r#"{"type":"qword","data":"12"}"#).is_err());
+}
+
+#[test]
+fn helper_requires_the_complete_preview_and_enabled_filter() {
+    let mut r = messy();
+    let s = scan(&r, EXE, &Choices::default());
+    let f = &s.findings[0];
+    let mut plan = plan_for(&s, &f.id, &f.token, EXE, &request_id()).unwrap();
+    if let Plan::Apply { expect, .. } = &mut plan { expect.pop(); }
+    assert_eq!(run_plan(&plan.to_bytes(), &mut r, NOW).0, Exit::Refused);
+    assert_eq!(r.writes, 0);
+    r.put(IFEO, "UseFilter", RegData::Dword(0));
+    assert_eq!(candidates(&r, Action::IfeoDebugger, EXE).len(), 1);
+}
+
+#[test]
+fn appcompat_keeps_unrelated_flags_and_plain_fixes_cannot_remove_protections() {
+    let mut r = messy();
+    r.put(LAYERS, EXE, RegData::Sz("~ WIN7RTM OtherFlag".into()));
+    assert_eq!(candidates(&r, Action::AppcompatLayer, EXE)[0].after, Some(RegData::Sz("~ OtherFlag".into())));
+    let mut record = UndoRecord {
+        format: 1, id: request_id(), action: Action::IfeoDebugger, at: NOW.into(), exe: EXE.into(),
+        changes: vec![Kept { key: KNOWN_DLLS.into(), name: "DINPUT8".into(), before: RegData::Sz("dinput8.dll".into()), after: None }],
+    };
+    r.delete(KNOWN_DLLS, "DINPUT8").unwrap();
+    for action in [Action::IfeoDebugger, Action::AppcompatLayer] {
+        record.action = action;
+        r.put(&record_key(&record.id), "record", RegData::Sz(serde_json::to_string(&record).unwrap()));
+        assert_eq!(run_plan(&undo_plan(&r, &record.id), &mut r, NOW).0, Exit::NotAllowed);
+    }
+}
+
+#[test]
+fn only_the_individually_approved_protection_crosses_uac() {
+    let mut r = messy();
+    let s = scan(&r, EXE, &Choices::default());
+    for f in &s.findings {
+        let plan = plan_for(&s, &f.id, &f.token, EXE, &request_id()).unwrap();
+        let encoded = crate::hash::hex(&plan.to_bytes());
+        for choice in ["fix", "undo", "knowndlls-dinput8", "mitigation-prefer-system32"] {
+            let allowed = if f.lowers_protection { choice == f.id } else { choice == "fix" };
+            assert_eq!(helper_plan(choice, &encoded).is_some(), allowed);
+        }
+    }
+    let (_, _, id) = apply(&mut r, "ifeo-debugger");
+    let undo = undo_plan(&r, &id);
+    let mut rec = read_record(&r, &id).unwrap();
+    rec.changes[0].before = RegData::Sz("different".into());
+    r.put(&record_key(&id), "record", RegData::Sz(serde_json::to_string(&rec).unwrap()));
+    assert_eq!(run_plan(&undo, &mut r, NOW).0, Exit::Refused);
+    r.put(&format!(r"{IFEO}\f1"), "FilterFullPath", RegData::Sz(r"D:\Other\enshrouded.exe".into()));
+    assert_eq!(run_plan(&undo_plan(&r, &id), &mut r, NOW).0, Exit::NotAllowed);
+    assert_eq!(r.value(IFEO, "Debugger").unwrap(), None);
+}
+
+#[test]
+fn every_action_round_trips_the_original_registry_and_preserves_absence() {
+    for action in ACTIONS {
+        let mut r = messy();
+        let original = r.keys.clone();
+        let (exit, why, id) = apply(&mut r, action.id());
+        assert_eq!(exit, Exit::Done, "{why}");
+        let plan = undo_plan(&r, &id);
+        let rec = read_record(&r, &id).unwrap();
+        assert_eq!(scan(&r, EXE, &Choices::default()).undo[0].token, rec.token());
+        if rec.changes.len() > 1 {
+            r.fail_at = Some(r.writes + 1);
+            assert_eq!(run_plan(&plan, &mut r, NOW).0, Exit::Failed);
+            for c in &rec.changes {
+                assert_eq!(r.value(&c.key, &c.name).unwrap(), c.after);
+            }
+            r.fail_at = None;
+        }
+        assert_eq!(run_plan(&plan, &mut r, NOW).0, Exit::Done);
+        assert_eq!(r.keys, original, "{}", action.id());
+    }
 }

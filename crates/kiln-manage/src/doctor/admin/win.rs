@@ -77,7 +77,7 @@ fn utf16_text(b: &[u8]) -> String {
 }
 
 fn decode(kind: u32, b: &[u8]) -> RegData {
-    match kind {
+    let value = match kind {
         REG_SZ => RegData::Sz(utf16_text(b)),
         REG_EXPAND_SZ => RegData::ExpandSz(utf16_text(b)),
         REG_MULTI_SZ => RegData::MultiSz(utf16_text(b).split('\0').filter(|s| !s.is_empty()).map(str::to_string).collect()),
@@ -85,7 +85,12 @@ fn decode(kind: u32, b: &[u8]) -> RegData {
         REG_QWORD if b.len() == 8 => RegData::Qword(u64::from_le_bytes(b.try_into().unwrap_or([0; 8]))),
         REG_BINARY => RegData::Binary(b.to_vec()),
         k => RegData::Other { kind: k, bytes: b.to_vec() },
+    };
+    // Lossy UTF-16 or noncanonical terminators must never be normalized by an Undo.
+    if matches!(value, RegData::Sz(_) | RegData::ExpandSz(_)) && encode(&value).1 != b {
+        return RegData::Other { kind, bytes: b.to_vec() };
     }
+    value
 }
 
 fn encode(d: &RegData) -> (u32, Vec<u8>) {
@@ -140,7 +145,7 @@ impl Registry for Hklm {
             };
             match rc {
                 0 => {
-                    out.push((String::from_utf16_lossy(&name[..name_len as usize]), decode(kind, &data[..data_len as usize])));
+                    out.push((String::from_utf16(&name[..name_len as usize]).map_err(|_| Error::invalid("invalid registry value name"))?, decode(kind, &data[..data_len as usize])));
                     i += 1;
                 }
                 ERROR_MORE_DATA if data_len as usize > data.len() && data_len <= 1 << 20 => data.resize(data_len as usize, 0),
@@ -161,7 +166,7 @@ impl Registry for Hklm {
                 RegEnumKeyExW(k.0, i, name.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
             };
             match rc {
-                0 => out.push(String::from_utf16_lossy(&name[..len as usize])),
+                0 => out.push(String::from_utf16(&name[..len as usize]).map_err(|_| Error::invalid("invalid registry key name"))?),
                 ERROR_NO_MORE_ITEMS => break,
                 rc => return Err(reg_err(&format!("listing {key}"), rc)),
             }
@@ -211,20 +216,39 @@ impl Registry for Hklm {
     }
 }
 
-/// Starts `exe` with the helper's argument and `plan` through Windows' administrator prompt (`runas`) and waits for it.
-/// A prompt answered No is [`Elevated::Declined`], never an error.
-pub fn run_elevated(exe: &Path, plan: &Path) -> Result<Elevated> {
+/// Serialize elevated helpers across sessions. A pre-existing object can only cause refusal.
+/// This is a one-shot process: the handle stays open through all reads, writes and recovery.
+pub(super) fn run_serialized(bytes: &[u8]) -> super::Exit {
+    use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name = wide(r"Global\KilnDoctorRegistryRepair");
+    // SAFETY: terminated name, default security. We use exclusive creation, not mutex ownership.
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() {
+        return super::Exit::Failed;
+    }
+    // SAFETY: read the status of CreateMutexW before calling anything else.
+    let result = if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        super::Exit::Refused
+    } else {
+        super::run_plan(bytes, &mut Hklm::new(), &crate::util::now_rfc3339()).0
+    };
+    // SAFETY: valid handle from CreateMutexW, closed once.
+    unsafe { CloseHandle(handle) };
+    result
+}
+
+/// Start this launcher with the checked plan as one hex argument and await its exit code.
+pub fn run_elevated(exe: &Path, choice: &str, plan: &super::Plan) -> Result<Elevated> {
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
     use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use std::os::windows::ffi::OsStrExt;
     let verb = wide("runas");
-    let file = wide(&exe.display().to_string());
-    // the plan path is the only argument after the mode: quoted, and a path with a quote in it is refused
-    let plan_text = plan.display().to_string();
-    if plan_text.contains('"') {
-        return Err(Error::invalid("the plan file's path has a quote in it"));
-    }
-    let params = wide(&format!("{} \"{plan_text}\"", super::HELPER_ARG));
+    let file: Vec<_> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let encoded = crate::hash::hex(&plan.to_bytes());
+    super::helper_plan(choice, &encoded).ok_or_else(|| Error::invalid("This repair needs the matching confirmation."))?;
+    let params = wide(&format!("{} {choice} {encoded}", super::HELPER_ARG));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -248,10 +272,13 @@ pub fn run_elevated(exe: &Path, plan: &Path) -> Result<Elevated> {
     }
     let mut code = 0u32;
     // SAFETY: hProcess is a valid process handle (SEE_MASK_NOCLOSEPROCESS); it is closed once below.
-    unsafe {
-        WaitForSingleObject(info.hProcess, INFINITE);
-        GetExitCodeProcess(info.hProcess, &mut code);
+    let known = unsafe {
+        let ok = WaitForSingleObject(info.hProcess, INFINITE) == 0 && GetExitCodeProcess(info.hProcess, &mut code) != 0;
         CloseHandle(info.hProcess);
+        ok
+    };
+    if !known {
+        return Err(Error::new(ErrorCode::Io, "Could not confirm the helper result. Check the Windows settings again."));
     }
     Ok(Elevated::Exited(code))
 }
@@ -270,17 +297,23 @@ mod tests {
         fn drop(&mut self) {
             let k = super::wide(&self.0);
             // SAFETY: k is NUL-terminated; only this test's scratch key under HKCU is removed.
-            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr()) };
+            let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr()) };
+            if !std::thread::panicking() {
+                assert_eq!(status, 0, "remove HKCU scratch tree");
+            }
         }
     }
 
     fn scratch(name: &str) -> (Scratch, Hklm) {
-        let prefix = format!(r"Software\KilnDoctorTest-{name}-{}", std::process::id());
+        let prefix = format!(r"Software\KilnDoctorTest-{name}-{}", request_id());
         (Scratch(prefix.clone()), Hklm::under(HKEY_CURRENT_USER, &prefix))
     }
 
     #[test]
     fn windows_registry_round_trips_every_type_under_a_scratch_key() {
+        for bad in [&[0x41u8, 0][..], &[0, 0xd8, 0, 0], &[1], &[0, 0, 0, 0]] {
+            assert!(matches!(super::decode(super::REG_SZ, bad), RegData::Other { .. }));
+        }
         let (_s, mut reg) = scratch("types");
         let key = r"A\B";
         let all = [
@@ -321,7 +354,7 @@ mod tests {
         assert_eq!(run_plan(&plan.to_bytes(), &mut reg, "2026-12-12T00:00:00Z").0, Exit::Done);
         assert_eq!(reg.value(IFEO, "MitigationOptions").unwrap(), Some(RegData::Binary(vec![0, 0, 0, 0, 0, 2, 0, 0])), "CFG's bits stay");
         assert_eq!(undo_records(&reg).len(), 1);
-        let undo = Plan::Undo { request: request_id(), record: request };
+        let undo = Plan::Undo { request: request_id(), record: request, digest: undo_records(&reg)[0].token() };
         assert_eq!(run_plan(&undo.to_bytes(), &mut reg, "2026-12-12T00:01:00Z").0, Exit::Done);
         assert_eq!(reg.value(IFEO, "MitigationOptions").unwrap(), Some(RegData::Binary(vec![0, 0, 0, 0, 0, 2, 0, 0x10])));
         assert!(undo_records(&reg).is_empty());

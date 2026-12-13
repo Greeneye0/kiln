@@ -58,15 +58,15 @@ export function WindowsSection({ gameId }: { gameId: GameId }) {
     else if (undo) toast.ok(t("doctor.admin.undone"));
     else toast.ok(o.action === "knowndlls-dinput8" ? t("doctor.admin.doneRestart") : t("doctor.admin.done"));
   };
-  const fix = async (f: DoctorAdminFinding) => {
+  const fix = async (f: DoctorAdminFinding, choice: string) => {
     setBusy(f.id);
-    try { outcome(await api.doctorAdminRepair(gameId, f.id, f.token), false); }
+    try { outcome(await api.doctorAdminRepair(gameId, f.id, f.token, choice), false); }
     catch (e) { toast.error(api.toKilnError(e)); }
     finally { setBusy(null); setAsking(null); await recheck(); }
   };
   const undo = async (r: DoctorAdminUndo) => {
     setBusy(r.id);
-    try { outcome(await api.doctorAdminUndo(r.id), true); }
+    try { outcome(await api.doctorAdminUndo(r.id, r.token), true); }
     catch (e) { toast.error(api.toKilnError(e)); }
     finally { setBusy(null); setUndoing(null); await recheck(); }
   };
@@ -126,16 +126,15 @@ export function WindowsSection({ gameId }: { gameId: GameId }) {
         )}
       </Card>
       {asking && (asking.lowersProtection
-        ? <ProtectionConfirm f={asking} busy={busy !== null} onClose={() => setAsking(null)} onFix={() => void fix(asking)} onKeep={() => void choose(asking, true)} />
+        ? <ProtectionConfirm key={asking.token} f={asking} busy={busy !== null} onClose={() => setAsking(null)} onFix={() => void fix(asking, asking.action)} onKeep={() => void choose(asking, true)} />
         : <Modal open onClose={() => busy === null && setAsking(null)} locked={busy !== null} title={adminWords(t, asking).title}
             footer={<>
               <Button onClick={() => setAsking(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>
-              <Button variant="primary" data-autofocus disabled={busy !== null} onClick={() => void fix(asking)}>
+              <Button variant="primary" data-autofocus disabled={busy !== null} onClick={() => void fix(asking, "fix")}>
                 {busy !== null ? <><Spinner /> {t("doctor.admin.waitingUac")}</> : t("doctor.admin.yes")}
               </Button>
             </>}>
             <div className="k-stack" style={{ gap: 10 }}>
-              <p style={{ margin: 0 }}>{t("doctor.confirm.lead")}</p>
               <Changes t={t} f={asking} />
               <p className="k-muted" style={{ margin: 0 }}>{t("doctor.admin.uac")}</p>
               <p className="k-muted" style={{ margin: 0 }}>{t("doctor.admin.undoNote")}</p>
@@ -151,7 +150,7 @@ export function WindowsSection({ gameId }: { gameId: GameId }) {
         {undoing && (
           <div className="k-stack" style={{ gap: 10 }}>
             <ul style={{ margin: 0, paddingLeft: 20 }} aria-label={t("doctor.confirm.listLabel")}>
-              {undoing.changes.map((c, i) => <li key={i}>{t("doctor.admin.putBack", { name: c.name || t("doctor.admin.defaultValue"), key: `HKLM\\${c.key}`, value: dataText(c.before) })}</li>)}
+              {undoing.changes.map((c, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{t("doctor.admin.putBack", { name: c.name || t("doctor.admin.defaultValue"), key: `HKLM\\${c.key}`, value: dataText(c.before) })}</li>)}
             </ul>
             {api.doctorAdminLowers(undoing.action) && <p className="k-muted" style={{ margin: 0 }}>{t("doctor.admin.undoProtection")}</p>}
             <p className="k-muted" style={{ margin: 0 }}>{t("doctor.admin.uac")}</p>

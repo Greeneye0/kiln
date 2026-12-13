@@ -17,7 +17,7 @@
 //!
 //! **Detection** ([`scan`]) runs unelevated: reading HKLM needs no administrator rights.
 //!
-//! **The repair** runs in a minimal elevated helper: the launcher writes a plan file ([`Plan`]) and starts its own exe
+//! **The repair** runs in a minimal elevated helper: the launcher passes a bounded hex plan directly to its own exe
 //! with [`HELPER_ARG`] and the `runas` verb (UAC). The helper ([`run_plan`]) accepts only a plan that names one
 //! [`Action`] and the hashes of the values the preview showed ([`Entry::hash`]): it lists the candidates itself from the
 //! compiled-in places, changes exactly those whose hash the plan names and only if every hash still matches one
@@ -35,9 +35,8 @@
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
 
-/// The launcher's one-shot elevated mode: `<launcher> --kiln-doctor-elevated <plan file>`.
+/// The launcher's one-shot elevated mode: `<launcher> --kiln-doctor-elevated <choice> <hex plan>`.
 pub const HELPER_ARG: &str = "--kiln-doctor-elevated";
 /// `HKLM\` + this: the game's Image File Execution Options.
 pub const IFEO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\enshrouded.exe";
@@ -49,8 +48,8 @@ pub const KNOWN_DLLS: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\
 pub const UNDO_KEY: &str = r"SOFTWARE\Kiln\Doctor\Undo";
 /// The game's exe name: every key and value here is about it.
 pub const GAME_EXE: &str = "enshrouded.exe";
-/// A plan file larger than this is refused.
-pub const PLAN_MAX: u64 = 16 * 1024;
+/// A plan larger than this is refused.
+pub const PLAN_MAX: u64 = 8 * 1024;
 /// An undo record larger than this is not written (nor read).
 pub const RECORD_MAX: usize = 64 * 1024;
 /// `GlobalFlag`'s Application Verifier bit (FLG_APPLICATION_VERIFIER).
@@ -272,7 +271,8 @@ pub fn is_game_exe_path(path: &str) -> bool {
     let b = p.as_bytes();
     let local = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
     let file = p.rsplit(['\\', '/']).next().unwrap_or("");
-    local && file.eq_ignore_ascii_case(GAME_EXE) && !p.chars().any(char::is_control) && p.len() <= 1024 && !p.contains("..")
+    local && file.eq_ignore_ascii_case(GAME_EXE) && !p.chars().any(char::is_control) && p.len() <= 1024
+        && p[3..].split(['\\', '/']).all(|part| !part.is_empty() && !part.ends_with(['.', ' ']) && !part.contains([':', '"', '<', '>', '|', '?', '*']))
 }
 
 /// Two Windows paths name the same file (case and separators ignored, `\\?\` dropped).
@@ -285,12 +285,15 @@ fn same_path(a: &str, b: &str) -> bool {
 /// is this exe.
 fn ifeo_keys(reg: &dyn Registry, exe: &str) -> Vec<String> {
     let mut keys = vec![IFEO.to_string()];
+    if !matches!(reg.value(IFEO, "UseFilter"), Ok(Some(RegData::Dword(1)))) {
+        return keys;
+    }
     for sub in reg.subkeys(IFEO).unwrap_or_default() {
-        if sub.contains('\\') || sub.is_empty() {
+        if sub.contains('\\') || sub.is_empty() || sub.chars().any(char::is_control) {
             continue;
         }
         let key = format!(r"{IFEO}\{sub}");
-        if reg.value(&key, "FilterFullPath").ok().flatten().as_ref().and_then(RegData::string).is_some_and(|p| same_path(p, exe)) {
+        if reg.value(&key, "FilterFullPath").ok().flatten().as_ref().and_then(RegData::string).is_some_and(|p| is_game_exe_path(p) && same_path(p, exe)) {
             keys.push(key);
         }
     }
@@ -333,26 +336,26 @@ fn with_mitigation_bits(d: &RegData, bits: u64) -> Option<RegData> {
     }
 }
 
-/// Compatibility flags that only change how the game is drawn (DPI, fullscreen optimizations, colours): players set
-/// these on purpose, and they don't stop Kiln. The layer fix keeps them.
-pub const DISPLAY_FLAGS: [&str; 11] = [
-    "HIGHDPIAWARE", "DPIUNAWARE", "GDIDPISCALING", "DISABLEDXMAXIMIZEDWINDOWEDMODE", "640X480", "256COLOR", "16BITCOLOR",
-    "PERPROCESSSYSTEMDPIFORCEOFF", "PERPROCESSSYSTEMDPIFORCEON", "DISABLETHEMES", "TRANSFORMLEGACYCOLORMANAGED",
-];
+/// Only remove known compatibility modes and the elevation flag. Unknown/custom flags stay.
+fn compatibility_mode(flag: &str) -> bool {
+    matches!(flag.to_ascii_uppercase().as_str(),
+        "RUNASADMIN" | "WIN95" | "WIN98" | "WINNT4SP5" | "WIN2000" | "WINXPSP2" | "WINXPSP3" |
+        "WINSRV03SP1" | "WINSRV08SP1" | "VISTARTM" | "VISTASP1" | "VISTASP2" | "WIN7RTM" | "WIN8RTM")
+}
 
 /// A layer value's flags (the `~` and `$` markers left out).
 pub fn layer_flags(value: &str) -> Vec<String> {
     value.split_whitespace().filter(|w| *w != "~" && *w != "$").map(str::to_string).collect()
 }
 
-/// The layer value without its non-display flags (None: nothing left, the value goes).
+/// The layer value without known compatibility modes or RUNASADMIN (None: nothing left, the value goes).
 fn layer_without_modes(value: &str) -> Option<String> {
     let mut out: Vec<&str> = Vec::new();
     let mut kept = false;
     for w in value.split_whitespace() {
         if w == "~" || w == "$" {
             out.push(w);
-        } else if DISPLAY_FLAGS.iter().any(|f| f.eq_ignore_ascii_case(w)) {
+        } else if !compatibility_mode(w) {
             out.push(w);
             kept = true;
         }
@@ -364,6 +367,7 @@ fn layer_without_modes(value: &str) -> Option<String> {
 /// outside these places is ever a candidate.
 pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
     let mut out = Vec::new();
+    if !is_game_exe_path(exe) { return out; }
     let entry = |key: &str, name: &str, data: RegData, after: Option<RegData>| Entry { key: key.to_string(), name: name.to_string(), data, after };
     match a {
         Action::IfeoDebugger => {
@@ -391,15 +395,12 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
             }
         }
         Action::AppcompatLayer => {
-            if !is_game_exe_path(exe) {
-                return out;
-            }
             for (name, d) in reg.values(LAYERS).unwrap_or_default() {
                 let Some(v) = d.string() else { continue };
                 if !same_path(&name, exe) || !is_game_exe_path(&name) {
                     continue;
                 }
-                if layer_flags(v).iter().all(|f| DISPLAY_FLAGS.iter().any(|d| d.eq_ignore_ascii_case(f))) {
+                if layer_flags(v).iter().all(|f| !compatibility_mode(f)) {
                     continue; // display settings only: nothing that stops Kiln
                 }
                 let after = layer_without_modes(v).map(|s| if matches!(d, RegData::ExpandSz(_)) { RegData::ExpandSz(s) } else { RegData::Sz(s) });
@@ -424,12 +425,16 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Vec<Entry> {
             }
         }
     }
+    out.retain(|e| allowed(&e.key, &e.name, Some(&e.data)) && allowed(&e.key, &e.name, e.after.as_ref()));
     out
 }
 
 /// A change the helper may write (to apply or to undo): only the allowlisted places, names and data shapes. A second
 /// guard after [`candidates`]: undo records are checked with it too.
 pub fn allowed(key: &str, name: &str, data: Option<&RegData>) -> bool {
+    if key.chars().chain(name.chars()).any(char::is_control) || data.and_then(RegData::string).is_some_and(|s| s.contains('\0')) {
+        return false;
+    }
     let ifeo_key = {
         let k = key.to_lowercase();
         let base = IFEO.to_lowercase();
@@ -448,7 +453,8 @@ pub fn allowed(key: &str, name: &str, data: Option<&RegData>) -> bool {
         return is_game_exe_path(name) && text(data);
     }
     if key.eq_ignore_ascii_case(KNOWN_DLLS) {
-        return data.is_none_or(|d| d.string().is_some_and(|s| s.trim().eq_ignore_ascii_case("dinput8.dll")));
+        return (name.eq_ignore_ascii_case("dinput8") || name.eq_ignore_ascii_case("dinput8.dll"))
+            && data.is_none_or(|d| d.string().is_some_and(|s| s.eq_ignore_ascii_case("dinput8.dll")));
     }
     false
 }
@@ -462,11 +468,11 @@ pub enum Plan {
     /// Carry out `action` on exactly the values whose [`Entry::hash`] is in `expect`.
     Apply { request: String, action: Action, exe: String, expect: Vec<String> },
     /// Put back what the repair with this request changed (its record in [`UNDO_KEY`]).
-    Undo { request: String, record: String },
+    Undo { request: String, record: String, digest: String },
 }
 
-/// The plan file (JSON): `{"format":1,"op":"apply","request":..,"action":..,"exe":..,"expect":[..]}` or
-/// `{"format":1,"op":"undo","request":..,"record":..}`. Any other field is refused.
+/// The plan (JSON): `{"format":1,"op":"apply","request":..,"action":..,"exe":..,"expect":[..]}` or
+/// `{"format":1,"op":"undo","request":..,"record":..,"expect":[..]}`. Any other field is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanFile {
@@ -489,21 +495,21 @@ fn is_hex(s: &str, len: usize) -> bool {
 }
 
 impl Plan {
-    /// The plan file's bytes.
+    /// The plan's bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let f = match self {
             Plan::Apply { request, action, exe, expect } => PlanFile {
                 format: 1, op: "apply".into(), request: request.clone(), action: Some(*action), exe: Some(exe.clone()), expect: Some(expect.clone()), record: None,
             },
-            Plan::Undo { request, record } => PlanFile {
-                format: 1, op: "undo".into(), request: request.clone(), action: None, exe: None, expect: None, record: Some(record.clone()),
+            Plan::Undo { request, record, digest } => PlanFile {
+                format: 1, op: "undo".into(), request: request.clone(), action: None, exe: None, expect: Some(vec![digest.clone()]), record: Some(record.clone()),
             },
         };
         serde_json::to_vec(&f).unwrap_or_default()
     }
 
-    /// Reads and checks a plan file's bytes: format 1, a 128-bit request id, and either an allowlisted action with the
-    /// game's exe path and 1 to 16 value hashes, or an undo of a 128-bit record id. Nothing else.
+    /// Reads and checks a plan's bytes: format 1, a 128-bit request id, and either an allowlisted action with the
+    /// game's exe path and 1 to 16 value hashes, or an undo of a record id and digest. Nothing else.
     pub fn parse(bytes: &[u8]) -> Result<Plan> {
         let bad = |why: &str| Error::new(ErrorCode::Refused, format!("Kiln Doctor's plan is not allowed: {why}"));
         if bytes.len() as u64 > PLAN_MAX {
@@ -523,7 +529,8 @@ impl Plan {
                 }
                 Ok(Plan::Apply { request: f.request, action, exe, expect })
             }
-            ("undo", None, None, None, Some(record)) if is_hex(&record, 32) => Ok(Plan::Undo { request: f.request, record }),
+            ("undo", None, None, Some(expect), Some(record)) if is_hex(&record, 32) && expect.len() == 1 && is_hex(&expect[0], 64) =>
+                Ok(Plan::Undo { request: f.request, record, digest: expect[0].clone() }),
             _ => Err(bad("not an apply or an undo")),
         }
     }
@@ -564,6 +571,42 @@ pub struct UndoRecord {
     pub changes: Vec<Kept>,
 }
 
+/// Bind the Undo dialog to the exact administrator-owned record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoPreview {
+    #[serde(flatten)]
+    pub record: UndoRecord,
+    pub token: String,
+}
+
+impl UndoRecord {
+    pub fn token(&self) -> String {
+        crate::hash::sha256_hex(&serde_json::to_vec(self).expect("serializable registry record"))
+    }
+
+    fn valid(&self, reg: &dyn Registry) -> bool {
+        if !is_game_exe_path(&self.exe) || !(1..=16).contains(&self.changes.len()) {
+            return false;
+        }
+        // Recompute the allowlisted transition on a private snapshot of the old values.
+        // Only filters that still target this executable qualify.
+        let mut before = Fake::default();
+        for key in ifeo_keys(reg, &self.exe).iter().skip(1) {
+            before.put(IFEO, "UseFilter", RegData::Dword(1));
+            before.put(key, "FilterFullPath", RegData::Sz(self.exe.clone()));
+        }
+        for c in &self.changes {
+            if !allowed(&c.key, &c.name, Some(&c.before)) || !allowed(&c.key, &c.name, c.after.as_ref()) {
+                return false;
+            }
+            before.put(&c.key, &c.name, c.before.clone());
+        }
+        let expected = candidates(&before, self.action, &self.exe);
+        expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
+            c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after))
+    }
+}
+
 /// The helper's exit codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -574,11 +617,13 @@ pub enum Exit {
     NotAllowed = 3,
     /// A write failed; what was written is put back.
     Failed = 4,
+    /// Repair or Undo could not be verified or rolled back completely. Keep the record.
+    Incomplete = 5,
 }
 
 impl Exit {
     pub fn from_code(code: u32) -> Option<Exit> {
-        [Exit::Done, Exit::Refused, Exit::NotAllowed, Exit::Failed].into_iter().find(|e| *e as u32 == code)
+        [Exit::Done, Exit::Refused, Exit::NotAllowed, Exit::Failed, Exit::Incomplete].into_iter().find(|e| *e as u32 == code)
     }
 }
 
@@ -594,33 +639,35 @@ fn write(reg: &mut dyn Registry, key: &str, name: &str, data: Option<&RegData>) 
     }
 }
 
-/// Puts each (key, name, data) back, newest first, ignoring errors (a rollback does what it can).
-fn roll_back(reg: &mut dyn Registry, done: &[(String, String, Option<RegData>)]) {
-    for (key, name, data) in done.iter().rev() {
-        let _ = write(reg, key, name, data.as_ref());
-    }
+type Write = (String, String, Option<RegData>, Option<RegData>);
+
+fn matches_value(reg: &dyn Registry, key: &str, name: &str, expected: &Option<RegData>) -> bool {
+    matches!(reg.value(key, name), Ok(value) if value == *expected)
 }
 
-/// Writes `changes` (key, name, new data) in order and reads each back; on any failure puts back what was written
-/// (`old`) and fails.
-fn write_all(reg: &mut dyn Registry, changes: &[(String, String, Option<RegData>, Option<RegData>)]) -> std::result::Result<(), String> {
-    let mut done: Vec<(String, String, Option<RegData>)> = Vec::new();
-    for (key, name, old, new) in changes {
-        let ok = write(reg, key, name, new.as_ref()).map_err(|e| e.message).and_then(|()| match reg.value(key, name) {
-            Ok(now) if now == *new => Ok(()),
-            Ok(_) => Err(format!("{key}\\{name} did not take the change")),
-            Err(e) => Err(e.message),
-        });
-        done.push((key.clone(), name.clone(), old.clone()));
-        if let Err(e) = ok {
-            roll_back(reg, &done);
-            return Err(e);
+/// Recheck before each write. Roll back only values this run wrote and verify each restoration,
+/// including absence. Preserve the record if recovery could not be proved.
+fn write_all(reg: &mut dyn Registry, changes: &[Write]) -> std::result::Result<(), (Exit, String)> {
+    for (i, (key, name, old, new)) in changes.iter().enumerate() {
+        let current = matches_value(reg, key, name, old);
+        let wrote = current && write(reg, key, name, new.as_ref()).is_ok();
+        if wrote && matches_value(reg, key, name, new) {
+            continue;
         }
+        let mut exit = if current { Exit::Failed } else { Exit::Refused };
+        for (k, n, was, now) in changes[..i + usize::from(wrote)].iter().rev() {
+            if !matches_value(reg, k, n, was) && (!matches_value(reg, k, n, now)
+                || write(reg, k, n, was.as_ref()).is_err() || !matches_value(reg, k, n, was))
+            {
+                exit = Exit::Incomplete;
+            }
+        }
+        return Err((exit, format!("could not verify change to {key} {name}")));
     }
     Ok(())
 }
 
-/// The elevated helper's work for one plan file's bytes (the launcher's [`HELPER_ARG`] mode runs it on HKLM). Returns
+/// The elevated helper's work for one plan's bytes (the launcher's [`HELPER_ARG`] mode runs it on HKLM). Returns
 /// the exit code and a line for the helper's own diagnostics.
 pub fn run_plan(bytes: &[u8], reg: &mut dyn Registry, now: &str) -> (Exit, String) {
     let plan = match Plan::parse(bytes) {
@@ -629,17 +676,13 @@ pub fn run_plan(bytes: &[u8], reg: &mut dyn Registry, now: &str) -> (Exit, Strin
     };
     match plan {
         Plan::Apply { request, action, exe, expect } => {
-            let live = candidates(reg, action, &exe);
-            let mut chosen: Vec<Entry> = Vec::new();
-            for h in &expect {
-                match live.iter().find(|e| &e.hash() == h) {
-                    Some(e) if !chosen.contains(e) => chosen.push(e.clone()),
-                    Some(_) => {}
-                    None => return (Exit::Refused, "a value changed since the check".into()),
-                }
-            }
-            if chosen.iter().any(|e| !allowed(&e.key, &e.name, Some(&e.data)) || !allowed(&e.key, &e.name, e.after.as_ref())) {
-                return (Exit::NotAllowed, "a value outside the allowlist".into());
+            let chosen = candidates(reg, action, &exe);
+            let mut actual: Vec<_> = chosen.iter().map(Entry::hash).collect();
+            let mut expected = expect;
+            actual.sort();
+            expected.sort();
+            if actual != expected || actual.windows(2).any(|pair| pair[0] == pair[1]) {
+                return (Exit::Refused, "values changed since the check".into());
             }
             if reg.values(&record_key(&request)).map(|v| !v.is_empty()).unwrap_or(true) {
                 return (Exit::Refused, "this request ran already".into());
@@ -660,35 +703,46 @@ pub fn run_plan(bytes: &[u8], reg: &mut dyn Registry, now: &str) -> (Exit, Strin
             if let Err(e) = reg.set(&record_key(&request), "record", &RegData::Sz(json)) {
                 return (Exit::Failed, format!("the undo record could not be written: {}", e.message));
             }
+            if read_record(reg, &request).as_ref() != Some(&record) || !record.valid(reg) {
+                let _ = reg.delete_key(&record_key(&request));
+                return (Exit::Failed, "could not verify the undo record".into());
+            }
             let writes: Vec<_> = chosen.iter().map(|e| (e.key.clone(), e.name.clone(), Some(e.data.clone()), e.after.clone())).collect();
             match write_all(reg, &writes) {
                 Ok(()) => (Exit::Done, format!("{} changed {} value(s)", action.id(), writes.len())),
-                Err(why) => {
-                    let _ = reg.delete_key(&record_key(&request));
-                    (Exit::Failed, why)
+                Err(failure) => {
+                    if failure.0 != Exit::Incomplete {
+                        let _ = reg.delete_key(&record_key(&request));
+                    }
+                    failure
                 }
             }
         }
-        Plan::Undo { record, .. } => {
+        Plan::Undo { record, digest, .. } => {
             let rec = match read_record(reg, &record) {
                 Some(r) => r,
                 None => return (Exit::Refused, "no undo record".into()),
             };
-            if rec.changes.iter().any(|k| !allowed(&k.key, &k.name, Some(&k.before)) || !allowed(&k.key, &k.name, k.after.as_ref())) {
+            if !rec.valid(reg) {
                 return (Exit::NotAllowed, "the undo record names a value outside the allowlist".into());
             }
+            if digest != rec.token() {
+                return (Exit::Refused, "the undo record changed".into());
+            }
             for k in &rec.changes {
-                if reg.value(&k.key, &k.name).ok().flatten() != k.after {
+                if !matches_value(reg, &k.key, &k.name, &k.after) {
                     return (Exit::Refused, format!("{}\\{} changed since the repair", k.key, k.name));
                 }
             }
             let writes: Vec<_> = rec.changes.iter().map(|k| (k.key.clone(), k.name.clone(), k.after.clone(), Some(k.before.clone()))).collect();
             match write_all(reg, &writes) {
                 Ok(()) => {
-                    let _ = reg.delete_key(&record_key(&record));
+                    if reg.delete_key(&record_key(&record)).is_err() {
+                        return (Exit::Incomplete, "could not retire the undo record".into());
+                    }
                     (Exit::Done, format!("{} undone", rec.action.id()))
                 }
-                Err(why) => (Exit::Failed, why),
+                Err(failure) => failure,
             }
         }
     }
@@ -713,25 +767,29 @@ pub fn undo_records(reg: &dyn Registry) -> Vec<UndoRecord> {
     v
 }
 
-/// The elevated mode's entry (`<launcher> --kiln-doctor-elevated <plan file>`): reads the plan (bounded), runs it on
-/// HKLM, exits with [`Exit`]. Writes no file; shows nothing.
-pub fn helper_main(plan_file: &Path) -> i32 {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(plan_file).and_then(|f| f.take(PLAN_MAX + 1).read_to_end(&mut bytes));
-    if read.is_err() {
-        return Exit::NotAllowed as i32;
+/// Only hex and a fixed action marker cross UAC. The elevated process never opens a caller-supplied path.
+/// An ordinary confirmation cannot authorize either of the two protection changes.
+pub fn helper_plan(choice: &str, encoded: &str) -> Option<Vec<u8>> {
+    if encoded.len() > 2 * PLAN_MAX as usize || encoded.len() % 2 != 0 || !is_hex(encoded, encoded.len()) {
+        return None;
     }
+    let bytes = (0..encoded.len()).step_by(2).map(|i| u8::from_str_radix(&encoded[i..i + 2], 16))
+        .collect::<std::result::Result<Vec<_>, _>>().ok()?;
+    let required = match Plan::parse(&bytes).ok()? {
+        Plan::Apply { action, .. } if action.lowers_protection() => action.id(),
+        Plan::Apply { .. } => "fix",
+        Plan::Undo { .. } => "undo",
+    };
+    (choice == required).then_some(bytes)
+}
+
+pub fn helper_main(choice: &str, encoded: &str) -> i32 {
     #[cfg(windows)]
-    {
-        let (code, _) = run_plan(&bytes, &mut win::Hklm::new(), &crate::util::now_rfc3339());
-        code as i32
+    if let Some(bytes) = helper_plan(choice, encoded) {
+        return win::run_serialized(&bytes) as i32;
     }
-    #[cfg(not(windows))]
-    {
-        let _ = bytes;
-        Exit::NotAllowed as i32
-    }
+    let _ = (choice, encoded);
+    Exit::NotAllowed as i32
 }
 
 // ---------------------------------------------------------------- what the page shows
@@ -769,7 +827,7 @@ pub struct AdminScan {
     pub supported: bool,
     pub findings: Vec<AdminFinding>,
     /// Repairs that can be undone (the helper's records), newest first.
-    pub undo: Vec<UndoRecord>,
+    pub undo: Vec<UndoPreview>,
 }
 
 /// What the player chose for the fixes that lower a protection (`<data>/doctor/choices.json`).
@@ -842,7 +900,7 @@ fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String,
              loading. The fix switches it off for enshrouded.exe only. Undo switches it on again.".into(), args),
         Action::AppcompatLayer => {
             let flags: Vec<String> = entries.iter().flat_map(|e| e.data.string().map(layer_flags).unwrap_or_default()).collect();
-            let gone: Vec<&String> = flags.iter().filter(|f| !DISPLAY_FLAGS.iter().any(|d| d.eq_ignore_ascii_case(f))).collect();
+            let gone: Vec<&String> = flags.iter().filter(|f| compatibility_mode(f)).collect();
             args.insert("flags".into(), gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
             (Level::Warning, "The game is set to run in a compatibility mode for all users.".into(), format!(
                 "Windows' compatibility settings for this game's exe (all users) say: {}. A compatibility mode or \"run as \
@@ -883,17 +941,19 @@ pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> AdminScan {
             args,
             lowers_protection: a.lowers_protection(),
             kept,
-            token: hashes.join(","),
+            token: super::token_of(&[exe.into(), a.id().into(), hashes.join(",")]),
         });
     }
     findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.action.cmp(&b.action)));
-    AdminScan { supported: true, findings, undo: undo_records(reg) }
+    AdminScan { supported: true, findings, undo: undo_records(reg).into_iter()
+        .filter(|r| r.valid(reg) && (r.action == Action::KnowndllsDinput8 || same_path(&r.exe, exe)))
+        .map(|record| UndoPreview { token: record.token(), record }).collect() }
 }
 
 /// The plan for finding `id` of a fresh scan, the one whose preview showed `token`. Refused when it changed since.
 pub fn plan_for(scan: &AdminScan, id: &str, token: &str, exe: &str, request: &str) -> Result<Plan> {
     let f = scan.findings.iter().find(|f| f.id == id).ok_or_else(|| Error::not_found(format!("Kiln Doctor finds no \"{id}\" now: check again.")))?;
-    if f.token != token {
+    if f.kept.is_some() || f.token != token {
         return Err(Error::new(ErrorCode::Conflict, "The Windows setting changed since the check: check again, then look at the repair before you say yes."));
     }
     Ok(Plan::Apply { request: request.into(), action: f.action, exe: exe.into(), expect: f.entries.iter().map(Entry::hash).collect() })
@@ -942,6 +1002,7 @@ pub fn outcome(e: Elevated, action: Action, request: &str, undo: bool) -> Result
             Some(Exit::Refused) => Err(Error::new(ErrorCode::Conflict, format!("{what} changed nothing: the Windows setting is not as the check showed. Check again."))),
             Some(Exit::NotAllowed) => Err(Error::new(ErrorCode::Refused, format!("{what} changed nothing: Kiln Doctor's helper refused it."))),
             Some(Exit::Failed) => Err(Error::new(ErrorCode::Permission, format!("{what} could not change the setting; what it had changed is back as it was."))),
+            Some(Exit::Incomplete) => Err(Error::new(ErrorCode::Io, format!("{what} could not be verified. Check the Windows settings and the saved Undo record before trying again."))),
             None => Err(Error::new(ErrorCode::Internal, format!("Kiln Doctor's helper ended with {code}."))),
         },
     }

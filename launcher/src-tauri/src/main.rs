@@ -53,11 +53,12 @@ fn main() {
     // `<launcher> --kiln-ctrl-c <pid>`: the short-lived helper that sends a Windows server its Ctrl-C (Stop), so the
     // launcher itself never attaches to the server's console (kiln_manage::server::run::set_ctrl_c_helper)
     let args: Vec<String> = std::env::args().collect();
-    // `<launcher> --kiln-doctor-elevated <plan file>`: Kiln Doctor's helper, started through Windows' administrator
-    // prompt for one Windows setting fix or its undo. It reads the plan, carries out only the fixed allowlist
-    // (kiln_manage::doctor::admin), exits with its code. No window, no data folder lock, nothing else.
-    if args.len() == 3 && args[1] == kiln_manage::doctor::admin::HELPER_ARG {
-        std::process::exit(kiln_manage::doctor::admin::helper_main(std::path::Path::new(&args[2])));
+    // Never fall through to the full launcher on a malformed elevated invocation.
+    if args.get(1).is_some_and(|a| a == kiln_manage::doctor::admin::HELPER_ARG) {
+        std::process::exit(match args.as_slice() {
+            [_, _, choice, plan] => kiln_manage::doctor::admin::helper_main(choice, plan),
+            _ => kiln_manage::doctor::admin::Exit::NotAllowed as i32,
+        });
     }
     let nxm = match nxm_argument(&args) {
         Ok(link) => link,
