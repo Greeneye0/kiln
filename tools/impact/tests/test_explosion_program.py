@@ -258,6 +258,18 @@ class ExplosionGuard(unittest.TestCase):
         self.assertIn((0xc2aac3ba, 0xb04d0e7a), calls)
         self.assertIn((0xc3aac54d, 0x91f30b26), calls)
 
+    def test_unset_keeps_the_complete_base_call_encoding(self):
+        # 022447dd4 explosion_area.bin, from the first argument push through the native hash.
+        # Looking up variable names in the new program alone would miss renumbered slots.
+        expected = [12] * 9 + [
+            11, 0xffff000e, 11, 0xffff0001, 11, 0xffff000b, 11, 0xffff000a, 12, 12, 12,
+            11, 0xffff000c, 12, 11, 0xffff000d, 11, 0xffff000f, 11, 0xffff0010, 11, 0xffff0017,
+            11, 0xffff0016, 11, 0xffff0012, 11, 0xffff0018, 19, 0xc2aac3ba, 0xb04d0e7a,
+        ]
+        code = build().code
+        end = code.index(0xc2aac3ba) + 2
+        self.assertEqual(expected, code[end - len(expected):end])
+
     def test_the_defaults_leave_the_choice_unset(self):
         p = build()
         self.assertEqual(0, Vm(p, []).read(p.var_index("SetBlockable::value")))
