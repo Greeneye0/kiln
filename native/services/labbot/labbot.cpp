@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "../../core/src/player_input_bits.h"
 #include "bot.h"
 #include "input_services.h"
 #include "game_functions/labbot.g.h"
@@ -372,18 +373,8 @@ struct TypesFields final : labbot::Fields {
     }
     bool enum_value(std::string_view type, std::string_view name, int64_t* value) override {
         if (t->header.size < offsetof(KilnTypesApi, type_enum) + sizeof t->type_enum || !t->type_enum) return false;
-        const KilnType* ty = find(type);
-        KilnTypeInfo ti;
-        if (!info(ty, &ti) || ti.kind != KILN_TYPE_ENUM) return false;
-        for (uint32_t i = 0; i < ti.field_count; ++i) {
-            KilnStr label{};
-            int64_t v;
-            if (t->type_enum(ty, i, &label, &v) == KILN_OK && label.ptr && std::string_view(label.ptr, label.len) == name) {
-                *value = v;
-                return true;
-            }
-        }
-        return false;
+        *value = kiln::player_input_index(*t, find(type), name);
+        return *value >= 0;
     }
     uint32_t size_of(std::string_view type) override {
         KilnTypeInfo ti;

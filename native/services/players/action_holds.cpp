@@ -11,6 +11,7 @@
 
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/owners_internal.h"
+#include "../../core/src/player_input_bits.h"
 #include "action_holds.h"
 #include "action_holds_link.h"
 #include "action_holds_state.h"
@@ -143,8 +144,8 @@ bool bind_frame_layout(FrameLayout& layout) {
     KilnTypeInfo info{};
     if (!type_info(*types, input, info) || info.kind != KILN_TYPE_ENUM) return false;
     const auto bit = [&](const char* name) -> uint64_t {
-        int64_t index = -1;
-        return enum_value(*types, input, info.field_count, name, index) && index >= 0 && index < 64 ? uint64_t{1} << index : 0;
+        const auto index = player_input_index(*types, input, name);
+        return index < 0 ? 0 : uint64_t{1} << index;
     };
     const uint64_t jump = bit("Jump");
     constexpr const char* movement[] = {"Jump", "DiveAscend", "DiveDescend", "Sprint", "Walk", "Sneak"};

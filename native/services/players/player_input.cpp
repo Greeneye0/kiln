@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 
+#include "../../core/src/player_input_bits.h"
 #include "game_functions/gameplay.g.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
@@ -95,8 +96,10 @@ void resolve_layout() {
     }
     if (checked_field(t, ClientInputType, "digitalInput", client_size, sizeof(uint64_t), g_layout.digital)) {
         g_layout.digital += client;
+        const auto* buttons = t->type_by_name(str(ButtonType));
         for (size_t i = 0; i < std::size(Buttons); ++i) {
-            g_layout.digital_bits[i] = game_enum::bit(t, ButtonType, Buttons[i].name, 64);
+            const auto index = player_input_index(*t, buttons, Buttons[i].name);
+            g_layout.digital_bits[i] = index < 0 ? 0 : uint64_t{1} << index;
             if (g_layout.digital_bits[i]) g_layout.fields |= Buttons[i].field;
         }
     }
@@ -291,7 +294,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
     field("players.input.move", KILN_PLAYER_INPUT_MOVE, "PlayerInput.fromClient.movementStick is missing or its size changed");
     field("players.input.look", KILN_PLAYER_INPUT_LOOK, "PlayerInput.fromClient.camera.orientation is missing or its size changed");
     for (const auto& button : Buttons)
-        field(button.row, button.field, "this PlayerInputType bit or PlayerInput.fromClient.digitalInput did not resolve");
+        field(button.row, button.field, "PlayerInput.fromClient.digitalInput or a unique PlayerInputType bit did not resolve");
 }
 
 uint32_t KILN_CALL fields() { return g_fields.load(std::memory_order_acquire); }
