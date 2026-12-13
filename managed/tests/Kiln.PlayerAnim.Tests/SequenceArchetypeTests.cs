@@ -16,7 +16,8 @@ public sealed unsafe class SequenceArchetypeTests
     private static uint _locoIdle, _locoMoving;
     private static int _captureFailOnce;
     private static bool _rangedBusy;
-    private static bool _deferSwapToPending;
+    private static bool _deferSwapToPending, _deferStopToPending;
+    private static ulong _playerSession;
     private static Native.Ticket _activeTicket;
     private static Native.Ticket _pendingTicket;
     private static Native.Ticket _lastExpected;
@@ -475,8 +476,10 @@ public sealed unsafe class SequenceArchetypeTests
         }
     }
 
-    [Fact]
-    public void Dropped_pending_swap_stops_previous_pose_instead_of_orphaning_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dropped_pending_swap_stops_previous_pose_instead_of_orphaning_it(bool released)
     {
         using var kiln = new KilnHarness();
         var mod = kiln.Load<ProbeMod>(new ModManifest("pose-dropped-swap"));
@@ -507,10 +510,70 @@ public sealed unsafe class SequenceArchetypeTests
 
             // Engine drops pending trot without replacing active saddle.
             _pendingTicket = default;
+            if (released) kiln.As(mod, () => Assert.True(ActorAnimations.Release(trot.Lease!)));
             kiln.Step();
-            Assert.Equal(AnimationPlaybackStatus.Unavailable, trot.Lease!.Status);
+            Assert.Equal(released ? AnimationPlaybackStatus.Released : AnimationPlaybackStatus.Unavailable, trot.Lease!.Status);
             Assert.Equal(1u, _stopCalls);
             Assert.Equal(0u, _activeAsset);
+        }
+        finally
+        {
+            tables.Remove(Native.Service);
+            statesTable.SetValue(null, previousTable);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Dropped_stop_retries_only_for_the_original_rider(bool pendingSwap, bool rejoin)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("pose-stop"));
+        kiln.Boot();
+        var statesTable = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previousTable = statesTable.GetValue(null);
+        Native.Table table = default;
+        var tables = InstallNativeTable(kiln, &table);
+        try
+        {
+            ResetState();
+            var player = new EntityId(1);
+            var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(player, "saddle"));
+            kiln.Step();
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Playing, pose.Lease!.Status);
+            var original = _activeTicket;
+            if (pendingSwap)
+            {
+                _deferSwapToPending = true;
+                kiln.As(mod, () => Assert.True(ActorAnimations.Release(pose.Lease!)));
+                pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(player, "trot"));
+                kiln.Step();
+                Assert.NotEqual(0u, _pendingTicket.Id);
+                Assert.Equal(original, _activeTicket);
+            }
+            _deferStopToPending = true;
+            kiln.As(mod, () => Assert.True(ActorAnimations.Release(pose.Lease!)));
+            kiln.Step();
+            Assert.Equal(1u, _stopCalls);
+            Assert.Equal(original, _activeTicket);
+            Assert.NotEqual(0u, _pendingTicket.Id);
+            kiln.Step(); // Stop still pending. Never queue a duplicate.
+            Assert.Equal(1u, _stopCalls);
+
+            // Input cleared before the engine consumed the stop. A new connection can reuse even the same ticket.
+            _pendingTicket = default;
+            _deferStopToPending = false;
+            if (rejoin) _playerSession++;
+            else _layout++;
+            kiln.Step();
+            Assert.Equal(rejoin ? 1u : 2u, _stopCalls);
+            Assert.Equal(rejoin ? original : default, _activeTicket);
+            Assert.Equal(AnimationPlaybackStatus.Released, pose.Lease!.Status);
+            kiln.Step();
+            Assert.Equal(rejoin ? 1u : 2u, _stopCalls);
         }
         finally
         {
@@ -532,7 +595,8 @@ public sealed unsafe class SequenceArchetypeTests
         _locoMoving = 0;
         _captureFailOnce = 0;
         _rangedBusy = false;
-        _deferSwapToPending = false;
+        _deferSwapToPending = _deferStopToPending = false;
+        _playerSession = 1;
         _activeTicket = default;
         _pendingTicket = default;
         _lastExpected = default;
@@ -580,14 +644,14 @@ public sealed unsafe class SequenceArchetypeTests
             _captureFailOnce = 0;
             return rc;
         }
-        *target = new(actor, _generation, _session, _layout, 1);
+        *target = new(actor, _generation, _session, _layout, _playerSession);
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove)
     {
-        if (target->Layout != _layout || target->Generation != _generation) return 101;
+        if (target->Layout != _layout || target->Generation != _generation || target->PlayerSession != _playerSession) return 101;
         if (idle != null) *idle = _locoIdle;
         if (move != null) *move = _locoMoving;
         if (newIdle != null) _locoIdle = *newIdle;
@@ -605,7 +669,7 @@ public sealed unsafe class SequenceArchetypeTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SequenceFrame(Native.Target* target, Native.Frame* frame)
     {
-        if (target->Layout != _layout || target->Generation != _generation) return 101;
+        if (target->Layout != _layout || target->Generation != _generation || target->PlayerSession != _playerSession) return 101;
         *frame = new Native.Frame
         {
             Active = _activeAsset != 0 ? _activeTicket : default,
@@ -619,7 +683,7 @@ public sealed unsafe class SequenceArchetypeTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SequenceChange(Native.Target* target, uint asset, Native.Ticket* expected, Native.Ticket* queued)
     {
-        if (target->Layout != _layout || target->Generation != _generation) return 101;
+        if (target->Layout != _layout || target->Generation != _generation || target->PlayerSession != _playerSession) return 101;
         if (asset == 0)
         {
             if (expected->Id != 0 && _pendingTicket == *expected)
@@ -632,9 +696,15 @@ public sealed unsafe class SequenceArchetypeTests
                 }
             }
             if (_pendingTicket.Id != 0 || _activeAsset == 0 || *expected != _activeTicket) return 105;
+            _stopCalls++;
+            if (_deferStopToPending)
+            {
+                _pendingTicket = new Native.Ticket(42, ++_nextCall, 100);
+                *queued = _pendingTicket;
+                return 0;
+            }
             _activeAsset = 0;
             _activeTicket = default;
-            _stopCalls++;
             *queued = default;
             return 0;
         }

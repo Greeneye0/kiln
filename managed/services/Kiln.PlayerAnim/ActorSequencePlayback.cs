@@ -105,15 +105,10 @@ public static unsafe partial class ActorAnimations
         if (stopRc == StaleTarget && TryRefreshTarget(table, layers, ref currentTarget, ref stopRc))
             stopRc = table->SequenceChange(&currentTarget, 0, &previousTicket, &ignored);
         target = currentTarget;
-        if (stopRc == 0)
-        {
-            Yield(previousRequest, AnimationPlaybackStatus.Interrupted);
-            layers.Sequence = null;
-        }
-        else
-        {
-            layers.Sequence = new(previousRequest, previousTicket, clock) { Seen = true };
-        }
+        if (stopRc == 0) Yield(previousRequest, AnimationPlaybackStatus.Interrupted);
+        // A queued stop can be dropped before actor_animation consumes it. Keep watching
+        // the old ticket until the same spawn actually leaves the pose.
+        layers.Sequence = new(previousRequest, previousTicket, clock) { Seen = true };
     }
 
     private static void TickSequence(PlayerAnimNative.Table* table, ActorLayers layers, uint clock)
@@ -153,6 +148,8 @@ public static unsafe partial class ActorAnimations
                     return;
                 }
 
+                // Wait for a stop or another native input to be consumed before touching this ticket again.
+                if (!ownsPending && frame.Pending.Id != 0) return;
                 var owned = active.Ticket;
                 if (winner is not null && ownsActive && !ownsPending)
                 {
@@ -182,8 +179,10 @@ public static unsafe partial class ActorAnimations
                     SettlePrevious(table, layers, ref target, prevReq, active.PreviousTicket, clock);
                     return;
                 }
-                layers.Sequence = null;
-                return; // let the engine take the stop before starting the new winner
+                // Cancelling an unconsumed start is final. A stop of an active pose still
+                // needs confirmation on the next frame, even after its lease was released.
+                if (!ownsActive) layers.Sequence = null;
+                return;
             }
 
             if (!active.Seen && active.PreviousRequest is { } droppedPrevReq && active.PreviousTicket.Id != 0 &&
@@ -196,7 +195,7 @@ public static unsafe partial class ActorAnimations
                 }
                 else
                 {
-                    End(active.Request, AnimationPlaybackStatus.Unavailable);
+                    Yield(active.Request, AnimationPlaybackStatus.Unavailable);
                     SettlePrevious(table, layers, ref target, droppedPrevReq, active.PreviousTicket, clock);
                 }
                 return;
