@@ -7,15 +7,13 @@ namespace Kiln;
 
 // Pin the directory during lookup. Checking the attributes of successive path strings alone lets a
 // rename between the check and the open redirect the operation. This wrapper is used only by ModFiles.
-internal sealed class ModFileDirectory : IDisposable
+internal sealed partial class ModFileDirectory : IDisposable
 {
     private readonly List<SafeFileHandle> _dirs = [];
     private string _path = "";
     private readonly bool _followLinks;
     private ModFileDirectory(bool followLinks) => _followLinks = followLinks;
     private SafeFileHandle Handle => _dirs[^1];
-    private string Listing => OperatingSystem.IsWindows() ? _path :
-        (OperatingSystem.IsMacOS() ? "/dev/fd/" : "/proc/self/fd/") + Handle.DangerousGetHandle();
     private static readonly EnumerationOptions Options = new() { AttributesToSkip = 0, IgnoreInaccessible = false,
         MatchCasing = MatchCasing.CaseSensitive };
 
@@ -157,17 +155,24 @@ internal sealed class ModFileDirectory : IDisposable
 
     internal bool Named(string part, bool directory)
     {
-        foreach (var entry in new DirectoryInfo(Listing).EnumerateFileSystemInfos(part, Options))
+        foreach (var entry in Entries(part))
         {
             if (entry.Name != part) continue;
             if (!_followLinks && (entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("mod file path crosses a link: " + part);
-            return HasTarget(entry) && ((entry.Attributes & FileAttributes.Directory) != 0) == directory;
+            return ((entry.Attributes & FileAttributes.Directory) != 0) == directory;
         }
         return false;
     }
 
-    internal IEnumerable<(string Name, FileAttributes Attributes)> Entries() => new DirectoryInfo(Listing)
-        .EnumerateFileSystemInfos("*", Options).Where(HasTarget).Select(f => (f.Name, f.Attributes));
+    internal IEnumerable<(string Name, FileAttributes Attributes)> Entries() => Entries(null);
+
+    private IEnumerable<(string Name, FileAttributes Attributes)> Entries(string? name)
+    {
+        if (OperatingSystem.IsMacOS()) return MacEntries(name);
+        var listing = OperatingSystem.IsWindows() ? _path : "/proc/self/fd/" + Handle.DangerousGetHandle();
+        return new DirectoryInfo(listing).EnumerateFileSystemInfos(name ?? "*", Options)
+            .Where(HasTarget).Select(f => (f.Name, f.Attributes));
+    }
 
     private bool Enter(string part)
     {

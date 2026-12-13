@@ -28,6 +28,7 @@
     <!-- KilnBakeClean reads baked files as the game does (bounded) -->
     <Compile Include="../Kiln.Api/BakedFiles.cs" Link="Shared/BakedFiles.cs" />
     <Compile Include="../Kiln.Api/ModFileDirectory.cs" Link="Shared/ModFileDirectory.cs" />
+    <Compile Include="../Kiln.Api/ModFileDirectory.Mac.cs" Link="Shared/ModFileDirectory.Mac.cs" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
     <None Include="Sdk/*.props;Sdk/*.targets" Exclude="Sdk/Kiln.Version.props" Pack="true" PackagePath="Sdk/" />

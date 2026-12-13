@@ -23,6 +23,61 @@ public sealed class PackageFilesTests : ModsFixture
         Assert.Equal("content", reader.ReadToEnd());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Directory_lookups_and_listings_are_independent_and_exact(bool followLinks)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Root, "views")).FullName;
+        Directory.CreateDirectory(Path.Combine(root, "nested"));
+        File.WriteAllText(Path.Combine(root, "Leaf-桜"), "original");
+        using var view = ModFileDirectory.Open(root, "", followLinks);
+        Assert.NotNull(view);
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.Move(root, root + "-moved");
+            Directory.CreateDirectory(Path.Combine(root, "Leaf-桜"));
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            using var listing = view.Entries().GetEnumerator();
+            Assert.True(listing.MoveNext());
+            Assert.True(view.Named("nested", directory: true));
+            Assert.False(view.Named("leaf-桜", directory: false));
+            Assert.False(view.Named("missing", directory: false));
+            Assert.False(view.Named("Leaf-桜", directory: true));
+            using var reader = new StreamReader(view.Read("Leaf-桜")!);
+            Assert.Equal("original", reader.ReadToEnd());
+            var entries = view.Entries().ToDictionary(e => e.Name, e => e.Attributes);
+            Assert.Equal(2, entries.Count);
+            Assert.True(entries["nested"].HasFlag(FileAttributes.Directory));
+            Assert.False(entries["Leaf-桜"].HasFlag(FileAttributes.Directory));
+            Assert.True(listing.MoveNext());
+            Assert.False(listing.MoveNext());
+        }
+    }
+
+    [Fact]
+    public void Strict_and_folder_views_distinguish_link_attributes_and_target_types()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Root, "aliases")).FullName;
+        var nested = Directory.CreateDirectory(Path.Combine(root, "nested")).FullName;
+        File.WriteAllText(Path.Combine(nested, "value"), "content");
+        Directory.CreateSymbolicLink(Path.Combine(root, "alias"), "nested");
+        File.CreateSymbolicLink(Path.Combine(root, "broken"), "missing");
+        using var strict = ModFileDirectory.Open(root, "")!;
+        Assert.Throws<IOException>(() => strict.Named("alias", directory: true));
+        Assert.Throws<IOException>(() => strict.Named("broken", directory: false));
+        Assert.Equal(2, strict.Entries().Count(e => e.Attributes.HasFlag(FileAttributes.ReparsePoint)));
+        using var folder = ModFileDirectory.Open(root, "", followLinks: true)!;
+        Assert.True(folder.Named("alias", directory: true));
+        Assert.False(folder.Named("alias", directory: false));
+        Assert.False(folder.Named("broken", directory: false));
+        var entries = folder.Entries().ToDictionary(e => e.Name, e => e.Attributes);
+        Assert.True(entries["alias"].HasFlag(FileAttributes.Directory | FileAttributes.ReparsePoint));
+        Assert.DoesNotContain("broken", entries.Keys);
+    }
+
     [Fact]
     public void Windows_open_parameters_keep_pins_strict_and_identity_opens_shared()
     {
