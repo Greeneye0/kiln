@@ -34,7 +34,8 @@ bool seh_copy(void*, const void*, size_t) { std::abort(); }
 KilnResult core_entity_open(uint64_t, KilnEntity, KilnObjectRef*) { std::abort(); }
 bool core_entity_live(const KilnObjectRef&) { std::abort(); }
 bool ecs_prod_available() { std::abort(); }
-uint32_t in_program() { std::abort(); }
+uint32_t in_program() { return 0; }
+bool lifetime_suspended() { return true; }
 bool game_program_lookup(uint32_t, std::string_view, ProgramRef*) { std::abort(); }
 uintptr_t wraps_resolve(uintptr_t, uintptr_t) { std::abort(); }
 int32_t game_program_list(uint32_t, int32_t, int32_t, KilnStr*, uint32_t) { std::abort(); }
@@ -74,6 +75,13 @@ int main(int argc, char**) {
     KilnAttachmentKey rider{16, 7, 1, 42}, pad{1025, 0, 1, 0};
     int64_t target[3]{};
     assert(guarded_pad_target(&rider, &pad, target) == KILN_ERR_INVALID_ARGUMENT);
+    // An installed guard must refuse immediately on lost coverage, before any ECS access.
+    api.on_tick_thread = []() { return true; };
+    g_guard_build = true;
+    pad.generation = 2;
+    assert(guarded_pad_target(&rider, &pad, target) == KILN_ERR_UNAVAILABLE);
+    assert(!guarded_ready());
+    g_guard_build = false;
     g_api = nullptr;
     F.teleport = F.queue = F.programs = F.entities = true;
     g_transform_source = g_teleport_source = {{0, 8, 16}, 24, 40};

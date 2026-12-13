@@ -334,7 +334,7 @@ KilnResult KILN_CALL t_drive_ground(KilnOwner owner, const KilnGroundDriveComman
 KilnResult KILN_CALL t_spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand* command, KilnControlState* out) {
     TICK_ONLY();
     if (!command) return KILN_ERR_INVALID_ARGUMENT;
-    if (!ground_ready(current_epoch()) || !g_lifetime || g_lifetime->ready(nullptr, 0) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    if (!ground_ready(current_epoch())) return KILN_ERR_UNAVAILABLE;
     return g_broker->spawn_mover(owner, *command, out);
 }
 
@@ -588,6 +588,8 @@ bool flight_lab_present() {
 }
 
 }  // namespace
+
+bool ground_lifetime_ready() { return g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK; }
 
 void ground_report(uint32_t reason, const std::string& why) {
     if (g_caps && g_caps->report)

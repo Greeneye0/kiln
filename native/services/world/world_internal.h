@@ -153,6 +153,8 @@ void lifetime_pre();             // revoke the row if a lifetime observer stoppe
 void lifetime_world_stopping(const KilnWorldEvent& event);  // release only the stopping world's storage
 // nullptr when the ledger covers the server world's entities now; else why not (a static string)
 const char* lifetime_refusal();
+// A qualified ledger lost coverage permanently. Distinct from never starting on an unqualified lab build.
+bool lifetime_suspended();
 // Any thread, no lock, bounded: the entity's incarnation in the server world now. KILN_OK: *incarnation is it;
 // KILN_ECS_ERR_BUSY: no answer now (a ledger writer mid-section on another thread; neither it nor another entity); any
 // other: none.

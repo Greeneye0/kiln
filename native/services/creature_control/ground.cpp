@@ -147,7 +147,9 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
     KilnProgramInfo info{};
     info.size = sizeof info;
     const bool reported = world->program_info(program, &info) == KILN_OK;
-    const bool usable = epoch && step && broker_id && reported && info.state == KILN_PROGRAM_ACTIVE && info.engine_id > broker_id;
+    const bool covered = ground_lifetime_ready();
+    const bool usable = covered && epoch && step && broker_id && reported &&
+                        info.state == KILN_PROGRAM_ACTIVE && info.engine_id > broker_id;
     if (usable && active_epoch == epoch) return;
     if (active_epoch) {
         std::lock_guard lock(feed_mu);
@@ -168,11 +170,12 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
         ground_report(last_reason, "");
         logf(KILN_LOG_INFO, "ground drive program #%u follows creature control broker #%u", info.engine_id, broker_id);
     } else {
-        const uint32_t reason = epoch && (!reported || info.state != KILN_PROGRAM_PENDING)
+        const uint32_t reason = !covered || (epoch && (!reported || info.state != KILN_PROGRAM_PENDING))
             ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SESSION;
         if (last_reason == reason) return;
         last_reason = reason;
-        ground_report(reason, reason == KILN_CAP_REASON_FAULTED
+        ground_report(reason, !covered ? "EntityLifetimeUnverified: the entity lifetime ledger stopped" :
+            reason == KILN_CAP_REASON_FAULTED
             ? "ground drive program is unavailable or out of order (see kiln.log)"
             : "awaiting a server world with ordered creature control programs");
     }
@@ -185,7 +188,9 @@ bool ground_shape(KilnEntity entity) {
     return true;
 }
 
-bool ground_ready(uint64_t epoch) { return epoch && epoch == active_epoch && !world_stopping(epoch); }
+bool ground_ready(uint64_t epoch) {
+    return epoch && epoch == active_epoch && !world_stopping(epoch) && ground_lifetime_ready();
+}
 
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
     if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)

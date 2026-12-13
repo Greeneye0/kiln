@@ -20,6 +20,10 @@ return, even if it uses the same ID. Stopping a storage drops its table. An old 
 across a server epoch change. First use still requires the live server world and a covered incarnation.
 Neither a client-only storage nor a menu tick authorizes server writes. Hosted rendering needs a live check.
 
+After permanent observer loss the next drained server Pre or server stop withdraws the lifetime row
+and any active rider teleport, placement exclusion, nonplayer animation identity and ground control rows.
+Attachments withdraw their own rows. A normal world stop keeps coverage for the next world.
+
 ## Why
 
 The field Kiln called the entity generation (record +0x14, `entity_generation` in the ECS read layout) is the parent

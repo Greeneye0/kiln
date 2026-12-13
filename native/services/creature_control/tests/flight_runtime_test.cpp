@@ -37,6 +37,8 @@ Layout g_layout{};
 static bool g_world_stopping_flag = false;
 static bool g_flight_runtime_gate = true;
 static bool g_ridden_flight_gate = false;
+static bool g_ground_covered = true;
+static uint32_t g_last_ground_cap = KILN_CAP_REASON_SESSION;
 static uint32_t g_last_jump_cap = KILN_CAP_REASON_SESSION;
 static uint32_t g_last_flight_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_landing_cap = KILN_CAP_REASON_NONE;
@@ -44,6 +46,7 @@ static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
 
 void logf(int32_t, const char*, ...) {}
 bool on_tick() { return true; }
+bool ground_lifetime_ready() { return g_ground_covered; }
 bool world_stopping(uint64_t) { return g_world_stopping_flag; }
 bool flight_runtime_allowed() { return g_flight_runtime_gate; }
 bool ridden_flight_allowed() { return g_ridden_flight_gate; }
@@ -1506,6 +1509,15 @@ void test_ground_cleanup_and_resubmission() {
     ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
     h.tick();
     CHECK(body.read_input_world_move().x == -1);
+    CHECK(ground_ready(h.epoch) && g_last_ground_cap == KILN_CAP_REASON_NONE);
+    g_ground_covered = false;
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNAVAILABLE);
+    ground_program_update(h.epoch, h.broker_program_id, h.step + 1);
+    CHECK(!ground_ready(h.epoch) && g_last_ground_cap == KILN_CAP_REASON_FAULTED);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNAVAILABLE);
+    ground_program_update(h.epoch + 1, h.broker_program_id, h.step + 2);
+    CHECK(!ground_ready(h.epoch + 1) && g_last_ground_cap == KILN_CAP_REASON_FAULTED);
+    g_ground_covered = true;
     ground_program_update(0, 0, 0);
 }
 void test_jump_capability_on_world_change() {
@@ -1574,7 +1586,7 @@ void test_ground_program_dependencies() {
 }  // namespace
 
 namespace kcc {
-void ground_report(uint32_t, const std::string&) {}
+void ground_report(uint32_t reason, const std::string&) { g_last_ground_cap = reason; }
 void jump_report(uint32_t reason, const std::string&) { g_last_jump_cap = reason; }
 }
 

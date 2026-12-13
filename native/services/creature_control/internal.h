@@ -38,6 +38,7 @@ constexpr char kGroundRow[] = "creature_control.ground";
 bool ground_program_register(const KilnWorldApi* world, std::string* why);
 void ground_program_update(uint64_t epoch, uint32_t broker_program_id, uint64_t step);
 bool ground_shape(KilnEntity entity);
+bool ground_lifetime_ready();
 bool ground_ready(uint64_t epoch);
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* command, uint32_t* result);
 bool ground_jump_init(const KilnWorldApi* world);

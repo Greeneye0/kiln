@@ -174,6 +174,10 @@ const KilnWorldLifetimeInternalApi kInternal = {
 
 }  // namespace
 
+bool lifetime_suspended() {
+    return g_covering.load(std::memory_order_acquire) && !lifetime::ledger().active();
+}
+
 const char* lifetime_refusal() {
     if (!g_covering.load(std::memory_order_acquire)) return g_off;
     if (!lifetime::ledger().active()) {
@@ -240,14 +244,26 @@ void lifetime_ready() {
     const auto reason = !refusal ? KILN_CAP_REASON_NONE :
         g_api->feature(ks(kFeature)) ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY;
     if (caps->report(g_owner, ks(kRow), refusal ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE, reason,
-                     ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine")) == KILN_OK)
-        g_reported_live.store(!refusal);
+                     ks(refusal ? refusal : "entity incarnations from the engine's emplace and lower retirement routine")) != KILN_OK)
+        return;
+    g_reported_live.store(!refusal);
+    if (!refusal || !lifetime_suspended() || !caps->find) return;
+    // A lost observer is permanent. Capability dependencies do not propagate at
+    // runtime, so add a world-owned refusal alongside existing consumer reports.
+    // Leave absent services and already held rows alone.
+    for (const char* name : {"world.rider_teleport", "queries.placement_exclusions", "anim.nonplayer_identity",
+                             "creature_control.ground", "creature_control.ground.jump"}) {
+        KilnCapRow row{};
+        row.size = sizeof row;
+        if (caps->find(ks(name), &row) == KILN_OK && row.state != KILN_CAP_UNAVAILABLE)
+            caps->report(g_owner, ks(name), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, ks(refusal));
+    }
 }
 
 void lifetime_pre() {
     // Report a permanent suspension from a drained server boundary. Reporting can
     // notify mods synchronously, so it cannot run in an engine observer or under the ledger lock.
-    if (g_reported_live.load(std::memory_order_relaxed) && !lifetime::ledger().active()) lifetime_ready();
+    if (g_reported_live.load(std::memory_order_relaxed) && lifetime_suspended()) lifetime_ready();
 }
 
 void lifetime_world_stopping(const KilnWorldEvent& event) {

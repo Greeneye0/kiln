@@ -156,7 +156,7 @@ void KILN_CALL guarded_teleport_slice(KilnGameSlice* slice, void*) {
         GuardSlice search{slice};
         if (game_slice_iterate(slice, &find_guarded_packet, &search) == KILN_OK && search.packet) {
             const auto& rider = g_guard_frame.rider;
-            if (core_entity_live(rider) && g_guard_frame.request.current(&g_guard_frame.request, slice->step) &&
+            if (!lifetime_suspended() && core_entity_live(rider) && g_guard_frame.request.current(&g_guard_frame.request, slice->step) &&
                 g_permit.claim(game_world_session(kServer), slice->step, rider.entity, search.packet)) {
                 run_authorized(slice, search.packet);
                 return;
@@ -167,7 +167,7 @@ void KILN_CALL guarded_teleport_slice(KilnGameSlice* slice, void*) {
 }
 
 bool KILN_CALL guarded_ready() {
-    if (!g_guard_build || !g_api->on_tick_thread() || in_program() || !teleport_init() ||
+    if (!g_guard_build || lifetime_suspended() || !g_api->on_tick_thread() || in_program() || !teleport_init() ||
         !ecs_prod_available() || !F.dead || g_broken.load() || g_queue_broken.load())
         return false;
     ProgramRef program{};
@@ -393,8 +393,8 @@ KilnResult KILN_CALL guarded_pad_target(const KilnAttachmentKey* rider, const Ki
     std::fill_n(out, 3, 0);
     if (!g_api->on_tick_thread() || in_program()) return KILN_ERR_WRONG_THREAD;
     KilnObjectRef child{}, anchor{};
-    if (!g_guard_build || !open_rider(*rider, &child) || core_entity_open(pad->world, pad->entity, &anchor) != KILN_OK ||
-        anchor.generation != pad->generation)
+    if (!g_guard_build || lifetime_suspended() || !open_rider(*rider, &child) ||
+        core_entity_open(pad->world, pad->entity, &anchor) != KILN_OK || anchor.generation != pad->generation)
         return KILN_ERR_UNAVAILABLE;
     rider_teleport::Target origin{}, target{};
     rider_teleport::PadBytes landing{};

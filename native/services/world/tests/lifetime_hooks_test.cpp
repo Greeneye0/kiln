@@ -14,6 +14,7 @@ static LONG InterlockedDecrement(volatile LONG*) { std::abort(); }
 #undef __except
 #include "services/game_functions_core.h"
 #include <cassert>
+#include <set>
 
 namespace kw {
 const KilnApi* g_api;
@@ -53,12 +54,26 @@ static unsigned collider_calls = 0;
 static KilnCapsApi caps{};
 static uint32_t lifetime_state = KILN_CAP_PENDING;
 static unsigned lifetime_reports = 0;
+static std::set<std::string_view> withdrawn;
 
 int main(int argc, char**) {
     process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     KilnApi api{};
+    caps.find = [](KilnStr name, KilnCapRow* row) -> KilnResult {
+        assert(row->size == sizeof *row);
+        if (process_side == KILN_SIDE_SERVER && std::string_view(name.ptr, name.len) == "creature_control.ground.jump")
+            return KILN_ERR_NOT_FOUND;
+        row->state = KILN_CAP_AVAILABLE;
+        return KILN_OK;
+    };
     caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
-        assert(owner == kw::g_owner && std::string_view(name.ptr, name.len) == "world.entity_incarnation");
+        assert(owner == kw::g_owner);
+        const std::string_view key(name.ptr, name.len);
+        if (key != "world.entity_incarnation") {
+            assert(state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_FAULTED);
+            assert(withdrawn.insert(key).second);
+            return KILN_OK;
+        }
         assert(reason == (state == KILN_CAP_AVAILABLE ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_FAULTED));
         lifetime_state = state;
         ++lifetime_reports;
@@ -317,12 +332,19 @@ int main(int argc, char**) {
     // Reject a map below its offset before trying to read a wrapped storage address.
     assert(gf::world::entityMapEmplace::invoke_for_test(reinterpret_cast<void*>(63), &entry, &id).ok());
     assert(kw::depth == 0 && !ledger.stats().entries);
+    assert(!kw::lifetime_suspended());
     fault_retire = true;
     assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
-    kw::lifetime_pre();
+    assert(kw::lifetime_suspended() && withdrawn.empty());
+    if (process_side == KILN_SIDE_CLIENT) stop(KILN_WORLD_SERVER, kw::g_world.load());
+    else kw::lifetime_pre();
     assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);
+    std::set<std::string_view> expected{
+        "queries.placement_exclusions", "anim.nonplayer_identity", "creature_control.ground", "world.rider_teleport"};
+    if (process_side == KILN_SIDE_CLIENT) expected.insert("creature_control.ground.jump");
+    assert(withdrawn == expected);
     kw::lifetime_pre();
     stop(KILN_WORLD_SERVER, kw::g_world.load());
     assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);
