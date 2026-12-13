@@ -63,6 +63,9 @@ public sealed class PropBoundsConsumerTests
             kiln.SetCreatureAttachments(creature, 7, (child, "HandR", "Lantern"));
             Assert.Throws<ArgumentException>(() => kiln.SetCreatureAttachments(new(new(1), 7), 7));
             Assert.Throws<ArgumentException>(() => kiln.SetCreatureAttachments(creature, 7, (new(new(1), 1), "HandR", "Player")));
+            Assert.True(kiln.Run(() => Capabilities.Is(CreatureAttachments.ListCapability)));
+            kiln.Step(301);
+            Assert.True(kiln.Run(() => Capabilities.Is(CreatureAttachments.ListCapability)));
             var first = Assert.Single(kiln.Run(() => CreatureAttachments.List(creature)));
             kiln.SetCreatureAttachments(creature, 8, (child, "HandR", "Lantern"));
             var second = Assert.Single(kiln.Run(() => CreatureAttachments.List(creature)));

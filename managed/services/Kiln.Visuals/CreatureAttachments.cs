@@ -75,7 +75,16 @@ public static class CreatureAttachments
         return result.Error is null;
     }
 
-    internal static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? OfflineList { get; set; }
+    private static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? _offlineList;
+    internal static Func<EntityRef, IReadOnlyList<CreatureAttachment>>? OfflineList
+    {
+        get => _offlineList;
+        set
+        {
+            _offlineList = value;
+            if (value != null) ServiceCaps.TakeBackOff(ListCapability);
+        }
+    }
 
     private readonly record struct Answer(IReadOnlyList<CreatureAttachment>? List, Exception? Error);
 

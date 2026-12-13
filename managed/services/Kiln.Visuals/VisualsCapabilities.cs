@@ -46,11 +46,12 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.LowerOff(Colors, CapabilityReason.ServiceOlder, "kiln.visuals is older than v2: no colour overrides");
         }
-        if (here && VisualsNative.TAttach == null)
+        if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
         {
             const string older = "kiln.visuals is older than 0.2.0-dev.33: no creature attachments";
             ServiceCaps.LowerOff(CreatureAttachments.ListCapability, CapabilityReason.ServiceOlder, older);
         }
+        else if (here) ServiceCaps.TakeBackOff(CreatureAttachments.ListCapability);
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);
