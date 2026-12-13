@@ -551,4 +551,17 @@ public sealed class RespawnChoiceTests
     {
         Assert.NotNull(Players.RespawnChoiceOff(WorldWriteState.Ready, null, 0, null));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_confirmed_altar_is_the_one_checked_even_when_two_entities_have_the_same_base_id(bool already)
+    {
+        var w = new World { Preferred = already ? BaseA : BaseB };
+        w.Altars[AltarB] = new(BaseA, RespawnKind.Base, new WorldPosition(40, 50, 60));
+        var r = await Set(w, AltarB);
+        Assert.True(r.Ok);
+        Assert.Equal(AltarB, r.Current!.Altar);
+        Assert.Equal(w.Altars[AltarB].Position, r.Current.Position);
+    }
 }

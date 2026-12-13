@@ -139,7 +139,7 @@ internal static class RespawnChoiceCore
         // The field can still read A while a change to B waits in the tracked writer. Queue A
         // behind it as well, so the last accepted choice wins even within the same step.
         if (before.BaseId == a.BaseId && replies?.PendingIn(session) != true)
-            return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+            return new RespawnChoiceResult(true, new RespawnAltar(a.BaseId, altar, a.Position), null);
 
         try
         {
@@ -166,7 +166,7 @@ internal static class RespawnChoiceCore
                 return Unconfirmed("the progress entity or altar changed before confirmation", CurrentOf(w, after));
             if (after.BaseId != a.BaseId)
                 return Unconfirmed("another change replaced the preferred altar before it was read back", CurrentOf(w, after));
-            return new RespawnChoiceResult(true, w.Resolve(a.BaseId), null);
+            return new RespawnChoiceResult(true, new RespawnAltar(live.BaseId, altar, live.Position), null);
         }
     }
 
