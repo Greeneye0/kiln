@@ -642,7 +642,8 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     if (g_disk_on.load(std::memory_order_acquire) && same_path(name, g_disk_path)) {
         HANDLE d = g_CreateFileW(name, access, share | FILE_SHARE_WRITE, sa, disp, flags, tmpl);
         HANDLE expected = nullptr;
-        if (d && d != INVALID_HANDLE_VALUE && disp == OPEN_EXISTING && (flags & FILE_FLAG_OVERLAPPED) &&
+        constexpr DWORD required = FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING;
+        if (d && d != INVALID_HANDLE_VALUE && disp == OPEN_EXISTING && (flags & required) == required &&
             access == GENERIC_READ && g_disk_admitting) {
             bool admitted;
             {

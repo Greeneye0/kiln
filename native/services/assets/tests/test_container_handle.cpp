@@ -48,7 +48,7 @@ using LPOVERLAPPED = OVERLAPPED*;
 static HANDLE const INVALID_HANDLE_VALUE = reinterpret_cast<HANDLE>(~uintptr_t{0});
 constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784;
 constexpr DWORD GENERIC_READ = 0x80000000, FILE_FLAG_OVERLAPPED = 0x40000000, OPEN_EXISTING = 3;
-constexpr DWORD FILE_SHARE_WRITE = 0x2;
+constexpr DWORD FILE_SHARE_WRITE = 0x2, FILE_FLAG_NO_BUFFERING = 0x20000000;
 
 namespace {
 HANDLE H(uintptr_t v) { return reinterpret_cast<HANDLE>(v); }
@@ -247,12 +247,12 @@ int main() {
     ka::g_disk_path = L"C:\\Game\\kiln\\data\\assets\\kiln-content-7-a.dat";
     ka::g_disk_on.store(true);
     next_handles = {H(0x4080)};
-    HANDLE early = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    HANDLE early = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an unrelated overlapped read before queue creation is ignored");
     ka::hk_CloseHandle(early);
     ka::g_disk_admitting = 1;
     next_handles = {H(0x4070)};
-    HANDLE stale = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    HANDLE stale = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: a late open from the previous queue is ignored");
     ka::hk_CloseHandle(stale);
     ka::g_disk_admitting = ka::g_disk_attempt;
@@ -267,13 +267,17 @@ int main() {
     HANDLE probe = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, 3, 0x2000080, nullptr);
     check(!ka::g_disk_open.load(), "disk.open: an initial probe is not the queue's read handle");
     ka::hk_CloseHandle(probe);
+    next_handles = {H(0x4091)};
+    HANDLE buffered = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, 3, FILE_FLAG_OVERLAPPED, nullptr);
+    check(!ka::g_disk_open.load(), "disk.open: a buffered read cannot qualify the unbuffered queue");
+    ka::hk_CloseHandle(buffered);
     next_handles = {H(0x4100)};
     HANDLE disk = ka::hk_CreateFileW(L"c:/game/kiln/data/assets/KILN-CONTENT-7-a.dat", 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(disk == H(0x4100) && real_shares.back() == (1u | FILE_SHARE_WRITE) && ka::g_disk_open.load() == disk,
           "disk.share: the game's open of Kiln's disk file shares writing too (Kiln's handle writes it)");
     ka::g_disk_admitting = 0;
     next_handles = {H(0x4110)};
-    HANDLE late = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    HANDLE late = ka::hk_CreateFileW(ka::g_disk_path.c_str(), GENERIC_READ, 1, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, nullptr);
     ka::hk_CloseHandle(late);
     check(ka::g_disk_open.load() == disk, "disk.open: an unrelated later open and close cannot replace the queue handle");
     next_handles = {H(0x4200)};
