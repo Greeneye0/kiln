@@ -266,6 +266,16 @@ int main(int argc, char** argv) {
         const auto unregistered = [](const std::string&) { return false; };
         uint32_t registry = 1;
         const auto registry_now = [&] { return registry; };
+        // The Post scan runs every step, even for a player with only ordinary storage.
+        // A bag or a live slot must not construct a registration key on that path.
+        Player idle;
+        idle.applied = idle.restored = idle.paired = true;
+        idle.entries = {orphan("example.mod:ordinary.bag"), orphan("example.mod:_e1.active.slot")};
+        idle.entries.back().row.kind = KIS_ENTRY_LIVE;
+        unsigned lookups = 0;
+        schedule_equipment_return(idle, 1, [&](const std::string&) { ++lookups; return false; }, registry_now,
+                                  [](const std::string&, bool) { CHECK(false); return false; });
+        CHECK(lookups == 0);
         std::vector<std::string> queued;
         auto full_pack = [&](const std::string& key, bool first) {
             CHECK(first == (queued.size() < 2));

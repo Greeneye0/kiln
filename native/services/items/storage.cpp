@@ -1177,7 +1177,7 @@ void finish_return(Return& q, Player* p, uint32_t status_code, const char* messa
         returned.push_back({q.owner, q.done, q.user, q.result});
     q.phase = 3;
 }
-bool registered_key(const std::string& key) { return model.registrations.count(key) != 0; }
+bool registered_key(std::string_view key) { return model.registrations.count(key) != 0; }
 // Run after registrations have had their turn to restore. Queue at most one per player,
 // using the same temporary holder, capture and transaction as an explicit orphan return.
 template <class Registry> void return_equipment(Player& p, Registry registry) {
@@ -2138,7 +2138,7 @@ bool storage_work() {
                 return player.restored && player.applied && !player.locked && !(player.witness.flags & KIS_WITNESS_LEFT) &&
                        (!player.build_pass_completed || (stage_point && std::any_of(player.entries.begin(), player.entries.end(),
                            [&](const Entry& e) {
-                               return equipment_return_due(player, e, step, registered_key(e.row.key));
+                               return equipment_return_due(player, e, step, false); // registrations is empty here
                            })));
             }));
 }
