@@ -4181,6 +4181,12 @@ fn a_real_report_passes_the_relays_zip_check() {
     f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log.old", busy_log("auto-loot", 800));
     // Kiln's overlay start guard (.guard), the logs and state beside it
     f.w("kiln/state/overlay-start.guard", "5 1 3 3 1 0 0.2.0-dev.32.27 w2-1f2e\n");
+    // Include a completed repair so the relay sees the Doctor history produced by the report builder.
+    f.w(crate::doctor::HISTORY, serde_json::json!({"format": 1, "records": [{
+        "id": "fixture-repair", "action": "chain-off", "finding": "chain-missing",
+        "at": "2026-12-10T10:00:00Z", "by": "launcher", "state": "done",
+        "summary": "Switched off a missing chain entry."
+    }]}).to_string());
     f.w("kiln/logs/kiln.log", format!("{}{}", std::fs::read_to_string(f.game.join("kiln/logs/kiln.log")).unwrap(), busy_log("kiln", 3000)));
     f.w("kiln/logs/eml.log", busy_log("eml", 300));
     f.w("kiln/logs/tick-stats.jsonl", (0..200).map(|n| format!("{{\"world\":\"w1\",\"minute\":{n},\"preUs\":{},\"postUs\":{}}}\n", n * 7 % 90, n * 13 % 120)).collect::<String>());
@@ -4228,7 +4234,7 @@ fn a_real_report_passes_the_relays_zip_check() {
     let names: Vec<&str> = r.files.iter().map(|(n, _)| n.as_str()).collect();
     for needed in ["mod-data/kiln-auto-loot/kiln-auto-loot.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log.old", "game/kiln/state/overlay-start.guard",
         "game/enshrouded-startup-graphics.txt", "game/XHL-Native-Plugin-Host.log", "greeneye-mods/unlock-map-markers/game/UnlockMapMarkers.status",
-        "launcher/launcher.log", "listings/game-folder.txt"] {
+        "launcher/launcher.log", "listings/game-folder.txt", "game/kiln/doctor/history.json"] {
         assert!(names.contains(&needed), "{needed} is not in the report: {names:?}");
     }
     let mut a = zip::ZipArchive::new(std::io::Cursor::new(&zip)).unwrap();
