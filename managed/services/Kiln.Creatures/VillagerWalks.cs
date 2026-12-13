@@ -815,9 +815,11 @@ internal sealed class VillagerWalks
     {
         if (Villagers.Walks.Scripted) return true;  // the harness owns the capability rows
         var off = WalkOff(Capabilities.Is, Capabilities.Why);
+        if (off is null && !VillagerWalkDriver.WorkerHere)
+            off = "kiln.creatures lacks worker commands or private range layers";
         if (off is null) ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Available);
         else ServiceCaps.Report(Villagers.WalkCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, off);
-        var fighting = off is null ? FightingOff(Capabilities.Is, Capabilities.Why, VillagerPostNative.Here) : $"needs {Villagers.WalkCapability}: {off}";
+        var fighting = off is null ? FightingOff(Capabilities.Is, Capabilities.Why, VillagerWalkDriver.FighterHere) : $"needs {Villagers.WalkCapability}: {off}";
         if (fighting is null) ServiceCaps.Report(Villagers.WalkFightingCapability, CapabilityState.Available);
         else ServiceCaps.Report(Villagers.WalkFightingCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, fighting);
         return off is null;
@@ -835,6 +837,6 @@ internal sealed class VillagerWalks
     internal static string? FightingOff(Func<string, bool> on, Func<string, string> why, bool postWalk)
     {
         if (!on(VillagerCombat.Capability)) return $"needs {VillagerCombat.Capability}: {why(VillagerCombat.Capability)}";
-        return postWalk ? null : "kiln.creatures has no villager_return_to_post (an older kiln.creatures)";
+        return postWalk ? null : "kiln.creatures lacks villager_return_to_post, brain inspection or the private home layers";
     }
 }

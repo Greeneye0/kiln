@@ -5,9 +5,29 @@ namespace Kiln;
 /// to start. The hold's own home layer is underneath ours and becomes effective again on release.</summary>
 internal static unsafe class VillagerWalkDriver
 {
+    internal static bool WorkerHere
+    {
+        get
+        {
+            var t = CreaturesNative.T;
+            return t != null && t->Header.Size >= (uint)sizeof(CreaturesNative.Table) &&
+                t->SendNpcCommand != null && t->AiGet != null && t->AiSet != null && t->ReleaseOwner != null;
+        }
+    }
+
+    internal static bool FighterHere
+    {
+        get
+        {
+            var t = CreaturesNative.T;
+            return VillagerPostNative.Here && t != null && t->Inspect != null && t->TemplateGet != null &&
+                t->AiSwitchGet != null && t->Get != null && t->Set != null && t->AiSet != null && t->ReleaseOwner != null;
+        }
+    }
+
     internal static bool CanSteer(EntityId e)
     {
-        if (!Villagers.Holds.SkipsWorker(e) || Guarding.Orders.ContainsKey(e)) return false;
+        if (!FighterHere || !Villagers.Holds.SkipsWorker(e) || Guarding.Orders.ContainsKey(e)) return false;
         var c = new CreatureRef(e, GameVillagerCombat.Owner);
         return c.Inspect() is { HasAi: true, Dead: false } i && i.Target.IsNone && c.AiEnabled &&
             AllowsReturn(i.State, i.Guard, (i.TemplateFeatures | i.EnabledFeatures) & ~i.DisabledFeatures);
@@ -24,8 +44,7 @@ internal static unsafe class VillagerWalkDriver
         var e = walk.Villager.Entity;
         var owner = walk.NativeOwner.Native;
         var t = CreaturesNative.T;
-        if (!VillagerPostNative.Here || t == null || t->Get == null || t->Set == null ||
-            t->AiSet == null || t->ReleaseOwner == null) return false;
+        if (!FighterHere) return false;
         if (!walk.Sent)
         {
             // Put the current home on the stack unchanged. ReturnHome subsequently writes the destination
@@ -60,7 +79,7 @@ internal static unsafe class VillagerWalkDriver
             // A null post ends ANY return toward the current home, including the game's own walk after a fight.
             // Only stop our active destination. A pending request only needs ReleaseOwner.
             var e = walk.Villager.Entity;
-            if (sameOrder && walk.Sent && new CreatureRef(e, walk.NativeOwner).Inspect() is { } info &&
+            if (sameOrder && walk.Sent && FighterHere && new CreatureRef(e, walk.NativeOwner).Inspect() is { } info &&
                 ShouldStop(info.State, info.Home, walk.Target, walk.Order is VillagerFightOrder.Hold h
                     ? h.Post : ((VillagerFightOrder.Watch)walk.Order!).Post))
                 VillagerPostNative.Clear(owner, e);

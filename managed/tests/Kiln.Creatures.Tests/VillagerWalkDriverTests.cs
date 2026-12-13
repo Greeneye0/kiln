@@ -53,6 +53,15 @@ public sealed unsafe class VillagerWalkDriverTests
         return 1;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Inspect(uint entity, CreaturesNative.Info* info) => CreaturesNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Template(CreaturesNative.GuidBytes* id, CreaturesNative.Template* template) => CreaturesNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Switch(uint entity, uint* enabled) => CreaturesNative.NotFound;
+
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
@@ -78,6 +87,12 @@ public sealed unsafe class VillagerWalkDriverTests
             Assert.False(VillagerWalkDriver.Queue(w));
             Assert.Empty(Calls);
             *(uint*)t = (uint)sizeof(VillagerPostNative.Table);
+            // Full length alone does not make a fighter safe to inspect, drive and restore.
+            Assert.False(VillagerWalkDriver.Queue(w));
+            Assert.Empty(Calls);
+            t->Inspect = &Inspect;
+            t->TemplateGet = &Template;
+            t->AiSwitchGet = &Switch;
             Assert.Equal(rc == 0, VillagerWalkDriver.Queue(w));
             VillagerWalkDriver.Release(w, sameOrder: false);
             Assert.All(Calls, call => Assert.Equal(w.NativeOwner.Native, call.Owner));
