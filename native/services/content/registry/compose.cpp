@@ -504,7 +504,7 @@ struct Ctx {
     uint8_t generation = 0;  // the pass's generation (ModInput::generation): every Registry row of the pass carries it
     bool pending_reward_family = false;
     uint64_t reward_order = 0;
-    std::set<EntryRef> game_text_refs;  // 0.2.0-dev.33 F: entries a gameTexts edit reached (Result::game_texts)
+    std::set<EntryRef> game_text_refs{};  // 0.2.0-dev.33 F: entries a gameTexts edit reached (Result::game_texts)
 };
 std::map<EntryRef, std::string> unsafe_item_removals(const Ctx& c, const State& s, const std::string& table_id = {});
 
@@ -1253,7 +1253,7 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
                 if (!who.empty() && who != w.mod)
                     c.out.lines.push_back({LineKind::Overridden, {e.registry, id, slot}, w.mod, who,
                                            "overridden: " + e.registry + " " + id + "'s " + slot + " in language " + lang + " was " + who +
-                                               "'s; " + w.mod + "'s shows (the later in load order)"});
+                                               "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
                 g.texts[slot][lang] = text;
                 who = w.mod;
             }
