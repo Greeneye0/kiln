@@ -227,8 +227,9 @@ support report's "Upscaler files" line lists every name Kiln steps aside for, th
 size and time. Client-side graphics only: the same on a hosted world and a dedicated server's players.
 
 ### Limits
-- Only behind the game's **FSR 3** option. With DLSS chosen in the game, Kiln's DLSS settings apply instead; the game's
-  XeSS entry is a name only (the game has no XeSS code) and is not where Kiln's XeSS runs.
+- Only behind the game's **FSR 3** option. With DLSS chosen in the game, Kiln's DLSS settings apply instead. The game's
+  XeSS option is not where Kiln's XeSS runs: since its 2026-12-01 patch it runs the game's own `libxess.dll` (on Intel
+  GPUs only, its log says), and Kiln leaves it alone.
 - Upscaling only: no frame generation in this release (AMD's frame generation DLL is downloaded with AMD FSR for a later
   phase, and not loaded).
 - Kiln does not change the render size or sharpness of FSR: the game's FSR quality and render scale decide.
