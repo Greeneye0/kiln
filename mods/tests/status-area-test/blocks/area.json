@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "statuses": {
     "pulse-slow": {
       "name": "Slowed", "kind": "debuff", "seconds": 2, "tags": ["slow"],
