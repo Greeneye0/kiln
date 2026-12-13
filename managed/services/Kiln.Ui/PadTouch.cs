@@ -243,7 +243,7 @@ internal static unsafe class PadTouchPump
     }
 
     private static readonly object Lock = new();
-    private static readonly object PumpLock = new();
+    private static int _pumping;
     private static Sub[] _subs = [];
     private static ulong _after;  // the last sample read
     private static ulong _tick;   // the UI tick subscription (Kiln's own; kept for the process)
@@ -259,10 +259,10 @@ internal static unsafe class PadTouchPump
         UiModCalls.RequireAlive(mod);
         EnsureTick();
         var sub = new Sub(handler, mod);
-        lock (PumpLock)
+        lock (Lock)
         {
             sub.Since = Newest();  // changes already published are not this subscriber's (and the first read starts the look)
-            lock (Lock) _subs = [.. _subs, sub];
+            _subs = [.. _subs, sub];
         }
         if (mod is not null)
         {
@@ -292,11 +292,11 @@ internal static unsafe class PadTouchPump
         catch { }  // never into the game's frame
     }
 
-    /// <summary>The newest sample's number, from <see cref="_after"/> (0 where none or no backend). Under PumpLock.</summary>
+    /// <summary>The newest sample's number, or zero with no samples. Reads a bounded snapshot under Lock.</summary>
     private static ulong Newest()
     {
-        if (!UiNative.InputHasTouch) return _after;
-        var newest = _after;
+        if (!UiNative.InputHasTouch) return 0;
+        ulong newest = 0;
         var buf = stackalloc UiNative.TouchSample[Batch];
         for (var rounds = 0; rounds < 64; ++rounds)
         {
@@ -317,7 +317,7 @@ internal static unsafe class PadTouchPump
         Sub[] subs;
         lock (Lock) subs = _subs;
         if (subs.Length == 0 || !UiNative.InputHasTouch) return 0;
-        if (!Monitor.TryEnter(PumpLock)) return 0;  // a handler that pumps again waits for the next frame
+        if (Interlocked.Exchange(ref _pumping, 1) != 0) return 0;  // nested ticks must not pass pending samples
         try
         {
             var handed = 0;
@@ -349,7 +349,7 @@ internal static unsafe class PadTouchPump
             }
             return handed;
         }
-        finally { Monitor.Exit(PumpLock); }
+        finally { Volatile.Write(ref _pumping, 0); }
     }
 
     /// <summary>A native sample as a <see cref="PadTouch"/>; null for one kiln.ui.input should never give (wrong size, no
@@ -387,7 +387,6 @@ internal static unsafe class PadTouchPump
     /// <summary>Tests: no subscribers, nothing read, no tick.</summary>
     internal static void ResetForTests(bool manualTick = false)
     {
-        lock (PumpLock)
         lock (Lock)
         {
             foreach (var s in _subs) s.Dispose();

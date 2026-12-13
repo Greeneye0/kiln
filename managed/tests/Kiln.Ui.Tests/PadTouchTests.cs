@@ -430,6 +430,18 @@ public sealed unsafe class PadTouchTests : IDisposable
     }
 
     [Fact]
+    public void A_nested_tick_cannot_overtake_the_current_sample()
+    {
+        var got = new List<ulong>();
+        using var first = PadInput.OnTouchpad(s => { if (s.ClickDown) Frame(); });
+        using var second = PadInput.OnTouchpad(s => got.Add(s.Sequence));
+        Push(clicked: true, down: true);
+        Push(up: true);
+        Frame();
+        Assert.Equal(new ulong[] { 1, 2 }, got);
+    }
+
+    [Fact]
     public void A_handler_that_throws_does_not_stop_the_others()
     {
         var got = new List<PadTouch>();
