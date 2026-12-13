@@ -23,13 +23,15 @@ internal static unsafe class VillagerWalkDriver
     {
         var e = walk.Villager.Entity;
         var owner = walk.NativeOwner.Native;
+        var t = CreaturesNative.T;
+        if (!VillagerPostNative.Here || t == null || t->Get == null || t->Set == null ||
+            t->AiSet == null || t->ReleaseOwner == null) return false;
         if (!walk.Sent)
         {
             // Put the current home on the stack unchanged. ReturnHome subsequently writes the destination
             // directly to the component. Popping this layer restores the winning order, even during combat.
-            var t = CreaturesNative.T;
             var home = new CreaturesNative.Value();
-            if (t == null || t->Get(e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok ||
+            if (t->Get(e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok ||
                 t->Set(owner, e.Value, CreaturesNative.Home, 0, &home) != CreaturesNative.Ok) return false;
             // ReturnHome copies the template radius every update. Leave room for the grid endpoint
             // to differ from the requested position. The final decision always uses real 3D distance.
@@ -51,7 +53,7 @@ internal static unsafe class VillagerWalkDriver
     internal static void Release(VillagerWalk walk, bool sameOrder)
     {
         var t = CreaturesNative.T;
-        if (t == null) return;
+        if (t == null || t->ReleaseOwner == null) return;
         var owner = walk.NativeOwner.Native;
         try
         {
