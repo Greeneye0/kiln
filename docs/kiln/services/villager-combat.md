@@ -309,7 +309,10 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   - `villagers.combat: brain gate <off|waiting|pending|active|failed> (<server world of a dedicated server|of a self-hosted
     client>): <why>` from kiln.creatures at each change of the gate's state or reason, and `villagers.combat: brain gate
     not armed (...)` once when a world starts without villager combat bodies (with kiln.content's
-    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off.
+    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off;
+  - since 0.2.0-dev.33, a warning `villagers.combat: no walk to a post on this build (...): the game's layout has no
+    <fields>` once per process when the game's layout lacks a field the [walk to a post](#walking-to-the-post) writes:
+    fights go on, but a `Hold` or an alarmed `Watch` stays where he stands.
 
 ## Not seen in a real game yet
 
