@@ -11,6 +11,7 @@ public sealed class ActionHoldsTestMod : Mod
     private static readonly Guid Greet = new("13fd798d-033a-494b-95e8-76fe817202b5");
     private const PlayerActions Move = PlayerActions.Movement, Glide = PlayerActions.Glider;
     private int _bot;
+    private EntityRef _session;
     private EntityId _builder;
     private readonly List<BuildEvent> _observedBuild = [];
 
@@ -36,6 +37,9 @@ public sealed class ActionHoldsTestMod : Mod
             var entity = LabBots.Info(_bot)!.Entity;
             LabBots.SetReady(_bot);
             await Until(() => Players.Find(entity) is { InGame: true }, 180, "the roster did not see the bot");
+            Require(LabBots.Info(_bot) is { InGame: true } bot && bot.Entity == entity, "bot left during roster setup");
+            _session = EntityRef.Of(entity);
+            Require(_session.HasSerial, "bot has no session stamp");
             var player = Players.Find(entity)!;
             var ground = await Ground(entity);
             if (mode is "building" or "voxel" or "building-held" or "voxel-held")
@@ -99,7 +103,7 @@ public sealed class ActionHoldsTestMod : Mod
                 for (var i = 0; i < 22; i++)
                 {
                     Write(player.Entity, "PlayerInput", input, Stick);
-                    await Context.Scheduler.NextTick();
+                    await NextTick();
                 }
                 Require(Read<Vector2>(player.Entity, "PlayerInput", input) == Stick, "hold changed the raw stick");
                 var held = Read<Vector3>(player.Entity, "ActorInput", local);
@@ -109,7 +113,7 @@ public sealed class ActionHoldsTestMod : Mod
                 for (var i = 0; i < 22; i++)
                 {
                     Write(player.Entity, "PlayerInput", input, Stick);
-                    await Context.Scheduler.NextTick();
+                    await NextTick();
                     if (Read<Vector3>(player.Entity, "ActorInput", local).Length() > 0.9f) break;
                 }
                 Require(Read<Vector3>(player.Entity, "ActorInput", local).Length() > 0.9f, "first input after final release did not drive the body");
@@ -117,14 +121,14 @@ public sealed class ActionHoldsTestMod : Mod
             }
             finally { Write(player.Entity, "PlayerInput", input, Vector2.Zero); }
         }
-        finally { await Context.Scheduler.NextTick(); }
+        finally { await NextTick(); }
     }
 
     private async Task FinishSpawn(EntityId entity)
     {
         // Lab bots have no client to finish their respawn sequence. Use an ordinary, unrelated sequence
         // to leave the initial action before measuring the stock glider path.
-        if (PlayerStates.Is(entity, PlayerStateId.Spawning))
+        if (PlayerStates.Is(Live(entity), PlayerStateId.Spawning))
         {
             Require(Abilities.PlaySequence(entity, Greet), "could not start the fixture's post-spawn action");
             await Until(() => PlayerStates.Is(entity, PlayerStateId.ActionExternalAbortAndOverride), 90,
@@ -136,7 +140,7 @@ public sealed class ActionHoldsTestMod : Mod
 
     private async Task<string> Dodge(Player player, bool red)
     {
-        var entity = player.Entity;
+        var entity = Live(player.Entity);
         var input = Field("PlayerInput", "fromClient.digitalInput");
         var evade = Button("Evade");
         bool Dodged() => PlayerStates.Is(entity, PlayerStateId.ActionEvade) || PlayerStates.Is(entity, PlayerStateId.Dodging);
@@ -152,15 +156,15 @@ public sealed class ActionHoldsTestMod : Mod
             {
                 for (var i = 0; i < 24; i++)
                 {
-                    await Context.Scheduler.NextTick();
+                    await NextTick();
                     Require(!Dodged() && Stamina() >= stamina, "dodge started or charged stamina while held");
                 }
                 Require((Read<ulong>(entity, "PlayerInput", input) & evade) == evade, "dodge hold changed raw intent");
                 hold!.Dispose();
-                await Context.Scheduler.NextTick();
+                await NextTick();
                 Require(!Dodged(), "release replayed the held dodge");
                 Write(entity, "PlayerInput", input, 0UL);
-                await Context.Scheduler.NextTick();
+                await NextTick();
                 Write(entity, "PlayerInput", input, evade);
             }
             await Until(Dodged, 36, "ready actor did not consume the first legitimate stock dodge");
@@ -169,7 +173,7 @@ public sealed class ActionHoldsTestMod : Mod
             var after = Stamina();
             for (var i = 0; i < 36; i++)
             {
-                await Context.Scheduler.NextTick();
+                await NextTick();
                 after = Math.Min(Stamina(), after);
             }
             Require(after < stamina, "the stock dodge control had no observable stamina charge");
@@ -181,20 +185,21 @@ public sealed class ActionHoldsTestMod : Mod
 
     private async Task<string> Glider(Player player, WorldPosition ground, bool red)
     {
-        var entity = player.Entity;
+        var entity = Live(player.Entity);
         var bits = Field("PlayerInput", "fromClient.digitalInput");
         var jump = Button("Jump");
         var glide = Button("Glider");
         var equipped = Items.Lookup("Tool_Glider_T1") ?? throw new InvalidOperationException("the stock tier 1 glider was not found");
-        var result = await Items.GiveEquip(entity, equipped.Id, 1, EquipmentSlot.Glider);
+        var result = await Items.GiveEquip(Live(entity), equipped.Id, 1, EquipmentSlot.Glider);
         Require(result.Ok, result.Reason ?? "cannot equip a stock glider on the bot");
 
         await Until(() => !PlayerStates.Is(entity, PlayerStateId.Dodging) && !PlayerStates.Is(entity, PlayerStateId.ActionEvade),
             150, "the stock dodge did not end");
 
         // Establish a real candidate before applying a hold. A fixture that cannot glide cannot qualify a gate.
-        var airborne = await Teleport.To(entity, ground with { Y = ground.Y + 18 }, new TeleportOptions { FindGround = false });
+        var airborne = await Teleport.To(Live(entity), ground with { Y = ground.Y + 18 }, new TeleportOptions { FindGround = false });
         Require(airborne.Ok, airborne.Reason ?? "cannot move the bot into the air");
+        _ = Live(entity);
         for (var i = 0; i < 60 && !PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider); i++)
         {
             if (i % 15 == 0)
@@ -202,7 +207,7 @@ public sealed class ActionHoldsTestMod : Mod
                 var snapshot = PlayerStates.Read(entity);
                 Log.Info($"action-holds-test glide candidate at {World.Transform(entity)?.Position}: stamina {snapshot?.Stamina}, [{string.Join(", ", snapshot?.Active ?? [])}]");
             }
-            await Context.Scheduler.NextTick();
+            await NextTick();
         }
         Require(PlayerStates.Is(entity, PlayerStateId.CanTriggerGlider), "the unheld bot cannot trigger a glide");
         using var hold = red ? null : player.HoldActions(Glide);
@@ -218,7 +223,7 @@ public sealed class ActionHoldsTestMod : Mod
             }
             for (var i = 0; i < 4; i++)
             {
-                await Context.Scheduler.NextTick();
+                await NextTick();
                 Require(!PlayerStates.Is(entity, PlayerStateId.Gliding), "glider deployed while held");
             }
             Require((Read<ulong>(entity, "PlayerInput", bits) & (jump | glide)) == (jump | glide), "glider hold changed raw Jump/Glider intent");
@@ -227,10 +232,10 @@ public sealed class ActionHoldsTestMod : Mod
             Require(heldStamina >= stamina, $"held glider charged stamina {stamina} → {heldStamina}");
 
             hold?.Dispose();
-            await Context.Scheduler.NextTick();
+            await NextTick();
             Require(!PlayerStates.Is(entity, PlayerStateId.Gliding), "release replayed an already-held glide");
             Write(entity, "PlayerInput", bits, 0UL);
-            await Context.Scheduler.NextTick();
+            await NextTick();
             Write(entity, "PlayerInput", bits, glide);
             await Until(() => PlayerStates.Is(entity, PlayerStateId.Gliding), 12, "first fresh glide after release did not deploy");
             await Until(() => PlayerStates.Read(entity)?.Stamina < heldStamina, 16, "ordinary gliding did not charge stamina");
@@ -241,7 +246,7 @@ public sealed class ActionHoldsTestMod : Mod
 
     private async Task<string> BuildingProbe(Player player, bool isProp, bool held)
     {
-        var entity = player.Entity;
+        var entity = Live(player.Entity);
         var at = World.Transform(entity)!.Value.Position;
         var deck = at with { X = at.X + 96, Y = at.Y + 42, Z = at.Z - 48 };
         var platform = Build.BoxBetween(deck with { X = deck.X - 2, Z = deck.Z - 3 },
@@ -249,7 +254,7 @@ public sealed class ActionHoldsTestMod : Mod
         var target = Enumerable.Repeat(Voxel.Of(128), checked((int)platform.Count)).ToArray();
         var staged = await Build.WriteAsync(platform, target, new BuildOptions { Flags = BuildFlags.Transient, Journal = false });
         Require(staged.Ok, staged.Reason ?? "cannot stage a temporary deck above the shroud");
-        var landing = await Teleport.To(entity, deck with { Y = deck.Y + 2 }, new TeleportOptions { FindGround = false });
+        var landing = await Teleport.To(Live(entity), deck with { Y = deck.Y + 2 }, new TeleportOptions { FindGround = false });
         Require(landing.Ok, landing.Reason ?? "cannot reach the fixture deck");
         LabBots.SetCamera(_bot, deck with { Y = deck.Y + 2 }, Quaternion.Identity);
         await Until(() => World.Transform(entity)?.Position.Y >= deck.Y && PlayerStates.Is(entity, PlayerStateId.Grounded) &&
@@ -266,13 +271,13 @@ public sealed class ActionHoldsTestMod : Mod
             var prop = Items.Lookup(name) ?? throw new InvalidOperationException($"no stock {name}");
             var bar = new EntityId(Read<uint>(entity, "SlotSelection", Field("SlotSelection", "actionbarEntityIds")));
             var slot = SlotId.Of(bar, 3);
-            var gave = await Items.Give(entity, prop.Id, isProp ? 20 : 1, slot: slot);
+            var gave = await Items.Give(Live(entity), prop.Id, isProp ? 20 : 1, slot: slot);
             Require(gave.Ok, $"could not give the stock builder: {gave.Status}");
             var material = isProp ? prop.Id : Items.Lookup(stockMaterial)!.Id;
-            using var zone = Rules.Apply(entity, new PlayerRules { IgnoreNoBuildZones = true });
+            using var zone = Rules.Apply(Live(entity), new PlayerRules { IgnoreNoBuildZones = true });
             if (!isProp)
             {
-                Require((await Items.Give(entity, material, 250)).Ok, "could not give the stock building material");
+                Require((await Items.Give(Live(entity), material, 250)).Ok, "could not give the stock building material");
                 var selectMaterial = Field("PlayerInput", "fromClient.buildingStockCycleAction");
                 Write(entity, "PlayerInput", selectMaterial + Field("BuildingStockCycleAction", "blueprintMaterialDefaultItemId"), material.Value);
                 Write(entity, "PlayerInput", selectMaterial, Read<uint>(entity, "PlayerInput", selectMaterial) + 1);
@@ -325,7 +330,7 @@ public sealed class ActionHoldsTestMod : Mod
                 {
                     Aim();
                     Write(entity, "PlayerInput", bits, keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL);
-                    await Context.Scheduler.NextTick();
+                    await NextTick();
                     if ((pressed & dismantle) != 0) dismantling |= PlayerStates.Is(entity, PlayerStateId.ActionDismantle);
                 }
                 return dismantling;
@@ -354,7 +359,7 @@ public sealed class ActionHoldsTestMod : Mod
                     {
                         Aim();
                         Write(entity, "PlayerInput", bits, release);
-                        await Context.Scheduler.NextTick();
+                        await NextTick();
                     }
                     await Feed(0, 0, 16);
                     Require(Inventory() == previous && _observedBuild.Count == events && Build.Read(voxels).SequenceEqual(area),
@@ -384,12 +389,12 @@ public sealed class ActionHoldsTestMod : Mod
                 var placeTableAt = place;
                 var shape = Items.Lookup("Blueprint_Voxel_Block_Wall_Straight_4m")!.Id;
                 var stones = Items.Lookup(stockMaterial)!.Id;
-                Require((await Items.Give(entity, stones, 250)).Ok, "could not give the stock building material");
+                Require((await Items.Give(Live(entity), stones, 250)).Ok, "could not give the stock building material");
                 var stock = Field("PlayerInput", "fromClient.buildingStockCycleAction");
                 Write(entity, "PlayerInput", stock + Field("BuildingStockCycleAction", "blueprintMaterialDefaultItemId"), stones.Value);
                 Write(entity, "PlayerInput", stock, Read<uint>(entity, "PlayerInput", stock) + 1);
                 var shapeSlot = SlotId.Of(bar, 4);
-                Require((await Items.Give(entity, shape, slot: shapeSlot)).Ok, "could not give a stock construction shape");
+                Require((await Items.Give(Live(entity), shape, slot: shapeSlot)).Ok, "could not give a stock construction shape");
                 var mask = Field("PlayerInput", "fromClient.mask");
                 var buildingMenu = GameTypes.Find("ClientPlayerFlags")!.EnumValues.Single(v => v.Name == "IsInMultiToolBuildingMenu").Value;
                 var openMenu = (ushort)(1 << (int)buildingMenu);
@@ -465,16 +470,27 @@ public sealed class ActionHoldsTestMod : Mod
         var groundCell = Array.FindLastIndex(cells!, c => !c.IsAir);
         Require(groundCell >= 0, "fixture floor unavailable");
         var y = Build.CornerOf(new CellPos(box.X, box.Y + groundCell / (box.SizeX * box.SizeZ), box.Z)).Y + grid.CellSize;
-        var moved = await Teleport.To(entity, center with { Y = y + 1 }, new TeleportOptions { FindGround = true });
+        var moved = await Teleport.To(Live(entity), center with { Y = y + 1 }, new TeleportOptions { FindGround = true });
         Require(moved.Ok, moved.Reason ?? "cannot stage the bot");
         LabBots.SetCamera(_bot, moved.Position with { Y = moved.Position.Y + 2 }, Quaternion.Identity);
         await Until(() => PlayerStates.Is(entity, PlayerStateId.Grounded), 150, "the bot did not reach the fixture floor");
         return moved.Position;
     }
 
+    private EntityId Live(EntityId player) =>
+        _session.HasSerial && _session.Id == player && _session.IsAlive
+            ? player : throw new InvalidOperationException("action hold bot session ended");
+
+    private async Task NextTick()
+    {
+        await Context.Scheduler.NextTick();
+        if (_session.HasSerial) _ = Live(_session.Id);
+    }
+
     private async Task Until(Func<bool> condition, int steps, string error)
     {
-        while (!condition() && steps-- > 0) await Context.Scheduler.NextTick();
+        if (_session.HasSerial) _ = Live(_session.Id);
+        while (!condition() && steps-- > 0) await NextTick();
         Require(condition(), error);
     }
 
@@ -493,10 +509,10 @@ public sealed class ActionHoldsTestMod : Mod
 
     private static ulong Button(string button) =>
         1UL << (int)GameTypes.Find("PlayerInputType")!.EnumValues.Single(x => x.Name == button).Value;
-    private static T Read<T>(EntityId player, string component, int offset) where T : unmanaged =>
-        MemoryMarshal.Read<T>(World.ReadBytes(player, component)!.AsSpan(offset));
-    private static void Write<T>(EntityId player, string component, int offset, T value) where T : unmanaged =>
-        Require(World.WriteRaw(player, component, offset, value), $"write refused for {player} {component}");
+    private T Read<T>(EntityId player, string component, int offset) where T : unmanaged =>
+        MemoryMarshal.Read<T>(World.ReadBytes(Live(player), component)!.AsSpan(offset));
+    private void Write<T>(EntityId player, string component, int offset, T value) where T : unmanaged =>
+        Require(World.WriteRaw(Live(player), component, offset, value), $"write refused for {player} {component}");
     private static double Flat(WorldPosition before, WorldPosition after) =>
         double.Hypot(before.X - after.X, before.Z - after.Z);
     private static void Require(bool result, string error)
