@@ -16,7 +16,7 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
     private static readonly Vector3 Offset = new(0.75f, 1.4f, 0);
     private readonly ConcurrentQueue<Action<EcsProgramContext>> _pending = new();
     private IDisposable? _program;
-    private EntityId _mount, _child;
+    private EntityRef _mount, _child;
     private ControlLeaseId _lease;
     private int _driver, _control, _failed;
 
@@ -26,9 +26,10 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
 
     private void Cleanup()
     {
+        _pending.Clear();
         if (_lease != default) { _ = CreatureControl.Release(_lease); _lease = default; }
-        if (!_child.IsNone) { _ = Spawn.Destroy(_child); _child = default; }
-        if (!_mount.IsNone) { _ = Spawn.Destroy(_mount); _mount = default; }
+        if (_child.HasSerial) { _ = Spawn.DestroyIfAlive(_child); _child = default; }
+        if (_mount.HasSerial) { _ = Spawn.DestroyIfAlive(_mount); _mount = default; }
         Leave(ref _driver);
         Leave(ref _control);
         _program?.Dispose();
@@ -208,18 +209,18 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
 
     private async Task<string> GroundMotion(WorldPosition start)
     {
-        _mount = await Spawn.Entity(Sabertooth, start with { X = start.X + 4 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!_mount.IsNone, "stock saber did not spawn");
-        await Until(() => World.Transform(_mount) is not null && World.Has(_mount, "SteeringAgent"), 100, "stock saber has no movement body");
+        _mount = EntityRef.Of(await Spawn.Entity(Sabertooth, start with { X = start.X + 4 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(_mount.HasSerial, "stock saber did not spawn");
+        await Until(() => World.Transform(Live(_mount)) is not null && World.Has(Live(_mount), "SteeringAgent"), 100, "stock saber has no movement body");
         var actorState = Field<ulong>("Actor", "currentState");
         var grounded = 1UL << Enum("keen::actor::StateFlag", "Grounded");
         await Until(() => (Read<ulong>(_mount, "Actor", actorState) & grounded) != 0, 200, "stock saber never grounded");
-        var req = CreatureControl.Acquire(EntityRef.Of(_mount), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        var req = CreatureControl.Acquire(_mount, ControlRole.PetFollow, CreatureControl.NewRequestId());
         Require(req.Ok, $"broker refused: {req.Reason}");
         _lease = req.Lease;
         var active = await CreatureControl.WaitActive(_lease, 5);
-        Require(active.Ok && CreatureControl.Inspect(_lease) is { CanDrive: true } && !World.Has(_mount, "SteeringAgent"),
+        Require(active.Ok && CreatureControl.Inspect(_lease) is { CanDrive: true } && !World.Has(Live(_mount), "SteeringAgent"),
             $"broker never granted verified authority: {active.Reason}");
         var initial = Transform(_mount).Position;
         await Drive(Vector3.UnitX, 35);
@@ -248,16 +249,16 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
 
     private async Task<string> Attachment(string kind)
     {
-        Require(!_mount.IsNone && _lease != default, "no stock parent with an active lease");
+        Require(_mount.IsAlive && _lease != default, "no stock parent with an active lease");
         var position = Transform(_mount).Position;
-        _child = await Spawn.Entity(Sabertooth, position with { X = position.X + 3, Y = position.Y + 1 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!_child.IsNone, "attachment child did not spawn");
+        _child = EntityRef.Of(await Spawn.Entity(Sabertooth, position with { X = position.X + 3, Y = position.Y + 1 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(_child.HasSerial, "attachment child did not spawn");
         try
         {
-            Require(!World.Has(_child, kind), $"fresh child already has {kind}");
+            Require(!World.Has(Live(_child), kind), $"fresh child already has {kind}");
             var data = new byte[Type(kind).Size];
-            Set(data, kind, "attachedToEntityId", _mount.Value);
+            Set(data, kind, "attachedToEntityId", Live(_mount).Value);
             Set(data, kind, "offset.localOffset", Offset);
             Set(data, kind, "offset.orientationOffset", Quaternion.Identity);
             if (kind == Slot)
@@ -266,14 +267,16 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
                 var chest = Enum("keen::AttachmentSlot", "Chest");
                 Require(chest is >= 0 and < 64, "Chest is outside the initialized-slots bitset");
                 var initialized = Field<ulong>(slots, "slotsInitialized");
-                await Until(() => World.Has(_mount, slots) && (Read<ulong>(_mount, slots, initialized) & (1UL << chest)) != 0,
+                await Until(() => World.Has(Live(_mount), slots) && (Read<ulong>(_mount, slots, initialized) & (1UL << chest)) != 0,
                     90, "stock parent's Chest slot never initialized");
                 Set(data, kind, "attachmentTarget", (byte)Enum("AttachmentTarget", "FirstValid"));
                 Set(data, kind, "attachmentSlot", (byte)chest);
             }
             var child = _child;
+            _ = Live(_mount);
+            _ = Live(child);
             _pending.Enqueue(ctx => ctx.QueueAdd(child, kind, data));
-            await Until(() => World.Has(child, kind), 30, $"{kind} add did not materialize");
+            await Until(() => World.Has(Live(child), kind), 30, $"{kind} add did not materialize");
             double error = 0;
             var first = Transform(_mount);
             var firstChild = Transform(child).Position;
@@ -292,21 +295,23 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
             var childTravel = Flat(firstChild, Transform(child).Position);
             Require(error < 0.01 && travel > 0.25 && childTravel > 0.25,
                 $"error {error:F6} m with parent travel {travel:F4} m and child travel {childTravel:F4} m");
+            _ = Live(child);
             _pending.Enqueue(ctx => ctx.QueueRemove(child, kind));
-            await Until(() => !World.Has(child, kind), 30, $"{kind} removal did not materialize");
+            await Until(() => !World.Has(Live(child), kind), 30, $"{kind} removal did not materialize");
             await Drive(Vector3.Zero, 10);
             return $"30 sampled steps, parent moved {travel:F4} m, child moved {childTravel:F4} m, max same-step error {error:F6} m, removed";
         }
         finally
         {
-            _ = Spawn.Destroy(_child);
+            _pending.Clear();
+            _ = Spawn.DestroyIfAlive(_child);
             _child = default;
         }
     }
 
-    private static WorldPosition ReadSlotPosition(EntityId child)
+    private static WorldPosition ReadSlotPosition(EntityRef child)
     {
-        var raw = World.ReadBytes(child, Slot) ?? throw new InvalidOperationException("slot component disappeared");
+        var raw = World.ReadBytes(Live(child), Slot) ?? throw new InvalidOperationException("slot component disappeared");
         var x = Field<long>(Slot, "attachmentTransform.position.x");
         var y = Field<long>(Slot, "attachmentTransform.position.y");
         var z = Field<long>(Slot, "attachmentTransform.position.z");
@@ -370,6 +375,15 @@ public sealed partial class CurrentBuildRidingTestMod : Mod
 
     private static void Set<T>(byte[] b, string component, string path, T value) where T : unmanaged =>
         MemoryMarshal.Write(b.AsSpan(Field<T>(component, path)), in value);
+    private static EntityId Live(EntityRef body) =>
+        body.HasSerial && body.IsAlive ? body.Id : throw new InvalidOperationException($"lost fixture spawn {body}");
+
+    private static T Read<T>(EntityRef body, string component, int offset) where T : unmanaged =>
+        Read<T>(Live(body), component, offset);
+    private static void Write<T>(EntityRef body, string component, int offset, T data) where T : unmanaged =>
+        Write(Live(body), component, offset, data);
+    private static EntityTransform Transform(EntityRef body) => Transform(Live(body));
+
     private static T Read<T>(EntityId e, string component, int offset) where T : unmanaged =>
         MemoryMarshal.Read<T>((World.ReadBytes(e, component) ?? throw new InvalidOperationException($"{e} has no {component}")).AsSpan(offset));
     private static void Write<T>(EntityId e, string component, int offset, T data) where T : unmanaged =>

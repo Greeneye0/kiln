@@ -11,15 +11,15 @@ public sealed partial class CurrentBuildRidingTestMod
         const string capability = "creature_control.flight";
         await Until(() => Capabilities.Is(capability), 60, Capabilities.Why(capability));
         var profile = new FlightProfile(6, 4, 20, 14);
-        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
+        var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
             floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!flyer.IsNone, "ridden closed fixture flyer did not spawn");
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(flyer.HasSerial, "ridden closed fixture flyer did not spawn");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight body not ready");
-            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.Ridden, CreatureControl.NewRequestId());
+            await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 150, "flight body not ready");
+            var request = CreatureControl.Acquire(flyer, ControlRole.Ridden, CreatureControl.NewRequestId());
             Require(request.Ok, $"ridden lease refused: {request.Reason}");
             lease = request.Lease;
             Require((await CreatureControl.WaitActive(lease, 5)).Ok, "ridden lease did not activate");
@@ -35,7 +35,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(flyer);
+            _ = Spawn.DestroyIfAlive(flyer);
         }
     }
 
@@ -50,14 +50,14 @@ public sealed partial class CurrentBuildRidingTestMod
             new TeleportOptions { FindGround = true });
         Require(observed.Ok, $"observer could not stage near ridden landing site: {observed.Reason}");
         var profile = new FlightProfile(6, 4, 20, 24);
-        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", site with { Y = site.Y + 8 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!flyer.IsNone, "ridden session flyer did not spawn");
+        var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", site with { Y = site.Y + 8 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(flyer.HasSerial, "ridden session flyer did not spawn");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight body not ready");
-            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.Ridden, CreatureControl.NewRequestId());
+            await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 150, "flight body not ready");
+            var request = CreatureControl.Acquire(flyer, ControlRole.Ridden, CreatureControl.NewRequestId());
             Require(request.Ok, $"ridden flight lease refused: {request.Reason}");
             lease = request.Lease;
             Require((await CreatureControl.WaitActive(lease, 5)).Ok, "ridden flight lease did not activate");
@@ -135,7 +135,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(flyer);
+            _ = Spawn.DestroyIfAlive(flyer);
         }
     }
 }

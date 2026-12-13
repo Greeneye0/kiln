@@ -16,15 +16,15 @@ public sealed partial class CurrentBuildRidingTestMod
         var actorState = Field<ulong>("Actor", "currentState");
         var grounded = 1UL << Enum("keen::actor::StateFlag", "Grounded");
         var ready = 1UL << Enum("keen::actor::StateFlag", "IsReadyForGameplay");
-        var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", floor with { X = floor.X - 5, Y = floor.Y + 10 },
-            0, new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!flyer.IsNone, "stock Whitewing Vulture did not spawn");
+        var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights", floor with { X = floor.X - 5, Y = floor.Y + 10 },
+            0, new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(flyer.HasSerial, "stock Whitewing Vulture did not spawn");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(flyer, "DynamicFlying") && (Read<ulong>(flyer, "Actor", actorState) & ready) != 0,
+            await Until(() => World.Has(Live(flyer), "DynamicFlying") && (Read<ulong>(flyer, "Actor", actorState) & ready) != 0,
                 200, "stock flyer has no ready flight body");
-            var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            var request = CreatureControl.Acquire(flyer, ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(request.Ok, $"flyer broker refused: {request.Reason}");
             lease = request.Lease;
             var active = await CreatureControl.WaitActive(lease, 5);
@@ -75,7 +75,7 @@ public sealed partial class CurrentBuildRidingTestMod
             if (File.Exists(Path.Combine(Context.DataDirectory, "production-landing")))
                 await ProductionLanding(flyer, grant);
 
-            var higher = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.Ridden, CreatureControl.NewRequestId());
+            var higher = CreatureControl.Acquire(flyer, ControlRole.Ridden, CreatureControl.NewRequestId());
             Require(higher.Ok, $"fixture preemption was refused: {higher.Reason}");
             try
             {
@@ -94,15 +94,15 @@ public sealed partial class CurrentBuildRidingTestMod
                     CreatureControl.DriveFlight(grant, Vector3.UnitX, Vector3.UnitX) == FlightResult.NoAuthority,
                 "resumed lease retained the old flight or admitted input from the previous transition");
 
-            var ground = await Spawn.Entity(Sabertooth, floor with { X = floor.X + 5 }, 0,
-                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-            Require(!ground.IsNone, "ground sample did not spawn");
+            var ground = EntityRef.Of(await Spawn.Entity(Sabertooth, floor with { X = floor.X + 5 }, 0,
+                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+            Require(ground.HasSerial, "ground sample did not spawn");
             ControlLeaseId groundLease = default;
             try
             {
-                await Until(() => World.Has(ground, "Actor") && (Read<ulong>(ground, "Actor", actorState) & grounded) != 0,
+                await Until(() => World.Has(Live(ground), "Actor") && (Read<ulong>(ground, "Actor", actorState) & grounded) != 0,
                     160, "ground sample never grounded");
-                var groundRequest = CreatureControl.Acquire(EntityRef.Of(ground), ControlRole.PetFollow, CreatureControl.NewRequestId());
+                var groundRequest = CreatureControl.Acquire(ground, ControlRole.PetFollow, CreatureControl.NewRequestId());
                 Require(groundRequest.Ok, $"ground fixture broker refused: {groundRequest.Reason}");
                 groundLease = groundRequest.Lease;
                 Require((await CreatureControl.WaitActive(groundLease, 5)).Ok, "ground lease never activated");
@@ -114,14 +114,14 @@ public sealed partial class CurrentBuildRidingTestMod
             finally
             {
                 if (groundLease != default) _ = CreatureControl.Release(groundLease);
-                _ = Spawn.Destroy(ground);
+                _ = Spawn.DestroyIfAlive(ground);
             }
             return $"stock vulture {flyer}, initial {start.Phase}, rose {above.Y - initial.Y:F2} m, capped at {capped.ClearanceMetres:F2} m, moved {moving.X - above.X:F2} m, braked over {brakingDistance:F2} m, neutral hover and lease refusals";
         }
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(flyer);
+            _ = Spawn.DestroyIfAlive(flyer);
         }
     }
     private async Task<string> ProductionProfiles(WorldPosition floor, double expected, FlightMomentum? momentum = null)
@@ -140,14 +140,14 @@ public sealed partial class CurrentBuildRidingTestMod
 
         async Task<string> Measure(GameDataEntry template)
         {
-            var flyer = await Spawn.Entity(template.Guid, floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
-                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-            Require(!flyer.IsNone, "profile sample did not spawn");
+            var flyer = EntityRef.Of(await Spawn.Entity(template.Guid, floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
+                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+            Require(flyer.HasSerial, "profile sample did not spawn");
             ControlLeaseId lease = default;
             try
             {
-                await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight body not ready");
-                var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+                await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 150, "flight body not ready");
+                var request = CreatureControl.Acquire(flyer, ControlRole.PetFollow, CreatureControl.NewRequestId());
                 Require(request.Ok, $"profile sample lease refused: {request.Reason}");
                 lease = request.Lease;
                 Require((await CreatureControl.WaitActive(lease, 5)).Ok, "profile sample never acquired");
@@ -203,7 +203,7 @@ public sealed partial class CurrentBuildRidingTestMod
             finally
             {
                 if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.Destroy(flyer);
+                _ = Spawn.DestroyIfAlive(flyer);
             }
         }
 
@@ -228,15 +228,15 @@ public sealed partial class CurrentBuildRidingTestMod
 
         async Task<(double Coast, ulong CoastTicks, double TurnDegrees, ulong TurnTicks, Vector3 TurnVelocity)> Fly(bool momentum)
         {
-            var flyer = await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
+            var flyer = EntityRef.Of(await Spawn.Entity("Enemy_Vulture_Hover_Roaming_Coldheights",
                 floor with { X = floor.X - 5, Y = floor.Y + 10 }, 0,
-                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-            Require(!flyer.IsNone, "trajectory sample did not spawn");
+                new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+            Require(flyer.HasSerial, "trajectory sample did not spawn");
             ControlLeaseId lease = default;
             try
             {
-                await Until(() => World.Has(flyer, "DynamicFlying") && World.Has(flyer, "ActorInput"), 150, "flight sample not ready");
-                var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+                await Until(() => World.Has(Live(flyer), "DynamicFlying") && World.Has(Live(flyer), "ActorInput"), 150, "flight sample not ready");
+                var request = CreatureControl.Acquire(flyer, ControlRole.PetFollow, CreatureControl.NewRequestId());
                 Require(request.Ok, $"trajectory lease refused: {request.Reason}");
                 lease = request.Lease;
                 Require((await CreatureControl.WaitActive(lease, 5)).Ok, "trajectory sample never acquired");
@@ -292,7 +292,7 @@ public sealed partial class CurrentBuildRidingTestMod
             finally
             {
                 if (lease != default) _ = CreatureControl.Release(lease);
-                _ = Spawn.Destroy(flyer);
+                _ = Spawn.DestroyIfAlive(flyer);
             }
         }
 
@@ -309,7 +309,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally { Context.Tick.Post -= Clock; }
     }
 
-    private async Task ProductionLanding(EntityId flyer, ControlLeaseSnapshot grant)
+    private async Task ProductionLanding(EntityRef flyer, ControlLeaseSnapshot grant)
     {
         Require(Capabilities.Is("creature_control.flight.landing"), Capabilities.Why("creature_control.flight.landing"));
         var origin = Transform(flyer).Position;
@@ -349,18 +349,18 @@ public sealed partial class CurrentBuildRidingTestMod
         var spawnColumn = floor with { X = floor.X - 5, Y = floor.Y + 12 };
         var aboveGround = Queries.GroundBelow(spawnColumn, 16).Hit?.Position ??
                           throw new InvalidOperationException("clean Fog Dragon ground is unavailable");
-        var dragon = await Spawn.Entity(template.Guid, aboveGround with { Y = aboveGround.Y + 0.05 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!dragon.IsNone, "clean Fog Dragon clone did not spawn");
+        var dragon = EntityRef.Of(await Spawn.Entity(template.Guid, aboveGround with { Y = aboveGround.Y + 0.05 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(dragon.HasSerial, "clean Fog Dragon clone did not spawn");
         ControlLeaseId lease = default;
         try
         {
             var actorState = Field<ulong>("Actor", "currentState");
             var grounded = 1UL << Enum("keen::actor::StateFlag", "Grounded");
             var flying = 1UL << Enum("keen::actor::StateFlag", "Flying");
-            await Until(() => World.Has(dragon, "Actor") && (Read<ulong>(dragon, "Actor", actorState) & (grounded | flying)) == grounded,
+            await Until(() => World.Has(Live(dragon), "Actor") && (Read<ulong>(dragon, "Actor", actorState) & (grounded | flying)) == grounded,
                 200, "clean Fog Dragon clone never grounded");
-            var request = CreatureControl.Acquire(EntityRef.Of(dragon), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            var request = CreatureControl.Acquire(dragon, ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(request.Ok, $"clean Fog Dragon broker refused: {request.Reason}");
             lease = request.Lease;
             Require((await CreatureControl.WaitActive(lease, 5)).Ok, "clean Fog Dragon lease never activated");
@@ -375,7 +375,7 @@ public sealed partial class CurrentBuildRidingTestMod
             for (var i = 0; i < 300; i++)
             {
                 var state = CreatureControl.InspectFlight(grant);
-                var dynamic = World.ReadBytes(dragon, "DynamicFlying");
+                var dynamic = World.ReadBytes(Live(dragon), "DynamicFlying");
                 if (dynamic is { Length: 32 } && lastNativeState != dynamic[0])
                 {
                     lastNativeState = dynamic[0];
@@ -406,7 +406,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(dragon);
+            _ = Spawn.DestroyIfAlive(dragon);
         }
     }
 

@@ -20,14 +20,14 @@ public sealed partial class CurrentBuildRidingTestMod
                 $"{name} did not report the lifetime hold: {row.State}/{row.Reason}: {row.ReasonText}");
         }
 
-        var body = await Spawn.Entity(Sabertooth, floor with { X = floor.X + 4 }, 0,
-            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient });
-        Require(!body.IsNone, "could not create the disposable control body");
+        var body = EntityRef.Of(await Spawn.Entity(Sabertooth, floor with { X = floor.X + 4 }, 0,
+            new SpawnOptions { Tag = Test, Flags = SpawnFlags.Transient }));
+        Require(body.HasSerial, "could not create the disposable control body");
         ControlLeaseId lease = default;
         try
         {
-            await Until(() => World.Has(body, "SteeringAgent"), 150, "legacy broker body not ready");
-            var acquired = CreatureControl.Acquire(EntityRef.Of(body), ControlRole.PetFollow, CreatureControl.NewRequestId());
+            await Until(() => World.Has(Live(body), "SteeringAgent"), 150, "legacy broker body not ready");
+            var acquired = CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId());
             Require(acquired.Ok, $"legacy broker admission failed: {acquired.Reason}");
             lease = acquired.Lease;
             Require((await CreatureControl.WaitActive(lease, 5)).Ok, "legacy broker lease did not activate");
@@ -52,7 +52,7 @@ public sealed partial class CurrentBuildRidingTestMod
         finally
         {
             if (lease != default) _ = CreatureControl.Release(lease);
-            _ = Spawn.Destroy(body);
+            _ = Spawn.DestroyIfAlive(body);
         }
     }
 }
