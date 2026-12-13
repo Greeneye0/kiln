@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "../world_save_identity.h"
-#include "../restore_inventory.h"
+#include "../restore_transaction.h"
 #include <nlohmann/json.hpp>
 #include <cassert>
 #include <iostream>
+#include <unistd.h>
+#include <sys/wait.h>
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -12,12 +14,9 @@ const fs::path root = fs::absolute("fixture"), g_backups = root / "backups", g_s
                g_data_root = root / "data";
 bool g_client = false;
 std::string stamp_now() { return "20261213-100000"; }
-std::string u8s(const fs::path& p) { return p.string(); }
-fs::path u8p(const std::string& s) { return s; }
+struct Blocked {};
+[[noreturn]] void restore_blocked(const std::string&) { throw Blocked{}; }
 #define logf(...) ((void)0)
-constexpr auto MOVEFILE_REPLACE_EXISTING = 1, MOVEFILE_WRITE_THROUGH = 8;
-int GetLastError() { return 0; }
-bool MoveFileExW(const char* from, const char* to, int) { fs::rename(from, to); return true; }
 #include "start.inc"
 #undef logf
 
@@ -94,6 +93,115 @@ bool new_pair() {
     return read(cur) == header(2) && !fs::exists(live / shadow) && read(live / manifest) == read(source / side / manifest) &&
            read(live / character) == "new character" && read(live / blob) == body;
 }
+using ksaves::restore::Transaction;
+int count, stop_at;
+std::vector<std::string> points;
+void checkpoint(const char* what) {
+    points.emplace_back(what);
+    if (++count == stop_at) _exit(73);  // actual child process exit, no cleanup or stack unwinding
+}
+Transaction transaction() {
+    return {g_backups, g_save_dir, g_data_root, [](const fs::path& path) {
+        Header h;
+        assert(read_header(path, &h));
+        return ksaves::restore::Identity{guid_text(h.guid), h.revision, h.unix_s};
+    }, checkpoint};
+}
+void apply() {
+    json result;
+    transaction().apply(result, stamp_now());
+}
+void interrupt(int point, bool undo = false) {
+    auto pid = fork();
+    assert(pid >= 0);
+    if (!pid) {
+        count = 0;
+        stop_at = point;
+        if (undo) transaction().recover();
+        else apply();
+        _exit(1);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 73);
+}
+const auto safety = g_backups / ("_before-restore-" + stamp_now());
+const std::string addition = character + ".1";
+void both() {
+    fixture();
+    write(source / side / addition, "rolling");
+    index_backup();
+}
+void check_copy() {
+    assert(read(safety / save) == header(3));
+    assert(read(safety / side / shadow) == "old exact");
+    assert(read(safety / side / manifest) == "old pending");
+    assert(read(safety / side / character) == "old character");
+    assert(read(safety / side / "manifests/0000000003-123.json") == R"({"bundles":{}})");
+}
+void interruptions() {
+    both();
+    apply();
+    assert(new_pair() && !fs::exists(request));
+    check_copy();
+    const int steps = count;
+    const int last = steps - 1;
+    assert(points.at(last - 1) == "pair verified" && points.at(last) == "committed");
+    for (int i = 1; i <= steps; ++i) {
+        both();
+        interrupt(i);
+        const bool active = fs::exists(transaction().marker());
+        if (active || i == steps) check_copy();
+        else assert(old_pair());
+        // Recovery must be independent of the source, even when interrupted after installing the world.
+        if (active) fs::remove_all(source);
+        apply_staged_restore();
+        assert(!fs::exists(transaction().marker()) && !fs::exists(request));
+        if (active) assert(old_pair() && !fs::exists(live / addition));
+        else assert(new_pair() && read(live / addition) == "rolling");
+        apply_staged_restore();
+        assert(active ? old_pair() : new_pair());
+    }
+
+    both();
+    interrupt(last);
+    count = 0;
+    transaction().recover();
+    const int undo = count;
+    assert(undo > 1 && old_pair());
+    for (int i = 1; i <= undo; ++i) {
+        both();
+        interrupt(last);
+        interrupt(i, true);
+        check_copy();
+        apply_staged_restore();
+        assert(old_pair() && !fs::exists(live / addition) && !fs::exists(transaction().marker()));
+    }
+    // A damaged undo copy or journal blocks entry until repaired. Never retire the marker on failure.
+    for (auto file : {safety / save, transaction().marker()}) {
+        both();
+        interrupt(last);
+        const auto bytes = read(file);
+        write(file, "broken");
+        bool stopped = false;
+        try { apply_staged_restore(); } catch (const Blocked&) { stopped = true; }
+        assert(stopped && fs::exists(transaction().marker()));
+        write(file, bytes);
+        apply_staged_restore();
+        assert(old_pair() && !fs::exists(transaction().marker()));
+    }
+    // Simulate an ordinary failure after the first sidecar replacement, before the world copy.
+    both();
+    auto job = transaction();
+    job.step = [](const char* what) { if (std::string_view(what) == "replace") fs::remove(source / save); };
+    bool failed = false;
+    try { json result; job.apply(result, stamp_now()); } catch (const std::exception&) { failed = true; }
+    assert(failed && fs::exists(job.marker()) && read(cur) == header(3));
+    apply_staged_restore();
+    assert(old_pair());
+    check_copy();
+    std::cout << "PASS " << steps << " interruptions during apply, " << undo << " during recovery\n";
+}
+
 int main() {
     int failed = 0;
     auto reject = [&](const char* why, auto damage) {
@@ -115,6 +223,29 @@ int main() {
     reject("different request", [] { auto r = json::parse(read(request)); r["revision"] = 4; write(request, r.dump()); });
     fixture();
     apply_staged_restore();
-    assert(read(cur) == header(2));
+    assert(new_pair());
+    check_copy();
+    stage();
+    apply_staged_restore();
+    check_copy();  // a second restore in the same second must not overwrite the first safety pair
+    assert(fs::exists(g_backups / ("_before-restore-" + stamp_now() + "-2") / save));
+    fixture();
+    write(cur, header(3, 2));
+    const std::string other = "00000002-0000-0000-0000-000000000000";
+    write(g_data_root / other / manifest, "other world");
+    apply_staged_restore();
+    assert(new_pair() && read(safety / save) == header(3, 2));
+    assert(read(safety / "worlds" / other / manifest) == "other world");
+    fixture();
+    fs::remove(cur);
+    fs::remove_all(live);
+    apply_staged_restore();
+    assert(new_pair());
+    fixture();
+    g_client = true;
+    apply_staged_restore();
+    assert(old_pair() && !fs::exists(request));
+    g_client = false;
+    interruptions();
     return failed ? 1 : 0;
 }
