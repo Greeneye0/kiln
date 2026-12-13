@@ -668,6 +668,20 @@ int main(int argc, char** argv) {
     api.subscribe_tick = tick;
     api.side = side;
     g_api = &api;
+    g_assets = &assets;
+    auto define = [](ojson generation, ojson duration) {
+        const auto json = ojson{{"mod", "a"}, {"name", "idle"}, {"generation", generation}, {"duration", duration},
+                                {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
+        return t_define({json.data(), json.size()}, nullptr, 0, nullptr);
+    };
+    const bool numbers = define(1, 0x1'0000'003cULL) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(1, 60.5) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(true, 60) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(-1, 60) == KILN_ERR_INVALID_ARGUMENT &&
+                         define(1.5, 60) == KILN_ERR_INVALID_ARGUMENT && g_actor_sequences.empty() &&
+                         define(1, 60) == KILN_OK && g_actor_sequences.size() == 1;
+    std::cout << (numbers ? "PASS" : "FAIL") << " boot declarations require bounded integer ticks and unsigned generations" << std::endl;
+    g_actor_sequences.clear();
     on_ready(nullptr);
     const bool ok = callbacks == 1 && g_started && g_state == KILN_PA_OFF && g_off_reason.find("kiln.types") != std::string::npos;
     std::cout << (ok ? "PASS" : "FAIL") << " synchronous assets-ready callback completes and publishes status" << std::endl;
@@ -763,5 +777,5 @@ int main(int argc, char** argv) {
     std::cout << (multi_pose ? "PASS" : "FAIL") << " multiple OnBoot poses from one mod merge into one ModStates entry" << std::endl;
     g_mods.clear(); g_boot_poses.clear(); boot_committed_mods.clear();
     fs::remove_all(root);
-    return ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
+    return numbers && ok && ref && malformed && sentinel && manifest && villager && playback_ok && multi_pose ? 0 : 1;
 }

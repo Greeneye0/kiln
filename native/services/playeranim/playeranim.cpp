@@ -1056,6 +1056,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
     try {
         const auto mod = doc.at("mod").get<std::string>();
         const auto name = doc.at("name").get<std::string>();
+        if (!doc.at("generation").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
         const auto generation = doc.at("generation").get<uint64_t>();
         if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos ||
             name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos || !generation)
@@ -1070,7 +1071,8 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
             g_boot_poses.emplace(key, std::pair{generation, *pose});
             return KILN_OK;
         }
-        const auto duration = doc.at("duration").get<uint32_t>();
+        if (!doc.at("duration").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
+        const auto duration = doc.at("duration").get<uint64_t>();
         Guid state;
         if (duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
             return KILN_ERR_INVALID_ARGUMENT;
@@ -1079,7 +1081,7 @@ KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
             return it->second.generation == generation && it->second.duration == duration && it->second.state == state
                 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
         if (g_actor_sequences.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
-        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, duration});
+        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, static_cast<uint32_t>(duration)});
         return KILN_OK;
     } catch (const ojson::exception&) {
         return KILN_ERR_INVALID_ARGUMENT;
