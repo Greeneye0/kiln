@@ -13,9 +13,6 @@ List `Blocks` and `Vfx` (and `Ui` for the preview and the silhouette) in your mo
 |---|---|---|
 | `ParticleBlock.Model`: a model per particle | `vfx.model_particles` | available in a game client |
 | `SpinAxis` and `Orbit` on a model particle | `vfx.model_particle_motion` | available in a game client |
-| `UsePlaybackModel` / `VfxParams.WithModel`: a model chosen per play | `vfx.model_particle_binding` | **off** (held) |
-| `Ui.CreateCharacterPreview(EntityId, ...)` for the local player | `ui.character_preview` | as the local preview |
-| `Ui.CreateCharacterPreview(EntityId, ...)` for anyone else | `ui.character_preview.entity` | **off** (held): an Unavailable preview |
 | `Ui.World.LocalSilhouette` | `ui.local_silhouette` | **off** (held): throws |
 
 ## A model particle
@@ -55,7 +52,6 @@ using System.Numerics;
 public sealed class LanternRing : Mod
 {
     private VfxBlockHandle? ring;
-    private UiCharacterPreview? portrait;
     private IDisposable? ghost;
 
     public override void OnLoad()
@@ -84,16 +80,6 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("portrait", Description = "preview an entity (only your own character works for now)")]
-    private void Portrait(CommandContext c, int entity)
-    {
-        if (entity <= 0) throw new CommandException("give an entity id");
-        portrait?.Dispose();
-        portrait = Ui.CreateCharacterPreview(new EntityId((uint)entity), 256, 384);
-        // Another entity's preview is Unavailable while ui.character_preview.entity is off, and Detail says why.
-        c.Reply($"{portrait.DisplayName}: {portrait.State} {portrait.Detail}");
-    }
-
     [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
     private void Ghost(CommandContext c)
     {
@@ -105,7 +91,6 @@ public sealed class LanternRing : Mod
 
     public override void OnUnload()
     {
-        portrait?.Dispose();
         ghost?.Dispose();
     }
 }
@@ -136,21 +121,18 @@ when the orbit's axis is x.
 **What draws nothing.** A model the game has no rigid model for: a skinned creature, an item with no model, or a key the game
 doesn't know. kiln.log names the particle and the reason. A model particle never falls back to a quad.
 
-## A model per play (not available yet)
+## Not in this release: a model chosen per play
 
-`"usePlaybackModel": true` and `new VfxParams().WithModel(model)` are meant for effects that should show a model chosen when
-they play, for example the sword a creature is holding right now. They need a source of that live model for every player who
-sees the effect, and Kiln does not have one yet. Until then:
+An effect that shows a model chosen when it plays, for example the sword a creature is holding right now, needs a source of
+that live model for every player who sees the effect. Kiln does not have one yet, so there is no API for it: a model particle
+always draws the `model` its block names.
 
-- `VfxParams.WithModel` throws `KilnUnavailableException` for `vfx.model_particle_binding`.
-- A particle with `usePlaybackModel` draws its `model` (or nothing without one), and the build warns.
+## Not in this release: a preview of another character
 
-## A preview of another character (not available yet)
-
-`Ui.CreateCharacterPreview(subject, width, height)` takes the entity to show. For your own player's entity it is the same
-preview as `Ui.CreateCharacterPreview(width, height)`, and it draws the same way ([ui.md](../ui.md)). For any other entity,
-such as a villager, an NPC or another player, the preview's `State` is `Unavailable` and its `Detail` names
-`ui.character_preview.entity`. It never draws your own character in its place. `Subject` and `DisplayName` say whom it shows.
+`Ui.CreateCharacterPreview(width, height)` previews your own character ([ui.md](../ui.md)), and its `DisplayName` is
+"Local character preview". A preview of another entity, such as a villager, an NPC or another player wearing its own gear,
+needs Kiln to prove where the game keeps that character's appearance and equipment for the preview renderer. That is not
+done yet, so there is no API for it.
 
 ## A silhouette of your own pose (not available yet)
 

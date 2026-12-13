@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_model_presentation_1
     using Kiln;
     using System;
     using System.Numerics;
-#line 51 "docs/kiln/modding/model-presentation.md"
+#line 48 "docs/kiln/modding/model-presentation.md"
 
 
 
@@ -15,7 +15,6 @@ namespace DocSnippets.docs_modding_model_presentation_1
 public sealed class LanternRing : Mod
 {
     private VfxBlockHandle? ring;
-    private UiCharacterPreview? portrait;
     private IDisposable? ghost;
 
     public override void OnLoad()
@@ -44,16 +43,6 @@ public sealed class LanternRing : Mod
         c.Reply(played.IsNone ? "no VFX here (a dedicated server with no Kiln client nearby)" : $"playing {played}");
     }
 
-    [Command("portrait", Description = "preview an entity (only your own character works for now)")]
-    private void Portrait(CommandContext c, int entity)
-    {
-        if (entity <= 0) throw new CommandException("give an entity id");
-        portrait?.Dispose();
-        portrait = Ui.CreateCharacterPreview(new EntityId((uint)entity), 256, 384);
-        // Another entity's preview is Unavailable while ui.character_preview.entity is off, and Detail says why.
-        c.Reply($"{portrait.DisplayName}: {portrait.State} {portrait.Detail}");
-    }
-
     [Command("ghost", Description = "a faint silhouette of your own pose (off for now)")]
     private void Ghost(CommandContext c)
     {
@@ -65,7 +54,6 @@ public sealed class LanternRing : Mod
 
     public override void OnUnload()
     {
-        portrait?.Dispose();
         ghost?.Dispose();
     }
 }

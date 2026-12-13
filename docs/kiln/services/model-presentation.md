@@ -8,8 +8,6 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 |---|---|---|
 | `vfx.model_particles` | kiln.vfx (native) | available wherever kiln.vfx runs while `kiln_model` passes its module check; faulted otherwise |
 | `vfx.model_particle_motion` | kiln.vfx (native) | as `vfx.model_particles` |
-| `vfx.model_particle_binding` | kiln.vfx (native) | unavailable, reason policy (held) |
-| `ui.character_preview.entity` | kiln.ui (native) | unavailable: policy in a client (held), wrong-side elsewhere |
 | `ui.local_silhouette` | kiln.ui (native) | unavailable: policy in a client (held), wrong-side elsewhere |
 
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
@@ -26,17 +24,14 @@ the server world, so their rows answer wrong-side on a dedicated server. There i
   `"item:<decimal>"` is read too). C# writes the hex key. `"none"`, `"live"`, a zero item, a key longer than 127 bytes and a
   padded key are refused. A `LiveVisual` reference is never serialized (`ModelKeyConverter` throws), because it is bound to one
   entity in one world session.
-- `ParticleBlock.UsePlaybackModel : bool`: JSON `"usePlaybackModel"`, left out when false.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
   "phaseDegrees": n}`. `axis`, `radius` and `degreesPerSecond` are required, and `phaseDegrees` defaults to 0.
   `record ParticleOrbit(Vector3 Axis, float Radius, VfxRange DegreesPerSecond, float PhaseDegrees = 0)`, with `DisplayName`.
-- `VfxParams.WithModel(GameModelRef) -> VfxParams`: `[RequiresCapability("vfx.model_particle_binding")]`. On this build it
-  always throws `KilnUnavailableException` (after an `ArgumentException` for `GameModelRef.None`).
 
 Kiln.Blocks' `CheckVfx` and the native builder (`cook/define.cpp` `parse_model`) apply the same rules, in the same words.
-`spinAxis` and `orbit` need `model` or `usePlaybackModel`. With either, the quad's look is refused: `texture`, `sampler`,
+`spinAxis` and `orbit` need `model`. With it, the quad's look is refused: `texture`, `sampler`,
 `flipbook`, `mesh`, `material`, `shader`, `blend`, `lit`, `faceCamera`, `align`, `stretch`, `depthFade` and `emissive`.
 `gameSpriteModule` with a model particle is an error. A quad particle's JSON is unchanged: none of the new keys is written,
 so existing blocks keep their ids and the boot build's comparison.
@@ -106,33 +101,30 @@ So:
 Unknown and refused models are **warnings**, never errors. A cook error would hold a required mod's boot over game data that
 a game update may change. The block itself is always built, so a play never fails because of its model.
 
-### Held: a model per play (`vfx.model_particle_binding`)
+### Not built: a model per play
 
-A per-play model (`usePlaybackModel`, `VfxParams.WithModel`) must be resolved on every recipient from a source that the
-recipient's own client world can prove: a live visual incarnation of the same entity. No such per-recipient source is
-qualified, and a live reference is never stored or sent. Until one is, the row is off with reason policy, `WithModel` throws,
-and `usePlaybackModel` draws the block's `model` (or nothing) with a build warning.
+A model chosen when an effect plays (the plan's `UsePlaybackModel` and `VfxParams.WithModel`, for example the sword a creature
+holds now) must be resolved on every recipient from a source that the recipient's own client world can prove: a live visual
+incarnation of the same entity. No such per-recipient source is qualified (`kiln.internal.model_ref` v1 resolves a live
+reference only in the server world), and a live reference is never stored or sent. So this release has no API, no data-file
+key and no capability row for it: a data file with `"usePlaybackModel"` is refused as an unknown field. Qualifying it needs a
+client-world incarnation ledger and a per-recipient binding at play time; the API arrives with that evidence.
 
-## Character preview of an entity (`ui.character_preview.entity`)
+## Character preview of an entity (not built)
 
-`Ui.CreateCharacterPreview(EntityId subject, int width, int height)`, `UiCharacterPreview.Subject` and
-`UiCharacterPreview.DisplayName`:
+`UiCharacterPreview.DisplayName` (since 33.x) is "Local character preview", never null or empty: the preview shows the local
+player's own character, with all of kiln.preview's rules (session and incarnation binding, `BINDING_CHANGED`, retirement).
+`Ui.CreateCharacterPreview(width, height)` is unchanged.
 
-- `subject` equal to the local player's entity (Kiln.Client's `LocalPlayer`, which is the same id in a host's client and
-  server worlds): the local-character preview of kiln.preview, with all of its rules (session and incarnation binding,
-  `BINDING_CHANGED`, retirement). `DisplayName` is "Local character preview".
-- Any other entity: an Unavailable preview (reason 1) whose `Detail` names the row. No native handle is created, and
-  nothing is drawn in its place. `DisplayName` is "Character preview of entity N".
-- `EntityId.None` throws `ArgumentException`. Sizes are checked first, 1..4096.
-- `Ui.CreateCharacterPreview(width, height)` sets `Subject` to the local player's entity at creation, or `None` where Kiln
-  can't tell.
-
-Held because the preview renderer's inputs for another character are not proved. The local preview copies the 0x840-byte
+A preview of another entity (the plan's `Ui.CreateCharacterPreview(EntityId, ...)`, `UiCharacterPreview.Subject` and
+`ui.character_preview.entity`) has no API and no capability row in this release, because the preview renderer's inputs for
+another character are not proved. The local preview copies the 0x840-byte
 appearance prefix that `preview/AppearancePrefix` builds from a `CharacterSetup` and a 24-slot equipment-visuals array. For
 a villager, an NPC or another player, the client-world source of its `CharacterSetup`, dyes, hidden slots and resolved
 equipment overrides has no evidence in the tree. Kiln never copies an inventory or mutates an actor to stage a portrait.
-`kiln_preview.h` is unchanged (v2). A subject backend would add a `create_subject` slot and report the row from its
-qualification.
+`kiln_preview.h` is unchanged (v2). A subject backend would add a `create_subject` slot, the managed overload and the row
+together, from its qualification: a client-world source of the subject's `CharacterSetup`, dyes, hidden slots and resolved
+equipment, proved on a villager, an NPC and another player.
 
 ## Local silhouette (`ui.local_silhouette`)
 
