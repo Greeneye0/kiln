@@ -28,7 +28,7 @@ static_assert(sizeof(KilnUiRumbleState) == 40 && offsetof(KilnUiRumbleState, bac
                   offsetof(KilnUiRumbleState, slot) == 36,
               "KilnUiRumbleState: 32 bytes as before, backend and slot appended");
 static_assert(sizeof(KilnUiTouchStatus) == 32 && offsetof(KilnUiTouchStatus, samples) == 24, "KilnUiTouchStatus");
-static_assert(sizeof(KilnUiTouchContact) == 12 && offsetof(KilnUiTouchContact, x) == 4 && offsetof(KilnUiTouchContact, y) == 8,
+static_assert(sizeof(KilnUiTouchContact) == 12 && offsetof(KilnUiTouchContact, x) == 4 && offsetof(KilnUiTouchContact, reserved2) == 8,
               "KilnUiTouchContact");
 static_assert(sizeof(KilnUiTouchSample) == 56 && offsetof(KilnUiTouchSample, seq) == 8 && offsetof(KilnUiTouchSample, time_ms) == 16 &&
                   offsetof(KilnUiTouchSample, clicked) == 24 && offsetof(KilnUiTouchSample, flags) == 28 &&

@@ -1,23 +1,22 @@
+// SPDX-License-Identifier: MIT
 // A wired DualSense's touchpad for client mods (0.2.0-dev.33, kiln#271): PadInput.Touchpad reads kiln.ui.input's
 // touch_status, PadInput.OnTouchpad hands its touch_read samples (native/core/abi/services/kiln_ui_input.h,
 // native/services/ui/dualsense.h) to the subscribers in order, once per game UI frame on the game's UI thread. What the
-// controller's report is known to carry is what a sample has: the click and the first contact's X. Y is null and there is
-// one contact until both are confirmed on a real controller; Kiln never makes up a Y or a second finger.
+// controller's report is known to carry is what a sample has: the click and the first contact's X. Y and a second
+// contact are held until confirmed on hardware.
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>A finger on a controller's touchpad, in a <see cref="PadTouch"/>. Since 0.2.0-dev.33.</summary>
+/// <summary>The first touchpad contact in a <see cref="PadTouch"/>. Only X is read. Y and a second contact are unverified and omitted. Since 0.2.0-dev.33.</summary>
 /// <param name="Id">The contact's place in the controller's report: 0 the first (the only one Kiln reads now).</param>
 /// <param name="Active">A finger is on the pad. When it lifts, its last sample has Active false and keeps its last X.</param>
 /// <param name="X">Where the finger is across the pad: 0 the left edge, 1 the right edge.</param>
-/// <param name="Y">Where the finger is down the pad (0 the top, 1 the bottom), or null where Kiln does not read it: no
-/// controller's Y is confirmed yet, so it is null now (never a made-up 0).</param>
 /// <param name="DisplayName">The contact in words ("finger 1 at 40% from the left"); never null: made from the rest when
 /// empty.</param>
-public sealed record TouchContact(int Id, bool Active, float X, float? Y, string DisplayName)
+public sealed record TouchContact(int Id, bool Active, float X, string DisplayName)
 {
     private readonly string? _displayName = DisplayName;
 
@@ -25,16 +24,15 @@ public sealed record TouchContact(int Id, bool Active, float X, float? Y, string
     /// when initialized or copied with an empty name: then it is made from the rest.</summary>
     public string DisplayName
     {
-        get => string.IsNullOrEmpty(_displayName) ? Describe(Id, Active, X, Y) : _displayName;
+        get => string.IsNullOrEmpty(_displayName) ? Describe(Id, Active, X) : _displayName;
         init => _displayName = value;
     }
 
-    internal static string Describe(int id, bool active, float x, float? y)
+    internal static string Describe(int id, bool active, float x)
     {
         var finger = "finger " + (id + 1).ToString(CultureInfo.InvariantCulture);
         if (!active) return finger + " lifted";
-        var at = $"{finger} at {Percent(x)} from the left";
-        return y is { } down ? $"{at} and {Percent(down)} from the top" : at;
+        return $"{finger} at {Percent(x)} from the left";
     }
 
     private static string Percent(float v) =>
@@ -142,10 +140,6 @@ public sealed record TouchpadStatus(bool Available, string Reason, string Displa
     /// 0 when not <see cref="Available"/>.</summary>
     public int Contacts { get; init; }
 
-    /// <summary>Samples carry Y (<see cref="TouchContact.Y"/> is not null). False now: the touchpad's Y is not confirmed
-    /// yet.</summary>
-    public bool HasY { get; init; }
-
     /// <summary>How many touch samples this slot published since the game started.</summary>
     public ulong Samples { get; init; }
 }
@@ -183,8 +177,7 @@ public static unsafe partial class PadInput
         {
             Controller = controller,
             Backend = backend,
-            Contacts = ready ? (int)Math.Min(s.Contacts, 2u) : 0,
-            HasY = ready && (s.Flags & 1u) != 0,
+            Contacts = ready && s.Contacts > 0 ? 1 : 0,
             Samples = s.Samples,
         };
     }
@@ -361,14 +354,9 @@ internal static unsafe class PadTouchPump
     internal static PadTouch? Of(in UiNative.TouchSample s)
     {
         if (s.Size < sizeof(UiNative.TouchSample) || s.Controller >= PadInput.Controllers || s.Seq == 0) return null;
-        var count = Math.Min((int)s.Contacts, 2);
-        var fingers = new TouchContact[count];
-        for (var i = 0; i < count; ++i)
-        {
-            var c = i == 0 ? s.Contact0 : s.Contact1;
-            float? y = c.HasY != 0 && float.IsFinite(c.Y) ? Math.Clamp(c.Y, 0f, 1f) : null;
-            fingers[i] = new TouchContact(c.Id, c.Active != 0, float.IsFinite(c.X) ? Math.Clamp(c.X, 0f, 1f) : 0f, y, "");
-        }
+        var c = s.Contact0;
+        IReadOnlyList<TouchContact> fingers = s.Contacts == 0 ? [] :
+            Array.AsReadOnly(new[] { new TouchContact(0, c.Active != 0, float.IsFinite(c.X) ? Math.Clamp(c.X, 0f, 1f) : 0f, "") });
         return new PadTouch((int)s.Controller, s.Clicked != 0, s.ClickDown != 0, fingers, "")
         {
             ClickUp = s.ClickUp != 0,

@@ -218,21 +218,17 @@ typedef struct KilnUiTouchStatus {
     uint32_t backend;       /* KILN_UI_PAD_BACKEND_DUALSENSE_USB when samples come; XINPUT: an XInput controller is there */
     uint32_t slot;          /* KILN_UI_PAD_SLOT_* (READY: samples come) */
     uint32_t contacts;      /* contacts each sample fills: 1 (the first; the second is not confirmed yet); 0 not READY */
-    uint32_t flags;         /* KILN_UI_TOUCH_STATUS_* */
+    uint32_t flags;         /* reserved, zero */
     uint64_t samples;       /* samples published for this controller since Kiln started */
 } KilnUiTouchStatus;        /* 32 bytes */
-
-/* KilnUiTouchStatus.flags */
-enum { KILN_UI_TOUCH_STATUS_Y = 1u /* samples carry Y (not yet: Y is not confirmed) */ };
 
 /* one contact of a touch sample */
 typedef struct KilnUiTouchContact {
     uint8_t id;             /* its place in the controller's report: 0 the first */
     uint8_t active;         /* a finger is on the pad */
-    uint8_t has_y;          /* y is filled (0 now) */
-    uint8_t reserved;
+    uint8_t reserved[2];    /* zero */
     float x;                /* 0 (the left edge) .. 1 (the right edge); a lifted finger keeps its last x */
-    float y;                /* 0 (top) .. 1 (bottom) when has_y; 0 otherwise */
+    uint32_t reserved2;     /* zero */
 } KilnUiTouchContact;       /* 12 bytes */
 
 /* KilnUiTouchSample.flags */
@@ -253,7 +249,8 @@ typedef struct KilnUiTouchSample {
     uint8_t click_up;       /* it came up in this sample */
     uint8_t contacts;       /* entries of contact[] filled (1) */
     uint32_t flags;         /* KILN_UI_TOUCH_* */
-    KilnUiTouchContact contact[2];
+    KilnUiTouchContact contact[1];
+    uint8_t reserved[12];   /* zero */
 } KilnUiTouchSample;        /* 56 bytes */
 
 typedef struct KilnUiInputApi {

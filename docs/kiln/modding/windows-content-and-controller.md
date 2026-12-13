@@ -37,8 +37,8 @@ public sealed class TouchpadPing : Mod
 
 - **The handler.** It runs on the game's UI thread, once per change and in order. A press and a release between two
   frames are two calls (`ClickDown`, then `ClickUp`).
-- **What a sample carries.** `t.Fingers` holds the first contact. Its `X` runs from 0 (left edge) to 1 (right edge). Its
-  `Y` is `null`: Kiln does not read the pad's Y yet, and never makes one up.
+- **What a sample carries.** `t.Fingers` holds the first contact. Its `X` runs from 0 (left edge) to 1 (right edge). Y
+  and a second finger are unverified and omitted from the API.
 - **Kiln's releases.** When the game window loses the front, the world changes or the controller is unplugged, Kiln sends
   a release with `t.Reset` set. A click the player keeps holding through it counts again only once it is released.
 - **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.

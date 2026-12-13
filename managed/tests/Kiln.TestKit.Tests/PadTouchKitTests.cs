@@ -21,7 +21,7 @@ public sealed class PadTouchKitTests
         kiln.Input.PlugDualSense(1);
         var status = kiln.Run(() => PadInput.Touchpad(1));
         Assert.True(status.Available);
-        Assert.Equal((PadBackend.DualSenseUsb, 1, false), (status.Backend, status.Contacts, status.HasY));
+        Assert.Equal((PadBackend.DualSenseUsb, 1), (status.Backend, status.Contacts));
 
         var got = new List<PadTouch>();
         using var sub = kiln.Run(() => PadInput.OnTouchpad(got.Add));
@@ -31,7 +31,7 @@ public sealed class PadTouchKitTests
         Assert.True(kiln.Input.Touch(1, clicked: false, x: 0.75f));
         Assert.True(kiln.Input.Touch(1, clicked: false));  // lifted
         Assert.Equal(4, got.Count);
-        Assert.True(got[0].Fingers[0].Active && got[0].Fingers[0].X == 0.25f && got[0].Fingers[0].Y is null);
+        Assert.True(got[0].Fingers[0].Active && got[0].Fingers[0].X == 0.25f);
         Assert.True(got[1].ClickDown && got[1].Clicked);
         Assert.True(got[2].ClickUp && got[2].Fingers[0].X == 0.75f);
         Assert.False(got[3].Fingers[0].Active);

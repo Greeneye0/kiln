@@ -37,17 +37,15 @@ Kiln.TouchContact
 Kiln.TouchContact.<Clone>$() -> Kiln.TouchContact!
 Kiln.TouchContact.Active.get -> bool
 Kiln.TouchContact.Active.init -> void
-Kiln.TouchContact.Deconstruct(out int Id, out bool Active, out float X, out float? Y, out string! DisplayName) -> void
+Kiln.TouchContact.Deconstruct(out int Id, out bool Active, out float X, out string! DisplayName) -> void
 Kiln.TouchContact.DisplayName.get -> string!
 Kiln.TouchContact.DisplayName.init -> void
 Kiln.TouchContact.Equals(Kiln.TouchContact? other) -> bool
 Kiln.TouchContact.Id.get -> int
 Kiln.TouchContact.Id.init -> void
-Kiln.TouchContact.TouchContact(int Id, bool Active, float X, float? Y, string! DisplayName) -> void
+Kiln.TouchContact.TouchContact(int Id, bool Active, float X, string! DisplayName) -> void
 Kiln.TouchContact.X.get -> float
 Kiln.TouchContact.X.init -> void
-Kiln.TouchContact.Y.get -> float?
-Kiln.TouchContact.Y.init -> void
 Kiln.TouchpadStatus
 Kiln.TouchpadStatus.<Clone>$() -> Kiln.TouchpadStatus!
 Kiln.TouchpadStatus.Available.get -> bool
@@ -62,8 +60,6 @@ Kiln.TouchpadStatus.Deconstruct(out bool Available, out string! Reason, out stri
 Kiln.TouchpadStatus.DisplayName.get -> string!
 Kiln.TouchpadStatus.DisplayName.init -> void
 Kiln.TouchpadStatus.Equals(Kiln.TouchpadStatus? other) -> bool
-Kiln.TouchpadStatus.HasY.get -> bool
-Kiln.TouchpadStatus.HasY.init -> void
 Kiln.TouchpadStatus.Reason.get -> string!
 Kiln.TouchpadStatus.Reason.init -> void
 Kiln.TouchpadStatus.Samples.get -> ulong

@@ -174,7 +174,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.TouchSample>(nameof(UiNative.TouchSample.Clicked)));
         Assert.Equal(28, (int)Marshal.OffsetOf<UiNative.TouchSample>(nameof(UiNative.TouchSample.Flags)));
         Assert.Equal(32, (int)Marshal.OffsetOf<UiNative.TouchSample>(nameof(UiNative.TouchSample.Contact0)));
-        Assert.Equal(44, (int)Marshal.OffsetOf<UiNative.TouchSample>(nameof(UiNative.TouchSample.Contact1)));
+        Assert.Equal(44, (int)Marshal.OffsetOf<UiNative.TouchSample>(nameof(UiNative.TouchSample.Reserved)));
         Assert.Equal(96, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TouchStatusFn)));
         Assert.Equal(104, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TouchRead)));
         Assert.Equal(112u, UiNative.InputTouchSize);
@@ -190,7 +190,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         _status = new UiNative.TouchStatus { Backend = 2, Slot = 1, Contacts = 1, Samples = 5 };
         var t = PadInput.Touchpad(1);
         Assert.True(t.Available);
-        Assert.Equal((1, PadBackend.DualSenseUsb, 1, false, 5UL), (t.Controller, t.Backend, t.Contacts, t.HasY, t.Samples));
+        Assert.Equal((1, PadBackend.DualSenseUsb, 1, 5UL), (t.Controller, t.Backend, t.Contacts, t.Samples));
         Assert.Contains("wired DualSense", t.Reason);
         Assert.Equal("controller 1 touchpad: ready", t.DisplayName);
 
@@ -245,8 +245,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         _status = new UiNative.TouchStatus { Backend = 2, Slot = 1, Contacts = 9, Flags = 1 };
         t = PadInput.Touchpad();
         Assert.True(t.Available);
-        Assert.Equal(2, t.Contacts);  // at most the two a sample has
-        Assert.True(t.HasY);
+        Assert.Equal(1, t.Contacts);  // only the first contact is qualified
     }
 
     [Fact]
@@ -323,7 +322,8 @@ public sealed unsafe class PadTouchTests : IDisposable
         Assert.Equal((true, 0.25f), (got[0].Fingers[0].Active, got[0].Fingers[0].X));
         Assert.Equal((true, 0.5f), (got[1].Fingers[0].Active, got[1].Fingers[0].X));
         Assert.Equal((false, 0.5f), (got[2].Fingers[0].Active, got[2].Fingers[0].X));  // a lifted finger keeps its X
-        Assert.All(got, g => Assert.Null(g.Fingers[0].Y));  // Y is not read: never a made-up 0
+        Assert.Null(typeof(TouchContact).GetProperty("Y"));
+        Assert.Null(typeof(TouchpadStatus).GetProperty("HasY"));
         Assert.Equal("finger 1 at 25% from the left", got[0].Fingers[0].DisplayName);
         Assert.True(got[0].Sequence < got[1].Sequence && got[1].Sequence < got[2].Sequence);
         Assert.Equal(5000 + got[0].Sequence, got[0].TimeMs);
@@ -372,16 +372,13 @@ public sealed unsafe class PadTouchTests : IDisposable
         var small = Push(active: true, x: 0.5f);
         lock (Samples) Samples[^1] = small with { Size = 8 };  // not kiln.ui.input's size
         var odd = Push(active: true, x: float.NaN, contacts: 9);
-        odd.Contact1 = new UiNative.TouchContact { Id = 1, Active = 1, X = 3f, HasY = 1, Y = 0.5f };
+        odd.Reserved = new UiNative.TouchContact { Id = 1, Active = 1, X = 3f, Reserved0 = 1 };
         lock (Samples) Samples[^1] = odd;
         Push(active: true, x: -2f, contacts: 0);
         Frame();
         Assert.Equal(2, got.Count);
-        Assert.Equal(2, got[0].Fingers.Count);  // at most the two a sample has
+        Assert.Single(got[0].Fingers);  // never publish the unverified second contact
         Assert.Equal(0f, got[0].Fingers[0].X);  // not a number: 0
-        Assert.Equal(1f, got[0].Fingers[1].X);  // clamped
-        Assert.Equal(0.5f, got[0].Fingers[1].Y);  // a Y only where kiln.ui.input says it read one
-        Assert.Null(got[0].Fingers[0].Y);
         Assert.Empty(got[1].Fingers);
         Assert.Equal("controller 0 touchpad: not pressed, no finger", got[1].DisplayName);
         got.Clear();
@@ -462,9 +459,9 @@ public sealed unsafe class PadTouchTests : IDisposable
     [Fact]
     public void Names_are_never_null()
     {
-        var f = new TouchContact(0, true, 0.4f, null, null!);
+        var f = new TouchContact(0, true, 0.4f, null!);
         Assert.Equal("finger 1 at 40% from the left", f.DisplayName);
-        Assert.Equal("finger 2 at 10% from the left and 75% from the top", new TouchContact(1, true, 0.1f, 0.75f, "").DisplayName);
+        Assert.Equal("finger 2 at 10% from the left", new TouchContact(1, true, 0.1f, "").DisplayName);
         Assert.Equal("finger 1 lifted", (f with { Active = false }).DisplayName);
         Assert.Equal("pinky", (f with { DisplayName = "pinky" }).DisplayName);
 

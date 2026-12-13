@@ -156,9 +156,8 @@ No report is ever sent to a controller Kiln does not serve.
 ### The touchpad
 
 - **Coordinates.** `X` runs from 0 at the pad's left edge to 1 at its right edge, from the report's 12-bit value
-  (0..1919). `Y` is always null: the report's Y has not been confirmed on a real controller, so Kiln never makes one up.
-  A sample has one contact, the first; a second is not confirmed either (`TouchpadStatus.Contacts` is 1,
-  `TouchpadStatus.HasY` is false).
+  (0..1919). Samples carry the first contact only. Y and a second finger are unverified on hardware
+  and omitted from the API. `TouchpadStatus.Contacts` is 1 when available.
 - **Samples.** One sample per change of the click, the contact or its X.
   - Click edges are never merged, so a press and a release between two frames are two calls.
   - A move that nobody has read yet merges into the move before it.
@@ -180,7 +179,7 @@ No report is ever sent to a controller Kiln does not serve.
 ### The C table (`kiln_ui_input.h`, appended)
 
 - **`touch_status(controller, KilnUiTouchStatus*)`** gives the slot's backend, its `KILN_UI_PAD_SLOT_*`, the contacts per
-  sample (1, or 0 when not served), the flags (no `KILN_UI_TOUCH_STATUS_Y` yet) and the samples published so far.
+  sample (1, or 0 when not served) and the samples published so far.
 - **`touch_read(after, out, item_size, cap, written)`** copies the samples after `after`, oldest first. `seq` rises
   across controllers and is never 0. Samples carry the `KILN_UI_TOUCH_RESET` and `KILN_UI_TOUCH_GAP` flags.
 - **`KilnUiRumbleState`** gains `backend` and `slot` (40 bytes). A caller that passes the 32-byte record

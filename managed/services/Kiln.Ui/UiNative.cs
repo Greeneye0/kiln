@@ -273,8 +273,9 @@ internal static unsafe class UiNative
     [StructLayout(LayoutKind.Sequential)]
     public struct TouchContact
     {
-        public byte Id, Active, HasY, R0;
-        public float X, Y;
+        public byte Id, Active, Reserved0, Reserved1;
+        public float X;
+        public uint Reserved2;
     }
 
     /// <summary>KilnUiTouchSample (kiln_ui_input.h, 0.2.0-dev.33).</summary>
@@ -285,7 +286,7 @@ internal static unsafe class UiNative
         public ulong Seq, TimeMs;
         public byte Clicked, ClickDown, ClickUp, Contacts;
         public uint Flags;
-        public TouchContact Contact0, Contact1;
+        public TouchContact Contact0, Reserved;
     }
 
     // kiln_ui_input.h's rumble numbers
