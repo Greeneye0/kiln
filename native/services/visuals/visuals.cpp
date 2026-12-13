@@ -786,7 +786,6 @@ const KilnVisualsApi kVisualsTable = {
     &api_set_batch_ex,
     &api_get_effective_ex,
     &kav::creature_attachments,  // 33.x (api-geometry): attachment_visibility.cpp
-    &kav::attachment_check,
 };
 
 void KILN_CALL on_unload(void*) {

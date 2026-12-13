@@ -327,7 +327,6 @@
         "layouts": [
           "keen::ecs::SlotAttachmentBase.attachmentSlot",
           "keen::AttachmentSlot@size",
-          "keen::ecs::Hide.isHidden",
           "keen::ecs::SlotAttachmentBase.attachedToEntityId"
         ]
       },
@@ -335,14 +334,12 @@
         "CreatureAttachments.List",
         "CreatureAttachments.TryList",
         "CreatureAttachment",
-        "KilnVisualsApi.creature_attachments",
-        "KilnVisualsApi.attachment_check"
+        "KilnVisualsApi.creature_attachments"
       ],
       "evidence": [
         "native/services/visuals/attachment_visibility.cpp:248",
         "native/services/visuals/attachment_visibility.cpp:176",
         "native/services/visuals/attachment_visibility.cpp:221",
-        "native/services/visuals/attachment_visibility.cpp:358",
         "native/services/visuals/attachment_visibility.cpp:395",
         "native/services/visuals/attachment_visibility_core.h:43",
         "native/services/visuals/visuals.cpp:788",

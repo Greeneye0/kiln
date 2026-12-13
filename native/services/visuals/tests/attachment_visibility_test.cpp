@@ -35,7 +35,6 @@ ChildFacts read_model(uint32_t flags, int slot_component = 1) {
 
 int test_hashes() {
     // The type dump's hashes of the components Kiln reads.
-    CHECK(kav::ecs_hash("Hide") == 0xCD07B9F7u);
     CHECK(kav::ecs_hash("ServerSlotAttachment") == 0x430F162Du);
     CHECK(kav::ecs_hash("SlotAttachment") == 0x09561436u);
     CHECK(kav::ecs_hash("CombatFlags") == 0x8CF98906u);
@@ -45,7 +44,7 @@ int test_hashes() {
 }
 
 int test_fixtures() {
-    // A stock weapon (Visuals_Sword_*: ModelResource, SlotAttachment HandR, Hide; docs/re/models.md): listed, rigid.
+    // A stock weapon (Visuals_Sword_*: ModelResource, SlotAttachment HandR; docs/re/models.md): listed, rigid.
     {
         const auto c = classify(read_model(KILN_MODEL_HAS_GEOMETRY, 1));
         CHECK(c.verdict == Verdict::List);
@@ -157,10 +156,8 @@ int test_slot_catalog() {
 int test_abi() {
     CHECK(sizeof(KilnVisualsAttachment) == 232);
     CHECK(sizeof(KilnVisualsAttachmentList) == 24);
-    CHECK(sizeof(KilnVisualsAttachmentState) == 16);
     CHECK(offsetof(KilnVisualsApi, creature_attachments) == 88);
-    CHECK(offsetof(KilnVisualsApi, attachment_check) == 96);
-    CHECK(sizeof(KilnVisualsApi) == 104);
+    CHECK(sizeof(KilnVisualsApi) == 96);
     return 0;
 }
 }  // namespace

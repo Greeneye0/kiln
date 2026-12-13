@@ -104,8 +104,6 @@ internal static unsafe class VisualsNative
     }
 
     // ---- since 0.2.0-dev.33 (api-geometry): creature attachments (KilnVisualsAttachment*, kiln_visuals.h) ----
-    public const uint AttachHasHide = 1u << 0;
-    public const uint AttachHidden = 1u << 1;
     public const uint AttachRigid = 1u << 2;
     public const uint AttachServerSlot = 1u << 4;
 
@@ -116,7 +114,6 @@ internal static unsafe class VisualsNative
     public const uint AttachServices = 4;
     public const uint AttachNotFound = 5;
     public const uint AttachNotACreature = 6;
-    public const uint AttachStale = 7;
     public const uint AttachModel = 8;
 
     /// <summary>KilnVisualsAttachment (232 bytes).</summary>
@@ -150,16 +147,6 @@ internal static unsafe class VisualsNative
         public uint Reserved;
     }
 
-    /// <summary>KilnVisualsAttachmentState (16 bytes).</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct AttachmentState
-    {
-        public uint Size;
-        public uint Same;
-        public uint Flags;
-        public uint Reason;
-    }
-
     /// <summary>The table with its 33.x tail (the header's version stays 2; read through <see cref="TAttach"/>, which checks
     /// the header's size).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -167,7 +154,6 @@ internal static unsafe class VisualsNative
     {
         public TableV2 V2;
         public delegate* unmanaged[Cdecl]<uint, AttachmentData*, uint, AttachmentList*, int> CreatureAttachments;
-        public delegate* unmanaged[Cdecl]<AttachmentData*, AttachmentState*, int> AttachmentCheck;
     }
 
     /// <summary>The table with creature attachments, or null when kiln.visuals is missing or older (before 0.2.0-dev.33).</summary>
@@ -181,16 +167,15 @@ internal static unsafe class VisualsNative
         }
     }
 
-    /// <summary>A KilnVisualsAttachmentList / KilnVisualsAttachmentState reason as words.</summary>
+    /// <summary>A KilnVisualsAttachmentList reason as words.</summary>
     public static string AttachReasonText(uint reason) => reason switch
     {
         AttachNoWorld => "no server world runs in this process (a joined client or the menu): the server lists attachments",
         AttachIncarnation => "the entity incarnation ledger does not cover the server world now (world.entity_incarnation)",
-        AttachLayout => "this game build lacks the slot attachment, slot names or Hide layout Kiln reads",
+        AttachLayout => "this game build lacks the slot layout or slot catalog",
         AttachServices => "kiln.spawn, kiln.world or kiln.internal.model_ref is missing",
         AttachNotFound => "the creature is not loaded (or ended while it was read)",
         AttachNotACreature => "not a creature or NPC (players, props and other entities have no creature attachments)",
-        AttachStale => "the attachment left its creature, its slot or the world session",
         AttachModel => "a child's model could not be told now (the model resolver is not ready)",
         _ => $"kiln.visuals answered reason {reason}",
     };

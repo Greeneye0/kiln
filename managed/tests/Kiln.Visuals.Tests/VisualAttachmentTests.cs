@@ -68,7 +68,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         NativeMemory.Free(_table);
     }
 
-    private static VisualsNative.AttachmentData Row(uint child, uint inc, string point, string template, uint flags = VisualsNative.AttachHasHide | VisualsNative.AttachRigid)
+    private static VisualsNative.AttachmentData Row(uint child, uint inc, string point, string template, uint flags = VisualsNative.AttachRigid)
     {
         var r = new VisualsNative.AttachmentData
         {
@@ -92,16 +92,13 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var repo = typeof(VisualAttachmentTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h"));
         Assert.Contains("offsetof(KilnVisualsApi, creature_attachments) == 88", header);
-        Assert.Contains("sizeof(KilnVisualsApi) == 104", header);
+        Assert.Contains("sizeof(KilnVisualsApi) == 96", header);
         Assert.Contains("sizeof(KilnVisualsAttachment) == 232", header);
         Assert.Contains("sizeof(KilnVisualsAttachmentList) == 24", header);
-        Assert.Contains("sizeof(KilnVisualsAttachmentState) == 16", header);
         Assert.Equal(232, sizeof(VisualsNative.AttachmentData));
         Assert.Equal(24, sizeof(VisualsNative.AttachmentList));
-        Assert.Equal(16, sizeof(VisualsNative.AttachmentState));
-        Assert.Equal(104, sizeof(VisualsNative.TableAttach));
+        Assert.Equal(96, sizeof(VisualsNative.TableAttach));
         Assert.Equal(88, (int)Marshal.OffsetOf<VisualsNative.TableAttach>(nameof(VisualsNative.TableAttach.CreatureAttachments)));
-        Assert.Equal(96, (int)Marshal.OffsetOf<VisualsNative.TableAttach>(nameof(VisualsNative.TableAttach.AttachmentCheck)));
         Assert.Equal(32, (int)Marshal.OffsetOf<VisualsNative.AttachmentData>(nameof(VisualsNative.AttachmentData.Session)));
 
         static uint Value(string text, string name)
@@ -110,8 +107,6 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
             Assert.True(m.Success, $"missing {name}");
             return m.Groups[1].Success ? 1u << int.Parse(m.Groups[1].Value) : uint.Parse(m.Groups[2].Value);
         }
-        Assert.Equal(VisualsNative.AttachHasHide, Value(header, "KILN_VISUALS_ATTACH_HAS_HIDE"));
-        Assert.Equal(VisualsNative.AttachHidden, Value(header, "KILN_VISUALS_ATTACH_HIDDEN"));
         Assert.Equal(VisualsNative.AttachRigid, Value(header, "KILN_VISUALS_ATTACH_RIGID"));
         Assert.Equal(VisualsNative.AttachServerSlot, Value(header, "KILN_VISUALS_ATTACH_SERVER_SLOT"));
         Assert.Equal(VisualsNative.AttachNoWorld, Value(header, "KILN_VISUALS_ATTACH_NO_WORLD"));
@@ -120,7 +115,6 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         Assert.Equal(VisualsNative.AttachServices, Value(header, "KILN_VISUALS_ATTACH_SERVICES"));
         Assert.Equal(VisualsNative.AttachNotFound, Value(header, "KILN_VISUALS_ATTACH_NOT_FOUND"));
         Assert.Equal(VisualsNative.AttachNotACreature, Value(header, "KILN_VISUALS_ATTACH_NOT_A_CREATURE"));
-        Assert.Equal(VisualsNative.AttachStale, Value(header, "KILN_VISUALS_ATTACH_STALE"));
         Assert.Equal(VisualsNative.AttachModel, Value(header, "KILN_VISUALS_ATTACH_MODEL"));
     }
 
@@ -143,7 +137,6 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         Assert.Equal(42ul, sword.Model.Session);
         Assert.False(sword.Model.ClientWorld);
         Assert.Equal("attachment 6002 on Generic03", list[1].DisplayName);
-        Assert.Equal(new EntityId(6002), list[1].Child);
         Assert.Equal("Creature attachments", CreatureAttachments.DisplayName);
     }
 
@@ -195,7 +188,10 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
     [Fact]
     public void VisualAttachment_older_kiln_visuals_is_unavailable_naming_the_row()
     {
-        _table->V2.V1.Header.Size = 88;  // a 32.x core: no attachment members
+        _table->V2.V1.Header.Size = 95;
+        Assert.True(VisualsNative.TAttach == null);
+        Assert.True(VisualsNative.T2 != null);
+        _table->V2.V1.Header.Size = 88;  // a 32.x core: no attachment member
         VisualsNative.Reset();
         var off = Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.List(Wolf));
         Assert.Equal(CreatureAttachments.ListCapability, off.Capability);

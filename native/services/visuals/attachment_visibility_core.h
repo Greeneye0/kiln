@@ -14,7 +14,7 @@
 
 namespace kav {
 
-// FNV-1a-32 of the qualified name: the engine's component hash (keen::ecs::Hide 0xcd07b9f7 in the type dump).
+// FNV-1a-32 of the qualified name: the engine's component hash (keen::ecs::SlotAttachment 0x09561436 in the type dump).
 constexpr uint32_t fnv1a(std::string_view s, uint32_t h = 0x811c9dc5u) {
     for (char c : s) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
     return h;

@@ -9,14 +9,10 @@ namespace Kiln;
 /// that child is despawned or replaced, its live model reference expires. This snapshot is read-only.</summary>
 public sealed class CreatureAttachment
 {
-    internal readonly VisualsNative.AttachmentData Row;
-
     internal CreatureAttachment(EntityRef parent, in VisualsNative.AttachmentData row, string point, string templateName)
     {
-        Row = row;
         Parent = parent;
         Point = point;
-        TemplateName = templateName;
         var shown = templateName.Length > 0 ? templateName : $"attachment {row.Child}";
         DisplayName = $"{shown} on {point}";
         Model = GameModelRef.Live(new EntityRef(new EntityId(row.Child), row.Incarnation), row.Session, clientWorld: false,
@@ -36,12 +32,6 @@ public sealed class CreatureAttachment
 
     /// <summary>"Visuals_Sword_01 on HandR": the child's template and its slot. Never null.</summary>
     public string DisplayName { get; }
-
-    /// <summary>The child's template name ("" when kiln.spawn did not name it).</summary>
-    internal string TemplateName { get; }
-
-    /// <summary>The child's server entity id (Kiln-internal: a mod holds the attachment, not the id).</summary>
-    internal EntityId Child => new(Row.Child);
 
     /// <inheritdoc/>
     public override string ToString() => DisplayName;

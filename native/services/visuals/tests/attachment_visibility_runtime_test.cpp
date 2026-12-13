@@ -83,15 +83,12 @@ int main() {
     row.size = sizeof row;
     auto list = [&] { return kav::creature_attachments(5000, &row, 1, &result); };
     assert(list() == KILN_OK && result.ok && result.total == 1 && visits == 1);
-    KilnVisualsAttachmentState state{};
-    state.size = sizeof state;
-    auto same = [&] { return kav::attachment_check(&row, &state) == KILN_OK && state.same; };
-    assert(same());
+    const auto first = row;
     ++serial;
-    assert(!same());
+    assert(list() == KILN_OK && result.ok && row.child == first.child && row.incarnation != first.incarnation);
     --serial;
     ++session;
-    assert(!same());
+    assert(list() == KILN_OK && result.ok && row.incarnation == first.incarnation && row.session != first.session);
     session = 0;
     assert(list() == KILN_OK && !result.ok);
     session = 9;

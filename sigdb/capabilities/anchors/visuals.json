@@ -17,7 +17,6 @@
     "native/services/visuals/attachment_visibility.cpp:176": "int slot_of(const KilnWorldApi",
     "native/services/visuals/attachment_visibility.cpp:221": "bool slotted(const KilnWorldApi",
     "native/services/visuals/attachment_visibility.cpp:248": "KilnResult KILN_CALL creature_attachments",
-    "native/services/visuals/attachment_visibility.cpp:358": "KilnResult KILN_CALL attachment_check",
     "native/services/visuals/attachment_visibility.cpp:395": "void attachments_ready",
     "native/services/visuals/attachment_visibility_core.h:43": "inline Classified classify",
     "native/services/visuals/model_ref.cpp:130": "KilnResult template_model",
