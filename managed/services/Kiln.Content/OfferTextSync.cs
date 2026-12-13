@@ -160,8 +160,8 @@ internal static unsafe class OfferTextSync
         return true;
     }
 
-    // Only a join captures a fresh definition entry. Live changes use the small message and leave the regular
-    // content document alone, so those changes do not trigger full content reapplication every export interval.
+    // Joins and updates too large for a single message capture a fresh definition entry. Ordinary live changes
+    // leave the regular content document alone, avoiding full content reapplication every export interval.
     // Older clients already skip definition-array entries that have no `definition` object.
     internal static string WithDefinitions(string json)
     {
@@ -232,6 +232,30 @@ internal static unsafe class OfferTextSync
         Sent.Clear();
     }
 
+    internal static bool SendLive(NetChannel channel, NetPeer peer, Snapshot value)
+    {
+        // Epoch and revision, a one- or two-byte count, then a tag and a one-byte length per text (63 bytes max).
+        // Most channels fit even the largest snapshot. Only measure the strings on smaller channels.
+        var count = value.Texts.Count;
+        if (channel.MaxMessageBytes < 18 + count * 68)
+        {
+            int bytes = count < 128 ? 17 : 18;
+            for (var i = 0; i < count; i++) bytes += 5 + Utf8.GetByteCount(value.Texts[i].Value);
+            if (bytes > channel.MaxMessageBytes)
+            {
+                // ContentSync already splits, retries and acknowledges the join document. Request one
+                // export for this revision, even if several peers need it or a previous send was lost.
+                if (!ReferenceEquals(_joinSnapshot, value))
+                {
+                    _joinSnapshot = value;
+                    ContentSync.RequestOfferExport();
+                }
+                return false;
+            }
+        }
+        return channel.SendTo(peer, value);
+    }
+
     internal static void Tick(NetChannel? channel, ulong step, bool server, bool hasClient, bool send, bool accept)
     {
         if (_server.Revision == 0 && Volatile.Read(ref _received) is null && _installed is null) return;
@@ -266,7 +290,7 @@ internal static unsafe class OfferTextSync
                 if (peer.State != NetPeerState.Ready || !peer.HasChannel(ContentSync.ChannelName) ||
                     peer.Properties.GetValueOrDefault(Property) != "1") continue;
                 if (Sent.TryGetValue(peer.Id, out var sent) && ReferenceEquals(sent.Peer, peer) && !sent.State.Due(value, now)) continue;
-                if (channel.SendTo(peer, value))
+                if (SendLive(channel, peer, value))
                     Sent[peer.Id] = (peer, new Delivery(value, now, peer.Properties.GetValueOrDefault(AckProperty) != "1"));
             }
             foreach (var id in Sent.Keys.Where(id => !peers.Any(p => p.Id == id)).ToArray()) Sent.Remove(id);
