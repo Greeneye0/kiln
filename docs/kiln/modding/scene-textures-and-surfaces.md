@@ -42,6 +42,9 @@ public sealed class BillboardMod : Mod
         {
             _picture?.Dispose();
             _picture = Render.CreateTexture(512, 256, "Billboard picture");
+        }
+        if (!_picture.Repeating)   // a frame with no world picture ends the repeat (NoWorldSource): ask again
+        {
             var queued = _picture.CaptureWorldEvery(TimeSpan.FromMilliseconds(250));   // the world without the HUD
             if (queued != RenderTextureReason.None) Log.Info($"capture refused: {queued.DisplayName()}");
         }
@@ -80,6 +83,9 @@ public sealed class BillboardMod : Mod
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A
   surface made at the menu joins the next world.
 - **Moving it.** `Update` with the new placement: the new record takes the old one's place in the same frame.
+- **No world picture.** A world capture is refused with `NoWorldSource` when the game draws no upscaler pass (an
+  anti-aliasing mode that does not upscale) or no world for 2 s; a repeating one ends then (`Repeating` is false) and
+  keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
 - **Not here yet.** A surface program of your own (surfaces always draw with Kiln's stock pass), a second camera

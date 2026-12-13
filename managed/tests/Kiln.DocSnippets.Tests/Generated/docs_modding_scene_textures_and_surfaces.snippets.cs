@@ -36,6 +36,9 @@ public sealed class BillboardMod : Mod
         {
             _picture?.Dispose();
             _picture = Render.CreateTexture(512, 256, "Billboard picture");
+        }
+        if (!_picture.Repeating)   // a frame with no world picture ends the repeat (NoWorldSource): ask again
+        {
             var queued = _picture.CaptureWorldEvery(TimeSpan.FromMilliseconds(250));   // the world without the HUD
             if (queued != RenderTextureReason.None) Log.Info($"capture refused: {queued.DisplayName()}");
         }
