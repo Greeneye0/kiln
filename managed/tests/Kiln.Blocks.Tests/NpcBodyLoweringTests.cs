@@ -219,6 +219,47 @@ public sealed class NpcBodyLoweringTests
     }
 
     [Fact]
+    public void Flight_roles_publish_the_cooked_state_ids_and_lower_each_sequence_to_its_own_field()
+    {
+        using var fixture = new CookedBody();
+        var rows = fixture.AddFlightRoles();
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var low = fixture.LowerCreature(body, AIs.Vukah with { Moves = false }, out var handle);
+        Assert.Equal(new CreatureFlightStates(0x1490bed7, 0x9e3b2ab9, 0x0fe4eeae, 0xd4e35897, 0x6e507ec7), handle.FlightStates);
+        var fields = low.Json["templates"]![0]!["fields"]!;
+        Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.Equal((string)rows["takeoff"]!["sequence"]!, (string?)fields["Flying.startFlyingSequence"]);
+        Assert.Equal((string)rows["hover"]!["sequence"]!, (string?)fields["Flying.hoverSequence"]);
+        Assert.Equal((string)rows["forward"]!["sequence"]!, (string?)fields["Flying.flyingSequence"]);
+        Assert.Equal((string)rows["touchdown"]!["sequence"]!, (string?)fields["Flying.stopFlyingSequence"]);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("sequence")]
+    [InlineData("id")]
+    [InlineData("guid")]
+    public void Flight_roles_refuse_missing_repeated_or_stale_cooked_metadata(string change)
+    {
+        using var fixture = new CookedBody();
+        var rows = fixture.AddFlightRoles();
+        if (change == "missing") rows.Remove("forward");
+        else if (change == "duplicate")
+        {
+            fixture.Vector["animation"]!["flightRoles"]!["forward"] = "motion-sit-1";
+            foreach (var field in new[] { "state", "id", "guid" })
+                rows["forward"]![field] = rows["hover"]![field]!.DeepClone();
+        }
+        else rows["forward"]![change] = rows["hover"]![change]!.DeepClone();
+        fixture.Write();
+        var body = BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(body, AIs.Vukah with { Moves = false }));
+        Assert.Equal("animation.flightRoles.forward", error.Field);
+    }
+
+    [Fact]
     public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
     {
         using var fixture = new CookedBody();
@@ -315,16 +356,40 @@ public sealed class NpcBodyLoweringTests
 
         internal JsonNode Lower() => Compile().Low.Json["npc"]!;
 
-        internal Lowered LowerCreature(BodyBlock body, AIBlock ai)
+        internal JsonObject AddFlightRoles()
+        {
+            var graph = Vector["graph"]!;
+            var rows = new JsonObject();
+            var mapping = JsonNode.Parse("""
+                {"grounded":"Idle","takeoff":"motion-jump-0","hover":"motion-sit-1",
+                 "forward":"motion-sleep-1","touchdown":"motion-sit-2"}
+                """)!.AsObject();
+            foreach (var (role, state) in mapping)
+            {
+                var row = graph["states"]![(string)state!]!.DeepClone().AsObject();
+                row.Remove("engine");
+                row["state"] = (string)state!;
+                if (role != "grounded")
+                    row["sequence"] = BlockIds.Derive((string)Vector["mod"]!, "flight-sequence", $"{graph["name"]}.{role}").ToString();
+                rows[role] = row;
+            }
+            graph["flightRoles"] = rows;
+            Vector["animation"]!["flightRoles"] = mapping;
+            return rows;
+        }
+
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);
+        internal Lowered LowerCreature(BodyBlock body, AIBlock ai, out CreatureHandle creature)
         {
             var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
-            var (_, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
+            var (handle, low, _) = Compiler.Lower(mod, "tobin", new CreatureBlock
             {
                 Name = "Tobin Steed",
                 Body = body,
                 Animation = BlockJson.Parse<AnimationBlock>(Vector["animation"]!.ToJsonString()),
                 AI = ai,
             });
+            creature = Assert.IsType<CreatureHandle>(handle);
             return low;
         }
 
