@@ -177,7 +177,7 @@ internal static partial class PlayerStorageMirror
         internal Task<MoveResult>? Pending;
         internal ModContext? Owner;
         internal long SentMs, WaitMs = FirstWaitMs;
-        internal bool Acked;
+        internal bool Acked, NeedsRefresh;
     }
 
     private static void SendSheet(IStorageMirrorLink link, StorageMirrorViewer viewer, View view, long now, ExtraEquipmentSlot[] slots)
@@ -187,7 +187,7 @@ internal static partial class PlayerStorageMirror
         if (state.Pending is { IsCompleted: false } && state.Owner is { Alive: true }) return;
         var snapshot = EquipmentSnapshot.Read(viewer.Player, slots);
         var completed = state.Pending;
-        var same = snapshot.Same(state.Snapshot);
+        var same = !state.NeedsRefresh && snapshot.Same(state.Snapshot);
         if (same && completed == null && (state.Sent == null || state.Acked || now - state.SentMs < state.WaitMs)) return;
         var result = completed == null ? ItemsStatus.Done :
             completed.IsCompletedSuccessfully ? completed.Result.Status : ItemsStatus.Dropped;
@@ -198,6 +198,7 @@ internal static partial class PlayerStorageMirror
         state.Pending = null;
         state.Owner = null;
         state.Snapshot = snapshot;
+        state.NeedsRefresh = false;
         state.WaitMs = ReferenceEquals(update, state.Sent) ? Math.Min(state.WaitMs * 2, MaxWaitMs) : FirstWaitMs;
         state.Sent = update;
         state.SentMs = now;
