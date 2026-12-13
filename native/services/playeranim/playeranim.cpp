@@ -716,11 +716,12 @@ void merge_locked() {
 
 bool boot_committed(const std::string& mod, uint64_t generation) {
     const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
-    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state)) return false;
+    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) ||
+        !boot->owner_state) return false;
     KilnBootOwnerStateV1 status{};
     status.size = sizeof status;
     return boot->owner_state({mod.data(), mod.size()}, &status) == KILN_OK &&
-           status.generation == generation && status.state == 2;  // BootModState.Committed
+           status.generation == generation && status.state == KILN_BOOT_STATE_COMMITTED;
 }
 
 void actor_resources() {
@@ -1188,7 +1189,8 @@ void KILN_CALL on_ready(void*) {
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, KILN_ASSETS_VERSION));
     g_types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
     playback::bind(g_api, g_self, g_assets, g_types);
-    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*)) {
+    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*) ||
+        !g_assets->when_resources_ready) {
         g_assets = nullptr;
         go_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
         publish();

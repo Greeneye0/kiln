@@ -230,9 +230,12 @@ void bind(const KilnApi* a, KilnOwner o, const KilnAssetsApi* store, const KilnT
     players = static_cast<const KilnPlayersApi*>(a->service(str(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     if (players && players->header.size < offsetof(KilnPlayersApi, get) + sizeof(players->get)) players = nullptr;
     world = static_cast<const KilnWorldApi*>(a->service(str(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
-    if (world && world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open)) world = nullptr;
+    if (world && (world->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) ||
+                  !world->in_program || !world->entity_open || !world->component ||
+                  !world->game_program_find || !world->game_program_contract)) world = nullptr;
     abilities = static_cast<const KilnAbilitiesApi*>(a->service(str(KILN_ABILITIES_SERVICE), KILN_ABILITIES_VERSION));
-    if (abilities && abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play))
+    if (abilities && (abilities->header.size < offsetof(KilnAbilitiesApi, sequence_play) + sizeof(abilities->sequence_play) ||
+                      !abilities->sequence_play))
         abilities = nullptr;
     report_actor_lifetime();
 }
@@ -288,11 +291,13 @@ void load_layouts(const TypeDb& db) {
 
 bool register_sequence(const TypeDb& db, const Guid& id, const Guid& state, uint32_t duration, std::string_view name,
                        bool allow_actions) {
-    if (!assets || !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
+    if (!assets || assets->header.size < offsetof(KilnAssetsApi, resource_list) + sizeof(assets->resource_list) ||
+        !assets->resource_put || !assets->resource_list || !api || id.zero() || duration == 0 || duration > 216'000)
         return false;
     if (!sequences_bridge)
         sequences_bridge = static_cast<const kiln::animation::Bridge*>(api->service(str(kiln::animation::service), 1));
-    if (!sequences_bridge || sequences_bridge->header.size < sizeof(kiln::animation::Bridge)) return false;
+    if (!sequences_bridge || sequences_bridge->header.size < sizeof(kiln::animation::Bridge) ||
+        !sequences_bridge->stage || !sequences_bridge->ready) return false;
     const auto* root = db.get(kSequence);
     const auto* seqs = field(db, root, "subSequences");
     const auto* st = seqs ? db.resolve(seqs->t) : nullptr;

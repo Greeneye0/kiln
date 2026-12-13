@@ -463,6 +463,11 @@ bool playback_tests() {
     Guid::parse("44444444-4444-4444-4444-444444444444", &oneshot_id);
     Guid::parse("55555555-5555-5555-5555-555555555555", &anim_state);
 
+    const auto ready = fake.bridge.ready;
+    fake.bridge.ready = nullptr;
+    say(!playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop") && fake.stored.empty(),
+        "playback: a missing readiness callback prevents registration");
+    fake.bridge.ready = ready;
     const auto list = fake.assets.resource_list;
     fake.assets.resource_list = [](uint32_t, KilnAssetKey*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     say(!playback::register_sequence(db, stop_id, {}, 6, "kiln.animation-stop") && fake.stored.empty(),
@@ -529,6 +534,12 @@ bool playback_tests() {
 
     // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
     KilnPaTarget target{};
+    const auto component = fake.world.component;
+    fake.world.component = nullptr;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
+    say(playback::capture(1, &target) == KILN_ERR_UNAVAILABLE, "playback: a missing world callback disables capture");
+    fake.world.component = component;
+    playback::bind(&fake.api, 1, &fake.assets, nullptr);
     const bool cap_ok = playback::capture(1, &target) == KILN_OK;
     KilnPaFrame frame{};
     KilnPaSequence idle{}, queued{};
