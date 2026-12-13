@@ -401,6 +401,13 @@ struct Transport {
     virtual std::shared_ptr<Port> open(const Device& d, uint64_t token, uint32_t* err) = 0;
 };
 
+struct Precedence {
+    uint32_t xinput = 0;
+    bool overlay = false;
+    bool steam() const { return overlay && xinput; }
+    bool occupied(int c) const { return steam() || (xinput & (1u << c)); }
+};
+
 class Manager {
 public:
     explicit Manager(Transport* t) : t_(t) {}
@@ -410,7 +417,7 @@ public:
     std::function<void(int)> on_slot_changed;
     std::function<void(int)> on_moved;
     // Recheck XInput after slow enumeration, opening or a queued write. Never called under mu_.
-    std::function<bool(int)> can_drive;
+    std::function<Precedence()> precedence;
 
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
     void rescan(uint32_t xinput, bool steam, uint64_t now, uint32_t unannounced = 0) {
@@ -438,6 +445,9 @@ public:
             slots_.update(present, xinput, steam);
             // The poll hook normally announces XInput connections. A probe can be the only evidence of a new
             // controller. Notify the mixer once, after any displaced USB output has been stopped.
+            // Steam may map a running USB controller to a different XInput slot. Reapply
+            // that slot only after the direct USB route has sent its last zero.
+            if (steam && !ports_.empty()) unannounced |= xinput;
             for (int c = 0; c < kSlots; ++c)
                 if ((xinput & unannounced & (1u << c)) || before[c] != slots_.path(c) ||
                     (before_st[c] != slots_.status(c) && (!before[c].empty() || !slots_.path(c).empty()))) {
@@ -482,10 +492,10 @@ public:
                 if (stopped_) return;
                 c = slots_.slot_of(d.path);
             }
-            if (c < 0 || (can_drive && !can_drive(c))) continue;
+            if (c < 0 || (precedence && precedence().occupied(c))) continue;
             uint32_t err = 0;
             std::shared_ptr<Port> p = t_->open(d, token, &err);
-            if (p && can_drive && !can_drive(c)) continue;
+            if (p && precedence && precedence().occupied(c)) continue;
             std::lock_guard lk(mu_);
             if (stopped_) return;  // an open in flight must not start a reader after shutdown
             if (p) {
@@ -553,40 +563,39 @@ public:
         if (c >= 0 && on_slot_changed) on_slot_changed(c);
     }
 
-    // Sets slot c's motors when a DualSense is Ready there: true (and *result: 0 or the write's error) when it was routed
-    // here, false when slot c is not a DualSense's (the caller uses XInput).
+    // True handles the send or defers it during a takeover. Only false allows the caller to use XInput.
     bool rumble(int c, float low, float high, uint32_t* result) {
         std::lock_guard output(output_);
+        const auto r = usb_rumble(motor_byte(low), motor_byte(high));
+        const bool start = r[3] || r[4];
+        const auto priority = precedence && (low > 0 || high > 0) ? precedence() : Precedence{};
         std::shared_ptr<Port> port;
         {
             std::lock_guard lk(mu_);
-            if (slots_.status(c) != Slot::Ready) return false;
-            PortRec* p = port_of(slots_.path(c));
-            if (!p || p->failed) {
-                *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED: Ready, its port not open yet
+            if (slots_.status(c) != Slot::Ready) {
+                if (!priority.steam() || ports_.empty()) return false;
+                // Do not fall through to a Steam virtual controller until direct output retires.
+                *result = 1167;
                 return true;
+            }
+            PortRec* p = port_of(slots_.path(c));
+            if (!p || p->failed || (start && priority.occupied(c))) {
+                *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED
+                return true;
+            }
+            if (start) {
+                // A queued pass can outlive focus. Refusal allows replay after focus returns.
+                if (quiet_) {
+                    *result = 995;  // ERROR_OPERATION_ABORTED
+                    return true;
+                }
+                p->running = true;
+                p->retry_stop = false;
             }
             port = p->port;
         }
-        const auto r = usb_rumble(motor_byte(low), motor_byte(high));
-        if (r[3] || r[4]) {
-            if (can_drive && !can_drive(c)) {
-                *result = 1167;  // XInput took precedence before this write
-                return true;
-            }
-            // The mixer may have sampled the effects before focus loss and then waited on output_.
-            // A refused send must remain eligible for replay when focus returns.
-            std::lock_guard lk(mu_);
-            if (quiet_) {
-                *result = 995;  // ERROR_OPERATION_ABORTED
-                return true;
-            }
-            auto* p = port_of(slots_.path(c));
-            p->running = true;
-            p->retry_stop = false;
-        }
         *result = port->write(r.data(), r.size());
-        if (!r[3] && !r[4]) {
+        if (!start) {
             // A transient error on the final zero has no later mixer change to retry it.
             if (*result) *result = port->write(r.data(), r.size());
             std::lock_guard lk(mu_);

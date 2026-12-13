@@ -408,12 +408,7 @@ bool dualsense_start() {
     }
     g_transport = new WinTransport(g_hid);
     g_mgr = new ds::Manager(g_transport);
-    g_mgr->can_drive = [](int c) {
-        const auto mask = input_xinput_connected_mask();
-        if (!(mask & (1u << c)) && !(mask && steam_overlay())) return true;
-        dualsense_devices_changed();
-        return false;
-    };
+    g_mgr->precedence = [] { return ds::Precedence{input_xinput_connected_mask(), steam_overlay()}; };
     g_mgr->on_slot_changed = [](int c) {
         dualsense_devices_changed();  // refresh the capability rows promptly after a failed read
         rumble_pad_connected(static_cast<uint32_t>(c));  // the motors as the effects ask, on whichever backend has it now
@@ -462,15 +457,23 @@ bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* resu
 
 uint32_t dualsense_slot(uint32_t controller) {
     if (!dualsense_running() || controller >= ds::kSlots) return static_cast<uint32_t>(ds::Slot::Absent);
-    return static_cast<uint32_t>(g_mgr->status(static_cast<int>(controller)));
+    auto slot = g_mgr->status(static_cast<int>(controller));
+    if (slot == ds::Slot::Ready && g_mgr->precedence().occupied(static_cast<int>(controller))) {
+        dualsense_devices_changed();
+        slot = ds::Slot::Occupied;
+    }
+    return static_cast<uint32_t>(slot);
 }
 
-int dualsense_active_slot() { return dualsense_running() ? g_mgr->active_slot() : -1; }
+int dualsense_active_slot() {
+    const int c = dualsense_running() ? g_mgr->active_slot() : -1;
+    return c >= 0 && dualsense_slot(c) == KILN_UI_PAD_SLOT_READY ? c : -1;
+}
 
 bool dualsense_served() {
     if (!dualsense_running()) return false;
     for (int c = 0; c < ds::kSlots; ++c)
-        if (g_mgr->status(c) == ds::Slot::Ready) return true;
+        if (dualsense_slot(c) == KILN_UI_PAD_SLOT_READY) return true;
     return false;
 }
 

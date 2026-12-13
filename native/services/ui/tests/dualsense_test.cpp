@@ -263,7 +263,7 @@ int main() {
         FakeTransport t;
         Manager m(&t);
         bool allowed = false;
-        m.can_drive = [&](int) { return allowed; };
+        m.precedence = [&] { return Precedence{allowed ? 0u : 1u, false}; };
         t.devices = {usb("late")};
         m.rescan(0, false, 1);
         CHECK(t.opened.empty());
@@ -329,6 +329,29 @@ int main() {
         CHECK(!kui::g_any_running.load() && p->writes.size() == attempts + 1 && is_zero_report(p->writes.back()));
         m.shutdown();
         kui::active_manager = nullptr;
+    }
+    // Steam presents the same running pad at another slot before the next scan.
+    {
+        FakeTransport t;
+        t.devices = {usb("steam")};
+        Manager m(&t);
+        bool takeover = false;
+        m.precedence = [&] { return Precedence{takeover ? 2u : 0u, true}; };
+        m.rescan(0, true, 1);
+        uint32_t result = 0;
+        CHECK(m.rumble(0, 1, 0, &result) && !result);
+        takeover = true;
+        // A false return here would allow the mixer to write through the virtual controller immediately.
+        CHECK(m.rumble(1, 1, 0, &result) && result == 1167);
+        std::vector<int> changed;
+        m.on_slot_changed = [&](int c) {
+            CHECK(is_zero_report(t.ports["steam"]->writes.back()));
+            changed.push_back(c);
+        };
+        m.rescan(2, true, 2);
+        CHECK(std::count(changed.begin(), changed.end(), 1) == 1);
+        CHECK(!m.rumble(1, 1, 0, &result));
+        m.shutdown();
     }
     // ---- which devices: only a wired DualSense / Edge gamepad collection is served ----
     {
