@@ -197,7 +197,7 @@ public sealed unsafe class MapLayersTests : MapTestBase, IDisposable
     [Fact]
     public void TheMirrorsMatchKilnMapV4()
     {
-        Assert.Equal(160, sizeof(MapNative.Table));
+        Assert.Equal(216, sizeof(MapNative.Table));  // with v5's canvas and pan slots (MapCanvasTests)
         Assert.Equal(160, MapLayersNative.V4Size);
         Assert.Equal(88, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.ReadFogExtent)));
         Assert.Equal(96, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.LayerCreate)));

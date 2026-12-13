@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// Pan limits (dev.33 lane atlas, Q7): the game's world map (the M map and the in-game menu's map tab) keeps what it shows
+// inside the bounds the mods set, whatever moves it (a drag, the pad, the glide after a drag, a zoom about the cursor,
+// Map.CenterOn); zoom is not limited. Several limits act together (their intersection). A limit lasts for the client
+// world it was set in, and ends with its mod. Wraps kiln.map v5's pan_limit (native/core/abi/services/kiln_map.h;
+// MapCanvasNative). The public contract is docs/kiln/services/map-views-and-pan.md.
+namespace Kiln;
+
+public static partial class Map
+{
+    /// <summary>Pan limits act on this client and game version (capability <c>map.pan_bounds</c>). False on a dedicated
+    /// server, with a kiln-core without kiln.map v5, and where this game build's map is not measured.
+    /// <see cref="PanLimitsUnavailableReason"/> says why. Since 33.x.</summary>
+    [AnyThread]
+    public static bool PanLimitsAvailable => MapPanRuntime.Available(out _, out _);
+
+    /// <summary>Why <see cref="PanLimitsAvailable"/> is false, in plain words; "" when it is true. Since 33.x.</summary>
+    [AnyThread]
+    public static string PanLimitsUnavailableReason => MapPanRuntime.Available(out var why, out _) ? "" : why;
+
+    /// <summary>The bounds the world map keeps to now: the intersection of every live limit (every mod's), or null with
+    /// none (or where pan limits do not act). Since 33.x.</summary>
+    [AnyThread]
+    public static MapWorldBounds? PanBounds => MapPanRuntime.Available(out _, out var b) ? b : null;
+
+    /// <summary>Keeps the world map inside <paramref name="bounds"/>, owned by the calling mod: from the map's next frame
+    /// on, whatever moves the map stops where it would show anything outside them (with other mods' limits: their
+    /// intersection, <see cref="PanBounds"/>). Along an axis where the map shows more than the bounds (zoomed out), the
+    /// bounds show centred. Zoom is not limited. The limit lasts for the client world it is set in (set with no world
+    /// loaded: for the next world entered); it ends with <see cref="IDisposable.Dispose"/>, when its mod unloads, or when
+    /// the player is in another world. Where pan limits do not act (a dedicated server, an older kiln-core, a game build
+    /// that is not measured: <see cref="PanLimitsAvailable"/>) the limit is still returned and does nothing. Since
+    /// 33.x.</summary>
+    /// <param name="bounds">The world the map may show, metres (x east, z north; finite, with an area, no edge further
+    /// than 10 000 km).</param>
+    /// <returns>The limit: dispose it to let the map move freely again (calling Dispose again does nothing).</returns>
+    /// <exception cref="ArgumentException"><paramref name="bounds"/> is empty, not finite or beyond 10 000 km.</exception>
+    /// <exception cref="InvalidOperationException">The bounds do not overlap the limits already set (by this mod or
+    /// another): with them the map could show nothing. Nothing changes.</exception>
+    [AnyThread]
+    public static IDisposable LimitPan(MapWorldBounds bounds) => MapPanRuntime.Limit(bounds);
+}
+
+/// <summary>One pan limit (Map.LimitPan's answer).</summary>
+internal sealed class MapPanLimit : IDisposable
+{
+    internal readonly object Gate = new();
+    private bool _disposed;
+
+    internal MapPanLimit(ModContext? mod, MapWorldBounds bounds)
+    {
+        Mod = mod;
+        Bounds = bounds;
+    }
+
+    internal ModContext? Mod { get; }
+    internal MapWorldBounds Bounds { get; }
+    internal ulong Handle { get; set; }  // kiln.map's handle, 0 when there is none (a limit that does nothing)
+    internal bool IsDisposed => _disposed;
+
+    public void Dispose() => MapPanRuntime.Remove(this);
+
+    public override string ToString() => $"pan limit {Bounds.MinX:0.#}..{Bounds.MaxX:0.#} x {Bounds.MinZ:0.#}..{Bounds.MaxZ:0.#}";
+
+    internal bool MarkGone()
+    {
+        lock (Gate)
+        {
+            if (_disposed) return false;
+            _disposed = true;
+            return true;
+        }
+    }
+}
+
+internal static unsafe class MapPanRuntime
+{
+    private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
+    private static ulong _own;
+
+    internal static bool Available(out string why, out MapWorldBounds? bounds)
+    {
+        bounds = null;
+        why = MapCanvasNative.Missing("pan limits");
+        if (why.Length > 0) return false;
+        MapCanvasNative.PanInfo i = default;
+        i.Size = (uint)sizeof(MapCanvasNative.PanInfo);
+        var rc = MapCanvasNative.T5->PanInfo(&i);
+        if (rc != MapNative.Ok)
+        {
+            why = $"kiln.map's pan limits answered {rc}";
+            return false;
+        }
+        if (i.State == MapCanvasNative.PanOff)
+        {
+            why = MapNative.TextOf(i.Reason, MapNative.ReasonBytes) is { Length: > 0 } r ? r : "pan limits are off";
+            return false;
+        }
+        if (i.State == MapCanvasNative.PanActive && i.Limits > 0) bounds = MapCanvasNative.BoundsOf(in i.Bounds);
+        return true;
+    }
+
+    internal static MapPanLimit Limit(MapWorldBounds bounds)
+    {
+        if (!MapCanvasNative.BoundsOk(bounds))
+            throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
+        var mod = ModContext.CurrentMod;
+        var limit = new MapPanLimit(mod, bounds);
+        if (mod is { Alive: false })
+        {
+            limit.MarkGone();
+            return limit;
+        }
+        var t = MapCanvasNative.T5;
+        if (t == null || !MapCanvasNative.IsClient())
+        {
+            Mine.Watch(mod, limit);  // does nothing here; still the mod's until it unloads
+            return limit;
+        }
+        var owner = OwnerOf(mod);
+        if (owner == 0)
+        {
+            MapCalls.Log(LogLevel.Warn, $"{limit} has no native owner (the host made none); it does nothing");
+            Mine.Watch(mod, limit);
+            return limit;
+        }
+        int rc;
+        lock (limit.Gate)
+        {
+            var b = MapCanvasNative.BoundsOf(bounds);
+            ulong handle = 0;
+            rc = t->PanLimit(owner, &b, &handle);
+            if (rc == MapNative.Ok) limit.Handle = handle;
+        }
+        switch (rc)
+        {
+            case MapNative.Ok:
+                Mine.Watch(mod, limit);
+                return limit;
+            case MapNative.BufferTooSmall:
+                limit.MarkGone();
+                throw new InvalidOperationException(
+                    "these pan bounds do not overlap the pan limits already set (Map.PanBounds): with them the map could show nothing");
+            case MapNative.InvalidArgument:
+                limit.MarkGone();
+                throw new ArgumentException("kiln.map refused the pan bounds", nameof(bounds));
+            case MapNative.Revoked:
+                limit.MarkGone();
+                return limit;
+            case MapNative.Unavailable:
+                Mine.Watch(mod, limit);  // pan limits are off on this client: Map.PanLimitsUnavailableReason says why
+                return limit;
+            default:
+                MapCalls.Log(LogLevel.Warn, $"{limit} could not be set (kiln.map answered {rc}); it does nothing");
+                Mine.Watch(mod, limit);
+                return limit;
+        }
+    }
+
+    internal static void Remove(MapPanLimit limit)
+    {
+        if (!limit.MarkGone()) return;
+        Mine.Forget(limit.Mod, limit);
+        var h = limit.Handle;
+        limit.Handle = 0;
+        var t = MapCanvasNative.T5;
+        if (h == 0 || t == null) return;
+        var rc = t->PanLimitRemove(h);  // NOT_FOUND: ended already (its owner retired, or another world)
+        if (rc != MapNative.Ok && rc != MapNative.NotFound) MapCalls.Log(LogLevel.Warn, $"ending {limit} answered {rc}");
+    }
+
+    private static ulong OwnerOf(ModContext? mod)
+    {
+        if (mod is { Owner: not 0 }) return mod.Owner;
+        if (_own == 0) _own = Backend.Current.OwnerCreate("kiln.map.pan");
+        return _own;
+    }
+
+    internal static void ResetForTests() => Mine.Clear();
+}

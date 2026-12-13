@@ -61,6 +61,14 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> LayerReleaseTile;
         public delegate* unmanaged[Cdecl]<ulong, int> LayerClear;
         public delegate* unmanaged[Cdecl]<ulong, MapLayersNative.Info*, int> LayerInfo;
+        // v5 (dev.33, lane atlas): map canvases and pan limits; check Header.Size first (MapCanvasNative.T5)
+        public delegate* unmanaged[Cdecl]<ulong, MapCanvasNative.Desc*, ulong*, int> CanvasCreate;
+        public delegate* unmanaged[Cdecl]<ulong, MapCanvasNative.Desc*, int> CanvasUpdate;
+        public delegate* unmanaged[Cdecl]<ulong, int> CanvasDestroy;
+        public delegate* unmanaged[Cdecl]<ulong, MapCanvasNative.Info*, int> CanvasInfo;
+        public delegate* unmanaged[Cdecl]<ulong, MapLayersNative.Bounds*, ulong*, int> PanLimit;
+        public delegate* unmanaged[Cdecl]<ulong, int> PanLimitRemove;
+        public delegate* unmanaged[Cdecl]<MapCanvasNative.PanInfo*, int> PanInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]
