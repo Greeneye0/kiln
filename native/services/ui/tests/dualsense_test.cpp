@@ -115,13 +115,14 @@ struct FakePort final : Port {
     uint32_t start() override { return start_result; }
     bool stopped = false;
     int stops = 0;
-    std::function<void()> before_write;
+    std::function<void()> before_write, before_stop;
     uint32_t write(const uint8_t* p, size_t n) override {
         if (before_write) before_write();
         writes.emplace_back(p, p + n);
         return write_result;
     }
     void stop() override {
+        if (before_stop) before_stop();
         stopped = true;
         ++stops;
     }
@@ -394,6 +395,19 @@ int main() {
         else m.rescan(0, false, 3);
         CHECK(before == 3 && p->writes.size() == before + 1 && is_zero_report(p->writes.back()) && p->stopped);
         m.shutdown();
+    }
+    // Shutdown can occur after enumeration and before the next queued open, during retirement.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("one")};
+        m.rescan(0, false, 1);
+        uint32_t result = 0;
+        m.rumble(0, 1, 0, &result);
+        t.devices = {usb("two")};
+        t.ports["one"]->before_stop = [&] { m.on_failed(t.tokens["one"], 31, 3); m.shutdown(); };
+        m.rescan(0, false, 2);
+        CHECK(t.opened.size() == 1 && m.open_ports() == 0 && t.ports["one"]->stops == 1);
     }
     // A slow device open can return after the scan thread exit wait.
     {

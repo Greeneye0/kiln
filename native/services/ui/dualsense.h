@@ -405,6 +405,10 @@ public:
 
     // One look at the devices: XInput's connected slots (bit c), Steam Input's presence, now.
     void rescan(uint32_t xinput, bool steam, uint64_t now) {
+        {
+            std::lock_guard lk(mu_);
+            if (stopped_) return;
+        }
         std::vector<Device> devs = t_->enumerate();
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
         std::vector<std::shared_ptr<Port>> close;
@@ -460,6 +464,11 @@ public:
         output.unlock();  // never join a reader that could be waiting to report failure under output_
         for (auto& p : close) p->stop();
         for (auto& [d, token] : open) {
+            {
+                // Joining a previous reader or opening another port can outlive shutdown.
+                std::lock_guard lk(mu_);
+                if (stopped_) return;
+            }
             uint32_t err = 0;
             std::shared_ptr<Port> p = t_->open(d, token, &err);
             std::lock_guard lk(mu_);
