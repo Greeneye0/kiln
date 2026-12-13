@@ -17,6 +17,7 @@ import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSettin
 import type { Preflight, StartWarning, StartFailure } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
+import type { DoctorAdminFinding, DoctorAdminUndo, DoctorQuick, DoctorServerCheck, DoctorServerRepair } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
 import { updateMockHandlers } from "./mockUpdate";
@@ -1780,6 +1781,59 @@ function doctorScanOf(gameId: string): DoctorScan {
       : gameId === steamGame.id && doctorVerifying ? ["Wait for Steam to finish before checking the game data."] : [] };
 }
 
+// ---------------------------------------------------------------- Kiln Doctor 0.2.0-dev.33: quick check, servers, Windows
+
+const mockParam = (name: string) => typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
+/** `?doctorQuick`: the quick check before Play finds what the Doctor page lists (else nothing). Slow or failing quick
+ *  checks: `__kilnMock.planCommand("doctor_quick", { delay } | { error })`. */
+const DOCTOR_QUICK = mockParam("doctorQuick");
+/** `?doctorServers`: the lab server's files differ from SteamCMD's record (else every server is as Steam lists it). */
+const DOCTOR_SERVERS = mockParam("doctorServers");
+/** `?doctorAdmin`: a Windows PC with four settings that stop Kiln loading (else not Windows: nothing shows). */
+const DOCTOR_ADMIN = mockParam("doctorAdmin");
+const doctorServerFixed = new Set<string>();
+const doctorServerHistory: Record<string, DoctorRecord[]> = {};
+function doctorQuickOf(gameId: string): DoctorQuick {
+  gameOf(gameId);
+  return { gameId, at: new Date().toISOString(), ms: 4, findings: DOCTOR_QUICK ? doctorFindings(gameId) : [], skipped: [], timedOut: false };
+}
+function doctorServerCheck(rec: MockServer): DoctorServerCheck {
+  const id = rec.inst.id;
+  const differs = DOCTOR_SERVERS && id === server.id && !doctorServerFixed.has(id);
+  return {
+    serverId: id, name: rec.inst.name, dir: rec.inst.dir ?? "", state: differs ? "differs" : "ok", running: !!rec.status.pid,
+    files: differs ? [{ path: "enshrouded_server.exe", size: 1024, steamSize: 48234496 }, { path: "steam_api64.dll", steamSize: 312320 }] : [],
+    count: differs ? 2 : 0, reason: differs ? "2 files are missing or have other sizes than Steam's record." : undefined,
+    token: differs ? "mock-srv-1" : "mock-srv-ok", last: doctorServerHistory[id]?.[0],
+  };
+}
+const ADMIN_IFEO = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\enshrouded.exe";
+const ADMIN_LAYERS = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+const ADMIN_KNOWN = "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs";
+/** `__kilnMock.doctorUac("decline")`: the next administrator prompts are answered No. */
+let adminDecline = false;
+const adminFixed = new Set<string>();
+const adminKept: Record<string, string> = {};
+const adminUndo: DoctorAdminUndo[] = [];
+function adminFindings(): DoctorAdminFinding[] {
+  const mitigation = (on: boolean) => ({ type: "binary" as const, data: [0, 0, 0, 0, 0, 0, 0, on ? 0x10 : 0, 0, 0, 0, 0, 0, 0, 0, 0] });
+  const all: DoctorAdminFinding[] = [
+    { id: "ifeo-debugger", action: "ifeo-debugger", level: "problem", title: "Windows starts another program instead of the game.", text: "",
+      entries: [{ key: ADMIN_IFEO, name: "Debugger", data: { type: "sz", data: "C:\\Tools\\trainer.exe" } }], args: { program: "C:\\Tools\\trainer.exe" },
+      lowersProtection: false, token: "mock-adm-dbg" },
+    { id: "knowndlls-dinput8", action: "knowndlls-dinput8", level: "problem", title: "Windows always loads its own dinput8.dll.", text: "",
+      entries: [{ key: ADMIN_KNOWN, name: "DINPUT8", data: { type: "sz", data: "dinput8.dll" } }], args: {}, lowersProtection: true, token: "mock-adm-kd" },
+    { id: "mitigation-prefer-system32", action: "mitigation-prefer-system32", level: "problem", title: "Exploit protection makes the game load Windows' DLLs first.", text: "",
+      entries: [{ key: ADMIN_IFEO, name: "MitigationOptions", data: mitigation(true), after: mitigation(false) }], args: {}, lowersProtection: true, token: "mock-adm-ps" },
+    { id: "appcompat-layer", action: "appcompat-layer", level: "warning", title: "The game is set to run in a compatibility mode for all users.", text: "",
+      entries: [{ key: ADMIN_LAYERS, name: "C:\\Games\\Enshrouded\\enshrouded.exe", data: { type: "sz", data: "~ RUNASADMIN WIN8RTM HIGHDPIAWARE" }, after: { type: "sz", data: "~ HIGHDPIAWARE" } }],
+      args: { flags: "RUNASADMIN, WIN8RTM" }, lowersProtection: false, token: "mock-adm-layer" },
+  ];
+  return all.filter((f) => !adminFixed.has(f.id))
+    .map((f) => adminKept[f.id] ? { ...f, level: "info" as const, kept: adminKept[f.id] } : f)
+    .sort((a, b) => ["problem", "warning", "info"].indexOf(a.level) - ["problem", "warning", "info"].indexOf(b.level));
+}
+
 const handlers: Record<string, Handler> = {
   shroudlink_notice: (a) => {
     const p = a.profile as Profile;
@@ -2349,6 +2403,59 @@ const handlers: Record<string, Handler> = {
     rec.undoneAt = new Date().toISOString();
     doctorFixed.delete(rec.finding);
     return { ...rec };
+  },
+  // Kiln Doctor 0.2.0-dev.33: the quick check before Play, the servers on this PC, the Windows settings
+  doctor_quick: (a) => doctorQuickOf(S(a.gameId)),
+  doctor_servers: () => [...mockServers.values()]
+    .filter((r) => r.inst.kind === "local" && !!r.inst.dir && ["kilnctl", "windows", undefined].includes(r.inst.runner as string | undefined))
+    .map(doctorServerCheck),
+  doctor_server_repair: (a) => {
+    const rec = srvOf(a);
+    const before = doctorServerCheck(rec);
+    if (rec.status.pid) reject("conflict", `${rec.inst.name} is running: stop the server first.`);
+    if (before.token !== S(a.token)) reject("conflict", "The server's files changed since the check: check again, then look at the repair before you say yes.");
+    return startTask("doctor_server_repair", `Checking ${rec.inst.id}'s files (SteamCMD)`,
+      [`SteamCMD checks ${rec.inst.name}'s files (app_update 2278520 validate)`, "Update state (0x5) verifying install, progress: 61.20", "Success! App '2278520' fully installed."], () => {
+        doctorServerFixed.add(rec.inst.id);
+        const at = new Date().toISOString();
+        const record: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-steamcmd-validate`, action: "steamcmd-validate", finding: `server-files-${rec.inst.id}`,
+          at, by: "launcher", state: "done", summary: `SteamCMD checked ${rec.inst.name}'s files and put back the ones that differed.`,
+          changes: [{ op: "steam-verify", path: "", to: "app_update 2278520 validate" }] };
+        (doctorServerHistory[rec.inst.id] ??= []).unshift(record);
+        const out: DoctorServerRepair = { record, after: doctorServerCheck(rec), kilnFilesMissing: false };
+        return out;
+      }, 350);
+  },
+  doctor_admin_scan: (a) => {
+    gameOf(S(a.gameId));
+    return DOCTOR_ADMIN ? { supported: true, findings: adminFindings(), undo: adminUndo.map((r) => ({ ...r })) } : { supported: false, findings: [], undo: [] };
+  },
+  doctor_admin_repair: (a) => {
+    if (!DOCTOR_ADMIN) reject("unsupported", "Windows settings are checked on Windows only.");
+    const id = S(a.findingId);
+    const f = adminFindings().find((x) => x.id === id) ?? reject("not_found", `Kiln Doctor finds no "${id}" now: check again.`);
+    if (f.token !== S(a.token)) reject("conflict", "The Windows setting changed since the check: check again, then look at the repair before you say yes.");
+    const request = hex(`${id}${Date.now()}${Math.random()}`).slice(0, 32);
+    if (adminDecline) return { state: "declined", action: f.action, request, summary: "Windows' administrator prompt was answered No. Nothing was changed." };
+    adminFixed.add(id);
+    delete adminKept[id];
+    adminUndo.unshift({ format: 1, id: request, action: f.action, at: new Date().toISOString(), exe: "C:\\Games\\Enshrouded\\enshrouded.exe",
+      changes: f.entries.map((e) => ({ key: e.key, name: e.name, before: e.data, after: e.after })) });
+    return { state: "done", action: f.action, request, summary: `${id} is fixed. Undo puts it back.` };
+  },
+  doctor_admin_undo: (a) => {
+    const r = adminUndo.find((x) => x.id === S(a.recordId)) ?? reject("not_found", "Kiln Doctor has no such repair to undo now: check again.");
+    if (adminDecline) return { state: "declined", action: r.action, request: r.id, summary: "Windows' administrator prompt was answered No. Nothing was changed." };
+    adminUndo.splice(adminUndo.indexOf(r), 1);
+    adminFixed.delete(r.action);
+    return { state: "done", action: r.action, request: r.id, summary: `${r.action} is back as it was.` };
+  },
+  doctor_admin_choice: (a) => {
+    const action = S(a.action);
+    if (action !== "knowndlls-dinput8" && action !== "mitigation-prefer-system32") reject("invalid_argument", `${action} lowers no protection: there is no choice to remember`);
+    if (a.keep) adminKept[action] = new Date().toISOString();
+    else delete adminKept[action];
+    return { format: 1, keep: { ...adminKept }, lowered: {} };
   },
   // mods in the game folder Kiln did not put there (kiln_manage::found)
   found_scan: (a) => foundScan(S(a.gameId), profiles.get(S(a.profileId)) ?? reject("not_found", `No profile '${S(a.profileId)}'.`)),
@@ -3880,6 +3987,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     emitGame(gameId, "status");
   },
   startOutside: mockStartOutside, setServer: mockSetServer, opened: () => [...openedUrls],
+  /** Kiln Doctor's administrator prompts: answered No ("decline") or Yes from now on. */
+  doctorUac: (answer: "accept" | "decline") => { adminDecline = answer === "decline"; },
   setPreStart: (p: PreStart | null) => { preStart = p; },
   /** The next Play plays the owner's start of 13 Nov (mockProgress.ts), compressed and changed by `o`; null: off. */
   scriptStart: (o: Partial<StartScript> | null) => setStartScript(o ? ownerScript(o) : null),

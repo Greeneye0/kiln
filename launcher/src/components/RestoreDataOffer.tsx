@@ -3,14 +3,17 @@
 // The player verifies the game files in Steam, the launcher moves the leftover files into a dated folder under
 // kiln/eml/displaced/ (never deleting one) and can move them back. The list of files comes from what the writer read
 // at the last start; when Steam's check changed the game's index since, the plan says to start once more first.
-// docs/kiln/engines.md, "Restore the game's data".
+// docs/kiln/engines.md, "Restore the game's data". 0.2.0-dev.33: shown on the Doctor page only, once the player asks
+// for the check (pages/doctor/RestoreDataSection.tsx); no longer on Logs > Engines.
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import { t, useT } from "../i18n";
 import { Banner, Button, Modal, errorText } from "../ui";
 
-export function RestoreDataOffer({ gameId }: { gameId: api.GameId }) {
+/** `nothing`: what to say when there is nothing to restore (`why`: the backend's reason), and a line while it checks;
+ *  without it, nothing is said then (as before). */
+export function RestoreDataOffer({ gameId, nothing }: { gameId: api.GameId; nothing?: (why: string | null) => ReactNode }) {
   const t = useT();
   const TITLE = t("restoreDataOffer.title");
   const plan = useQuery({ queryKey: ["eml_data_plan", gameId], queryFn: () => api.emlDataPlan(gameId), retry: false, refetchOnWindowFocus: false });
@@ -31,11 +34,12 @@ export function RestoreDataOffer({ gameId }: { gameId: api.GameId }) {
     } catch (e) { setVerified(false); setError(errorText(e)); void plan.refetch(); } finally { setBusy(false); }
   };
   if (!plan.data && !moved) {
+    if (nothing && (plan.isFetching || latest.isFetching)) return <p className="k-muted" role="status" style={{ margin: 0 }}>{t("doctor.restore.checking")}</p>;
     // no plan: say why only when the last start reported unproven data (the index changed since, the game runs, …)
     const state = engines.data?.find((e) => e.kind === "eml")?.state;
     if (plan.error && hasUnprovenRecovery(state)) return <Banner tone="warn" title={TITLE}>{errorText(plan.error)}</Banner>;
     // in kiln mode, the BASE a restore goes back to
-    return <SfiRestoreBase gameId={gameId} />;
+    return <>{nothing?.(plan.error ? errorText(plan.error) : null)}<SfiRestoreBase gameId={gameId} /></>;
   }
   return <>
     <Banner tone="warn" title={TITLE}>

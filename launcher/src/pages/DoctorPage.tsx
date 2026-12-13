@@ -4,13 +4,22 @@
 // setting another loader aside, switching off a chain-load line to a missing file) run through doctor_repair and can be
 // undone where a file changed. Open other repairs on their existing pages. While Steam checks
 // the files, the page looks again every 15 seconds.
+// 0.2.0-dev.33: `?fix=<finding>` (the quick check before Play's Fix) opens that finding's confirm. Below the findings:
+// "Restore the game's data" (checked only on the player's button), the servers on this PC (SteamCMD's check of their
+// files) and the Windows settings an administrator changes (pages/doctor/).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import * as api from "../api/commands";
 import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall } from "../api/commands";
 import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
+import { RestoreDataSection } from "./doctor/RestoreDataSection";
+import { WindowsSection } from "./doctor/WindowsSection";
+import { doctorWords as words } from "./doctor/words";
+
+// the servers part loads with the server flows it runs (as the server pages do): a failure there stays there
+const ServersSection = lazy(() => import("./doctor/ServersSection").then((m) => ({ default: m.ServersSection })));
 import { Banner, Button, Card, EmptyState, Modal, Page, PageHeader, Skeleton, Spinner, StatusPill, errorText, fmtAgo, toast, type Tone } from "../ui";
 
 export const doctorKey = (gameId: string) => ["doctor_scan", gameId] as const;
@@ -26,22 +35,6 @@ export default function DoctorPage() {
 
 const TONE: Record<DoctorFinding["level"], Tone> = { problem: "err", warning: "warn", info: "info" };
 const STATE_TONE: Record<DoctorRecord["state"], Tone> = { done: "ok", waiting: "warn", failed: "err", undone: "idle" };
-
-/** The kiln-files finding's case: another DLL at dinput8.dll, files missing, or files changed. */
-function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" | "both" {
-  if (f.args.proxy) return "foreign";
-  if (Number(f.args.missing ?? 0) === 0) return "changed";
-  return Number(f.args.changed ?? 0) > 0 ? "both" : "missing";
-}
-
-/** The finding's words in the player's language (the backend's English when this launcher has no words for it). */
-function words(t: TFunction, f: DoctorFinding): { title: string; text: string } {
-  const base = f.check === "kiln-files" ? `doctor.finding.kiln-files.${kilnFilesCase(f)}` : `doctor.finding.${f.check}`;
-  if (!hasKey(`${base}.title`)) return { title: f.title, text: f.text };
-  const count = Number(f.args.count ?? f.args.missing ?? f.args.changed ?? 0);
-  const args = { ...f.args, count };
-  return { title: t(`${base}.title`, args), text: t(`${base}.text`, args) };
-}
 
 /** One change of a fix, for its confirm. */
 function changeLine(t: TFunction, c: DoctorChange): string {
@@ -66,6 +59,20 @@ function DoctorFor({ game }: { game: GameInstall }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<DoctorRecord | null>(null);
   const recheck = () => qc.invalidateQueries({ queryKey: doctorKey(game.id) });
+  // `?fix=<finding>`: the quick check before Play sent the player here for this fix; its confirm opens once
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("fix");
+  const sentTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!wanted || !data || sentTo.current === wanted) return;
+    sentTo.current = wanted;
+    setParams((p) => { p.delete("fix"); return p; }, { replace: true });
+    const f = data.findings.find((x) => x.id === wanted);
+    if (!f) { toast.info(t("doctor.quick.gone")); return; }
+    // only Kiln Doctor's own repairs have this confirm; the others lead on from their card (Runtime, Play)
+    if (f.fix?.kind === "doctor" && !f.fix.blocked) setAsking(f);
+    else document.querySelector(`[data-finding="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: "center" });
+  }, [wanted, data, setParams, t]);
 
   // Only Doctor-owned fixes reach this dialog.
   const run = async (f: DoctorFinding) => {
@@ -160,6 +167,11 @@ function DoctorFor({ game }: { game: GameInstall }) {
           {data && data.history.length > 0 && <History t={t} history={data.history} blocked={blocked} busy={busy} onUndo={setUndoing} />}
         </div>
       )}
+      <div className="k-stack" style={{ gap: 14, marginTop: 14 }}>
+        <RestoreDataSection key={game.id} gameId={game.id} />
+        <WindowsSection gameId={game.id} />
+        <Suspense fallback={null}><ServersSection /></Suspense>
+      </div>
       <Modal open={!!asking} onClose={() => busy === null && setAsking(null)} locked={busy !== null} title={asking ? words(t, asking).title : ""}
         footer={<>
           <Button data-autofocus onClick={() => setAsking(null)} disabled={busy !== null}>{t("doctor.confirm.cancel")}</Button>

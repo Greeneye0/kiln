@@ -7460,7 +7460,7 @@
       "inspector": "Kiln의 아카이브 검사기를 사용할 수 없습니다",
       "planWarning": "실행 계획 경고",
       "baseTitle": "이번 실행의 기준이 되는 게임 파일",
-      "baseRestore": "정확히 이 파일로 돌아가려면 게임 데이터를 바꾸는 모드를 끄고 Kiln으로 게임을 한 번 시작하세요(로그, 엔진: 게임 데이터 복원).",
+      "baseRestore": "정확히 이 파일로 돌아가려면 게임 데이터를 바꾸는 모드를 끄고 Kiln으로 게임을 한 번 시작하세요(Kiln Doctor: 게임 데이터 복원).",
       "baseVerify": "Steam이 배포하는 그대로의 게임 파일이 필요하면 Steam에서 게임 파일 무결성 확인을 사용하세요.",
       "costTitle": "느린 시작",
       "noteTitle": "참고",
@@ -8066,7 +8066,8 @@
     "action": {
       "steam-verify": "Asked Steam to check the game's files",
       "set-aside-loader": "Set another loader aside",
-      "chain-off": "Switched off a chain-load line"
+      "chain-off": "Switched off a chain-load line",
+      "steamcmd-validate": "SteamCMD checked a server's files"
     },
     "history": {
       "title": "Repairs",
@@ -8074,6 +8075,139 @@
       "byAssistant": "asked by your AI assistant",
       "undo": "Undo",
       "undoAria": "Undo the repair from {when}"
+    },
+    "quick": {
+      "title": "Kiln Doctor found something before this start",
+      "lead": {
+        "one": "Kiln Doctor's quick check before Play found a problem that can stop your mods from loading:",
+        "other": "Kiln Doctor's quick check before Play found {count} problems that can stop your mods from loading:"
+      },
+      "listAria": "What Kiln Doctor found",
+      "note": "Nothing was changed. Fix opens Kiln Doctor, where you see the repair before anything changes. Play anyway starts the game as it is.",
+      "deck": "Nothing was changed. To fix it, open Kiln Doctor in the launcher on the desktop. Play anyway starts the game as it is.",
+      "playAnyway": "Play anyway",
+      "fix": "Fix",
+      "open": "Open Kiln Doctor",
+      "gone": "Kiln Doctor finds nothing to fix there now."
+    },
+    "restore": {
+      "sub": "For when another mod loader left its game data in the game folder and every EML mod fails.",
+      "when": "Kiln looks at this only when you ask. Use it when EML mods fail after another mod loader was in the game folder.",
+      "check": "Check the game's data",
+      "again": "Check the game's data again",
+      "checking": "Checking the game's data…",
+      "nothing": "Nothing to restore: the game's data has no leftover files from another loader.",
+      "pointer": "The last start found game data Kiln can't prove it wrote. Restoring the game's data is in Kiln Doctor now.",
+      "openDoctor": "Open Kiln Doctor"
+    },
+    "servers": {
+      "title": "Servers on this PC",
+      "sub": "Kiln Doctor compares each server's files with the list SteamCMD keeps.",
+      "again": "Check the servers again",
+      "state": {
+        "ok": "Files OK",
+        "differs": "Files differ",
+        "unknown": "Can't compare"
+      },
+      "differs": {
+        "one": "{count} file of this server isn't the one Steam ships. A broken or half-finished update can do that, and the server may not start.",
+        "other": "{count} files of this server aren't the ones Steam ships. A broken or half-finished update can do that, and the server may not start."
+      },
+      "unknown": "Kiln can't compare this server's files. SteamCMD can still check them.",
+      "filesLabel": "Files of {name} that differ",
+      "fileMissing": "{file} is missing",
+      "fileSize": "{file} is {size}, Steam's is {steam}",
+      "more": {
+        "one": "and {count} more",
+        "other": "and {count} more"
+      },
+      "runningHint": "The server is running. Stop it first, then Kiln Doctor can check its files.",
+      "stop": "Stop the server first",
+      "stopAria": "Stop {name} first",
+      "stopTitle": "Stop {name}?",
+      "stopText": "{name} saves the world and stops. Players on it are disconnected. You can start it again from its page.",
+      "stopYes": "Stop the server",
+      "fixAria": "Fix the files of {name}",
+      "fixTitle": "Check the files of {name}?",
+      "change": "SteamCMD checks every file of {name} against Steam's and downloads the ones that differ. It's the same check the server's Update runs.",
+      "keeps": "Your worlds stay. Keep the server stopped until it's done.",
+      "kilnNote": "Kiln isn't installed again here. If Kiln's files are gone afterwards, the server's page offers Install Kiln.",
+      "flowTitle": "Checking the files of {name}",
+      "step": "SteamCMD checks the files",
+      "flowDone": "SteamCMD checked the files of {name}.",
+      "fixedOk": "They match Steam's now.",
+      "stillDiffers": {
+        "one": "{count} file still differs. Check again later, or update the server from its page.",
+        "other": "{count} files still differ. Check again later, or update the server from its page."
+      },
+      "kilnMissing": "Kiln's files in the server are gone now: install Kiln again from the server's page.",
+      "openServer": "Open the server",
+      "canceled": "Stopped before it was done.",
+      "last": "Kiln Doctor's last check: {state}, {ago}."
+    },
+    "admin": {
+      "title": "Windows settings",
+      "sub": "Settings outside the game folder that stop Windows from loading Kiln. Changing them needs an administrator.",
+      "clean": "Nothing in Windows' settings stops Kiln from loading.",
+      "fix": "Fix",
+      "yes": "Fix it",
+      "uac": "Windows asks for an administrator's yes. If you say No there, nothing changes.",
+      "undoNote": "Undo puts it back as it was, from the list on this page.",
+      "waitingUac": "Waiting for Windows…",
+      "declined": "Nothing was changed: Windows' administrator prompt was answered No.",
+      "done": "Fixed. Undo puts it back.",
+      "doneRestart": "Fixed. Restart Windows for it to take effect. Undo puts it back.",
+      "undone": "Put back as it was.",
+      "changeValue": "Changes {name} in {key} from {from} to {to}.",
+      "removeValue": "Removes {name} ({value}) from {key}.",
+      "putBack": "Puts back {name} in {key}: {value}.",
+      "defaultValue": "the default value",
+      "protectionBadge": "Lowers a protection",
+      "protectionTitle": "Lower a Windows protection?",
+      "keep": "Keep the protection",
+      "lowerYes": "Lower it and fix",
+      "keepNote": "If you keep the protection, Kiln Doctor remembers that and shows this quietly from now on. Kiln can't load into the game while it's on.",
+      "keptPill": "Kept",
+      "keptText": "You chose to keep this Windows protection ({ago}). Kiln can't load into the game while it's on.",
+      "showAgain": "Show the fix again",
+      "kept": "Kept. Kiln Doctor won't ask again.",
+      "shownAgain": "The fix is offered again.",
+      "undoTitle": "Changes Kiln Doctor made in Windows",
+      "undoAria": "Undo the Windows change from {when}",
+      "undoProtection": "This turns the Windows protection on again, so Kiln can't load into the game.",
+      "ifeo-debugger": {
+        "title": "Windows starts another program instead of the game",
+        "text": "A debugger setting for enshrouded.exe names {program}. Windows starts that program instead of the game, so Kiln never loads. Trainers and old tools leave this behind. The fix removes this one setting.",
+        "done": "Removed a debugger setting for the game"
+      },
+      "ifeo-verifier": {
+        "title": "Windows' Application Verifier is on for the game",
+        "text": "Application Verifier is a developer tool. It loads its own checks into the game, which can stop Kiln from loading. The fix switches it off for enshrouded.exe only.",
+        "done": "Switched off Application Verifier for the game"
+      },
+      "appcompat-layer": {
+        "title": "The game runs in a compatibility mode for all users",
+        "text": "Windows' compatibility settings for the game (for all users) say: {flags}. A compatibility mode or \"run as administrator\" can stop Kiln from loading. The fix clears those; display settings stay.",
+        "done": "Cleared the game's compatibility mode"
+      },
+      "knowndlls-dinput8": {
+        "title": "Windows always loads its own dinput8.dll",
+        "text": "dinput8.dll was added to Windows' KnownDLLs list, so the game always loads Windows' copy and never Kiln's. Windows doesn't list it by default.",
+        "done": "Took dinput8.dll off Windows' KnownDLLs list",
+        "lowers": "KnownDLLs is a Windows protection: DLLs on the list always load from Windows' own folder, never from a program's folder.",
+        "why": "Kiln is a dinput8.dll in the game folder. While dinput8.dll is on the list, the game never loads Kiln.",
+        "scope": "This takes dinput8.dll off the list, back to Windows' default, for every program on this PC. It takes effect after a restart.",
+        "tick": "I understand this lowers a Windows protection for dinput8.dll on this PC."
+      },
+      "mitigation-prefer-system32": {
+        "title": "Exploit protection makes the game load Windows' DLLs first",
+        "text": "\"Prefer System32 images\" is on for enshrouded.exe in Windows' exploit protection, so the game loads Windows' dinput8.dll instead of Kiln's.",
+        "done": "Switched off \"Prefer System32 images\" for the game",
+        "lowers": "\"Prefer System32 images\" is an exploit protection: the program loads DLLs from Windows' own folder before its own folder.",
+        "why": "Kiln is a dinput8.dll in the game folder. With this on, the game never loads Kiln.",
+        "scope": "This switches it off for enshrouded.exe only, back to Windows' default. Your other exploit protection settings stay.",
+        "tick": "I understand this lowers an exploit protection for enshrouded.exe."
+      }
     }
   },
   "mcpConfirm": {

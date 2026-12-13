@@ -1,13 +1,14 @@
 // Other engines' plugins at a glance (engine_status: `kiln/state/<engine>.json`) and read-only shared archive backup guidance
 // (eml_backup). Used by the Logs page's Engines tab and the mods' Engines view (/mods/engines). docs/kiln/engines.md.
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { EngineStatus, GameId, Json, ModKind } from "../api/commands";
 import { GAME_POLL_MS, useActiveProfile, usePoll, useProfile } from "../api/hooks";
 import { t, useT } from "../i18n";
 import { KIND_NAME, KIND_SHORT, KIND_TONE, MOD_KINDS } from "../api/kinds";
-import { Badge, Banner, EmptyState, Skeleton, errorText, type Tone } from "../ui";
-import { RestoreDataOffer } from "./RestoreDataOffer";
+import { Badge, Banner, Button, EmptyState, Skeleton, errorText, type Tone } from "../ui";
+import { hasUnprovenRecovery } from "./RestoreDataOffer";
 import { SendToSupport } from "../community/parts";
 // the ShroudForge row in kiln mode
 import { SfiEngineRow, isSfiRow } from "./SfiEngineRow";
@@ -171,13 +172,29 @@ export function EngineRow({ s, gameId }: { s: EngineStatus; gameId?: GameId }) {
 }
 
 /** What the archive writer left to say about the game's archives, in up to one banner.
+ *  - (0.2.0-dev.33) The last start reported game data the writer cannot prove it wrote: "Restore the game's data" is on
+ *    the Doctor page now; this says so and opens it.
  *  - The shared backup differs from the game data while the profile runs no EML mod: how to get vanilla data back. A
  *    difference is not proof of EML ownership; only the archive writer can safely restore its output.
  *  - kiln/state/eml.json `reason` of the last start (idle, done or failed): what the writer kept or moved aside in the
  *    game folder (unproven data, extra containers, recovery files with their sizes, containers moved to
  *    kiln/eml/displaced/). Shown as written, whatever the backup comparison says and whether or not an EML mod is on. */
 export function RestoreVanillaOffer({ gameId }: { gameId: GameId }) {
-  return <><RestoreDataOffer key={gameId} gameId={gameId} /><VanillaOffer gameId={gameId} /></>;
+  return <><RestoreDataPointer gameId={gameId} /><VanillaOffer gameId={gameId} /></>;
+}
+
+/** "Restore the game's data" moved to Kiln Doctor: shown here only when the last start reported unproven data. */
+function RestoreDataPointer({ gameId }: { gameId: GameId }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const engines = useQuery({ queryKey: engineStatusKey(gameId), queryFn: () => api.engineStatus(gameId) });
+  if (!hasUnprovenRecovery(engines.data?.find((e) => e.kind === "eml")?.state)) return null;
+  return (
+    <Banner tone="warn" title={t("restoreDataOffer.title")}>
+      <p data-restore-pointer>{t("doctor.restore.pointer")}</p>
+      <Button onClick={() => navigate("/doctor")}>{t("doctor.restore.openDoctor")}</Button>
+    </Banner>
+  );
 }
 
 function VanillaOffer({ gameId }: { gameId: GameId }) {

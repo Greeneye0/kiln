@@ -71,10 +71,36 @@ pub enum RegData {
     ExpandSz(String),
     MultiSz(Vec<String>),
     Dword(u32),
-    Qword(u64),
+    /// As hex text (`"0x..."`): a 64-bit number does not survive JavaScript's numbers.
+    Qword(#[serde(with = "qword_text")] u64),
     Binary(Vec<u8>),
     /// Any other type (its number and bytes): never written by the Doctor except back as it was.
     Other { kind: u32, bytes: Vec<u8> },
+}
+
+/// A QWORD as `"0x<16 hex digits>"`; a plain number is read too.
+mod qword_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &u64, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("0x{v:016x}"))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<u64, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            Text(String),
+            Number(u64),
+        }
+        match Either::deserialize(d)? {
+            Either::Number(n) => Ok(n),
+            Either::Text(t) => {
+                let hex = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).ok_or_else(|| serde::de::Error::custom("a QWORD is 0x<hex>"))?;
+                u64::from_str_radix(hex, 16).map_err(serde::de::Error::custom)
+            }
+        }
+    }
 }
 
 impl RegData {

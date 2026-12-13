@@ -253,3 +253,14 @@ fn game_exe_paths_are_local_full_paths_of_enshrouded_exe() {
         assert!(!is_game_exe_path(no), "{no}");
     }
 }
+
+#[test]
+fn registry_data_keeps_64_bit_values_as_hex_text() {
+    let q = RegData::Qword(PREFER_SYSTEM32_ON | 0x0000_0100_0000_0001);
+    let json = serde_json::to_string(&q).unwrap();
+    assert_eq!(json, r#"{"type":"qword","data":"0x1000010000000001"}"#);
+    assert_eq!(serde_json::from_str::<RegData>(&json).unwrap(), q);
+    // an older record with a plain number still reads
+    assert_eq!(serde_json::from_str::<RegData>(r#"{"type":"qword","data":5}"#).unwrap(), RegData::Qword(5));
+    assert!(serde_json::from_str::<RegData>(r#"{"type":"qword","data":"12"}"#).is_err());
+}

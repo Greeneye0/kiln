@@ -83,7 +83,7 @@ test("Play with warnings: the dialog lists them in full, Cancel has the focus, a
   // the base, apart from the warnings, in its exact words, with Restore and Steam's Verify
   const notes = d.getByTestId("sfi-warning-notes");
   await expect(notes.getByText(BASE, { exact: true })).toBeVisible();
-  await expect(notes).toContainText("start the game through Kiln once (Logs, Engines: Restore the game's data)");
+  await expect(notes).toContainText("start the game through Kiln once (Kiln Doctor: Restore the game's data)");
   await expect(notes).toContainText("Verify integrity of game files");
   await expect(d.getByTestId("sfi-warning-list")).not.toContainText(BASE);
   // nothing was started while the dialog waits
