@@ -765,8 +765,8 @@ internal sealed unsafe class WorldStore
         var owned = OwnedRecords.Commit(rev);
         if (confirmOwnedRecords) job.OwnedRecords = owned;
         else owned?.Finish(0);
-        // Every confirmation carries the save folder: a pruning that stopped for a staging runs again at the next one, and
-        // it keeps the generations of the game's backups only when it can see them (review 1). A native path, no disk.
+        // Refresh the native path without disk I/O. A pruning interrupted by a staging or an unknown save folder
+        // retries at the next confirmation, using that confirmation's folder and world identity.
         job.SaveDir = Saves.SaveDirectory;
         Generation = rev;
         Match = DataMatch.Exact;

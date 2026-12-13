@@ -71,6 +71,8 @@ public sealed class PruneScheduleTests
         var before = WorldStore.PruneFirst;
         var log = new Lines();
         using var h = new InstanceHarness();
+        using var native = new FakeSavesTable(barrier: false);
+        h.WriteCurrentWorld(1);
         try
         {
             Backend.Current = log;

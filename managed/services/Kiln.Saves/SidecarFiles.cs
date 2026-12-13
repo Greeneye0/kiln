@@ -23,7 +23,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     private readonly Dictionary<uint, StageJob> _byGen = [];
     private (uint Revision, uint Unix, string Bundles)? _confirmed;  // the newest generation this session confirmed
     private (uint Revision, uint Unix)? _forced;                     // the newest confirmation forced to disk
-    private bool _pruneDue;                                          // a pruning stopped for a staging: again next time
+    private bool _pruneDue;                                          // retry a deferred pruning at the next confirmation
     private readonly HashSet<string> _folders = new(StringComparer.Ordinal);  // sidecar folders made in this session
 
     /// <summary>What a pruning read, per version of the file (its size and last write time): the world files' and backups'
@@ -285,7 +285,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         {
             var p = Stopwatch.GetTimestamp();
             var pd = new DiskTime();
-            var stopped = false;
+            var result = PruneResult.Done;
             var crowded = -1;
             // pruning is clean-up: its reads and deletes go behind the game's own (it streams sounds, icons and models from
             // the same disk; HTR, 2026-12-10): this thread's I/O priority is very low until the end (only its I/O priority)
@@ -293,7 +293,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             try
             {
                 if (!due && (crowded = CommittedManifests(job.Root, ref pd)) > WorldStore.CrowdedManifests) due = true;
-                if (due) stopped = !Prune(job, ref pd);
+                if (due) result = Prune(job, unix, ref pd);
             }
             finally
             {
@@ -302,10 +302,12 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             pm = Since(p);  // the crowded look's listing counts as the confirmation's work too
             if (due)
             {
-                _pruneDue = stopped;
+                _pruneDue = result != PruneResult.Done;
                 var notes = new List<string>();
                 if (crowded >= 0) notes.Add($"at the 1st confirmation: {crowded} manifests, more than {WorldStore.CrowdedManifests}");
-                if (stopped) notes.Add("stopped for a staging; it runs again at the next confirmation");
+                if (result == PruneResult.Staging) notes.Add("stopped for a staging; it runs again at the next confirmation");
+                if (result == PruneResult.Unverified) notes.Add("save folder or backups unverified; it runs again at the next confirmation");
+                if (result == PruneResult.IoError) notes.Add("I/O error; it runs again at the next confirmation");
                 pruning = $"; pruning {pm:F1} ms{(notes.Count > 0 ? $" ({string.Join("; ", notes)})" : "")}: {pd.Text(pm)}";
             }
         }
@@ -332,13 +334,70 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
         }
     }
 
-    /// <summary>Drops manifests no world file needs any more, then blobs no kept manifest names. Returns false when it
-    /// stopped early because a staging is waiting (the world write waits for that one).</summary>
-    private bool Prune(CommitJob job, ref DiskTime disk)
+    private enum PruneResult { Done, Staging, Unverified, IoError }
+
+    // A missing account folder, a stale slot and an unreadable backup are not evidence that a generation is unused.
+    // Enumerate the parent so an absent backup/ is distinguishable from an existing one we cannot list.
+    private PruneResult Inventory(CommitJob job, uint unix, HashSet<(uint Revision, uint Unix)> wanted, ref DiskTime disk)
+    {
+        if (string.IsNullOrWhiteSpace(job.SaveDir) || !Guid.TryParse(job.WorldId, out var world) || world == Guid.Empty)
+            return PruneResult.Unverified;
+        var dir = new DirectoryInfo(job.SaveDir);
+        var files = disk.List(() =>
+        {
+            var found = new List<(FileInfo File, bool Live)>();
+            foreach (var entry in dir.EnumerateFileSystemInfos())
+            {
+                if (entry.Name.Equals("backup", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (entry is not DirectoryInfo backup) throw new IOException($"{entry.FullName} is not a backup folder");
+                    foreach (var copy in backup.EnumerateFiles()) found.Add((copy, false));
+                }
+                else if (entry is FileInfo file && file.Name.StartsWith("world", StringComparison.OrdinalIgnoreCase) &&
+                         file.Name.EndsWith(".ksd", StringComparison.OrdinalIgnoreCase)) found.Add((file, true));
+            }
+            return found;
+        });
+        if (_headers.Count > 4096) _headers.Clear();
+        var current = false;
+        foreach (var (file, live) in files)
+        {
+            if (stagingWaiting()) return PruneResult.Staging;
+            var path = file.FullName;
+            WorldStore.Header header;
+            if (_headers.TryGetValue(path, out var known) && known.Size == file.Length && known.Written == file.LastWriteTimeUtc)
+                header = known.Header;
+            else if (disk.ReadHeader(path) is { } read)
+            {
+                _headers[path] = (file.Length, file.LastWriteTimeUtc, read);
+                header = read;
+            }
+            else
+            {
+                _headers.Remove(path);
+                if (live || file.Name.StartsWith("world", StringComparison.OrdinalIgnoreCase)) return PruneResult.Unverified;
+                continue; // unrelated files such as character backups
+            }
+            if (header.Guid == Guid.Empty && (live || file.Name.StartsWith("world", StringComparison.OrdinalIgnoreCase)))
+                return PruneResult.Unverified;
+            if (header.Guid != world) continue;
+            if (header.Revision == 0 || header.Unix == 0) return PruneResult.Unverified;
+            if (live && header.Revision == job.Rev && (unix == 0 || unix == header.Unix)) current = true;
+            wanted.Add((header.Revision, header.Unix));
+        }
+        return current ? PruneResult.Done : PruneResult.Unverified;
+    }
+
+    /// <summary>Drops manifests no world file needs any more, then blobs no kept manifest names.</summary>
+    private PruneResult Prune(CommitJob job, uint unix, ref DiskTime disk)
     {
         var root = job.Root;
         try
         {
+            var wanted = new HashSet<(uint Revision, uint Unix)>();
+            var inventory = Inventory(job, unix, wanted, ref disk);
+            if (inventory != PruneResult.Done) return inventory;
+            if (_blobLists.Count > 4096) _blobLists.Clear();
             var dir = Path.Combine(root, "manifests");
             var files = disk.List(() => WorldStore.ListManifestFiles(dir));
             var all = files.Select(m => m.Name).ToList();
@@ -346,39 +405,24 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             var keep = new HashSet<string>(StringComparer.Ordinal);
             foreach (var m in all.Where(m => !m.Pending).OrderByDescending(m => m.Revision).Take(WorldStore.KeepGenerations)) keep.Add(m.Path);
             if (_forced is { } fb) keep.Add(WorldStore.CommittedPath(root, fb.Revision, fb.Unix));  // what the unforced generations after it fall back to
-            var wanted = new HashSet<(uint, uint)>();
-            if (job.SaveDir is { } sd && Directory.Exists(sd))
-            {
-                if (_headers.Count > 4096) _headers.Clear();  // never more than a few hundred save files: a bound, not a policy
-                if (_blobLists.Count > 4096) _blobLists.Clear();
-                // the listing brings each file's size and write time (no extra query per file)
-                var saveFiles = disk.List(() => new DirectoryInfo(sd).EnumerateFiles("world*.ksd").Concat(
-                        Directory.Exists(Path.Combine(sd, "backup")) ? new DirectoryInfo(Path.Combine(sd, "backup")).EnumerateFiles() : [])
-                    .Select(f => (f.FullName, f.Length, f.LastWriteTimeUtc)).ToList());
-                foreach (var (f, size, written) in saveFiles)
-                {
-                    if (stagingWaiting()) return false;
-                    WorldStore.Header? h;
-                    if (_headers.TryGetValue(f, out var known) && known.Size == size && known.Written == written) h = known.Header;
-                    else if ((h = disk.ReadHeader(f)) is { } read) _headers[f] = (size, written, read);
-                    else _headers.Remove(f);
-                    if (h is { } header && header.Guid.ToString() == job.WorldId) wanted.Add((header.Revision, header.Unix));
-                }
-            }
-            foreach (var m in all.Where(m => !m.Pending && wanted.Contains((m.Revision, m.Unix)))) keep.Add(m.Path);
+            // An unresolved folder can also leave a confirmation with no file time, or only a pending manifest.
+            // Once the path returns, keep those candidates for revisions still in the backup rotation.
+            var revisions = wanted.Select(w => w.Revision).ToHashSet();
+            foreach (var m in all)
+                if (wanted.Contains((m.Revision, m.Unix)) || (m.Unix == 0 && revisions.Contains(m.Revision))) keep.Add(m.Path);
             var newest = all.Where(m => !m.Pending).Select(m => m.Revision).DefaultIfEmpty(0u).Max();
             foreach (var m in all.Where(m => m.Pending && m.Revision > newest)) keep.Add(m.Path);
             int dropped = 0, blobsDropped = 0;
             foreach (var m in all.Where(m => !keep.Contains(m.Path)))
             {
-                if (stagingWaiting()) return false;
+                if (stagingWaiting()) return PruneResult.Staging;
                 disk.Delete(m.Path);
                 dropped++;
             }
             var referenced = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in keep)
             {
-                if (stagingWaiting()) return false;
+                if (stagingWaiting()) return PruneResult.Staging;
                 var stamped = stamps.TryGetValue(p, out var stamp);
                 if (stamped && _blobLists.TryGetValue(p, out var known) && known.Size == stamp.Size && known.Written == stamp.Written)
                 {
@@ -397,7 +441,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 catch (Exception e) when (e is IOException or JsonException)
                 {
                     _blobLists.Remove(p);
-                    return true;  // unsure what is referenced: keep every blob
+                    return PruneResult.Done;  // unsure what is referenced: keep every blob
                 }
             }
             var cutoff = DateTime.UtcNow - WorldStore.OrphanAge;
@@ -410,7 +454,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
                 var sha = tmp ? "" : Path.GetFileNameWithoutExtension(name);
                 if ((tmp || !referenced.Contains(sha)) && written < cutoff)
                 {
-                    if (stagingWaiting()) return false;
+                    if (stagingWaiting()) return PruneResult.Staging;
                     disk.Delete(f);
                     blobsDropped++;
                 }
@@ -419,17 +463,17 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             foreach (var (f, written) in tmps)
             {
                 if (written >= cutoff) continue;
-                if (stagingWaiting()) return false;  // review 1: this loop too
+                if (stagingWaiting()) return PruneResult.Staging;  // review 1: this loop too
                 disk.Delete(f);
             }
             if (dropped + blobsDropped > 0)
                 SavesRuntime.Log(LogLevel.Debug, $"Kiln.Saves: pruned {dropped} manifests and {blobsDropped} blobs; {keep.Count} manifests kept");
-            return true;
+            return PruneResult.Done;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: pruning the sidecar failed: {e.Message}");
-            return true;
+            return PruneResult.IoError;
         }
     }
 }

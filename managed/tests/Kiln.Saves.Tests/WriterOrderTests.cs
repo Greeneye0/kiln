@@ -243,6 +243,7 @@ public class WriterOrderTests : IDisposable
     public void PruningStopsForAStagingSoTheWorldWriteDoesNotWaitForItAndRunsAgainAtTheNextConfirmation()
     {
         using var native = new FakeSavesTable();
+        _h.WriteCurrentWorld(1);
         var log = new Capture();
         var backend = Backend.Current;
         try
@@ -255,6 +256,7 @@ public class WriterOrderTests : IDisposable
             Dispatch(SavesNative.EvSaving, 200, 2);
             Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
+            _h.WriteCurrentWorld(2);
             var freeze = FreezeAt("list");                  // pruning's first folder listing
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             freeze.Reached();
@@ -273,6 +275,7 @@ public class WriterOrderTests : IDisposable
             WorldStore.IoHook = _hook;
             Assert.Contains("(stopped for a staging; it runs again at the next confirmation)", log.Single("Kiln.Saves: confirmed mod data generation 2 ").Text);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
+            _h.WriteCurrentWorld(3);
             Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003);
             Written();
             var third = log.Single("Kiln.Saves: confirmed mod data generation 3 ").Text;
@@ -374,6 +377,78 @@ public class WriterOrderTests : IDisposable
         return dir;
     }
 
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("missing")]
+    [InlineData("other world")]
+    [InlineData("stale revision")]
+    [InlineData("wrong timestamp")]
+    [InlineData("backup unavailable")]
+    [InlineData("short header")]
+    [InlineData("undated backup")]
+    public void PruningWaitsForTheSaveFolderAndRetriesWithoutLosingBackupData(string problem)
+    {
+        using var native = new FakeSavesTable();
+        var world = Guid.NewGuid();
+        InstanceHarness.OpenFolder(_h.Root, world.ToString());
+        var saves = Temp("savegame");
+        var live = Path.Combine(saves, "world0.ksd");
+        var backup = Path.Combine(saves, "backup", "world0.ksd.backup-9");
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        FakeSavesTable.WriteWorldHeader(live, world, 1, 1001);
+        FakeSavesTable.WriteWorldHeader(backup, world, 1, 1001);
+        FiveBundles(1);
+        _h.Save(1);
+        Set(0, 100);
+        _h.Save(2);
+        var kept = Confirmed(1, 1001);
+        var unused = Confirmed(2, 1002);
+        var blob = Assert.Single(Store.BlobsOf(kept).Except(Store.BlobsOf(unused)));
+        File.SetLastWriteTimeUtc(blob, DateTime.UtcNow - WorldStore.OrphanAge - TimeSpan.FromHours(1));
+        for (uint gen = 3; gen <= 40; gen++)
+            File.WriteAllText(Confirmed(gen, 1000 + gen), "{\"bundles\":{}}");
+        File.Move(Confirmed(3, 1003), Confirmed(3, 0));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "backup", "world0.ksd.backup-8"), world, 3, 1003);
+        File.Move(Confirmed(4, 1004), Pending(4));
+        FakeSavesTable.WriteWorldHeader(Path.Combine(saves, "backup", "world0.ksd.backup-7"), world, 4, 1004);
+        typeof(WorldStore).GetField("_commits", Hidden)!.SetValue(Store, 40);
+
+        var suspect = Temp("unresolved");
+        FakeSavesTable.WriteWorldHeader(Path.Combine(suspect, "world0.ksd"), problem == "other world" ? Guid.NewGuid() : world,
+            problem == "stale revision" ? 40u : 41u, 1041);
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = suspect;
+        switch (problem)
+        {
+            case "unknown": FakeSavesTable.Paths.Remove(SavesNative.PathSaveDir); break;
+            case "missing": Directory.Delete(suspect, recursive: true); break;
+            case "backup unavailable": File.WriteAllText(Path.Combine(suspect, "backup"), ""); break;
+            case "short header":
+                Directory.CreateDirectory(Path.Combine(suspect, "backup"));
+                File.WriteAllText(Path.Combine(suspect, "backup", Path.GetFileName(backup)), "SV2C");
+                break;
+            case "undated backup":
+                FakeSavesTable.WriteWorldHeader(Path.Combine(suspect, "backup", Path.GetFileName(backup)), world, 1, 0);
+                break;
+        }
+        _h.StageOnly(41);
+        var unix = problem == "wrong timestamp" ? 2041u : 0u;
+        Store.Commit(41, unix, SaveReason.Autosave);
+        Written();
+        Assert.True(File.Exists(Confirmed(41, unix)));
+        Assert.True(File.Exists(kept), "lost the backup manifest while the folder was unresolved");
+        Assert.True(File.Exists(blob), "lost the blob needed only by the backup");
+        Assert.True(File.Exists(unused));
+
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        FakeSavesTable.WriteWorldHeader(live, world, 42, 1042);
+        _h.Save(42); // off schedule, only a deferred pruning runs
+        Assert.False(File.Exists(unused));
+        Assert.Equal(kept, Store.UsableManifest(1, 1001));
+        Assert.Equal(Confirmed(3, 0), Store.UsableManifest(3, 1003));
+        Assert.Equal(Pending(4), Store.UsableManifest(4, 1004));
+        Assert.True(File.Exists(blob));
+    }
+
     [Fact]
     public void AResumedPruningStillKeepsTheGenerationsOfTheGamesBackups()
     {
@@ -389,6 +464,7 @@ public class WriterOrderTests : IDisposable
         for (uint gen = 1; gen <= 40; gen++)
         {
             Set(0, (int)gen);                                  // every save changes: every confirmation is forced
+            _h.WriteCurrentWorld(gen);
             SaveThroughEvents(gen, 100 * gen);
             Written();
         }
@@ -397,6 +473,7 @@ public class WriterOrderTests : IDisposable
         Dispatch(SavesNative.EvSaving, 4100, 41);
         Dispatch(SavesNative.EvSnapshot, 4101, 41, saveSeq: 4100);
         FakeSavesTable.WaitLikeTheWorldWrite(Long);
+        _h.WriteCurrentWorld(41);
         var freeze = FreezeAt("list");                         // the 41st confirmation's pruning
         Dispatch(SavesNative.EvWritten, 4102, 41, saveSeq: 4100, unix: 1041);
         freeze.Reached();
@@ -405,6 +482,7 @@ public class WriterOrderTests : IDisposable
         freeze.Release();
         Dispatch(SavesNative.EvSnapshot, 4201, 42, saveSeq: 4200);
         FakeSavesTable.WaitLikeTheWorldWrite(Long);
+        _h.WriteCurrentWorld(42);
         Dispatch(SavesNative.EvWritten, 4202, 42, saveSeq: 4200, unix: 1042);   // its pruning runs again here
         Written();
         Assert.False(File.Exists(Confirmed(2, 1002)));       // it did prune (beyond the newest 30, no backup needs it)
@@ -431,6 +509,7 @@ public class WriterOrderTests : IDisposable
         for (uint gen = 1; gen <= 10; gen++)                   // the 1st confirmation pruned: every header read
         {
             Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
             SaveThroughEvents(gen, 100 * gen);
             Written();
         }
@@ -440,6 +519,7 @@ public class WriterOrderTests : IDisposable
             if (op == "read") Interlocked.Increment(ref reads);
         };
         Set(0, 11);
+        _h.WriteCurrentWorld(11);
         SaveThroughEvents(11, 1100);                           // the 11th prunes again
         Written();
         WorldStore.IoHook = _hook;
@@ -451,6 +531,7 @@ public class WriterOrderTests : IDisposable
         for (uint gen = 12; gen <= 41; gen++)                  // prunings at the 21st, 31st and 41st: 2 is beyond the newest 30
         {
             Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
             SaveThroughEvents(gen, 100 * gen);
             Written();
         }
@@ -563,6 +644,7 @@ public class WriterOrderTests : IDisposable
     {
         // Review 1, finding 5: the last loop of pruning (old temp files of manifests) did not look for a waiting staging.
         using var native = new FakeSavesTable();
+        _h.WriteCurrentWorld(1);
         FiveBundles(1);
         SaveThroughEvents(1, 100);
         Written();
@@ -577,6 +659,7 @@ public class WriterOrderTests : IDisposable
         Dispatch(SavesNative.EvSaving, 200, 2);
         Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
         FakeSavesTable.WaitLikeTheWorldWrite(Long);
+        _h.WriteCurrentWorld(2);
         var freeze = FreezeAt("delete", nth: 2);               // the confirmation deletes its pending manifest, then pruning a temp
         Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
         freeze.Reached();

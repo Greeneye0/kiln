@@ -128,11 +128,13 @@ public sealed class TickDiskTests : IDisposable
     {
         // The player's 3955.7 ms confirmation, 3167.6 ms of it pruning (every manifest and world header read).
         using var native = new FakeSavesTable();
+        _h.WriteCurrentWorld(1);
         FirstSave();
         typeof(WorldStore).GetField("_commits", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Store, 10);  // the 11th prunes
         Dispatch(SavesNative.EvSaving, 200, 2);
         Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
         FakeSavesTable.WaitLikeTheWorldWrite(Writer);
+        _h.WriteCurrentWorld(2);
         SlowDisk(op => op is "list" or "read" or "delete");
         OnTheTick("the confirmation that prunes (Pre)", () => Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002));
         Written();

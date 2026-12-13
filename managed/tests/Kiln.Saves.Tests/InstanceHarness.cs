@@ -91,6 +91,20 @@ internal sealed class InstanceHarness : IDisposable
     public void Tag(ItemInstanceRef item, int count) => TestMods.As(Mod, () => item.Set(Kills, new Kills { Count = count, Tag = $"#{count}" }));
 
     // ---- saves and restarts ----
+
+    /// <summary>Give a pruning test with a FakeSavesTable a matching game folder, as after a successful save.</summary>
+    public void WriteCurrentWorld(uint revision)
+    {
+        if (!Guid.TryParse(Store.WorldId, out var world))
+        {
+            world = Guid.NewGuid();
+            OpenFolder(Root, world.ToString());
+        }
+        if (!FakeSavesTable.Paths.TryGetValue(SavesNative.PathSaveDir, out var folder))
+            FakeSavesTable.Paths[SavesNative.PathSaveDir] = folder = Path.Combine(Root, "savegame");
+        FakeSavesTable.WriteWorldHeader(Path.Combine(folder, "world0.ksd"), world, revision, 1000 + revision);
+    }
+
     /// <summary>A save on a build with snapshot staging: the staging after the WorldSaving handlers, the snapshot staging,
     /// the world write and Kiln's confirmation.</summary>
     public void Save(uint revision)
