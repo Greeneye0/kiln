@@ -672,6 +672,18 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void Current_attacks_have_priority_over_lingering_ones_at_capacity()
+    {
+        _joined = true;
+        var full = Enumerable.Range(0, CreatureAttackSpeedRelay.MaxRows)
+            .Select(i => R(Bat, Seq1, i, 2)).ToArray();
+        CreatureAttackSpeedRelay.Receive(Msg(51, 1, true, full));
+        CreatureAttackSpeedRelay.Receive(Msg(51, 2, true, R(Wolf, Seq1, 2000, 3)));
+        Assert.Contains((Wolf, Seq1, 2000L, 3f), LastRemote);
+        Assert.True(CreatureAttackSpeedRelay.Playing.Count <= CreatureAttackSpeedRelay.MaxRows);
+    }
+
+    [Fact]
     public void The_message_round_trips_and_bad_input_is_refused()
     {
         var m = Msg(0xA1B2C3D4, 42, false, R(Wolf, Seq1, 123456789012, 0.5f), R(Bat, Seq2, -5, 1.0f));
@@ -814,7 +826,7 @@ public sealed unsafe class CreatureSpeedRelayTests : FakeTableTest
     {
         _joined = true;
         CreatureAttackSpeedRelay.Receive(Msg(77, 1, true,
-            R(0, Seq1, 1, 0.5f), R(Wolf, 0, 1, 0.5f), R(Wolf, Seq1, 1, float.NaN), R(Wolf, Seq1, 2, 0f), R(Wolf, Seq1, 3, -1f),
+            R(0, Seq1, 1, 0.5f), R(1023, Seq1, 1, 2f), R(Wolf, 0, 1, 0.5f), R(Wolf, Seq1, 1, float.NaN), R(Wolf, Seq1, 2, 0f), R(Wolf, Seq1, 3, -1f),
             R(Wolf, Seq1, 4, float.PositiveInfinity), R(Wolf, Seq1, 5, 1.0f), R(Wolf, Seq1, 6, 0.5f)));
         Assert.Equal([(Wolf, Seq1, 6L)], CreatureAttackSpeedRelay.Playing.Keys);
     }

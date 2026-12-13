@@ -300,7 +300,7 @@ internal static unsafe class CreatureAttackSpeedRelay
     }
 
     private static bool Playable(Row r) =>
-        r.Entity != 0 && r.Sequence != 0 && float.IsFinite(r.Rate) && r.Rate > 0 && r.Rate != 1.0f;
+        r.Entity > 1023 && r.Sequence != 0 && float.IsFinite(r.Rate) && r.Rate > 0 && r.Rate != 1.0f;
 
     /// <summary>Drops instances that ended more than <see cref="LingerMs"/> ago.</summary>
     internal static void Expire()
@@ -323,7 +323,12 @@ internal static unsafe class CreatureAttackSpeedRelay
         {
             if (!_dirty) return;
             _dirty = false;
-            list = Kept.OrderBy(kv => kv.Key.Entity).Take(MaxRows).Select(kv => new CreatureSpeedNative.Instance
+            // Never let a lagging viewer's old swings crowd out current ones, or grow the retained list unbounded.
+            if (Kept.Count > MaxRows)
+                foreach (var key in Kept.OrderByDescending(kv => kv.Value.EndedAt == 0).ThenByDescending(kv => kv.Value.EndedAt)
+                             .Skip(MaxRows).Select(kv => kv.Key).ToArray())
+                    Kept.Remove(key);
+            list = Kept.OrderBy(kv => kv.Key.Entity).Select(kv => new CreatureSpeedNative.Instance
             {
                 Entity = kv.Key.Entity, Sequence = kv.Key.Sequence, TriggerTime = kv.Key.Trigger, Rate = kv.Value.Rate,
             }).ToArray();
