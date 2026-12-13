@@ -46,7 +46,7 @@ struct UiCtx {
     uint16_t layers[2] = {};
     bool leave_layer = false;
     uint16_t commands[64][16] = {};
-    bool skip_command = false, wrong_scissor = false, unbound = false;
+    bool skip_command = false, wrong_scissor = false, unbound = false, binding_failed = false;
     uintptr_t windows[3] = {}, window[11] = {};
     uint8_t root[0x200] = {};
     float parent[4] = {0, 0, 1920, 1080};
@@ -166,6 +166,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
                 cmd[0] = 0x180;
                 cmd[10] = static_cast<uint16_t>(g_mc.material[0]);
                 cmd[11] = g_ui.wrong_scissor ? 0 : g_ui.indices[1];
+                cmd[13] = g_ui.binding_failed ? 0xff00 : 0;  // failed bind can leave the previous index
                 cmd[14] = g_ui.unbound ? 0 : 1;
             }
             KilnRegisters r{};
@@ -1201,10 +1202,11 @@ void actual_submission() {
     }
     frame(g);
     const auto before = info(h).draws;
-    for (int mode = 0; mode < 3; ++mode) {
+    for (int mode = 0; mode < 4; ++mode) {
         g_ui.skip_command = mode == 0;
         g_ui.wrong_scissor = mode == 1;
         g_ui.unbound = mode == 2;
+        g_ui.binding_failed = mode == 3;
         frame(g);
         CHECK(info(h).draws == before && info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY,
               "a quad return without a bound command on this scissor is not terrain (mode %d)", mode);

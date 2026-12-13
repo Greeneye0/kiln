@@ -229,6 +229,10 @@ def run(exe, h):
           not any(submit <= t < submit + 7 for t in branch_targets(img, draw, submit + 0x40)) and
           branch_targets(img, draw + 0xb2a, draw + 0xb3e) == {submit + 12},
           f'{build}: the shader and material gates bypass the entire seven-byte terrain confirmation site')
+    bind = call_target(img, submit - 0x2a)
+    check(img[bind + 0xd1:bind + 0xd8] == bytes.fromhex('c6 83 2f 52 03 00 ff') and
+          img[bind + 0xea:bind + 0xf1] == bytes.fromhex('66 89 83 30 52 03 00'),
+          f'{build}: binding failure marks the flags and can leave the previous material index')
     pop = rva['ui/SubLayerPop']
     layers = hits_of(image, canvas_doc['symbols']['@map/canvas.layers']['find'][0]['pattern'])
     check(img[pop + 11] == 0xe9 and layers == [pop + 16 + struct.unpack_from('<i', img, pop + 12)[0]],

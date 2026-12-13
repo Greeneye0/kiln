@@ -75,7 +75,7 @@ void KILN_CALL on_terrain_submitted(KilnRegisters* r, void*) {
         count <= (UINTPTR_MAX - commands) / sizeof last &&
         game_read(commands + (count - 1) * sizeof last, &last) &&
         (last.layer & 0xff) == g_cs.terrain_layer && last.scissor == t_scissor &&
-        last.shader == t_shader && last.binding)
+        last.shader == t_shader && last.binding && (last.flags >> 8) != 0xff)
         t_submitted = true;
 }
 
