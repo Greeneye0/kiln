@@ -274,18 +274,15 @@ void work(bool glide) {
     Copy c;
     const char* why = nullptr;
     bool read_fault = false;
-    if (!read_page(m, g_tree, canvas, L, &c, &why, &read_fault)) {
+    bool pending = false;
+    const bool expanded = page_overflow::snapshot_nodes(g_tree, &c.nodes, &pending);
+    if (pending) return set_text(g_skip, sizeof g_skip, "waiting for the skill tree to refresh");
+    if (!read_page(m, g_tree, canvas, L, &c, &why, &read_fault, expanded)) {
         // a failed read of this frame's blocks is a fault; of a kept tree (freed memory that still looked like one), it
         // only sends the next draw to the store again
         if (read_fault && fresh) return fault("the page was copied");
         if (read_fault) g_tree = 0;
         return set_text(g_skip, sizeof g_skip, why ? why : "no copy");
-    }
-    // kiln#274: when skills.page_overflow holds >256 nodes in its sidecar, export all of them instead of the proxy slot.
-    std::vector<KilnSkillsCanvasNode> overflow_nodes;
-    if (page_overflow::snapshot_nodes(g_tree, &overflow_nodes)) {
-        c.nodes = std::move(overflow_nodes);
-        c.view.nodes = static_cast<uint32_t>(c.nodes.size());
     }
     std::lock_guard lock(g_mu);
     g_copy = std::move(c);

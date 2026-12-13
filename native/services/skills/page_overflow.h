@@ -22,7 +22,7 @@ void ready();
 bool is_on();
 
 // If an overflow sidecar is active for `tree` (SkillTreePageState*), fills `out` with all N nodes (up to
-// KILN_SKILLS_CANVAS_MAX_NODES) and returns true. False means no overflow sidecar exists for `tree` (vanilla path).
-bool snapshot_nodes(uintptr_t tree, std::vector<KilnSkillsCanvasNode>* out);
+// KILN_SKILLS_CANVAS_MAX_NODES) and returns true. On false, wait while pending, otherwise read the inline page.
+bool snapshot_nodes(uintptr_t tree, std::vector<KilnSkillsCanvasNode>* out, bool* pending);
 
 }  // namespace kiln::skills::page_overflow

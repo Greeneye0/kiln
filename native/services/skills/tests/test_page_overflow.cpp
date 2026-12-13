@@ -1391,9 +1391,13 @@ void test_changes() {
         std::vector<KilnSkillsCanvasNode> nodes;
         CHECK(k.pager->snapshot(k.page, &nodes) && nodes.size() == 264);
         k.remove_node(k.order()[10]);
-        CHECK(!k.pager->snapshot(k.page, &nodes));
+        bool pending = false;
+        CHECK(!k.pager->snapshot(k.page, &nodes, &pending) && pending);
         k.frame();
-        CHECK(k.pager->snapshot(k.page, &nodes) && nodes.size() == 263);
+        CHECK(k.pager->snapshot(k.page, &nodes, &pending) && !pending && nodes.size() == 263);
+        k.pager->clear();
+        CHECK(!k.pager->snapshot(k.page, &nodes, &pending) && pending);
+        CHECK(!k.pager->snapshot(k.arena.alloc(G::STATE_SIZE), &nodes, &pending) && !pending);
     }
     // faults: a read that fails in Update, a write that fails while the nodes draw; back to the game's 256-node page
     for (int which = 0; which < 3; ++which) {

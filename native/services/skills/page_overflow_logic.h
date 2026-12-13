@@ -817,18 +817,28 @@ public:
         return map_.size();
     }
 
-    // Every node of the block `state` when Kiln serves it and its records are still the ones it read (false: the game's
-    // own page holds them all, or the block is unknown).
-    bool snapshot(uintptr_t state, std::vector<KilnSkillsCanvasNode>* out) {
-        if (!out || !state || !serving()) return false;
-        auto sc = find(state);
-        if (!sc) return false;
+    // The page can still hold last frame's proxy slots when a reload changes the records. Tell the
+    // canvas to wait for Update in that case, instead of exporting the proxies as an entire tree.
+    bool snapshot(uintptr_t state, std::vector<KilnSkillsCanvasNode>* out, bool* pending = nullptr) {
+        if (pending) *pending = false;
+        if (!out || !state) return false;
+        std::shared_ptr<Sidecar> sc;
+        {
+            std::lock_guard lock(mu_);
+            if (reinit_.contains(state)) {
+                if (pending) *pending = true;
+                return false;
+            }
+            auto it = map_.find(state);
+            if (it == map_.end()) return false;
+            sc = it->second;
+        }
         uintptr_t records = 0;
         RecordsSig sig{};
-        if (!m_.rd(at(state, L_.ui_records), &records) || records != sc->sig.ui_records ||
-            !read_records_sig(m_, records, L_, sig) || sig != sc->sig)
-            return false;
-        return export_canvas_nodes(m_, *sc, L_, out);
+        const bool ok = serving() && m_.rd(at(state, L_.ui_records), &records) && records == sc->sig.ui_records &&
+                        read_records_sig(m_, records, L_, sig) && sig == sc->sig && export_canvas_nodes(m_, *sc, L_, out);
+        if (pending) *pending = !ok;
+        return ok;
     }
 
     void on_init(uintptr_t state, uintptr_t ui_records) {

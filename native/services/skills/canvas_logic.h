@@ -237,7 +237,8 @@ inline bool finite2(const float* v) { return std::isfinite(v[0]) && std::isfinit
 
 // Copies the canvas numbers and the tree's nodes. False: a read failed (*fault set) or a number is out of Kiln's bounds
 // (*why says which).
-inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l, Copy* out, const char** why, bool* fault) {
+inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l, Copy* out, const char** why, bool* fault,
+                      bool have_nodes = false) {
     *fault = false;
     auto failed = [&](const char* w) { return *why = w, *fault = true, false; };
     float zoom = 0, centre[2] = {}, scaled[2] = {}, pivot[2] = {}, middle[2] = {}, size[2] = {}, rect[2] = {};
@@ -253,10 +254,11 @@ inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l,
         !finite2(size) || !finite2(rect) || !(size[0] >= 0 && size[1] >= 0 && size[0] < 1e6f && size[1] < 1e6f))
         return *why = "the canvas numbers are out of range", false;
     uint16_t count = 0;
-    if (!m.rd(at(tree, l.tree_count), &count)) return failed("the tree block could not be read");
+    if (!have_nodes && !m.rd(at(tree, l.tree_count), &count)) return failed("the tree block could not be read");
     if (count > l.node_capacity()) return *why = "the tree block's node count is out of range", false;
     const uint32_t n = static_cast<uint32_t>(count) > KILN_SKILLS_CANVAS_MAX_NODES ? KILN_SKILLS_CANVAS_MAX_NODES : count;
-    out->nodes.clear();
+    // When the overflow already supplied the nodes, skip the inline slots and their old record pointers.
+    if (!have_nodes) out->nodes.clear();
     out->nodes.reserve(n);
     for (uint32_t i = 0; i < n; ++i) {
         const uintptr_t e = at(tree, l.tree_entries + static_cast<int64_t>(i) * l.tree_entry_size);

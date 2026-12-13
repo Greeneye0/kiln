@@ -316,8 +316,9 @@ void ready() {
 
 bool is_on() { return g_pager && g_pager->serving(); }
 
-bool snapshot_nodes(uintptr_t tree, std::vector<KilnSkillsCanvasNode>* out) {
-    return g_pager && g_pager->snapshot(tree, out);
+bool snapshot_nodes(uintptr_t tree, std::vector<KilnSkillsCanvasNode>* out, bool* pending) {
+    *pending = false;
+    return g_pager && g_pager->snapshot(tree, out, pending);
 }
 
 }  // namespace kiln::skills::page_overflow

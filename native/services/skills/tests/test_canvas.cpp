@@ -245,6 +245,9 @@ int main() {
     bool read_fault = true;
     CHECK(read_page(f, tree, canvas, l, &c, &why, &read_fault) && !read_fault);
     f.poison_lo = p.nodes + 0x200, f.poison_hi = p.nodes + 0x210;  // the third node's record
+    // An expanded snapshot already has every node. Its proxy records must not be read again.
+    c.nodes.resize(264);
+    CHECK(read_page(f, tree, canvas, l, &c, &why, &read_fault, true) && !read_fault && c.view.nodes == 264);
     CHECK(!read_page(f, tree, canvas, l, &c, &why, &read_fault) && read_fault);
     f.poison_lo = f.poison_hi = 0;
     f.put<float>(canvas + l.zoom, 0.0f);
