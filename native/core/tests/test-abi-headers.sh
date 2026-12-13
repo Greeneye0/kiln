@@ -165,7 +165,7 @@ cmp -s "$here/../abi/services/kiln_net.h" "$pub/services/kiln_net.h" ||
   { echo "abi headers: FAIL the SDK's kiln_net.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 check_view kiln_visuals.h '' \
-  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 88, "the SDK kiln.visuals table is 88 bytes (v2 colours since 0.2.0-dev.32.35)"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
+  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 104, "the SDK kiln.visuals table is 104 bytes (v2 colours since 0.2.0-dev.32.35, creature attachments since 0.2.0-dev.33)"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80 && offsetof(KilnVisualsApi, creature_attachments) == 88 && offsetof(KilnVisualsApi, attachment_check) == 96, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualsAttachment) == 232 && sizeof(KilnVisualsAttachmentList) == 24 && sizeof(KilnVisualsAttachmentState) == 16, "with the attachment records"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
 cmp -s "$here/../abi/services/kiln_visuals.h" "$pub/services/kiln_visuals.h" ||
   { echo "abi headers: FAIL the SDK's kiln_visuals.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
