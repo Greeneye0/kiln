@@ -255,6 +255,10 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
                         {"added", r.added.size() - doc["added"].size()},
                         {"removed", r.removed.size() - doc["removed"].size()},
                         {"writers", writers_cut}};
+    if (!r.game_texts.empty()) {
+        doc["counts"]["gameTexts"] = r.game_texts.size();
+        doc["truncated"]["gameTexts"] = r.game_texts.size() - doc["gameTexts"].size();
+    }
     if (skips) {
         doc["counts"]["skipped"] = skips;
         doc["truncated"]["skipped"] = skips - doc["skipped"].size();
