@@ -91,7 +91,8 @@ public static class CreatureAttachments
     private static unsafe Answer Read(EntityRef creature, string api)
     {
         Services.RequireTickThread(api);
-        if (creature.IsNone) return new(null, new ArgumentException("EntityRef.None names no creature", nameof(creature)));
+        if (creature.IsNone || creature.Id.IsPlayer)
+            return new(null, new ArgumentException($"{creature} is not a creature or NPC", nameof(creature)));
         if (!ServerWorldLinks.Here)
             return new(null, ServiceCaps.Unavailable(ListCapability, "no authoritative server world on this thread"));
         try
@@ -119,6 +120,8 @@ public static class CreatureAttachments
                 return new(null, new InvalidOperationException($"{api} runs on the tick thread"));
             if (rc != VisualsNative.Ok)
                 return new(null, ServiceCaps.Unavailable(ListCapability, $"kiln.visuals refused the list ({rc})"));
+            if (list.Size < sizeof(VisualsNative.AttachmentList))
+                return new(null, ServiceCaps.Unavailable(ListCapability, "truncated attachment list"));
             if (list.Ok == 0)
             {
                 var why = VisualsNative.AttachReasonText(list.Reason);
@@ -139,7 +142,8 @@ public static class CreatureAttachments
                 var row = rows[i];
                 var point = Text(row.Point, 32);
                 if (row.Size < sizeof(VisualsNative.AttachmentData) || row.Parent != creature.Id.Value ||
-                    row.Child == 0 || row.Child == row.Parent || row.Incarnation == 0 || row.ParentIncarnation == 0 ||
+                    row.Child == 0 || new EntityId(row.Child).IsPlayer || row.Child == row.Parent ||
+                    row.Incarnation == 0 || row.ParentIncarnation == 0 ||
                     row.Session == 0 || row.Slot > byte.MaxValue || string.IsNullOrWhiteSpace(point) ||
                     (row.Flags & VisualsNative.AttachRigid) == 0 ||
                     (i > 0 && (row.Child <= rows[i - 1].Child || row.Session != rows[0].Session ||

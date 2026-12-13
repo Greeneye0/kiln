@@ -30,12 +30,14 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
 
     private static VisualsNative.AttachmentData[] _rows = [];
     private static uint _ok = 1, _reason, _calls;
+    private static bool _shortReply;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeList(uint creature, VisualsNative.AttachmentData* rows, uint capacity, VisualsNative.AttachmentList* list)
     {
         _calls++;
         if (list == null || list->Size < sizeof(VisualsNative.AttachmentList)) return VisualsNative.ErrInvalidArgument;
+        if (_shortReply) list->Size--;
         list->Ok = _ok;
         list->Reason = _reason;
         list->Total = _ok == 1 ? (uint)_rows.Length : 0;
@@ -58,6 +60,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         _table->CreatureAttachments = &FakeList;
         Backend.Current = new VisualsBackend(_previous, (nint)_table);
         VisualsNative.Reset();
+        _shortReply = false;
         (_rows, _ok, _reason, _calls) = ([], 1, 0, 0);
     }
 
@@ -161,6 +164,28 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
             _reason = reason;
             Assert.Equal(CreatureAttachments.ListCapability, Assert.Throws<KilnUnavailableException>(() => CreatureAttachments.List(Wolf)).Capability);
         }
+    }
+
+    [Fact]
+    public void VisualAttachment_rejects_player_parents_before_dispatch()
+    {
+        Assert.Throws<ArgumentException>(() => CreatureAttachments.List(new(new(1023), 0)));
+        Assert.Equal(0u, _calls);
+    }
+
+    [Fact]
+    public void VisualAttachment_rejects_a_reserved_child_even_in_a_success_reply()
+    {
+        _rows = [Row(1023, 1, "HandR", ""), Row(6001, 1, "HandR", "")];
+        Assert.False(CreatureAttachments.TryList(Wolf, out var rows, out _));
+        Assert.Empty(rows);
+    }
+
+    [Fact]
+    public void VisualAttachment_refuses_truncated_empty_lists()
+    {
+        _shortReply = true;
+        Assert.False(CreatureAttachments.TryList(Wolf, out _, out _));
     }
 
     [Fact]
