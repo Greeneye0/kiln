@@ -286,7 +286,8 @@ internal static unsafe class PropGeometryNative
         var empty = (g->Flags & FModelNone) != 0;
         var visibleSet = (g->Flags & FVisible) != 0;
         var visibleKnown = (g->Flags & FVisibleKnown) != 0;
-        var modelKnown = hasModel != empty && g->ModelReason == 0 && g->Parts <= int.MaxValue &&
+        var modelKnown = g->Size >= sizeof(Geometry) && g->Prop.Size >= sizeof(BuildNative.PropInfo) &&
+                         g->Parts is > 0 and <= int.MaxValue && hasModel != empty && g->ModelReason == 0 &&
                          (!visibleSet || (visibleKnown && hasModel));
         for (var i = 0; hasModel && modelKnown && i < 3; i++)
             modelKnown = double.IsFinite(g->ModelMin[i]) && double.IsFinite(g->ModelMax[i]) && g->ModelMin[i] <= g->ModelMax[i];
@@ -331,8 +332,8 @@ internal static unsafe class PropGeometryNative
             }
             else verified ??= matches.Take(i).ToList();
         }
-        var complete = r.Complete == 1 && r.Incomplete == 0 && r.Undecided == 0 && r.Count == matches.Count &&
-                       r.Count <= r.Scanned && verified == null;
+        var complete = r.Size >= sizeof(OverlapResult) && r.Complete == 1 && r.Incomplete == 0 && r.Undecided == 0 &&
+                       r.Count == matches.Count && r.Count <= r.Scanned && verified == null;
         if (!complete && parts.Count == 0) parts.Add("not every candidate could be decided");
         return new PropOverlap(verified ?? matches, complete, complete ? "" : string.Join("; ", parts))
         {
