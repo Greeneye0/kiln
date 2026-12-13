@@ -443,4 +443,10 @@ public sealed class RespawnChoiceTests
         };
         Assert.True((await Set(w, AltarB)).Uncertain);
     }
+
+    [Fact]
+    public void An_absent_or_older_protection_table_refuses_a_change()
+    {
+        Assert.NotNull(GameRespawnChoiceWorld.Instance.Veto(Player, AltarA, new WorldPosition(1, 2, 3)));
+    }
 }

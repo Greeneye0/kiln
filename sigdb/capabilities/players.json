@@ -1428,6 +1428,7 @@
         "capabilities": [
           "kiln.world",
           "world.tracked_writes",
+          "kiln.gameplay.protect",
           "gameplay.altar_actions"
         ],
         "features": [

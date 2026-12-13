@@ -213,12 +213,9 @@ internal sealed class GameRespawnChoiceWorld : IRespawnChoiceWorld
 
     public string? Veto(EntityId player, EntityId altar, WorldPosition? at)
     {
-        if (Players.RespawnChoiceVeto is { } veto) return veto(player, altar, at);
-        // Kiln.Gameplay connects the veto when it loads; its native service without the managed seam would let a change
-        // pass protections it cannot ask: refuse.
-        return ServiceCaps.Probe("kiln.gameplay")
-            ? "the gameplay veto is not connected (Kiln.Gameplay without its respawn-choice seam): refused so that protections hold"
-            : null;
+        if (Players.RespawnChoiceVeto is not { } veto || Players.RespawnProtectionReady?.Invoke() != true)
+            return "the gameplay veto or its altar protections are unavailable";
+        return veto(player, altar, at);
     }
 
     public async Task<RespawnChoiceWrite> Write(EntityId progress, Guid baseId)
@@ -262,7 +259,8 @@ public static partial class Players
 
     /// <summary>The gameplay veto, connected by Kiln.Gameplay (RespawnChoiceVeto.cs there): null to go ahead, else why it is
     /// refused. Arguments: player, altar, the altar's position.</summary>
-    internal static Func<EntityId, EntityId, WorldPosition?, string?>? RespawnChoiceVeto;
+    internal static volatile Func<EntityId, EntityId, WorldPosition?, string?>? RespawnChoiceVeto;
+    internal static volatile Func<bool>? RespawnProtectionReady;
 
     internal readonly record struct RespawnChoiceLayout(int BaseIdOffset);
 
@@ -375,6 +373,13 @@ public static partial class Players
         if (_respawnChoiceLowered) ServiceCaps.TakeBackOff(PreferredAltarCapability);
         _respawnChoiceLowered = false;
         string[] needs = [PreferredAltarCapability, "players.records", "characters.id", "gameplay.altar_actions", World.TrackedWritesCapability];
+        if (RespawnChoiceVeto == null || RespawnProtectionReady?.Invoke() != true ||
+            !TableHere || !PlayerCharacters.Available)
+        {
+            ServiceCaps.Static(RespawnChoiceCapability, false, CapabilityReason.ServiceMissing,
+                "requires live player records, character identity and the gameplay altar protections", needs);
+            return;
+        }
         var info = WorldWrites.Info(ProgressComponent, RespawnChoiceWho);
         if (info.State == WorldWriteState.Pending)
         {
