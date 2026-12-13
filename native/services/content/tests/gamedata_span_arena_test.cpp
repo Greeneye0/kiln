@@ -856,6 +856,13 @@ void run() {
         // Trigger DestroyTemplateStorage typed hook
         KilnCallFrame dframe{};
         dframe.gpr[0] = w.ts_ptr();
+        // A later link can return KILN_TYPED_SKIP. A successful continuation alone does not prove teardown.
+        const auto destroy = hooks.call_original_frame;
+        hooks.call_original_frame = [](KilnCallFrame*) -> KilnResult { return KILN_OK; };
+        assert(dtor_cb(&dframe, nullptr) == KILN_TYPED_CONTINUE);
+        assert(kc::gd::span_arena::state().manager->stats().live_slabs >= 3);
+        verify_all_templates(infos);
+        hooks.call_original_frame = destroy;
         assert(dtor_cb(&dframe, nullptr) == KILN_TYPED_CONTINUE);
         assert(!w.game_freed_heap && !w.fatal_hit);
         assert(kc::gd::span_arena::state().manager->stats().live_slabs == 0);

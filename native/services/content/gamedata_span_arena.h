@@ -373,6 +373,12 @@ class Manager {
             std::lock_guard lock(mu_);
             const auto it = worlds_.find(storage);
             if (it == worlds_.end()) return 0;
+            // call_original_frame reports that the continuation ran. A later hook can skip the destructor
+            // or change its argument. Only its verified reset of this arena proves the spans can be retired.
+            ArenaHeader after{};
+            if (!mem_.read(storage + static_cast<uintptr_t>(layout_.span_arena), &after, sizeof after, mem_.user) ||
+                after.data || after.count || after.cap || after.grow || after.alloc)
+                return 0;
             to_free = std::move(it->second.slabs);
             worlds_.erase(it);
             total_freed_slabs_ += to_free.size();
