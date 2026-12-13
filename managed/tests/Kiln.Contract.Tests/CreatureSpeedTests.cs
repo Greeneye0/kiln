@@ -26,22 +26,17 @@ internal static unsafe class CreatureSpeedFake
     public static int IncarnationRc;                                // != 0: the ledger answers this (busy 103, unavailable 3)
     public static int SetRc;                                        // != 0: set_creature_rates refuses with this
     public static readonly List<(uint Entity, uint Incarnation, float Rate)[]> Pushed = [];
-    public static CreatureSpeedNative.Instance[] Instances = [];
-    public static readonly List<(uint Entity, uint Sequence, long Trigger, float Rate)[]> Remote = [];
-
-    public static uint LastLocalIncarnation;
+    public static int RemoteCalls;
 
     public static void Reset()
     {
-        LastLocalIncarnation = 0;
+        RemoteCalls = 0;
         Parts = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger;
         Detail = "";
         Bodies.Clear();
         IncarnationRc = 0;
         SetRc = 0;
         Pushed.Clear();
-        Instances = [];
-        Remote.Clear();
     }
 
     /// <summary>The last table pushed, or none.</summary>
@@ -107,8 +102,7 @@ internal static unsafe class CreatureSpeedFake
     private static int CreatureInstances(CreatureSpeedNative.Instance* out_, uint capacity, uint* count)
     {
         if (count == null || (capacity > 0 && out_ == null)) return CreatureSpeedNative.ErrInvalidArgument;
-        *count = (uint)Instances.Length;
-        for (var i = 0; i < capacity && i < Instances.Length; i++) out_[i] = Instances[i];
+        *count = 0;  // no simulated attack is playing in this fake
         return 0;
     }
 
@@ -116,12 +110,8 @@ internal static unsafe class CreatureSpeedFake
     private static int SetRemote(CreatureSpeedNative.Instance* rows, uint count)
     {
         if ((count > 0 && rows == null) || count > CreatureSpeedNative.MaxInstances) return CreatureSpeedNative.ErrInvalidArgument;
-        if (count > 0 && (Parts & CreatureSpeedNative.Presentation) == 0) return CreatureSpeedNative.ErrUnavailable;
-        var list = new (uint, uint, long, float)[count];
-        for (var i = 0; i < count; i++) list[i] = (rows[i].Entity, rows[i].Sequence, rows[i].TriggerTime, rows[i].Rate);
-        LastLocalIncarnation = count != 0 ? rows[0].LocalIncarnation : 0;
-        Remote.Add(list);
-        return 0;
+        RemoteCalls++;
+        return count == 0 ? CreatureSpeedNative.Ok : CreatureSpeedNative.ErrUnavailable;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -148,6 +138,7 @@ public sealed unsafe class CreatureSpeedLayoutTests
         var i = new CreatureSpeedNative.Instance();
         Assert.Equal(8, (int)((byte*)&i.TriggerTime - (byte*)&i));
         Assert.Equal(16, (int)((byte*)&i.Rate - (byte*)&i));
+        Assert.Equal(20, (int)((byte*)&i.LocalIncarnation - (byte*)&i));
         Assert.Equal(344, sizeof(CreatureSpeedNative.Status));
         var s = new CreatureSpeedNative.Status();
         Assert.Equal(32, (int)((byte*)&s.AuthorityScaled - (byte*)&s));
@@ -558,6 +549,16 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void The_remote_slot_rejects_nonempty_lists_even_on_a_host()
+    {
+        CreatureSpeedFake.Parts |= CreatureSpeedNative.Presentation;
+        var row = new CreatureSpeedNative.Instance { Entity = Wolf, Sequence = 1, TriggerTime = 5, Rate = 2 };
+        var remote = CreatureSpeedNative.M->SetRemoteCreatureInstances;
+        Assert.Equal(CreatureSpeedNative.ErrUnavailable, remote(&row, 1));
+        Assert.Equal(CreatureSpeedNative.Ok, remote(null, 0));
+    }
+
+    [Fact]
     public void Only_a_host_with_a_live_authority_can_present_a_matching_swing()
     {
         CreatureSpeedFake.Parts |= CreatureSpeedNative.Presentation;
@@ -572,7 +573,7 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         _joined = true;
         Assert.False(CreatureAttackSpeed.PresentationAvailable);
         Assert.Contains("body at creation", CreatureAttackSpeed.Reason);
-        Assert.Empty(CreatureSpeedFake.Remote);
+        Assert.Equal(0, CreatureSpeedFake.RemoteCalls);
         _joined = false;
         _session++;
         CreatureSpeedFake.Parts |= CreatureSpeedNative.Ledger;
