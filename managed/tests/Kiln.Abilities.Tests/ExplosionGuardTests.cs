@@ -214,6 +214,16 @@ public sealed class ExplosionGuardTests
     }
 
     [Fact]
+    public void CarrierUsesTheSameVariableAsTheOverrideWriter()
+    {
+        var input = Var("CanBeBlocked::value", 1, ExplosionCore.CanBeBlockedConfig);
+        Assert.Null(ExplosionGuard.CarrierProgram([input]));
+        Assert.NotNull(ExplosionGuard.CarrierProgram([input with { Type = 0 }]));
+        Assert.NotNull(ExplosionGuard.CarrierProgram([Var("CanBeBlocked", 1), input]));
+        Assert.NotNull(ExplosionGuard.ExactProgram([Var("SetBlockable", 1), input with { Type = 0 }]));
+    }
+
+    [Fact]
     public void TheCarrierProgramNeedsTheGamesCanBeBlocked()
     {
         Assert.Contains("no explosion program", ExplosionGuard.CarrierProgram([]));

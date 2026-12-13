@@ -28,7 +28,7 @@ internal static class ExplosionGuard
     {
         if (vars.Count == 0) return "Kiln's explosion program is not in this world's registry";
         foreach (var key in (ReadOnlySpan<string>)[ExplosionCore.SetBlockableKey, ExplosionCore.CanBeBlockedKey])
-            if (Abilities.FindVar(vars, key) is not { Size: 1 })
+            if (Abilities.FindVar(vars, key) is not { Size: 1, ValueType: ImpactValueType.Bool })
                 return $"Kiln's explosion program in this world's registry has no one-byte {key} (an older program)";
         return null;
     }
@@ -38,10 +38,11 @@ internal static class ExplosionGuard
     internal static string? CarrierProgram(IReadOnlyList<ImpactVariable> vars)
     {
         if (vars.Count == 0) return $"the game has no explosion program {ExplosionCore.CarrierProgram} here";
-        foreach (var v in vars)
-            if (v.ConfigId == ExplosionCore.CanBeBlockedConfig && v.Size == 1 &&
-                string.Equals(v.Name, ExplosionCore.CanBeBlockedKey, StringComparison.OrdinalIgnoreCase))
-                return null;
+        // Resolve exactly the slot SetOverrides will write, including the game's "CanBeBlocked::value" alias.
+        if (Abilities.FindVar(vars, ExplosionCore.CanBeBlockedKey) is
+            { Size: 1, ValueType: ImpactValueType.Bool, ConfigId: ExplosionCore.CanBeBlockedConfig } v &&
+            string.Equals(v.Alias, ExplosionCore.CanBeBlockedKey, StringComparison.OrdinalIgnoreCase))
+            return null;
         return $"the game's explosion program {ExplosionCore.CarrierProgram} has no one-byte CanBeBlocked variable on this build";
     }
 
