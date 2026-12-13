@@ -227,6 +227,23 @@ public sealed class NativeCommandsTests : KilnTest
     }
 
     [Fact]
+    public void A_step_with_nothing_to_do_allocates_nothing_after_other_commands_come()
+    {
+        long now = 0;
+        NativeCommands.Now = () => now;
+        Declare(Cmd("one"), Cmd("slow"));
+        var result = Run("slow");  // an open run: every step checks its deadline
+        // a mod's command comes after the mirror read the declarations: every step asks whether a refused name could retry
+        As(NewMod("later"), () => Commands.Register("later", c => c.Reply("x"), CommandPermission.Everyone));
+        for (var i = 0; i < 100; i++) NativeCommands.Tick();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++) NativeCommands.Tick();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.False(result.Completion!.IsCompleted);
+        Assert.NotNull(Commands.Find("one"));
+    }
+
+    [Fact]
     public void A_host_command_cannot_silently_replace_a_native_owner()
     {
         Declare(Cmd("reserved"));
