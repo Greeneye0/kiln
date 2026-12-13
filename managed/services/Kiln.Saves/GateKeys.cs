@@ -220,7 +220,7 @@ internal sealed class GateKeys
         foreach (var (_, text) in bundles ?? []) ItemsNamed(text, _named);
     }
 
-    /// <summary>The record ids of every item key ("i:<record id>") a bundle's text names, in any format: its JSON strings
+    /// <summary>The record ids of every item key ("i:&lt;record id&gt;") a bundle's text names, in any format: its JSON strings
     /// that start with i:.</summary>
     internal static void ItemsNamed(string text, HashSet<string> into)
     {
@@ -363,7 +363,7 @@ internal sealed class GateKeys
         }
     }
 
-    /// <summary>A world entity's kiln:gate place key ("t:<template>@x,y,z"): the one it carries, or a new one, made unique;
+    /// <summary>A world entity's kiln:gate place key ("t:&lt;template&gt;@x,y,z"): the one it carries, or a new one, made unique;
     /// null when it has no positional identity a save keeps.</summary>
     private string? PlaceText(EntityId e)
     {

@@ -186,8 +186,8 @@ internal static unsafe class PlayerHoldProjection
     {
         var t = _link;
         var channel = _channel;
-        if (t == null || channel is null ||
-            (t->ServerActive(_owner) == 0 && SentByPeer.Values.All(p => p.Sent.Actions == 0 && !p.NeedsRefresh))) return;
+        // Every server step: the idle case must not allocate (no LINQ over the dictionary).
+        if (t == null || channel is null || (t->ServerActive(_owner) == 0 && !AnyProjected())) return;
         var peers = NetEngine.ServerPeers();
         foreach (var stale in SentByPeer.Keys.Where(p => !peers.Contains(p)).ToArray()) EndPeer(stale);
         foreach (var peer in peers)
@@ -235,6 +235,14 @@ internal static unsafe class PlayerHoldProjection
             projection.NeedsRefresh = false;
             SentByPeer[peer] = projection;
         }
+    }
+
+    // A peer that still has a hold to clear or a lost installation to refresh.
+    private static bool AnyProjected()
+    {
+        foreach (var p in SentByPeer.Values)
+            if (p.Sent.Actions != 0 || p.NeedsRefresh) return true;
+        return false;
     }
 
     private static void EndPeer(NetPeer peer)

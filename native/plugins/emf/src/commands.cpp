@@ -8,6 +8,8 @@
 //    gave it: any number of lines (no 10-line cap, no "[EMF]" prefix), then done, refused or failed. emf_core.ini's
 //    [chat] lists keep working on top of Kiln's rule: `deny` refuses a command to a sender who is no admin, and a listed
 //    account or everyone=1 is an admin to the mod's command_sender (they no longer let a sender past Kiln's rule).
+//    A name the service took but another mod's command already holds in Kiln.Chat does not run (kiln.log says it "is
+//    not available") until that command goes; the chat subscription below does not take it over.
 //  - players' chat (kiln.chat, Pre), only where the service above is not there (an older core) or refused a name:
 //    "/<command> args" naming a registered EMF command is consumed (nobody else sees it) and run after the step;
 //    replies come back as chat lines only that player sees ("[EMF] ..."). Who may: [chat] admins / everyone / deny in
