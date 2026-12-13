@@ -667,6 +667,9 @@ public:
     // The game crashed with a motor running (rumble.cpp's filter, on a thread of its own): zero reports to every open
     // device, without waiting for the lock if another thread holds it.
     void crash_zero() {
+        // The faulting thread may own the port's write mutex. Every normal write holds output_ first.
+        std::unique_lock output(output_, std::try_to_lock);
+        if (!output.owns_lock()) return;
         std::vector<std::shared_ptr<Port>> ports;
         {
             std::unique_lock lk(mu_, std::try_to_lock);

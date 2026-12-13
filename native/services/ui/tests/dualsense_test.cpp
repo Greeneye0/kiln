@@ -590,6 +590,8 @@ int main() {
         uint32_t result = 1;
         std::thread send([&] { m.rumble(0, 1, 0, &result); });
         writing.wait();
+        m.crash_zero();  // a crash while a write owns the port must not block or start a second write
+        CHECK(p->writes.empty());
         std::thread move([&] { m.rescan(1, false, 2); });
         resume.count_down();
         move.join();
