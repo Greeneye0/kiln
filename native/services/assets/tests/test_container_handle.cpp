@@ -87,7 +87,11 @@ void log_line(const char* fmt, ...) {
 }
 #define LOGI(...) ::ka::log_line(__VA_ARGS__)
 
-struct ReadGuard {};
+struct ReadGuard {
+    static inline unsigned readers = 0, visits = 0;
+    ReadGuard() { ++readers; ++visits; }
+    ~ReadGuard() { --readers; }
+};
 struct Extent {
     uint64_t offset;
     uint64_t size;
@@ -188,6 +192,7 @@ int main() {
     real_reads.clear();
     std::memset(buf, 0xEE, sizeof buf);
     check(read(kiln, 4096 - 4, buf, sizeof buf, &ov) && real_reads.empty(), "container.read: a read of the joined handle is Kiln's");
+    check(ka::ReadGuard::visits && !ka::ReadGuard::readers, "container.read: the IOCP read released its snapshot");
     const uint8_t want[16] = {0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0};
     check(std::memcmp(buf, want, sizeof want) == 0 && ov.Internal == 0 && ov.InternalHigh == sizeof buf,
           "container.read: the bytes at the offset the OVERLAPPED names, zeros around them");
@@ -258,8 +263,10 @@ int main() {
     HANDLE g2 = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(g2 == H(0x4200) && real_shares.back() == 1u, "disk.share: a game container still opens sharing reading only");
     real_reads.clear();
+    const auto visits = ka::ReadGuard::visits;
     check(read(disk, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == disk && buf[0] == 0xAB,
           "disk.read: a read of the disk file is the file's own (Kiln never answers it)");
+    check(ka::ReadGuard::visits == visits, "disk.read: the file read bypassed the in-memory snapshot");
     ka::g_container_index = 2;
     ka::hk_CloseHandle(disk);
     check(!ka::queue_open && ka::g_container_index == 0xFFFF, "disk.close: retire the map index and capability");
