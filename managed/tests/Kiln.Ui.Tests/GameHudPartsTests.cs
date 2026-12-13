@@ -797,4 +797,22 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.Single(FakeGameHud.PrepareKinds);
     }
+
+    // ---- review (kiln#279): a refused set ----
+
+    [Fact]
+    public void A_set_kiln_core_refuses_is_logged_once_and_not_sent_again_every_frame()
+    {
+        Running();
+        FakeGameHud.Refuse = true;
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 50, 0));
+        for (var i = 0; i < 5; i++) Tick();
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        lock (backend.Logs) Assert.Single(backend.Logs, l => l.Contains("refused the edits"));
+        Assert.Equal(1, FakeGameHud.Refused);
+        FakeGameHud.Refuse = false;
+        SaveLayout(GameHudPart.Vitals, new(HudAnchor.TopLeft, 60, 0));  // another set is sent
+        Tick();
+        Assert.Equal(60, Edit(GameHudPart.Vitals).Dx, 2);
+    }
 }

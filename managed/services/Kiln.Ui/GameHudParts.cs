@@ -35,6 +35,7 @@ internal static unsafe class GameHudParts
     private static readonly GameHudNative.Part[] Scratch = new GameHudNative.Part[GameHudNative.PartCount];
     private static GameHudPartInfo[] _info = [];
     private static GameHudNative.PartEdit[] _pushed = [];
+    private static GameHudNative.PartEdit[] _refused = [];  // the last set kiln-core refused (tick thread)
     private static int _prepared;  // 0 not yet, 1 ready, -1 refused
     private static bool _scaleReady;
     private static bool _off;  // the parts went off after they were prepared (Off ran): tick thread
@@ -250,7 +251,7 @@ internal static unsafe class GameHudParts
             infos[i] = new GameHudPartInfo(part, reads[i].Seen, reads[i].Drawn, reads[i].Rect, onScreen, hidden);
         }
         Volatile.Write(ref _info, infos);
-        if (!Same(edits, _pushed)) PushEdits(edits.ToArray());
+        if (!Same(edits, _pushed) && (_refused.Length == 0 || !Same(edits, _refused))) PushEdits(edits.ToArray());
     }
 
     // The parts are off (kiln-core turned them off for the session, or their row is off): the entries and the copies go, once.
@@ -303,8 +304,17 @@ internal static unsafe class GameHudParts
         if (p == null) return;
         int rc;
         fixed (GameHudNative.PartEdit* e = edits) rc = p->SetPartEdits(e, (uint)edits.Length);
-        if (rc == 0) _pushed = edits;
-        else if (edits.Length > 0) UiEngine.Log(LogLevel.Warn, $"game HUD parts: kiln-core refused the edits ({rc}); the game's HUD stays as it was");
+        if (rc == 0)
+        {
+            _pushed = edits;
+            _refused = [];
+            return;
+        }
+        // kiln-core keeps nothing of a refused set and refuses the same set again: it is not sent again (nor logged) until the
+        // set changes, so one bad set costs one line, not a line every UI frame
+        if (edits.Length == 0) return;
+        _refused = edits;
+        UiEngine.Log(LogLevel.Warn, $"game HUD parts: kiln-core refused the edits ({rc}); the game's HUD stays as it was");
     }
 
     // The edit set belongs to this Kiln.Ui: when it unloads, kiln-core's copy goes with it (the game keeps running).
@@ -332,6 +342,7 @@ internal static unsafe class GameHudParts
         lock (Gate) Hides.Clear();
         _info = [];
         _pushed = [];
+        _refused = [];
         _prepared = 0;
         _scaleReady = false;
         _off = false;
