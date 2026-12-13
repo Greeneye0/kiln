@@ -3364,6 +3364,40 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 rows.push_back({ref.id, ref.field, value});
             }
         }
+        // The joining client owns its tags. Compare only versioned shared text content, never addresses,
+        // derived tags or a player's language. Replay accepted inputs in compose order so a personal overlay
+        // cannot hide a shared value from the comparison. The additive boot contract is unchanged without edits.
+        if (!d.result.game_texts.empty()) {
+            std::map<EntryRef, TextSlots> shared;
+            for (int generation : {0, 1}) for (Stage stage : {Stage::Alter, Stage::Final}) {
+                for (const ModInput& mod : d.inputs) {
+                    if (mod.generation != generation || one_side(mod.id)) continue;
+                    for (const Batch& batch : mod.batches) {
+                        if (batch.stage != stage || batch.mod != mod.id || batch.source == "kiln.settings") continue;
+                        for (const Edit& edit : batch.edits) {
+                            if (!edit.game_texts || edit.registry != "items") continue;
+                            std::string id = lc(edit.select.id);
+                            if (id.find(':') == std::string::npos) id = "game:" + id;
+                            const EntryRef ref{edit.registry, id};
+                            const auto plan = d.result.game_texts.find(ref);
+                            if (plan == d.result.game_texts.end()) continue;
+                            const auto& mods = plan->second.mods;
+                            if (std::find(mods.begin(), mods.end(), mod.id) == mods.end()) continue;
+                            auto& edits = contributions[mod.id];
+                            if (edits.is_null()) edits = json::array();
+                            edits.push_back({"gameTexts", 1, ref.registry, ref.id, stage_name(stage), edit.texts});
+                            for (const auto& [slot, texts] : edit.texts)
+                                for (const auto& [lang, text] : texts) shared[ref][slot][lang] = text;
+                        }
+                    }
+                }
+            }
+            for (const auto& [ref, texts] : shared) {
+                const json row = {"gameTexts", 1, ref.registry, ref.id, texts};
+                values.push_back(row);
+                by_field["items.game_texts"].push_back(row);
+            }
+        }
         for (const auto& o : d.meta.order) {
             auto it = contributions.find(o.mod);
             if (it == contributions.end()) continue;

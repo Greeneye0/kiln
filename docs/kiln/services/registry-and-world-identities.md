@@ -30,6 +30,12 @@ same resident records. A dedicated server keeps the game's records and refuses n
 perks and buffs have no resident-record text backend in kiln.content, so their rows are unavailable (service-older) and
 their edits are refused by name, per mod, in `registry.json`.
 
+**Joining.** Each client composes the installed GameStart texts locally. The existing registry boot handshake
+compares version 1 text rows by stable item ID, slot and language for shared mods when both peers send registry
+fingerprints and have the same shared mods and versions. Personal overlays are excluded. A different shared value
+is a boot mismatch. No game address or localization tag crosses the connection. A peer without the registry
+handshake skips this comparison. Server-only packs do not distribute translations to joining clients.
+
 **Capabilities.** `registry.<registry>.game_texts`, one per registry whose entries take texts (items, perks, buffs), from
 `Env::game_text_support` (`nc_registry_game_text_reason`): items require the verified build and its item identity mapping, client step and stop
 callbacks, reflected 16-byte GUID fields for the name and description, and the loca hook; wrong-side on a dedicated server; the text hook's own reason when it is off.

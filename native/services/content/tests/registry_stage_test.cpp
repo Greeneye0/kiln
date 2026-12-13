@@ -470,6 +470,13 @@ void stock_text_stage(const std::string& dir) {
     };
     Files unsupported;
     run(unsupported, "client", "Brett", "", false);
+    Files server, client, changed, personal;
+    const auto a = run(server, "server", "Brett"), b = run(client, "client", "Brett");
+    check(a == b && a.at("fields").contains("items.game_texts"), "joining peers compare the same versioned game texts");
+    check(run(client, "client", "Brett") == b, "a cached plan has the same game text digest");
+    const auto c = run(changed, "client", "Planke");
+    check(a.at("values") != c.at("values") && a.at("order") != c.at("order"), "language value changes affect the join");
+    check(run(personal, "client", "Brett", "Local") == b, "a personal overlay keeps the shared digest");
 }
 
 void client_only_stage(const std::string& dir) {
