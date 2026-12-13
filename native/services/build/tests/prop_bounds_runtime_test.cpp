@@ -13,7 +13,7 @@ KilnQueriesApi queries{};
 KilnModelRefApi model{};
 uint32_t side = KILN_SIDE_CLIENT, reads = 0, resolves = 0, count = 3;
 uint64_t session = 1;
-bool missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
+bool helper = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
@@ -51,7 +51,8 @@ int main() {
         t->rotation[3] = t->scale[0] = t->scale[1] = t->scale[2] = 1;
         return KILN_OK;
     };
-    world.component = [](KilnEntity, uint32_t hash, uint32_t* n) -> const void* {
+    world.component = [](KilnEntity id, uint32_t hash, uint32_t* n) -> const void* {
+        if (helper && hash == kb::kUsedItem && id == 5001) return nullptr;
         static uint32_t item = 1;
         *n = sizeof item;
         return hash == kb::kUsedItem ? &item : nullptr;
@@ -67,6 +68,7 @@ int main() {
     };
     spawn.entity_info = [](KilnEntity e, KilnEntitySnapshot* s) -> KilnResult {
         ++reads;
+        if (e == 5001 && helper) return KILN_ERR_NOT_FOUND;
         if (e == 5001 && faulty) return KILN_ERR_UNAVAILABLE;
         if (cycle) s->parent = e;
         s->template_guid.b[0] = 2;
@@ -102,6 +104,11 @@ int main() {
     auto query = [&] { return kb::props_overlapping(&q, &hit, 1, &r); };
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
+    helper = true;
+    reads = 0;
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && reads == 2);
+    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1);
+    helper = false;
     q.min.x = -1;
     assert(query() == KILN_OK && !r.complete && r.count == 1);
     q.min.x = 0;

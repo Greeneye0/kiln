@@ -469,11 +469,11 @@ struct Scan {
     std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
     // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
     std::map<std::array<uint8_t, 16>, kpb::Part> models;
-    bool incomplete = false;
+    bool unreadable = false, incomplete = false;
     std::vector<KilnEntity> order;  // ascending id
 };
 
-KilnResult scan_loaded(Scan* out) {
+KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const KilnEntitySnapshot* known = nullptr) {
     std::vector<KilnEntity> ids(8192);
     size_t n = 0;
     const KilnVec3 zero{0, 0, 0};
@@ -491,9 +491,18 @@ KilnResult scan_loaded(Scan* out) {
     for (KilnEntity e : ids) {
         Row r{};
         r.snap.size = sizeof r.snap;
-        if (g_spawn->entity_info(e, &r.snap) != KILN_OK) {
-            out->incomplete = true;
-            continue;
+        if (known && e == root) r.snap = *known;
+        else {
+            const auto info = g_spawn->entity_info(e, &r.snap);
+            if (info != KILN_OK) {
+                // i_entity_info also returns NOT_FOUND for helpers with neither a template nor a pose.
+                // An unplaced helper cannot have its own box. Its descendants still need a complete chain.
+                uint32_t size = 0;
+                if (info != KILN_ERR_NOT_FOUND || g_world->component(e, kCurrentTransform, &size) ||
+                    g_world->component(e, kUsedItem, &size))
+                    out->unreadable = out->incomplete = true;
+                continue;
+            }
         }
         out->rows.emplace(e, r);
         out->order.push_back(e);
@@ -697,7 +706,10 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     if (const auto rc = start_geometry(&session); rc != KILN_OK) return rc;
     if (e <= 1023) return KILN_ERR_INVALID_ARGUMENT;  // no id, or a player
     bool classified = false;
-    if (!fill_info(e, &out->prop, nullptr, &classified)) return KILN_ERR_NOT_FOUND;
+    KilnEntitySnapshot snapshot{};
+    snapshot.size = sizeof snapshot;
+    if (const auto rc = g_spawn->entity_info(e, &snapshot); rc != KILN_OK) return rc;
+    if (!fill_info(e, &out->prop, &snapshot, &classified)) return KILN_ERR_UNAVAILABLE;
     out->prop.size = sizeof out->prop;
     if (out->prop.kind == KILN_TEMPLATE_CREATURE || out->prop.kind == KILN_TEMPLATE_NPC) return KILN_ERR_INVALID_ARGUMENT;
     const auto* mr = model_ref_api();
@@ -705,9 +717,9 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
     if (!classified && !out->model_reason) out->model_reason = KILN_BUILD_GEO_REASON_MODEL_MISSING;
     if (out->model_reason) return KILN_OK;
     Scan scan;
-    if (const KilnResult rc = scan_loaded(&scan); rc != KILN_OK) return rc;
+    if (const KilnResult rc = scan_loaded(&scan, e, &snapshot); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
-    if (scan.incomplete) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
+    if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
     else measure_into(scan, mr, e, out);
     if (session != g_world->game_world_session(KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
