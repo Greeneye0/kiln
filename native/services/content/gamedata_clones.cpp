@@ -2436,6 +2436,21 @@ bool attach_sequence(Def& d, uintptr_t world) {
     d.problem.clear();
     return true;
 }
+// A host's content reset follows the server. The client registry can go away independently,
+// and the next client world may reuse the same address.
+void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
+    if (!ev || ev->event != KILN_WORLD_STOPPING || ev->kind != KILN_WORLD_CLIENT || !ev->world) return;
+    std::lock_guard lock(g_mu);
+    const auto forget = [&](Def& d) {
+        d.worlds.erase(ev->world);
+        d.sequence_failures.erase(ev->world);
+    };
+    for (auto& [id, d] : g_animation_sequences) forget(d);
+    for (Def& d : g_defs)
+        if (d.section == KILN_GD_SEQUENCES) forget(d);
+    std::erase_if(g_seq_maps, [&](const IdMap& m) { return m.world == ev->world; });
+}
+
 // A client that hosts: the server world is kiln.content's, but the client world of the same process creates the
 // replicated entities and needs the clones too (templates: its own init registers clones served before it starts;
 // this covers clones defined later; perks: its own PerkRegistry; buffs: its own BuffRegistry pointer). On the client
@@ -2484,6 +2499,8 @@ void clones_boot() {
     if (g_api->constant(KilnStr{"gamedata/buffreg.collection", 27}, &slot) == KILN_OK) g_buff_slot_sig = slot;
     if (g_api->side() == KILN_SIDE_CLIENT) {
         KilnHandle h = 0;
+        if (g_api->subscribe_world(g_owner, &on_client_world, nullptr, &h) != KILN_OK)
+            LOGW("gamedata: no client world notifications for sequence registry cleanup");
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     }
     report_buff_room();

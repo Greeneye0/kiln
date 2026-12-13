@@ -103,15 +103,24 @@ int main() {
     auto& animation = g_animation_sequences.at(generated_id);
     if (animation_sequence_ready(generated_id, 2)) throw std::runtime_error("asset registration is not world readiness");
     // Client pre can run for many steps before build_sections has any source entries.
-    for (int attempt = 0; attempt < 25; ++attempt) register_animation_sequences(3);
-    if (animation.sequence_failures.contains(3)) throw std::runtime_error("loading spent the animation retry budget");
+    for (int attempt = 0; attempt < 25; ++attempt) register_animation_sequences(1);
+    if (animation.sequence_failures.contains(1)) throw std::runtime_error("loading spent the animation retry budget");
     registry.entries.emplace_back();
-    g_seq_maps.push_back({3, reinterpret_cast<uintptr_t>(header)});
-    register_animation_sequences(3);
-    if (!animation_sequence_ready(generated_id, 3)) throw std::runtime_error("late registry never received the animation");
-    register_animation_sequences(2);
-    if (!animation_sequence_ready(generated_id, 2) || animation_sequence_ready(generated_id, 1))
+    alignas(8) uint8_t server_header[128]{};
+    uint64_t server_bits = 0, server_values[8]{};
+    uint32_t server_keys[8]{};
+    auto server_set = [&](size_t off, auto value) { std::memcpy(server_header + off, &value, sizeof value); };
+    server_set(kc::E.hm_cap, uint64_t{8});
+    server_set(kc::E.hm_bits, reinterpret_cast<uintptr_t>(&server_bits));
+    server_set(kc::E.hm_keys, reinterpret_cast<uintptr_t>(server_keys));
+    server_set(kc::E.hm_values, reinterpret_cast<uintptr_t>(server_values));
+    g_seq_maps.push_back({1, reinterpret_cast<uintptr_t>(server_header)});
+    register_animation_sequences(1);
+    if (!animation_sequence_ready(generated_id, 1)) throw std::runtime_error("late registry never received the animation");
+    if (animation_sequence_ready(generated_id, 2))
         throw std::runtime_error("generated animation readiness crosses worlds");
+    register_animation_sequences(2);
+    if (!animation_sequence_ready(generated_id, 2)) throw std::runtime_error("host client did not receive the animation");
     Def generated;
     std::memcpy(generated.guid, asset, 16);
     generated.data = 32;
@@ -124,6 +133,22 @@ int main() {
     Def bounded; bounded.section=KILN_GD_SEQUENCES; bounded.data=16;
     for (int attempt=0; attempt<20; ++attempt) ensure_seq(bounded, 3);
     if (!bounded.sequence_failures[3].permanent) throw std::runtime_error("recoverable retries were unbounded");
+    // Hosted client stops while the server stays live. Reusing the address must discover a new registry.
+    g_defs.push_back(full);
+    const KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, 2};
+    on_client_world(&stop, nullptr);
+    if (animation_sequence_ready(generated_id, 2) || !animation_sequence_ready(generated_id, 1) ||
+        g_defs.back().sequence_failures.contains(2) || !g_defs.back().worlds.contains(1))
+        throw std::runtime_error("client teardown left stale sequence state or retired the server");
+    register_animation_sequences(2);
+    if (animation_sequence_ready(generated_id, 2) || animation.sequence_failures.at(2).permanent)
+        throw std::runtime_error("a new client inherited the previous registry");
+    bits = 0;
+    set(kc::E.hm_count, uint32_t{0});
+    g_seq_maps.push_back({2, reinterpret_cast<uintptr_t>(header)});
+    register_animation_sequences(2);
+    if (!bits || !animation_sequence_ready(generated_id, 2) || !server_bits || !animation_sequence_ready(generated_id, 1))
+        throw std::runtime_error("client did not re-register alongside the same server");
     // the id-map scan's candidate size is where the captured HashMap fields end (content/hmap.*, 0.2.0-dev.32.16): 0x58 with
     // the u32 count at +0x54 on every build so far; a moved count moves it, a field before the header scans nothing
     if (map_header_extent() != 0x58) throw std::runtime_error("the id-map header is not the captured fields' extent");
