@@ -34,6 +34,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     {
         public int State { get; set; } = GrappleNative.StateReady;
         public string Reason { get; set; } = "the Grounding Hook's pull-target check resolves on this build";
+        public Action? OnLink;
         public bool Refuse;
         public int Sets, Clears;
         public bool Linked;
@@ -46,6 +47,7 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
             Sets++;
             why = Refuse ? "linking was refused (test)" : "";
             if (Refuse) return false;
+            OnLink?.Invoke();
             Linked = true;
             if (State == GrappleNative.StateReady) State = GrappleNative.StateInstalled;
             return true;
@@ -752,6 +754,19 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
         Assert.False(hs.FromClient(peer, new GrappleHello(1, 1, 1, [Reg("a/x")])));
         peer.State = NetPeerState.Closed;
         Assert.Equal(GrappleDecision.Original, Ask(P2, Wolf));
+    }
+
+    [Fact]
+    public void RetirementDuringFirstLinkCannotLeaveADeadSubscription()
+    {
+        var mod = Mod("a", 304);
+        _world.OnLink = mod.Retire;
+        Assert.Throws<InvalidOperationException>(() => Sub(mod, "x", _ => GrappleDecision.Accept));
+        Assert.Empty(GrappleTargets.Subscriptions);
+        Assert.False(_world.Linked);
+        _world.OnLink = null;
+        using var replacement = Sub(Mod("a", 305), "x", _ => GrappleDecision.Accept);
+        Assert.True(_world.Linked);
     }
 
     [Fact]

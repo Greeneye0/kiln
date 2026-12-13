@@ -95,6 +95,12 @@ public static unsafe class GrappleTargets
             if (_subs.Any(s => s.Key == sub.Key)) throw new ArgumentException($"GrappleTargets.Subscribe: \"{id}\" is already subscribed by this mod; dispose it first", nameof(id));
             if (_subs.Length > 0 || world.SetDecider(out linkWhy))
             {
+                // Installation can overlap the owner's retirement, including a reentrant teardown.
+                if (!sub.Live)
+                {
+                    if (_subs.Length == 0) world.ClearDecider();
+                    throw new InvalidOperationException("GrappleTargets.Subscribe: the calling mod is unloading");
+                }
                 sub.Seq = ++_seq;
                 sub.LoadIndex = LoadIndexOf(mod);
                 // load order (Kiln's own first), a mod's own in the order it subscribed: the same on every side that
@@ -247,7 +253,11 @@ public static unsafe class GrappleTargets
     private static void Retire(ModContext mod, ModState state)
     {
         Interlocked.Exchange(ref state.Closed, 1);
-        foreach (var sub in Volatile.Read(ref _subs).Where(s => ReferenceEquals(s.Mod, mod)).ToArray()) Remove(sub);
+        // Serialize the snapshot with first-link publication. Never miss an in-progress Subscribe.
+        Subscription[] retiring;
+        lock (Gate) retiring = _subs;
+        foreach (var sub in retiring)
+            if (ReferenceEquals(sub.Mod, mod)) Remove(sub);
     }
 
     /// <summary>The answer for one candidate: the native link's question, on the game's worker thread. Never throws.</summary>
