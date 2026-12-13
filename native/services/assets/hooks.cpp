@@ -576,6 +576,7 @@ ReadFileFn g_ReadFile = nullptr;
 CloseHandleFn g_CloseHandle = nullptr;
 GetProcAddressFn g_GetProcAddress = nullptr;
 std::atomic<uint32_t> g_ioring_refused{0};
+bool g_close_hook = false;
 bool g_ioring_gate = false;  // the GetProcAddress slot is hk_GetProcAddress's (install_content_hooks)
 // The open of Kiln's container that joined the async IO queue's completion port: the only handle hk_ReadFile answers, until
 // the game closes it. An open of the path that never joins (the game opens each container once before the queue, and
@@ -1084,6 +1085,7 @@ bool resources_on() { return g_res_on; }
 // content_hooks_on: the content reader and IO queue are hooked; blobs may be registered now and are served once the
 // game opens Kiln's container (during resource-system init, after on_ready). content_on: the container is live too.
 bool content_hooks_on() { return g_content_on; }
+bool disk_close_hook_on() { return g_close_hook; }
 bool content_on() { return g_content_on && g_container_index != 0xFFFF && (g_file.load() || g_disk_open.load()); }
 bool ui_on() { return g_ui_on; }
 
@@ -1217,6 +1219,7 @@ bool install_content_hooks(std::string* why) {
         // still answers only the handle that joined the port.
         g_CloseHandle = reinterpret_cast<CloseHandleFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CloseHandle"));
         void* e = g_CloseHandle ? patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_CloseHandle)) : nullptr;
+        g_close_hook = e != nullptr;
         if (e)
             g_CloseHandle = reinterpret_cast<CloseHandleFn>(e);
         else

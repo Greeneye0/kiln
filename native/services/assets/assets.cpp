@@ -1342,8 +1342,9 @@ void ioring_decide_now() {
     std::string no_ring, disk_why;
     in.ring = !g_client || ring_here(&no_ring);
     if (ioring_wants_disk(in.mode, in.client, in.ring)) {
-        if (content_hooks_on()) in.disk = disk_admit(&disk_why);
-        else disk_why = "assets.content hooks are unavailable";
+        if (!content_hooks_on()) disk_why = "assets.content hooks are unavailable";
+        else if (!disk_close_hook_on()) disk_why = "the game's CloseHandle import is unavailable";
+        else in.disk = disk_admit(&disk_why);
     }
     in.serving = serving_now();
     const std::vector<IoRingMod> mods = active_mods();

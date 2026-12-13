@@ -165,6 +165,7 @@ std::vector<std::string> blob_owners_now();
 std::string owner_mod(KilnOwner owner, std::string* label = nullptr);
 bool resources_on();
 bool content_hooks_on();  // blobs may be registered (served once the container opens)
+bool disk_close_hook_on();  // a disk queue must also be withdrawn when its handle closes
 bool content_on();        // the container is live too
 bool ui_on();
 std::string hooks_status_json();
