@@ -647,6 +647,12 @@ KilnResult dump(const std::string& spec, std::string* report) {
         *report = "wrote " + std::to_string(n) + " bytes to " + dir + "\\" + hash_str(hk) + ".blob";
         return KILN_OK;
     }
+    // Qualified type names contain "::", which cannot appear in a Windows file name.
+    auto file_type = [](uint32_t type) {
+        char hash[11];
+        std::snprintf(hash, sizeof hash, "0x%08x", type);
+        return std::string(hash);
+    };
     auto read_type = [&](const std::string& text, uint32_t& type) {
         *report = "bad resource type";
         if (text.empty() || text.front() == ':' || text.back() == ':') return false;
@@ -671,7 +677,7 @@ KilnResult dump(const std::string& spec, std::string* report) {
             *report = "could not list resources of " + type_name(type);
             return rc;
         }
-        if (!write("list-" + type_name(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size())) {
+        if (!write("list-" + file_type(type) + ".json", reinterpret_cast<const uint8_t*>(out.data()), out.size())) {
             *report = "could not write resource list for " + type_name(type);
             return KILN_ERR_INTERNAL;
         }
@@ -704,7 +710,8 @@ KilnResult dump(const std::string& spec, std::string* report) {
     KilnResult r = op_resource_read(&k, buf.data(), buf.size(), &n);
     if (r == KILN_ERR_BUFFER_TOO_SMALL) { buf.resize(n); r = op_resource_read(&k, buf.data(), buf.size(), &n); }
     if (r != KILN_OK) { *report = "resource not found: " + key_str({{0}, k.type, k.part}); return r; }
-    const std::string name = guid_str(k.guid) + "." + type_name(k.type) + ".bin";
+    const std::string name = guid_str(k.guid) + "." + file_type(k.type) +
+                             (k.part ? "." + std::to_string(k.part) : "") + ".bin";
     if (!write(name, buf.data(), n)) {
         *report = "could not write resource " + name;
         return KILN_ERR_INTERNAL;

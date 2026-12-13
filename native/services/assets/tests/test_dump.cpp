@@ -14,7 +14,11 @@ enum class Write { Ok, OpenFailed, Short, Failed, CloseFailed } mode;
 unsigned opens = 0, closes = 0;
 constexpr DWORD GENERIC_WRITE = 1, CREATE_ALWAYS = 2;
 void CreateDirectoryW(const wchar_t*, void*) {}
-HANDLE CreateFileW(const wchar_t*, DWORD, DWORD, void*, DWORD, DWORD, void*) {
+std::wstring last_file;
+HANDLE CreateFileW(const wchar_t* path, DWORD, DWORD, void*, DWORD, DWORD, void*) {
+    last_file = path;
+    last_file.erase(0, last_file.rfind(L'\\') + 1);
+    assert(last_file.find(L':') == last_file.npos);
     if (mode == Write::OpenFailed) return INVALID_HANDLE_VALUE;
     ++opens;
     return &api;
@@ -57,5 +61,10 @@ int main() {
         assert(dump(spec, &report) == KILN_ERR_INVALID_ARGUMENT && opens == 12);
     for (const auto& spec : {guid, guid + ":keen::RenderModel", guid + ":0xFFFFFFFF:4294967295", std::string("type:0x0")})
         assert(dump(spec, &report) == KILN_OK);
+    assert(dump(guid + ":keen::UiTextureResource", &report) == KILN_OK);
+    const auto base = last_file;
+    assert(dump(guid + ":keen::UiTextureResource:1", &report) == KILN_OK && last_file != base);
+    const auto part = last_file;
+    assert(dump(guid + ":keen::UiTextureResource:2", &report) == KILN_OK && last_file != base && last_file != part);
     std::puts("assets dump checks passed");
 }
