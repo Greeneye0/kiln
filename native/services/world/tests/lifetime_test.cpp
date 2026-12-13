@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <latch>
 #include <map>
 #include <string>
 #include <thread>
@@ -193,6 +194,7 @@ void race() {
     std::atomic<bool> stop{false};
     std::atomic<uint64_t> enrolled{0}, wrong{0}, backwards{0};
     std::atomic<uint32_t> next{1};
+    std::latch first_birth{1}, initial_reads{2};
     auto writer = [&] {
         for (uint32_t r = 0; r < kRounds; ++r) {
             const uint32_t id = 1000 + (r * 7919u) % kIds;
@@ -208,11 +210,19 @@ void race() {
             if (r % 9973 == 0) {
                 l.invalidate("race: lost");
             }
+            // Round zero invalidates the table. Let both readers see the next birth
+            // before racing, even when the writer gets the entire first time slice.
+            if (r == 1) {
+                first_birth.count_down();
+                initial_reads.wait();
+            }
         }
         stop.store(true);
     };
     auto reader = [&] {
         std::vector<uint32_t> last(kIds, 0);
+        bool first = true;
+        first_birth.wait();
         while (!stop.load()) {
             for (uint32_t i = 0; i < kIds; ++i) {
                 uint32_t s = 0;
@@ -225,6 +235,10 @@ void race() {
                 uint32_t s2 = 0;
                 const uint64_t r = s < rec_of.size() ? rec_of[s].load() : 0;
                 if (l.lookup(kStorage, 1000 + i, r ^ 1, &s2) == Answer::Enrolled) wrong.fetch_add(1);
+            }
+            if (first) {
+                initial_reads.count_down();
+                first = false;
             }
         }
     };
