@@ -121,12 +121,19 @@ internal static unsafe class CreatureAttackSpeedState
         var mod = ModContext.CurrentMod;
         lock (Gate)
         {
+            if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
             Watch(mod);
+            if (mod is { Alive: false })
+            {
+                Watched.Remove(mod);
+                throw new InvalidOperationException("the mod is unloading");
+            }
             NewSessionLocked();
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var values)) ByMod[key] = values = new Dictionary<uint, Value>();
             values[e] = new Value(incarnation, multiplier);  // replaces this mod's value, also one for an earlier body
         }
+        EnsureWatchers();  // even an identity product must retire with the world
         Apply();
     }
 
@@ -229,7 +236,6 @@ internal static unsafe class CreatureAttackSpeedState
         }
         if (!Push(next))
             lock (Gate) _applied = new Dictionary<uint, (uint, double)>();  // refused: pushed again at the next change or check
-        EnsureWatchers();
         ActionSpeedRelay.Start();  // the instances go to joined clients over kiln:speed
     }
 
@@ -316,8 +322,16 @@ internal static unsafe class CreatureAttackSpeedState
     {
         lock (Gate)
         {
-            _stopping ??= Events.On<ServerStoppingEvent>(static _ => WorldStopping());
-            _tick ??= ServiceTick.Add("kiln creature attack speed", static (in TickInfo t) => Tick(t.Step));
+            if (_stopping is not null && _tick is not null) return;
+            // Both registrations belong to Combat, including when the first Set runs inside a mod callback.
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try
+            {
+                _stopping ??= Events.On<ServerStoppingEvent>(static _ => WorldStopping());
+                _tick ??= ServiceTick.Add("kiln creature attack speed", static (in TickInfo t) => Tick(t.Step));
+            }
+            finally { ModContext.CurrentMod = outer; }
         }
     }
 
