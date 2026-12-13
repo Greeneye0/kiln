@@ -186,6 +186,34 @@ public sealed class OwnedEntityRecordsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Create(Hero));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hosted_switch_opens_only_the_matching_sidecar_even_without_load_events(bool load)
+    {
+        using var native = new FakeSavesTable(hosted: true, load: load);
+        FakeSavesTable.Paths[SavesNative.PathData] = _h.Root;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        SavesRuntime.LabCloseWorld();
+        foreach (var (world, seq, rev) in new[] { (first, 10ul, 1u), (second, 20ul, 1u), (first, 30ul, 2u) })
+        {
+            Assert.Null(InstanceHarness.Store.WorldId);
+            Assert.False(SavesRuntime.WorldDataReady);
+            if (load) Dispatch(SavesNative.EvLoaded, seq - 1, rev - 1, world, unix: rev > 1 ? 1001u : 0);
+            Dispatch(SavesNative.EvSaving, seq, rev, world);
+            Assert.Equal(world.ToString(), InstanceHarness.Store.WorldId);
+            Assert.True(SavesRuntime.WorldDataReady);
+            var bundle = InstanceHarness.Store.GetBundleRaw("world/unit", "unit");
+            if (rev == 1) Assert.Empty(bundle.Keys);
+            else Assert.Equal("10", bundle.Keys["seq"].Json);
+            bundle.Keys["seq"] = new WorldStore.Slot { Json = seq.ToString() };
+            Dispatch(SavesNative.EvSnapshot, seq + 1, rev, world, saveSeq: seq);
+            Dispatch(SavesNative.EvWritten, seq + 2, rev, world, saveSeq: seq, unix: 1000 + rev);
+            SavesRuntime.LabCloseWorld();
+        }
+    }
+
     [Fact]
     public void Receipt_requires_the_matching_game_save_and_world()
     {

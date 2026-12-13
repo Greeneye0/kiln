@@ -64,7 +64,8 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <see cref="IoSamples"/>.</param>
     /// <param name="hosted">The game owns a local or Steam save folder.</param>
     /// <param name="requests">Accept queued save requests for the runtime lifecycle tests.</param>
-    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false)
+    /// <param name="load">Report the game's load events.</param>
+    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false, bool load = true)
     {
         HostedSaveFolders.OtherRoots = static () => [];
         _oldTable = TableField.GetValue(null);
@@ -74,7 +75,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         Interlocked.Exchange(ref _progressCalls, 0);
         Paths.Clear();
         _requests = requests;
-        _features = SavesNative.CanRequest | SavesNative.CanWrite | SavesNative.CanLoad | SavesNative.CanSnapshotStage |
+        _features = SavesNative.CanRequest | SavesNative.CanWrite | (load ? SavesNative.CanLoad : 0u) | SavesNative.CanSnapshotStage |
                     (barrier ? StageBarrierFeature : 0u) | (hosted ? SavesNative.ClientHosted : 0u);
         _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
         _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io ? 0 : appended ? 1 : 2));

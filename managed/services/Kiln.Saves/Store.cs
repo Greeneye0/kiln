@@ -168,6 +168,9 @@ internal sealed unsafe class WorldStore
         if (_opened || _closed) return;
         _opened = true;
         if (SavesNative.ReadStatus() is not { HasGuid: not 0 } s) return;  // new world: the id comes with the first save
+        // Hosted status can already describe a later save by the time the pump
+        // handles a load. Bind only from the session's event, including on first use.
+        if ((s.Features & SavesNative.ClientHosted) != 0) return;
         var id = SavesNative.ToGuid(s.Guid).ToString();
         Open(id, s.Revision, s.WorldUnix);
     }

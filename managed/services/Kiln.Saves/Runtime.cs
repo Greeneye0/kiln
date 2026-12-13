@@ -175,8 +175,7 @@ internal static unsafe class SavesRuntime
         CharacterSync.OnWorldSaving(SaveReason.Shutdown);
     }
 
-    /// <summary>The closed world's last events first: they commit its save, into its own store. Without the game's load hook nothing
-    /// would ever open the next world, so it stays as it was there.</summary>
+    /// <summary>Drain the closed world's last events before detaching its store and completing its requests.</summary>
     private static void CloseHostedWorld()
     {
         lock (Gate) _closingHosted = true;
@@ -197,11 +196,6 @@ internal static unsafe class SavesRuntime
     {
         NewWorldSession = false;
         _worldFile = null;
-        if (SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.CanLoad) == 0)
-        {
-            Log(LogLevel.Warn, "Kiln.Saves: hosted world closed; this build has no load hook, so mod data stays open for the next world");
-            return;
-        }
         var closed = Store.WorldId;
         _loadedEventDeferred = null;
         Store.CloseWorld();
@@ -267,9 +261,12 @@ internal static unsafe class SavesRuntime
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
-            return !hosted || (st is { } c && (c.Features & SavesNative.CanLoad) == 0) || _loadedEventSeen;
+            return !hosted || _loadedEventSeen || (st is { } c && (c.Features & SavesNative.CanLoad) == 0 && Store.WorldId != null);
         }
     }
+
+    private static bool HostedWithoutLoad => SavesNative.ReadStatus() is { } st &&
+        (st.Features & (SavesNative.ClientHosted | SavesNative.CanLoad)) == SavesNative.ClientHosted;
 
     internal static string? WorldId => Store.WorldId ?? GuidOf(SavesNative.ReadStatus())?.ToString();
 
@@ -456,6 +453,15 @@ internal static unsafe class SavesRuntime
                 _savingSeq = ev.Seq;
                 _savingRevision = ev.Revision;
                 _snapshotSeq = 0;
+                // Without the load event, native SAVING is the first proof of which
+                // world is open. Its revision is the upcoming one, not the loaded one.
+                if (!_loadedEventSeen && Store.WorldId == null && HostedWithoutLoad)
+                {
+                    if (ev.Revision == 0 || (id == null && ev.Revision != 1)) break;
+                    Store.OnWorldLoaded(ev.Revision == 1 ? null : id, ev.Revision - 1, 0, ev.Revision == 1);
+                    if (id != null) Store.AdoptWorld(id);
+                    InstanceCapabilities.Refresh();
+                }
                 Store.EnsureOpen();
                 if (id != null) Store.AdoptWorld(id);
                 var sync = (ev.Flags & SavesNative.FlagSync) != 0;
@@ -479,6 +485,12 @@ internal static unsafe class SavesRuntime
                 if (_savingSeq != 0 && ev.SaveSeq != 0 &&
                     (ev.SaveSeq < _savingSeq || (ev.SaveSeq == _savingSeq && _savingRevision != 0 && ev.Revision != _savingRevision))) break;
                 _worldFile = null;
+                if (!_loadedEventSeen && Store.WorldId == null && HostedWithoutLoad)
+                {
+                    if (id == null || ev.Revision == 0 || ev.SaveSeq == 0 || ev.SaveSeq != _savingSeq) break;
+                    if (Store.ProvisionalWorld == Guid.Empty)
+                        Store.OnWorldLoaded(ev.Revision == 1 ? null : id, ev.Revision - 1, 0, ev.Revision == 1);
+                }
                 if (id != null) Store.AdoptWorld(id);
                 var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
