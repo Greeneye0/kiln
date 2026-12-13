@@ -223,6 +223,24 @@ public sealed class SidecarTests : IDisposable
     }
 
     [Fact]
+    public void Waiting_for_a_new_create_after_a_gap_does_not_allocate_each_frame()
+    {
+        var point = AttachmentPointSidecar.Register(_name);
+        _dispose.Add(point);
+        var client = new SidecarClientCore { Tracking = true };
+        client.OnDefs(Sidecars.Defs());
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 100);
+        client.OnUpdate([new(5000, 100, point.Id, new byte[point.Size])], 1, 101);
+        client.OnTrack(ReplNetNative.TrackGap, 0, 0);
+        Assert.Empty(client.Due(10));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; ++i) client.Due(11 + i);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        client.OnTrack(ReplNetNative.TrackCreated, 5000, 120);
+        Assert.Equal(new SidecarWire.ResyncItem(5000, 120), Assert.Single(client.Due(1011)));
+    }
+
+    [Fact]
     public void A_full_gap_replay_leaves_other_expired_requests_for_the_next_batch()
     {
         var (water, client, _) = ClientWith(tracking: true);

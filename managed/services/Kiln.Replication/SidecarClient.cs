@@ -215,10 +215,11 @@ internal sealed class SidecarClientCore
     public IReadOnlyList<SidecarWire.ResyncItem> Due(double now, Func<IReadOnlyList<SidecarWire.ResyncItem>, bool>? send = null)
     {
         if (now - _lastResync < ResyncSeconds || (_resyncOnCreate.Count == 0 && _pending.Count == 0)) return [];
-        var due = new List<SidecarWire.ResyncItem>();
+        List<SidecarWire.ResyncItem>? due = null;
         foreach (var (entity, createTick) in _resyncOnCreate)
         {
-            if (createTick != 0) due.Add(new(entity, createTick));
+            if (createTick == 0) continue;
+            (due ??= []).Add(new(entity, createTick));
             if (due.Count == SidecarWire.MaxResync) break;
         }
         List<(uint Entity, ushort Ext)>? selected = null;
@@ -233,14 +234,14 @@ internal sealed class SidecarClientCore
                 continue;
             }
             var request = new SidecarWire.ResyncItem(key.Entity, p.CreateTick);
-            if (!due.Contains(request))
+            if (due?.Contains(request) != true)
             {
-                if (due.Count == SidecarWire.MaxResync) continue;
-                due.Add(request);
+                if (due?.Count == SidecarWire.MaxResync) continue;
+                (due ??= []).Add(request);
             }
             (selected ??= []).Add(key);
         }
-        if (due.Count == 0) return due;
+        if (due is null) return [];
         _lastResync = now;
         if (send != null && !send(due)) return due;
         foreach (var item in due)
