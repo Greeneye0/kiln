@@ -29,7 +29,7 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
     /// <summary>What a pruning read, per version of the file (its size and last write time): the world files' and backups'
     /// headers, the kept manifests' blob names. The next pruning reads only files that changed (inbox 50, a hard disk:
     /// "165 read in 18392.0 ms" at the first pruning, 13324.9 ms again at the 11th, the save folder on the game's disk).
-    /// Process-wide (the paths name their world); a file that could not be read is not kept here.</summary>
+    /// Within one world session. A folder restore between sessions can preserve size and write time.</summary>
     private readonly Dictionary<string, (long Size, DateTime Written, WorldStore.Header Header)> _headers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Size, DateTime Written, string[] Blobs)> _blobLists = new(StringComparer.Ordinal);
 
@@ -60,6 +60,8 @@ internal sealed class SidecarFiles(Func<bool> stagingWaiting)
             _forced = null;
             _pruneDue = false;
             _folders.Clear();
+            _headers.Clear();
+            _blobLists.Clear();
         }
         if (job is StageJob s) WriteStaging(s);
         else if (job is CommitJob c) WriteConfirmation(c);

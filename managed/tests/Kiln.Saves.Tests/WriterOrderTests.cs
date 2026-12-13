@@ -537,6 +537,40 @@ public class WriterOrderTests : IDisposable
     }
 
     [Fact]
+    public void AReloadRechecksRestoredBackupHeadersEvenWithTheSameSizeAndWriteTime()
+    {
+        using var native = new FakeSavesTable();
+        var world = Guid.NewGuid();
+        OpenFolder(_h.Root, world.ToString());
+        var saves = Temp("restored");
+        FakeSavesTable.Paths[SavesNative.PathSaveDir] = saves;
+        var backup = Path.Combine(saves, "backup", "world0.ksd.backup-9");
+        FakeSavesTable.WriteWorldHeader(backup, world, 1, 1001);
+        var stamp = File.GetLastWriteTimeUtc(backup);
+        FiveBundles(1);
+        _h.WriteCurrentWorld(1);
+        _h.Save(1);
+        Set(0, 2);
+        _h.WriteCurrentWorld(2);
+        _h.Save(2);
+
+        // A restored folder can preserve timestamps across leaving and reopening a hosted world.
+        FakeSavesTable.WriteWorldHeader(backup, world, 2, 1002);
+        File.SetLastWriteTimeUtc(backup, stamp);
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        for (uint gen = 3; gen <= 42; gen++)
+        {
+            Set(0, (int)gen);
+            _h.WriteCurrentWorld(gen);
+            _h.Save(gen);
+        }
+        Assert.True(File.Exists(Confirmed(2, 1002)), "pruning reused the previous session's backup header");
+        Assert.False(File.Exists(Confirmed(1, 1001)));
+        Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld(), tick: false));
+        Assert.Equal(2, Value(Store, 0));
+    }
+
+    [Fact]
     public void APruningReadsOnlyTheSaveFilesAndManifestsThatChangedSinceTheLastOne()
     {
         // Inbox 50 (a hard-disk player, 0.2.0-dev.29.14): every pruning read the header of every world file and backup in
