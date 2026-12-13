@@ -377,6 +377,24 @@ int main() {
         CHECK(n == 3 && out[0].active && (out[1].flags & kTouchReset) && !out[1].active && out[2].active);
     }
 
+    // A failed read does not prove the output transport is gone. Retry an unacknowledged zero at retirement.
+    for (bool exiting : {false, true}) {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("fault")};
+        m.rescan(0, false, 1);
+        auto p = t.ports["fault"];
+        uint32_t result = 1;
+        m.rumble(0, 1, 0, &result);
+        p->write_result = 31;
+        m.on_failed(t.tokens["fault"], 31, 2);
+        auto before = p->writes.size();
+        p->write_result = 0;
+        if (exiting) m.shutdown();
+        else m.rescan(0, false, 3);
+        CHECK(before == 3 && p->writes.size() == before + 1 && is_zero_report(p->writes.back()) && p->stopped);
+        m.shutdown();
+    }
     // A slow device open can return after the scan thread exit wait.
     {
         FakeTransport t;

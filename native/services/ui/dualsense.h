@@ -436,7 +436,7 @@ public:
             for (auto it = ports_.begin(); it != ports_.end();) {
                 const int c = slots_.slot_of(it->path);
                 if (c < 0 || slots_.status(c) != Slot::Ready || it->failed) {
-                    if (it->running && !it->failed) zero_.push_back(it->port);  // its motors to 0 before it closes
+                    if (it->running) zero_.push_back(it->port);  // its motors to 0 before it closes
                     close.push_back(it->port);
                     it = ports_.erase(it);
                 } else {
@@ -622,7 +622,7 @@ public:
             std::lock_guard lk(mu_);
             stopped_ = true;
             for (auto& p : ports_) {
-                if (!p.failed) zero_.push_back(p.port);
+                if (!p.failed || p.retry_stop) zero_.push_back(p.port);
                 close.push_back(p.port);
             }
             ports_.clear();
@@ -640,7 +640,7 @@ public:
             std::unique_lock lk(mu_, std::try_to_lock);
             if (!lk.owns_lock()) return;
             for (auto& p : ports_)
-                if (!p.failed) ports.push_back(p.port);
+                if (!p.failed || p.retry_stop) ports.push_back(p.port);
         }
         const auto r = usb_rumble(0, 0);
         for (auto& p : ports) p->write(r.data(), r.size());
