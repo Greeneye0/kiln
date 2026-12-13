@@ -1331,6 +1331,30 @@ void scissor_entries() {
     }
 }
 
+void retired_scissor_storage() {
+    for (bool after_draw : {false, true}) {
+        reset();
+        FakeGame g;
+        KilnHandle h = 0;
+        auto d = desc("Storage", {0, 0, 100, 100}, 20, 20, 50, 50);
+        map_table()->canvas_create(9, &d, &h);
+        fake::tick();
+        static uintptr_t lose_at;
+        lose_at = after_draw ? kDraw : kPush;
+        const auto call = env().call_map_canvas;
+        env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+            const bool ok = fake_call(fn, a, b, c);
+            if (fn == lose_at) g_ui.list[10] = 0;  // depth still looks right, storage is gone
+            return ok;
+        };
+        frame(g);
+        env().call_map_canvas = call;
+        CHECK(count("push") == 1 && !count("pop") && count("close") == 1 &&
+                  info(h).state == KILN_MAP_CANVAS_OFF && drawn.size() == size_t(after_draw),
+              "do not invoke ClipPop's unchecked read after losing the parent index (after draw %d)", after_draw);
+    }
+}
+
 void clip_failures() {
     reset();
     FakeGame g;
@@ -1347,6 +1371,10 @@ void clip_failures() {
     frame(g);
     CHECK(!count("push") && drawn.empty(), "ClipPop requires a parent scissor index");
     g_ui.list[11] = 1;
+    g_ui.indices[0] = 1;
+    frame(g);
+    CHECK(!count("push") && drawn.empty(), "the parent's scissor must name an existing rectangle");
+    g_ui.indices[0] = 0;
     g_ui.partial = true;
     frame(g);
     CHECK(count("push") == 1 && !count("pop") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_OFF,
@@ -1381,6 +1409,7 @@ void run() {
     detail_extent();
     scissor_entries();
     clip_failures();
+    retired_scissor_storage();
     mid_frame_switch();
     skipped_hud();
     world_publication();

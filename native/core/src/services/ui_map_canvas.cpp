@@ -284,6 +284,7 @@ bool canvas_window(uintptr_t ctx) {
 struct CanvasClip {
     uintptr_t ctx, list;
     uint64_t clips = 0, scissors = 0, rectangles = 0;
+    uint16_t parent_index = 0;
 
     bool depths(uint64_t* a, uint64_t* b) const {
         uintptr_t current = 0;
@@ -291,12 +292,20 @@ struct CanvasClip {
                game_read(ctx + g_cs.clip_depth, a) && game_read(list + g_cs.scissor_depth, b);
     }
 
+    // ClipPush may grow the index array. ClipPop unconditionally loads the previous
+    // index from the current allocation, even when the depth still looks correct.
+    bool read_parent(uint16_t* index) const {
+        uintptr_t indices = 0;
+        return game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
+               scissors <= (UINTPTR_MAX - indices) / sizeof *index &&
+               game_read(indices + (scissors - 1) * sizeof *index, index);
+    }
+
     bool ready() {
         if (!depths(&clips, &scissors) || !clips || !scissors || clips >= (1 << 20) || scissors >= (1 << 20))
             return false;
-        uintptr_t rects = 0, indices = 0;
+        uintptr_t rects = 0;
         float parent[4];
-        uint16_t index = 0;
         uintptr_t renderer = 0, allocator = 0;
         return game_read(list, &renderer) && renderer && game_read(list + sizeof(uintptr_t), &allocator) && allocator &&
                game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
@@ -304,8 +313,7 @@ struct CanvasClip {
                env().read(parent, rects + (clips - 1) * sizeof parent, sizeof parent) &&
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
                std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
-               game_read(list + g_cs.scissor_depth - sizeof(uintptr_t), &indices) && indices &&
-               game_read(indices + (scissors - 1) * sizeof index, &index);
+               read_parent(&parent_index) && parent_index < rectangles;
     }
 
     // The game can push a fallback index when allocating the scissor rectangle failed. Check
@@ -326,7 +334,9 @@ struct CanvasClip {
 
     bool at(uint64_t extra) const {
         uint64_t a = 0, b = 0;
-        return depths(&a, &b) && a == clips + extra && b == scissors + extra;
+        uint16_t parent = 0;
+        return depths(&a, &b) && a == clips + extra && b == scissors + extra &&
+               read_parent(&parent) && parent == parent_index;
     }
 };
 
