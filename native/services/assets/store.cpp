@@ -1348,7 +1348,13 @@ int32_t op_icon_state(const uint8_t guid[16]) {
     Guid16 g;
     std::memcpy(g.g, guid, 16);
     auto it = s->state.find(g);
-    return it == s->state.end() ? KILN_ICON_NONE : it->second->load(std::memory_order_relaxed);
+    if (it == s->state.end()) return KILN_ICON_NONE;
+    const int32_t state = it->second->load(std::memory_order_relaxed);
+    // A cache refill can precede queue withdrawal. Do not advertise pixels the game can no longer load.
+    const auto* file = disk::active().load(std::memory_order_acquire);
+    if (file && state != KILN_ICON_NONE && (file->refused() || (state == KILN_ICON_SERVED && !content_on())))
+        return KILN_ICON_FAILED;
+    return state;
 }
 
 // Also for an owner the core revoked: whichever of this and the deferred revert comes second finds nothing left.

@@ -1558,9 +1558,11 @@ int main() {
         icons_after_populate(~0ull);
         check(op_icon_state(disk_icon) == KILN_ICON_SERVED, "disk.icon: a populated disk-backed icon is served");
         box->queue_result(false);
+        check(op_icon_state(disk_icon) == KILN_ICON_FAILED, "disk.icon: an earlier served icon loses the withdrawn queue");
         check(op_icon_register(o, disk_icon, im) == KILN_ERR_UNAVAILABLE,
               "disk.icon: a refused queue takes no later registrations");
         box->queue_result(true);
+        check(op_icon_state(disk_icon) == KILN_ICON_SERVED, "disk.icon: readmission restores the previously populated icon");
         g_fake_ioring = 1;
         op_icon_remove(o, disk_icon);
         const auto pending = offset_of(g);
