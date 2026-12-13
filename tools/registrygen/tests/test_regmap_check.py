@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -1395,6 +1396,43 @@ class Records(unittest.TestCase):
         problems = self.record_on("client", provenBy="client-offline", provenance={"things.three": "client-offline"})
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("provenBy", problems[0])
+
+    def test_template_advisory_is_the_client_records_own_measurement(self):
+        # kiln#272: kiln.content reads it only in this form (regmap.cpp load_record); any other is silently no warning
+        mine = {"measuredExeSha256": "cd" * 32, "warnAt": 72}
+        self.assertEqual(self.record_on("client", templateAdvisory=mine), [])
+        bad = [("client", dict(mine, measuredExeSha256="ef" * 32)), ("client", dict(mine, warnAt=0)),
+               ("client", dict(mine, warnAt=-1)), ("client", dict(mine, warnAt=7.5)), ("client", dict(mine, warnAt=True)),
+               ("client", dict(mine, extra=1)), ("client", {"warnAt": 72}), ("client", [72]), ("server", mine)]
+        for side, advisory in bad:
+            problems = self.record_on(side, templateAdvisory=advisory)
+            self.assertEqual(len(problems), 1, (side, advisory, problems))
+            self.assertIn("templateAdvisory", problems[0])
+
+    def test_a_re_proof_of_the_same_client_exe_keeps_its_measured_advisory(self):
+        t = Tree()
+        self.addCleanup(t.close)
+        sha = "ab" * 32
+        db = rc.TypeDb.from_refl(dict(TYPES, exe_sha256=sha))
+        earlier = {"regmap": 1, "side": "client", "exeSha256": sha, "verified": True,
+                   "templateAdvisory": {"measuredExeSha256": sha, "warnAt": 72}}
+        # kilnctl regproof --mirror passes the tree's record of the same exe as --previous; a manual --record finds it in place
+        for args in ({"previous": earlier}, {"current": earlier}):
+            rec, _ = rc.record(t.root, db, "client", "1", "2", **args)
+            self.assertEqual(rec.get("templateAdvisory"), earlier["templateAdvisory"], args)
+        other = dict(earlier, exeSha256="ef" * 32, templateAdvisory={"measuredExeSha256": "ef" * 32, "warnAt": 72})
+        for side, args in (("client", {"previous": other}), ("server", {"current": dict(earlier, side="server")}),
+                           ("client", {"current": dict(earlier, templateAdvisory={"measuredExeSha256": sha, "warnAt": 0})})):
+            rec, _ = rc.record(t.root, db, side, "1", "2", **args)
+            self.assertNotIn("templateAdvisory", rec, (side, args))
+        (t.root / "regmap" / "client").mkdir()
+        out = t.root / "regmap" / "client" / f"{sha}.json"
+        out.write_text(json.dumps(earlier))
+        exe = t.root / "client.exe"
+        exe.write_bytes(b"")
+        with mock.patch.object(rc.TypeDb, "from_exe", return_value=db):
+            rc.main(["--root", str(t.root), "--exe", str(exe), "--record", "--side", "client", "--game-build", "1"])
+        self.assertEqual(json.loads(out.read_text())["templateAdvisory"], earlier["templateAdvisory"])
 
 
 # 0.2.0-dev.32.2 (client-looks): the shipped mapping of a registry a player's own game owns, checked on made-up client and server
