@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "kiln_api.h"
+#include "kiln_skills.h"
 #include "nlohmann/json.hpp"
 
 namespace kiln::skills {
@@ -87,7 +87,7 @@ struct Def {
     std::string error;
     int index = -1;         // tree index in the last build
     int level_index = -1;
-    bool shadow = false;    // past the game's caps: its state lives in Kiln's shadow table (index >= 256)
+    bool shadow = false;    // state lives in Kiln's shadow table, including for entries below index 256
     uint32_t tag[3] = {};   // name / description / perLevel LocaTagIds used
 };
 
@@ -144,7 +144,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why);
 // The GUID an edit of game node `node` uses for its own text tags and icon (deterministic: every process agrees).
 void edit_guid(uint32_t node, uint8_t out[16]);
 
-// A node past the game's caps (index >= 256, or no level slot left): what the shadow hooks need to answer for it.
+// What the shadow hooks need for a section entry, a node hanging only on shadow nodes or one past the native caps.
 struct ShadowNode {
     uint32_t id = 0;
     uint16_t cost = 0;
@@ -177,6 +177,13 @@ struct Built {
     std::vector<RepairNode> graph;
     std::vector<std::string> problems;  // warnings and per-definition errors (also set on the defs)
     bool ok = false;                     // the vanilla resource parsed
+
+    // Status and the startup log count native unlock slots. Page occupancy uses nodes directly.
+    uint32_t free_native_slots() const {
+        if (!nodes || shadow_nodes > nodes) return 0;
+        const uint32_t used = nodes - shadow_nodes;
+        return used < KILN_SKILLS_NODE_CAP ? KILN_SKILLS_NODE_CAP - used : 0;
+    }
 };
 
 // Derived ids (deterministic from the node GUID): LocaTag ids for name / description / perLevel, link ids, icon GUID.
@@ -187,8 +194,8 @@ void icon_guid(const uint8_t guid[16], uint8_t out[16]);
 // definition's state, index, level index and error. force_copy: rebuild the node and link arrays even with no
 // additions (the round-trip test of the copy path).
 // texts_ok: the service can hand node texts to the game's loca (else new nodes use their like node's texts).
-// shadow_ok: the shadow hooks are on, so nodes past the game's caps (256 nodes, 100 level slots) go in as shadow
-// nodes (index >= 256, up to kMaxNodes); without them such definitions are refused.
+// shadow_ok: the shadow hooks can store entries, their dependent nodes and nodes beyond the native caps
+// (256 nodes, 100 level slots). Without the hooks such definitions are refused.
 constexpr uint32_t kMaxNodes = 4096;
 // links (optional): the link definitions (state kDefined / kInTree; each gets its state and error).
 // edits (optional, kiln#236): edits of game nodes (state kDefined / kInTree; each gets its state, error and notes).

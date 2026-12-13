@@ -702,11 +702,12 @@ void rebuild_locked(const char* why) {
     if (!b.edited.empty())
         SI("%s: %u game node(s) edited by mods (%u hidden, %u game link(s) taken away)%s", why, b.edited_nodes, b.hidden_nodes,
            b.removed_links, g_served && b.repair ? "; the login guard repairs saved trees by the game's own rules" : "");
-    SI("%s: skill tree built: %u nodes (%u game + %u Kiln, %u of them shadow nodes past the game's caps), %u links "
+    SI("%s: skill tree built: %u nodes (%u game + %u Kiln, %u of them shadow nodes), %u links "
        "(%u + %u), %u of 256 native node slots and %u of 100 level slots free, %zu bytes%s",
        why, b.nodes, b.vanilla_nodes, b.added_nodes, b.shadow_nodes, b.links, b.vanilla_links, b.added_links,
-       256 - std::min(256u, b.nodes - b.shadow_nodes), b.free_levels, b.bytes.size(),
+       b.free_native_slots(), b.free_levels, b.bytes.size(),
        g_served ? " (served as the game's resource)" : " (the game's own)");
+    if (g_served) canvas::warn_if_overfull(b.nodes);
     g_last = std::move(b);
     g_last.bytes.clear();
     g_last.graph.clear();
@@ -1159,7 +1160,7 @@ KilnResult KILN_CALL t_status(KilnSkillsStatus* o) {
         o->links = g_last.links;
         o->added_nodes = g_last.added_nodes;
         o->added_links = g_last.added_links;
-        o->free_nodes = g_last.nodes ? 256 - std::min(256u, g_last.nodes - g_last.shadow_nodes) : 0;
+        o->free_nodes = g_last.free_native_slots();
         o->free_levels = g_last.free_levels;
         for (auto& d : g_defs) {
             if (d->state == kOrphaned) continue;

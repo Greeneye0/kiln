@@ -84,7 +84,7 @@
     },
     "gameNode": {
       "type": "object",
-      "description": "A node added to the game's own skill tree: a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name, and where it hangs (from / to).",
+      "description": "A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The SKILLS page on measured clients holds 256 nodes across the game and all mods. With 243 game nodes, 13 additions fit. Larger trees can hide game nodes even with skills.shadow_ui on.",
       "required": ["guid", "name"],
       "allOf": [
         {
@@ -127,7 +127,7 @@
         "refs": { "$ref": "#/$defs/refMap" },
         "attribute": { "$ref": "#/$defs/nodeAttribute" },
         "amount": { "type": "number", "description": "The amount of the node's effect (its 0x0a0c87e7 config: +n of the attribute, a passive's share)." },
-        "entry": { "type": "boolean", "description": "A mod section's start (kiln#236): needs no link and is taken as a root's neighbour is. Always a shadow node, with the nodes that hang only on it; give it a \"position\"." }
+        "entry": { "type": "boolean", "description": "A mod section's start. Give it a \"position\". It needs no learned neighbour. Kiln links the nearest game root to the entry unless \"from\" already includes a root. The entry and nodes that hang only on it use shadow storage." }
       },
       "x-kiln-unknownKeys": "warning",
       "x-kiln-unknownKeysMessage": "unknown key in a game-tree node (ignored)"

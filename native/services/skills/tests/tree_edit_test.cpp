@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "canvas_logic.h"
 #include "save_repair.h"
 #include "tree.h"
 
@@ -306,7 +307,19 @@ int main() {
         const ShadowNode* se = nullptr;
         for (const ShadowNode& s : b.shadow)
             if (s.id == entry.node.id) se = &s;
-        check(se && se->from.size() == 1 && se->from[0].first == 0 && se->from[0].second, "the entry node is reachable as a root's neighbour is");
+        auto has_root = [&](const Built& tree, uint32_t root) {
+            const auto incoming = list_of(tree.bytes, entry.node.id, F::in);
+            const size_t links = 8 + r32(tree.bytes, 8);
+            for (uint32_t i = 0; i < r32(tree.bytes, 12); ++i) {
+                const size_t at = links + i * kLink;
+                if (r32(tree.bytes, at + 4) == root && r32(tree.bytes, at + 8) == entry.node.id &&
+                    std::count(incoming.begin(), incoming.end(), r32(tree.bytes, at)) == 1) return true;
+            }
+            return false;
+        };
+        check(se && se->from.size() == 1 && se->from[0].first == R2 && se->from[0].second, "entry has one real root neighbour in the shadow table");
+        check(has_root(b, R2) && b.added_links == 2, "the page sees the nearest root as an incoming neighbour before any node is learned");
+        check(list_of(b.bytes, R2, F::out) == list_of(v, R2, F::out), "native walkers never follow a root into the shadow section");
         check(b.bytes[node_off(b.bytes, entry.node.id) + F::type] != kRoot, "it is never a Root in the resource (the game's root walk has no index bound)");
         float x = 0;
         std::memcpy(&x, b.bytes.data() + node_off(b.bytes, next.node.id) + F::pos, 4);
@@ -316,7 +329,97 @@ int main() {
               "without the shadow table the section is refused: " + entry.error);
         const json vr = verify(v.data(), v.size(), b.bytes.data(), b.bytes.size(), &b.edited);
         check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+        EditDef move = edit(R"({"node":"0x10","position":[9000,3990]})", "layout");
+        std::vector<EditDef*> edits = {&move};
+        Built moved = build(v.data(), v.size(), defs, false, true, true, nullptr, &edits);
+        check(has_root(moved, R), "the nearest root follows gameTree.edits");
+        entry.node.from = {"0x10"};
+        Built anchored = build(v.data(), v.size(), defs, false, true, true);
+        check(has_root(anchored, R) && anchored.added_links == 2, "an explicit incoming root stays the only root link");
+        entry.node.from = {"0x20"};
+        Built mixed = build(v.data(), v.size(), defs, false, true, true);
+        check(has_root(mixed, R2) && mixed.added_links == 3 && list_of(mixed.bytes, entry.node.id, F::in).size() == 2,
+              "an ordinary game neighbour does not make an entry depend on learning it");
+        check(list_of(mixed.bytes, A, F::out) == list_of(v, A, F::out), "an entry's ordinary neighbour cannot traverse into shadow either");
+        EditDef hide = edit(R"({"node":"0x60","hidden":true})", "layout");
+        edits = {&hide};
+        Built hidden = build(v.data(), v.size(), defs, false, true, true, nullptr, &edits);
+        check(has_root(hidden, R) && !has_root(hidden, R2), "a hidden root is never a page anchor");
+        EditDef hideOther = edit(R"({"node":"0x10","hidden":true})", "layout", 1);
+        edits.push_back(&hideOther);
+        Built rootless = build(v.data(), v.size(), defs, false, true, true, nullptr, &edits);
+        check(!has_root(rootless, R) && !has_root(rootless, R2) &&
+              std::any_of(rootless.problems.begin(), rootless.problems.end(), [](const auto& p) {
+                  return p.find("sb_start") != std::string::npos && p.find("Out of Reach") != std::string::npos;
+              }), "no roots left: warn by name instead of linking to a missing root");
+        check(std::any_of(rootless.shadow.begin(), rootless.shadow.end(), [&](const auto& n) {
+            return n.id == entry.node.id && std::any_of(n.from.begin(), n.from.end(), [](const auto& e) { return e.second; });
+        }), "no roots left: the entry is still reachable through the shadow table");
         (void)off;
+    }
+
+    std::puts("== kiln#274: all 243 game nodes moved, with and without a link to an ordinary game node");
+    {
+        constexpr uint32_t base = 243;
+        std::vector<uint8_t> game(16 + base * kNode);
+        blob(game, 0, 16, base);
+        blob(game, 8, game.size(), 0);
+        std::vector<EditDef> moves(base);
+        std::vector<EditDef*> edits;
+        for (uint32_t i = 0; i < base; ++i) {
+            const size_t at = 16 + i * kNode;
+            w32(game, at, i + 1);
+            game[at + F::type] = i == 0 ? kRoot : kPassive;
+            auto& m = moves[i];
+            m.node = i + 1;
+            m.owner_id = "layout";
+            m.has_pos = true;
+            m.x = 100.0f * i;
+            m.y = 50;
+            edits.push_back(&m);
+        }
+        std::vector<Def> section(21);
+        std::vector<Def*> defs;
+        for (size_t i = 0; i < section.size(); ++i) {
+            auto& d = section[i];
+            d.owner_id = "section";
+            d.node.guid[0] = static_cast<uint8_t>(i + 1);
+            d.node.id = fnv1a(d.node.guid, 16);
+            d.node.name = "section_" + std::to_string(i);
+            d.node.entry = i == 0;
+            d.node.has_pos = true;
+            d.node.y = 200;
+            d.node.x = 100.0f * i;
+            if (i) d.node.from.push_back(section[i - 1].node.name);
+            if (i == 1) d.node.from.push_back("0x00000002");
+            defs.push_back(&d);
+        }
+        const Built full = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(full.nodes == 264 && full.edited_nodes == base && full.shadow_nodes == 8, "the world keeps all 264 nodes, 8 shadow");
+        check(full.free_native_slots() == 0 && canvas::page_warning({}, full.nodes).find("At least 8 ") != std::string::npos,
+              "264 nodes and no native slots free: warn about eight missing page entries");
+        check(full.graph.size() == 256 && section.front().shadow && list_of(full.bytes, 1, F::out).empty(),
+              "a real root link leaves native allocation and the native root walk alone");
+        check(list_of(full.bytes, section.front().node.id, F::in).size() == 1, "the entry has an incoming link on the page");
+        std::reverse(defs.begin(), defs.end());
+        check(build(game.data(), game.size(), defs, false, true, true, nullptr, &edits).bytes == full.bytes,
+              "load order does not change the built resource");
+        std::reverse(defs.begin(), defs.end());
+        defs.resize(13);
+        const Built fits = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(fits.nodes == 256 && fits.edited_nodes == base && fits.shadow_nodes == 1 && fits.free_native_slots() == 1,
+              "13 extra nodes fit, including a shadow entry");
+        // The follow-up's smaller tree used no native slots. Keep only the links within the section.
+        section[1].node.from.pop_back();
+        const Built detached = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(detached.nodes == 256 && detached.shadow_nodes == 13 && detached.graph.size() == base &&
+              detached.free_native_slots() == 13 && canvas::page_warning({}, detached.nodes).empty(),
+              "13 shadow nodes fill the page with 13 native slots still free");
+        defs.push_back(&section[13]);
+        const Built overflow = build(game.data(), game.size(), defs, false, true, true, nullptr, &edits);
+        check(overflow.nodes == 257 && overflow.shadow_nodes == 14 && overflow.graph.size() == base &&
+              overflow.free_native_slots() == 13 && !canvas::page_warning({}, overflow.nodes).empty(),
+              "one more shadow node triggers a warning with the same 13 native slots free");
     }
 
     std::puts("== save repair (the game's join-check rules)");

@@ -462,6 +462,11 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
     return api->register_service(owner, str(KILN_SKILLS_CANVAS_SERVICE), &kTable);
 }
 
+void warn_if_overfull(uint32_t nodes) {
+    const auto warning = page_warning(L, nodes);
+    if (!warning.empty()) logf(KILN_LOG_WARN, "skills: %s", warning.c_str());
+}
+
 void ready() {
     if (!g_on.load()) return;
     KilnHandle h = 0;

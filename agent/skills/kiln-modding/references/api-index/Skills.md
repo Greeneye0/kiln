@@ -206,7 +206,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static ShadowEffects(EntityId player) -> IReadOnlyList<(uint Node, int Level, EntityId Impact)>` — The effect entities Kiln runs for a player's shadow nodes.
 - `static ShadowLevel { get; } -> int` — The shadow table is on (nodes past the game's 256-node / 100-level caps work): 1 server side, 2 with the client's...
 - `static ShadowLevels(EntityId player, int world = 0) -> IReadOnlyDictionary<uint, int>` — A player's shadow levels (server world: world 0; a joined client's local player: world 2).
-- `static ShadowNodes { get; } -> IReadOnlySet<uint>` — Ids of the shadow nodes (index 256 and up) in the tree Kiln serves now.
+- `static ShadowNodes { get; } -> IReadOnlySet<uint>` — Ids of nodes using shadow storage, including entries that may have indices below 256.
 - `static Status { get; } -> GameTreeStatus?` — What kiln.skills does with the game's tree right now; null when kiln.skills is not on this build or does not answer.
 
 ## GameTreeStatus — What kiln.skills does with the game's own tree right now.
@@ -216,7 +216,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Builds { get; init; } -> int` — Resources Kiln has built.
 - `Defined { get; init; } -> int` — Definitions known, of all mods.
 - `FreeLevelSlots { get; init; } -> int` — Level slots still free of the game's 100 (a node with levels needs one).
-- `FreeNodes { get; init; } -> int` — Native node slots still free: the game's cap of 256 nodes minus `Nodes`.
+- `FreeNodes { get; init; } -> int` — Unused native unlock slots, excluding shadow nodes from the count of used slots.
 - `GameFunctions { get; init; } -> bool` — The game's own skill functions were found on this build; `GameTree.Dump` and the simulation need them.
 - `GameLevelMax { get; init; } -> int` — The highest level slot (`levelIndex`) the game's own nodes use (90 on svn 1287369).
 - `GameLinks { get; init; } -> int` — Links in the game's own resource.
@@ -230,7 +230,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Refunded { get; init; } -> ulong` — Node ids the login guard has removed at joins since the game started (see `GameNodesRefundedEvent`).
 - `Refused { get; init; } -> int` — Definitions that are not in the tree: errors, and nodes over the game's caps while the shadow table is off.
 - `ShadowLevel { get; init; } -> int` — 0 = the shadow hooks are off, 1 = on (server side), 2 = on, with the client's skill-tree screen hook as well.
-- `ShadowNodes { get; init; } -> int` — Nodes past the game's caps in the tree Kiln serves (shadow nodes); 0 when the shadow hooks are off.
+- `ShadowNodes { get; init; } -> int` — Nodes using Kiln's shadow storage, including section entries even when native slots are free.
 - `TreeExpansion { get; init; } -> bool` — The tree-loading hook is on, so nodes Kiln defines can enter the game's tree (sigdb feature `skills.tree_load` and...
 - `WorldsServed { get; init; } -> int` — Tree loads Kiln has served.
 

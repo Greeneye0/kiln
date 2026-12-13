@@ -816,7 +816,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     // stays whole. Nothing is kept between runs: client and server have to agree without talking. A node gets a slot only once it hangs
     // on a game node or a native node: the game's own Reachable and connectivity check follow only native nodes' lists, so a node linked
     // only to shadow nodes could never be unlocked (and would fail the check at login). Going in link order leaves no slot unused.
-    // The rest are shadow nodes (index >= 256) when the shadow hooks are on, else they are refused. kiln#236: an entry node (a mod
+    // The rest are shadow nodes when the shadow hooks are on, else they are refused. kiln#236: an entry node (a mod
     // section's start) is always a shadow node, and so is what hangs only on it; a hidden game node anchors nothing.
     std::map<std::string, size_t> mod_size;
     std::vector<Def*> order;
@@ -929,8 +929,42 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         return !l.vanilla && ((by_id.count(l.src) && by_id[l.src]->state != kInTree) || (by_id.count(l.dst) && by_id[l.dst]->state != kInTree));
     });
 
+    // positions: absolute, or near a node (default: the first "from" node) plus an offset; Kiln nodes may sit near
+    // each other, so resolve them in a pass of their own. An edited game node's new place counts for the nodes near it.
+    std::unordered_map<uint32_t, std::pair<float, float>> pos;
+    for (uint32_t i = 0; i < P.nc; ++i) {
+        const uint8_t* nn = v + P.nodes_off + i * kNode;
+        float px, py;
+        std::memcpy(&px, nn + F::pos, 4);
+        std::memcpy(&py, nn + F::pos + 4, 4);
+        pos[rd32(nn)] = {px, py};
+    }
+    for (auto& [id, m] : M) {
+        auto& p = pos[id];
+        if (m.has_pos) p = {m.x, m.y};
+        if (m.has_move) p = {p.first + m.dx, p.second + m.dy};
+    }
+    std::function<std::pair<float, float>(Def*, int)> pos_of = [&](Def* d, int depth) -> std::pair<float, float> {
+        if (auto it = pos.find(d->node.id); it != pos.end()) return it->second;
+        const NodeDef& nd = d->node;
+        std::pair<float, float> r{nd.x, nd.y};
+        if (!nd.has_pos) {
+            uint32_t near_id = 0;
+            const std::string& ref = !nd.near_ref.empty() ? nd.near_ref : (!nd.from.empty() ? nd.from[0] : nd.to[0]);
+            std::pair<float, float> b{0, 0};
+            if (resolve(ref, &near_id)) {
+                if (auto it = pos.find(near_id); it != pos.end()) b = it->second;
+                else if (auto k = by_id.find(near_id); k != by_id.end() && depth < 16) b = pos_of(k->second, depth + 1);
+            }
+            r = {b.first + nd.dx, b.second + nd.dy};
+        }
+        pos[d->node.id] = r;
+        return r;
+    };
+    for (Def* d : in) pos_of(d, 0);
+
     // ---- links ----
-    // A link that touches a shadow node goes into the global link list (the game's screen draws every link) and into
+    // A link that touches a shadow node goes into the global link list (used by the page) and into
     // the shadow node's own lists, never into a native node's lists: the game's own walkers (Reachable, the
     // connectivity check, UiRebuild) only follow native nodes' lists, so they never meet an index past 255.
     struct NewLink {
@@ -947,7 +981,6 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const uint8_t* like = like_of(d, 0);
         x.max_level = static_cast<uint8_t>(d->node.max_level >= 0 ? d->node.max_level : (like ? like[F::max_level] : 0));
         x.index = static_cast<uint32_t>(d->index);
-        if (d->node.entry) x.from.emplace_back(0u, true);  // a section's start: reachable as a root's neighbour is
     }
     auto place = [&](uint32_t id, uint32_t src, uint32_t dst) {
         const bool touches_shadow = shadow_ids.count(src) || shadow_ids.count(dst);
@@ -1025,6 +1058,40 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             add_out[a].push_back(id);
             add_in[b].push_back(id);
         }
+    }
+    // kiln#274: a virtual root in the shadow table answers Reachable, but the SKILLS page only gets
+    // the resource. Give an entry an incoming root there too. Do this after slot allocation and
+    // authored links so it cannot change native membership, link ids or the root's own walk.
+    std::vector<uint32_t> roots;
+    for (uint32_t i = 0; i < P.nc; ++i) {
+        const uint32_t id = rd32(v + P.nodes_off + i * kNode + F::id);
+        if (is_root(id)) roots.push_back(id);
+    }
+    for (Def* d : shadow) {
+        if (!d->node.entry) continue;
+        const uint32_t dst = d->node.id;
+        auto& from = sn.at(dst).from;
+        if (std::any_of(from.begin(), from.end(), [](const auto& edge) { return edge.second; })) continue;
+        // Prefer the shortest visible line after position edits. Ties keep resource order.
+        const auto [x, y] = pos.at(dst);
+        double best = -1;
+        uint32_t src = 0;
+        for (uint32_t root : roots) {
+            const auto [rx, ry] = pos.at(root);
+            const double dx = static_cast<double>(x) - rx, dy = static_cast<double>(y) - ry;
+            const double dist = dx * dx + dy * dy;
+            if (std::isfinite(dist) && (best < 0 || dist < best)) best = dist, src = root;
+        }
+        if (best < 0) {
+            from.emplace_back(0u, true);  // preserve the server rule even if every root was removed
+            R.problems.push_back(d->node.name + ": no game root remains to link this entry on the SKILLS page. It may show Out of Reach.");
+            continue;
+        }
+        const std::string key = "kiln-entry:" + hex32(dst);
+        uint32_t id = fnv1a(key.data(), key.size());
+        while (!id || !link_ids.insert(id).second) ++id;
+        links.push_back({id, src, dst, false});
+        place(id, src, dst);
     }
     for (auto& [id, x] : sn) R.shadow.push_back(std::move(x));
     R.added_nodes = static_cast<uint32_t>(in.size());
@@ -1215,40 +1282,6 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             wr32(o.b.data() + no + F::ui + 4, 0);
         }
     };
-
-    // positions: absolute, or near a node (default: the first "from" node) plus an offset; Kiln nodes may sit near
-    // each other, so resolve them in a pass of their own. An edited game node's new place counts for the nodes near it.
-    std::unordered_map<uint32_t, std::pair<float, float>> pos;
-    for (uint32_t i = 0; i < P.nc; ++i) {
-        const uint8_t* nn = v + P.nodes_off + i * kNode;
-        float px, py;
-        std::memcpy(&px, nn + F::pos, 4);
-        std::memcpy(&py, nn + F::pos + 4, 4);
-        pos[rd32(nn)] = {px, py};
-    }
-    for (auto& [id, m] : M) {
-        auto& p = pos[id];
-        if (m.has_pos) p = {m.x, m.y};
-        if (m.has_move) p = {p.first + m.dx, p.second + m.dy};
-    }
-    std::function<std::pair<float, float>(Def*, int)> pos_of = [&](Def* d, int depth) -> std::pair<float, float> {
-        if (auto it = pos.find(d->node.id); it != pos.end()) return it->second;
-        const NodeDef& nd = d->node;
-        std::pair<float, float> r{nd.x, nd.y};
-        if (!nd.has_pos) {
-            uint32_t near_id = 0;
-            const std::string& ref = !nd.near_ref.empty() ? nd.near_ref : (!nd.from.empty() ? nd.from[0] : nd.to[0]);
-            std::pair<float, float> b{0, 0};
-            if (resolve(ref, &near_id)) {
-                if (auto it = pos.find(near_id); it != pos.end()) b = it->second;
-                else if (auto k = by_id.find(near_id); k != by_id.end() && depth < 16) b = pos_of(k->second, depth + 1);
-            }
-            r = {b.first + nd.dx, b.second + nd.dy};
-        }
-        pos[d->node.id] = r;
-        return r;
-    };
-    for (Def* d : in) pos_of(d, 0);
 
     // the new nodes
     for (Def* d : in) {

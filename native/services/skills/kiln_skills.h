@@ -18,8 +18,8 @@
  *    client: the hosted server world and the client world, so the game's own skill-tree screen draws the nodes).
  *  - Limits of the game (hard caps, by index): PlayerSkillsUi keeps 256 mask bits (one per tree index) and 100 level
  *    bytes (one per levelIndex). The vanilla tree uses 243 nodes and levelIndex 0..90, so 13 nodes, 9 of them with
- *    levels, fit natively. Nodes past that are SHADOW nodes (index >= 256, up to 4096 nodes): the game's tree has them
- *    (its screen draws them, its NodeById finds them) but their unlock state lives in Kiln's shadow table, never in
+ *    levels, fit natively. Shadow nodes include section entries even below index 256. The SKILLS page holds 256
+ *    nodes total on measured clients. The tree holds up to 4096. Shadow unlocks live in Kiln's table, never in
  *    UnlockedSkillNodes / PlayerSkillsUi / the character save. Hooks make the game's IsUnlocked (every IsSkillUnlocked
  *    native and requiredSkill check), NodeSet (unlock / unlearn), Reachable, PointsSpent and Reset (respec) consult
  *    it, and the client's skill-tree screen shows it. Without every one of those hooks shadow nodes are refused
@@ -60,7 +60,7 @@ typedef struct KilnSkillsStatus {
     uint32_t links;
     uint32_t added_nodes;
     uint32_t added_links;
-    uint32_t free_nodes;       /* KILN_SKILLS_NODE_CAP - nodes */
+    uint32_t free_nodes;       /* unused native slots, excluding shadow nodes from usage. The page counts all nodes. */
     uint32_t free_levels;      /* level slots left */
     uint32_t defined;          /* definitions known (all owners; kiln#236: edits of game nodes count too) */
     uint32_t refused;          /* definitions that are not in the tree (errors, over the caps) */
@@ -69,7 +69,7 @@ typedef struct KilnSkillsStatus {
     uint32_t builds;           /* resources built */
     uint64_t stripped;         /* unknown ids removed at joins */
     uint64_t strip_seq;        /* newest strip record */
-    uint32_t shadow_nodes;     /* nodes past the caps in the tree Kiln serves (0 when the shadow hooks are off) */
+    uint32_t shadow_nodes;     /* nodes using shadow storage, including section entries (0 when the shadow hooks are off) */
     uint8_t shadow;            /* 1: the shadow hooks are on (server side); 2: and the client's screen hook */
     uint8_t reserved8[3];
     char reason[160];          /* why something is off ("" when everything works) */

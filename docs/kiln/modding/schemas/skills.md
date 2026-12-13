@@ -69,7 +69,7 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 
 ## gameNode
 
-A node added to the game's own skill tree: a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name, and where it hangs (from / to).
+A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The SKILLS page on measured clients holds 256 nodes across the game and all mods. With 243 game nodes, 13 additions fit. Larger trees can hide game nodes even with skills.shadow_ui on.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -81,7 +81,7 @@ A node added to the game's own skill tree: a fixed GUID (its id is FNV-1a of the
 | `cost` | integer |  | Skill points (per level for nodes with levels). min 0 max 1000 |
 | `description` | string |  |  |
 | `displayName` | string |  |  |
-| `entry` | boolean |  | A mod section's start (kiln#236): needs no link and is taken as a root's neighbour is. Always a shadow node, with the nodes that hang only on it; give it a "position". |
+| `entry` | boolean |  | A mod section's start. Give it a "position". It needs no learned neighbour. Kiln links the nearest game root to the entry unless "from" already includes a root. The entry and nodes that hang only on it use shadow storage. |
 | `from` | [nodeRefs](#noderefs) |  |  |
 | `guid` |  | yes |  |
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
