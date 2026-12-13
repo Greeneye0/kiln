@@ -69,7 +69,7 @@ internal static class ExplosionGuard
         return layout ?? (verifyBytes ? ExplosionProgram.Guarded.VerifyBytes() : null);
     }
 
-    internal static string? CarrierInput(Guid? template = null)
+    internal static string? CarrierInput(Guid? template = null, bool visual = false, bool crater = false)
     {
         // RunImpact resolves the override against the *spawned* entity's Impact program via kiln.world.
         if (!World.Available || !ReflectedResources.Available) return "the carrier's Impact program cannot be read";
@@ -78,7 +78,30 @@ internal static class ExplosionGuard
             return "the selected carrier does not have the verified explosion program";
         var id = Abilities.Programs.IdOf(ExplosionCore.CarrierProgram);
         if (Abilities.Programs.Info(id)?.Guid != ExplosionCore.CarrierProgram) return "the carrier program is not registered";
-        return CarrierBinding(Abilities.Programs.Variables(id), data.Program(ExplosionCore.CarrierProgram));
+        var vars = Abilities.Programs.Variables(id);
+        var program = data.Program(ExplosionCore.CarrierProgram);
+        if (CarrierOverrides(vars, program, visual, crater) is { } why) return why;
+        return visual ? null : CarrierBinding(vars, program);
+    }
+
+    internal static string? CarrierOverrides(IReadOnlyList<ImpactVariable> vars, ImpactProgramModel? program, bool visual, bool crater)
+    {
+        bool Fits(string key, uint config, object value)
+        {
+            var v = Abilities.FindVar(vars, key);
+            return v is not null && v.ConfigId == config &&
+                (value is Guid ? v.ValueType == ImpactValueType.Guid :
+                    v is { ValueType: ImpactValueType.Time, Size: 8 } or { ValueType: ImpactValueType.Float, Size: 4 }) &&
+                ImpactConfigs.Encode(value, v) is not null &&
+                program is { } model && model.Guid == ExplosionCore.CarrierProgram && (uint)v.Index < model.Vars.Length &&
+                model.Vars[v.Index] == new ImpactVar(v.NameHash, v.ConfigId, v.Type, v.Size, v.Offset) && !model.Written(v.Index);
+        }
+
+        if (visual && !Fits("WaitTime", ImpactConfigIds.WaitTime, ExplosionCore.LookOnlyWait))
+            return "cannot verify the visual carrier's WaitTime override";
+        if (crater && !Fits("SpawnTemplate_Pre", ImpactConfigIds.SpawnTemplate, Guid.Empty))
+            return "cannot disable the carrier's own crater";
+        return null;
     }
 
     internal static string? CarrierBinding(IReadOnlyList<ImpactVariable> vars, ImpactProgramModel? program)

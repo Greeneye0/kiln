@@ -134,14 +134,14 @@ public sealed class ExplosionTests
         public string? EnsureProgram(bool guarded) { Registrations++; return ProgramMissing; }
 
         // ExplosionSpec.Blockable (33.x): why the path's guard input is missing (null: there)
-        public string? GuardExactMissing, GuardCarrierMissing;
+        public string? GuardExactMissing, GuardCarrierMissing, LookMissing;
         public readonly List<(ExplosionPath Path, string? Carrier)> GuardAsks = [];
 
-        public string? GuardInput(ExplosionPath path, Guid? template)
+        public string? GuardInput(ExplosionPath path, Guid? template, bool crater = false)
         {
             GuardAsks.Add((path, template is null ? null : Templates.Single(t => t.Value == template).Key));
             Log.Add("guard");
-            return path == ExplosionPath.Exact ? GuardExactMissing : GuardCarrierMissing;
+            return path == ExplosionPath.Exact ? GuardExactMissing ?? (template is null ? null : LookMissing) : GuardCarrierMissing;
         }
 
         public (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs)

@@ -52,7 +52,7 @@ internal interface IExplosionWorld
     /// <summary>The guard input of <paramref name="path"/> can take an explicit ExplosionSpec.Blockable here (the exact
     /// variant's input in this world's registry; the carrier program's CanBeBlocked variable; the game's applyDamage
     /// with its canBeBlocked argument): null, else why not. Checked only for an explicit value, before admission and again if admission waited.</summary>
-    string? GuardInput(ExplosionPath path, Guid? template);
+    string? GuardInput(ExplosionPath path, Guid? template, bool crater = false);
     /// <summary>Spawns an impact template bound to <paramref name="root"/> (none: no hierarchy) with these configs.</summary>
     (EntityId Entity, string? Error) RunImpact(Guid template, WorldPosition at, EntityId root, ImpactConfigs configs);
     /// <summary>Runs a program on the generic impact entity bound to <paramref name="root"/>.</summary>
@@ -409,9 +409,10 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         Guid? selected = null;
         ExplosionResult? CheckChoice(bool choice)
         {
-            if (path == ExplosionPath.Carrier && (selected = world.Template(carrier!.Name)) is null)
+            selected = carrier is null ? null : world.Template(carrier.Name);
+            if (path == ExplosionPath.Carrier && selected is null)
                 return Fail(TerrainRefusal.Failed, $"the game has no template {carrier!.Name}");
-            return world.GuardInput(path, selected) is { } reason
+            return world.GuardInput(path, selected, carrier?.Crater == true) is { } reason
                 ? Fail(TerrainRefusal.Unsupported, GuardRefusal(choice, path, reason)) : null;
         }
         if (s.Blockable is { } choice && CheckChoice(choice) is { } refused) return refused;
@@ -452,7 +453,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
             if (err is not null) return Fail(TerrainRefusal.Failed, $"Kiln's explosion program did not start: {err}");
             entity = e;
             hitRadius = s.Radius;
-            if (carrier is not null && world.Template(carrier.Name) is { } template)
+            if (carrier is not null && (guarded ? selected : world.Template(carrier.Name)) is { } template)
             {
                 var (l, lookErr) = world.RunImpact(template, at, s.Owner, LookConfigs(carrier));
                 if (lookErr is null) look = l;

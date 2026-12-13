@@ -81,13 +81,31 @@ public sealed class ExplosionGuardTests
         var cfg = HitConfigs(ExplosionPath.Exact);
         Assert.Equal(ExplosionCore.GuardProgram, Assert.Single(_w.Programs).Program);
         Assert.Equal(blockable, cfg[ExplosionCore.CanBeBlockedKey]);
-        Assert.Equal([(ExplosionPath.Exact, (string?)null)], _w.GuardAsks);
+        Assert.Equal([(ExplosionPath.Exact, (string?)"Explosion_Player_Tool_TNT_T3")], _w.GuardAsks);
         // the look is a show only: no hit, so no choice in its configs
         var look = Assert.Single(_w.Impacts).Configs;
         Assert.False(look.ContainsKey(ExplosionCore.CanBeBlockedKey));
         Assert.False(look.ContainsKey("SetBlockable"));
         // the guard is asked before anything spawns
         Assert.Equal(["guard", "impact"], _w.Log);
+    }
+
+    [Fact]
+    public async Task AnExplicitExactBlastCannotRunAnUnqualifiedVisualCarrier()
+    {
+        var core = Core();
+        _w.LookMissing = "no WaitTime override";
+        var spec = Spec(ExplosionPath.Exact, false, new TerrainBlast(2f, TerrainStrength.Tnt));
+        var refused = await core.Explode("mod", At, spec);
+        Assert.Equal(TerrainRefusal.Unsupported, refused.Refusal);
+        Assert.Contains("WaitTime", refused.Reason);
+        Assert.Empty(_w.Programs);
+        Assert.Empty(_w.Impacts);
+        Assert.Empty(_w.Loads);
+        Assert.Equal(0, _w.Registrations);
+        Assert.True((await core.Explode("mod", At, spec with { Look = ExplosionLook.None })).Exploded);
+        Assert.Single(_w.Programs);
+        Assert.Single(_w.Impacts); // only the requested crater
     }
 
     public static TheoryData<ExplosionPath, bool?, bool, bool> Matrix()
@@ -340,6 +358,24 @@ public sealed class ExplosionGuardTests
         Assert.False(model.Written(connected));
         Assert.Equal(AbilitiesNative.Fnv("CanBeBlocked::value"), model.Vars[connected].Name);
         Assert.Equal(original.Args.Where((_, i) => i != 19), chosen.Args.Where((_, i) => i != 19));
+    }
+
+    [Fact]
+    public void AVisualMustDelayItsHitAndACrateringCarrierMustDisableItsChild()
+    {
+        ImpactProgramModel Model(params uint[] code) => ImpactProgramModel.Decode(SpellPreviewTests.Blob(
+            ExplosionCore.CarrierProgram, [new(ImpactConfigIds.WaitTime, ImpactTypes.Time, 8),
+                new(ImpactConfigIds.SpawnTemplate, 0, 16)], code));
+        var model = Model(29);
+        var slots = model.Vars.Select((v, i) => new ImpactVariable(i, v.Name, v.Config, v.Type, v.Size, v.Offset,
+            i == 0 ? "WaitTime" : "SpawnTemplate_Pre")).ToArray();
+        Assert.Null(ExplosionGuard.CarrierOverrides(slots, model, true, true));
+        Assert.Null(ExplosionGuard.CarrierOverrides([slots[1]], model, false, true));
+        Assert.Null(ExplosionGuard.CarrierOverrides([slots[0]], model, true, false));
+        Assert.Contains("WaitTime", ExplosionGuard.CarrierOverrides([slots[1]], model, true, true));
+        Assert.Contains("WaitTime", ExplosionGuard.CarrierOverrides(slots, Model(24, 0xffff0000u), true, false));
+        Assert.Contains("crater", ExplosionGuard.CarrierOverrides([slots[0]], model, false, true));
+        Assert.Contains("crater", ExplosionGuard.CarrierOverrides([slots[1] with { Offset = 0 }], model, false, true));
     }
 
     [Fact]

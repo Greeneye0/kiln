@@ -34,8 +34,10 @@ public bool? Blockable { get; init; }   // ExplosionSpec, default null
     `80a2448f` lacks a one-byte boolean `CanBeBlocked` (config `0xae79ac62`) feeding every damage call.
     The carrier path also needs kiln.world and reflected resources to identify the program.
   - For an explicit choice Kiln checks the selected path before admission and again after a wait. The exact path
-    verifies any existing program against the shipped bytes in the current world. The carrier path refuses a changed
-    or unreadable template even when the general carrier row is available.
+    verifies any existing program against the shipped bytes in the current world. Any selected carrier, including
+    an exact blast’s visual effect, needs kiln.world and reflected resources. Kiln verifies the program and the
+    overrides that suppress a visual effect’s own hit and disable a built-in crater before starting the blast.
+    A specific template can therefore be refused even when the general capability is available.
 - **Refusal.** An explicit value on a path whose guard input is missing is refused before anything happens: no spawn,
   no hit, no look, no crater, no zone or ground work. `ExplosionResult.Refusal` is `TerrainRefusal.Unsupported` and
   `Reason` says why. Explode never switches path or radius to honour the choice, and never refunds damage. An unset
