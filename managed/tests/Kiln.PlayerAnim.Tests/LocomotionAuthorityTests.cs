@@ -82,7 +82,7 @@ public sealed unsafe class LocomotionAuthorityTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Capture(uint actor, Native.Target* target) { *target = new(actor, _generation, _session, _layout); return 0; }
+    private static int Capture(uint actor, Native.Target* target) { *target = new(actor, _generation, _session, _layout, 0); return 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Locomotion(Native.Target* target, uint* idle, uint* move, uint* newIdle, uint* newMove)
