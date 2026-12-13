@@ -58,3 +58,44 @@ static Kiln.BodyPlacementRequest.operator !=(Kiln.BodyPlacementRequest? left, Ki
 static Kiln.BodyPlacementRequest.operator ==(Kiln.BodyPlacementRequest? left, Kiln.BodyPlacementRequest? right) -> bool
 static Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate! candidate, Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
+Kiln.ColliderHit
+Kiln.ColliderHit.ColliderHit(Kiln.EntityId Entity, Kiln.WorldPosition Position, System.Numerics.Vector3 Normal, double Distance, bool IsProp, string! DisplayName) -> void
+Kiln.ColliderHit.DisplayName.get -> string!
+Kiln.ColliderHit.DisplayName.init -> void
+Kiln.ColliderHit.Distance.get -> double
+Kiln.ColliderHit.Distance.init -> void
+Kiln.ColliderHit.Entity.get -> Kiln.EntityId
+Kiln.ColliderHit.Entity.init -> void
+Kiln.ColliderHit.IsProp.get -> bool
+Kiln.ColliderHit.IsProp.init -> void
+Kiln.ColliderHit.Normal.get -> System.Numerics.Vector3
+Kiln.ColliderHit.Normal.init -> void
+Kiln.ColliderHit.Position.get -> Kiln.WorldPosition
+Kiln.ColliderHit.Position.init -> void
+Kiln.ColliderHit.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition Position, out System.Numerics.Vector3 Normal, out double Distance, out bool IsProp, out string! DisplayName) -> void
+Kiln.ColliderHit.Equals(Kiln.ColliderHit? other) -> bool
+override Kiln.ColliderHit.Equals(object? obj) -> bool
+override Kiln.ColliderHit.GetHashCode() -> int
+override Kiln.ColliderHit.ToString() -> string!
+static Kiln.ColliderHit.operator !=(Kiln.ColliderHit? left, Kiln.ColliderHit? right) -> bool
+static Kiln.ColliderHit.operator ==(Kiln.ColliderHit? left, Kiln.ColliderHit? right) -> bool
+Kiln.ColliderRayResult
+Kiln.ColliderRayResult.ColliderRayResult(bool Ok, string? Reason, Kiln.ColliderHit? Hit, string! DisplayName) -> void
+Kiln.ColliderRayResult.DisplayName.get -> string!
+Kiln.ColliderRayResult.DisplayName.init -> void
+Kiln.ColliderRayResult.Hit.get -> Kiln.ColliderHit?
+Kiln.ColliderRayResult.Hit.init -> void
+Kiln.ColliderRayResult.Ok.get -> bool
+Kiln.ColliderRayResult.Ok.init -> void
+Kiln.ColliderRayResult.Reason.get -> string?
+Kiln.ColliderRayResult.Reason.init -> void
+Kiln.ColliderRayResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.ColliderHit? Hit, out string! DisplayName) -> void
+Kiln.ColliderRayResult.Equals(Kiln.ColliderRayResult? other) -> bool
+override Kiln.ColliderRayResult.Equals(object? obj) -> bool
+override Kiln.ColliderRayResult.GetHashCode() -> int
+override Kiln.ColliderRayResult.ToString() -> string!
+static Kiln.ColliderRayResult.operator !=(Kiln.ColliderRayResult? left, Kiln.ColliderRayResult? right) -> bool
+static Kiln.ColliderRayResult.operator ==(Kiln.ColliderRayResult? left, Kiln.ColliderRayResult? right) -> bool
+static Kiln.Queries.RaycastColliders(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.ColliderRayResult!
+Kiln.ColliderHit.<Clone>$() -> Kiln.ColliderHit!
+Kiln.ColliderRayResult.<Clone>$() -> Kiln.ColliderRayResult!
