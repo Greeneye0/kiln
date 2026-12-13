@@ -306,7 +306,8 @@ typedef struct KilnUiInputApi {
     /* The touch samples after `after` (0: every one kept), oldest first, at most `cap` into `out` (an array of `item_size`
      * bytes each, item_size >= sizeof(KilnUiTouchSample)); *written how many. 256 are kept: read every frame. Kiln.Ui
      * reads them on the game's UI thread for PadInput.OnTouchpad. INVALID_ARGUMENT: written NULL, out NULL with cap > 0,
-     * item_size too small. UNAVAILABLE: no DualSense backend here (*written 0). Any thread. */
+     * item_size too small. Before the first client window the history is empty (OK, *written 0).
+     * UNAVAILABLE on backend failure or shutdown (*written 0). Any thread. */
     KilnResult(KILN_CALL* touch_read)(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap,
                                       uint32_t* written);
 } KilnUiInputApi;

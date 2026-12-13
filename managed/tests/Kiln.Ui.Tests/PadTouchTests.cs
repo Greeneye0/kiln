@@ -503,6 +503,21 @@ public sealed unsafe class PadTouchTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_initial_read_cannot_replay_input_from_before_subscription()
+    {
+        Push(clicked: true, down: true);
+        _readResult = UiNative.Unavailable;
+        var got = new List<PadTouch>();
+        var why = Assert.Throws<KilnUnavailableException>(() => PadInput.OnTouchpad(got.Add));
+        Assert.Equal(PadInput.TouchpadCapability, why.Capability);
+        Assert.Equal(0, PadTouchPump.Subscribers);
+        _readResult = 0;
+        using var sub = PadInput.OnTouchpad(got.Add);
+        Frame();
+        Assert.Empty(got);
+    }
+
+    [Fact]
     public void A_failed_read_and_no_UI_tick_hand_over_nothing()
     {
         _refuseTick = true;

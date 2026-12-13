@@ -192,7 +192,7 @@ public static unsafe partial class PadInput
     /// controller to be connected. Any thread. Since 0.2.0-dev.33.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
-    /// <exception cref="KilnUnavailableException">The touchpad table or client UI tick is unavailable
+    /// <exception cref="KilnUnavailableException">The touchpad table, initial history read or client UI tick is unavailable
     /// (including on a dedicated server or older Kiln). See <see cref="TouchpadCapability"/>.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     /// <example><code>
@@ -327,13 +327,16 @@ internal static unsafe class PadTouchPump
     /// <summary>The newest sample's number, or zero with no samples. Reads a bounded snapshot under Lock.</summary>
     private static ulong Newest()
     {
-        if (!UiNative.InputHasTouch) return 0;
+        if (!UiNative.InputHasTouch) throw new KilnUnavailableException(PadInput.TouchpadCapability, NoTouchTable);
         ulong newest = 0;
         var buf = stackalloc UiNative.TouchSample[Batch];
         for (var rounds = 0; rounds < 64; ++rounds)
         {
             uint n = 0;
-            if (UiNative.Input->TouchRead(newest, buf, (uint)sizeof(UiNative.TouchSample), Batch, &n) != UiNative.Ok) break;
+            var rc = UiNative.Input->TouchRead(newest, buf, (uint)sizeof(UiNative.TouchSample), Batch, &n);
+            if (rc != UiNative.Ok)
+                throw new KilnUnavailableException(PadInput.TouchpadCapability,
+                    rc == UiNative.Unavailable ? NoBackend : $"kiln.ui.input refused the initial touch history ({rc})");
             var got = Math.Min(n, (uint)Batch);
             for (var i = 0; i < got; ++i)
                 if (buf[i].Seq > newest) newest = buf[i].Seq;

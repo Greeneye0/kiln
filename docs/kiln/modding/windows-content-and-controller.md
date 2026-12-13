@@ -52,7 +52,7 @@ public sealed class TouchpadPing : Mod
 - **Cleanup.** Dispose the subscription in `OnUnload`. Kiln also ends it when the mod unloads.
 - **No backend.** `PadInput.Touchpad(c)` never throws for one: `Available` is false and `Reason` says why (none
   connected, Bluetooth, Steam Input has it, an Xbox controller).
-- **No client UI tick or touch table.** On a dedicated server or older Kiln, or if the UI tick refuses the handler,
+- **Subscription unavailable.** On a dedicated server or older Kiln, or if the UI tick or first history read fails,
   `OnTouchpad` throws `KilnUnavailableException` for `ui.pad_touch`. On a supported client you can subscribe before plugging in.
 
 ## Which controller rumbles

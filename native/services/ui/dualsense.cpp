@@ -528,7 +528,9 @@ KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t
     if (!written) return KILN_ERR_INVALID_ARGUMENT;
     *written = 0;
     if ((!out && cap) || item_size < sizeof(KilnUiTouchSample)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!dualsense_start()) return KILN_ERR_UNAVAILABLE;
+    // A client can subscribe before its first window. No reader has ever run in state 0,
+    // so only then is an empty history a valid starting point after a deferred start.
+    if (!dualsense_start()) return g_state.load() == 0 ? KILN_OK : KILN_ERR_UNAVAILABLE;
     if (!cap) return KILN_OK;
     ds::Sample buf[64];
     uint32_t n = 0;
