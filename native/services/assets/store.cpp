@@ -823,12 +823,13 @@ void icons_after_populate(uint64_t gen_used) {
     // pixels cannot be read, so every icon stays unusable (FAILED) and the callers keep aliasing (kiln.content: the base
     // item's icon) instead of drawing a texture whose blob no content map has.
     const auto* disk_file = disk::active().load(std::memory_order_acquire);
-    const bool served = ioring_decided() != 0 || (disk_file && !disk_file->refused() && content_on());
-    // set every icon of that generation (and earlier) to SERVED, unless it failed
+    // Remember the cache refill separately from queue readiness. op_icon_state overlays
+    // the disk queue state so an early refill can become usable without a second refill.
+    const bool populated = ioring_decided() != 0 || (disk_file && !disk_file->refused());
     StoreLock lock;
     for (auto& i : g_iconv)
-        if (i.ok && i.state->load() == KILN_ICON_PENDING) i.state->store(served ? KILN_ICON_SERVED : KILN_ICON_FAILED);
-    if (served) LOGI("assets: the UI texture cache refilled; %zu icon(s) now served", g_iconv.size());
+        if (i.ok && i.state->load() == KILN_ICON_PENDING) i.state->store(populated ? KILN_ICON_SERVED : KILN_ICON_FAILED);
+    if (populated) LOGI("assets: the UI texture cache refilled with %zu icon key(s)", g_iconv.size());
     else
         LOGI("assets: the UI texture cache refilled; %zu icon(s) not served this start (the game keeps its own file loading)",
              g_iconv.size());
@@ -1355,8 +1356,10 @@ int32_t op_icon_state(const uint8_t guid[16]) {
     const int32_t state = it->second->load(std::memory_order_relaxed);
     // A cache refill can precede queue withdrawal. Do not advertise pixels the game can no longer load.
     const auto* file = disk::active().load(std::memory_order_acquire);
-    if (file && state != KILN_ICON_NONE && (file->refused() || (state == KILN_ICON_SERVED && !content_on())))
-        return KILN_ICON_FAILED;
+    if (file && state != KILN_ICON_NONE) {
+        if (file->refused()) return KILN_ICON_FAILED;
+        if (state == KILN_ICON_SERVED && !content_on()) return KILN_ICON_PENDING;
+    }
     return state;
 }
 
