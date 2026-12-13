@@ -211,9 +211,9 @@ internal static class GrappleNet
 
     private static void OnReady(NetPeer peer)
     {
-        if (!peer.IsServer) return;
-        Invalidate();
-        Tick();
+        // Client Ready can run on the main thread while a hosted server owns the service tick.
+        // Only signal here. The next tick sends any pending authority updates on its own thread.
+        if (peer.IsServer) Invalidate();
     }
 
     private static void OnHello(GrappleHello hello, NetContext ctx)
