@@ -6,8 +6,9 @@ Two ways for a mod to add talents:
   them, and the game runs their effects. New nodes and links go into the game's `SkillTreeResource`, with texts per
   language, icons, effects (the program and config values of an existing node, Kiln programs, buffs and perks through
   kiln.gamedata) and ability unlocks. The game has **256 native unlock slots and 100 level slots**. Kiln stores extra
-  unlocks as **shadow nodes**. The SKILLS page has [room for 256 nodes in total](#order-and-the-caps), including shadow
-  nodes. Since 0.2.0-dev.32.37
+  unlocks as **shadow nodes**. The game's SKILLS page has room for 256 nodes in total, including shadow nodes; since
+  0.2.0-dev.33 Kiln's `skills.page_overflow` [shows up to 4096](#order-and-the-caps) on the clients it is qualified for.
+  Since 0.2.0-dev.32.37
   (kiln#236) a mod also **edits the game's own nodes in place** (moves, re-links, re-costs, gives levels or another effect,
   hides them; [below](#editing-the-games-own-nodes-since-020-dev3237)) and can start **a section of its own** on the same
   SKILLS page ([entry nodes](#a-mod-section-on-the-skills-page-entry-nodes-since-020-dev3237)).
@@ -272,12 +273,16 @@ What the issue asked that this release does not do, and what each would take:
   world, and the login guard refunds it there.
 
 ### Order and the caps
-- **SKILLS page (kiln#274).** The measured clients can display **256 nodes total**, across the game and all mods.
-  With 243 game nodes, 13 additions fit. At 264 nodes at least eight are missing from the page, and they can include
-  game nodes. Their links and hover targets can disappear too. Kiln logs a warning when serving an oversized tree
-  and keeps the full resource. Moving all 243 nodes with `gameTree.edits` is supported and uses no additional slots.
-  The default `skills.shadow_ui` feature updates levels and unlocks on the screen. It cannot enlarge the page.
-  Use a separate [Kiln talent tree](#b-kiln-talent-trees) for a larger section.
+- **SKILLS page (kiln#274).** The game's page keeps **256 nodes, 512 links, 32 roots and 8 links per node** in its
+  own UI state block. Since 0.2.0-dev.33 the client feature `skills.page_overflow` shows **every node of the tree, up
+  to 4096**, with its links, hover card, learn and unlearn, respec check, gamepad pick and cost badge
+  ([below](#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33)). Without it (a game build it is not
+  qualified for, a fault, a dedicated server's own count) the page holds 256: with 243 game nodes, 13 additions fit, and
+  at 264 nodes at least eight are missing, possibly game nodes with their links and hover targets. Kiln logs a warning
+  when a client serves a tree its page cannot show (with the feature on: past 4096), and a dedicated server logs a note
+  past 256 for clients without it; the full resource is always kept. Moving all 243 nodes with `gameTree.edits` uses no
+  additional slots. `skills.shadow_ui` updates levels and unlocks on the screen; it does not change how many nodes the
+  page holds.
 - **Reading the counts.** Use `GameTreeStatus.Nodes` for the total. `GameTreeStatus.FreeNodes` counts unused native
   unlock slots. For example, 243 game nodes and 13 shadow nodes fill the page while leaving 13 native slots free.
   A fourteenth shadow node overflows the page even though those native slots are still available.
@@ -692,6 +697,36 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
   seconds.
 - `Game.IsHost` / `IsHostPlayer` replace the peer-id test; `SkillRespec.Price` replaces a hand-made price (bag only,
   without the base's chests, the links, shadow nodes or skill-cost discounts).
+
+### The SKILLS page past 256 nodes: `skills.page_overflow` (since 0.2.0-dev.33)
+kiln#274. The page's UI state block (`SkillTreePageState`, 0x5e08 bytes) has fixed arrays: 256 node entries, 32 roots,
+512 links, 8 neighbours per entry and 256 visited ids for the respec walk. The game's `Init` fills them from the UI's
+node records and stops at each cap, so a 264-node tree drew 256 nodes and `SkillTreeCanvas.Nodes` listed 256. Kiln
+hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`, `CanUnlearn`, `DrawNodes`,
+`DrawNode`, `DrawLink`, `BestNode`; `sigdb/symbols/client.d/skills-page.json`) and changes no game bytes:
+
+- **Within the caps** every hook passes straight to the game: the page is the game's own.
+- **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
+  the roots, the links and each node's neighbours (up to 4096 nodes). Each frame it projects every node as the game
+  does, then runs the game's own per-node code for each of them through a few entries of the block: the hover test and
+  `DrawNode` (icon, frame, unlock glow, click to learn), `DrawLink` for every link, `BestNode` for the cost badge, and
+  the respec walk with `CanUnlearn` over the whole tree. Between frames the block holds only the nodes the page points
+  at (the active, picked, selected, hovered and nearest ones), so the tooltip, the learn and unlearn input and the
+  gamepad pick read the right node. Hover timing, the hover sound and the selection lock behave as in the game.
+- **When the tree changes** (a node learned, a world change, mods reloaded) Kiln rebuilds its copy by node id and keeps
+  the hover and selection; a tree that shrinks back under the caps goes back to the game's own page. A page not drawn
+  for a while gives its copy up and is rebuilt by the game's `Init` when it opens again.
+- **A fault** (a read or write Kiln could not make) turns the feature off until the game restarts: the open page is
+  rebuilt by the game's own `Init`, so it shows the first 256 nodes again, and kiln.log says so.
+
+`SkillTreeCanvas.Nodes` lists every node while it is on (`KILN_SKILLS_CANVAS_MAX_NODES` is 4096). Capability
+`skills.page_overflow` (class 4, client only) is qualified (static) on clients 27054636, 27063612, 27093864 and
+27234833: the hooks' behaviour was read on 27093864, and on the other three the hooked functions and every function they
+call are the same instructions (`native/services/skills/tests/page_overflow_sigdb_test.py`); 26430625 stays off.
+Proven against an emulation of the page's code in host tests (`native/services/skills/tests/test_page_overflow.cpp`: the
+same frames as the game's page on a tree under the caps, and every node drawn, hovered, learned and linked on a
+264-node tree), not yet in a real game. Open: a request to centre the page on a node (the game's own focus on opening)
+finds only the first 256 nodes.
 
 ### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.14)
 `SkillTreeCanvas` (`Kiln.Skills`; native `kiln.skills.canvas`, `native/core/abi/services/kiln_skills_canvas.h`) works on
