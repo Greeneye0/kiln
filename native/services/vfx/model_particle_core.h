@@ -129,7 +129,15 @@ inline bool unhex16(const std::string& s, kvb::Guid* g) {
     return true;
 }
 
-// {"format": 1, "game": sha, "side": "client", "models": {key: {"model": hex} | {"refused": why}}}
+// At most n bytes of s, cut back to a whole UTF-8 sequence (a refusal Kiln writes is short ASCII; this keeps any other one valid).
+inline std::string clip_utf8(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xc0) == 0x80) --n;
+    return s.substr(0, n);
+}
+
+// {"format": 1, "game": sha, "side": "client", "models": {key: {"model": hex} | {"refused": why}}}. Never throws on text it is
+// given: a byte that is no UTF-8 is written as U+FFFD (the learner's tick calls this, and a throw there removes the tick).
 inline std::string to_json(const Header& h, const Table& t) {
     nlohmann::ordered_json j;
     j["format"] = kFormat;
@@ -141,11 +149,11 @@ inline std::string to_json(const Header& h, const Table& t) {
         if (n++ >= kMaxKeys) break;
         nlohmann::ordered_json e;
         if (a.known) e["model"] = hex16(a.model);
-        else e["refused"] = a.why.substr(0, kMaxWhy);
+        else e["refused"] = clip_utf8(a.why, kMaxWhy);
         models[key] = std::move(e);
     }
     j["models"] = std::move(models);
-    return j.dump(1);
+    return j.dump(1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 }
 
 // false (and *why) for anything that is not a well-formed table of this header; then *out is empty.
@@ -173,8 +181,10 @@ inline bool from_json(const std::string& text, const Header& h, Table* out, std:
             if (!unhex16(e["model"].get<std::string>(), &a.model) || a.model == kvb::Guid{}) return fail("a model that is no GUID");
             a.known = true;
         } else if (e.is_object() && e.size() == 1 && e.contains("refused") && e["refused"].is_string()) {
-            a.why = e["refused"].get<std::string>().substr(0, kMaxWhy);
+            // never cut: a cut can end inside a UTF-8 sequence, and Kiln never writes a longer one
+            a.why = e["refused"].get<std::string>();
             if (a.why.empty()) return fail("a refusal without a reason");
+            if (a.why.size() > kMaxWhy) return fail("a refusal longer than its limit");
         } else {
             return fail("an entry that is neither a model nor a refusal");
         }

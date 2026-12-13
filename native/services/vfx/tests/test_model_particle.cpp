@@ -90,6 +90,28 @@ void table() {
     CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"model":"000102030405060708090a0b0c0d0e0f","refused":"x"}}})", h, &back, &why));
     CHECK(from_json(R"({"format":1,"game":"5f0e","side":"client","models":{}})", h, &back, &why) && back.empty());
     CHECK(!from_json(std::string(kMaxFileBytes + 1, ' '), h, &back, &why));
+    // A refusal longer than Kiln writes is no table of Kiln's. Cut to kMaxWhy bytes it ended inside a UTF-8 sequence, and the next
+    // write threw (nlohmann's strict UTF-8) in the learner's tick: the tick was removed with a crash report, at every start.
+    const std::string long_why = std::string(kMaxWhy - 1, 'a') + "\xc3\xa9";
+    CHECK(!from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":")" + long_why + R"("}}})", h, &back,
+                     &why) &&
+          back.empty() && why.find("limit") != std::string::npos);
+    CHECK(from_json(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":")" + std::string(kMaxWhy - 2, 'a') +
+                        "\xc3\xa9" + R"("}}})",
+                    h, &back, &why) &&
+          back.at("item:0x0000abcd").why.size() == kMaxWhy);
+    // and a write never throws, whatever reason it is given: cut on a whole character, a byte that is no UTF-8 replaced
+    Table odd;
+    odd["item:0x0000abcd"] = Answer{false, {}, long_why};
+    odd["item:0x0000abce"] = Answer{false, {}, "not \xff UTF-8"};
+    bool threw = false;
+    std::string written;
+    try {
+        written = to_json(h, odd);
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw && from_json(written, h, &back, &why) && back.at("item:0x0000abcd").why == std::string(kMaxWhy - 1, 'a'));
 
     kvb::Guid g;
     std::string w;

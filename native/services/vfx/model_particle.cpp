@@ -130,8 +130,12 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
             g_dirty = true;
         }
         if (!due(g_queue, g_header, &g_dirty)) return;
-        text = to_json(g_header, bounded(g_learned, g_queue.wanted));
-        file = table_file(api);
+        try {  // nothing may leave a tick: a throw there removes it (and the lock is ours)
+            text = to_json(g_header, bounded(g_learned, g_queue.wanted));
+            file = table_file(api);
+        } catch (...) {
+            return;  // out of memory: the table of the last start stays
+        }
     }
     if (!file.empty()) {
         try {
