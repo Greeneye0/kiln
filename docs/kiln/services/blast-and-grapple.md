@@ -175,14 +175,17 @@ The optional `kiln:grapple` v1 channel carries registrations and acknowledgement
 without the channel can join and keep the game’s answer. Each registration names its mod, id, revision, required
 facts and supplied facts. A side whose link is unavailable declares an empty list.
 
-- A joined client sends its list when the channel opens and when the list changes. It predicts only after the
-  server echoes the current process session and sequence with its own ordered registrations. A change invalidates
-  the previous acknowledgement. The client retries unanswered requests and renews a match every ten seconds.
-  A request made before spawn binds to the first local player. Losing or changing that player requires a fresh
-  acknowledgement. The server drops a match after thirty seconds of silence, even when the connection stays open.
-- The authority matches its own rules to the live connection’s declarations. It ignores older sequences and sends
-  updated registrations to each declaring peer when its rules change. A player leaving, a reassigned slot or a
-  lost channel retires that declaration, even if the same ID reappears. Neither side sends decisions.
+- A joined client sends its list once the channel is open and a local player is assigned, and whenever that
+  list changes. It predicts only after the server echoes the current process session and sequence with its own
+  ordered registrations. A change invalidates the previous acknowledgement. The client retries unanswered
+  requests and renews a match every ten seconds.
+  Losing the player or server, changing player, or retrying a missed renewal revokes the old reply, including
+  for workers holding an earlier snapshot. The server drops a match after thirty seconds of silence.
+- The authority acknowledges a remote declaration only when kiln.players can verify the in-game player and
+  connection against the live slot. An early or unverifiable request stays unmatched. The client retries with a
+  new sequence. The server rechecks the player session each step. A leave, lost channel, missing record or changed
+  assignment retires the declaration even if the same ID reappears. A new declaration must have a newer sequence.
+  The server sends updated registrations to declaring peers when its rules change. Neither side sends decisions.
 - A new connection or world starts unmatched, even with reused machine handles or player slots. The host’s own
   player needs no network declaration. Changes travel asynchronously, so a new match can take a round trip.
 

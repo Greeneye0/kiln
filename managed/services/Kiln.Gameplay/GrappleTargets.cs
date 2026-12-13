@@ -22,8 +22,9 @@ namespace Kiln;
 /// player and on a game client for its own player (the prediction that shows the prompt). A subscriber is asked on both,
 /// with the same facts, only where both sides declared the same registration (<see cref="Readiness"/>): the authority
 /// for a player whose client runs the same mod with the same id, revision and required facts (a host's own player
-/// always). A joined client waits for the server to acknowledge its declaration and match the registration. A client's answer never decides for the server: the
-/// authority asks its own subscribers. An unmatched peer, an unknown player or target, a missing required fact or a
+/// always). For a remote player the server requires a live assignment verified by kiln.players. A joined client
+/// waits for a local player and a matching reply. A client's answer never decides for the server. The authority
+/// asks its own subscribers. An unmatched peer, an unknown player or target, a missing required fact or a
 /// subscriber that throws keeps the game's answer.</para>
 /// <para>Threads: <see cref="Subscribe"/>, <see cref="Readiness"/> and disposing a subscription: any thread. The callback
 /// runs on the game's worker thread inside its targeting, possibly on several at once: it reads only its
