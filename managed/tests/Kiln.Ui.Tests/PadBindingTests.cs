@@ -331,6 +331,30 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.Equal(3, releases);
     }
 
+    // A binding nobody registered yet keeps both of its saved keys: a rebind of one device (the Dev tools' "saved for when it
+    // registers", a press for a binding whose mod unloaded) leaves the other device's.
+    [Fact]
+    public void A_rebind_before_the_binding_registers_keeps_the_other_devices_saved_key()
+    {
+        File.WriteAllText(Path.Combine(_root, "config", "keybinds.json"),
+            """{"bindings": {"t.late": "F10", "t.late2": "F10"}, "controller": {"t.late": "Pad:A", "t.late2": "Pad:A"}}""");
+        ForgetSaved();
+        Assert.False(KeyBindings.Rebind("t.late", "F5"));      // not registered: saved for when it registers
+        Assert.False(KeyBindings.Rebind("t.late2", "Pad:B"));
+        var late = Register("t.late", "F9");
+        Assert.Equal("F5", late.KeyboardKey.ToString());
+        Assert.Equal("Pad:A", late.PadKey.ToString());
+        var late2 = Register("t.late2", "F9");
+        Assert.Equal("F10", late2.KeyboardKey.ToString());
+        Assert.Equal("Pad:B", late2.PadKey.ToString());
+        // "None" still unbinds both
+        late.Dispose();
+        _bindings.Remove(late);
+        Assert.False(KeyBindings.Rebind("t.late", "None"));
+        late = Register("t.late", "F9");
+        Assert.True(late.KeyboardKey.IsNone && late.PadKey.IsNone);
+    }
+
     [Theory]
     [InlineData("F9", null, null, "F9", "None")]               // nothing saved: the default
     [InlineData("F9", "Pad:A", null, "None", "Pad:A")]          // an older Kiln's one key, on its device

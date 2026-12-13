@@ -573,22 +573,26 @@ public static partial class KeyBindings
         if (b is { WindowOnly: true } && !WindowKeySupports(key)) return false;
         lock (Lock)
         {
-            if (b is null)
+            if (id == MenuId)
             {
-                // the menu's key (kiln.ui's, no KeyBinding), or an id nobody registered (yet): its one key, as before
+                // the menu's key (kiln.ui's, no KeyBinding): one keyboard key or mouse button, as before
                 _saved[id] = key.ToString();
                 _savedPad.Remove(id);
             }
             else
             {
-                var keys = b.Keys;
-                Keep(b, !key.IsNone ? OneKey(id) ? KeySlots.Of(key) : keys.With(key)
+                // an id nobody registered (yet: its keys wait in keybinds.json for it) changes as a binding would, from the
+                // keys saved for it (its default is not known here: none)
+                var keys = b?.Keys ?? Resolve(KeyChord.None, _saved.GetValueOrDefault(id), _savedPad.GetValueOrDefault(id));
+                keys = !key.IsNone ? OneKey(id) ? KeySlots.Of(key) : keys.With(key)
                     : pad switch
                     {
                         null => KeySlots.None,
                         true => keys with { Pad = KeyChord.None },
                         false => keys with { Keyboard = KeyChord.None },
-                    });
+                    };
+                Keep(id, keys);
+                if (b is not null) b.Keys = keys;
             }
         }
         if (id == MenuId) UiEngine.ApplyMenuKey(key);
@@ -600,9 +604,15 @@ public static partial class KeyBindings
     // The binding's keys in use and as keybinds.json keeps them (both entries: see Resolve); under Lock.
     private static void Keep(KeyBinding b, KeySlots keys)
     {
-        _saved[b.Id] = keys.Key.ToString();
-        _savedPad[b.Id] = keys.Pad.ToString();
+        Keep(b.Id, keys);
         b.Keys = keys;
+    }
+
+    // The keys of `id` as keybinds.json keeps them; under Lock.
+    private static void Keep(string id, KeySlots keys)
+    {
+        _saved[id] = keys.Key.ToString();
+        _savedPad[id] = keys.Pad.ToString();
     }
 
     private sealed record CachedFilePath(string Config, string File);
