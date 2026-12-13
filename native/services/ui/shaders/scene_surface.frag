@@ -10,7 +10,10 @@
 layout(constant_id = 0) const uint output_mode = 1;
 #endif
 layout(set = 0, binding = 0, r32f) uniform readonly image2D scene;
-layout(set = 1, binding = 0) uniform sampler2D tex;
+// the overlay's external texture set (ImGui_ImplVulkan_AddTexture: ImGui's texture layout, a SAMPLED_IMAGE) and Kiln's
+// own sampler (an immutable linear sampler clamped to the edge)
+layout(set = 1, binding = 0) uniform texture2D tex;
+layout(set = 2, binding = 0) uniform sampler smp;
 layout(push_constant) uniform P {
     vec4 c[4];
     vec4 uv;
@@ -34,7 +37,7 @@ void main() {
             if (v_dist > z + p.depth.z + p.depth.w * v_dist) discard;
         }
     }
-    vec4 c = texture(tex, v_uv) * p.tint;
+    vec4 c = texture(sampler2D(tex, smp), v_uv) * p.tint;
     if (c.a <= 0.0) discard;
 #ifdef KILN_HDR_OUTPUT
     if ((p.flags & 2u) == 0u) c.rgb = overlay_output(c.rgb, output_mode);

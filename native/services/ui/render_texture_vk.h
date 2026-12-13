@@ -59,8 +59,8 @@ void world_source(bool feature, bool ok, const char* why);
 
 // ---- scene surfaces (scene_surface.cpp, the overlay's frame on the present thread) ----
 struct SurfaceSource {
-    uint64_t tex_id = 0;  // the overlay's sampled set of the picture shown (binding 0: combined image sampler, FRAGMENT;
-                          // SHADER_READ_ONLY_OPTIMAL, clamped linear sampler: ImGui's texture layout)
+    uint64_t tex_id = 0;  // the overlay's external texture set of the picture shown (ImGui's texture layout: binding 0,
+                          // a SAMPLED_IMAGE, FRAGMENT; SHADER_READ_ONLY_OPTIMAL): the reader brings its own sampler
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR colorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     uint32_t width = 0, height = 0;

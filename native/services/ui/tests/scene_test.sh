@@ -11,9 +11,10 @@ out=$KILN_OUT/scene-test
 mkdir -p "$out"
 ui=$here/..
 python3 -I - "$ui/vk.cpp" "$ui/faces.cpp" "$ui/render.cpp" "$ui/render_texture.cpp" "$ui/shaders/scene_surface.frag" \
-    "$ui/shaders/scene_surface.vert" "$ui/shaders/faces.frag" "$ui/scene_surface.cpp" <<'PY'
+    "$ui/shaders/scene_surface.vert" "$ui/shaders/faces.frag" "$ui/scene_surface.cpp" \
+    "$here/../../../third_party/imgui/backends/imgui_impl_vulkan.cpp" <<'PY'
 import pathlib, re, sys
-vk, faces, render, rtex, frag, vert, faces_frag, glue = (pathlib.Path(p).read_text() for p in sys.argv[1:])
+vk, faces, render, rtex, frag, vert, faces_frag, glue, imgui = (pathlib.Path(p).read_text() for p in sys.argv[1:])
 n = 0
 def check(ok, what):
     global n
@@ -39,8 +40,17 @@ check('float z = n * f / (n + d * (f - n));' in frag and 'if (d > 0.0) {' in fra
 block = lambda s: re.sub(r'//[^\n]*', '', s[s.index('uniform P {'):s.index('} p;')]).split()
 check(block(frag) == block(vert), 'vertex and fragment push blocks differ')
 check('static_assert(sizeof(Push) == 128' in glue, 'the push block is not 128 bytes')
-check('(set = 0, binding = 0, r32f) uniform readonly image2D scene' in frag and '(set = 1, binding = 0) uniform sampler2D tex' in frag,
-      'descriptor sets differ from faces draw_dsl / ImGui texture layout')
+check('(set = 0, binding = 0, r32f) uniform readonly image2D scene' in frag, 'set 0 differs from faces draw_dsl')
+# set 1 binds the overlay's external texture sets (ImGui_ImplVulkan_AddTexture): it must be ImGui's own texture set layout,
+# and the shader must read it as that descriptor type (a SAMPLED_IMAGE set read as a combined image sampler is undefined)
+imgui_tex = re.search(r'CreateDescriptorSetLayout\(&bd->DescriptorSetLayoutTexture, (VK_DESCRIPTOR_TYPE_\w+)\)', imgui)
+glue_tex = re.search(r'VkDescriptorSetLayoutBinding tex_b\{0, (VK_DESCRIPTOR_TYPE_\w+), 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr\}', glue)
+check(imgui_tex and glue_tex and glue_tex.group(1) == imgui_tex.group(1), "set 1 is not ImGui's texture set layout")
+shader_tex = {'VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE': '(set = 1, binding = 0) uniform texture2D tex',
+              'VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER': '(set = 1, binding = 0) uniform sampler2D tex'}
+check(imgui_tex and shader_tex.get(imgui_tex.group(1), '?') in frag, 'scene_surface.frag reads set 1 as another descriptor type')
+check('(set = 2, binding = 0) uniform sampler smp' in frag and 'sampler2D(tex, smp)' in frag,
+      "the surfaces' sampler is not Kiln's own set 2")
 # the table and the texture lookup
 check('&kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status' in render,
       'kiln.render table misses the surface members')

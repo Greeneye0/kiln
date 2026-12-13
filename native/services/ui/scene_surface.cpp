@@ -2,10 +2,10 @@
 // kiln.render's scene surfaces (0.2.0-dev.33). The core (scene_surface_core.h) keeps the records and each frame's plan;
 // this file draws them in the overlay's render pass, first (under world faces and every ImGui draw list): six vertices
 // a surface, no vertex buffer, alpha blended, no depth attachment. The texture is a render texture's picture through
-// the overlay's own sampled set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
-// draw, so its images stay until the frame completed). A surface tested against the scene depth reads the copy world
-// faces read (faces.cpp surface_depth: the newest copy recorded before this present began, from the last two frames),
-// with faces.frag's test. Nothing of the game is read, called or hooked here; the depth tap is faces_depth.cpp's.
+// the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
+// draw, so its images stay until the frame completed): ImGui's texture layout, a SAMPLED_IMAGE, sampled with Kiln's own
+// immutable sampler at set 2. A surface tested against the scene depth reads the copy world faces read (faces.cpp
+// surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test. Nothing of the game is read, called or hooked here; the depth tap is faces_depth.cpp's.
 // Locks: vk.cpp's g_mu (draw, device going) -> g_gpu_mu here (GPU objects, the frame's draws) -> faces.cpp's g_gpu_mu,
 // render_texture.cpp's g_rt_mu; g_mu here (the records; any thread) -> render.cpp's g_mu (the overlay's demand).
 #include "scene_surface.h"
@@ -142,7 +142,7 @@ T device_fn(PFN_vkGetDeviceProcAddr gdpa, VkDevice device, const char* name) {
     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool)              \
     X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) X(vkCmdPipelineBarrier) X(vkCmdClearColorImage)              \
     X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDraw) X(vkCmdSetViewport)             \
-    X(vkCmdSetScissor)
+    X(vkCmdSetScissor) X(vkCreateSampler) X(vkDestroySampler)
 
 struct Fns {
 #define KS_FIELD(n) PFN_##n n = nullptr;
@@ -170,8 +170,11 @@ struct Gpu {
     VkDevice device = VK_NULL_HANDLE;
     Fns fn;
     // set 0: as faces.cpp's draw_dsl (R32 float storage image, FRAGMENT): faces' depth copy sets bind to it; set 1: as
-    // ImGui's texture layout (combined image sampler, FRAGMENT): the overlay's external sets bind to it
-    VkDescriptorSetLayout depth_dsl = VK_NULL_HANDLE, tex_dsl = VK_NULL_HANDLE;
+    // ImGui's texture layout (SAMPLED_IMAGE, FRAGMENT): the overlay's external sets bind to it; set 2: Kiln's sampler
+    // (an immutable SAMPLER, FRAGMENT), one set for every draw
+    VkDescriptorSetLayout depth_dsl = VK_NULL_HANDLE, tex_dsl = VK_NULL_HANDLE, smp_dsl = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+    VkDescriptorSet smp_set = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode (newest last)
@@ -222,7 +225,9 @@ void destroy_gpu(Gpu* g) {
         if (g->layout) f.vkDestroyPipelineLayout(g->device, g->layout, nullptr);
         if (g->depth_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->depth_dsl, nullptr);
         if (g->tex_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->tex_dsl, nullptr);
-        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's set
+        if (g->smp_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->smp_dsl, nullptr);
+        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's and the sampler's sets
+        if (g->sampler) f.vkDestroySampler(g->device, g->sampler, nullptr);
     }
     delete g;
 }
@@ -315,20 +320,33 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         return nullptr;
     }
     *why = "a Vulkan object scene surfaces need could not be made";
+    // the texture: linear, clamped to the edge (outside 0..1 the edge texels continue), its one level
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    si.maxLod = 0.0f;
+    ok = fn.vkCreateSampler(g->device, &si, nullptr, &g->sampler) == VK_SUCCESS;
+    if (!ok) g->sampler = VK_NULL_HANDLE;
     const VkDescriptorSetLayoutBinding depth_b{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    const VkDescriptorSetLayoutBinding tex_b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    // as ImGui's DescriptorSetLayoutTexture (imgui_impl_vulkan.cpp): the overlay's external sets are allocated with it
+    const VkDescriptorSetLayoutBinding tex_b{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    const VkDescriptorSetLayoutBinding smp_b{0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &g->sampler};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1;
     dl.pBindings = &depth_b;
-    ok = fn.vkCreateDescriptorSetLayout(g->device, &dl, nullptr, &g->depth_dsl) == VK_SUCCESS;
+    ok = ok && fn.vkCreateDescriptorSetLayout(g->device, &dl, nullptr, &g->depth_dsl) == VK_SUCCESS;
     if (!ok) g->depth_dsl = VK_NULL_HANDLE;
     dl.pBindings = &tex_b;
     ok = ok && fn.vkCreateDescriptorSetLayout(g->device, &dl, nullptr, &g->tex_dsl) == VK_SUCCESS;
     if (!ok) g->tex_dsl = VK_NULL_HANDLE;
-    const VkDescriptorSetLayout sets[2] = {g->depth_dsl, g->tex_dsl};
+    dl.pBindings = &smp_b;
+    ok = ok && fn.vkCreateDescriptorSetLayout(g->device, &dl, nullptr, &g->smp_dsl) == VK_SUCCESS;
+    if (!ok) g->smp_dsl = VK_NULL_HANDLE;
+    const VkDescriptorSetLayout sets[3] = {g->depth_dsl, g->tex_dsl, g->smp_dsl};
     const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pl.setLayoutCount = 2;
+    pl.setLayoutCount = 3;
     pl.pSetLayouts = sets;
     pl.pushConstantRangeCount = 1;
     pl.pPushConstantRanges = &push;
@@ -339,14 +357,22 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         g->frag = make_module(g, kui::scene::kSceneSurfaceFragSpv, sizeof kui::scene::kSceneSurfaceFragSpv);
         ok = g->vert && g->frag;
     }
-    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1};
+    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 1}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.maxSets = 1;
-    dp.poolSizeCount = 1;
-    dp.pPoolSizes = &size;
+    dp.maxSets = 2;
+    dp.poolSizeCount = 2;
+    dp.pPoolSizes = sizes;
     ok = ok && fn.vkCreateDescriptorPool(g->device, &dp, nullptr, &g->pool) == VK_SUCCESS;
     if (!ok) g->pool = VK_NULL_HANDLE;
     ok = ok && make_dummy(g);
+    if (ok) {  // the sampler's set: its one binding is immutable, nothing to write
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = g->pool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &g->smp_dsl;
+        ok = fn.vkAllocateDescriptorSets(g->device, &ai, &g->smp_set) == VK_SUCCESS;
+        if (!ok) g->smp_set = VK_NULL_HANDLE;
+    }
     if (!ok) {
         destroy_gpu(g);
         return nullptr;
@@ -679,8 +705,8 @@ void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
     f.vkCmdSetViewport(cb, 0, 1, &vp);
     f.vkCmdSetScissor(cb, 0, 1, &sc);
     for (const FrameDraw& d : g_frame.draws) {
-        const VkDescriptorSet sets[2] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex};
-        f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 2, sets, 0, nullptr);
+        const VkDescriptorSet sets[3] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex, g->smp_set};
+        f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 3, sets, 0, nullptr);
         f.vkCmdPushConstants(cb, g->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push), &d.push);
         f.vkCmdDraw(cb, 6, 1, 0, 0);
     }
