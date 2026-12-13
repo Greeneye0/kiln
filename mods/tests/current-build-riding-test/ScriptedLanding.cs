@@ -37,10 +37,7 @@ public sealed partial class CurrentBuildRidingTestMod
                 160, "landing sample did not become steerable");
 
             var begin = Transform(flyer).Position;
-            var physical = Queries.CheckBodyPlacement(new BodyPlacementRequest(site with { Y = site.Y + 0.08 }, 1, 1, 2.7)
-            {
-                RequiredCoverage = BodyPlacementCoverage.VoxelVolume | BodyPlacementCoverage.EntityColliders,
-            });
+            var physical = Queries.CheckBodyPlacement(new BodyPlacementRequest(site with { Y = site.Y + 0.08 }, 1, 1, 2.7));
             Log.Info($"{Test}: destination coverage {physical.Status}/{physical.Coverage}: {physical.Reason}");
             var landing = CreatureControl.LandFlight(grant, site);
             Require(landing is { Result: FlightResult.Accepted, Phase: FlightPhase.Landing }, $"landing command refused: {landing}");
