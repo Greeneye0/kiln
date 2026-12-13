@@ -148,6 +148,13 @@ def _in_mod(mod_dir, f):
 
 
 def _speed_gaits(bands, states, where):
+    def threshold(value):
+        # Kiln.Blocks reads both thresholds as doubles, including JSON integers.
+        try:
+            return float(value) if type(value) in (float, int) else float("nan")
+        except OverflowError:
+            return float("nan")
+
     if bands is None:
         return set()
     if not isinstance(bands, list):
@@ -160,10 +167,10 @@ def _speed_gaits(bands, states, where):
         name = row["state"]
         if not isinstance(name, str) or name in names or name not in states:
             raise BlocksError(f"{field}.state: a distinct moving state on this graph (Idle is implicit)")
-        up, down = row["enterAt"], row["leaveBelow"]
-        if type(up) not in (float, int) or not enter < up < float("inf"):
+        up, down = threshold(row["enterAt"]), threshold(row["leaveBelow"])
+        if not enter < up < float("inf"):
             raise BlocksError(f"{field}.enterAt: positive and increasing in metres per second")
-        if type(down) not in (float, int) or not leave < down < up:
+        if not leave < down < up:
             raise BlocksError(f"{field}.leaveBelow: positive and increasing, below this gait's enterAt")
         names.add(name)
         enter, leave = up, down

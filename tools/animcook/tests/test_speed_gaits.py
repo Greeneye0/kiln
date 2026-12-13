@@ -9,6 +9,14 @@ from anicook import blocks as B
 
 
 class SpeedGaits(unittest.TestCase):
+    def test_thresholds_must_remain_finite_and_ordered_as_runtime_doubles(self):
+        walk = {"state": "Walk", "enterAt": 2**53, "leaveBelow": 1}
+        trot = {"state": "Trot", "enterAt": 2**53 + 1, "leaveBelow": 2}
+        for bad, field in ((trot, "enterAt"), (dict(trot, enterAt=10**350), "enterAt"),
+                           (dict(trot, enterAt=2**54, leaveBelow=2**54 - 1), "leaveBelow")):
+            with self.subTest(field=field, bad=bad), self.assertRaisesRegex(B.BlocksError, field):
+                B._speed_gaits([walk, bad], {"Walk", "Trot"}, "run")
+
     def test_only_states_of_the_authored_graph_can_be_selected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
