@@ -70,7 +70,7 @@ const KilnRegistryDeclaredApi* profiles = nullptr;
 int64_t storage_offset = -1;
 KilnHandle program = 0;
 int32_t input_slot = -1;
-uint32_t actor_hash = 0, velocity_hash = 0, flying_hash = 0, dynamic_hash = 0;
+uint32_t input_hash = 0, actor_hash = 0, velocity_hash = 0, flying_hash = 0, dynamic_hash = 0;
 GroundLayout input_layout{};
 namespace flying = kiln::gate::functions::creatureFlight::flyingStep;
 using ActiveTap = flying::tap_activeVelocityStore;
@@ -135,6 +135,11 @@ bool read_actor(KilnEntity entity, uint64_t* flags, bool* action) {
     std::memcpy(flags, a + g_layout.actor_state, sizeof *flags);
     *action = (a[g_layout.actor_play_state] & (1u << g_layout.bit_active)) != 0;
     return (*flags & (uint64_t{1} << g_layout.bit_ready)) && !(*flags & (uint64_t{1} << g_layout.bit_dead));
+}
+
+bool has_flight_input(KilnEntity entity) {
+    uint32_t size = 0;
+    return world->component(entity, input_hash, &size) && size >= input_layout.input.size;
 }
 
 bool velocity_of(KilnEntity entity, FlightVector& v) {
@@ -503,13 +508,14 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         *why = "flight needs both checked stores and the server world identity in the job context";
         return false;
     }
+    input_hash = world->component_hash(kInput);
     actor_hash = world->component_hash(str("Actor"));
     velocity_hash = world->component_hash(str("Velocity"));
     flying_hash = world->component_hash(str("Flying"));
     dynamic_hash = world->component_hash(str("DynamicFlying"));
     collider_hash = world->component_hash(str("MovementCollider"));
-    if (!actor_hash || !velocity_hash || !flying_hash || !dynamic_hash || !collider_hash) {
-        *why = "flight needs actor, velocity, flying and movement collider components";
+    if (!input_hash || !actor_hash || !velocity_hash || !flying_hash || !dynamic_hash || !collider_hash) {
+        *why = "flight needs actor, actor input, velocity, flying and movement collider components";
         return false;
     }
     caps = static_cast<const KilnCapsApi*>(g_api->service(str(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
@@ -677,7 +683,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         // landing, even if the engine also raised its grounded flag.
         if ((!flying && f.reached_air && !f.landing.active) ||
             !world->component(f.authority.body.entity, dynamic_hash, nullptr) ||
-            !velocity_of(f.authority.body.entity, actual)) {
+            !has_flight_input(f.authority.body.entity) || !velocity_of(f.authority.body.entity, actual)) {
             f.phase = FlightPhase::LostAuthority;
             f.velocity = {};
             f.clearance = -1;
@@ -774,7 +780,7 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority* a, const Kil
     const auto* config = world->template_component(a->body.entity, flying_hash, &n);
     FlightVector actual{};
     if (!config || n != 176 || !world->component(a->body.entity, dynamic_hash, nullptr) ||
-        !velocity_of(a->body.entity, actual)) return KILN_OK;
+        !has_flight_input(a->body.entity) || !velocity_of(a->body.entity, actual)) return KILN_OK;
     if (defaults && !same_transition) {
         DeclaredFlightProfile profile{};
         if (!declared_profile(momentum_mode, true, &profile)) {
@@ -942,7 +948,7 @@ void flight_reset_for_test() {
     storage_offset = -1;
     program = 0;
     input_slot = -1;
-    actor_hash = velocity_hash = flying_hash = dynamic_hash = 0;
+    input_hash = actor_hash = velocity_hash = flying_hash = dynamic_hash = 0;
     movement_hash = collider_config_hash = collider_hash = transform_hash = 0;
     input_layout = {};
     registered = false;

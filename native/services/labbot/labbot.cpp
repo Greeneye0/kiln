@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "bot.h"
+#include "input_services.h"
 #include "game_functions/labbot.g.h"
 #include "game_functions/net.g.h"
 #include "game_functions/saves.g.h"
@@ -393,10 +394,8 @@ struct TypesFields final : labbot::Fields {
 void resolve_input() {
     const auto* types = static_cast<const KilnTypesApi*>(g_api->service(kstr(KILN_TYPES_SERVICE), 1));
     g_world = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
-    if (!types || types->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*)) {
-        g_input_why = "kiln.types is not here";
-    } else if (!g_world || g_world->header.size < offsetof(KilnWorldApi, component) + sizeof(void*)) {
-        g_input_why = "kiln.world is not here";
+    if (const char* error = labbot::input_service_error(types, g_world)) {
+        g_input_why = error;
     } else {
         TypesFields f;
         f.t = types;
@@ -805,7 +804,7 @@ bool policy_any_from_config() {
 }
 
 void report(uint32_t state, uint32_t reason, const std::string& text) {
-    if (g_caps)
+    if (g_caps && g_caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(g_caps->report) && g_caps->report)
         g_caps->report(g_owner, kstr("labbot.join"), state, reason, KilnStr{text.data(), text.size()});
 }
 
@@ -815,7 +814,8 @@ void KILN_CALL on_ready(void*) {
     const auto* net = static_cast<const KilnNetApi*>(g_api->service(kstr(KILN_NET_SERVICE), 1));
     KilnNetStatus st{};
     st.size = sizeof st;
-    g_lab_port = net && net->status(&st) == KILN_OK && st.lab ? st.lab_port : 0;
+    g_lab_port = net && net->header.size >= offsetof(KilnNetApi, status) + sizeof(net->status) && net->status &&
+                 net->status(&st) == KILN_OK && st.lab ? st.lab_port : 0;
     g_policy_any = policy_any_from_config();
     if (!g_policy_any || !g_lab_port) {
         g_why_off = std::string("lab servers only: needs ") + (!g_policy_any ? "kiln.json policy \"any\"" : "") +
@@ -838,7 +838,7 @@ void KILN_CALL on_ready(void*) {
         g_why_off.clear();
         resolve_input();
         if (g_input_ok && g_input.drive_valid())
-            g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &drive_pre, nullptr, &g_drive_pre);
+            g_drive_pre = labbot::subscribe_drive(g_api, g_owner, &drive_pre);
         if (g_drive_pre)
             logf(KILN_LOG_INFO, "labbot: synthetic drive input on (simulation Pre)");
         else

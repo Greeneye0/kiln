@@ -263,6 +263,14 @@ void consumers() {
     phases.in_program = []() -> uint32_t { return 0; };
     assert(holds::acquire(11, 1, stamp, holds::Move | holds::Glide, &both) == KILN_OK);
     assert(holds::acquire(22, 1, stamp, holds::Glide, &glide) == KILN_OK);
+    // A host has no remote projection to validate its slot. Its live record still has to match the roster.
+    live_account = 8;
+    uint32_t installed = 1;
+    assert(holds::is_installed(11, both, &installed) == KILN_OK && !installed);
+    KilnHandle stale = 0;
+    assert(holds::acquire(11, 1, stamp, holds::Move, &stale) == KILN_ERR_NOT_FOUND && !stale);
+    live_account = 7;
+    assert(holds::is_installed(11, both, &installed) == KILN_OK && installed);
     resolved = false;
     frame(all, all, true, true);
     resolved = true;

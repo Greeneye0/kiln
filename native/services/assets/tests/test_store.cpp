@@ -1196,6 +1196,11 @@ int main() {
         n = 99;
         check(op_resource_list(empty_type, nullptr, 0, &n) == KILN_OK && n == 0,
               "list: a readable list with no keys is KILN_OK and 0");
+        g_fake_vfx_readable = false;
+        n = 99;
+        check(op_resource_list(0xe64ee036u, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
+              "list: VFX also clears the count when the game list is unavailable");
+        g_fake_vfx_readable = true;
         g_fake_type_list_readable = false;
         n = 99;
         check(op_resource_list(list_type, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
@@ -1206,8 +1211,24 @@ int main() {
         n = 99;
         check(op_resource_list(empty_type, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0,
               "list: an unreadable game list is not an empty one");
+#ifndef KILN_ASSETS_VFX_BASELINE  // The historical store linked by run_vfx.sh has no dump helper.
+        std::string dump = "previous list";
+        check(resource_list_json(list_type, dump, n) == KILN_ERR_UNAVAILABLE && dump == "previous list",
+              "list dump: a failed enumeration does not replace the previous list");
         g_fake_type_list_readable = true;
+        check(resource_list_json(list_type, dump, n) == KILN_OK && n == 2 &&
+                  dump.find(key_str(game_own)) != std::string::npos && dump.find(key_str(added)) != std::string::npos,
+              "list dump: includes both the game and mod GUIDs");
+#else
+        g_fake_type_list_readable = true;
+#endif
         check(op_resource_list(list_type, listed, 4, &n) == KILN_OK && n == 2, "list: a readable list again");
+        check(op_resource_list(list_type, nullptr, 4, &n) == KILN_ERR_INVALID_ARGUMENT,
+              "list: a nonempty result needs a destination when the capacity is sufficient");
+        g_fake_copy_faults = true;
+        check(op_resource_list(list_type, listed, 4, &n) == KILN_ERR_UNAVAILABLE && n == 0,
+              "list: a failed game key copy leaves no usable count");
+        g_fake_copy_faults = false;
         g_game.erase(game_own);
         check(remove(161, added) == KILN_OK, "list: the new resource is taken off");
     }

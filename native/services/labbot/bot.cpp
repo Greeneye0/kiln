@@ -282,12 +282,18 @@ bool Publisher::apply(Ops& ops) {
 
 // --------------------------------------------------------------------------------------------- client input ----------
 bool InputLayout::valid() const {
-    auto fits = [&](int64_t off, int64_t n) { return off >= 0 && off + n <= int64_t(size); };
+    auto fits = [&](int64_t off, int64_t n) { return off >= 0 && off <= int64_t(size) - n; };
     return size > 0 && fits(camera_position, 24) && fits(camera_orientation, 16) && fits(camera_distance, 4) && fits(ready, 1);
 }
 
 bool InputLayout::drive_valid() const {
-    const auto fits = [&](int64_t off) { return size >= 8 && off >= 0 && off <= size - 8; };
+    if (!valid()) return false;
+    const auto fits = [&](int64_t off) {
+        if (off < 0 || off > int64_t(size) - 8) return false;
+        const auto separate = [&](int64_t field, int64_t length) { return off + 8 <= field || field + length <= off; };
+        return separate(camera_position, 24) && separate(camera_orientation, 16) &&
+               separate(camera_distance, 4) && separate(ready, 1);
+    };
     if (!fits(stick) || !fits(digital) || (stick + 8 > digital && digital + 8 > stick)) return false;
     uint64_t mask = 0;
     for (const auto bit : held) {
@@ -337,6 +343,7 @@ bool resolve_input(Fields& f, InputLayout* out, std::string* why) {
         if ((!want.empty() && t != want) || (want_size && n != want_size))
             return fail(std::string(type) + "." + std::string(name) + " is " + t + " (" + std::to_string(n) + " bytes), not " +
                         std::string(want) + " (" + std::to_string(want_size) + ")");
+        if (*off < 0 || *off > L.size) return fail(std::string(type) + "." + std::string(name) + " has an invalid offset");
         if (got_type) *got_type = t;
         return true;
     };

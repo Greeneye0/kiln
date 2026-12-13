@@ -217,6 +217,12 @@ bool playback_tests() {
         db.add(make_type("keen::int64", K_S64, 8, 8));
         db.add(make_type("keen::uint64", K_U64, 8, 8));
         db.add(make_type("keen::Guid", K_GUID, 16, 4));
+        {
+            auto t = make_type("keen::ecs::DynamicNetworkLocomotion", K_STRUCT, 8, 4);
+            add_field(t, "currentIdleAnimation", "keen::uint32", 0);
+            add_field(t, "currentWalkAnimation", "keen::uint32", 4);
+            db.add(std::move(t));
+        }
         db.add(make_type("keen::BlobString", K_BLOB_STRING, 8, 4));
         db.add(make_type("keen::BlobVariant", K_BLOB_VARIANT, 12, 4));
         db.add(make_type("keen::BlobArray<keen::BlobVariant>", K_BLOB_ARRAY, 8, 4, "keen::BlobVariant"));
@@ -358,6 +364,7 @@ bool playback_tests() {
         std::vector<KilnAssetKey> listed;
         uint32_t last_played = 0, last_trigger = 0;
         uint8_t next_call = 1;
+        uint32_t locomotion[2] = {10, 20};
         uint8_t actor_buf[48]{};
         uint8_t input_buf[24]{};
         uint8_t ranged_buf[16]{};
@@ -401,12 +408,18 @@ bool playback_tests() {
         out->layout_stamp = 1;
         return KILN_OK;
     };
-    fake.world.game_program_find = [](uint32_t, KilnStr) -> int32_t { return 0; };
-    fake.world.game_program_contract = [](uint32_t, int32_t, uint32_t* c, char*, uint32_t, uint32_t*) -> KilnResult {
-        *c = 0xbf5abdf2;
+    fake.world.game_program_find = [](uint32_t, KilnStr name) -> int32_t {
+        return std::string_view(name.ptr, name.len) == "locomotion_animation" ? 1 : 0;
+    };
+    fake.world.game_program_contract = [](uint32_t, int32_t index, uint32_t* c, char*, uint32_t, uint32_t*) -> KilnResult {
+        *c = index == 1 ? 0xd318945f : 0xbf5abdf2;
         return KILN_OK;
     };
     fake.world.component = [](KilnEntity, uint32_t type, uint32_t* size) -> const void* {
+        if (type == fnv1a("keen::ecs::DynamicNetworkLocomotion")) {
+            *size = sizeof fake.locomotion;
+            return fake.locomotion;
+        }
         if (type == fnv1a("keen::ecs::Actor")) { *size = sizeof fake.actor_buf; return fake.actor_buf; }
         if (type == fnv1a("keen::ecs::ActorInput")) { *size = sizeof fake.input_buf; return fake.input_buf; }
         if (type == fnv1a("keen::ecs::RangedWeapon") && fake.has_ranged) {
@@ -545,9 +558,22 @@ bool playback_tests() {
     KilnPaSequence idle{}, queued{};
     const uint32_t p1 = fnv_guid(pose1_id), p2 = fnv_guid(pose2_id);
 
+    uint32_t rest = 30, walk = 40;
+    say(playback::locomotion(&target, &rest, &walk, &rest, &walk) == KILN_OK && rest == 10 && walk == 20 &&
+        fake.locomotion[0] == 30 && fake.locomotion[1] == 40,
+        "playback: in-place locomotion exchange writes both requested values and returns the previous pair");
+    fake.world.in_program = []() -> uint32_t { return 1; };
+    say(playback::sequence_change(&target, 42, &idle, &queued) == KILN_ERR_WRONG_THREAD,
+        "playback: reject in-program requests before consulting the boot registry");
+    fake.world.in_program = []() -> uint32_t { return 0; };
     const bool idle_ok = cap_ok && playback::sequence_frame(&target, &frame) == KILN_OK && frame.playing == 0 &&
                          playback::sequence_change(&target, p1, &idle, &queued) == KILN_OK && queued.id == p1;
     say(idle_ok, "playback: idle player reports playing=0 and starts saddle pose");
+
+    KilnPaSequence cancel = queued;
+    say(playback::sequence_change(&target, 0, &cancel, &cancel) == KILN_OK && !cancel.id &&
+        playback::sequence_frame(&target, &frame) == KILN_OK && !frame.pending.id,
+        "playback: an in-place ticket cancels its own pending trigger");
 
     // Simulate pose1 active on Actor, input cleared
     std::memset(fake.input_buf, 0, sizeof fake.input_buf);

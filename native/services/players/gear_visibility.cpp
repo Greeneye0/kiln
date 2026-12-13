@@ -39,6 +39,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnPlayersApi* g_players = nullptr;
 const KilnWorldApi* g_world = nullptr;
+bool g_write_hooks_failed = false;
 const KilnOwnersInternalApi* g_owners = nullptr;
 
 std::mutex g_mutex;
@@ -84,9 +85,13 @@ bool caller_alive(KilnOwner owner) {
     return !owner || (g_owners && g_owners->grants(owner, &grants) == KILN_OK);
 }
 
+bool has_program_check() {
+    return g_world && g_world->header.size >= offsetof(KilnWorldApi, in_program) + sizeof(g_world->in_program) &&
+           g_world->in_program;
+}
+
 bool world_writes_api_present() {
-    return g_world &&
-           g_world->header.size >= offsetof(KilnWorldApi, write_info) + sizeof(g_world->write_info) &&
+    return !g_write_hooks_failed && has_program_check() &&
            g_world->component && g_world->component_hash && g_world->write_submit && g_world->write_info &&
            g_world->capabilities && (g_world->capabilities() & KILN_WORLD_CAP_TRACKED_WRITES) != 0;
 }
@@ -184,7 +189,7 @@ void resolve_layout_locked(bool* has_types_service, bool* types_populated) {
     } else if (validate_layout(comp_size, mask_off, mask_size, raw_bits, &resolved, &why)) {
         g_layout = resolved;
         g_layout_why.clear();
-        if (g_world && g_world->component_hash) g_component_hash = g_world->component_hash(kstr(kComponentName));
+        if (has_program_check() && g_world->component_hash) g_component_hash = g_world->component_hash(kstr(kComponentName));
     }
     if (!g_layout.valid) g_layout_why = std::move(why);
     g_layout_settled = true;
@@ -483,7 +488,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
     if (g_owners && (g_owners->header.size < sizeof *g_owners || !g_owners->grants)) g_owners = nullptr;
     g_players = static_cast<const KilnPlayersApi*>(api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     g_world = static_cast<const KilnWorldApi*>(api->service(kstr(KILN_WORLD_SERVICE), 1));
-    if (g_world && g_world->component_hash) {
+    if (has_program_check() && g_world->component_hash) {
         std::lock_guard lock(g_mutex);
         g_component_hash = g_world->component_hash(kstr(kComponentName));
     }
@@ -491,7 +496,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
     KilnHandle tick_sub = 0;
     if (api->subscribe_world(owner, &on_world_event, nullptr, &world_sub) != KILN_OK ||
         api->subscribe_world_tick(owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr, &tick_sub) != KILN_OK) {
-        g_world = nullptr;  // no session refresh or no delayed readback: writes must stay unavailable
+        g_write_hooks_failed = true;  // Keep the phase check for reads even when writes are unavailable.
     }
     report_capability();
 }
@@ -502,6 +507,7 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnPlayerGearVisibility* out) {
     std::memset(out, 0, sizeof *out);
     out->size = out_size;
     if (!entity || !g_api) return KILN_ERR_INVALID_ARGUMENT;
+    if (has_program_check() && g_world->in_program()) return KILN_ERR_WRONG_THREAD;
 
     const GearLayout layout = current_layout();
     if (!layout.valid) return KILN_ERR_UNAVAILABLE;
@@ -532,6 +538,8 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
         return KILN_ERR_WRONG_THREAD;
     }
 
+    if (!has_program_check()) return KILN_ERR_UNAVAILABLE;
+    if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
     const GearLayout layout = current_layout();
     if (!layout.valid || !g_owners || !world_writes_api_present() || !players_records_api_present()) return KILN_ERR_UNAVAILABLE;
 

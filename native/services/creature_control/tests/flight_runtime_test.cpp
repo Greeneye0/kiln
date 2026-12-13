@@ -37,6 +37,7 @@ Layout g_layout{};
 static bool g_world_stopping_flag = false;
 static bool g_flight_runtime_gate = true;
 static bool g_ridden_flight_gate = false;
+static uint32_t g_last_jump_cap = KILN_CAP_REASON_SESSION;
 static uint32_t g_last_flight_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_landing_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
@@ -81,6 +82,7 @@ struct FakeEntity {
     bool exists = true;
     bool has_flying = true;
     bool has_dynamic = true;
+    uint32_t input_size = g_layout.input_size;
     bool has_velocity = true;
     bool has_movement = true;
     bool has_collider = true;
@@ -290,6 +292,7 @@ struct Harness {
         if (is_str(name, "MovementColliderConfig")) return 6;
         if (is_str(name, "MovementCollider")) return 7;
         if (is_str(name, "CurrentTransform")) return 8;
+        if (is_str(name, "ActorInput")) return 9;
         return 0;
     }
     static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
@@ -308,7 +311,7 @@ struct Harness {
             case 5: return ent.has_movement ? ret(ent.movement_bytes.data(), static_cast<uint32_t>(ent.movement_bytes.size())) : nullptr;
             case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
             case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
-            case 9: return g_h->fail_input_write ? nullptr : ret(ent.input_bytes.data(), static_cast<uint32_t>(ent.input_bytes.size()));
+            case 9: return ent.input_size ? ret(ent.input_bytes.data(), ent.input_size) : nullptr;
             default: return nullptr;
         }
     }
@@ -357,8 +360,8 @@ struct Harness {
     static void* KILN_CALL world_write_other(KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) {
         auto it = g_h->entities.find(e);
         if (it == g_h->entities.end() || !it->second.exists) return nullptr;
-        if (g_h->fail_input_write) return nullptr;
-        if (size) *size = static_cast<uint32_t>(it->second.input_bytes.size());
+        if (g_h->fail_input_write || !it->second.input_size) return nullptr;
+        if (size) *size = it->second.input_size;
         return it->second.input_bytes.data();
     }
     static KilnResult KILN_CALL world_program_emit(KilnProgramCtx*, KilnStr event_name, const void* payload, uint32_t size) {
@@ -802,6 +805,13 @@ void test_grounded_takeoff_collider_gate_and_retry() {
         KilnFlightState state{}; state.size = sizeof state;
         CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
         CHECK(!flight_owns_body(2009));
+        body.has_collider = true;
+        body.input_size = g_layout.input_size - 1;
+        CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+        CHECK(!flight_owns_body(2009));
+        body.input_size = 0;
+        CHECK(flight_start(kOwner, &auth, &profile, &state) == KILN_OK && state.result == KILN_FLIGHT_UNSUPPORTED_BODY);
+        CHECK(!flight_owns_body(2009));
     }
     {
         Harness h;
@@ -1222,7 +1232,7 @@ void test_dependency_loss_and_registration_rollback() {
         CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
         CHECK(h.register_flight());
     }
-    for (int missing = 0; missing < 7; ++missing) {
+    for (int missing = 0; missing < 8; ++missing) {
         Harness h;
         switch (missing) {
             case 0: h.world_api.header.size = offsetof(KilnWorldApi, template_component); break;
@@ -1232,6 +1242,7 @@ void test_dependency_loss_and_registration_rollback() {
             case 4: h.missing_hash = "Velocity"; break;
             case 5: h.fail_slot = true; break;
             case 6: h.refuse_neutral = true; break;
+            case 7: h.missing_hash = "ActorInput"; break;
         }
         CHECK(!h.register_flight());
         CHECK(!h.program_each && !h.taps[0].fn && !h.taps[1].fn);
@@ -1270,7 +1281,7 @@ KilnFlightAuthority armed(Harness& h, KilnEntity id, bool momentum = false) {
 }
 
 void test_idle_interrupt_and_renewal() {
-    for (int loss = 0; loss < 7; ++loss) {
+    for (int loss = 0; loss < 8; ++loss) {
         Harness h;
         CHECK(h.register_flight());
         auto& body = h.add_entity(2051);
@@ -1288,6 +1299,7 @@ void test_idle_interrupt_and_renewal() {
             case 4: body.has_dynamic = false; break;
             case 5: body.actor_flags = kReadyBit; break;
             case 6: body.actor_flags = kReadyBit | kGroundedBit; break; // no controlled touchdown
+            case 7: body.input_size = g_layout.input_size - 1; break;
         }
         if (loss == 1 || loss == 2) {
             CHECK(!flight_owns_body(2051));
@@ -1458,9 +1470,9 @@ void test_ground_cleanup_and_resubmission() {
     command.transition_sequence = lease.transition_sequence;
     command.move_x = 1;
     uint32_t result = KILN_GROUND_UNAVAILABLE;
-    h.fail_input_write = true;
+    body.input_size = 0;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_UNSUPPORTED_BODY);
-    h.fail_input_write = false;
+    body.input_size = g_layout.input_size;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     h.tick();
     CHECK(body.read_input_world_move().x == 1);
@@ -1496,6 +1508,49 @@ void test_ground_cleanup_and_resubmission() {
     CHECK(body.read_input_world_move().x == -1);
     ground_program_update(0, 0, 0);
 }
+void test_jump_capability_on_world_change() {
+    Harness h;
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr) -> uint32_t { return 1; };
+    world.game_program_find = [](uint32_t, KilnStr) { return 3; };
+    world.game_program_list = [](uint32_t, int32_t, int32_t, KilnStr* names, uint32_t capacity) {
+        if (capacity < 2) return -1;
+        names[0] = {"Actor", 5};
+        names[1] = {"ActorInput", 10};
+        return 2;
+    };
+    world.game_program_contract = [](uint32_t, int32_t, uint32_t* hash, char*, uint32_t, uint32_t*) -> KilnResult {
+        *hash = 0x334e9f22;
+        return KILN_OK;
+    };
+    world.game_program_wrap = [](KilnOwner, uint32_t, int32_t, int32_t, int32_t, KilnWrapStageFn, void*, KilnHandle* out) -> KilnResult {
+        *out = 7;
+        return KILN_OK;
+    };
+    world.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    world.game_wrap_info = [](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = KILN_WRAP_ACTIVE;
+        return KILN_OK;
+    };
+    world.game_slice_iterate = [](KilnGameSlice*, KilnSliceEntityFn, void*) -> KilnResult { return KILN_OK; };
+    world.game_slice_slot = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t, uint32_t*, uint8_t*) -> void* { return nullptr; };
+    world.game_slice_mark = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t) -> KilnResult { return KILN_OK; };
+    world.game_slice_run_original = [](KilnGameSlice*) -> KilnResult { return KILN_OK; };
+    CHECK(ground_jump_init(&world));
+    KilnTickInfo tick{};
+    tick.clock = tick.clock_period = 1;
+    ground_jump_pre(1, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_NONE);
+    // The host can change worlds without an intervening Pre on an empty server.
+    world.game_program_find = [](uint32_t, KilnStr) { return -1; };
+    ground_jump_pre(2, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_SESSION);
+    world.game_program_find = [](uint32_t, KilnStr) { return 3; };
+    ground_jump_pre(2, &tick);
+    CHECK(g_last_jump_cap == KILN_CAP_REASON_NONE);
+    ground_jump_pre(0, nullptr);
+}
+
 void test_ground_program_dependencies() {
     Harness h;
     std::string why;
@@ -1520,7 +1575,7 @@ void test_ground_program_dependencies() {
 
 namespace kcc {
 void ground_report(uint32_t, const std::string&) {}
-void jump_report(uint32_t, const std::string&) {}
+void jump_report(uint32_t reason, const std::string&) { g_last_jump_cap = reason; }
 }
 
 int main() {
@@ -1534,6 +1589,7 @@ int main() {
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
+    test_jump_capability_on_world_change();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
