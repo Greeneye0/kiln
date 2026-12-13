@@ -1322,4 +1322,57 @@ public sealed class VillagerWalkTests
         Assert.Equal(VillagerWalkState.PathPending, next.State);
         next.Dispose();
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_old_completion_cannot_issue_a_command_on_a_recycled_entity(bool newWorld)
+    {
+        var s = new Script();
+        var old = s.W.Start(Ann, Far, 1);
+        VillagerWalk? stale = null;
+        old.Completion.ContinueWith(_ => stale = s.W.Start(Ann, Far, 1), TaskContinuationOptions.ExecuteSynchronously);
+        if (newWorld) s.Session++;
+        else s.W.IncarnationOf = _ => 2;
+        var next = s.W.Start(Ann, Post, 1);
+        Assert.Equal(newWorld ? VillagerWalkState.Interrupted : VillagerWalkState.Gone, Result(old).State);
+        Assert.NotNull(stale);
+        Assert.Equal(VillagerWalkState.Unavailable, Result(stale).State);
+        Assert.Equal(VillagerWalkState.PathPending, next.State);
+        Assert.Equal(Post, s.Paths.Last().Item3);
+        next.Dispose();
+    }
+
+    [Fact]
+    public void A_world_stop_closes_all_walks_before_delivering_any_callback()
+    {
+        var s = new Script();
+        var ben = new Villager(new EntityId(42), 42);
+        s.At[ben.Entity] = Home;
+        s.Npc[ben.Entity] = ben.NpcId;
+        var first = s.W.Start(Ann, Far, 1);
+        var other = s.W.Start(ben, Post, 1);
+        int? left = null;
+        first.Completion.ContinueWith(_ =>
+        {
+            left = s.W.Count;
+            other.Cancel();
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        s.W.Clear();
+        Assert.Equal(0, left);
+        Assert.Equal(VillagerWalkState.Interrupted, Result(other).State);
+        Assert.Equal(2, s.Unholds);
+    }
+
+    [Fact]
+    public void A_manual_command_before_the_first_pump_of_a_new_world_retires_the_old_world()
+    {
+        var s = new Script();
+        var old = s.W.Start(Ann, Far, 1);
+        s.Session++;
+        s.W.ChangeOrder(Ann.Entity, "Stay")?.Dispose();
+        Assert.Equal(VillagerWalkState.Interrupted, Result(old).State);
+        Assert.Empty(s.Cancels);
+        Assert.Empty(s.GoTos);
+    }
 }

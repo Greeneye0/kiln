@@ -294,6 +294,8 @@ internal sealed class VillagerWalks
     private sealed class Retirement { public volatile bool Retired; }
     private readonly ConditionalWeakTable<ModContext, Retirement> _hooked = new();
     private long _stoppingSession = -1;
+    // Synchronous callbacks for a retired identity cannot command an entity reusing its ID.
+    internal bool RetiredCallback { get; private set; }
     private int _stopHooked;
     private readonly System.Collections.Concurrent.ConcurrentQueue<Action<bool>> _retiringOrders = new();
     private int _retirementHooked;
@@ -333,6 +335,7 @@ internal sealed class VillagerWalks
         var v = walk.Villager;
         var e = v.Entity;
         var point = walk.Target;
+        if (RetiredCallback) return Done(walk, VillagerWalkState.Unavailable, null, "the previous villager or world has retired");
         if (!ServerThread() || !ServerLive() || walk.Session == _stoppingSession)
             return Done(walk, VillagerWalkState.Unavailable, null, "a live server step is required");
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
@@ -425,6 +428,7 @@ internal sealed class VillagerWalks
     // was captured. Accepting an order then would leave it without any future owner cleanup.
     internal IDisposable? Manual(EntityId e, string reason, bool stop = true)
     {
+        if (RetiredCallback) throw new InvalidOperationException("the previous villager or world has retired");
         if (ModContext.CurrentMod is { Alive: false }) throw new InvalidOperationException("the mod has unloaded");
         return ChangeOrder(e, reason, stop: stop);
     }
@@ -450,7 +454,6 @@ internal sealed class VillagerWalks
         if (!OnTickThread() || !ServerThread()) return;
         DrainRetirements(true);
         if (_walks.Count == 0) return;
-        var session = Session();
         var now = Clock();
         foreach (var w in _walks.Values.ToList())
         {
@@ -463,7 +466,7 @@ internal sealed class VillagerWalks
                     End(w, VillagerWalkState.Canceled, "cancelled");
                     continue;
                 }
-                if (w.Session != session || !ServerLive())
+                if (w.Session != Session() || !ServerLive())
                 {
                     End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
                     continue;
@@ -719,6 +722,11 @@ internal sealed class VillagerWalks
     private IDisposable? End(VillagerWalk w, VillagerWalkState state, string? why, bool stop = true, bool defer = false)
     {
         if (w.Settled) return null;
+        if (w.Session != Session())
+        {
+            state = VillagerWalkState.Interrupted;
+            why = "the server world changed";
+        }
         w.State = state;
         var e = w.Villager.Entity;
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
@@ -737,8 +745,13 @@ internal sealed class VillagerWalks
         var sameOrder = false;
         Attempt(() =>
         {
-            if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone ||
-                IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId) return;
+            if (w.Incarnation == 0 || w.Session != Session() || !ServerThread() || !ServerLive() || state == VillagerWalkState.Gone) return;
+            if (IncarnationOf(e) != w.Incarnation || NpcOf(e) != w.NpcId)
+            {
+                state = VillagerWalkState.Gone;
+                why = "he left the world";
+                return;
+            }
             at = PositionOf(e);
             sameOrder = w.Fighter && at != null &&
                 FightOf(e) is { Mode: VillagerCombatMode.Fighting } live && SameOrder(w, live);
@@ -763,8 +776,14 @@ internal sealed class VillagerWalks
         }
         void Finish()
         {
-            DropPath(w);  // cancellation can reenter, so all effects must already be released
-            w.Settle(state, at, why);
+            var outer = RetiredCallback;
+            RetiredCallback = outer || state == VillagerWalkState.Gone || w.Session != Session() || w.Session == _stoppingSession;
+            try
+            {
+                DropPath(w);
+                w.Settle(state, at, why);
+            }
+            finally { RetiredCallback = outer; }
         }
         if (defer) return new Completion(Finish);
         Finish();
@@ -850,7 +869,13 @@ internal sealed class VillagerWalks
     internal void Clear()
     {
         _stoppingSession = Session();
-        foreach (var w in _walks.Values.ToList()) End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false);
+        // Detach the whole world first. An inline callback can otherwise cancel a sibling
+        // still sitting in the snapshot, or see its old order as available.
+        var finishes = new List<IDisposable>();
+        foreach (var w in _walks.Values.ToList())
+            if (End(w, VillagerWalkState.Interrupted, "the server world stopped", stop: false, defer: true) is { } finish)
+                finishes.Add(finish);
+        foreach (var finish in finishes) finish.Dispose();
     }
 
     /// <summary>villagers.walk and villagers.walk.fighting in the capability registry; true when villagers.walk is on.</summary>

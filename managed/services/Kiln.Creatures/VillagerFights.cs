@@ -235,6 +235,7 @@ internal sealed class VillagerFights
     {
         Check(order, v.Entity);
         Check(options);
+        if (Villagers.Walks.RetiredCallback) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
         if (_game.Unavailable() is { } off) return No(VillagerCombatRefusal.Unavailable, off);
@@ -295,6 +296,7 @@ internal sealed class VillagerFights
     internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
     {
         Check(order, v.Entity);
+        if (Villagers.Walks.RetiredCallback) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         Sync();
         if (!_all.TryGetValue(v.Entity, out var f))
             return No(VillagerCombatRefusal.Other, $"villager {v.Entity}: he has no fight order to change (VillagerCombat.Fight gives one)");
@@ -305,6 +307,7 @@ internal sealed class VillagerFights
 
     internal VillagerCombatResult Stand(EntityId e, ModContext? mod)
     {
+        if (Villagers.Walks.RetiredCallback) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         Sync();
         if (!_all.TryGetValue(e, out var f)) return Ok();  // no order: nothing to do
         if (!ReferenceEquals(f.Mod, mod))
