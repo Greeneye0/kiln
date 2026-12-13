@@ -160,5 +160,5 @@ int main() {
         if (map_header_extent() != 0) throw std::runtime_error("a field before the header was scanned");
         kc::E.hm_count = count_at;
     }
-    std::puts("PASS sequence worlds: 21 runtime checks; 8 gamedata/content ABI assertions (the gamedata and content tables grew at their ends)");
+    std::puts("PASS sequence registration, world changes and gamedata/content ABI prefixes");
 }
