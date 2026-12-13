@@ -1501,6 +1501,17 @@ struct Runner::Impl {
                     "GameStart only; " + (available ? std::string("entry backend ready") : reason));
             }
         }
+        // 0.2.0-dev.33 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
+        if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
+            if (spec.texts.empty() || declared::is_declared_name(name)) continue;
+            std::string why;
+            const uint32_t reason = env.game_text_support(name, &why);
+            const bool available = reason == KILN_CAP_REASON_NONE;
+            env.report_cap("registry." + name + ".game_texts", available ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
+                           "GameStart only; " + (available ? std::string("one game entry's own texts: its record gets a text tag of its own on this "
+                                                                         "client, the entries sharing the game's tag keep theirs")
+                                                           : why));
+        }
     }
 };
 

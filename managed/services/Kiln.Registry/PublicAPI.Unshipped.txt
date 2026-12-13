@@ -1,1 +1,4 @@
 #nullable enable
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void

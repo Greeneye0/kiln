@@ -239,6 +239,42 @@ void registry_caps(const std::string& dir) {
     };
     expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
     expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
+
+    // 0.2.0-dev.33 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers
+    {
+        Rows rows;
+        stage::Env e;
+        e.side = "client";
+        e.exe_sha256 = kExe;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) { return map::load_dir(dir, "client", kExe, rm, errs); };
+        e.report_cap = [&](const std::string& name, uint32_t state, uint32_t reason, const std::string& detail) {
+            check(rows.emplace(name, Row{state, reason, detail}).second, "row reported once: " + name);
+            return KILN_OK;
+        };
+        e.game_text_support = [](const std::string& registry, std::string* why) -> uint32_t {
+            if (registry == "items") return KILN_CAP_REASON_NONE;
+            *why = "this kiln.content has no record text backend for " + registry + " yet";
+            return KILN_CAP_REASON_SERVICE_OLDER;
+        };
+        stage::Runner runner(std::move(e));
+        runner.run({});
+        size_t text_rows = 0;
+        for (const gen::Registry& r : gen::kRegistries) text_rows += r.texts[0] != 0;
+        size_t game_text_rows = 0;
+        for (const auto& [name, row] : rows) game_text_rows += name.size() > 11 && name.compare(name.size() - 11, 11, ".game_texts") == 0;
+        check(game_text_rows == text_rows && text_rows >= 3, "one game_texts row per registry whose entries take texts: " + std::to_string(game_text_rows));
+        const auto items = rows.find("registry.items.game_texts");
+        check(items != rows.end() && items->second.state == KILN_CAP_AVAILABLE && items->second.reason == KILN_CAP_REASON_NONE &&
+                  items->second.detail.find("text tag of its own") != std::string::npos,
+              "items: available, the record's own tag");
+        for (const char* name : {"registry.perks.game_texts", "registry.buffs.game_texts"}) {
+            const auto r = rows.find(name);
+            check(r != rows.end() && r->second.state == KILN_CAP_UNAVAILABLE && r->second.reason == KILN_CAP_REASON_SERVICE_OLDER &&
+                      r->second.detail.find("no record text backend") != std::string::npos,
+                  std::string(name) + ": unavailable, service-older, says why");
+        }
+        check(!rows.count("registry.recipes.game_texts"), "a registry whose entries take no texts has no row");
+    }
 }
 
 struct TreeView final : kiln::boot_view::BaseView {
@@ -4468,7 +4504,8 @@ void plan_cache_round_trip(const std::string& dir) {
               {"registry": "recipes", "select": {"id": "game:craft_planks"}, "field": "inputs[0].count", "op": {"mul": 2}},
               {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
               {"registry": "items", "select": "game:*", "field": "maxStack", "op": {"mul": 2, "max": 9999}},
-              {"registry": "items", "select": {"id": "game:nothing_here"}, "field": "maxStack", "op": 5}]}})"}}, schema);
+              {"registry": "items", "select": {"id": "game:nothing_here"}, "field": "maxStack", "op": 5},
+              {"registry": "items", "select": "game:plank", "gameTexts": true, "name": {"en": "Board", "de": "Brett"}}]}})"}}, schema);
     };
     stage::Runner r(std::move(e));
     const auto docs = old_patch();
@@ -4493,6 +4530,11 @@ void plan_cache_round_trip(const std::string& dir) {
     line = !p.result.lines.empty();
     check(element && added && line && !p.old.empty() && !p.places.empty(), "element rows with their spec, entry adds, lines, old rows, places: " +
                                                                               j["plan"].dump().substr(0, 600));
+    // 0.2.0-dev.33 F: a game entry's own texts come back with their writers
+    const auto gt = p.result.game_texts.find({"items", "game:plank"});
+    check(gt != p.result.game_texts.end() && gt->second.texts.at("name").at("de") == "Brett" && gt->second.by.at("name").at("en") == "bigmod" &&
+              gt->second.mods == std::vector<std::string>({"bigmod"}),
+          "a game entry's own texts, who shows them and the mods");
 }
 
 // Review of G2: a kept plan's rows keep their generation and a "base": "game" row its game value. A hit takes the plan's result

@@ -312,6 +312,16 @@ public sealed class RegistryStage
         if (!Writable(_target)) return;
         Record(edit);
     }
+    // 0.2.0-dev.33 F: the shown texts of ONE entry by its exact id, opting in to a game entry ("gameTexts": true, ir.cpp)
+    internal void SetTexts(string registry, RegistryId id, RegistryTexts texts)
+    {
+        if (id.Value is null) throw new ArgumentException("give an entry's id (RegistryId.Game(\"<name>\") or \"<mod>:<name>\")", nameof(id));
+        ArgumentNullException.ThrowIfNull(texts);
+        var edit = new JsonObject { ["registry"] = registry, ["select"] = id.Value, ["gameTexts"] = true };
+        texts.WriteTo(edit, nameof(texts));
+        if (!Writable(_target)) return;
+        Record(edit);
+    }
     internal void RemoveEntry(string registry, string pattern)
     {
         ArgumentException.ThrowIfNullOrEmpty(pattern);
@@ -623,6 +633,7 @@ public sealed class RegistryEntries<T> where T : IRegistryEntry
     internal void AddLikeCore(RegistryId id, RegistryId like, Action<T> configure, JsonObject? given = null, RegistryTexts? texts = null) =>
         _stage.AddEntry(_registry, id, like, _create, configure, given, texts);
     internal void SetTextsCore(string pattern, RegistryTexts texts) => _stage.SetTexts(_registry, pattern, texts);
+    internal void SetTextsCore(RegistryId id, RegistryTexts texts) => _stage.SetTexts(_registry, id, texts);
     internal void RemoveCore(string pattern) => _stage.RemoveEntry(_registry, pattern);
     /// <summary>One entry by its Kiln id.</summary>
     public T this[RegistryId id]

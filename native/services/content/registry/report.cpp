@@ -235,6 +235,15 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
     };
     doc["added"] = entries(r.added, true);
     doc["removed"] = entries(r.removed, false);
+    // 0.2.0-dev.33 F: game entries' own texts ("gameTexts"), who shows each and every mod that gave one; left out when none
+    if (!r.game_texts.empty()) {
+        json g = json::array();
+        for (const auto& [ref, t] : r.game_texts) {
+            if (g.size() >= caps.entries) break;
+            g.push_back({{"registry", ref.registry}, {"id", ref.id}, {"texts", t.texts}, {"by", t.by}, {"mods", t.mods}});
+        }
+        doc["gameTexts"] = std::move(g);
+    }
 
     doc["counts"] = {{"fields", r.fields.size()}, {"conflicts", lines.size()}, {"refused", errors}, {"added", r.added.size()}, {"removed", r.removed.size()}};
     // refused rows that wait for a restart (the stable token RESTART_REQUIRED_TOKEN first): what a reload, a live edit or a

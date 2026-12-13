@@ -624,15 +624,20 @@ bool selector_of(const json& j, Selector* s, std::string* err) {
 bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std::string* err) {
     if (!e.is_object()) return *err = "an edit is an object", false;
     static const char* const known[] = {"n", "registry", "select", "field", "op", "list", "entry", "id", "like", "fields", "exclusive", "yield", "raw",
-                                        "name", "description"};
+                                        "name", "description", "gameTexts"};
     for (const auto& [k, v] : e.items())
         if (std::none_of(std::begin(known), std::end(known), [&](const char* x) { return k == x; })) return *err = "unknown member \"" + k + "\"", false;
     if (!e.contains("registry") || !e["registry"].is_string()) return *err = "\"registry\" names the registry", false;
     out->registry = e["registry"].get<std::string>();
     const RegistrySpec* reg = schema.registry(out->registry);
     if (!reg) return *err = "no registry \"" + out->registry + "\"", false;
-    for (const char* k : {"exclusive", "yield"})
+    for (const char* k : {"exclusive", "yield", "gameTexts"})
         if (e.contains(k) && !e[k].is_boolean()) return *err = std::string("\"") + k + "\" is true or false", false;
+    // 0.2.0-dev.33 F: "gameTexts" belongs to an alter or final edit of texts alone (checked where that edit is read)
+    if (e.value("gameTexts", false) && !(e.contains("name") || e.contains("description")))
+        return *err = "\"gameTexts\" opts a texts edit (\"name\", \"description\") in to one game entry; this edit gives no text", false;
+    if (e.value("gameTexts", false) && (e.contains("raw") || e.contains("entry")))
+        return *err = "\"gameTexts\" belongs to an edit of one entry's name or description, not to an entry add, remove or raw edit", false;
     out->exclusive = e.value("exclusive", false);
     out->yield = e.value("yield", false);
     if (e.contains("raw")) {  // the Advanced tier (D5): raw game member paths
@@ -709,6 +714,11 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         for (const char* k : {"field", "op", "list", "id", "like", "fields", "exclusive", "yield"})
             if (e.contains(k)) return *err = std::string("an edit of an entry's name or description has no \"") + k + "\" (it names the texts only)", false;
         if (!e.contains("select") || !selector_of(e["select"], &out->select, err)) return err->empty() ? (*err = "\"select\" names the entries", false) : false;
+        out->game_texts = e.value("gameTexts", false);
+        // F: one exact id, nothing that could reach a second entry (a glob, a where or traits): the opt-in names one record
+        if (out->game_texts && (!out->select.exact() || out->select.id.empty() || (out->select.where.is_object() && !out->select.where.empty()) ||
+                                !out->select.has.empty() || !out->select.has_not.empty()))
+            return *err = "\"gameTexts\" names one entry by its exact id (\"select\": \"game:<name>\"), never a pattern, where or traits", false;
         return texts_of(e, *reg, out->registry, &out->texts, err);
     }
     if (!e.contains("select") || !selector_of(e["select"], &out->select, err)) return err->empty() ? (*err = "\"select\" names the entries", false) : false;
@@ -1336,6 +1346,7 @@ json batch_json(const Batch& b) {
             o["select"] = selector_json(e.select);
         } else if (!e.texts.empty()) {  // 32.37 lane G: an entry's shown texts
             o["select"] = selector_json(e.select);
+            if (e.game_texts) o["gameTexts"] = true;  // 0.2.0-dev.33 F
             for (const auto& [slot, t] : e.texts) o[slot] = text_set_json(t);
         } else if (e.map_key) {  // dev.32 R2d: a raw map's key, its op as written
             o["select"] = selector_json(e.select);
