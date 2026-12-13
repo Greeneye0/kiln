@@ -50,6 +50,7 @@ public sealed class VillagerWalkTests
                 Why = name => $"{name} is off in the test",
                 CurrentMod = () => Mod,
                 PositionOf = e => At.TryGetValue(e, out var p) ? p : null,
+                IncarnationOf = _ => 1,
                 NpcOf = e => Npc.TryGetValue(e, out var n) ? n : null,
                 StateOf = _ => State,
                 TeleportsOf = _ => Teleports,
@@ -493,6 +494,7 @@ public sealed class VillagerWalkTests
         Assert.Null(VillagerWalks.WalkOff(_ => true, n => n));
         Assert.Equal("needs queries.path: off", VillagerWalks.WalkOff(n => n != "queries.path", _ => "off"));
         Assert.Equal("needs villagers.hold: off", VillagerWalks.WalkOff(n => n != Villagers.HoldCapability, _ => "off"));
+        Assert.Equal("needs world.entity_incarnation: off", VillagerWalks.WalkOff(n => n != "world.entity_incarnation", _ => "off"));
         Assert.Null(VillagerWalks.FightingOff(_ => true, n => n, postWalk: true));
         Assert.Contains("villager_return_to_post", VillagerWalks.FightingOff(_ => true, n => n, postWalk: false));
         Assert.Equal("needs villagers.combat: off", VillagerWalks.FightingOff(n => n != "villagers.combat", _ => "off", true));
@@ -693,5 +695,22 @@ public sealed class VillagerWalkTests
         s.Step();
         Assert.Equal(VillagerWalkState.Canceled, Result(w).State);
         Assert.Single(s.Cancels);
+    }
+
+    [Fact]
+    public void Reused_entity_and_roster_ids_cannot_inherit_a_walk_or_supply_arrival()
+    {
+        var s = new Script();
+        var first = s.W.Start(Ann, Far, 1);
+        s.Answer(QueryPathStatus.Found, true);
+        s.W.IncarnationOf = _ => 2;
+        s.At[Ann.Entity] = Far;
+        s.Step(5000);
+        Assert.Equal(VillagerWalkState.Gone, Result(first).State);
+        Assert.Null(Result(first).Position);
+        Assert.Empty(s.GoTos);
+        s.W.IncarnationOf = _ => 0;
+        Assert.Equal(VillagerWalkState.Unavailable, Result(s.W.Start(Ann, Post, 1)).State);
+        Assert.Equal(1, s.Holds);
     }
 }

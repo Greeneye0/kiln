@@ -447,7 +447,8 @@
         "capabilities": [
           "kiln.creatures",
           "villagers.hold",
-          "queries.path"
+          "queries.path",
+          "world.entity_incarnation"
         ]
       },
       "writes": [

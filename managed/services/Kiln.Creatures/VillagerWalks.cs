@@ -151,7 +151,7 @@ public sealed class VillagerWalk : IDisposable
     internal readonly Creatures.OwnerKey NativeOwner = Creatures.OwnerKey.Named($"kiln.villagers:walk:{Interlocked.Increment(ref _nextOwner)}");
     internal readonly ModContext? Mod;
     internal readonly long Session;
-    internal uint NpcId;
+    internal uint NpcId, Incarnation;
     internal bool Fighter, Held, Widened, Reached, Sent, Settled;
     internal volatile bool CancelRequested;       // set from any thread; the next step ends the walk
     internal VillagerFightOrder? Order;           // the live fight order object at the start (reference identity)
@@ -228,6 +228,12 @@ internal sealed class VillagerWalks
     internal Func<string, string> Why = static name => Capabilities.Why(name);
     internal Func<ModContext?> CurrentMod = static () => ModContext.CurrentMod;
     internal Func<EntityId, WorldPosition?> PositionOf = static e => World.TryGetPosition(e, out var p) ? p : null;
+    internal Func<EntityId, uint> IncarnationOf = static e =>
+    {
+        if (!Capabilities.Is("world.entity_incarnation")) return 0;
+        var entity = WorldConcurrent.OpenForService(GameVillagerCombat.Owner.Native, e);
+        return entity.IsOk ? entity.Value.Generation : 0;
+    };
     internal Func<EntityId, uint?> NpcOf = static e => Villagers.Of(e) is { } v ? v.NpcId : null;
     internal Func<EntityId, VillagerState> StateOf = static e => World.TryRead<byte>(e, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
@@ -305,6 +311,9 @@ internal sealed class VillagerWalks
             return Done(walk, VillagerWalkState.Interrupted, null, "the server world changed");
         if (Retired(walk.Mod)) return Done(walk, VillagerWalkState.Canceled, null, "the mod unloaded");
         if (PositionOf(e) is not { } at || NpcOf(e) != v.NpcId) return Done(walk, VillagerWalkState.Gone, null, "he is not in the world");
+        walk.Incarnation = IncarnationOf(e);
+        if (walk.Incarnation == 0)
+            return Done(walk, VillagerWalkState.Unavailable, at, "the server cannot identify this villager's incarnation");
         if (FightOf(e) is { } f)
         {
             if (!ReferenceEquals(f.Owner, walk.Mod))
@@ -389,7 +398,7 @@ internal sealed class VillagerWalks
                 End(w, VillagerWalkState.Interrupted, "the server world changed", stop: false);
                 continue;
             }
-            if (PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
+            if (IncarnationOf(e) != w.Incarnation || PositionOf(e) is not { } at || NpcOf(e) != w.NpcId)
             {
                 End(w, VillagerWalkState.Gone, "he left the world", stop: false);
                 continue;
@@ -588,7 +597,7 @@ internal sealed class VillagerWalks
         if (_walks.TryGetValue(e, out var cur) && ReferenceEquals(cur, w)) _walks.Remove(e);
         DropPath(w);
         var sameWorld = w.Session == Session() && ServerThread() && ServerLive();
-        var at = sameWorld ? PositionOf(e) : null;
+        var at = sameWorld && state != VillagerWalkState.Gone && IncarnationOf(e) == w.Incarnation ? PositionOf(e) : null;
         if (w.Widened && (!sameWorld || !Narrow(w.Villager))) _narrowAll = true;
         if (w.Held) Unhold(e);
         if (w.Fighter)
@@ -663,7 +672,7 @@ internal sealed class VillagerWalks
     /// <summary>Why villagers.walk is off; null when on. Pure.</summary>
     internal static string? WalkOff(Func<string, bool> on, Func<string, string> why)
     {
-        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path"])
+        foreach (var need in (string[])["kiln.creatures", Villagers.HoldCapability, "queries.path", "world.entity_incarnation"])
             if (!on(need)) return $"needs {need}: {why(need)}";
         return null;
     }
