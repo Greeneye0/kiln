@@ -43,8 +43,8 @@ enum {
     /* Since 0.2.0-dev.32.38, with SET only. Supply the hovered voxel material in reserved (0..255, 0 = none).
      * Without MATERIAL, a valid game hit at the exact target keeps its material; otherwise (since 0.2.0-dev.33.1;
      * 0 before) Kiln reads the terrain material (1..127) at the target from the live client voxel world, falling back
-     * to 0 when there is no terrain there, the tile is not loaded, the surface is a prop or building block, or the
-     * voxel grid is unavailable. */
+     * to 0 when no terrain lies within 0.375 m along -normal (air, the top of a tall prop), the first matter there is
+     * a building block, the tile is not loaded, or the voxel grid is unavailable. */
     KILN_BUILD_CURSOR_TARGET_MATERIAL = 1u << 1,
 };
 

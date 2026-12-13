@@ -68,15 +68,16 @@ byte explicitly. On 0.2.0-dev.32.38 up to 0.2.0-dev.33.1, a moved target without
 
 | What you pass | Material the game sees |
 |---|---|
-| `session.SetTarget(at, normal)` or `session.SetTargetWithMaterial(at, normal, null)` | The current building query's material if it hit exactly `at` in game coordinates; otherwise the terrain material (`1..127`) sampled at `at` from the live client voxel world. Falls back to `0` when there is no terrain there, the tile is not loaded, the surface is a prop in air or a building block (`128..255`), or the client voxel grid (`build.read`) is unavailable. |
+| `session.SetTarget(at, normal)` or `session.SetTargetWithMaterial(at, normal, null)` | The current building query's material if it hit exactly `at` in game coordinates; otherwise the terrain material (`1..127`) sampled at `at` from the live client voxel world. Falls back to `0` when no terrain lies within `0.375 m` along `-normal` (in the air, or on top of a tall prop), the first matter there is a building block (`128..255`), the tile is not loaded, or the client voxel grid (`build.read`) is unavailable. |
 | `session.SetTargetWithMaterial(at, normal, material: 0)` | No material (`0`), even on an exact hit or over terrain. |
 | `session.SetTargetWithMaterial(at, normal, material: soil)` | The explicit byte you supplied (overrides world sampling). The game still checks whether the plant accepts it. |
 
 When automatic terrain sampling cannot read terrain at `at`, it keeps the prior fallback (`0`):
-- **Air or a prop above terrain**: probing stops within `0.375 m` (`3/4` of a `0.5 m` cell) along `-normal`, so targets
-  in the air or on props `>= 0.5 m` above soil report `0`. Voxel sampling reads the terrain grid only (not entity
-  colliders), so a sub-voxel prop sitting directly on soil with no air gap still sees the soil voxel underneath unless
-  the mod passes an explicit material with `SetTargetWithMaterial(..., material: 0)`.
+- **Air or a prop above terrain**: probing stops `0.375 m` (`3/4` of a `0.5 m` cell) along `-normal`, so a target
+  more than `0.375 m` above the top of the ground's highest voxel cell reports `0`. The visible surface lies inside
+  that cell, so depending on how full the cell is, a target up to about `0.9 m` above a thin top layer can still read
+  its soil. Voxel sampling reads the terrain grid only (not entity colliders), so a target on a low prop standing on
+  soil reads the soil under it unless the mod passes an explicit material with `SetTargetWithMaterial(..., material: 0)`.
 - **Building blocks (`128..255`)**: hitting an occupied building-block cell stops the probe and reports `0` (it never
   punches through a floor to read soil underneath).
 - **Unloaded tiles or unavailable voxel grid**: Kiln checks streaming tile residency read-only (`build/VoxelGridReady`)

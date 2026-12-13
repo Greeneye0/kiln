@@ -518,6 +518,12 @@ void terrain_material_sampling() {
           "voxel: partial Farm Soil cell over Stone reads Farm Soil, not Stone");
     check(sample(11.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
           "voxel: slightly rising Farm Soil bed (target 5 cm into Stone below top Farm Soil) reads top Farm Soil");
+    // The probe reaches 0.375 m along -normal, measured from the top of the ground's cell (100.5 m here), not from the
+    // visible surface inside it: the documented bound.
+    check(sample(11.25, 100.85, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: a target 0.35 m above the partial cell's top still reads its Farm Soil");
+    check(!sample(11.25, 100.90, 12.25, 0, 1, 0, &mat) && mat == 0,
+          "voxel: a target 0.4 m above the ground's top cell reads 0");
 
     // Thin terrain sliver (fill <= 8) is ignored, matching the game's ground ray filter:
     // column (24, *, 24) -> x=[12.0,12.5): cy=200 grassland dirt (1, fill 8) over empty air

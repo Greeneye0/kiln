@@ -116,8 +116,9 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// The game's current valid hit supplies the voxel material at an exact position match; otherwise Kiln reads the
     /// terrain material (1–127) at the target from the live client world so items with <c>allowedVoxels</c> (such as
     /// seedlings) see real soil automatically (since 0.2.0-dev.33.1; an older host reports no material for a moved
-    /// target). Falls back to no material (0) when there is no terrain at the target, the tile is not loaded, the
-    /// target is on a prop or building block, or the voxel grid is unavailable. Any thread.</summary>
+    /// target). Falls back to no material (0) when no terrain lies within 0.375 m below the target along the normal (in
+    /// the air, or on top of a tall prop), the target is on a building block, the tile is not loaded, or the voxel grid
+    /// is unavailable. Any thread.</summary>
     /// <returns>True if the session accepted the target.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate is nonfinite or outside the open range
     /// ±2^31 metres, or the normal is nonfinite or too short to normalise.</exception>
@@ -132,7 +133,7 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     /// is a 32-bit ID). Zero explicitly means no material even over terrain.
     /// Null matches <see cref="SetTarget(WorldPosition, Vector3)"/>: keeps an exact valid hit's material, otherwise
     /// samples the live client voxel world for terrain material (1–127), falling back to zero when unreadable,
-    /// unloaded, air, a prop or a building block.</param>
+    /// unloaded, in the air or on top of a tall prop, or on a building block.</param>
     /// <returns>True if accepted. False if the session ended or the host refused the target, including an explicit
     /// material on an older host. A refusal can leave a previous target in place.</returns>
     /// <remarks>The target applies from the next cursor step until replaced, cleared or ended. With an explicit
