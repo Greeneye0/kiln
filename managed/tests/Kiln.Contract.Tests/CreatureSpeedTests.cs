@@ -281,6 +281,29 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_refused_last_clear_is_retried_even_without_an_owner()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrWrongThread;
+        Mod.Retire();
+        CreatureSpeedFake.SetRc = 0;
+        Step(7);
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
+    public void Failed_replacement_then_unload_clears_the_previous_native_table()
+    {
+        CreatureAttackSpeed.Set(C(Wolf), 2.0);
+        CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrUnavailable;
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 3.0));
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+        CreatureSpeedFake.SetRc = 0;
+        Mod.Retire();
+        Assert.Empty(CreatureSpeedFake.Last);
+    }
+
+    [Fact]
     public void Two_mods_values_multiply_and_each_replaces_only_its_own()
     {
         Assert.True(CreatureAttackSpeed.Available);
@@ -463,16 +486,17 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     }
 
     [Fact]
-    public void A_refused_table_is_pushed_again_at_the_next_check()
+    public void A_refused_first_install_never_activates_later()
     {
         CreatureSpeedFake.SetRc = CreatureSpeedNative.ErrUnavailable;
-        CreatureAttackSpeed.Set(C(Wolf), 2.0);  // kept; the native refusal is logged once
+        AssertUnavailable("combat.creature_speed", () => CreatureAttackSpeed.Set(C(Wolf), 2.0));
         Assert.Empty(CreatureSpeedFake.Pushed);
         Assert.Empty(CreatureAttackSpeedState.Applied);
-        Assert.Equal(2.0, CreatureAttackSpeed.Get(C(Wolf)));
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(C(Wolf)));
         CreatureSpeedFake.SetRc = 0;
         Step(7);
-        Assert.Equal([(Wolf, 3u, 2.0f)], CreatureSpeedFake.Last);
+        Mod.Retire();
+        Assert.Empty(CreatureSpeedFake.Pushed);
     }
 
     [Fact]

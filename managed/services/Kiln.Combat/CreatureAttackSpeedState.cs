@@ -120,6 +120,7 @@ internal static unsafe class CreatureAttackSpeedState
         }
         if (!TrySerial(creature, out var serial)) return;
         var mod = ModContext.CurrentMod;
+        EnsureWatchers();
         lock (Gate)
         {
             if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
@@ -132,10 +133,17 @@ internal static unsafe class CreatureAttackSpeedState
             NewSessionLocked();
             var key = (object?)mod ?? NoMod;
             if (!ByMod.TryGetValue(key, out var values)) ByMod[key] = values = new Dictionary<uint, Value>();
-            values[e] = new Value(incarnation, serial, multiplier);  // replaces this mod's value, also one for an earlier body
+            var replace = values.TryGetValue(e, out var previous) && previous.Incarnation == incarnation;
+            values[e] = new Value(incarnation, serial, multiplier);
+            if (!ApplyLocked())
+            {
+                if (replace) values[e] = previous;
+                else values.Remove(e);
+                if (values.Count == 0) ByMod.Remove(key);
+                throw CreatureSpeedCaps.Off(Capability, "CreatureAttackSpeed.Set: the native service refused the rate table");
+            }
         }
-        EnsureWatchers();  // even an identity product must retire with the world
-        Apply();
+        ActionSpeedRelay.Start();
     }
 
     public static void Clear(EntityRef creature)
@@ -252,16 +260,17 @@ internal static unsafe class CreatureAttackSpeedState
     /// <summary>Recomputes and pushes the effective rows to the native table (when they changed).</summary>
     internal static void Apply()
     {
-        Dictionary<uint, (uint Incarnation, double Rate)> next;
-        lock (Gate)
-        {
-            next = ComputeLocked();
-            if (Same(next, _applied)) return;
-            _applied = next;
-        }
-        if (!Push(next))
-            lock (Gate) _applied = new Dictionary<uint, (uint, double)>();  // refused: pushed again at the next change or check
-        ActionSpeedRelay.Start();  // the instances go to joined clients over kiln:speed
+        lock (Gate) ApplyLocked();
+    }
+
+    // Commit only a successful publication. A failed removal leaves the last published rows for a cleanup retry.
+    private static bool ApplyLocked()
+    {
+        var next = ComputeLocked();
+        if (Same(next, _applied)) return true;
+        if (!Push(next)) return false;
+        _applied = next;
+        return true;
     }
 
     private static bool Same(Dictionary<uint, (uint, double)> a, Dictionary<uint, (uint, double)> b) =>
@@ -385,7 +394,7 @@ internal static unsafe class CreatureAttackSpeedState
         else if (step % 30 == 7)
         {
             bool any;
-            lock (Gate) any = ByMod.Count > 0;
+            lock (Gate) any = ByMod.Count > 0 || _applied.Count > 0;
             if (any) Apply();
         }
     }
