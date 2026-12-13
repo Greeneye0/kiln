@@ -423,6 +423,9 @@ void interrupted_soil_writes() {
           "soil: ending the world during a material write prevents publication");
 }
 
+// Farm Soil's level-6 cell material (Build_TerrainMaterial_T1_Farmsoil, managed/Kiln.TestKit/Fakes/WorldTables/TerrainPool.json).
+constexpr uint8_t kFarmSoil = 39;
+
 struct FakeVoxelWorld {
     uint32_t session = kWorld;
     bc::VoxelGridGeom geom{{0.0, 0.0, 0.0}, 0.5, {20480, 8192, 20480}};
@@ -489,46 +492,46 @@ void terrain_material_sampling() {
     };
 
     // Column (20, *, 24) -> world x=[10.0,10.5), z=[12.0,12.5):
-    // y=100.0..100.5 (cy=200): Farm Soil (63), solid (255), over Dirt (2) at cy=199, air with soil byte (0x003f) at cy=201
+    // y=100.0..100.5 (cy=200): Farm Soil (39), solid (255), over Stone (2) at cy=199, air with soil byte (0x0027) at cy=201
     world.set(20, 199, 24, 2, 255);
-    world.set(20, 200, 24, 63, 255);
-    world.set(20, 201, 24, 63, 0);
+    world.set(20, 200, 24, kFarmSoil, 255);
+    world.set(20, 201, 24, kFarmSoil, 0);
 
     uint8_t mat = 99;
-    check(sample(10.25, 100.50, 12.25, 0, 1, 0, &mat) && mat == 63,
-          "voxel: exact top face of Farm Soil reads 63 despite fill-0 air cell above");
-    check(sample(10.25, 100.49, 12.25, 0, 1, 0, &mat) && mat == 63,
-          "voxel: 1 cm inside Farm Soil surface reads 63");
-    check(sample(10.25, 100.65, 12.25, 0, 1, 0, &mat) && mat == 63,
-          "voxel: slightly dipping bed (15 cm above soil) still reads 63");
+    check(sample(10.25, 100.50, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: exact top face of Farm Soil reads Farm Soil despite fill-0 air cell above");
+    check(sample(10.25, 100.49, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: 1 cm inside Farm Soil surface reads Farm Soil");
+    check(sample(10.25, 100.65, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: slightly dipping bed (15 cm above soil) still reads Farm Soil");
     check(!sample(10.25, 101.00, 12.25, 0, 1, 0, &mat) && mat == 0,
           "voxel: prop top 0.5 m above Farm Soil reads 0 (does not leak soil beneath)");
     check(!sample(10.25, 103.00, 12.25, 0, 1, 0, &mat) && mat == 0,
           "voxel: air target far above terrain reads 0");
 
     // Partial surface cell: column (22, *, 24) -> x=[11.0,11.5):
-    // cy=199 Dirt (255), cy=200 Farm Soil (fill 128), cy=201 air (0x003f)
+    // cy=199 Stone (2, fill 255), cy=200 Farm Soil (fill 128), cy=201 air (0x0027)
     world.set(22, 199, 24, 2, 255);
-    world.set(22, 200, 24, 63, 128);
-    world.set(22, 201, 24, 63, 0);
-    check(sample(11.25, 100.25, 12.25, 0, 1, 0, &mat) && mat == 63,
-          "voxel: partial Farm Soil cell over Dirt reads Farm Soil (63), not Dirt");
-    check(sample(11.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == 63,
-          "voxel: slightly rising Farm Soil bed (target 5 cm into Dirt below top Farm Soil) reads top Farm Soil (63)");
+    world.set(22, 200, 24, kFarmSoil, 128);
+    world.set(22, 201, 24, kFarmSoil, 0);
+    check(sample(11.25, 100.25, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: partial Farm Soil cell over Stone reads Farm Soil, not Stone");
+    check(sample(11.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
+          "voxel: slightly rising Farm Soil bed (target 5 cm into Stone below top Farm Soil) reads top Farm Soil");
 
     // Thin terrain sliver (fill <= 8) is ignored, matching the game's ground ray filter:
-    // column (24, *, 24) -> x=[12.0,12.5): cy=200 grass (fill 8) over empty air
+    // column (24, *, 24) -> x=[12.0,12.5): cy=200 grassland dirt (1, fill 8) over empty air
     world.set(24, 200, 24, 1, 8);
     check(!sample(12.25, 100.25, 12.25, 0, 1, 0, &mat) && mat == 0,
           "voxel: thin terrain sliver (fill <= 8) without solid terrain below reads 0");
     // Thin sliver over solid Farm Soil finds the solid Farm Soil underneath
-    world.set(24, 199, 24, 63, 255);
-    check(sample(12.25, 100.10, 12.25, 0, 1, 0, &mat) && mat == 63,
+    world.set(24, 199, 24, kFarmSoil, 255);
+    check(sample(12.25, 100.10, 12.25, 0, 1, 0, &mat) && mat == kFarmSoil,
           "voxel: thin terrain sliver over Farm Soil steps through to Farm Soil");
 
     // Building block (material >= 128) over Farm Soil stops and returns 0 (not terrain):
     // column (26, *, 24) -> x=[13.0,13.5): cy=199 Farm Soil, cy=200 Wood block (143, fill 255), cy=201 room air (143, fill 0)
-    world.set(26, 199, 24, 63, 255);
+    world.set(26, 199, 24, kFarmSoil, 255);
     world.set(26, 200, 24, 143, 255);
     world.set(26, 201, 24, 143, 0);
     check(!sample(13.25, 100.50, 12.25, 0, 1, 0, &mat) && mat == 0,
@@ -538,7 +541,7 @@ void terrain_material_sampling() {
     check(!sample(13.25, 99.95, 12.25, 0, 1, 0, &mat) && mat == 0,
           "voxel: rising check hitting building block over Farm Soil reads 0");
 
-    // Non-vertical surface normal (vertical terrain bank): cx=29 is Stone (5), cx=30 is air
+    // Non-vertical surface normal (vertical terrain bank): cx=29 is terrain material 5, cx=30 is air
     world.set(29, 200, 24, 5, 255);
     check(sample(15.00, 100.25, 12.25, 1, 0, 0, &mat) && mat == 5,
           "voxel: vertical terrain face probes along -normal and reads 5");
@@ -559,19 +562,19 @@ void terrain_material_sampling() {
     uint64_t s = 0;
     bc::begin(env(), kMod, &s);
 
-    // 1. Snapped SetTarget (no MATERIAL flag) on Farm Soil when game crosshair hit elsewhere (e.g. grass 1 at x=9.25)
+    // 1. Snapped SetTarget (no MATERIAL flag) on Farm Soil when game crosshair hit elsewhere (e.g. grassland dirt 1 at x=9.25)
     auto crosshair = target(9.25, 100.50, 12.25);
     bc::set(env(), kMod, s, &crosshair);
     bc::apply(f.base(), kMem);  // seeds frame with game-like hit at x=9.25
-    f.b[kMaterialAt] = 1;       // crosshair hit grass
+    f.b[kMaterialAt] = 1;       // crosshair hit grassland dirt
     f.b[kValidAt] = 1;
 
     auto snapped = target(10.25, 100.50, 12.25);  // SetTarget without explicit material, moved 1 m onto Farm Soil
     bc::set(env(), kMod, s, &snapped);
     world.reads.store(0);
     bc::apply(f.base(), kMem, &v);
-    check(f.valid() == 1 && f.material() == 63 && f.pos(0) == int64_t{41} << 30 && world.reads.load() == 1,
-          "voxel apply: moved SetTarget on Farm Soil writes terrain material 63 and position into frame");
+    check(f.valid() == 1 && f.material() == kFarmSoil && f.pos(0) == int64_t{41} << 30 && world.reads.load() == 1,
+          "voxel apply: moved SetTarget on Farm Soil writes Farm Soil and position into frame");
 
     // 2. Exact game hit keeps the game's own material without touching the voxel grid
     f.b[kMaterialAt] = 77;
@@ -602,27 +605,27 @@ void terrain_material_sampling() {
     // 4. Moved SetTarget on building block, air/prop, unloaded tile, or nullptr voxels writes 0
     auto on_block = target(13.25, 100.50, 12.25);
     bc::set(env(), kMod, s, &on_block);
-    f.b[kMaterialAt] = 63;
+    f.b[kMaterialAt] = kFarmSoil;
     f.b[kValidAt] = 0;
     bc::apply(f.base(), kMem, &v);
     check(f.valid() == 1 && f.material() == 0, "voxel apply: SetTarget on building block writes 0");
 
     auto in_air = target(10.25, 101.00, 12.25);
     bc::set(env(), kMod, s, &in_air);
-    f.b[kMaterialAt] = 63;
+    f.b[kMaterialAt] = kFarmSoil;
     f.b[kValidAt] = 0;
     bc::apply(f.base(), kMem, &v);
     check(f.valid() == 1 && f.material() == 0, "voxel apply: SetTarget on prop/air writes 0");
 
     bc::set(env(), kMod, s, &snapped);
     world.loaded = false;
-    f.b[kMaterialAt] = 63;
+    f.b[kMaterialAt] = kFarmSoil;
     f.b[kValidAt] = 0;
     bc::apply(f.base(), kMem, &v);
     check(f.valid() == 1 && f.material() == 0, "voxel apply: unloaded tile falls back to 0");
     world.loaded = true;
 
-    f.b[kMaterialAt] = 63;
+    f.b[kMaterialAt] = kFarmSoil;
     f.b[kValidAt] = 0;
     bc::apply(f.base(), kMem, nullptr);
     check(f.valid() == 1 && f.material() == 0, "voxel apply: no voxel source falls back to 0");
@@ -717,7 +720,7 @@ void producer_allocates_nothing() {
     auto t = target(10.25, 100.50, 12.25);
     bc::set(env(), kMod, s, &t);
     FakeVoxelWorld world;
-    world.set(20, 200, 24, 63, 255);
+    world.set(20, 200, 24, kFarmSoil, 255);
     const auto v = world.view();
     Frame f;
     t_allocs = 0;
@@ -727,7 +730,7 @@ void producer_allocates_nothing() {
         bc::apply(f.base(), kMem, &v);
     }
     t_counting = false;
-    check(t_allocs == 0 && f.material() == 63, "apply: allocates nothing (including voxel terrain sampling)",
+    check(t_allocs == 0 && f.material() == kFarmSoil, "apply: allocates nothing (including voxel terrain sampling)",
           std::to_string(t_allocs) + " allocations");
 }
 
@@ -736,7 +739,7 @@ void no_torn_targets() {
     uint64_t s = 0;
     bc::begin(env(), kMod, &s);
     FakeVoxelWorld world;
-    // Flat Farm Soil (63) at y = 100.5 for every positive x, z cell in the positive-target range.
+    // Flat Farm Soil (39) at y = 100.5 for every positive x, z cell in the positive-target range.
     const bc::Voxels flat_soil{
         [](void*, uint32_t sess, bc::VoxelGridGeom* out) -> bool {
             if (sess != kWorld || !out) return false;
@@ -752,7 +755,7 @@ void no_torn_targets() {
                     for (uint32_t x = 0; x < dims[0]; ++x) {
                         const int32_t cy = origin[1] + static_cast<int32_t>(y);
                         out[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] =
-                            cy == 200 ? FakeVoxelWorld::make(63, 255) : 0;
+                            cy == 200 ? FakeVoxelWorld::make(kFarmSoil, 255) : 0;
                     }
             return true;
         },
@@ -766,11 +769,11 @@ void no_torn_targets() {
             std::memset(f.b, 0, sizeof f.b);
             bc::apply(f.base(), kMem, &flat_soil);
             if (!f.valid()) continue;
-            // Odd targets are implicit SetTarget on y=100.5 Farm Soil (material 63, normal +Y);
+            // Odd targets are implicit SetTarget on y=100.5 Farm Soil (material 39, normal +Y);
             // even targets are explicit SetTargetWithMaterial at y=-i (material 41, normal +X).
             if (f.pos(0) > 0) {
                 if (f.pos(0) != f.pos(2) || f.pos(1) != (int64_t{201} << 31) || f.normal(1) != 1.0f ||
-                    f.material() != 63)
+                    f.material() != kFarmSoil)
                     torn.fetch_add(1);
             } else {
                 if (f.pos(0) != f.pos(1) || f.pos(1) != f.pos(2) || f.normal(0) != 1.0f || f.material() != 41)
