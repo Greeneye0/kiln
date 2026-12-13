@@ -152,6 +152,8 @@ public sealed unsafe class RenderTexture : IDisposable
     private bool _disposed;
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
+    /// <summary>The native texture handle (texture_create's), 0 once disposed or when it never had one.</summary>
+    internal ulong NativeHandle { get { lock (_lock) return _disposed ? 0 : _handle; } }
 
     internal RenderTexture(RenderNative.TableV6* table, ulong handle, int width, int height, string displayName, ModContext? owner,
         string detail)

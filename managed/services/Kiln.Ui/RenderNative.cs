@@ -284,6 +284,57 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<GpuFrames*, int> GetGpuFrames;
     }
 
+    // ---- scene surfaces (0.2.0-dev.33, appended at 312 without a version bump) ----
+    public const uint SurfaceHidden = 1;
+
+    /// <summary>KilnRenderSurface (128 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Surface
+    {
+        public uint Size, Flags;
+        public double X, Y, Z;
+        public float RightX, RightY, RightZ, UpX, UpY, UpZ;
+        public float Width, Height;
+        public ulong Texture;
+        public float TintR, TintG, TintB, TintA;
+        public float UvScaleX, UvScaleY, UvOffsetX, UvOffsetY;
+        public uint DepthMode;
+        public float DepthBias, DepthBiasRel;
+        public int Priority;
+        public ulong Replaces;
+    }
+
+    /// <summary>KilnRenderSurfaceInfo (160 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SurfaceInfo
+    {
+        public uint Size, State, Reason, WhyNot, Tested, Reserved;
+        public ulong Frame;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderSurfaceStatus (160 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SurfaceStatus
+    {
+        public uint Size, Available, Live, Drawn, Depth, Reserved;
+        public ulong Frames;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>0.2.0-dev.33: the scene-surface functions appended at offset 312, after v8's GPU frame clock (still
+    /// version 9: probed by size and non-null members).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableSurfaces
+    {
+        public TableV8 Base;
+        public delegate* unmanaged[Cdecl]<ulong, Surface*, ulong*, int> SurfaceCreate;
+        public delegate* unmanaged[Cdecl]<ulong, SurfaceInfo*, int> SurfaceInfoOf;
+        public delegate* unmanaged[Cdecl]<ulong, int> SurfaceRelease;
+        public delegate* unmanaged[Cdecl]<ulong, int> SurfaceClear;
+        public delegate* unmanaged[Cdecl]<SurfaceStatus*, int> GetSurfaceStatus;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -374,6 +425,33 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the v8 tail: the GPU frame clock (since 0.2.0-dev.32.17).</summary>
     public static bool HasGpuFrames => T8 != null;
+
+    /// <summary>The scene-surface table (0.2.0-dev.33), or null without its complete, non-null tail. Probed apart from
+    /// <see cref="T8"/>: each tail degrades on its own.</summary>
+    public static TableSurfaces* TS
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Version < 9 || t->Header.Size < (uint)sizeof(TableSurfaces)) return null;
+            var ts = (TableSurfaces*)t;
+            return ts->SurfaceCreate != null && ts->SurfaceInfoOf != null && ts->SurfaceRelease != null && ts->SurfaceClear != null &&
+                ts->GetSurfaceStatus != null ? ts : null;
+        }
+    }
+
+    /// <summary>kiln.render has the scene-surface tail (since 0.2.0-dev.33).</summary>
+    public static bool HasSurfaces => TS != null;
+
+    /// <summary>surface_status, or null without the scene-surface table or when it fails.</summary>
+    public static SurfaceStatus? ReadSurfaceStatus()
+    {
+        var t = TS;
+        if (t == null) return null;
+        SurfaceStatus s = default;
+        s.Size = (uint)sizeof(SurfaceStatus);
+        return t->GetSurfaceStatus(&s) == 0 ? s : null;
+    }
 
     /// <summary>gpu_frames, or null without the v8 table or when it fails.</summary>
     public static GpuFrames? ReadGpuFrames()
