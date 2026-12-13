@@ -157,7 +157,8 @@
     "vfx.model_particle_motion": {
       "kind": "service-row",
       "sides": [
-        "client"
+        "client",
+        "server"
       ],
       "producer": "kiln.vfx",
       "class": 3,
@@ -187,7 +188,8 @@
     "vfx.model_particles": {
       "kind": "service-row",
       "sides": [
-        "client"
+        "client",
+        "server"
       ],
       "producer": "kiln.vfx",
       "class": 3,

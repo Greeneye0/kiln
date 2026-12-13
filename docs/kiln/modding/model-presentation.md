@@ -10,8 +10,8 @@ List `Blocks` and `Vfx` in your mod's `KilnServices`.
 
 | What | Capability | State |
 |---|---|---|
-| `ParticleBlock.Model`: a model per particle | `vfx.model_particles` | available in a game client |
-| `SpinAxis` and `Orbit` on a model particle | `vfx.model_particle_motion` | available in a game client |
+| `ParticleBlock.Model`: a model per particle | `vfx.model_particles` | available: a game client draws it, and a dedicated server builds it and relays its plays |
+| `SpinAxis` and `Orbit` on a model particle | `vfx.model_particle_motion` | as `vfx.model_particles` |
 
 ## A model particle
 

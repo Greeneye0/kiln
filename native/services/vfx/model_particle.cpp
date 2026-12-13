@@ -147,7 +147,10 @@ void report(const KilnApi* api, KilnOwner owner, const char* row, bool on, uint3
 void report_rows(const KilnApi* api, KilnOwner owner) {
     const kvb::ModuleInfo m = kvb::starter_module(kvb::Module::Model);
     const std::string bad = kvb::check_module(m.data, m.size);
-    const std::string on = "kiln.vfx model particles (33.x): a model learned while a world ran draws; one named for the first time draws from the next start";
+    // A dedicated server builds model particles (without models) and relays their plays; each game client draws them.
+    const std::string on = api->side() == KILN_SIDE_CLIENT
+                               ? "kiln.vfx model particles (33.x): a model learned while a world ran draws; one named for the first time draws from the next start"
+                               : "kiln.vfx model particles (33.x): a dedicated server builds them and relays their plays (vfx.relay); each game client draws them";
     const std::string off = "Kiln's model particle module failed its check (" + bad + "): model particles draw nothing this session";
     report(api, owner, kRowModels, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? on : off);
     report(api, owner, kRowMotion, bad.empty(), KILN_CAP_REASON_FAULTED, bad.empty() ? "kiln.vfx model particles (33.x): spinAxis and orbit" : off);
