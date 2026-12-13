@@ -25,6 +25,23 @@ public sealed class FlightRunTests
     }
 
     [Fact]
+    public void StoppedSpawnCannotAttachToSlotOrClobberNextRun()
+    {
+        var slot = new FlightSlot();
+        var old = slot.Begin();
+        Assert.True(slot.Finish(old));
+        var orphan = new EntityRef(new EntityId(1024), 1);
+        Assert.False(slot.AttachBody(old, orphan));
+        Assert.Equal(default, old.Body);
+        var next = slot.Begin();
+        Assert.False(slot.AttachBody(old, orphan));
+        Assert.Equal(default, next.Body);
+        var live = new EntityRef(new EntityId(1025), 2);
+        Assert.True(slot.AttachBody(next, live));
+        Assert.Equal(live, next.Body);
+    }
+
+    [Fact]
     public void ShutdownDuringReleaseCannotReleaseTwice()
     {
         var slot = new FlightSlot();

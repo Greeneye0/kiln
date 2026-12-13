@@ -14,6 +14,13 @@ internal sealed class FlightSlot
         return Current = new FlightRun();
     }
 
+    internal bool AttachBody(FlightRun run, EntityRef body)
+    {
+        if (Current != run) return false;
+        run.Body = body;
+        return true;
+    }
+
     internal bool Finish(FlightRun run)
     {
         if (Current != run) return false;
