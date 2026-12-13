@@ -19,7 +19,7 @@ public static class RideSeats
     {
         var owner = Caller();
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32)
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var frame = ValidateFrame(seat);
         if (frame != RideReason.None)
@@ -57,6 +57,18 @@ public static class RideSeats
         // A supported server point on a creature alone does not establish
         // a player rider's prediction, protection or recovery on that point.
         return RideReason.ProtectionUnavailable;
+    }
+
+    internal static bool ValidateOffset(AttachmentOffset offset)
+    {
+        var p = offset.Position;
+        var q = offset.Orientation;
+        if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) ||
+            MathF.Abs(p.X) > 1_000_000f || MathF.Abs(p.Y) > 1_000_000f || MathF.Abs(p.Z) > 1_000_000f ||
+            !float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W))
+            return false;
+        var norm = Math.Sqrt((double)q.X * q.X + (double)q.Y * q.Y + (double)q.Z * q.Z + (double)q.W * q.W);
+        return Math.Abs(norm - 1.0) <= 0.001;
     }
 
     /// <summary>Reads a seat session owned by the calling mod.</summary>
@@ -219,6 +231,14 @@ public static class RideSeats
             _angularVelocity = 0f;
         }
 
+        internal void SyncSampleStep(ulong sampleStep) => _lastSample = sampleStep;
+
+        internal static GroundDriveCommand SuppressUninitializedIdleLook(GroundDriveCommand command, bool headingKnown,
+            float angularVelocity) =>
+            !headingKnown && command.Move == Vector2.Zero && angularVelocity == 0f
+                ? command with { Look = Vector2.Zero }
+                : command;
+
         internal GroundDriveCommand Step(PlayerInputSample sample, double seconds, bool strafeMode = false,
             bool walkPace = false, float? measuredHorizontalSpeed = null, bool rangedAim = false)
         {
@@ -368,6 +388,7 @@ public static class RideSeats
         private readonly PlayerInputSession _input;
         private readonly RideSteering _steering = new();
         private ControlLeaseId _lease;
+        private bool _hasCapturedHeading;
         private bool _headingInitialized;
         private WorldPosition? _lastPosition;
 
@@ -378,7 +399,10 @@ public static class RideSeats
             _rider = rider;
             _input = input;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
-            CaptureBodyHeading();
+            _hasCapturedHeading = CaptureBodyHeading();
+            var initialSample = PlayerStates.InputOf(_input);
+            if (initialSample.Status == PlayerInputStatus.Fresh)
+                _steering.SyncSampleStep(initialSample.SampleStep);
         }
 
         public RideCandidate Candidate { get; }
@@ -458,7 +482,7 @@ public static class RideSeats
         public IRideAttachment? Attach(out RideReason reason)
         {
             var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, _seat.Offset, _seat.InheritScale)));
-            reason = start.Snapshot.Reason == AttachmentReason.GuardUnavailable ? RideReason.ProtectionUnavailable : RideReason.AttachmentRefused;
+            reason = RideSeatCoordinator.ReasonFromAttachment(start.Snapshot.Reason);
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }
 
@@ -466,7 +490,10 @@ public static class RideSeats
         {
             if (CreatureControl.Inspect(_lease) is not { CanDrive: true } authority) return RideReason.AuthorityLost;
             if (!_headingInitialized && CaptureBodyHeading())
+            {
+                _hasCapturedHeading = true;
                 _headingInitialized = true;
+            }
 
             float? measuredSpeed = null;
             if (World.Available && World.Position(_seat.Body.Id) is { } pos &&
@@ -491,8 +518,10 @@ public static class RideSeats
             var walkPace = riderState is not null &&
                 (riderState.Is(PlayerStateId.WantsToWalk) || riderState.Is(PlayerStateId.InputWalk));
             var command = _steering.Step(sample, seconds, strafeMode, walkPace, measuredSpeed, rangedAim);
+            var headingKnown = _hasCapturedHeading || _headingInitialized;
             if (!_headingInitialized && (_steering.AngularVelocityDegreesPerSecond != 0f || command.Move != Vector2.Zero))
                 _headingInitialized = true;
+            command = RideSteering.SuppressUninitializedIdleLook(command, headingKnown, _steering.AngularVelocityDegreesPerSecond);
             var result = AsOwner(() => CreatureControl.DriveGround(authority, command));
             if (result == GroundDriveResult.JumpUnavailable && command.Jump)
                 result = AsOwner(() => CreatureControl.DriveGround(authority, command with { Jump = false }));

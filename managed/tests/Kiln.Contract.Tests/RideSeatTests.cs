@@ -41,10 +41,12 @@ public sealed class RideSeatTests
         public AttachmentReason Reason { get; set; }
         public AttachmentSnapshot Current => new(1, Status, Reason, default);
         public bool Veto { get; set; }
+        public AttachmentReason? VoluntaryEndRefusal { get; set; }
         public AttachmentReason End(bool forced)
         {
             trace.Add(forced ? "force" : "voluntary");
             if (Status == AttachmentStatus.Refused) return Reason;
+            if (!forced && VoluntaryEndRefusal is { } refusal) return refusal;
             if (!forced && Veto) return AttachmentReason.Vetoed;
             Status = AttachmentStatus.Ending;
             return forced ? AttachmentReason.Forced : AttachmentReason.Voluntary;
@@ -811,5 +813,234 @@ public sealed class RideSeatTests
         Assert.True(RideSeats.RideSteering.TryHeadingFromRotation(pitchedWest, out var westHeading));
         Assert.Equal(-1f, westHeading.X, 4);
         Assert.Equal(0f, westHeading.Y, 4);
+    }
+
+    [Theory]
+    [InlineData(AttachmentReason.ParentDied, RideReason.Stale)]
+    [InlineData(AttachmentReason.ParentGone, RideReason.Stale)]
+    [InlineData(AttachmentReason.ChildDied, RideReason.Stale)]
+    [InlineData(AttachmentReason.ChildGone, RideReason.Stale)]
+    [InlineData(AttachmentReason.WorldEnded, RideReason.Stale)]
+    [InlineData(AttachmentReason.Disconnected, RideReason.Disconnected)]
+    [InlineData(AttachmentReason.OwnerUnloaded, RideReason.OwnerUnloaded)]
+    [InlineData(AttachmentReason.GuardUnavailable, RideReason.ProtectionUnavailable)]
+    [InlineData(AttachmentReason.CapabilityLost, RideReason.Unavailable)]
+    public void TargetLossAndNativeTeardownPreserveExactRideReason(AttachmentReason nativeReason, RideReason expected)
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var ride = seats.Board(binding);
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.Equal(RideStatus.Active, seats.Inspect(ride.Id, 5).Status);
+
+        binding.Attachment.Status = AttachmentStatus.Ending;
+        binding.Attachment.Reason = nativeReason;
+        Step(seats);
+        var exiting = seats.Inspect(ride.Id, 5);
+        Assert.Equal(RideStatus.Exiting, exiting.Status);
+        Assert.Equal(expected, exiting.Reason);
+        Assert.Contains("lease", binding.Trace);
+        Assert.DoesNotContain("hold", binding.Trace);
+
+        binding.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        var ended = seats.Inspect(ride.Id, 5);
+        Assert.Equal(RideStatus.Ended, ended.Status);
+        Assert.Equal(expected, ended.Reason);
+        Assert.Contains("hold", binding.Trace);
+        Assert.True(seats.Idle);
+    }
+
+    [Fact]
+    public void VoluntaryEndReportsProtectionUnavailableWhenLookaheadFailsAndClosesImmediatelyOnTargetLoss()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var ride = seats.Board(binding);
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+
+        // Voluntary dismount refused by native recovery lookahead (no safe ground nearby) stays Active with ProtectionUnavailable.
+        binding.Attachment.VoluntaryEndRefusal = AttachmentReason.GuardUnavailable;
+        var refused = seats.End(ride.Id, 5);
+        Assert.Equal(RideStatus.Active, refused.Status);
+        Assert.Equal(RideReason.ProtectionUnavailable, refused.Reason);
+        Assert.Equal(RideStatus.Active, seats.Inspect(ride.Id, 5).Status);
+        Assert.DoesNotContain("lease", binding.Trace);
+        binding.Attachment.VoluntaryEndRefusal = null;
+
+        // If native attachment already ended due to target loss before voluntary End, End closes immediately and preserves exact reason.
+        binding.Attachment.Status = AttachmentStatus.Ended;
+        binding.Attachment.Reason = AttachmentReason.ParentDied;
+        var lost = seats.End(ride.Id, 5);
+        Assert.Equal(RideStatus.Ended, lost.Status);
+        Assert.Equal(RideReason.Stale, lost.Reason);
+        Assert.Equal(["voluntary", "lease", "hold"], binding.Trace);
+        Assert.True(seats.Idle);
+
+        // If native End() itself observes mid-step target loss while Current was still Active, End forces teardown immediately.
+        var midStep = new Binding();
+        var ride2 = seats.Board(midStep);
+        Step(seats);
+        midStep.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        midStep.Attachment.VoluntaryEndRefusal = AttachmentReason.Disconnected;
+        var midLost = seats.End(ride2.Id, 5);
+        Assert.Equal(RideStatus.Exiting, midLost.Status);
+        Assert.Equal(RideReason.Disconnected, midLost.Reason);
+        Assert.Equal(["voluntary", "lease", "force"], midStep.Trace);
+        midStep.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.True(seats.Idle);
+        Assert.Equal("hold", midStep.Trace[^1]);
+    }
+
+    [Fact]
+    public void ValidateOffsetIdleHeadingGuardSyncSampleStepAndForcedExitUpgradeBehaveCleanly()
+    {
+        // ValidateOffset matches native attachment_core bounds (finite position <= 1e6, unit quaternion within 0.001).
+        Assert.True(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(0, 1.56f, 0), Quaternion.Identity)));
+        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(float.NaN, 0, 0), Quaternion.Identity)));
+        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(2_000_000f, 0, 0), Quaternion.Identity)));
+        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(Vector3.Zero, default)));
+        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(Vector3.Zero, new Quaternion(0, 0, 0, 2f))));
+
+        // SyncSampleStep prevents pre-boarding Jump edge replay on the first mounted drive while allowing new jumps.
+        var steering = new RideSeats.RideSteering();
+        steering.SyncSampleStep(42);
+        var staleJump = steering.Step(Input(Vector2.Zero, step: 42, pressed: PlayerInputButtons.Jump), 1.0 / 60.0);
+        Assert.False(staleJump.Jump);
+        var freshJump = steering.Step(Input(Vector2.Zero, step: 43, pressed: PlayerInputButtons.Jump), 1.0 / 60.0);
+        Assert.True(freshJump.Jump);
+
+        // SuppressUninitializedIdleLook avoids snapping an uninitialized mount to North while idle.
+        var idle = new GroundDriveCommand(Vector2.Zero, Vector2.UnitY, GroundGait.Walk, false);
+        Assert.Equal(Vector2.Zero, RideSeats.RideSteering.SuppressUninitializedIdleLook(idle, headingKnown: false, 0f).Look);
+        Assert.Equal(Vector2.UnitY, RideSeats.RideSteering.SuppressUninitializedIdleLook(idle, headingKnown: true, 0f).Look);
+        var turning = new GroundDriveCommand(Vector2.Zero, Vector2.UnitX, GroundGait.Walk, false);
+        Assert.Equal(Vector2.UnitX, RideSeats.RideSteering.SuppressUninitializedIdleLook(turning, headingKnown: false, 15f).Look);
+
+        // Forced End upgrades an already-Exiting voluntary ride to force-detach immediately.
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding();
+        var ride = seats.Board(binding);
+        Step(seats);
+        binding.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        Assert.Equal(RideStatus.Exiting, seats.End(ride.Id, 5).Status);
+        Assert.Equal(["voluntary", "lease"], binding.Trace);
+        Assert.Equal(RideStatus.Exiting, seats.End(ride.Id, 0, forced: true).Status);
+        Assert.Equal(["voluntary", "lease", "force"], binding.Trace);
+        binding.Attachment.Status = AttachmentStatus.Ended;
+        Step(seats);
+        Assert.True(seats.Idle);
+    }
+
+    [Fact]
+    public void ThrowingHoldDisposeStillClearsReservationAndRefusedBoardDoesNotLeakHistory()
+    {
+        var seats = new RideSeatCoordinator();
+        var errors = new List<Exception>();
+        var holdThrows = new ThrowingHoldBinding();
+        var ride = seats.Board(holdThrows);
+        Step(seats);
+        holdThrows.Attachment!.Status = AttachmentStatus.Active;
+        Step(seats);
+        holdThrows.Attachment.Status = AttachmentStatus.Ended;
+        holdThrows.Attachment.Reason = AttachmentReason.ParentDied;
+        seats.Advance(0.02, errors.Add);
+        Assert.Single(errors);
+        Assert.True(seats.Idle);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(ride.Id, 5).Status);
+
+        // Refused boarding (no lease) never pollutes history or blocks subsequent boarding.
+        var refused = seats.Board(new Binding { LoanLease = false });
+        Assert.Equal(RideStatus.Refused, refused.Status);
+        Assert.Equal(RideReason.AuthorityLost, refused.Reason);
+        Assert.True(seats.Idle);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(ride.Id, 5).Status);
+    }
+
+    private sealed class ThrowingHoldBinding : IRideBinding
+    {
+        public RideCandidate Candidate { get; } = new(2, new(8000), 12, new(16), 5, "fixture");
+        public RideAuthority Authority => RideAuthority.Ready;
+        public ControlLeaseId ControlLease => new(41);
+        public bool OwnerAlive => true;
+        public FixtureAttachment? Attachment { get; private set; }
+        public bool SameRider(IRideBinding other) => other.Candidate.Rider == Candidate.Rider;
+        public RideReason Validate(bool checkRange) => RideReason.None;
+        public IDisposable Lease() => new Tracked(() => { });
+        public IRideActionHold HoldActions() => new BadHold();
+        public IRideAttachment Attach(out RideReason reason)
+        {
+            reason = RideReason.None;
+            return Attachment = new([]);
+        }
+        public RideReason Drive(double seconds) => RideReason.None;
+
+        private sealed class BadHold : IRideActionHold
+        {
+            public bool IsInstalled => true;
+            public void Dispose() => throw new InvalidOperationException("hold dispose boom");
+        }
+    }
+
+    [Fact]
+    public void NonFiniteElapsedTimeCannotStallBoardingTimeout()
+    {
+        var seats = new RideSeatCoordinator();
+        var binding = new Binding { Authority = RideAuthority.Waiting };
+        var ride = seats.Board(binding);
+        Step(seats, double.NaN);
+        Step(seats, -5.0);
+        Step(seats, 2.1);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(ride.Id, 5).Status);
+        Assert.Equal(RideReason.TimedOut, seats.Inspect(ride.Id, 5).Reason);
+        Assert.Equal(["lease"], binding.Trace);
+        Assert.True(seats.Idle);
+    }
+
+    [Fact]
+    public void ThrowingLeaseDisposeStillReleasesHoldAndClearsReservation()
+    {
+        var seats = new RideSeatCoordinator();
+        var leaseDisposed = false;
+        var holdDisposed = false;
+        var errors = new List<Exception>();
+        var binding = new ThrowingLeaseBinding(() => leaseDisposed = true, () => holdDisposed = true);
+        var ride = seats.Board(binding);
+        seats.Advance(0.02, errors.Add);
+        Assert.True(leaseDisposed);
+        Assert.True(holdDisposed);
+        Assert.True(seats.Idle);
+        Assert.Equal(RideStatus.Ended, seats.Inspect(ride.Id, 5).Status);
+    }
+
+    private sealed class ThrowingLeaseBinding(Action onLease, Action onHold) : IRideBinding
+    {
+        public RideCandidate Candidate { get; } = new(2, new(8000), 12, new(16), 5, "fixture");
+        public RideAuthority Authority => RideAuthority.Ready;
+        public ControlLeaseId ControlLease => new(41);
+        public bool OwnerAlive => true;
+        public bool SameRider(IRideBinding other) => other.Candidate.Rider == Candidate.Rider;
+        public RideReason Validate(bool checkRange) => RideReason.None;
+        public IDisposable Lease() => new Tracked(() => { onLease(); throw new InvalidOperationException("lease dispose boom"); });
+        public IRideActionHold HoldActions() => new ThrowingHold(onHold);
+        public IRideAttachment? Attach(out RideReason reason)
+        {
+            reason = RideReason.ProtectionUnavailable;
+            return null;
+        }
+        public RideReason Drive(double seconds) => RideReason.None;
+
+        private sealed class ThrowingHold(Action onHold) : IRideActionHold
+        {
+            public bool IsInstalled => true;
+            public void Dispose() => onHold();
+        }
     }
 }

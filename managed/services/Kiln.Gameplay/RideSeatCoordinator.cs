@@ -71,7 +71,7 @@ internal sealed class RideSeatCoordinator
         }
         catch
         {
-            Close(entry, RideReason.Unavailable);
+            Close(entry, RideReason.Unavailable, recordHistory: false);
             throw;
         }
     }
@@ -94,14 +94,53 @@ internal sealed class RideSeatCoordinator
         return lease.Value != 0 ? lease : null;
     }
 
+    internal static RideReason ReasonFromAttachment(AttachmentReason reason) => reason switch
+    {
+        AttachmentReason.ParentDied or AttachmentReason.ParentGone or AttachmentReason.ChildDied or
+            AttachmentReason.ChildGone or AttachmentReason.WorldEnded or AttachmentReason.Stale or
+            AttachmentReason.WorldMismatch => RideReason.Stale,
+        AttachmentReason.Disconnected => RideReason.Disconnected,
+        AttachmentReason.OwnerUnloaded or AttachmentReason.NotOwner => RideReason.OwnerUnloaded,
+        AttachmentReason.GuardUnavailable => RideReason.ProtectionUnavailable,
+        AttachmentReason.CapabilityLost => RideReason.Unavailable,
+        AttachmentReason.Forced => RideReason.Forced,
+        AttachmentReason.Voluntary => RideReason.Voluntary,
+        _ => RideReason.AttachmentRefused,
+    };
+
+    private static bool IsTerminalAttachmentLoss(AttachmentReason reason) => reason is
+        AttachmentReason.ParentDied or AttachmentReason.ParentGone or AttachmentReason.ChildDied or
+        AttachmentReason.ChildGone or AttachmentReason.Disconnected or AttachmentReason.WorldEnded or
+        AttachmentReason.OwnerUnloaded or AttachmentReason.Stale or AttachmentReason.Replaced;
+
     internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false)
     {
         if (!_rides.TryGetValue(id, out var entry) || (!forced && entry.Binding.Candidate.Owner != owner))
             return _ended.TryGetValue(id, out var ended) && (forced || ended.Owner == owner)
                 ? ended.Snapshot : Refused(RideReason.Stale);
-        if (entry.Status == RideStatus.Exiting) return entry.Snapshot;
-        if (!forced && entry.Attachment is { } attachment && attachment.End(false) != AttachmentReason.Voluntary)
-            return entry.Snapshot with { Reason = RideReason.AttachmentRefused };
+        if (entry.Status == RideStatus.Exiting)
+        {
+            if (forced)
+            {
+                entry.ForceDetach = true;
+                FinishExit(entry);
+            }
+            return entry.Snapshot;
+        }
+        if (!forced && entry.Attachment is { } attachment)
+        {
+            var current = attachment.Current;
+            if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
+                current is { Status: AttachmentStatus.Refused, Reason: AttachmentReason.Stale })
+                return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
+            var endReason = attachment.End(false);
+            if (endReason != AttachmentReason.Voluntary)
+            {
+                if (IsTerminalAttachmentLoss(endReason))
+                    return Close(entry, ReasonFromAttachment(endReason), detach: true);
+                return entry.Snapshot with { Reason = ReasonFromAttachment(endReason) };
+            }
+        }
         return Close(entry, forced ? RideReason.Forced : RideReason.Voluntary, detach: forced);
     }
 
@@ -154,7 +193,8 @@ internal sealed class RideSeatCoordinator
         }
         if (boarding)
         {
-            entry.BoardingTime += seconds;
+            if (double.IsPositiveInfinity(seconds)) entry.BoardingTime = double.PositiveInfinity;
+            else if (double.IsFinite(seconds) && seconds > 0) entry.BoardingTime += seconds;
             if (entry.BoardingTime > BoardSeconds)
             {
                 Close(entry, RideReason.TimedOut);
@@ -200,21 +240,27 @@ internal sealed class RideSeatCoordinator
                     return;
                 }
             }
-            switch (entry.Attachment.Current.Status)
+            var currentAttachment = entry.Attachment.Current;
+            switch (currentAttachment.Status)
             {
                 case AttachmentStatus.Pending: return;
                 case AttachmentStatus.Active: break;
-                default: Close(entry, RideReason.AttachmentRefused); return;
+                default: Close(entry, ReasonFromAttachment(currentAttachment.Reason)); return;
             }
             current = entry.Binding.Validate(checkRange: true);
             if (current == RideReason.None && entry.Binding.Authority != RideAuthority.Ready) current = RideReason.AuthorityLost;
             if (current == RideReason.None && !entry.Hold.IsInstalled) current = RideReason.ActionsUnavailable;
             if (current != RideReason.None) { Close(entry, current); return; }
         }
-        else if (entry.Attachment?.Current.Status != AttachmentStatus.Active)
+        else
         {
-            Close(entry, RideReason.AttachmentRefused);
-            return;
+            var currentAttachment = entry.Attachment?.Current;
+            if (currentAttachment is not { Status: AttachmentStatus.Active })
+            {
+                var reason = currentAttachment is { } snap ? ReasonFromAttachment(snap.Reason) : RideReason.AttachmentRefused;
+                Close(entry, reason);
+                return;
+            }
         }
 
         current = entry.Binding.Drive(seconds);
@@ -224,41 +270,55 @@ internal sealed class RideSeatCoordinator
 
     private RideSnapshot RefuseBoard(Entry entry, RideReason reason)
     {
-        Close(entry, reason);
+        Close(entry, reason, recordHistory: false);
         return Refused(reason);
     }
 
-    private RideSnapshot Close(Entry entry, RideReason reason, bool detach = true)
+    private RideSnapshot Close(Entry entry, RideReason reason, bool detach = true, bool recordHistory = true)
     {
         if (entry.Status == RideStatus.Ended) return entry.Snapshot;
         entry.Status = RideStatus.Exiting;
         if (entry.Reason == RideReason.None) entry.Reason = reason;
         entry.ForceDetach |= detach || entry.AcquiringAttachment;
-        FinishExit(entry);
+        FinishExit(entry, recordHistory);
         return entry.Snapshot;
     }
 
-    private void FinishExit(Entry entry)
+    private void FinishExit(Entry entry, bool recordHistory = true)
     {
         // Releasing the winning lease seals input now, even when removal and bounded recovery take later steps.
-        bool detached;
-        try
+        Exception? failure = null;
+        if (entry.Lease is { } lease)
         {
-            if (entry.Lease != null)
+            entry.Lease = null;
+            try { lease.Dispose(); }
+            catch (Exception e) { failure = e; }
+        }
+        bool detached;
+        try { detached = EnsureDetached(entry); }
+        catch (Exception e)
+        {
+            failure ??= e;
+            detached = false;
+        }
+        if (detached)
+        {
+            if (entry.Hold is { } hold)
             {
-                entry.Lease.Dispose();
-                entry.Lease = null;
+                entry.Hold = null;
+                try { hold.Dispose(); }
+                catch (Exception e) { failure ??= e; }
+            }
+            _rides.Remove(entry.Id);
+            entry.Status = RideStatus.Ended;
+            if (recordHistory)
+            {
+                _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
+                _previous.Enqueue(entry.Id);
+                if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());
             }
         }
-        finally { detached = EnsureDetached(entry); }
-        if (!detached) return;
-        entry.Hold?.Dispose();
-        entry.Hold = null;
-        _rides.Remove(entry.Id);
-        entry.Status = RideStatus.Ended;
-        _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
-        _previous.Enqueue(entry.Id);
-        if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());
+        if (failure != null) throw failure;
     }
 
     private static bool EnsureDetached(Entry entry)
