@@ -236,6 +236,12 @@ static void test_decide() {
     CHECK(decide(unknown, q0, q1).undecided && !decide(unknown, q0, q1).match_model);
 }
 
+static void test_quarter_turn_contact() {
+    Part wall = part_box(pose(0, 0, 0, 0, 1, 0, 1), 0, 0, 0, 0, 1, 1);
+    const double low[3] = {1, 0, -1}, high[3] = {2, 1, 1};
+    CHECK(decide(measure(&wall, 1).model, low, high).match_model);
+}
+
 static void test_giant_anchor_outside() {
     // a prop whose origin is far outside the selection but whose model reaches into it: a match (never by origin)
     Part giant = part_box(pose(-300, 0, -300), -400, -10, -400, 400, 50, 400);
@@ -269,6 +275,7 @@ int main() {
     test_offset_children_union();
     test_absent_unknown_hidden();
     test_decide();
+    test_quarter_turn_contact();
     test_giant_anchor_outside();
     test_dedup();
     std::printf("prop_bounds_test: %d checks, %d failures\n", g_checks, g_failed);

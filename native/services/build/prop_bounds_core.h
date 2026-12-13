@@ -47,13 +47,14 @@ inline bool normalise(Pose* p) {
 // v rotated by the unit quaternion q (x y z w).
 inline void rotate(const float q[4], const double v[3], double out[3]) {
     const double x = q[0], y = q[1], z = q[2], w = q[3];
-    // t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
+    // Account for float rounding after normalisation. A quarter turn must preserve exact face contact.
+    const double norm2 = x * x + y * y + z * z + w * w;
     const double tx = 2 * (y * v[2] - z * v[1]);
     const double ty = 2 * (z * v[0] - x * v[2]);
     const double tz = 2 * (x * v[1] - y * v[0]);
-    out[0] = v[0] + w * tx + (y * tz - z * ty);
-    out[1] = v[1] + w * ty + (z * tx - x * tz);
-    out[2] = v[2] + w * tz + (x * ty - y * tx);
+    out[0] = v[0] + (w * tx + (y * tz - z * ty)) / norm2;
+    out[1] = v[1] + (w * ty + (z * tx - x * tz)) / norm2;
+    out[2] = v[2] + (w * tz + (x * ty - y * tx)) / norm2;
 }
 
 // The world box enclosing the local box [lmin, lmax] under `pose` (normalised). False for an inverted or non-finite box.
