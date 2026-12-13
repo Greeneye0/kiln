@@ -35,7 +35,8 @@ public sealed class RespawnChoiceTests
         public RespawnChoicePlayer? Player(EntityId player) => Players.TryGetValue(player, out var p) ? p : null;
         public RespawnChoiceAltarFacts? Altar(EntityId altar) => Altars.TryGetValue(altar, out var a) ? a : null;
 
-        public RespawnChoiceProgress Progress() => ProgressOk
+        public bool ReadFailure;
+        public RespawnChoiceProgress Progress() => ReadFailure ? throw new InvalidOperationException("unavailable") : ProgressOk
             ? new(true, RespawnChoiceTests.Progress, Preferred, null)
             : new(false, EntityId.None, Guid.Empty, "the world has no progress entity (DynamicServerProgress) now");
 
@@ -563,5 +564,19 @@ public sealed class RespawnChoiceTests
         Assert.True(r.Ok);
         Assert.Equal(AltarB, r.Current!.Altar);
         Assert.Equal(w.Altars[AltarB].Position, r.Current.Position);
+    }
+
+    [Fact]
+    public async Task A_lost_readback_on_an_inline_write_is_uncertain()
+    {
+        var w = new World();
+        w.WriteBy = (_, _) =>
+        {
+            w.ReadFailure = true;
+            return Task.FromResult(new RespawnChoiceWrite(true, false, null));
+        };
+        var result = await Set(w, AltarB);
+        Assert.True(result.Uncertain);
+        Assert.False(result.Ok);
     }
 }

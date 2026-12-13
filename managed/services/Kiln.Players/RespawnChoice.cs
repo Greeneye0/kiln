@@ -153,6 +153,11 @@ internal static class RespawnChoiceCore
             return Unconfirmed("the write was cancelled before it completed (the mod unloaded or the world stopped)");
         }
 
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
+        {
+            return Unconfirmed($"the altar change could not be confirmed: {ex.Message}");
+        }
+
         RespawnChoiceResult Confirm(RespawnChoiceWrite written)
         {
             if (w.Session != session) return Unconfirmed("the server world changed before the change was confirmed");
