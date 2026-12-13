@@ -488,20 +488,26 @@ void fail_closed_edge_tests() {
         assert(w.arena()->data == w.inline_buf() && w.arena()->count == 100 && w.arena()->cap == 100);
         assert(ca.live_allocs.load() == 0 && partial.stats().active_worlds == 0);
     }
-    // When the restore also fails, keep ownership through the original destructor.
-    bool first = true;
-    fail_write.user = &first;
-    fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
-        auto& initial = *static_cast<bool*>(user);
-        if (initial) std::memcpy(reinterpret_cast<void*>(dst), src, n);
-        initial = false;
-        return false;
-    };
-    Manager retained(l, 64, fail_write, ca.ops());
-    assert(retained.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
-    assert(w.arena()->data != w.inline_buf() && ca.live_allocs.load() == 1 && retained.stats().live_slabs == 1);
-    w.destroy_storage();
-    assert(retained.release_storage(w.ts_ptr()) == 1 && ca.live_allocs.load() == 0);
+    // A failed restore can leave the new pointer with the old count or capacity. The original still runs.
+    for (size_t prefix : {8u, 16u, 24u}) {
+        w.reset_ctor();
+        w.arena()->count = 95;
+        fail_write.user = &prefix;
+        fail_write.write = [](uintptr_t dst, const void* src, size_t n, void* user) {
+            auto& left = *static_cast<size_t*>(user);
+            const size_t copied = std::min(n, left);
+            std::memcpy(reinterpret_cast<void*>(dst), src, copied);
+            left -= copied;
+            return left != 0;
+        };
+        Manager retained(l, 64, fail_write, ca.ops());
+        assert(retained.ensure_room(holder, reinterpret_cast<uintptr_t>(&res)).result == EnsureResult::Refused);
+        assert(w.arena()->data != w.inline_buf() && ca.live_allocs.load() == 1 && retained.stats().live_slabs == 1);
+        assert(ca.live_bytes.load() >= w.arena()->cap * sizeof(SpanEntry));
+        verify_all_templates({w.register_template(7, 2, 2)});
+        w.destroy_storage();
+        assert(retained.release_storage(w.ts_ptr()) == 1 && ca.live_allocs.load() == 0);
+    }
 }
 
 // ---- Hook installation, original-byte verification and live callback harness (modeled on altar_ui_guard_test.cpp) ----
