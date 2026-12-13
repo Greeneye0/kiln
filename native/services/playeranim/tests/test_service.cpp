@@ -214,7 +214,8 @@ bool playback_tests() {
         t.fields.push_back(std::move(f));
         t.has_fields = true;
     };
-    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback, AbilityAlias, ActiveAlias, NoAim, HolsterAlias };
+    enum class BadLayout { None, Locomotion, Runtime, TriggerType, Playback, AbilityAlias, ActiveAlias, NoAim,
+                           HolsterAlias, AbilityType, StateType, PlaybackType };
     auto build_db = [&](bool with_enable_event, bool with_primary_flag, bool with_holster = true,
                         BadLayout bad = BadLayout::None) {
         TypeDb db;
@@ -280,7 +281,7 @@ bool playback_tests() {
         }
         if (with_enable_event) {
             auto t = make_type("keen::actor::EnableAbilityEvent", K_STRUCT, 24, 8, "keen::ActionSequenceEvent");
-            add_field(t, "mask", "keen::actor::AbilityMask", 16);
+            add_field(t, "mask", bad == BadLayout::AbilityType ? "keen::uint32" : "keen::actor::AbilityMask", 16);
             db.add(std::move(t));
         }
         {
@@ -343,9 +344,14 @@ bool playback_tests() {
             add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 0);
             db.add(std::move(t));
         }
+        db.add(make_type("keen::Bitmask64<keen::actor::StateFlag>", K_BM64, 8, 8, "keen::actor::StateFlag"));
+        db.add(make_type("keen::actor::StateMask", K_TYPEDEF, 8, 8, "keen::Bitmask64<keen::actor::StateFlag>"));
+        db.add(make_type("keen::Bitmask8<keen::actor::ActionSequenceFlags>", K_BM8, 1, 1,
+                         bad == BadLayout::PlaybackType ? "keen::actor::StateFlag" : "keen::actor::ActionSequenceFlags"));
+        db.add(make_type("keen::actor::ActionSequenceState", K_TYPEDEF, 1, 1, "keen::Bitmask8<keen::actor::ActionSequenceFlags>"));
         {
             auto t = make_type("keen::actor::PlaybackContext", K_STRUCT, 8, 8);
-            add_field(t, "state", "keen::uint8", bad == BadLayout::Playback ? 8 : 0);
+            add_field(t, "state", "keen::actor::ActionSequenceState", bad == BadLayout::Playback ? 8 : 0);
             db.add(std::move(t));
         }
         {
@@ -355,7 +361,7 @@ bool playback_tests() {
         }
         {
             auto t = make_type("keen::ecs::Actor", K_STRUCT, 48, 8);
-            add_field(t, "currentState", "keen::uint64", 0);
+            add_field(t, "currentState", bad == BadLayout::StateType ? "keen::uint64" : "keen::actor::StateMask", 0);
             add_field(t, "currentAction", "keen::actor::CurrentAction", 8);
             add_field(t, "sequenceRuntimeId", "keen::actor::SequenceRuntimeId", 16);
             db.add(std::move(t));
@@ -587,6 +593,9 @@ bool playback_tests() {
         const auto aliased = build_db(true, true, true, BadLayout::AbilityAlias);
         say(!playback::register_sequence(aliased, bad1, anim_state, 60, "test.alias", true) && fake.stored.size() == before,
             "playback: a combat ability sharing its bit with movement refuses the pose");
+        const auto scalar = build_db(true, true, true, BadLayout::AbilityType);
+        say(!playback::register_sequence(scalar, bad1, anim_state, 60, "test.scalar", true) && fake.stored.size() == before,
+            "playback: a scalar in place of the ability mask refuses the pose");
     }
 
     // sequence_frame & sequence_change behavior across idle, active pose, direct swap, ranged Aim/FireEaseOut, and Holster
@@ -646,7 +655,7 @@ bool playback_tests() {
         fake.locomotion[0] == 10 && fake.locomotion[1] == 20,
         "playback: overlapping locomotion fields refuse the exchange before writing");
     for (const auto malformed : {BadLayout::Runtime, BadLayout::TriggerType, BadLayout::Playback,
-                                 BadLayout::ActiveAlias, BadLayout::NoAim}) {
+                                 BadLayout::ActiveAlias, BadLayout::NoAim, BadLayout::StateType, BadLayout::PlaybackType}) {
         playback::load_layouts(build_db(true, true, true, malformed));
         say(playback::sequence_frame(&target, &frame) == KILN_ERR_UNAVAILABLE,
             "playback: refuse ambiguous tickets, nested states and unavailable actor flags");
