@@ -106,7 +106,7 @@ public static unsafe class ContentSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     internal const byte CodecDeflate = 1;
-    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4;
+    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4, MsgOfferAck = 5;
     // Compressed bytes per message at most. The server cuts parts to fit one kiln.net frame (its max frame minus the
     // headers), so the state never depends on Kiln.Network's fragmentation; up to PartBytes a client accepts any size.
     internal const int PartBytes = 96 * 1024;
@@ -409,7 +409,9 @@ public static unsafe class ContentSync
                     .Register<ResendMsg>(MsgResend, static (m, w) => m.Encode(w), static (ref NetReader r) => ResendMsg.Decode(ref r), OnResend, NetDirection.ToServer)
                     .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
                     .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
-                        static (m, ctx) => OfferTextSync.Receive(m, ctx.Sender, OfferTextSync.ClientWorld), NetDirection.ToClient);
+                        OfferTextSync.ReceiveLive, NetDirection.ToClient)
+                    .Register<OfferTextSync.Ack>(MsgOfferAck, static (m, w) => w.UInt64(m.Epoch).UInt64(m.Revision),
+                        OfferTextSync.Ack.Decode, OfferTextSync.Acknowledge, NetDirection.ToServer);
                 _channel.Ready += peer =>
                 {
                     if (OfferTextSync.PeerReady(peer)) _offerJoinExport = JoinExport.Immediate;
@@ -421,6 +423,7 @@ public static unsafe class ContentSync
                 Network.SetHandshakeProperty(MissingItemsProperty, static () => "1");
                 Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
                 Network.SetHandshakeProperty(OfferTextSync.Property, static () => ServerRole || OfferTextSync.NativeAvailable ? "1" : "");
+                Network.SetHandshakeProperty(OfferTextSync.AckProperty, static () => "1");
                 EnsureContentAdmission();
             }
             finally
