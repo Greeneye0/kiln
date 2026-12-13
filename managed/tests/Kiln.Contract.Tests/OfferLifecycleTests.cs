@@ -123,6 +123,34 @@ public sealed class OfferLifecycleTests : ContractTest
     }
 
     [Fact]
+    public void Verification_rolls_back_when_an_existing_range_check_disappears()
+    {
+        _world.Components.Add(Offers.CheckPlayerInRange, [32]);
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        _world.Components.Remove(Offers.CheckPlayerInRange);
+        Advance();
+        Assert.Equal(OfferStatus.None, Offers.Status(Target));
+        Advance();
+        Assert.Empty(_world.Components);
+        Assert.False(Offers.Wanted);
+    }
+
+    [Fact]
+    public void Verification_does_not_activate_the_games_replacement_offer()
+    {
+        Offers.Add(Target, "Inspect", 0, _ => { });
+        _world.Apply();
+        BitConverter.TryWriteBytes(_world.Components[Offers.InteractionOfferRuntime].AsSpan(16), OfferVerbs.Open);
+        Step();
+        Assert.Equal(OfferStatus.None, Offers.Status(Target));
+        Assert.Empty(Offers.List());
+        Assert.False(Offers.Wanted);
+        Advance();
+        Assert.Equal(3, _world.Components.Count);
+        Assert.Equal(OfferVerbs.Open, _world.ReadRuntime(Target.Value)!.Value.Verb);
+    }
+
+    [Fact]
     public void Removal_does_not_retry_over_the_games_replacement_offer()
     {
         Offers.Add(Target, "Inspect", 0, _ => { });

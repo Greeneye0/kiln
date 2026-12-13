@@ -436,6 +436,14 @@ public static class Offers
                 }
                 if (e.Pending.Count > 0) continue;
                 _textsDirty |= e.Spec.Text != null;
+                // Queued components can land on different steps. Verify the whole offer before
+                // activation, including components the entity already had when we queued it.
+                if (exists && !e.Lost && !e.Removing &&
+                    (!StillOurs(e) || !w.Has(e.Entity, ClientInteractionOffer) || !w.Has(e.Entity, CheckPlayerInRange)))
+                {
+                    e.Lost = true;
+                    Log(e, "did not land: its offer changed during verification");
+                }
                 if (!exists) Entries.Remove(e.Entity);
                 else if (e.Lost || e.Removing)
                 {
