@@ -256,10 +256,11 @@ public sealed class ActionHoldsTestMod : Mod
             !PlayerStates.Is(entity, PlayerStateId.InFog), 210, "the bot did not land on the deck above the fog");
         at = World.Transform(entity)!.Value.Position;
         var altarAt = at with { X = at.X + 4 };
-        var altar = await Spawn.Entity("Home_Base_FlameAltar", altarAt, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
+        var altar = EntityRef.Of(await Spawn.Entity("Home_Base_FlameAltar", altarAt, 0, new SpawnOptions { Flags = SpawnFlags.Transient }));
+        Require(altar.HasSerial, "fixture altar did not spawn with a serial");
         try
         {
-            await Until(() => Build.Bases.Any(b => b.Altar == altar), 300, "the stock altar had no build zone");
+            await Until(() => altar.IsAlive && Build.Bases.Any(b => b.Altar == altar.Id), 300, "the stock altar had no build zone");
             const string stockMaterial = "Block_T1_Stone_Rough_CRAFTING";
             var name = isProp ? "Prop_Decoration_Comfort1_T0_Table_Medium" : "Blueprint_Voxel_Block_Wall_Straight_4m";
             var prop = Items.Lookup(name) ?? throw new InvalidOperationException($"no stock {name}");
@@ -451,7 +452,7 @@ public sealed class ActionHoldsTestMod : Mod
             return (held ? "raw input retained, effects and cost held, fresh actions succeeded: " : "stock effects and inventory: ") +
                 string.Join(", ", done);
         }
-        finally { Spawn.Destroy(altar); }
+        finally { Spawn.DestroyIfAlive(altar); }
     }
 
     private async Task<WorldPosition> Ground(EntityId entity)
