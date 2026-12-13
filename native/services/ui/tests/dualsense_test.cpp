@@ -7,6 +7,7 @@
 // shutdown and the crash stop. Built and run by tests/dualsense_test.sh (g++, sanitizers).
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -29,7 +30,8 @@ static uint32_t g_last_result[4] = {};
 static uint64_t GetTickCount64() { return 100; }
 static bool xinput_loaded = false;
 static void* set_state_fn() { return xinput_loaded ? &g_mix : nullptr; }
-static void dualsense_start() {}
+static std::atomic<int> g_state{0};
+static bool dualsense_start() { return g_state == 1; }
 static bool dualsense_served() { return true; }
 static Manager* active_manager = nullptr;
 static uint32_t dualsense_slot(uint32_t c) {
@@ -64,7 +66,6 @@ static void kick() { pass(); }
 // Capability changes synchronously invoke native subscribers. A subscriber can start discovery.
 static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
 static std::mutex g_start_mu;
-static std::atomic<int> g_state{0};
 static int reentrant_reports = 0;
 static void report_row(const char*, unsigned, unsigned, const char*) {
     std::thread subscriber([] {
@@ -80,6 +81,7 @@ static constexpr int g_wake = 1, g_thread = 2, kExitWaitMs = 1000;
 static void SetEvent(int) {}
 static void WaitForSingleObject(int, int) { g_mgr->rescan(0, false, 1); }
 #include "dualsense_exit.inc"
+#include "dualsense_touch_read.inc"
 }  // namespace kui
 
 // kiln_ui_input.h's numbers and layouts are dualsense.h's and Kiln.Ui's (UiNative.RumbleState, TouchStatus, TouchSample)
@@ -207,6 +209,17 @@ static bool is_zero_report(const std::vector<uint8_t>& w) {
 int main() {
     kui::dualsense_attached();
     CHECK(kui::reentrant_reports == 2);
+    {
+        KilnUiTouchSample sample{};
+        uint32_t n = 1;
+        CHECK(kui::dualsense_touch_read(0, &sample, sizeof sample, 1, &n) == KILN_OK && n == 0);
+        for (int state : {2, 3}) {
+            kui::g_state = state;
+            n = 1;
+            CHECK(kui::dualsense_touch_read(0, &sample, sizeof sample, 1, &n) == KILN_ERR_UNAVAILABLE && n == 0);
+        }
+        kui::g_state = 0;
+    }
     {
         KilnUiRumbleState s{};
         s.backend = s.slot = 0xfeedbeef;
