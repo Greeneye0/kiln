@@ -281,6 +281,9 @@ struct Status {
 
 void capture_readonly_fallback(const KilnApi* api) {
     auto& s = state();
+    // Only offsets this build verified: a lost layout feature (a pattern failed on a new exe) or a build record's hold on it
+    // leaves single constants that may still resolve, and a refusal read through them could turn away good clones.
+    if (!api->feature || !api->feature(kstr(kLayoutCap))) return;
     Layout l{};
     const auto cst = [&](const char* name, int64_t& v) { return api->constant(kstr(name), &v) == KILN_OK; };
     if (cst("gamedata/span.arena", l.span_arena) && cst("gamedata/tmplres.comp_count", l.tmplres_comp_count) &&

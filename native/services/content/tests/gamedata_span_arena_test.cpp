@@ -604,7 +604,7 @@ void setup_api() {
         if (sv(n) == KILN_HOOKS_SERVICE) return &hooks;
         return nullptr;
     };
-    api.feature = [](KilnStr n) { return sv(n) == "gamedata.template_span_layout" && have_feature; };
+    api.feature = [](KilnStr n) { return sv(n) == "gamedata.template_span_layout" && have_feature && held != sv(n); };
     api.symbol = [](KilnStr n, uintptr_t* out) -> KilnResult {
         if (sv(n) == "gamedata/RegisterTemplateInfo") { *out = kRegAddr; return KILN_OK; }
         if (sv(n) == "gamedata/SpanArenaAlloc") { *out = kAllocAddr; return KILN_OK; }
@@ -751,6 +751,20 @@ void run() {
 
     have_feature = false;
     expect_arm(KILN_CAP_REASON_SYMBOL_MISSING);
+    // ...and from a fresh process: an unverified layout gives no read-only refusal either (its offsets are not trusted)
+    reset_runtime_state();
+    expect_arm(KILN_CAP_REASON_SYMBOL_MISSING);
+    {
+        FakeWorldStorage w(g_layout);
+        uintptr_t sp = w.base();
+        w.arena()->count = 195;
+        FakeTemplateResource r{};
+        r.comp_count = 4;
+        std::string err;
+        assert(kc::gd::span_arena::prepare_for_runtime_clone(reinterpret_cast<uintptr_t>(&sp),
+                                                             reinterpret_cast<uintptr_t>(&r), &err));
+        assert(err.empty());
+    }
     have_feature = true;
 
     lost_const = "gamedata/span.inline_cap";
