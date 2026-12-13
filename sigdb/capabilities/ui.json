@@ -731,7 +731,7 @@
       "writes": [
         {
           "what": "Kiln.Ui's entries in the game's key-hint bar (ui.game_hints); the compass layout is a read (ui.game_compass)",
-          "at": "native/core/abi/services/kiln_ui_gamehud.h:46"
+          "at": "native/core/abi/services/kiln_ui_gamehud.h:48"
         },
         {
           "what": "HUD parts moved, hidden and scaled (ui.game_hud_parts, ui.game_hud_scale): set_part_edits; parts is a read",
@@ -739,7 +739,7 @@
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_gamehud.h:46",
+        "native/core/abi/services/kiln_ui_gamehud.h:48",
         "native/core/abi/services/kiln_ui_gamehud.h:21"
       ],
       "confidence": "checked",
@@ -1870,7 +1870,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:195-212"
+        "native/core/src/services/ui_native_gamehud.cpp:196-213"
       ],
       "confidence": "guess",
       "note": "No hook: the game compass's layout (Find's measurement) for Kiln.Ui to draw marks over it; rules/client.HudCompass is the build's guard. Not yet seen in a running game."
@@ -1886,17 +1886,17 @@
         {
           "symbol": "ui/ActionHints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:475"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:484"
         },
         {
           "symbol": "ui/ActionHint",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:471"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:480"
         },
         {
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:438"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:447"
         }
       ],
       "writes": [
@@ -1912,7 +1912,7 @@
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:244"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:245"
         },
         {
           "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
@@ -1934,7 +1934,7 @@
             "ui/hintkey.mouse_code",
             "ui/hintkey.pad_code"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:277"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:278"
         }
       ],
       "api": [
@@ -1943,8 +1943,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:149-193",
-        "native/core/src/services/ui_native_gamehud.cpp:248-300",
+        "native/core/src/services/ui_native_gamehud.cpp:150-194",
+        "native/core/src/services/ui_native_gamehud.cpp:249-301",
         "native/core/src/services/ui_gamehud_core.h:1"
       ],
       "confidence": "guess",
@@ -1961,17 +1961,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:338"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:349"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:345"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:339"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:336"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:346"
         }
       ],
       "writes": [
@@ -1987,7 +1987,7 @@
             "ui/node.pos",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:393"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:400"
         },
         {
           "what": "the game's own debug outline byte of a part's scope set at its open, when the edit asks for the outline (the game clears it at every open)",
@@ -1998,7 +1998,7 @@
             "ui/scope.node",
             "ui/scope.outline"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:516"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:536"
         }
       ],
       "api": [
@@ -2007,9 +2007,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:289",
-        "native/core/src/services/ui_gamehud_parts_core.h:516",
-        "native/core/src/services/ui_gamehud_parts_core.h:550",
+        "native/core/src/services/ui_native_gamehud.cpp:290",
+        "native/core/src/services/ui_gamehud_parts_core.h:536",
+        "native/core/src/services/ui_gamehud_parts_core.h:571",
         "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
       ],
       "confidence": "guess",
@@ -2031,12 +2031,12 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:338"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:349"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:345"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:339"
         }
       ],
       "writes": [
@@ -2062,7 +2062,7 @@
             "ui/dl.xform_index",
             "ui/dl.xform_flag"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:678"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:700"
         }
       ],
       "api": [
@@ -2070,8 +2070,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_gamehud_parts_core.h:678",
-        "native/core/src/services/ui_gamehud_parts_core.h:701",
+        "native/core/src/services/ui_gamehud_parts_core.h:700",
+        "native/core/src/services/ui_gamehud_parts_core.h:723",
         "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
       ],
       "confidence": "guess",
