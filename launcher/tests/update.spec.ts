@@ -284,6 +284,23 @@ test("hovering or focusing the offer toast holds it until interaction leaves, th
   await expect(stripBtn).toHaveAttribute("data-update-absorbed", "true");
 });
 
+test("a fresh check clears hover and focus from the previous offer card", async ({ page }) => {
+  await open(page);
+  await mock(page, "set", { phase: "available", available: { version: "0.2.0-dev.43" } });
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  await offer.hover();
+  await offer.getByRole("button", { name: "Update", exact: true }).focus();
+
+  // Checking temporarily removes the card without closing the notice in the store.
+  await mock(page, "set", { phase: "checking" });
+  await expect(offer).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await mock(page, "set", { phase: "available" });
+  await expect(offer).toBeVisible();
+  await expect(page.getByTestId("live-update-action")).toHaveAttribute("data-update-absorbed", "true", { timeout: 5000 });
+  await expect(offer).toHaveCount(0);
+});
+
 test("reduced motion shows no flight and statically highlights the strip Update button", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);

@@ -158,7 +158,9 @@ function SelfUpdateTray() {
       holdVersionRef.current = isOffer && open ? offerVersion : null;
       holdRemainingRef.current = ABSORB_HOLD_MS;
       holdStartedAtRef.current = null;
-      if (!open) {
+      // A check can unmount the card while the notice stays open. Its hover and
+      // focus handlers may never receive leave or blur in that case.
+      if (!isOffer || !open) {
         hoveredRef.current = false;
         focusedRef.current = false;
         pausedByUserRef.current = false;
