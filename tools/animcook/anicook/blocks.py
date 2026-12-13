@@ -166,7 +166,7 @@ def _speed_gaits(bands, states, where):
         if not isinstance(row, dict) or set(row) != {"state", "enterAt", "leaveBelow"}:
             raise BlocksError(f"{field}: a state and its enterAt and leaveBelow thresholds")
         name = row["state"]
-        if not isinstance(name, str) or name in names or name not in states:
+        if not isinstance(name, str) or not name.strip() or name in names or name not in states:
             raise BlocksError(f"{field}.state: a distinct moving state on this graph (Idle is implicit)")
         up, down = threshold(row["enterAt"]), threshold(row["leaveBelow"])
         if not enter < up < float("inf"):
