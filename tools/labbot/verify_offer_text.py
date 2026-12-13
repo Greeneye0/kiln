@@ -64,6 +64,12 @@ def definitions(link, expected, seconds=28):
     raise AssertionError(f"{link.name}: no join definition with current offer text")
 
 
+def check_definitions(initial, live):
+    assert initial["epoch"] == live["epoch"] and initial["revision"] == live["revision"], initial
+    assert len(initial["texts"]) == len(live["texts"]), initial
+    assert {row["id"]: row["text"] for row in initial["texts"]} == live["texts"], (initial, live)
+
+
 def open_offer(lab, body, text):
     assert lab.call("offer_fixture", target=body, text=text, range=12)["added"]
     return wait_for(lambda: lab.call("offer_state", target=body), lambda s: s.get("offered") and s.get("accepts") == 0,
@@ -107,7 +113,7 @@ def main():
                 replay = receive(late, [replacement, right])
                 assert replay == live, replay
                 initial = definitions(late, [replacement, right])
-                assert initial["epoch"] == live["epoch"] and initial["revision"] == live["revision"], initial
+                check_definitions(initial, live)
                 report("late peer join export and live replay", definition=initial, replay=replay)
 
             accept = bot.accept(a)

@@ -447,6 +447,15 @@ class LabBotTests(unittest.TestCase):
         self.assertIs(result_for(state, request), match)
         self.assertIsNone(result_for(dict(state, target=9), request))
 
+    def test_join_offer_text_requires_the_same_ids_as_live_replay(self):
+        from verify_offer_text import check_definitions
+        live = dict(epoch=1, revision=2, texts={3: "A", 4: "B"})
+        join = dict(live, texts=[dict(id=3, text="A"), dict(id=4, text="B")])
+        check_definitions(join, live)
+        for texts in ([dict(id=4, text="A"), dict(id=3, text="B")], join["texts"] * 2):
+            with self.assertRaises(AssertionError):
+                check_definitions(dict(join, texts=texts), live)
+
     def test_16_drive_motion_and_accept(self):
         f = self.fake()
         lab = labbot.Lab(f.port, timeout=3)
