@@ -9,6 +9,12 @@ These APIs return read-only snapshots. The [modding example](../modding/prop-geo
 | `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` also needs `queries.collider_residency` to check coverage. |
 | `CreatureAttachments.List` and `TryList` | Server tick | `visuals.creature_attachments` requires a slot catalog, model data and verified entity lifetimes. |
 
+## Not in this release
+
+These APIs only read. There are no collider boxes, no physics ray against colliders and no way to hide, show or change a creature's attachment. `PropExtent` has one value, `Model`. `CreatureAttachments` lists children and cannot change them. A model box or a resident cell never proves collision, placement clearance or a clear line of sight.
+
+## Sides
+
 A host reads the running server world. The menu and a joined client have no authoritative world. A dedicated server lacks cooked render models. Its prop boxes and visibility are unknown, overlaps are incomplete and attachment enumeration is unavailable. An older native service can still support its original calls. New calls that need a missing table member report unavailability.
 
 ## Cost
