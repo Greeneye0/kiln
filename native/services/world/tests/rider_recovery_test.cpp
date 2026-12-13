@@ -42,6 +42,8 @@ void* svc_world_event_user = nullptr;
 
 std::filesystem::path svc_data_dir;
 bool svc_labbot_present = false;
+bool svc_destination_present = true;
+unsigned svc_releases = 0;
 uint32_t svc_labbot_available = 0;
 uint32_t svc_qualified_calls = 0;
 uint64_t svc_world_session = 11;
@@ -90,7 +92,7 @@ KilnResult KILN_CALL fake_fall_begin(uint64_t, KilnEntity, uint32_t, uint64_t, K
     return KILN_OK;
 }
 bool KILN_CALL fake_fall_valid(KilnHandle h) { return h == 9; }
-KilnResult KILN_CALL fake_fall_release(KilnHandle) { return KILN_OK; }
+KilnResult KILN_CALL fake_fall_release(KilnHandle) { ++svc_releases; return KILN_OK; }
 bool KILN_CALL fake_fall_suppress(KilnEntity, uintptr_t, const float*, uint64_t) { return false; }
 bool KILN_CALL fake_fall_armed() { return false; }
 
@@ -109,7 +111,7 @@ KilnResult KILN_CALL fake_tick_info(KilnTickInfo* out) {
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     const std::string_view id(name.ptr, name.len);
     if (id == KILN_LABBOT_SERVICE) return svc_labbot_present ? &svc_labbot : nullptr;
-    if (id == kRiderRecoveryDestinationsService) return &svc_dest;
+    if (id == kRiderRecoveryDestinationsService) return svc_destination_present ? &svc_dest : nullptr;
     if (id == KILN_RIDER_FALL_SERVICE) return &svc_fall;
     return nullptr;
 }
@@ -337,6 +339,20 @@ static void drill_service_guards() {
         }
     }
 
+    // A terminal reason cannot turn into a forced move if a missing provider returns after respawn.
+    req.child.world = svc_world_session;
+    assert(svc_safety->begin(7, 99, &req, &token) == KILN_OK);
+    const auto before = svc_releases;
+    svc_destination_present = false;
+    assert(svc_safety->prepare_end(token, KILN_ATTACH_CHILD_DIED) == KILN_OK);
+    svc_safety->complete_end(token, KILN_ATTACH_CHILD_DIED);
+    assert(svc_releases == before + 1);
+    svc_destination_present = true;
+    svc_place_answer = kw::recover::Place::Accepted;
+    svc_pre(&tick, svc_pre_user);
+    uint32_t moves = 99;
+    assert(svc_drill->outcome(token, &moves) == static_cast<uint32_t>(kw::recover::Outcome::Ended) && !moves);
+    assert(!svc_drill->rider_token(&req.child) && svc_releases == before + 1);
     std::filesystem::remove_all(svc_data_dir, ec);
     std::cout << "rider recovery drill guards: PASS\n";
 }
@@ -400,6 +416,36 @@ static KilnHandle forced(Recovery& service, Game& game, uint32_t clock) {
 }
 
 int main() {
+    // A death observed by either mounted check is terminal even if attachment teardown is delayed.
+    for (bool tick : {false, true}) {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        game.state = Live::Dead;
+        if (tick) service.tick(100, game);
+        else assert(!service.valid(token, game));
+        assert(service.empty() && service.outcome(token) == Outcome::Ended && game.releases == 1);
+        game.state = Live::Same;
+        service.detached(token);
+        service.tick(101, game);
+        assert(game.moves.empty() && !service.worker_valid(token));
+    }
+    // Voluntary exits stay local if the route disappears. Only an explicit upgrade unlocks the forced ladder.
+    for (bool upgrade : {false, true}) {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        game.nearby = Place::Refused;
+        assert(!service.prepare(token, false, 99, game));
+        game.nearby = Place::Accepted;
+        assert(service.prepare(token, false, 100, game));
+        if (upgrade) assert(service.prepare(token, true, 101, game));
+        game.nearby = Place::Refused;
+        service.detached(token);
+        service.tick(102, game);
+        if (upgrade) assert(game.moves.size() == 1 && game.moves.front() == Destination::Escape);
+        else assert(game.moves.empty() && service.outcome(token) == Outcome::Stranded);
+    }
     // Admission needs qualification and protection; nothing moves or releases on a refusal.
     {
         Recovery service;
@@ -578,6 +624,15 @@ int main() {
         service.tick(100 + DeadlineClocks - 1, game);
         service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
         assert(game.moves.size() == 1 && service.outcome(token) == Outcome::Stranded && game.releases == 0);
+    }
+    {
+        Recovery service;
+        Game game;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        game.landed = true;
+        service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
+        assert(service.outcome(token) == Outcome::Stranded && game.releases == 0);
     }
     // Still attached at the deadline: no displacement ever, stranded with protection.
     {

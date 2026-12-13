@@ -53,7 +53,7 @@ enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded };
 // natively that the body stands without overlap (settled) or reports the failure (placement_refused). can_place()
 // is only the voluntary exit's look ahead. No mod callback owns or services these slots.
 class Recovery {
-    enum class Phase { Riding, Detaching, Seeking, Settling, Stranded };
+    enum class Phase { Riding, Detaching, Seeking, Settling, Stranded, Terminal };
 
     struct Slot {
         Key rider{};
@@ -65,6 +65,7 @@ class Recovery {
         uint32_t rung = 0;
         uint32_t moves = 0;
         bool detached = false;
+        bool voluntary = false;
     };
 
     struct Finished {
@@ -80,6 +81,10 @@ class Recovery {
     uint32_t next_finished_ = 0;
     KilnHandle next_ = 0;
     bool faulted_ = false;  // latched system fault (provider_lost or lost fall protection while recovering)
+
+    static bool terminal(Live live) {
+        return live == Live::Replaced || live == Live::WorldEnded || live == Live::Dead;
+    }
 
     bool has_stranded() const {
         for (const auto& slot : slots_)
@@ -124,7 +129,7 @@ class Recovery {
         revoke(slot);
         game.forget(slot.rider);
         slot = {};
-        game.release(protection);
+        if (protection) game.release(protection);
     }
 
 public:
@@ -201,9 +206,10 @@ public:
     bool valid(KilnHandle token, Game& game) {
         auto* slot = find(token);
         if (!slot || !worker_valid(token)) return false;
-        if (game.live(slot->rider) == Live::Same && game.qualified(slot->rider) && game.protected_now(slot->protection))
-            return true;
-        revoke(*slot);
+        const auto live = game.live(slot->rider);
+        if (live == Live::Same && game.qualified(slot->rider) && game.protected_now(slot->protection)) return true;
+        if (terminal(live)) finish(*slot, game, Outcome::Ended);
+        else revoke(*slot);
         return false;
     }
 
@@ -216,11 +222,12 @@ public:
     bool prepare(KilnHandle token, bool forced, uint32_t clock, Game& game) {
         auto* slot = find(token);
         if (!slot) return false;
-        if (slot->phase != Phase::Riding) return true;
-        if (!forced && (game.live(slot->rider) != Live::Same || !game.protected_now(slot->protection) ||
-            (!game.can_place(slot->rider, Destination::Nearby, clock) &&
-             !game.can_place(slot->rider, Destination::EngineDestination, clock))))
-            return false;
+        if (slot->phase != Phase::Riding) {
+            if (forced) slot->voluntary = false; // upgrade without restarting the deadline
+            return true;
+        }
+        if (!forced && (!valid(token, game) || !game.can_place(slot->rider, Destination::Nearby, clock))) return false;
+        slot->voluntary = !forced;
         start_detaching(*slot, clock);
         return true;
     }
@@ -232,6 +239,17 @@ public:
         auto* slot = find(token);
         if (!slot) return false;
         finish(*slot, game, Outcome::Ended);
+        return true;
+    }
+
+    // Retain only unfinished cleanup across a service outage. Never place a later life with the same key.
+    template <typename Game>
+    bool defer_terminal(KilnHandle token, Game& game) {
+        auto* slot = find(token);
+        if (!slot) return false;
+        revoke(*slot);
+        slot->phase = Phase::Terminal;
+        if (slot->protection && game.try_release(slot->protection)) slot->protection = 0;
         return true;
     }
 
@@ -258,10 +276,14 @@ public:
     void tick(uint32_t clock, Game& game) {
         for (auto& slot : slots_) {
             if (!slot.token) continue;
+            if (slot.phase == Phase::Terminal) {
+                finish(slot, game, Outcome::Ended);
+                continue;
+            }
             const auto live = game.live(slot.rider);
             // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
             // generation and session, so a slot kept open would hand the next life its protection and its moves.
-            if (live == Live::Replaced || live == Live::WorldEnded || (live == Live::Dead && slot.phase != Phase::Riding)) {
+            if (terminal(live)) {
                 finish(slot, game, Outcome::Ended);
                 continue;
             }
@@ -287,19 +309,27 @@ public:
                 continue;
             }
             if (slot.phase == Phase::Settling) {
+                if (elapsed >= DeadlineClocks + SettleGraceClocks) {
+                    strand(slot, game);
+                    continue;
+                }
                 if (game.settled(slot.rider)) {
                     finish(slot, game, Outcome::Standing);
                     continue;
                 }
                 if (game.placement_refused(slot.rider)) slot.phase = Phase::Seeking;
-                else if (elapsed >= DeadlineClocks + SettleGraceClocks) strand(slot, game);
                 if (slot.phase != Phase::Seeking) continue;
             }
             if (slot.phase == Phase::Detaching || elapsed >= DeadlineClocks) {
                 if (elapsed >= DeadlineClocks) strand(slot, game);
                 continue;
             }
+            // A voluntary exit may recheck nearby ground but never selects a remote pad or an escape.
             while (slot.rung < MaxMoves) {
+                if (slot.voluntary && Ladder[slot.rung] != Destination::Nearby) {
+                    ++slot.rung;
+                    continue;
+                }
                 const auto result = game.place(slot.rider, Ladder[slot.rung], clock, slot.protection);
                 if (result == Place::Pending) break;
                 ++slot.rung;

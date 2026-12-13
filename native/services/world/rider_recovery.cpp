@@ -73,6 +73,9 @@ struct Frame {
     }
     bool protected_now(KilnHandle protection) const { return fall->valid(protection); }
     void release(KilnHandle protection) const { fall->release(protection); }
+    bool try_release(KilnHandle protection) const {
+        return fall && fall->release && fall->release(protection) == KILN_OK;
+    }
     bool can_place(const Key& key, Destination route, uint32_t clock) const {
         const auto rider = of(key);
         return destinations->can_place(&rider, route, clock);
@@ -158,8 +161,10 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     const bool clock_ready = now(tick);
     const auto clock = clock_ready ? tick.clock : last_clock;
     const bool present = providers_present(game, clock);
-    if (terminal_rider_loss(reason) && present)
-        return recovery.end_terminal(token, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (terminal_rider_loss(reason)) {
+        const bool ended = present ? recovery.end_terminal(token, game) : recovery.defer_terminal(token, game);
+        return ended ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    }
     if (!forced && (!clock_ready || !present)) return KILN_ERR_UNAVAILABLE;
     return recovery.prepare(token, forced, clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }

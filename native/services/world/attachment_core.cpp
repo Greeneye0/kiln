@@ -33,12 +33,18 @@ Root encode(const Request& request) {
 }
 
 uint32_t problem(const Body& body, bool child) {
-    if (body.identity == Identity::Disconnected) return KILN_ATTACH_DISCONNECTED;
+    if (body.identity == Identity::Disconnected) return child ? KILN_ATTACH_DISCONNECTED : KILN_ATTACH_PARENT_GONE;
     if (body.identity == Identity::Gone) return child ? KILN_ATTACH_CHILD_GONE : KILN_ATTACH_PARENT_GONE;
-    if (body.identity != Identity::Alive || !body.known) return KILN_ATTACH_CAPABILITY_LOST;
+    if (body.identity != Identity::Alive) return KILN_ATTACH_CAPABILITY_LOST;
     if (body.dead) return child ? KILN_ATTACH_CHILD_DIED : KILN_ATTACH_PARENT_DIED;
+    if (!body.known) return KILN_ATTACH_CAPABILITY_LOST;
     if (!body.has_transform) return KILN_ATTACH_INVALID;
     return KILN_ATTACH_NONE;
+}
+
+bool terminal_loss(uint32_t reason) {
+    return reason == KILN_ATTACH_CHILD_DIED || reason == KILN_ATTACH_CHILD_GONE ||
+           reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
 }
 
 bool animated(const Request& request) {
@@ -191,7 +197,10 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
     Link next = row->current;
     next.state.relation.offset = offset;
     bool player = false;
-    if (const auto reason = validate(next.state.relation, row, &player)) return answer(reason);
+    if (const auto reason = validate(next.state.relation, row, &player)) {
+        if (terminal_loss(reason)) retire(*row, reason);
+        return answer(reason);
+    }
     if (player && (!next.guard || !next.safety->update(next.guard, &next.state.relation)))
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     next.state.state = KILN_ATTACH_PENDING;
@@ -245,7 +254,10 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     if (!unchanged(link.state.relation.child.entity, handle, revision)) return answer(KILN_ATTACH_STALE);
     const auto& relation = link.state.relation;
     if (relation.child.world != game_.world()) return answer(KILN_ATTACH_STALE);
-    if (const auto reason = problem(game_.inspect(relation.child), true)) return answer(reason);
+    if (const auto reason = problem(game_.inspect(relation.child), true)) {
+        if (terminal_loss(reason)) retire(*row, reason);
+        return answer(reason);
+    }
     if (const auto reason = problem(game_.inspect(relation.parent), false)) return answer(reason);
     if (link.guard && link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY) != KILN_OK)
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
@@ -257,12 +269,19 @@ State Lifecycle::force_end(KilnOwner owner, KilnHandle handle) {
     Row* row = row_for(handle);
     if (!row || row->current.state.handle != handle) return query(owner, handle);
     if (row->current.state.owner != owner || !game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
-    retire(*row, KILN_ATTACH_FORCED);
+    const auto& child = row->current.state.relation.child;
+    const uint32_t loss = child.world == game_.world() ? problem(game_.inspect(child), true)
+                                                       : static_cast<uint32_t>(KILN_ATTACH_WORLD_ENDED);
+    retire(*row, terminal_loss(loss) ? loss : static_cast<uint32_t>(KILN_ATTACH_FORCED));
     return row->current.state;
 }
 
 void Lifecycle::retire(Row& row, uint32_t reason) {
-    if (row.current.state.state == KILN_ATTACH_ENDING) return;
+    if (row.current.state.state == KILN_ATTACH_ENDING) {
+        const auto previous = row.current.state.reason;
+        if (terminal_loss(previous) || (!terminal_loss(reason) &&
+            !(previous == KILN_ATTACH_VOLUNTARY && reason == KILN_ATTACH_FORCED))) return;
+    }
     if (row.current.guard && reason != KILN_ATTACH_VOLUNTARY)
         row.current.safety->prepare_end(row.current.guard, reason);
     row.current.state.state = KILN_ATTACH_ENDING;
@@ -342,8 +361,10 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 
         uint32_t reason = KILN_ATTACH_NONE;
         if (child_key.world != world) reason = KILN_ATTACH_WORLD_ENDED;
-        else if (!game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
-        else reason = problem(child, true);
+        else {
+            reason = problem(child, true);
+            if (!terminal_loss(reason) && !game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
+        }
         if (!reason && child.component(point) == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && !available) reason = KILN_ATTACH_CAPABILITY_LOST;
         if (!reason && child.player && !current.guard) reason = KILN_ATTACH_GUARD_UNAVAILABLE;
@@ -376,7 +397,8 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             const bool same_world = child_key.world == world;
             const bool own = ((row.installed || row.submitted) && matches(child, current.bytes, current.state.relation)) ||
                              (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation));
-            if (!same_world || gone(child) || (child.component(point) != Component::Unknown && !own) ||
+            if (!same_world || gone(child) || (child.identity == Identity::Alive &&
+                child.component(point) != Component::Unknown && !own) ||
                 (!row.submitted && !row.installed)) {
                 finish_pending(current.state.reason);
                 terminal(current, current.state.reason, ended);
@@ -384,7 +406,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 it = rows_.erase(it);
                 continue;
             }
-            if (own)
+            if (own && child.identity == Identity::Alive)
                 work.push_back({Operation::Remove, current.state.handle, child_key, {},
                                 point ? child.slot.root() : child.bytes, {}, false, row.revision, point, child.slot.slot});
         } else if (current.state.state == KILN_ATTACH_PENDING && child.component(point) != Component::Unknown) {

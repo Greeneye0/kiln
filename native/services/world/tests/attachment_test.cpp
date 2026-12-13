@@ -248,6 +248,57 @@ void guarded_child() {
     FakeGame::current = nullptr;
 }
 
+void guarded_losses() {
+    Fixture f;
+    FakeGame::current = &f.game;
+    const auto rider = f.game.spawn(16, true);
+    const auto parent = f.game.spawn(15, true);
+    auto handle = f.attach(parent, rider);
+    f.game.entities[parent.entity].first.player_session++;
+    f.apply(f.step());
+    check(f.game.final_reason == KILN_ATTACH_PARENT_GONE, "parent disconnect must keep the living rider in recovery");
+    f.step();
+    check(f.service.query(12, handle).reason == KILN_ATTACH_PARENT_GONE, "disconnected target is a lost parent");
+
+    handle = f.attach(f.a, rider);
+    f.service.end(12, handle);
+    check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "forced exit upgrades a voluntary exit");
+    auto& child = f.game.entities[rider.entity].second;
+    child.dead = true;
+    f.game.owner = false;
+    f.apply(f.step());
+    check(f.game.final_reason == KILN_ATTACH_CHILD_DIED, "death wins over pending forced removal and unload");
+    child.dead = false;
+    f.step();
+    check(f.service.query(12, handle).reason == KILN_ATTACH_CHILD_DIED, "same-session respawn cannot resume recovery");
+    f.game.owner = true;
+    handle = f.attach(f.a, rider);
+    child.dead = true;
+    check(f.service.force_end(12, handle).reason == KILN_ATTACH_CHILD_DIED, "forced request observes terminal death now");
+    child.dead = false;
+    f.apply(f.step());
+    f.step();
+
+    auto request = root(f.a, rider);
+    request.target = KILN_ATTACH_TARGET_POINT;
+    request.flags = 0;
+    f.game.slots[f.a.entity] = 1;
+    f.game.qualified_rider = rider;
+    handle = f.service.attach(12, request).handle;
+    f.apply(f.step());
+    f.step();
+    const auto installed = child;
+    child = {}; // An unreadable entity has no point snapshot, even though point defaults to Absent.
+    const auto completed = f.game.completed;
+    check(f.step().empty() && f.service.query(12, handle).state == KILN_ATTACH_ENDING &&
+          f.game.completed == completed, "unknown point identity is not proof of removal");
+    child = installed;
+    f.apply(f.step());
+    f.step();
+    check(child.point == Component::Absent && f.game.completed == completed + 1, "remove the recovered point before handoff");
+    FakeGame::current = nullptr;
+}
+
 void classification_drift() {
     Fixture f;
     const auto h = f.attach(f.a, f.b);
@@ -635,6 +686,7 @@ int main() {
     validation_and_retirement();
     stale_work_and_unknown_bytes();
     guarded_child();
+    guarded_losses();
     classification_drift();
     guard_must_survive_to_write_and_confirmation();
     world_stop_delivers_final_notices_without_another_step();
