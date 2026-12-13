@@ -18,6 +18,7 @@ struct GameTextRow {
 };
 
 void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::string, std::string>* failed);
+bool nc_registry_game_text_slot(const std::string& slot, const std::map<std::string, std::string>& texts, std::string* why);
 uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* why);
 
 }  // namespace kc

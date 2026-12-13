@@ -471,6 +471,7 @@ bool g_no_description_field = false;  // a build whose items have no description
 const Field kNameField = [] {
     Field f;
     f.path = "name";
+    f.type_name = "keen::NameLocaTag";
     f.offset = 0x48;
     f.bytes = 16;
     f.vt = KILN_CV_GUID;
@@ -480,6 +481,7 @@ const Field kNameField = [] {
 const Field kDescField = [] {
     Field f;
     f.path = "description";
+    f.type_name = "keen::LocaTagReference";
     f.offset = 0x68;
     f.bytes = 16;
     f.vt = KILN_CV_GUID;
@@ -489,6 +491,10 @@ const Field kDescField = [] {
 const Field* Schema::find(const std::string& p) const {
     if (type != "keen::ItemInfo") return nullptr;
     if (p == "name") return &kNameField;
+    static const Field id = [] { Field f; f.vt = KILN_CV_INT; f.bytes = 4; return f; }();
+    static const Field guid = [] { Field f; f.vt = KILN_CV_GUID; f.bytes = 16; f.offset = 4; return f; }();
+    if (p == "itemId") return &id;
+    if (p == "objectId") return &guid;
     if (p == "description") return g_no_description_field ? nullptr : &kDescField;
     return nullptr;
 }
@@ -747,6 +753,17 @@ void case_prompt_after_item() {
     kc::publish_game_text_locked(tag, {{"*", "Private item text"}}, kNameTag);
     check(kc::replace_offer_texts({rows.data(), rows.size()}) != KILN_OK && !kc::offer_text_for(tag),
           "a later prompt cannot claim a visible item tag");
+}
+
+void case_lang_gate() {
+    client_world();
+    kc::g_loca_lang_off = 0;
+    std::map<std::string, std::string> failed;
+    kc::nc_registry_game_texts(frost_lance({{"de", "Frostlanze"}}), &failed);
+    check(!failed.empty() && !fake::puts, "a localized edit needs the game's language selector");
+    failed.clear();
+    kc::nc_registry_game_texts(frost_lance({{"*", "Frost Lance"}}), &failed);
+    check(failed.empty() && fake::puts == 1, "a wildcard remains usable without a language selector");
 }
 
 void case_shared_tag() {
@@ -1043,13 +1060,26 @@ void case_no_hook() {
     check(fake::puts == 0 && tag_at(g_lvl5, 0x48) == kNameTag, "nothing layered: the record keeps its game tag (never a blank name)");
 }
 
+void case_bad_layout() {
+    client_world();
+    std::map<std::string, std::string> failed;
+    check(kc::layouts(), "the normal layouts load");
+    kc::L.i_guid = kc::L.item.size - 4;
+    kc::nc_registry_game_texts(frost_lance(), &failed);
+    check(!failed.empty() && !fake::puts, "an out-of-range identity field is refused before reading the item");
+}
+
 void case_no_field() {
     kc::g_no_description_field = true;
     client_world();
     std::map<std::string, std::string> failed;
     kc::nc_registry_game_texts(frost_lance(), &failed);
-    check(failed.count("items|ammo_t1_spell_ice_bolt_lvl5") && failed.begin()->second.find("description") != std::string::npos,
-          "a build whose items have no description tag field: refused with why");
+    check(failed.empty() && fake::puts == 1, "a valid name does not need the description field");
+    Rows pair = frost_lance();
+    pair.push_back({"items", pair[0].id, kLvl5, "description", {{"*", "Details"}}, "frost-mod", kLvl5Guid});
+    kc::nc_registry_game_texts(pair, &failed);
+    check(failed.count("items|ammo_t1_spell_ice_bolt_lvl5") && failed.begin()->second.find("description") != std::string::npos &&
+          tag_at(g_lvl5, 0x48) == kNameTag, "a requested missing description refuses the pair");
 }
 
 }  // namespace
@@ -1065,6 +1095,7 @@ int main() {
         {"repeated worlds reuse immutable text", &case_reuse_lookup},
         {"a reserved prompt tag", &case_offer_collision},
         {"a prompt added after publication", &case_prompt_after_item},
+        {"language proof", &case_lang_gate},
         {"two items share a name tag", &case_shared_tag},
         {"an unchanged set; an empty one", &case_unchanged_and_cleared},
         {"a derived tag already used", &case_collision},
@@ -1080,6 +1111,7 @@ int main() {
         {"a dedicated server", &case_server},
         {"a client without the text lookup", &case_no_hook},
         {"a build without the description field", &case_no_field},
+        {"unverified identity layout", &case_bad_layout},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

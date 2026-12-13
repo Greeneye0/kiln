@@ -5851,6 +5851,14 @@ void game_text_guid(const uint8_t item[16], int slot, uint32_t attempt, uint8_t 
     out[7] = static_cast<uint8_t>((out[7] & 0x0F) | 0x40);
 }
 
+bool game_text_field(int slot) {
+    const Field* f = L.item.find(kTextPaths[slot]);
+    if (!f || f->bytes != 16 || f->vt != KILN_CV_GUID || f->type_name.find("LocaTag") == std::string::npos ||
+        f->offset != (slot == 0 ? L.i_name : L.i_desc) || f->offset > L.item.size || L.item.size - f->offset < 16) return false;
+    auto overlaps = [&](uint32_t offset, uint32_t width) { return offset < f->offset + 16 && f->offset < offset + width; };
+    return !overlaps(L.i_id, 4) && !overlaps(L.i_guid, 16) && !overlaps(slot == 0 ? L.i_desc : L.i_name, 16);
+}
+
 // The current language cannot tell us which other records use a tag. Collect those references once per plan.
 bool game_text_references(uintptr_t ireg, std::unordered_set<uint32_t>* tags) {
     std::vector<uint32_t> keys;
@@ -5955,7 +5963,7 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
         const uintptr_t info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, w.num));
         if (!info || nc_is_new(KILN_CONTENT_ITEMS, w.num)) { fail("the game item is not in this world's item registry"); continue; }
         const Field* f = L.item.find(kTextPaths[w.slot]);
-        if (!f || f->bytes != 16) { fail(std::string("this build's items have no text tag field ") + kTextKeys[w.slot]); continue; }
+        if (!game_text_field(w.slot)) { fail(std::string("this build's items have no text tag field ") + kTextKeys[w.slot]); continue; }
         const uintptr_t addr = info + f->offset;
         GameTextApplied applied;
         applied.addr = addr;
@@ -6036,6 +6044,19 @@ void game_texts_sync(uint32_t kind, WorldState& ws) {
 }
 }  // namespace
 
+// Used both before the peer digest and at the handoff. A wildcard or English alone
+// gives every player the same text even if this build lacks the language selector.
+bool nc_registry_game_text_slot(const std::string& slot, const TextSet& texts, std::string* why) {
+    const int index = slot == "name" ? 0 : slot == "description" ? 2 : -1;
+    if (index < 0 || !game_text_field(index)) return *why = "no verified item text field for " + slot, false;
+    if (texts.empty()) return *why = "no text given for " + slot, false;
+    if (texts.size() == 1 && (texts.count("*") || texts.count("en"))) return true;
+    std::lock_guard lock(g_text_mu);
+    load_languages();
+    if (!g_loca_lang_off || g_lang_keys.empty()) return *why = "the game language selector is unavailable for " + slot, false;
+    return true;
+}
+
 // A worker, menu or hosted server handoff publishes intent only. Client Pre also runs after an early registry load.
 bool nc_registry_game_text_support(const std::string& registry, std::string* why);
 
@@ -6054,10 +6075,9 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
         if (!client) continue;  // a dedicated server shows no texts: each Kiln client gives its own records their tags
         if (!items_ok) { (*failed)[key] = "items " + id + ": " + items_why; continue; }
         if (!num) { (*failed)[key] = "items " + id + " has no stable numeric identity on this build"; continue; }
-        int index = -1;
-        for (int i = 0; i < kTextSlots; ++i)
-            if (slot == kTextKeys[i]) index = i;
-        if (index != 0 && index != 2) { (*failed)[key] = "items " + id + ": its " + slot + " is not a text an item takes"; continue; }
+        std::string why;
+        if (!nc_registry_game_text_slot(slot, texts, &why)) { (*failed)[key] = "items " + id + ": " + why; continue; }
+        const int index = slot == "name" ? 0 : 2;
         TextSet t;
         for (const auto& [lang, text] : texts) t[lang_key(lang)] = text;
         std::array<uint8_t, 16> expected{};
@@ -6094,10 +6114,14 @@ uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* 
     si.size = sizeof si;
     if (!g_game_text_linked || !g_api->on_world_thread || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)
         return *why = "client world steps and stops are required to restore item texts", KILN_CAP_REASON_SYMBOL_MISSING;
-    for (int slot : {0, 2})
-        if (const Field* f = L.item.find(kTextPaths[slot]); !f || f->bytes != 16 || f->vt != KILN_CV_GUID ||
-            f->offset != (slot == 0 ? L.i_name : L.i_desc) || f->offset > L.item.size || L.item.size - f->offset < 16)
-            return *why = std::string("this build's items have no text tag field ") + kTextKeys[slot], KILN_CAP_REASON_SYMBOL_MISSING;
+    const auto* id = L.item.find("itemId");
+    const auto* guid = L.item.find("objectId");
+    if (!id || id->bytes != 4 || id->vt != KILN_CV_INT || id->offset != L.i_id || L.i_id > L.item.size - 4 ||
+        !guid || guid->bytes != 16 || guid->vt != KILN_CV_GUID || guid->offset != L.i_guid || L.i_guid > L.item.size - 16 ||
+        (L.i_id < L.i_guid + 16 && L.i_guid < L.i_id + 4))
+        return *why = "unverified item identity fields", KILN_CAP_REASON_SYMBOL_MISSING;
+    if (!game_text_field(0) && !game_text_field(2))
+        return *why = "neither item text field is verified", KILN_CAP_REASON_SYMBOL_MISSING;
     if (!g_text_on)
         return *why = "the hook on the game's text lookup (content/LocaLookup) is not in: " + g_text_off,
                g_text_reason != KILN_CAP_REASON_NONE ? g_text_reason : uint32_t{KILN_CAP_REASON_SYMBOL_MISSING};

@@ -2951,7 +2951,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     for (auto it = r.game_texts.begin(); it != r.game_texts.end();) {
         const auto& ref = it->first;
         std::string why;
-        const auto reason = d.game_text_reason(ref.registry, &why);
+        auto reason = d.game_text_reason(ref.registry, &why);
+        if (reason == KILN_CAP_REASON_NONE && d.env.game_text_slot)
+            for (const auto& [slot, texts] : it->second.texts)
+                if (!d.env.game_text_slot(slot, texts, &why)) {
+                    reason = KILN_CAP_REASON_SYMBOL_MISSING;
+                    break;
+                }
         if (reason == KILN_CAP_REASON_NONE ||
             (reason == KILN_CAP_REASON_WRONG_SIDE && d.env.side == "server" && ref.registry == "items")) {
             ++it;

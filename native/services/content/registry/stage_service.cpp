@@ -683,6 +683,7 @@ Env make_env() {
     };
     e.entry_support = &nc_registry_supports;
     e.game_text_support = &nc_registry_game_text_reason;  // 0.2.0-dev.33 F
+    e.game_text_slot = &nc_registry_game_text_slot;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
     e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
     e.log = [](int level, const std::string& line) {
