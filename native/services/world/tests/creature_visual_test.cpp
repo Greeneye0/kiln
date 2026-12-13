@@ -40,10 +40,10 @@ struct Host {
         });
     }
     Identity identify(Key& key, Key parent, const VisualGuid& model) {
-        if (unreadable) return Identity::Unknown;
         auto i = children.find(key.entity);
-        if (i == children.end()) return Identity::Gone;
-        if (key.generation) return key.generation == i->second.generation ? Identity::Alive : Identity::Gone;
+        const auto opened = unreadable ? KILN_ERR_UNAVAILABLE : i == children.end() ? KILN_ERR_NOT_FOUND : KILN_OK;
+        const auto identity = visual_identity(opened, i == children.end() ? 0 : i->second.generation, key.generation);
+        if (identity != Identity::Alive || key.generation) return identity;
         if (!matches_create(parent, model, i->second.model, i->second.link, sizeof(DeathLink))) return Identity::Gone;
         key.generation = i->second.generation;
         return Identity::Alive;
@@ -78,6 +78,22 @@ static void unverified_children() {
     host.children.begin()->second.link.on_death = 0;
     step();
     assert(host.children.size() == 1 && store.status(17, unlinked) == KILN_ATTACH_ENDED);
+    // An open with no incarnation after coverage loss is conclusive. Do not
+    // retain the ID until a later birth with the same template and link.
+    for (bool confirmed : {false, true}) {
+        host.children.clear();
+        auto lost = store.set(host, 17, host.rig, {2}, 2, 0);
+        step();
+        if (confirmed) step();
+        host.children.begin()->second.generation = 0;
+        host.qualified = false;
+        step();
+        assert(host.children.size() == 1 && store.status(17, lost) == KILN_ATTACH_ENDED);
+        host.children.begin()->second.generation = 6;
+        step();
+        assert(host.children.size() == 1);
+        host.qualified = true;
+    }
     // An unreadable child is neither destroyed nor forgotten while its removal waits.
     host.children.clear();
     auto kept = store.set(host, 17, host.rig, {2}, 2, 0);

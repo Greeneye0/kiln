@@ -33,6 +33,15 @@ struct DeathLink {
     uint8_t on_death, pad[3];
 };
 
+inline Identity visual_identity(KilnResult opened, uint32_t generation, uint32_t expected) {
+    if (opened == KILN_ERR_NOT_FOUND) return Identity::Gone;
+    // A busy or stale open is retryable. A successful read with no incarnation
+    // has lost coverage. The next serial for this ID would describe a new birth.
+    if (opened != KILN_OK) return Identity::Unknown;
+    if (!generation || (expected && expected != generation)) return Identity::Gone;
+    return Identity::Alive;
+}
+
 inline bool matches_create(Key parent, const VisualGuid& model, const VisualGuid& guid,
                            const DeathLink& link, uint32_t size) {
     return guid == model && size == sizeof link && link.parent == parent.entity && link.on_death;
