@@ -475,6 +475,7 @@ def main(argv=None):
             ride = _ride_arguments(op, x)
         except ValueError as e:
             ap.error(str(e))
+    lab = None
     try:
         lab = Lab(a.port, timeout=min(10.0, a.timeout))
         if op == "status":
@@ -521,7 +522,6 @@ def main(argv=None):
             else:
                 ap.error(f"unknown op {op}")
         print(json.dumps(out, indent=1))
-        lab.close()
         return 0
     except NoAnswer as e:
         print(f"labbot: {e}", file=sys.stderr)
@@ -529,6 +529,9 @@ def main(argv=None):
     except LabBotError as e:
         print(f"labbot: {e}", file=sys.stderr)
         return 1
+    finally:
+        if lab is not None:
+            lab.close()
 
 
 if __name__ == "__main__":
