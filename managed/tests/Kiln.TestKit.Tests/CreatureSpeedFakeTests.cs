@@ -147,15 +147,19 @@ public sealed class CreatureSpeedFakeTests
             Assert.Equal(["set"], Run(b, "tk-cs-a-set 5000 3"));
             Assert.Equal(3.0, b.CreatureAttackSpeed.Rate(new EntityId(5000)));
         }
-        using (var again = new KilnHarness())
+        using (var again = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient }))
         {
             again.Step();
             again.CreatureAttackSpeed.Place(new EntityId(5000));
             again.Load<TkCreatureSpeedMod>(new ModManifest("tk-cs-a"));
             again.Step();
+            Assert.True(again.Run(() => CreatureAttackSpeed.PresentationAvailable));
             Assert.Equal(1.0, Get(again, 5000));
             Assert.Equal(1.0, again.CreatureAttackSpeed.Rate(new EntityId(5000)));
             Assert.Equal(0, again.CreatureAttackSpeed.Pushes);
+            Assert.Equal(["set"], Run(again, "tk-cs-a-set 5000 0.5"));
+            Assert.Equal(0.5, again.CreatureAttackSpeed.Rate(new EntityId(5000)));
+            Assert.Equal(1, again.CreatureAttackSpeed.Pushes);
         }
     }
 }
