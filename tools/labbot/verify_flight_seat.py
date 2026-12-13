@@ -184,9 +184,11 @@ def run_positive_session(lab, rider, admin, template, mode, *, defaults, forced_
             report(f"{mode} voluntary landing", session=session_id, endReply=end_reply, ended=ended["attempts"][-1], motion=motion)
     finally:
         try:
-            rider.drive()
-            if fixture_installed:
-                lab.call("seat_fixture", target=target, remove=True)
+            try:
+                rider.drive()
+            finally:
+                if fixture_installed:
+                    lab.call("seat_fixture", target=target, remove=True)
         finally:
             lab.destroy(target)
 
@@ -221,9 +223,11 @@ def main():
             if args.mode in ("both", "momentum"):
                 run_positive_session(lab, rider, admin, args.template, "momentum", defaults=args.defaults, forced_exit=True)
         finally:
-            rider.leave()
-            if admin is not None:
-                admin.leave()
+            try:
+                rider.leave()
+            finally:
+                if admin is not None:
+                    admin.leave()
 
 
 if __name__ == "__main__":

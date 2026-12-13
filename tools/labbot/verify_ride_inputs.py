@@ -157,8 +157,10 @@ def main():
             if input_failure is not None:
                 raise input_failure
         finally:
-            a.leave()
-            b.leave(drop=True)
+            try:
+                a.leave()
+            finally:
+                b.leave(drop=True)
 
 
 if __name__ == "__main__":

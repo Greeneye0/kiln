@@ -474,6 +474,8 @@ def main(argv=None):
             elif op == "motion":
                 out = b.motion()
             elif op == "accept":
+                if len(x) < 2 or len(x) > 3:
+                    ap.error("accept takes ID TARGET [OFFER]")
                 out = b.accept(int(x[1]), offer=int(x[2], 0) if len(x) > 2 else None)
             elif op == "position":
                 out = b.position()
