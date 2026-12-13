@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Explosions.Explode and Terrain.Damage (since 0.2.0-dev.32.37): the engine, on a world behind IExplosionWorld (the real
-// one: ExplosionWorld.cs; the unit tests': a fake). It composes the game's own templates and natives and never writes a
+// one: Explosions.cs; the unit tests': a fake). It composes the game's own templates and natives and never writes a
 // voxel or a health value itself (docs/re/abilities.md "Explosions"; the REA report of 12-11, client 27234833 / server
 // 27235125):
 //  - Carrier path: RunImpact of the vanilla Explosion_* template of the look whose collider is closest to the radius, with
 //    Kiln's values (Damage1 always: an impact without an item deals none; push-back, reaction, noise, the debuff, the
 //    friend filter) and the template's own crater child switched off (SpawnTemplate_Pre = no template, as the Fireball's).
 //    Only vanilla templates: colliders are shared, and a cloned template would crash a vanilla client.
-//  - Exact path: Kiln's program (programs/explosion_area.kimp) hits every entity within the radius through the game's
+//  - Exact path: explosion_area (unset) or explosion_guard (explicit) hits each entity in range through the game's
 //    applyDamage, but a creature's parts without health of their own (their hit would take the creature's: the game keeps
 //    one per creature and impact); the look plays as the carrier with a WaitTime past its life, so it never reaches its
 //    own hits.
@@ -295,7 +295,7 @@ internal sealed class ExplosionCore(IExplosionWorld world)
         return cfg;
     }
 
-    /// <summary>The configs of Kiln's exact program (the variables of programs/explosion_area.kimp, by name).</summary>
+    /// <summary>The named variables of Kiln's exact programs. Only the guarded variant has CanBeBlocked.</summary>
     internal ImpactConfigs ProgramConfigs(ExplosionSpec s)
     {
         var cfg = new ImpactConfigs
