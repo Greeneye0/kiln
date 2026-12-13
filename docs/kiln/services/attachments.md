@@ -28,7 +28,7 @@ A root applies the parent rotation to the offset in metres and composes the loca
 
 An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Current` to show `Active` or for the `Attached` notice from `Attachments.Watch`. Dispose the watch on the tick thread when finished.
 
-- `Update` proposes a new offset on the same handle. While the proposal is pending, `Current` can still show the previous offset as `Active`. Check the confirmed `Relation.Offset` or wait for `Updated`.
+- `Update` proposes a new offset on the same handle. While the proposal is pending, `Current` can still show the previous offset as `Active`. Check `handle.Current.Relation.Offset` against the requested offset or wait for `Updated`.
 - To reparent, call `Attach` with a new parent. Keep both handles until the proposal settles. The new handle starts `Pending` while the old one still identifies the current relation. A voluntary `End()` can return `Busy` during the change. Once the replacement succeeds, the old handle cannot detach it.
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
