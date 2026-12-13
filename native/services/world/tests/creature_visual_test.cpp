@@ -13,7 +13,7 @@ struct Host {
     bool rig_busy = false;
     bool dead = false, loaded = true, qualified = true, refuse_destroy = false, refuse_create = false, unreadable = false;
     uint32_t next = 1200;
-    struct Child { uint32_t generation; VisualGuid model; Key parent; };
+    struct Child { uint32_t generation; VisualGuid model; DeathLink link; };
     std::map<uint32_t, Child> children;
     Identity slots(KilnOwner owner, const VisualRig& r, uint64_t& out) const {
         if (!qualified || owner != 17 || !loaded || dead || !same(r.key, rig.key) || rig.graph != r.graph)
@@ -34,15 +34,16 @@ struct Host {
             VisualGuid sent{};
             std::copy_n(spec.template_guid, sent.size(), sent.begin());
             assert(sent == model);
-            children.emplace(++next, Child{5, sent, parent});
+            children.emplace(++next, Child{5, sent, link});
             return next;
         });
     }
     Identity identify(Key& key, Key parent, const VisualGuid& model) {
         if (unreadable) return Identity::Unknown;
         auto i = children.find(key.entity);
-        if (i == children.end() || !same(i->second.parent, parent) || i->second.model != model ||
-            (key.generation && i->second.generation != key.generation)) return Identity::Gone;
+        if (i == children.end()) return Identity::Gone;
+        if (key.generation) return key.generation == i->second.generation ? Identity::Alive : Identity::Gone;
+        if (!matches_create(parent, model, i->second.model, i->second.link, sizeof(DeathLink))) return Identity::Gone;
         key.generation = i->second.generation;
         return Identity::Alive;
     }
@@ -67,9 +68,15 @@ static void unverified_children() {
     host.children.clear();
     auto moved = store.set(host, 17, host.rig, {2}, 2, 0);
     step();
-    host.children.begin()->second.parent.generation++;
+    host.children.begin()->second.link.parent++;
     step();
     assert(host.children.size() == 1 && store.status(17, moved) == KILN_ATTACH_ENDED);
+    host.children.clear();
+    auto unlinked = store.set(host, 17, host.rig, {2}, 2, 0);
+    step();
+    host.children.begin()->second.link.on_death = 0;
+    step();
+    assert(host.children.size() == 1 && store.status(17, unlinked) == KILN_ATTACH_ENDED);
     // An unreadable child is neither destroyed nor forgotten while its removal waits.
     host.children.clear();
     auto kept = store.set(host, 17, host.rig, {2}, 2, 0);

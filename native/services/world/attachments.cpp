@@ -287,8 +287,7 @@ struct VisualHost {
             if (t_ecs_template_uuid(g_owner, &ref, guid.data()) != KILN_OK) return Identity::Unknown;
             const auto found = read(ref, link_hash, &link, sizeof link, &size);
             if (found == Component::Unknown) return Identity::Unknown;
-            if (guid != model || found != Component::Present || size != sizeof link ||
-                link.parent != parent.entity || !link.on_death) return Identity::Gone;
+            if (found != Component::Present || !matches_create(parent, model, guid, link, size)) return Identity::Gone;
             key.generation = ref.generation;
         }
         return Identity::Alive;

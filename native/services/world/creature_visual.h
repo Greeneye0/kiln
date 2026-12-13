@@ -33,6 +33,11 @@ struct DeathLink {
     uint8_t on_death, pad[3];
 };
 
+inline bool matches_create(Key parent, const VisualGuid& model, const VisualGuid& guid,
+                           const DeathLink& link, uint32_t size) {
+    return guid == model && size == sizeof link && link.parent == parent.entity && link.on_death;
+}
+
 // Keep the buffers alive through the command's synchronous copy. The parent and
 // template are the two selectors carried in the engine's replicated create.
 template<class Send>
