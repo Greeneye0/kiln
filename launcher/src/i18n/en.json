@@ -9556,7 +9556,7 @@
       "title": "Undo this repair?",
       "yes": "Undo",
       "file": "Puts {file} back in the game folder.",
-      "chain": "kiln/chain.ini goes back to how it was."
+      "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
       "done": "Fixed. Kiln Doctor checked the game again.",
@@ -9643,7 +9643,7 @@
       "doctorOnlyThere": "These mods stop running until you add them in the Library: {names}",
       "doctorUndo": "Undo on the Doctor page puts it back.",
       "doctorPutBack": "Puts {file} back in the game folder.",
-      "doctorChainBack": "kiln/chain.ini goes back to how it was before the repair."
+      "doctorChainBack": "Switches {line} back on in kiln/chain.ini."
     }
   },
   "capabilityConflicts": {

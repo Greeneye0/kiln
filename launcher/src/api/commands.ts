@@ -2848,8 +2848,6 @@ export interface DoctorRecord {
   summary: string;
   changes: DoctorChange[];
   files?: DoctorMovedFile[];
-  chainBefore?: string;
-  chainAfter?: string;
   undoneAt?: string;
   error?: string;
 }
@@ -2868,7 +2866,7 @@ export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { 
 export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });
 export const doctorUndo = (gameId: GameId, recordId: string) => call<DoctorRecord>("doctor_undo", { gameId, recordId });
 /** A Doctor record can be undone: a Doctor repair that moved a file or changed chain.ini, not undone yet. */
-export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && ((r.files?.length ?? 0) > 0 || r.chainBefore !== undefined);
+export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off"));
 /** (0.2.0-dev.32.37, kiln_manage::mod_folder) One mod of a profile and its own folder in the game. */
 export interface ModFolder {
   kind: ModKind;

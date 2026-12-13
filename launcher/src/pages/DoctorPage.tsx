@@ -21,7 +21,7 @@ export default function DoctorPage() {
   const t = useT();
   const { game } = useGame();
   if (!game) return <Page><PageHeader title={t("doctor.title")} sub={t("doctor.noGame")} /></Page>;
-  return <DoctorFor game={game} />;
+  return <DoctorFor key={game.id} game={game} />;
 }
 
 const TONE: Record<DoctorFinding["level"], Tone> = { problem: "err", warning: "warn", info: "info" };
@@ -186,7 +186,8 @@ function DoctorFor({ game }: { game: GameInstall }) {
         {undoing && (
           <ul style={{ margin: 0, paddingLeft: 20 }}>
             {(undoing.files ?? []).map((m) => <li key={m.from}>{t("doctor.undo.file", { file: m.from })}</li>)}
-            {undoing.chainBefore !== undefined && <li>{t("doctor.undo.chain")}</li>}
+            {undoing.changes.filter((c) => c.op === "switch-off").map((c) =>
+              <li key={c.line}>{t("doctor.undo.chain", { line: c.line ?? "" })}</li>)}
           </ul>
         )}
       </Modal>

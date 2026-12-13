@@ -1405,19 +1405,12 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
     kiln_manage::server::add::add_with(d, &lab, &[r], Default::default(), &mut kiln_manage::task::NoProgress).unwrap();
     let folder = server_mods("lab").into_iter().find(|m| m.id == "local-tweaks").unwrap().folder;
     let doomed = instance::get("doomed").unwrap().dir.unwrap();
-    // Kiln Doctor: a chain-load line to a missing DLL (doctor_repair switches it off), and an earlier repair of that line
-    // as the Doctor records it, which doctor_undo puts back once doctor_repair has switched the line off again
+    // Undo the exact repair created by the preceding consent case.
     let chain = f.client.join("kiln/chain.ini");
     const CHAIN_ON: &str = "[chain]\nchain\\gone-loader.dll\n";
     const CHAIN_OFF: &str = "[chain]\n; chain\\gone-loader.dll\n";
     std::fs::write(&chain, CHAIN_ON).unwrap();
     let doctor_history = f.client.join("kiln/doctor/history.json");
-    std::fs::create_dir_all(doctor_history.parent().unwrap()).unwrap();
-    std::fs::write(&doctor_history, serde_json::to_vec(&json!({"format": 1, "records": [{
-        "id": "20261201T000000Z-chain-off", "action": "chain-off", "finding": "chain-missing", "at": "2026-12-01T00:00:00Z",
-        "by": "launcher", "state": "done", "summary": "Switched off chain\\gone-loader.dll in kiln/chain.ini.", "changes": [],
-        "chainBefore": CHAIN_ON, "chainAfter": CHAIN_OFF}]})).unwrap()).unwrap();
-
     type Check = Box<dyn Fn() -> bool>;
     let cases: Vec<(&str, Value, &str, Check, Check)> = vec![
         ("server_remove", json!({"server_id": "doomed", "delete_files": true}), "server_remove_files",
@@ -1441,11 +1434,17 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
             Box::new(|| server_mods("lab").iter().any(|m| m.id == "local-tweaks")), Box::new(|| !server_mods("lab").iter().any(|m| m.id == "local-tweaks"))),
         ("doctor_repair", json!({"game_id": f.client_id, "finding_id": "chain-missing"}), "doctor_chain_off",
             Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_ON }), Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_OFF })),
-        ("doctor_undo", json!({"game_id": f.client_id, "record_id": "20261201T000000Z-chain-off"}), "doctor_undo",
+        ("doctor_undo", json!({"game_id": f.client_id}), "doctor_undo",
             Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_OFF }), Box::new({ let p = chain.clone(); move || read(&p) == CHAIN_ON })),
     ];
     assert_eq!(cases.iter().map(|c| c.0).collect::<Vec<_>>(), DESTRUCTIVE, "every destructive tool has its case");
     for (tool, args, key, untouched, changed) in &cases {
+        let mut args = args.clone();
+        if *tool == "doctor_undo" {
+            let h = kiln_manage::doctor::history(&f.client);
+            assert_eq!(h.len(), 1);
+            args["record_id"] = json!(h[0].id);
+        }
         assert!(untouched(), "{tool}: the fixture is not as the case needs");
         // no confirm: refused, nothing asked
         let n = asks(&host);
@@ -1472,6 +1471,25 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
             assert!(err && t.contains("did not answer"), "{tool}: {t}");
         }
         assert!(untouched(), "{tool} ran without an answer");
+        if *tool == "doctor_repair" || *tool == "doctor_undo" {
+            // A new line arriving while the popup is open must invalidate either direction.
+            let before = read(&chain);
+            let edited = format!("{before}chain/another.dll\n");
+            let watcher = answer(&host, None);
+            let p = chain.clone();
+            let new = edited.clone();
+            let yes = std::thread::spawn(move || {
+                let ask = watcher.join().unwrap();
+                std::fs::write(p, new).unwrap();
+                mcp::confirm::answer(ask["id"].as_str().unwrap(), true).unwrap();
+            });
+            let (t, err) = call(port, &token, tool, with.clone());
+            yes.join().unwrap();
+            assert!(err && t.contains("conflict"), "{tool}: {t}");
+            assert_eq!(read(&chain), edited);
+            std::fs::write(&chain, before).unwrap();
+            with["__shown"] = json!({"token":"caller-supplied"});
+        }
         // Yes
         let yes = answer(&host, Some(true));
         let (t, err) = call(port, &token, tool, with.clone());
@@ -1484,10 +1502,8 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
         assert!(changed(), "{tool} did not run on Yes: {t}");
         assert!(launcher_log(f).contains(&format!("{tool}: the player was asked")), "{tool}");
     }
-    // the Doctor's records: one by the MCP repair, the undone earlier one; the fixture's game is left as it was
     let h = kiln_manage::doctor::history(&f.client);
-    assert!(h.iter().any(|r| r.by == "mcp" && r.action == "chain-off" && r.state == kiln_manage::doctor::RecordState::Done), "{h:?}");
-    assert!(h.iter().any(|r| r.id == "20261201T000000Z-chain-off" && r.state == kiln_manage::doctor::RecordState::Undone), "{h:?}");
+    assert!(h.iter().any(|r| r.by == "mcp" && r.action == "chain-off" && r.state == kiln_manage::doctor::RecordState::Undone), "{h:?}");
     std::fs::remove_file(&chain).unwrap();
     std::fs::remove_dir_all(doctor_history.parent().unwrap()).unwrap();
     mcp::stop(None, false);

@@ -19,10 +19,10 @@ describe("Kiln Doctor", () => {
 
   test("Undo only for a Doctor repair that changed a file and was not undone", () => {
     const base: DoctorRecord = { id: "r", action: "chain-off", finding: "chain-missing", at: "2026-12-12T00:00:00Z", by: "launcher", state: "done", summary: "", changes: [] };
-    expect(doctorCanUndo({ ...base, chainBefore: "[chain]\n" })).toBe(true);
+    expect(doctorCanUndo({ ...base, changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(true);
     expect(doctorCanUndo({ ...base, files: [{ from: "dbghelp.dll", backup: "kiln/doctor/backups/r/files/dbghelp.dll", size: 1, sha256: "a" }] })).toBe(true);
     expect(doctorCanUndo(base)).toBe(false);
-    expect(doctorCanUndo({ ...base, state: "undone", chainBefore: "x" })).toBe(false);
+    expect(doctorCanUndo({ ...base, state: "undone", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "missing.dll" }] })).toBe(false);
     expect(doctorCanUndo({ ...base, action: "steam-verify", state: "waiting" })).toBe(false);
   });
 });

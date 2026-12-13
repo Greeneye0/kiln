@@ -358,6 +358,63 @@ pub(crate) fn write_atomic_reader_exclusive(path: &Path, mut source: impl std::i
     Err(Error::new(ErrorCode::Io, format!("{}: no free temporary file name", dir.display())))
 }
 
+/// Renames `from` to `to` in one step that fails when `to` exists (Linux `renameat2(RENAME_NOREPLACE)`, macOS
+/// `renamex_np(RENAME_EXCL)`); false when it exists. Windows uses MoveFileExW without replacement.
+/// Unsupported systems return an error.
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c =
+        |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
+    let (a, b) = (c(from)?, c(to)?);
+    // SAFETY: both are NUL-terminated paths that live until the call returns.
+    #[cfg(target_os = "linux")]
+    let rc = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    // SAFETY: as above.
+    #[cfg(target_vendor = "apple")]
+    let rc = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_EXCL) };
+    if rc == 0 {
+        return Ok(true);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.kind() == std::io::ErrorKind::AlreadyExists {
+        Ok(false)
+    } else {
+        Err(e)
+    }
+}
+#[cfg(not(any(windows, target_os = "linux", target_vendor = "apple")))]
+pub(crate) fn rename_no_replace(_: &Path, _: &Path) -> std::io::Result<bool> {
+    Err(std::io::Error::other(
+        "no hard links here and no rename that refuses to replace a file",
+    ))
+}
+
+#[cfg(windows)]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<bool> {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let wide = |p: &Path| crate::util::win32_path(p).map_err(|e| std::io::Error::other(e.message));
+    let (src, dst) = (wide(from)?, wide(to)?);
+    // SAFETY: both are NUL-terminated UTF-16 strings that live until the call returns.
+    if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+        let e = std::io::Error::last_os_error();
+        return if e.kind() == std::io::ErrorKind::AlreadyExists {
+            Ok(false)
+        } else {
+            Err(e)
+        };
+    }
+    Ok(true)
+}
+
 /// `rename(from, to)` replacing `to` (Windows: MoveFileEx semantics through std, which replaces).
 pub fn rename_replace(from: &Path, to: &Path) -> Result<()> {
     std::fs::rename(from, to).map_err(io_at(to, "renaming to"))

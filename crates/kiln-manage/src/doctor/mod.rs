@@ -24,6 +24,9 @@
 //! security or UAC setting is read or written).
 
 pub mod depot;
+mod transaction;
+pub use transaction::{repair, undo};
+use transaction::read_history;
 #[cfg(test)]
 mod tests;
 
@@ -176,7 +179,7 @@ pub enum RecordState {
     Done,
     /// Steam was asked; a later check says whether its files are back.
     Waiting,
-    /// It failed and changed nothing (or put back what it had changed).
+    /// The repair failed. The error also identifies any incomplete rollback.
     Failed,
     Undone,
 }
@@ -197,7 +200,7 @@ pub struct MovedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepairRecord {
-    /// `<UTC stamp>-<action>`: also the backup folder's name.
+    /// A unique, plan-bound id, also the backup folder's name.
     pub id: String,
     pub action: String,
     /// The finding it fixed.
@@ -213,11 +216,6 @@ pub struct RepairRecord {
     pub changes: Vec<Change>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<MovedFile>,
-    /// `kiln/chain.ini` before and after the repair (Undo writes `before` back only while it is still `after`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chain_before: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chain_after: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undone_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -227,7 +225,7 @@ pub struct RepairRecord {
 impl RepairRecord {
     /// Undo is possible: a Doctor repair that changed files and was not undone.
     pub fn can_undo(&self) -> bool {
-        self.state == RecordState::Done && (!self.files.is_empty() || self.chain_before.is_some())
+        self.state == RecordState::Done && (!self.files.is_empty() || self.changes.iter().any(|c| c.op == ChangeOp::SwitchOff))
     }
 }
 
@@ -249,7 +247,7 @@ pub struct Scan {
     pub steam_updating: bool,
     /// Worst first.
     pub findings: Vec<DoctorFinding>,
-    /// The repairs that ran, newest first; a `waiting` Steam check whose finding is gone shows as `done`.
+    /// Newest first. Steam checks show as done only on a positive comparison.
     pub history: Vec<RepairRecord>,
     /// Checks that could not look, and why (English).
     #[serde(default)]
@@ -274,18 +272,28 @@ pub struct ScanInput<'a> {
 pub fn scan(input: &ScanInput<'_>) -> Scan {
     let install = input.install;
     let game = install.path.as_path();
-    let running = crate::proc::find_game(install).ok().flatten().is_some();
-    let steam_updating = steam_updating(install);
+    let process = crate::proc::find_game(install);
+    let running = matches!(process, Ok(Some(_)));
+    let steam = steam_state(install);
+    let steam_updating = matches!(steam, Ok(true));
     let mut skipped = Vec::new();
     let mut findings = Vec::new();
-    let profile_file = crate::profile::read_game_profile(game).ok().flatten();
+    let profile_file = crate::profile::read_game_profile(game).unwrap_or_else(|_| {
+        skipped.push("Kiln could not read the active profile to check its mods.".into());
+        None
+    });
 
+    let mut verified = false;
+    let unavailable = process.err().or_else(|| steam.err()).map(|e| e.message);
+    if let Some(why) = &unavailable {
+        skipped.push(why.clone());
+    }
     if running {
-        skipped.push("The game runs: its data files and loaders are checked once it is closed.".to_string());
+        skipped.push("Close the game to check its data files.".to_string());
     } else {
         match check_game_data(input) {
             Ok(Some(f)) => findings.push(f),
-            Ok(None) => {}
+            Ok(None) => verified = install.kind == GameKind::Client && !steam_updating && unavailable.is_none(),
             Err(why) => skipped.push(why),
         }
     }
@@ -298,27 +306,37 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     if let Some(st) = &state {
         findings.extend(check_kiln_files(st));
         findings.extend(check_kiln_update(input, st, profile_file.as_ref()));
+    } else {
+        skipped.push("Kiln could not check the installed runtime.".into());
     }
     findings.extend(check_unlisted(input, profile_file.as_ref()));
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
+    let history = read_history(game);
+    let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
+    skipped.extend(history_problem.clone());
     for f in &mut findings {
         if let Some(fix) = &mut f.fix
             && fix.blocked.is_none()
             && fix.game_closed
         {
+            if fix.kind == FixKind::Doctor {
+                fix.token = for_game(install, &fix.token);
+            }
             if running {
                 fix.blocked = Some(format!("{} is running: close the game first.", install.exe));
             } else if steam_updating {
                 fix.blocked = Some("Steam is updating or checking the game's files: wait until it is done.".into());
+            } else if fix.kind == FixKind::Doctor {
+                fix.blocked = unavailable.clone().or_else(|| history_problem.clone());
             }
         }
     }
     findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.check.cmp(&b.check)).then(a.id.cmp(&b.id)));
-    let mut history = read_history(game).records;
+    let mut history = history.unwrap_or_default().records;
     for r in &mut history {
-        if r.state == RecordState::Waiting && r.action == "steam-verify" && !running && !findings.iter().any(|f| f.id == r.finding) {
+        if r.state == RecordState::Waiting && r.action == "steam-verify" && verified {
             r.state = RecordState::Done;
         }
     }
@@ -330,54 +348,45 @@ pub fn find(input: &ScanInput<'_>, id: &str) -> Option<DoctorFinding> {
     scan(input).findings.into_iter().find(|f| f.id == id)
 }
 
-fn steam_updating(install: &GameInstall) -> bool {
-    install.library.as_deref().is_some_and(|lib| {
-        crate::steam::app_manifest(lib, install.app_id).ok().flatten().is_some_and(|m| m.updating)
-    })
+fn steam_state(install: &GameInstall) -> Result<bool> {
+    let Some(lib) = &install.library else { return Ok(false) };
+    let m = crate::steam::app_manifest(lib, install.app_id)?
+        .filter(|m| m.app_id == install.app_id && m.state_flags != 0 && crate::winpath::same_folder(&m.install_dir, &install.path))
+        .ok_or_else(|| refused("Steam's record for this game is missing or has changed. Check the game folder in Steam."))?;
+    Ok(m.updating)
 }
 
-/// A fingerprint of what a fix will do (its changes and the files' sizes/hashes as previewed).
+fn for_game(install: &GameInstall, token: &str) -> String {
+    token_of(&[install.id.clone(), install.path.to_string_lossy().into_owned(), token.into()])
+}
+
 fn token_of(parts: &[String]) -> String {
-    crate::hash::sha256_hex(parts.join("\n").as_bytes())[..16].to_string()
+    crate::hash::sha256_hex(&serde_json::to_vec(parts).expect("strings serialize"))
 }
 
 // ---------------------------------------------------------------- game data (steam-verify)
 
-/// The size and SHA-1 of a file (SHA-1 only when `hash`), None when it is not there.
-fn file_facts(p: &Path, hash: bool) -> Option<(u64, Option<[u8; 20]>)> {
-    let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
-    if !hash {
-        return Some((m.len(), None));
-    }
+/// The resource is many GB. Read only its length. Hash the header against Steam's SHA-1.
+fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option<[u8; 20]>)>> {
     use sha1::{Digest, Sha1};
-    use std::io::Read;
-    let mut f = std::fs::File::open(p).ok()?;
-    let mut h = Sha1::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
+    let Some(p) = game_file(game, name)? else { return Ok(None) };
+    let meta = std::fs::metadata(&p)?;
+    if !meta.is_file() {
+        return Err(refused("The game data is not a regular file."));
+    }
+    let digest = if hash {
+        let mut f = std::fs::File::open(&p)?;
+        let mut h = Sha1::new();
+        use std::io::Read;
+        let mut buf = vec![0; 1 << 16];
+        loop {
+            let n = f.read(&mut buf)?;
+            if n == 0 { break; }
+            h.update(&buf[..n]);
         }
-        h.update(&buf[..n]);
-    }
-    let mut a = [0u8; 20];
-    a.copy_from_slice(&h.finalize());
-    Some((m.len(), Some(a)))
-}
-
-/// Whether the file at `p` is the one Steam lists: the size, and the SHA-1 when Steam gives one and `hash` (the small
-/// header file; the multi-gigabyte resource file is compared by size).
-fn same_as_listed(p: &Path, listed: &depot::Listed, hash: bool) -> Option<bool> {
-    let (size, _) = file_facts(p, false)?;
-    if size != listed.size {
-        return Some(false);
-    }
-    if !hash || listed.sha1.is_none() {
-        return Some(true);
-    }
-    let (_, sha) = file_facts(p, true)?;
-    Some(sha == listed.sha1)
+        Some(h.finalize().into())
+    } else { None };
+    Ok(Some((meta.len(), digest)))
 }
 
 fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFinding>, String> {
@@ -387,8 +396,11 @@ fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFi
     }
     let game = install.path.as_path();
     let Some(library) = install.library.as_deref() else {
-        return Err("The game's data files were not compared with Steam's record: the game is not in a Steam library.".into());
+        return Err("The game is outside a Steam library. Kiln could not compare its files with Steam's copy.".into());
     };
+    if install.app_id != crate::CLIENT_APP_ID || steam_state(install).is_err() {
+        return Err("Steam's app record does not identify this game folder.".into());
+    }
     let roots_owned;
     let roots = match input.roots {
         Some(r) => r,
@@ -397,56 +409,57 @@ fn check_game_data(input: &ScanInput<'_>) -> std::result::Result<Option<DoctorFi
             &roots_owned
         }
     };
+    let read = |name, hash| file_facts(game, name, hash).map_err(|_| format!("Kiln could not read {name}. Check again when the files are available."));
+    let header = read(DATA_FILES[0], true)?;
+    let resources = read(DATA_FILES[1], false)?;
+    let backup = read(BACKUP_FILES[0], true)?;
+    let backup_resources = read(BACKUP_FILES[1], false)?;
+    let facts = (header, resources, backup, backup_resources);
     let steam = depot::installed(library, install.app_id, roots);
-    let sf_said = sf_clean_copy_failure(game, install.platform != Platform::Windows);
-    let files = match steam {
-        depot::Installed::Known { files, .. } => files,
-        depot::Installed::Unknown(_) => {
-            // no record to compare with: ShroudForge's own word about the last start is the only evidence
-            return Ok(sf_said.map(|said| game_data_finding(input, &said, None)));
+    let listed = match &steam {
+        depot::Installed::Known { files, .. } => files.get(DATA_FILES[0]).zip(files.get(DATA_FILES[1])),
+        depot::Installed::Unknown(_) => None,
+    };
+    let Some((kfc, res)) = listed.filter(|(k, r)| k.sha1.is_some() && k.size > 0 && r.size > 0) else {
+        // A prior failure does not prove that a backup present now is bad.
+        if (backup.is_none() || backup_resources.is_none()) && sf_clean_copy_failure(game, install.platform != Platform::Windows) {
+            let what = "ShroudForge could not use a clean copy at the last start and the backup is incomplete";
+            return Ok(Some(game_data_finding(input, what, None, &serde_json::to_string(&facts).unwrap())));
         }
+        return Err("Steam's file list is unavailable. Kiln could not check the game data.".into());
     };
-    let (Some(kfc), Some(res)) = (files.get(DATA_FILES[0]), files.get(DATA_FILES[1])) else {
-        return Err("Steam's record of the installed build does not list the game's data files.".into());
-    };
-    let pair_ok = |names: [&str; 2]| -> Option<bool> {
-        let a = same_as_listed(&game.join(names[0]), kfc, true)?;
-        let b = same_as_listed(&game.join(names[1]), res, false)?;
-        Some(a && b)
-    };
-    let live = pair_ok(DATA_FILES);
-    if live == Some(true) {
-        return Ok(None); // Steam's files are in place: a clean copy can be taken from them
+    let wanted = (Some((kfc.size, kfc.sha1)), Some((res.size, None)));
+    if (header, resources) == wanted || (backup, backup_resources) == wanted {
+        return Ok(None);
     }
-    if pair_ok(BACKUP_FILES) == Some(true) {
-        return Ok(None); // the live data carries mods, and the clean copy is Steam's: as it should be
-    }
-    let live_size = file_facts(&game.join(DATA_FILES[0]), false).map(|(s, _)| s);
-    let what = match live_size {
+    let what = match header {
         None => format!("{} is missing", DATA_FILES[0]),
-        Some(s) if s != kfc.size => format!("{} has {s} bytes, Steam's has {}", DATA_FILES[0], kfc.size),
-        Some(_) => format!("{} or {} has other bytes than Steam's", DATA_FILES[0], DATA_FILES[1]),
+        Some((s, _)) if s != kfc.size => format!("{} has {s} bytes, Steam's has {}", DATA_FILES[0], kfc.size),
+        _ if resources.is_none() => format!("{} is missing", DATA_FILES[1]),
+        _ => "The game data differs from Steam's copy".into(),
     };
-    let bak = if game.join(BACKUP_FILES[0]).is_file() { "the clean copy (enshrouded.kfc.bak) is not Steam's either" } else { "there is no clean copy (enshrouded.kfc.bak is missing)" };
-    let mut f = game_data_finding(input, &format!("{what}, and {bak}"), Some(kfc.size));
-    if let Some(s) = live_size {
+    let bak = if backup.is_none() { "there is no clean copy (enshrouded.kfc.bak is missing)" }
+        else if backup_resources.is_none() { "the backup is missing enshrouded.kfc_resources.bak" }
+        else { "the clean copy (enshrouded.kfc.bak) is not Steam's either" };
+    let evidence = serde_json::to_string(&(facts, wanted)).expect("file facts serialize");
+    let mut f = game_data_finding(input, &format!("{what}, and {bak}"), Some(kfc.size), &evidence);
+    if let Some((s, _)) = header {
         f.args.insert("size".into(), s.to_string());
-    }
-    if let Some(said) = sf_said {
-        f.text.push_str(&format!(" ShroudForge said at the last start: {said}"));
     }
     Ok(Some(f))
 }
 
-/// ShroudForge's record of the last start, when it says its clean copy of the game data cannot be used.
-fn sf_clean_copy_failure(game: &Path, wine: bool) -> Option<String> {
-    let f = crate::sf_startup::failure(game, wine)?;
-    let text = f.text();
-    let lower = text.to_lowercase();
-    ["clean copy", "kfc.bak", "baseline", "not the files steam installed"].iter().any(|w| lower.contains(w)).then_some(text)
+fn sf_clean_copy_failure(game: &Path, wine: bool) -> bool {
+    if crate::sfi_routing::route_of(game).interpreter() {
+        return false;
+    }
+    crate::sf_startup::failure(game, wine).is_some_and(|f| !f.kept_game_files &&
+        (f.stale_game_data || f.cure.as_deref().is_some_and(|c| c.contains("Verify integrity of game files"))
+            || [Some(&f.error), f.retry_error.as_ref(), f.recovery_error.as_ref()].into_iter().flatten()
+                .any(|e| e.to_lowercase().contains("kfc.bak is missing"))))
 }
 
-fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>) -> DoctorFinding {
+fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>, evidence: &str) -> DoctorFinding {
     let install = input.install;
     let uri = format!("steam://validate/{}", install.app_id);
     let change = Change { op: ChangeOp::SteamVerify, path: String::new(), to: None, size: None, line: None };
@@ -476,7 +489,7 @@ fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>)
             version: None,
             page: None,
             steps: Vec::new(),
-            token: token_of(&["steam-verify".into(), uri, what.to_string()]),
+            token: token_of(&["steam-verify".into(), uri, what.to_string(), evidence.to_string()]),
             blocked: None,
         }),
     }
@@ -499,6 +512,8 @@ struct LoaderPlan {
     files: Vec<(String, u64, String)>,
     /// `[chain]` entries (as chain.ini writes them).
     chain: Vec<String>,
+    targets: BTreeMap<String, String>,
+    chain_hash: String,
     /// Mods only that loader ran: in its folder, not in the profile.
     only_there: Vec<String>,
 }
@@ -519,7 +534,7 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
     let Some(profile) = profile else { return Vec::new() };
     let view = crate::own_loaders::ProfileView::of_file(profile);
     let loaders = crate::own_loaders::find(game, Some(&view));
-    let proxies = crate::engines::scan_proxies(game);
+    let chain = chain_bytes(game);
     let windows = install.platform == Platform::Windows;
     let mut plans: Vec<LoaderPlan> = Vec::new();
     for l in loaders.iter().filter(|l| matches!(l.via, Via::Proxy | Via::Chain)) {
@@ -527,18 +542,16 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
             continue;
         }
         let name = l.file.replace('\\', "/");
-        // Kiln's own dinput8.dll slot: another loader in it is the "Kiln's files" finding (the runtime repair)
-        if l.via == Via::Proxy && name.eq_ignore_ascii_case("dinput8.dll") {
+        // Classify and hash the same bytes, including chained DLLs. A cached scan is only a hint.
+        if l.via == Via::Proxy && !movable(&name) {
             continue;
         }
-        // a modified EML loader with code of its own (Holster Toggle's dbghelp.dll) is a mod: never set aside
-        if l.via == Via::Proxy && proxies.iter().any(|p| p.name.eq_ignore_ascii_case(&name) && p.class.modified.is_some()) {
-            continue;
-        }
+        let Ok(Some(path)) = game_file(game, &name) else { continue };
+        let Some((sha, size)) = loader_bytes(&path, l.engine) else { continue };
         let plan = match plans.iter_mut().position(|p| p.engine == l.engine) {
             Some(i) => &mut plans[i],
             None => {
-                plans.push(LoaderPlan { engine: l.engine, kinds: Vec::new(), files: Vec::new(), chain: Vec::new(), only_there: Vec::new() });
+                plans.push(LoaderPlan { engine: l.engine, kinds: Vec::new(), files: Vec::new(), chain: Vec::new(), targets: BTreeMap::new(), chain_hash: String::new(), only_there: Vec::new() });
                 plans.last_mut().unwrap()
             }
         };
@@ -548,7 +561,6 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
         match l.via {
             Via::Proxy => {
                 if !plan.files.iter().any(|f| f.0.eq_ignore_ascii_case(&name))
-                    && let Ok((sha, size)) = crate::hash::sha256_file(&game.join(&name))
                 {
                     plan.files.push((name, size, sha));
                 }
@@ -556,6 +568,7 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
             _ => {
                 let entry = l.file.strip_prefix("kiln/").or_else(|| l.file.strip_prefix("kiln\\")).unwrap_or(&l.file).replace('/', "\\");
                 if !plan.chain.iter().any(|c| c.eq_ignore_ascii_case(&entry)) {
+                    plan.targets.insert(entry.clone(), sha);
                     plan.chain.push(entry);
                 }
             }
@@ -563,7 +576,11 @@ fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileF
     }
     // a plan counts only when the profile has mods of its kinds (else the loader runs its own folder on purpose),
     // and the loader loads: always on Windows, under Wine/Proton only with an override (its plugin stood aside)
-    plans.retain(|p| {
+    plans.retain_mut(|p| {
+        if !p.chain.is_empty() {
+            let Ok(Some(bytes)) = &chain else { return false };
+            p.chain_hash = crate::hash::sha256_hex(bytes);
+        }
         (!p.files.is_empty() || !p.chain.is_empty())
             && p.kinds.iter().any(|k| view.enabled(*k).next().is_some())
             && (windows || stood_aside_last_start(game, &p.kinds))
@@ -609,9 +626,13 @@ fn loader_finding(p: &LoaderPlan) -> DoctorFinding {
     args.insert("loader".into(), name.to_string());
     args.insert("files".into(), files.join(", "));
     args.insert("onlyThere".into(), p.only_there.join(", "));
-    let mut parts = vec!["set-aside-loader".to_string(), word.clone()];
+    let mut parts = vec!["set-aside-loader".to_string(), word.clone(), p.files.len().to_string(), p.chain.len().to_string()];
     parts.extend(p.files.iter().map(|(f, s, h)| format!("{f} {s} {h}")));
-    parts.extend(p.chain.iter().cloned());
+    parts.push(p.chain_hash.clone());
+    for entry in &p.chain {
+        parts.extend([entry.clone(), p.targets[entry].clone()]);
+    }
+    parts.extend(p.only_there.iter().cloned());
     DoctorFinding {
         id: format!("outside-loader-{word}"),
         check: Check::OutsideLoader,
@@ -641,33 +662,90 @@ fn loader_finding(p: &LoaderPlan) -> DoctorFinding {
 
 // ---------------------------------------------------------------- chain.ini lines to missing DLLs (chain-off)
 
-/// Where a chain.ini entry points (None: an absolute path this system cannot check).
-fn chain_entry_path(game: &Path, entry: &crate::chain::ChainEntry) -> Option<PathBuf> {
-    if entry.relative {
-        let mut p = game.join(crate::paths::game::KILN);
-        for part in entry.path.split('\\').filter(|s| !s.is_empty()) {
-            p.push(part);
-        }
-        return Some(p);
-    }
-    cfg!(windows).then(|| PathBuf::from(&entry.path))
+fn movable(file: &str) -> bool {
+    crate::engines::is_proxy_name(file)
+        && !file.eq_ignore_ascii_case("dinput8.dll")
+        // Steam's own API DLL cannot be removed without breaking startup.
+        && !file.eq_ignore_ascii_case("steam_api64.dll")
 }
 
-/// The `[chain]` and `[late]` entries whose DLL is gone.
-fn missing_chain_entries(game: &Path) -> Vec<String> {
-    let Ok(ini) = crate::chain::read(game) else { return Vec::new() };
+fn loader_bytes(path: &Path, engine: crate::engines::Engine) -> Option<(String, u64)> {
+    let bytes = std::fs::read(path).ok()?;
+    let class = crate::pe::classify_bytes(&bytes);
+    if class.modified.is_some() || crate::engines::Engine::of_proxy(class.kind) != Some(engine) {
+        return None;
+    }
+    Some((class.sha256?, class.size?))
+}
+
+/// Resolve a Windows relative file name even on a case-sensitive Proton drive. Ambiguous
+/// spellings, links, unreadable folders and paths outside the game are never evidence of absence.
+fn game_file(game: &Path, rel: &str) -> Result<Option<PathBuf>> {
+    let mut dir = game.to_owned();
+    for part in rel.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".") {
+        if part == ".." || part.contains(':') || part.ends_with([' ', '.']) || crate::winpath::dos_device_name(part) {
+            return Err(refused("Kiln Doctor cannot check this file name safely."));
+        }
+        let mut found = None;
+        for entry in std::fs::read_dir(&dir).map_err(crate::util::io_at(&dir, "reading"))? {
+            let entry = entry.map_err(crate::util::io_at(&dir, "reading"))?;
+            if entry.file_name().to_string_lossy().to_lowercase() == part.to_lowercase()
+                && found.replace(entry.path()).is_some()
+            {
+                return Err(refused("Two files have the same name under Windows."));
+            }
+        }
+        let Some(path) = found else { return Ok(None) };
+        crate::engine_mods::refuse_symlink_path(game, &path)?;
+        dir = path;
+    }
+    Ok(Some(dir))
+}
+
+fn chain_bytes(game: &Path) -> Result<Option<Vec<u8>>> {
+    let path = game.join(crate::paths::game::CHAIN);
+    crate::engine_mods::refuse_symlink_path(game, &path)?;
+    match std::fs::read(&path) {
+        Ok(bytes) if bytes.len() <= crate::chain::MAX_BYTES => Ok(Some(bytes)),
+        Ok(_) => Err(refused("kiln/chain.ini is too large for Kiln to read.")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(crate::util::io_at(&path, "reading")(e)),
+    }
+}
+
+fn missing(game: &Path, path: &str) -> bool {
+    if crate::chain::game_path(path).1 {
+        matches!(game_file(game, &format!("kiln/{path}")), Ok(None))
+    } else {
+        // Do not probe UNC shares or device paths from a config file.
+        cfg!(windows) && !path.starts_with("\\") && matches!(Path::new(path).try_exists(), Ok(false))
+    }
+}
+
+fn missing_chain_entries(game: &Path, bytes: &[u8]) -> Vec<String> {
+    let ini = crate::chain::parse(bytes);
     let mut out: Vec<String> = Vec::new();
     for e in ini.chain.iter().chain(&ini.late) {
-        let Some(p) = chain_entry_path(game, e) else { continue };
-        if !p.exists() && !out.iter().any(|o| o.eq_ignore_ascii_case(&e.path)) {
+        if e.status == crate::chain::EntryStatus::Refused {
+            // Removing a line could activate a previously refused DLL.
+            return Vec::new();
+        }
+        if missing(game, &e.path) && !out.iter().any(|o| o.eq_ignore_ascii_case(&e.path)) {
             out.push(e.path.clone());
         }
     }
     out
 }
 
+fn chain_token(bytes: &[u8], missing: &[String]) -> String {
+    let mut parts = vec!["chain-off".to_string(), crate::hash::sha256_hex(bytes)];
+    parts.extend_from_slice(missing);
+    token_of(&parts)
+}
+
 fn check_chain_missing(game: &Path) -> Option<DoctorFinding> {
-    let missing = missing_chain_entries(game);
+    let bytes = chain_bytes(game).ok()??;
+    let missing = missing_chain_entries(game, &bytes);
     if missing.is_empty() {
         return None;
     }
@@ -679,8 +757,7 @@ fn check_chain_missing(game: &Path) -> Option<DoctorFinding> {
     let mut args = BTreeMap::new();
     args.insert("files".into(), missing.join(", "));
     args.insert("count".into(), missing.len().to_string());
-    let mut parts = vec!["chain-off".to_string()];
-    parts.extend(missing.iter().cloned());
+    let token = chain_token(&bytes, &missing);
     Some(DoctorFinding {
         id: "chain-missing".into(),
         check: Check::ChainMissing,
@@ -702,7 +779,7 @@ fn check_chain_missing(game: &Path) -> Option<DoctorFinding> {
             version: None,
             page: None,
             steps: Vec::new(),
-            token: token_of(&parts),
+            token,
             blocked: None,
         }),
     })
@@ -717,8 +794,11 @@ pub fn switch_off_lines(text: &str, entries: &[String]) -> String {
         if i > 0 {
             out.push('\n');
         }
+        let raw = if i == 0 && raw.starts_with('\u{feff}') {
+            out.push('\u{feff}');
+            &raw['\u{feff}'.len_utf8()..]
+        } else { raw };
         let body = raw.strip_suffix('\r').unwrap_or(raw);
-        let body = if i == 0 { body.trim_start_matches('\u{feff}') } else { body };
         let line = body.trim_matches([' ', '\t']);
         if line.starts_with('[') && line.ends_with(']') && line.len() >= 2 {
             section = line[1..line.len() - 1].trim_matches([' ', '\t']).to_lowercase();
@@ -945,70 +1025,6 @@ fn refused(msg: impl Into<String>) -> Error {
     Error::new(ErrorCode::Refused, msg)
 }
 
-/// Runs the Doctor's repair of finding `id`, the one whose preview had `token`. `open` hands a `steam://` link to the
-/// desktop (the launcher: [`crate::launch::desktop_open`]). The game must be closed; the game's lock is held.
-pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn Fn(&str) -> Result<()>) -> Result<RepairRecord> {
-    let install = input.install;
-    let game = install.path.as_path();
-    if let Some(p) = crate::proc::find_game(install)? {
-        return Err(Error::new(ErrorCode::GameRunning, format!("{} is running (pid {}): close the game first.", install.exe, p.pid)));
-    }
-    if steam_updating(install) {
-        return Err(Error::new(ErrorCode::SteamUpdating, "Steam is updating or checking the game's files: wait until it is done."));
-    }
-    // the lock first: the plan checked against the token below is the one that runs (cooks, installs and starts hold it too)
-    let _lock = crate::state::lock_game(game, std::time::Duration::from_secs(3), &|| false)?;
-    let finding = find(input, id).ok_or_else(|| Error::not_found(format!("Kiln Doctor finds no \"{id}\" now: check again.")))?;
-    let fix = finding.fix.as_ref().ok_or_else(|| refused(format!("\"{id}\" has no repair.")))?;
-    if fix.kind != FixKind::Doctor {
-        return Err(refused(format!("\"{id}\" is repaired by the launcher itself ({}), not by Kiln Doctor.", kind_words(fix.kind))));
-    }
-    if fix.token != token {
-        return Err(Error::new(ErrorCode::Conflict, "Something changed since the check: check again, then look at the repair before you say yes."));
-    }
-    let action = fix.action.clone().unwrap_or_default();
-    let now = crate::util::now_unix();
-    let rid = format!("{}-{action}", crate::util::ts_compact(now));
-    let mut rec = RepairRecord {
-        id: rid.clone(),
-        action: action.clone(),
-        finding: id.to_string(),
-        at: crate::util::rfc3339(now),
-        by: by.word().into(),
-        state: RecordState::Done,
-        summary: String::new(),
-        changes: fix.changes.clone(),
-        files: Vec::new(),
-        chain_before: None,
-        chain_after: None,
-        undone_at: None,
-        error: None,
-    };
-    let result = match action.as_str() {
-        "steam-verify" => run_steam_verify(install, &mut rec, open),
-        "set-aside-loader" => {
-            let profile = crate::profile::read_game_profile(game).ok().flatten();
-            let plan = loader_plans(input, profile.as_ref())
-                .into_iter()
-                .find(|p| format!("outside-loader-{}", engine_word(p.engine)) == id)
-                .ok_or_else(|| Error::not_found("The loader is not there now: check again."))?;
-            run_set_aside(game, &plan, &mut rec)
-        }
-        // exactly the lines the preview listed (its token matched just now)
-        "chain-off" => run_chain_off(game, &fix.changes.iter().filter_map(|c| c.line.clone()).collect::<Vec<_>>(), &mut rec),
-        other => Err(refused(format!("Kiln Doctor has no repair \"{other}\"."))),
-    };
-    if let Err(e) = &result {
-        rec.state = RecordState::Failed;
-        rec.error = Some(e.message.clone());
-        if rec.summary.is_empty() {
-            rec.summary = format!("{} failed; nothing was changed.", action_words(&action));
-        }
-    }
-    push_history(game, rec.clone())?;
-    result.map(|()| rec)
-}
-
 fn kind_words(k: FixKind) -> &'static str {
     match k {
         FixKind::RuntimeRepair => "the Runtime page's Repair",
@@ -1029,190 +1045,9 @@ fn action_words(action: &str) -> &'static str {
     }
 }
 
-fn run_steam_verify(install: &GameInstall, rec: &mut RepairRecord, open: &dyn Fn(&str) -> Result<()>) -> Result<()> {
-    let uri = format!("steam://validate/{}", install.app_id);
-    open(&uri)?;
-    rec.state = RecordState::Waiting;
-    rec.summary = format!("Asked Steam to verify the game's files ({uri}). Check again once Steam is done.");
-    Ok(())
-}
-
-fn rel_join(game: &Path, rel: &str) -> PathBuf {
-    let mut p = game.to_path_buf();
-    for part in rel.split(['/', '\\']).filter(|s| !s.is_empty()) {
-        p.push(part);
-    }
-    p
-}
-
-fn write_chain(game: &Path, text: &str) -> Result<()> {
-    crate::util::write_atomic(&game.join(crate::paths::game::CHAIN), text.as_bytes())
-}
-
-/// chain.ini's text when it is plain UTF-8 (the form Kiln writes), else a refusal.
-fn chain_text(game: &Path) -> Result<Option<String>> {
-    let p = game.join(crate::paths::game::CHAIN);
-    match std::fs::read(&p) {
-        Ok(b) => String::from_utf8(b).map(Some).map_err(|_| refused("kiln/chain.ini is not plain text: Kiln Doctor leaves it as it is.")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(crate::util::io_at(&p, "reading")(e)),
-    }
-}
-
-fn run_set_aside(game: &Path, plan: &LoaderPlan, rec: &mut RepairRecord) -> Result<()> {
-    let backup_dir = format!("{BACKUPS}/{}/files", rec.id);
-    let mut moved: Vec<MovedFile> = Vec::new();
-    // chain.ini first (no file moved yet when it cannot be changed)
-    let mut chain_change = None;
-    if !plan.chain.is_empty() {
-        let before = chain_text(game)?.ok_or_else(|| Error::not_found("kiln/chain.ini is gone: check again."))?;
-        let after = switch_off_lines(&before, &plan.chain);
-        if after != before {
-            chain_change = Some((before, after));
-        }
-    }
-    let rollback = |moved: &[MovedFile]| {
-        for m in moved.iter().rev() {
-            let _ = std::fs::rename(rel_join(game, &m.backup), rel_join(game, &m.from));
-        }
-    };
-    for (file, size, sha) in &plan.files {
-        let from = rel_join(game, file);
-        let (now_sha, now_size) = crate::hash::sha256_file(&from)?;
-        if &now_sha != sha || now_size != *size {
-            rollback(&moved);
-            return Err(Error::new(ErrorCode::Conflict, format!("{file} changed since the check: check again.")));
-        }
-        let to_rel = format!("{backup_dir}/{file}");
-        let to = rel_join(game, &to_rel);
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
-        }
-        if let Err(e) = std::fs::rename(&from, &to) {
-            rollback(&moved);
-            return Err(crate::util::io_at(&from, "moving")(e));
-        }
-        moved.push(MovedFile { from: file.clone(), backup: to_rel, size: *size, sha256: sha.clone() });
-    }
-    if let Some((before, after)) = chain_change {
-        if let Err(e) = write_chain(game, &after) {
-            rollback(&moved);
-            return Err(e);
-        }
-        rec.chain_before = Some(before);
-        rec.chain_after = Some(after);
-    }
-    let names: Vec<String> = moved.iter().map(|m| m.from.clone()).chain(plan.chain.iter().cloned()).collect();
-    rec.files = moved;
-    rec.summary = format!("Set {}'s own loader aside ({}). Kiln runs its mods again; Undo puts it back.", plan.engine.name(), names.join(", "));
-    Ok(())
-}
-
-fn run_chain_off(game: &Path, entries: &[String], rec: &mut RepairRecord) -> Result<()> {
-    if entries.is_empty() {
-        return Err(Error::not_found("No chain-load line points at a missing file now: check again."));
-    }
-    let before = chain_text(game)?.ok_or_else(|| Error::not_found("kiln/chain.ini is gone: check again."))?;
-    let after = switch_off_lines(&before, entries);
-    if after == before {
-        return Err(Error::not_found("The lines are switched off already: check again."));
-    }
-    write_chain(game, &after)?;
-    rec.chain_before = Some(before);
-    rec.chain_after = Some(after);
-    rec.summary = format!("Switched off {} in kiln/chain.ini (the file is gone). Undo switches it on again.", entries.join(", "));
-    Ok(())
-}
-
-/// Puts back what repair `record_id` changed: each moved file (only where its name is free again and the backup still
-/// has its bytes) and chain.ini (only while it is still what the repair wrote). Refuses otherwise, changing nothing.
-pub fn undo(install: &GameInstall, record_id: &str, by: By) -> Result<RepairRecord> {
-    let game = install.path.as_path();
-    if let Some(p) = crate::proc::find_game(install)? {
-        return Err(Error::new(ErrorCode::GameRunning, format!("{} is running (pid {}): close the game first.", install.exe, p.pid)));
-    }
-    let _lock = crate::state::lock_game(game, std::time::Duration::from_secs(3), &|| false)?;
-    let mut history = read_history(game);
-    let rec = history.records.iter_mut().find(|r| r.id == record_id).ok_or_else(|| Error::not_found(format!("No Kiln Doctor repair {record_id}.")))?;
-    if !rec.can_undo() {
-        return Err(refused(match rec.state {
-            RecordState::Undone => "This repair was undone already.",
-            _ => "This repair has nothing to undo.",
-        }));
-    }
-    // check everything first: an Undo that can only half run does not start
-    for m in &rec.files {
-        let from = rel_join(game, &m.from);
-        if std::fs::symlink_metadata(&from).is_ok() {
-            return Err(Error::new(ErrorCode::Conflict, format!("{} is in the game folder again: Kiln Doctor leaves both as they are.", m.from)));
-        }
-        let (sha, size) = crate::hash::sha256_file(&rel_join(game, &m.backup))
-            .map_err(|_| Error::not_found(format!("The backup of {} is gone ({}).", m.from, m.backup)))?;
-        if sha != m.sha256 || size != m.size {
-            return Err(Error::new(ErrorCode::Conflict, format!("The backup of {} changed since the repair: Kiln Doctor leaves it as it is.", m.from)));
-        }
-    }
-    if let (Some(_), Some(after)) = (&rec.chain_before, &rec.chain_after) {
-        let now = chain_text(game)?.unwrap_or_default();
-        if &now != after {
-            return Err(Error::new(ErrorCode::Conflict, "kiln/chain.ini changed since the repair (a profile change or another tool): Kiln Doctor leaves it as it is."));
-        }
-    }
-    let mut back: Vec<&MovedFile> = Vec::new();
-    for m in &rec.files {
-        if let Err(e) = std::fs::rename(rel_join(game, &m.backup), rel_join(game, &m.from)) {
-            for b in back.iter().rev() {
-                let _ = std::fs::rename(rel_join(game, &b.from), rel_join(game, &b.backup));
-            }
-            return Err(crate::util::io_at(&rel_join(game, &m.from), "putting back")(e));
-        }
-        back.push(m);
-    }
-    if let Some(before) = &rec.chain_before
-        && let Err(e) = write_chain(game, before)
-    {
-        for b in back.iter().rev() {
-            let _ = std::fs::rename(rel_join(game, &b.from), rel_join(game, &b.backup));
-        }
-        return Err(e);
-    }
-    rec.state = RecordState::Undone;
-    rec.undone_at = Some(crate::util::now_rfc3339());
-    rec.summary = format!("{} (undone{}).", rec.summary.trim_end_matches('.'), if by == By::Mcp { " by an AI assistant with the player's yes" } else { "" });
-    let out = rec.clone();
-    // the emptied backup folder goes; a folder that still holds something stays
-    let folder = rel_join(game, &format!("{BACKUPS}/{}", out.id));
-    let _ = std::fs::remove_dir(folder.join("files"));
-    let _ = std::fs::remove_dir(&folder);
-    write_history(game, &history)?;
-    Ok(out)
-}
-
-// ---------------------------------------------------------------- history
-
-fn read_history(game: &Path) -> History {
-    crate::util::read_json::<History>(&game.join(HISTORY)).ok().flatten().unwrap_or(History { format: 1, records: Vec::new() })
-}
-
-fn write_history(game: &Path, h: &History) -> Result<()> {
-    let p = game.join(HISTORY);
-    if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
-    }
-    crate::util::write_json_atomic(&p, &History { format: 1, records: h.records.clone() })
-}
-
-fn push_history(game: &Path, rec: RepairRecord) -> Result<()> {
-    let mut h = read_history(game);
-    h.records.retain(|r| r.id != rec.id);
-    h.records.insert(0, rec);
-    h.records.truncate(HISTORY_MAX);
-    write_history(game, &h)
-}
-
 /// The repairs that ran in this game, newest first.
 pub fn history(game: &Path) -> Vec<RepairRecord> {
-    read_history(game).records
+    read_history(game).unwrap_or_default().records
 }
 
 /// For the support report: one line per repair that ran ("2026-12-12T23:15:00Z launcher steam-verify (waiting): ...").

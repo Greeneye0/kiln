@@ -28,7 +28,7 @@ test("a fix asks first, runs on Yes, and Undo puts it back", async ({ page }) =>
   await expect(rec).toContainText("Done");
   await rec.getByRole("button", { name: /^Undo the repair from / }).click();
   const undo = page.getByRole("dialog");
-  await expect(undo).toContainText("kiln/chain.ini goes back to how it was.");
+  await expect(undo).toContainText("Switches chain\\chain-loader-dinput8.dll back on in kiln/chain.ini.");
   await undo.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(undo).toBeHidden();
   await expect(list.locator('[data-finding="chain-missing"]')).toBeVisible();

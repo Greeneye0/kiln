@@ -1738,6 +1738,7 @@ const S = (v: unknown) => String(v ?? "");
 /** The findings the mock's Doctor has fixed (until an Undo), and its repairs, newest first. */
 const doctorFixed = new Set<string>();
 const doctorHistory: DoctorRecord[] = [];
+let doctorSequence = 0;
 function doctorFindings(gameId: string): DoctorFinding[] {
   if (FRESH || gameId !== steamGame.id) return [];
   const all: DoctorFinding[] = [
@@ -1761,13 +1762,13 @@ function doctorFindings(gameId: string): DoctorFinding[] {
         lines: ["Switch off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone; Undo switches it on again)."], undo: true, gameClosed: true, steps: [], token: "mock-cm-1" } },
   ];
   const running = !!live(gameId);
-  return all.filter((f) => !doctorFixed.has(f.id))
+  return all.filter((f) => !doctorFixed.has(f.id) && !(running && f.check === "game-data"))
     .map((f) => running && f.fix?.gameClosed ? { ...f, fix: { ...f.fix, blocked: "enshrouded.exe is running: close the game first." } } : f);
 }
 function doctorScanOf(gameId: string): DoctorScan {
   gameOf(gameId);
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: false, findings: doctorFindings(gameId),
-    history: doctorHistory.map((r) => ({ ...r })), skipped: [] };
+    history: gameId === steamGame.id ? doctorHistory.map((r) => ({ ...r })) : [], skipped: [] };
 }
 
 const handlers: Record<string, Handler> = {
@@ -2309,7 +2310,7 @@ const handlers: Record<string, Handler> = {
     if (f.fix.token !== S(a.token)) reject("conflict", "Something changed since the check: check again, then look at the repair before you say yes.");
     if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
     const at = new Date().toISOString();
-    const rec: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${f.fix.action}`, action: f.fix.action!, finding: id, at, by: "launcher",
+    const rec: DoctorRecord = { id: `${at.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${f.fix.action}-${++doctorSequence}`, action: f.fix.action!, finding: id, at, by: "launcher",
       state: "done", summary: "", changes: f.fix.changes };
     if (f.fix.action === "steam-verify") {
       openedUrls.push("steam://validate/1203620");
@@ -2319,20 +2320,19 @@ const handlers: Record<string, Handler> = {
       rec.files = [{ from: "dbghelp.dll", backup: `kiln/doctor/backups/${rec.id}/files/dbghelp.dll`, size: 482304, sha256: "9f".repeat(32) }];
       rec.summary = "Set EML's own loader aside (dbghelp.dll). Kiln runs its mods again; Undo puts it back.";
     } else {
-      rec.chainBefore = "[chain]\nchain\\chain-loader-dinput8.dll\n";
-      rec.chainAfter = "[chain]\n; chain\\chain-loader-dinput8.dll\n";
       rec.summary = "Switched off chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone). Undo switches it on again.";
     }
     doctorFixed.add(id);
     doctorHistory.unshift(rec);
+    doctorHistory.splice(50);
     return rec;
   },
   doctor_undo: (a) => {
     const gameId = S(a.gameId), id = S(a.recordId);
     gameOf(gameId);
     if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
-    const rec = doctorHistory.find((r) => r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
-    if (rec.state !== "done" || (!rec.files?.length && rec.chainBefore === undefined)) reject("refused", "This repair has nothing to undo.");
+    const rec = doctorHistory.find((r) => gameId === steamGame.id && r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
+    if (rec.state !== "done" || (!rec.files?.length && !rec.changes.some((c) => c.op === "switch-off"))) reject("refused", "This repair has nothing to undo.");
     rec.state = "undone";
     rec.undoneAt = new Date().toISOString();
     doctorFixed.delete(rec.finding);

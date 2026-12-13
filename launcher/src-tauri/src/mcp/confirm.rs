@@ -170,7 +170,7 @@ pub const EN: &[(&str, &str)] = &[
     ("line.doctorOnlyThere", "These mods stop running until you add them in the Library: {names}"),
     ("line.doctorUndo", "Undo on the Doctor page puts it back."),
     ("line.doctorPutBack", "Puts {file} back in the game folder."),
-    ("line.doctorChainBack", "kiln/chain.ini goes back to how it was before the repair."),
+    ("line.doctorChainBack", "Switches {line} back on in kiln/chain.ini."),
 ];
 
 /// `key` in English with its values; the key itself when the table has none.

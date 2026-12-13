@@ -8328,7 +8328,7 @@
       "title": "Undo this repair?",
       "yes": "Undo",
       "file": "Puts {file} back in the game folder.",
-      "chain": "kiln/chain.ini goes back to how it was."
+      "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
       "done": "Fixed. Kiln Doctor checked the game again.",
@@ -8417,7 +8417,7 @@
       "doctorOnlyThere": "Эти моды перестанут работать, пока вы не добавите их в «Библиотеке»: {names}",
       "doctorUndo": "«Отменить» на странице Doctor вернёт всё обратно.",
       "doctorPutBack": "Возвращает {file} в папку игры.",
-      "doctorChainBack": "kiln/chain.ini станет таким, каким был до исправления."
+      "doctorChainBack": "Снова включает строку {line} в kiln/chain.ini."
     }
   }
 }

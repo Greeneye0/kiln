@@ -196,7 +196,7 @@ fn status_checks(full: bool) {
     }
 }
 
-fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
+pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
     let d = d.clone();
     let mut st = kiln_manage::install::status(&d, install)?;
     let shipped = crate::commands::runtime::shipped_version();

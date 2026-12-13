@@ -8331,7 +8331,7 @@
       "title": "Undo this repair?",
       "yes": "Undo",
       "file": "Puts {file} back in the game folder.",
-      "chain": "kiln/chain.ini goes back to how it was."
+      "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
       "done": "Fixed. Kiln Doctor checked the game again.",
@@ -8418,7 +8418,7 @@
       "doctorOnlyThere": "这些模组在你把它们加入库之前不会运行：{names}",
       "doctorUndo": "在 Doctor 页面点撤销即可放回。",
       "doctorPutBack": "把 {file} 放回游戏文件夹。",
-      "doctorChainBack": "kiln/chain.ini 会恢复到修复之前的样子。"
+      "doctorChainBack": "重新启用 kiln/chain.ini 中的 {line} 这一行。"
     }
   }
 }

@@ -354,7 +354,7 @@ fn an_eml_loader_next_to_the_game_is_set_aside_and_put_back() {
     let back = undo(&fx.install, &rec.id, By::Mcp).unwrap();
     assert_eq!(back.state, RecordState::Undone);
     assert_eq!(std::fs::read(fx.game.join("dbghelp.dll")).unwrap(), dll);
-    assert!(!fx.game.join(BACKUPS).join(&rec.id).exists(), "the emptied backup folder goes");
+    assert!(!kept.exists(), "the moved DLL was put back");
     assert!(fx.finding("outside-loader-eml").is_some());
 }
 
@@ -463,7 +463,7 @@ fn prefer_system32_is_advice_on_windows_only() {
 fn history_keeps_the_newest_records() {
     let fx = Fx::new("history", Platform::Windows);
     for i in 0..(HISTORY_MAX + 5) {
-        push_history(
+        transaction::push_history(
             &fx.game,
             RepairRecord {
                 id: format!("r{i:03}"),
@@ -475,8 +475,6 @@ fn history_keeps_the_newest_records() {
                 summary: String::new(),
                 changes: Vec::new(),
                 files: Vec::new(),
-                chain_before: None,
-                chain_after: None,
                 undone_at: None,
                 error: None,
             },
@@ -526,4 +524,189 @@ fn the_support_report_carries_the_history_and_names_the_repairs() {
     let clean = Fx::new("report-history-none", Platform::Windows);
     let input = crate::report::ReportInput { game_dir: Some(clean.game.clone()), ..input };
     assert!(crate::report::build(&input).findings.iter().all(|f| f.id != "doctor-repairs"));
+}
+
+#[test]
+fn modified_chained_loader_and_namesakes_are_left_alone() {
+    let fx = Fx::new("modified", Platform::Windows);
+    fx.profile_with_eml();
+    let modified = crate::pe::build_test_dll(&[], br"EML_LOG_FILE_PATH crates\mod-loader-runtime\src\native\holster.rs:376");
+    assert!(crate::pe::classify_bytes(&modified).modified.is_some());
+    fx.write("DINPUT8.DLL", &eml_loader());
+    fx.write("dbghelp.dll", b"same name only");
+    fx.write("winmm.dll", &modified);
+    fx.write("kiln/chain/extra.dll", &modified);
+    fx.write("kiln/chain.ini", b"[chain]\nchain/extra.dll\n");
+    assert!(fx.finding("outside-loader-eml").is_none());
+}
+
+#[test]
+fn a_different_chain_or_chained_dll_needs_another_yes() {
+    let fx = Fx::new("reconfirm", Platform::Windows);
+    fx.profile_with_eml();
+    let ini = "[chain]\nchain/extra.dll\nchain/gone.dll\n";
+    fx.write("kiln/chain/extra.dll", &eml_loader());
+    fx.write("kiln/chain.ini", ini.as_bytes());
+    let missing = fx.finding("chain-missing").unwrap();
+    let loader = fx.finding("outside-loader-eml").unwrap();
+    let mut replacement = eml_loader();
+    replacement.push(1);
+    fx.write("kiln/chain/extra.dll", &replacement);
+    assert!(repair(&fx.input(), &loader.id, &token(&loader), By::Mcp, &no_open).is_err());
+    let changed = format!("{ini}[late]\nchain/gone.dll\n");
+    fx.write("kiln/chain.ini", changed.as_bytes());
+    assert!(repair(&fx.input(), &missing.id, &token(&missing), By::Launcher, &no_open).is_err());
+    assert_eq!(fx.read("kiln/chain.ini"), changed);
+}
+
+#[test]
+fn protect_windows_names_and_bom() {
+    let fx = Fx::new("case", Platform::Proton);
+    fx.write("kiln/chain/MiXeD.dll", b"present");
+    let ini = "\u{feff}gone.dll\r\n[chain]\r\nCHAIN/mixed.dll\r\n";
+    fx.write("kiln/chain.ini", ini.as_bytes());
+    let f = fx.finding("chain-missing").unwrap();
+    assert_eq!(f.args["files"], "gone.dll");
+    repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), "\u{feff}; gone.dll\r\n[chain]\r\nCHAIN/mixed.dll\r\n");
+}
+
+#[test]
+fn undo_waits_for_steam_too() {
+    let fx = Fx::new("busy-undo", Platform::Windows);
+    fx.write("kiln/chain.ini", b"gone.dll");
+    let f = fx.finding("chain-missing").unwrap();
+    let rec = repair(&fx.input(), &f.id, &token(&f), By::Mcp, &no_open).unwrap();
+    let acf = fx.root.join(format!("steam/steamapps/appmanifest_{APP}.acf"));
+    let text = std::fs::read_to_string(&acf).unwrap().replace("\"StateFlags\"\t\t\"4\"", "\"StateFlags\"\t\t\"1026\"");
+    std::fs::write(acf, text).unwrap();
+    assert_eq!(undo(&fx.install, &rec.id, By::Mcp).unwrap_err().code, ErrorCode::SteamUpdating);
+    assert_eq!(fx.read("kiln/chain.ini"), "; gone.dll");
+}
+
+#[test]
+fn unreadable_history_does_not_destroy_undo_or_change_chain() {
+    let fx = Fx::new("bad-history", Platform::Windows);
+    fx.write("kiln/chain.ini", b"gone.dll");
+    let f = fx.finding("chain-missing").unwrap();
+    for h in ["{", r#"{"format":2,"records":[]}"#] {
+        fx.write(HISTORY, h.as_bytes());
+        assert!(repair(&fx.input(), &f.id, &token(&f), By::Mcp, &no_open).is_err());
+        assert_eq!(fx.read(HISTORY), h);
+        assert_eq!(fx.read("kiln/chain.ini"), "gone.dll");
+    }
+}
+
+#[test]
+fn steam_check_does_not_finish_when_the_record_disappears() {
+    let fx = Fx::new("unknown", Platform::Proton);
+    fx.steam_lists(b"real", 8);
+    fx.write("enshrouded.kfc", b"other");
+    let f = fx.finding("game-data-not-steam").unwrap();
+    repair(&fx.input(), &f.id, &token(&f), By::Launcher, &|_| Ok(())).unwrap();
+    std::fs::remove_dir_all(fx.root.join("steam/depotcache")).unwrap();
+    let s = fx.scan();
+    assert_eq!(s.history[0].state, RecordState::Waiting);
+    assert!(!s.skipped.is_empty());
+}
+
+#[test]
+fn history_failure_reverses_both_the_moves_and_the_chain_edit() {
+    let fx = Fx::new("unwind", Platform::Windows);
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &eml_loader());
+    fx.write("kiln/chain/a.dll", &eml_loader());
+    fx.write("kiln/chain.ini", b"chain/a.dll");
+    let f = fx.finding("outside-loader-eml").unwrap();
+    let rec = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    transaction::check_unwind(&fx.install, &rec);
+    assert_eq!(fx.read("kiln/chain.ini"), "; chain/a.dll");
+    assert!(!fx.game.join("dbghelp.dll").exists());
+    assert_eq!(std::fs::read(fx.game.join(&rec.files[0].backup)).unwrap(), eml_loader());
+    undo(&fx.install, &rec.id, By::Launcher).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), "chain/a.dll");
+}
+
+#[test]
+fn repeated_repairs_never_reuse_backups_and_undo_refuses_changed_history() {
+    let fx = Fx::new("separate", Platform::Windows);
+    fx.profile_with_eml();
+    let first = eml_loader();
+    fx.write("dbghelp.dll", &first);
+    let f = fx.finding("outside-loader-eml").unwrap();
+    let a = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    let mut second = first.clone();
+    second.push(42);
+    fx.write("DBGHELP.dll", &second);
+    assert!(undo(&fx.install, &a.id, By::Launcher).is_err());
+    let f = fx.finding("outside-loader-eml").unwrap();
+    let b = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_ne!(a.id, b.id);
+    assert_eq!(history(&fx.game).len(), 2);
+    assert_eq!(std::fs::read(fx.game.join(&a.files[0].backup)).unwrap(), first);
+    let mut edited: serde_json::Value = serde_json::from_str(&fx.read(HISTORY)).unwrap();
+    edited["records"][0]["files"][0]["from"] = "../moved.dll".into();
+    fx.write(HISTORY, &serde_json::to_vec(&edited).unwrap());
+    assert!(undo(&fx.install, &b.id, By::Mcp).is_err());
+    assert!(!fx.game.parent().unwrap().join("moved.dll").exists());
+    assert_eq!(std::fs::read(fx.game.join(&b.files[0].backup)).unwrap(), second);
+}
+
+#[test]
+fn undo_does_not_enable_a_dll_added_after_the_repair() {
+    let fx = Fx::new("arrived", Platform::Windows);
+    fx.write("kiln/chain.ini", b"chain/missing.dll");
+    let f = fx.finding("chain-missing").unwrap();
+    let rec = repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    fx.write("kiln/chain/MISSING.dll", b"new");
+    assert_eq!(undo(&fx.install, &rec.id, By::Launcher).unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(fx.read("kiln/chain.ini"), "; chain/missing.dll");
+}
+
+#[test]
+fn chain_size_and_preexisting_temp_files_are_protected() {
+    let fx = Fx::new("size", Platform::Windows);
+    let ini = format!("gone.dll\n;{}", "x".repeat(crate::chain::MAX_BYTES - 10));
+    fx.write("kiln/chain.ini", ini.as_bytes());
+    fx.write("kiln/chain.ini.tmp", b"keep");
+    fx.write("kiln/doctor/history.json.tmp", b"keep");
+    let f = fx.finding("chain-missing").unwrap();
+    assert!(repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).is_err());
+    assert_eq!(fx.read("kiln/chain.ini"), ini);
+    fx.write("kiln/chain.ini", b"gone.dll");
+    let f = fx.finding("chain-missing").unwrap();
+    repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini.tmp"), "keep");
+    assert_eq!(fx.read("kiln/doctor/history.json.tmp"), "keep");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_backup_root_cannot_redirect_the_move() {
+    let fx = Fx::new("redirect", Platform::Windows);
+    fx.profile_with_eml();
+    fx.write("dbghelp.dll", &eml_loader());
+    let outside = fx.root.join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(fx.game.join("kiln/doctor")).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.game.join(BACKUPS)).unwrap();
+    let f = fx.finding("outside-loader-eml").unwrap();
+    assert!(repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).is_err());
+    assert!(fx.game.join("dbghelp.dll").is_file());
+    assert_eq!(std::fs::read_dir(outside).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_in_use_rolls_back_earlier_moves() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let fx = Fx::new("sharing", Platform::Windows);
+    fx.profile_with_eml();
+    for file in ["dbghelp.dll", "winmm.dll"] { fx.write(file, &eml_loader()); }
+    let f = fx.finding("outside-loader-eml").unwrap();
+    assert_eq!(f.fix.as_ref().unwrap().changes.len(), 2);
+    let _held = std::fs::OpenOptions::new().read(true).share_mode(1).open(fx.game.join("winmm.dll")).unwrap();
+    assert!(repair(&fx.input(), &f.id, &token(&f), By::Launcher, &no_open).is_err());
+    assert_eq!(history(&fx.game)[0].state, RecordState::Failed);
+    for file in ["dbghelp.dll", "winmm.dll"] { assert_eq!(std::fs::read(fx.game.join(file)).unwrap(), eml_loader()); }
 }

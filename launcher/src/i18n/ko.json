@@ -8046,7 +8046,7 @@
       "title": "Undo this repair?",
       "yes": "Undo",
       "file": "Puts {file} back in the game folder.",
-      "chain": "kiln/chain.ini goes back to how it was."
+      "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
       "done": "Fixed. Kiln Doctor checked the game again.",
@@ -8133,7 +8133,7 @@
       "doctorOnlyThere": "이 모드들은 라이브러리에 추가할 때까지 실행되지 않습니다: {names}",
       "doctorUndo": "Doctor 페이지에서 실행 취소로 되돌릴 수 있습니다.",
       "doctorPutBack": "{file} 파일을 게임 폴더로 되돌립니다.",
-      "doctorChainBack": "kiln/chain.ini를 수리 전 상태로 되돌립니다."
+      "doctorChainBack": "kiln/chain.ini의 {line} 줄을 다시 켭니다."
     }
   }
 }

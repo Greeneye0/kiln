@@ -14,17 +14,25 @@ fn prefers_system32() -> Option<bool> {
 
 /// A fresh check of the game (reads only).
 pub fn scan_game(game_id: &str) -> Result<Scan, Error> {
+    scan_install(&crate::state::game(game_id)?)
+}
+
+pub(crate) fn scan_install(g: &kiln_manage::game::GameInstall) -> Result<Scan, Error> {
     let d = dirs()?;
-    let g = crate::state::game(game_id)?;
-    Ok(doctor::scan(&doctor::ScanInput { dirs: &d, install: &g, roots: None, install_state: None, steam_prefers_system32: prefers_system32() }))
+    let roots = crate::state::steam_roots();
+    let state = crate::state::install_state_now(&d, g).ok();
+    Ok(doctor::scan(&doctor::ScanInput {
+        dirs: &d, install: g, roots: Some(&roots), install_state: state, steam_prefers_system32: prefers_system32(),
+    }))
 }
 
 /// Runs Kiln Doctor's repair of `finding_id` (the one its preview showed with `token`) and says so in launcher.log.
 pub fn repair_game(game_id: &str, finding_id: &str, token: &str, by: By) -> Result<RepairRecord, Error> {
     let d = dirs()?;
     let g = crate::state::game(game_id)?;
-    let input = doctor::ScanInput { dirs: &d, install: &g, roots: None, install_state: None, steam_prefers_system32: prefers_system32() };
-    let r = doctor::repair(&input, finding_id, token, by, &|uri| kiln_manage::launch::desktop_open(uri));
+    let roots = crate::state::steam_roots();
+    let input = doctor::ScanInput { dirs: &d, install: &g, roots: Some(&roots), install_state: None, steam_prefers_system32: prefers_system32() };
+    let r = doctor::repair(&input, finding_id, token, by, &kiln_manage::launch::desktop_open);
     match &r {
         Ok(rec) => crate::commands::app::launcher_log("doctor", &format!("{} {} for {finding_id} in {game_id}: {}", rec.id, rec.action, rec.summary)),
         Err(e) => crate::commands::app::launcher_log("doctor", &format!("repair of {finding_id} in {game_id} refused or failed: {}", e.message)),

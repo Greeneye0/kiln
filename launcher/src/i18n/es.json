@@ -7966,7 +7966,7 @@
       "title": "Undo this repair?",
       "yes": "Undo",
       "file": "Puts {file} back in the game folder.",
-      "chain": "kiln/chain.ini goes back to how it was."
+      "chain": "Switches {line} back on in kiln/chain.ini."
     },
     "toast": {
       "done": "Fixed. Kiln Doctor checked the game again.",
@@ -8053,7 +8053,7 @@
       "doctorOnlyThere": "Estos mods dejan de funcionar hasta que los añadas en la Biblioteca: {names}",
       "doctorUndo": "Deshacer en la página Doctor lo devuelve.",
       "doctorPutBack": "Devuelve {file} a la carpeta del juego.",
-      "doctorChainBack": "kiln/chain.ini vuelve a quedar como estaba antes de la reparación."
+      "doctorChainBack": "Vuelve a activar la línea {line} en kiln/chain.ini."
     }
   }
 }
